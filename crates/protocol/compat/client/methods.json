@@ -444,6 +444,22 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "files.remove",
+      "params": "FilesRemoveParams",
+      "params_role": "command",
+      "result": "FilesRemoveResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.rename",
+      "params": "FilesRenameParams",
+      "params_role": "command",
+      "result": "FilesRenameResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "files.save_asset",
       "params": "FilesSaveAssetParams",
       "params_role": "command",
@@ -456,6 +472,14 @@
       "params": "FilesUrlsParams",
       "params_role": "command",
       "result": "FilesUrlsResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.write",
+      "params": "FilesWriteParams",
+      "params_role": "command",
+      "result": "FilesWriteResult"
     },
     {
       "direction": "to_daemon",

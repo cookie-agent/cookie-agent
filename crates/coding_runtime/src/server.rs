@@ -582,6 +582,19 @@ fn fs_error(error: crate::files::FsError) -> RpcError {
         crate::files::FsError::UnknownHandle(id) => unknown_handle("transfer handle", id),
         crate::files::FsError::Invalid(detail) => errors::BAD_PARAMS.error().detail(detail).into(),
         crate::files::FsError::Failed(detail) => errors::FS_FAILED.error().detail(detail).into(),
+        crate::files::FsError::Conflict {
+            detail,
+            sha256,
+            modified,
+        } => errors::FS_CONFLICT
+            .error()
+            .field("sha256", sha256)
+            .field("modified", modified)
+            .detail(detail)
+            .into(),
+        crate::files::FsError::CrossDevice(detail) => {
+            errors::FS_CROSS_DEVICE.error().detail(detail).into()
+        }
     }
 }
 
@@ -979,8 +992,8 @@ impl Server {
     async fn handle_files(&self, request: IncomingRequest) {
         use cookie_agent_protocol::runtime_protocol::{
             FsCopyParams, FsHandle, FsListParams, FsMkdirParams, FsPrepareParams,
-            FsPreparePathParams, FsReadChunkParams, FsReadOpenParams, FsWriteChunkParams,
-            FsWriteCommitParams, FsWriteOpenParams,
+            FsPreparePathParams, FsReadChunkParams, FsReadOpenParams, FsRemoveParams,
+            FsRenameParams, FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
         };
 
         let files = &self.files;
@@ -1038,7 +1051,7 @@ impl Server {
                 let result = async {
                     let params: FsWriteOpenParams = request.params()?;
                     files
-                        .write_open(params.route, params.kind, params.overwrite)
+                        .write_open(params.route, params.kind, params.overwrite, params.expect)
                         .await
                         .map(|handle| FsHandle { handle })
                         .map_err(fs_error)
@@ -1095,7 +1108,7 @@ impl Server {
                     let absolute = browse_path(&params.path)?;
                     let path = absolute.to_string_lossy().into_owned();
                     files
-                        .prepare(absolute, path, params.direction)
+                        .prepare_digest(absolute, path, params.direction, params.digest)
                         .await
                         .map_err(fs_error)
                 }
@@ -1116,6 +1129,27 @@ impl Server {
                     let params: FsMkdirParams = request.params()?;
                     let folder = browse_path(&params.path)?;
                     crate::files::mkdir(folder).await.map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_RENAME => {
+                let result = async {
+                    let params: FsRenameParams = request.params()?;
+                    let from = browse_path(&params.from)?;
+                    let to = browse_path(&params.to)?;
+                    crate::files::rename(from, to, params.replace)
+                        .await
+                        .map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_REMOVE => {
+                let result = async {
+                    let params: FsRemoveParams = request.params()?;
+                    let path = browse_path(&params.path)?;
+                    crate::files::remove(path).await.map_err(fs_error)
                 }
                 .await;
                 reply(request, result).await;

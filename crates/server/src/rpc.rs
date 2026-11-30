@@ -451,6 +451,15 @@ pub(crate) fn engine_fault(error: EngineError) -> RpcFault {
         EngineError::Files(cookie_agent_engine::FilesError::Failed(reason)) => {
             errors::FILES_FAILED.error().detail(reason.clone())
         }
+        EngineError::Files(cookie_agent_engine::FilesError::Conflict {
+            detail,
+            sha256,
+            modified,
+        }) => errors::FS_CONFLICT
+            .error()
+            .field("sha256", sha256)
+            .field("modified", modified)
+            .detail(detail.clone()),
         EngineError::Mcp(reason) => errors::MCP_REJECTED
             .error()
             .field("reason", reason_text(reason)),

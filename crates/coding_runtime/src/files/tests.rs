@@ -45,7 +45,9 @@ async fn relay(
         .prepare(workspace.to_owned(), to.into(), FsDirection::Write)
         .await?;
     let reader = source.read_open(from.route, None, None).await?;
-    let writer = destination.write_open(to.route, reader.kind, false).await?;
+    let writer = destination
+        .write_open(to.route, reader.kind, false, None)
+        .await?;
     let mut offset = 0;
     let summary = loop {
         let piece = source.read_chunk(reader.handle, chunk).await?;
@@ -152,7 +154,7 @@ async fn a_chunk_out_of_order_or_a_digest_that_differs_fails_and_leaves_nothing(
         .await
         .unwrap();
     let handle = files
-        .write_open(route.route, FsKind::File, false)
+        .write_open(route.route, FsKind::File, false, None)
         .await
         .unwrap();
     files.write_chunk(handle, 0, "aGVsbG8=").await.unwrap();
@@ -191,7 +193,10 @@ async fn closing_an_uncommitted_write_removes_its_partial_copy() {
             .prepare(workspace.clone(), "target".into(), FsDirection::Write)
             .await
             .unwrap();
-        let handle = files.write_open(route.route, kind, false).await.unwrap();
+        let handle = files
+            .write_open(route.route, kind, false, None)
+            .await
+            .unwrap();
         assert_eq!(partials(&workspace).len(), 1, "{kind:?}");
         assert_eq!(fs::read_dir(&journal).unwrap().count(), 1, "recorded");
         files.close(handle);

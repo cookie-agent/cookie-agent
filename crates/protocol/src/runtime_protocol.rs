@@ -218,6 +218,12 @@ pub mod method {
     /// daemon → runtime: makes one folder (since 1.20.0, runtimes that
     /// report `browse`).
     pub const FS_MKDIR: &str = "fs/mkdir";
+    /// daemon → runtime: renames or moves a path within the runtime's
+    /// files (since 1.21.0, runtimes that report `browse`).
+    pub const FS_RENAME: &str = "fs/rename";
+    /// daemon → runtime: removes a path permanently (since 1.21.0,
+    /// runtimes that report `browse`).
+    pub const FS_REMOVE: &str = "fs/remove";
     /// daemon → runtime: listens on a port of the runtime's machine, for a
     /// forward (since 1.19.0, runtimes that report `net`).
     pub const NET_LISTEN: &str = "net/listen";

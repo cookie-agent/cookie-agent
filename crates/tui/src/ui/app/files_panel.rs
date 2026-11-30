@@ -541,6 +541,7 @@ impl App {
             path: path.clone(),
             offset: 0,
             max_bytes: Some(TUI_TEXT_PREVIEW_BYTES),
+            digest: false,
         };
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();

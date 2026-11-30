@@ -21,6 +21,13 @@
         "null"
       ]
     },
+    "sha256": {
+      "description": "With `digest`: the whole file's SHA-256, lowercase hex.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "size": {
       "description": "The whole file's size in bytes.",
       "format": "uint64",

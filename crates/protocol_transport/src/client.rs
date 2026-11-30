@@ -1418,6 +1418,33 @@ impl Client {
             .await
     }
 
+    /// Writes a whole file on a machine (`files.write`, client protocol 1.114.0).
+    pub async fn files_write(
+        &self,
+        params: cookie_agent_protocol::FilesWriteParams,
+    ) -> Result<cookie_agent_protocol::FilesWriteResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_WRITE_METHOD, &params)
+            .await
+    }
+
+    /// Renames a file or folder on a machine (`files.rename`).
+    pub async fn files_rename(
+        &self,
+        params: cookie_agent_protocol::FilesRenameParams,
+    ) -> Result<cookie_agent_protocol::FilesRenameResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_RENAME_METHOD, &params)
+            .await
+    }
+
+    /// Removes files and folders on a machine permanently (`files.remove`).
+    pub async fn files_remove(
+        &self,
+        params: cookie_agent_protocol::FilesRemoveParams,
+    ) -> Result<cookie_agent_protocol::FilesRemoveResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_REMOVE_METHOD, &params)
+            .await
+    }
+
     /// Where artifacts and assets are served over HTTP (`content.urls`,
     /// client protocol 1.108.0).
     pub async fn content_urls(

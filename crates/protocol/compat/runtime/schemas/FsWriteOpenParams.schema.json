@@ -1,5 +1,22 @@
 {
   "$defs": {
+    "FsExpect": {
+      "description": "What a write expects at its destination (runtime protocol 1.21.0).",
+      "properties": {
+        "absent": {
+          "description": "Nothing may be at the path.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "The file must still hold this content: its SHA-256, lowercase hex.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "FsKind": {
       "description": "A file, or a folder moved with everything below it.",
       "enum": [
@@ -12,6 +29,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "`fs/write_open`.",
   "properties": {
+    "expect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FsExpect"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What must be at the destination, checked at the open and again at\nthe commit, just before the file is put in place; a mismatch fails\nwith `fs_conflict` (runtime protocol 1.21.0). `sha256` replaces the\nfile without `overwrite`."
+    },
     "kind": {
       "$ref": "#/$defs/FsKind"
     },

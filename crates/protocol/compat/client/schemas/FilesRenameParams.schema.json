@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.rename`: a new name in the same folder.",
+  "properties": {
+    "machine": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "description": "The new name: no `/`, not `.` or `..`. Something already named so\nanswers `fs_conflict`.",
+      "type": "string"
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    },
+    "runtime": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session": {
+      "format": "uuid",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "path",
+    "name"
+  ],
+  "title": "FilesRenameParams",
+  "type": "object"
+}

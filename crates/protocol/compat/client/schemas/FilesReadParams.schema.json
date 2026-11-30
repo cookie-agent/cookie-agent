@@ -3,6 +3,10 @@
   "additionalProperties": false,
   "description": "`files.read`: bytes of a file.",
   "properties": {
+    "digest": {
+      "description": "Also report the whole file's SHA-256, for a file of at most\n[`FILES_WRITE_MAX_BYTES`], which a later `files.write` expects\n(client protocol 1.114.0).",
+      "type": "boolean"
+    },
     "machine": {
       "maxLength": 32,
       "minLength": 1,

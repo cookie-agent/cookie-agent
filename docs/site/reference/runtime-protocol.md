@@ -131,7 +131,7 @@ plugin protocol adds its own (see
 
 ## Version
 
-The protocol version is a semver string, currently **1.20.0**
+The protocol version is a semver string, currently **1.21.0**
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`). The daemon sends its
 version in `runtime/initialize` and the runtime answers with its own. Each end
 reads the other's `protocol_version` from the raw JSON before it decodes
@@ -241,6 +241,9 @@ them.
 of `runtime/initialize`'s result, `fs/prepare_path`, `fs/list`, and
 `fs/mkdir`, a ranged `fs/read_open`, and `modified` in `fs/prepare`'s result
 ([file browsing](../specs/file-browsing.md)).
+1.21.0 added changing files to browsing: `expect` on `fs/write_open`,
+`digest` on `fs/prepare_path`, `fs/rename`, `fs/remove`, and the
+`fs_conflict` and `fs_cross_device` errors.
 
 ## Capabilities and instances
 
@@ -895,6 +898,8 @@ for the user, with no permission rule. Every request is daemon → runtime.
 | `fs/prepare_path` | `path`, absolute or starting with `~`; `direction` | as `fs/prepare`, outside any instance; a relative path fails |
 | `fs/list` | `path`; `hidden`; `filter`, kept names contain it, any case; `limit` (at most and by default 5000); `folders_only`; `marks` | `path`, the folder absolute; `entries`; `total`, the entries `hidden` and `filter` kept; `truncated` at `limit` |
 | `fs/mkdir` | `path`, absolute or starting with `~` | `path` of the new folder |
+| `fs/rename` | `from`, `to`, both absolute or starting with `~`; `replace` (since 1.21.0) | `path` renamed to |
+| `fs/remove` | `path`, absolute or starting with `~` (since 1.21.0) | `path` removed |
 
 - **An entry** has a `name`, a `kind` (`file`, `folder`, `link`, or `other`:
   a device, socket, or FIFO, or one that could not be read), a file's
@@ -909,8 +914,25 @@ for the user, with no permission rule. Every request is daemon → runtime.
   stream's summary describes what was read. A folder refuses both.
 - **`fs/mkdir`** makes one folder: its parent must exist and nothing may be
   at the path.
+- **`expect`** on `fs/write_open` (since 1.21.0): `{ "sha256": … }`, the
+  file must still hold that content, which also lets the write replace it
+  without `overwrite`; or `{ "absent": true }`, nothing may be at the path.
+  It is checked at the open and again at the commit, just before the file
+  is put in place; a mismatch fails with `fs_conflict`, whose `sha256` and
+  `modified` describe what is there now, and removes what was written. A
+  replaced file keeps its mode, and its owner where the runtime may set it.
+- **`digest`** on `fs/prepare_path` (since 1.21.0) adds a file's `sha256`
+  to the result, for a file of at most 8 MiB.
+- **`fs/rename`** (since 1.21.0) is one `rename(2)`. Without `replace` an
+  existing `to` fails with `fs_conflict`; across devices it fails with
+  `fs_cross_device`, and the daemon copies and removes instead.
+- **`fs/remove`** (since 1.21.0) removes a file or link, or a folder with
+  everything below it, permanently; a link goes, never what it leads to.
+  When part of a folder cannot be removed, it removes what it can and
+  fails, naming the first path that stayed.
 
-Failures are `fs_failed`, with the system's reason in `detail`.
+Failures are `fs_failed`, with the system's reason in `detail`, and since
+1.21.0 `fs_conflict` and `fs_cross_device`.
 
 ### Forwards
 
@@ -976,6 +998,8 @@ protocol crate's registry (`cookie_agent_protocol::errors`):
 | `-32000` | `agent_failed` | `agent/start` or `agent/mcp_open` for an ACP agent the runtime does not host, a disabled one, one it could not start, or a bridge it could not open; `data.agent` names the agent (since 1.7.0). |
 | `-32000` | `unknown_handle` | Unknown prepared call, instance, or transfer handle. |
 | `-32000` | `fs_failed` | An `fs/*` request failed: the path is missing or exists already, it could not be read or written, or the bytes written do not match the source (since 1.13.0). |
+| `-32000` | `fs_conflict` | A write's `expect` no longer holds, or a rename's destination exists; `data.sha256` and `data.modified` describe what is at the path now (since 1.21.0). |
+| `-32000` | `fs_cross_device` | `fs/rename` between two file systems (since 1.21.0). |
 | `-32000` | `context_failed` | Reading the runtime's context failed; `data.path` names the file. |
 | `-32000` | `reply_too_large` | The reply would exceed the frame bound. |
 | `-32000` | `producer_rejected` | The daemon rejected a producer request: messaging is not open on the connection, the session is not attached to the runtime, or the operation failed. |

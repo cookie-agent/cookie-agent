@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "FilesExpect": {
+      "additionalProperties": false,
+      "description": "What a `files.write` expects at its path (client protocol 1.114.0).",
+      "properties": {
+        "absent": {
+          "description": "Nothing may be at the path: a new file.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "The file must still hold this content: the SHA-256 `files.read`\nreported, lowercase hex.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.write`: a whole file, written in place once it has all arrived.",
+  "properties": {
+    "data": {
+      "description": "The whole file, standard base64, at most [`FILES_WRITE_MAX_BYTES`]\ndecoded.",
+      "type": "string"
+    },
+    "expect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FilesExpect"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Checked just before the file is put in place; a mismatch answers\n`fs_conflict` with what is there now. Without it the file is\nreplaced whatever it holds."
+    },
+    "machine": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    },
+    "runtime": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session": {
+      "format": "uuid",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "path",
+    "data"
+  ],
+  "title": "FilesWriteParams",
+  "type": "object"
+}

@@ -967,6 +967,24 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn files_write(
+        &self,
+        _: cookie_agent_protocol::FilesWriteParams,
+    ) -> Result<cookie_agent_protocol::FilesWriteResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_rename(
+        &self,
+        _: cookie_agent_protocol::FilesRenameParams,
+    ) -> Result<cookie_agent_protocol::FilesRenameResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_remove(
+        &self,
+        _: cookie_agent_protocol::FilesRemoveParams,
+    ) -> Result<cookie_agent_protocol::FilesRemoveResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn content_urls(
         &self,
         _: cookie_agent_protocol::ContentUrlsParams,

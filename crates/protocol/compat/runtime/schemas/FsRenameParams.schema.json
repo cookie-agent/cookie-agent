@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/rename` (runtime protocol 1.21.0): renames or moves a file, folder,\nor link within the runtime's files with one `rename(2)`.",
+  "properties": {
+    "from": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    },
+    "replace": {
+      "default": false,
+      "description": "Replace what is at `to`; without it an existing `to` fails with\n`fs_conflict`. Across devices it fails with `fs_cross_device`.",
+      "type": "boolean"
+    },
+    "to": {
+      "description": "Absolute, or starting with `~`; its folder must exist.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "from",
+    "to"
+  ],
+  "title": "FsRenameParams",
+  "type": "object"
+}

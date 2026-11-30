@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.114.0
+
+- Changing a machine's files ([Files](protocol.md#files)): `files.write`
+  writes a whole file of at most 8 MiB, checking `expect` (the content it
+  was read with, or that nothing is there) just before it is put in place;
+  `files.rename` and `files.remove`; `files.read` takes `digest` for the
+  whole file's `sha256`. A mismatch is the new `fs_conflict`. Runtime
+  protocol 1.21.0 carries them.
+
 ## 1.113.0
 
 - `files.save_asset` saves a file or folder of a machine as an asset of a

@@ -28,9 +28,9 @@ use std::{
 
 use base64::Engine as _;
 use cookie_agent_protocol::runtime_protocol::{
-    FsDirection, FsEntry, FsEntryKind, FsKind, FsListParams, FsListResult, FsMark, FsMkdirResult,
-    FsPrepareResult, FsReadChunkResult, FsReadOpenResult, FsStreamSummary, FsWritten,
-    MAX_FS_CHUNK_BYTES, MAX_FS_LIST_ENTRIES,
+    FsDirection, FsEntry, FsEntryKind, FsExpect, FsKind, FsListParams, FsListResult, FsMark,
+    FsMkdirResult, FsPathResult, FsPrepareResult, FsReadChunkResult, FsReadOpenResult,
+    FsStreamSummary, FsWritten, MAX_FS_CHUNK_BYTES, MAX_FS_DIGEST_BYTES, MAX_FS_LIST_ENTRIES,
 };
 use sha2::{Digest as _, Sha256};
 use tokio::{
@@ -57,6 +57,15 @@ pub(crate) enum FsError {
     Invalid(String),
     /// The file system refused.
     Failed(String),
+    /// A write's `expect` no longer holds, or a rename's destination
+    /// exists: what is at the path now (runtime protocol 1.21.0).
+    Conflict {
+        detail: String,
+        sha256: Option<String>,
+        modified: Option<String>,
+    },
+    /// A rename across devices.
+    CrossDevice(String),
 }
 
 impl FsError {
@@ -159,6 +168,18 @@ impl Files {
         path: String,
         direction: FsDirection,
     ) -> FsResult<FsPrepareResult> {
+        self.prepare_digest(workspace, path, direction, false).await
+    }
+
+    /// [`Self::prepare`], and with `digest` a file's SHA-256 when it is
+    /// at most [`MAX_FS_DIGEST_BYTES`].
+    pub(crate) async fn prepare_digest(
+        &self,
+        workspace: PathBuf,
+        path: String,
+        direction: FsDirection,
+        digest: bool,
+    ) -> FsResult<FsPrepareResult> {
         let label = crate::permission_path_label(&path, &workspace);
         let (route, size, modified) =
             tokio::task::spawn_blocking(move || resolve(&workspace, &path, direction))
@@ -166,6 +187,16 @@ impl Files {
                 .map_err(|error| {
                     FsError::Failed(format!("preparing the path failed: {error}"))
                 })??;
+        let sha256 = match (digest, route.kind, size) {
+            (true, Some(FsKind::File), Some(size)) if size <= MAX_FS_DIGEST_BYTES => {
+                let resolved = route.resolved.clone();
+                tokio::task::spawn_blocking(move || digest_of(&resolved))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            _ => None,
+        };
         let result = FsPrepareResult {
             route: 0,
             path: route.shown.to_string_lossy().into_owned(),
@@ -174,6 +205,7 @@ impl Files {
             kind: route.kind,
             size,
             modified,
+            sha256,
         };
         let id = self.insert(Entry::Route(route));
         Ok(FsPrepareResult {
@@ -229,10 +261,11 @@ impl Files {
         route: u64,
         kind: FsKind,
         overwrite: bool,
+        expect: Option<FsExpect>,
     ) -> FsResult<u64> {
         let route = self.take_route(route, FsDirection::Write)?;
         let journal = self.journal.clone();
-        let writer = Writer::open(route, kind, overwrite, journal).await?;
+        let writer = Writer::open_expecting(route, kind, overwrite, expect, journal).await?;
         Ok(self.insert(Entry::Write(Arc::new(tokio::sync::Mutex::new(writer)))))
     }
 
@@ -913,6 +946,8 @@ enum Sink {
 struct Writer {
     route: Route,
     overwrite: bool,
+    /// Checked again just before the file is put in place.
+    expect: Option<FsExpect>,
     /// The hidden sibling written until commit.
     partial: PathBuf,
     /// The record that lets a later start remove the partial copy.
@@ -924,6 +959,34 @@ struct Writer {
 }
 
 impl Writer {
+    /// [`Self::open`] once `expect` holds; a file `expect` names by its
+    /// content is replaced without `overwrite`.
+    async fn open_expecting(
+        route: Route,
+        kind: FsKind,
+        overwrite: bool,
+        expect: Option<FsExpect>,
+        journal: Option<PathBuf>,
+    ) -> FsResult<Self> {
+        let Some(expect) = expect else {
+            return Self::open(route, kind, overwrite, journal).await;
+        };
+        if expect.sha256.is_some() && kind != FsKind::File {
+            return Err(FsError::Invalid(
+                "only a file is expected by its content".into(),
+            ));
+        }
+        let (resolved, shown) = (route.resolved.clone(), route.shown.clone());
+        let checked = expect.clone();
+        tokio::task::spawn_blocking(move || check_expect(&resolved, &shown, &checked))
+            .await
+            .map_err(|error| FsError::Failed(format!("checking the file failed: {error}")))??;
+        let overwrite = overwrite || expect.sha256.is_some();
+        let mut writer = Self::open(route, kind, overwrite, journal).await?;
+        writer.expect = Some(expect);
+        Ok(writer)
+    }
+
     async fn open(
         route: Route,
         kind: FsKind,
@@ -989,6 +1052,7 @@ impl Writer {
         Ok(Self {
             route,
             overwrite,
+            expect: None,
             partial,
             journal_entry,
             sink,
@@ -1072,7 +1136,11 @@ impl Writer {
         let overwrite = self.overwrite;
         let folder = matches!(self.sink, Sink::Folder { .. });
         let shown = self.route.shown.clone();
+        let expect = self.expect.clone();
         tokio::task::spawn_blocking(move || {
+            if let Some(expect) = &expect {
+                check_expect(&destination, &shown, expect)?;
+            }
             put_in_place(&partial, &destination, folder, overwrite, &shown)
         })
         .await
@@ -1141,7 +1209,13 @@ fn put_in_place(
     }
     let renamed = match (&exists, folder) {
         (Some(_), true) => merge(partial, destination).and_then(|()| fs::remove_dir_all(partial)),
-        (Some(_), false) => fs::rename(partial, destination),
+        (Some(existing), false) => {
+            // A replaced file keeps its mode, and its owner where the
+            // runtime may set it.
+            let _ = fs::set_permissions(partial, existing.permissions());
+            keep_owner(partial, existing);
+            fs::rename(partial, destination)
+        }
         // Without overwrite a file never replaces one created meanwhile:
         // a hard link fails when the name is taken.
         (None, false) => match fs::hard_link(partial, destination) {
@@ -1152,6 +1226,189 @@ fn put_in_place(
         (None, true) => fs::rename(partial, destination),
     };
     renamed.map_err(|error| FsError::io("putting in place", shown, &error))
+}
+
+#[cfg(unix)]
+fn keep_owner(path: &Path, existing: &fs::Metadata) {
+    use std::os::unix::fs::MetadataExt as _;
+    let _ = std::os::unix::fs::chown(path, Some(existing.uid()), Some(existing.gid()));
+}
+
+#[cfg(not(unix))]
+fn keep_owner(_: &Path, _: &fs::Metadata) {}
+
+/// The SHA-256 of the file at `path`, lowercase hex; `None` when it cannot
+/// be read.
+fn digest_of(path: &Path) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher).ok()?;
+    Some(hex(hasher.finalize()))
+}
+
+/// Whether what is at `path` is what `expect` says: a mismatch is a
+/// conflict that names what is there now.
+fn check_expect(path: &Path, shown: &Path, expect: &FsExpect) -> FsResult<()> {
+    let metadata = fs::metadata(path).ok();
+    let modified = metadata.as_ref().and_then(modified_of);
+    let file_digest = || {
+        metadata
+            .as_ref()
+            .filter(|metadata| metadata.is_file() && metadata.len() <= MAX_FS_DIGEST_BYTES)
+            .and_then(|_| digest_of(path))
+    };
+    if expect.absent && metadata.is_some() {
+        return Err(FsError::Conflict {
+            detail: format!("{} exists already", shown.display()),
+            sha256: file_digest(),
+            modified,
+        });
+    }
+    if let Some(wanted) = &expect.sha256 {
+        let Some(metadata) = &metadata else {
+            return Err(FsError::Conflict {
+                detail: format!("{} is gone", shown.display()),
+                sha256: None,
+                modified: None,
+            });
+        };
+        if !metadata.is_file() {
+            return Err(FsError::Conflict {
+                detail: format!("{} is no longer a file", shown.display()),
+                sha256: None,
+                modified,
+            });
+        }
+        let now = digest_of(path);
+        if now.as_deref() != Some(wanted.as_str()) {
+            return Err(FsError::Conflict {
+                detail: format!("{} changed since it was read", shown.display()),
+                sha256: now.filter(|_| metadata.len() <= MAX_FS_DIGEST_BYTES),
+                modified,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// `fs/rename` of `from` to `to`, both absolute: one `rename(2)`.
+pub(crate) async fn rename(from: PathBuf, to: PathBuf, replace: bool) -> FsResult<FsPathResult> {
+    tokio::task::spawn_blocking(move || {
+        if from.file_name().is_none() || to.file_name().is_none() {
+            return Err(FsError::Invalid("`/` is never renamed".into()));
+        }
+        fs::symlink_metadata(&from).map_err(|error| FsError::io("renaming", &from, &error))?;
+        if to.starts_with(&from) && to != from {
+            return Err(FsError::Invalid(format!(
+                "{} is inside {}: a folder cannot move into itself",
+                to.display(),
+                from.display()
+            )));
+        }
+        if !replace
+            && to != from
+            && let Ok(existing) = fs::symlink_metadata(&to)
+        {
+            // A name that differs only in case on a file system that
+            // folds case is the same entry: renaming it is fine.
+            let same =
+                fs::symlink_metadata(&from).is_ok_and(|source| same_entry(&source, &existing));
+            if !same {
+                return Err(FsError::Conflict {
+                    detail: format!("{} exists already", to.display()),
+                    sha256: None,
+                    modified: modified_of(&existing),
+                });
+            }
+        }
+        match fs::rename(&from, &to) {
+            Ok(()) => Ok(FsPathResult {
+                path: to.to_string_lossy().into_owned(),
+            }),
+            Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+                Err(FsError::CrossDevice(format!(
+                    "{} and {} are on different devices",
+                    from.display(),
+                    to.display()
+                )))
+            }
+            Err(error) => Err(FsError::io("renaming", &from, &error)),
+        }
+    })
+    .await
+    .map_err(|error| FsError::Failed(format!("renaming failed: {error}")))?
+}
+
+#[cfg(unix)]
+fn same_entry(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    left.dev() == right.dev() && left.ino() == right.ino()
+}
+
+#[cfg(not(unix))]
+fn same_entry(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    false
+}
+
+/// `fs/remove` of `path`, which is absolute: a file or link, or a folder
+/// with everything below it. What can go goes; the first path that stayed
+/// fails it.
+pub(crate) async fn remove(path: PathBuf) -> FsResult<FsPathResult> {
+    tokio::task::spawn_blocking(move || {
+        if path.file_name().is_none() {
+            return Err(FsError::Invalid("`/` is never removed".into()));
+        }
+        let metadata =
+            fs::symlink_metadata(&path).map_err(|error| FsError::io("removing", &path, &error))?;
+        let mut stayed = None;
+        if metadata.is_dir() {
+            remove_tree(&path, &mut stayed);
+        } else if let Err(error) = fs::remove_file(&path) {
+            stayed = Some(FsError::io("removing", &path, &error));
+        }
+        match stayed {
+            Some(error) => Err(error),
+            None => Ok(FsPathResult {
+                path: path.to_string_lossy().into_owned(),
+            }),
+        }
+    })
+    .await
+    .map_err(|error| FsError::Failed(format!("removing failed: {error}")))?
+}
+
+/// Removes the folder `folder` and what is below it, never following a
+/// link; the first failure is kept in `stayed`, and the rest goes on.
+fn remove_tree(folder: &Path, stayed: &mut Option<FsError>) {
+    match fs::read_dir(folder) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(error) => {
+                        stayed.get_or_insert_with(|| FsError::io("reading", folder, &error));
+                        continue;
+                    }
+                };
+                let path = entry.path();
+                let is_folder = entry
+                    .file_type()
+                    .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink());
+                if is_folder {
+                    remove_tree(&path, stayed);
+                } else if let Err(error) = fs::remove_file(&path) {
+                    stayed.get_or_insert_with(|| FsError::io("removing", &path, &error));
+                }
+            }
+        }
+        Err(error) => {
+            stayed.get_or_insert_with(|| FsError::io("reading", folder, &error));
+            return;
+        }
+    }
+    if let Err(error) = fs::remove_dir(folder) {
+        stayed.get_or_insert_with(|| FsError::io("removing", folder, &error));
+    }
 }
 
 /// Moves everything in `from` into the folder `into`, replacing files and

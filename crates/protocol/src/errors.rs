@@ -1340,6 +1340,25 @@ error_codes! {
         hint: None,
         description: "An `fs/*` request failed: the path is missing or exists already, it could not be read or written, or the bytes written do not match the source.",
     }
+    FS_CONFLICT {
+        code: "fs_conflict",
+        rpc: APPLICATION_ERROR,
+        fields: [
+            optional("sha256", "The SHA-256 of the file now at the path, lowercase hex, when one is."),
+            optional("modified", "When what is at the path was last modified, RFC 3339 in UTC."),
+        ],
+        message: "Something else is at that path now.",
+        hint: Some("Reload it to see what is there, or replace it."),
+        description: "A write's `expect` no longer holds (the file changed, or something was made at the path), or a rename's destination exists; on `files.write`, the fields describe the file now there.",
+    }
+    FS_CROSS_DEVICE {
+        code: "fs_cross_device",
+        rpc: APPLICATION_ERROR,
+        fields: [],
+        message: "Those paths are on different devices: the move cannot be a rename.",
+        hint: None,
+        description: "`fs/rename` between two file systems, where `rename(2)` fails with `EXDEV`; the daemon moves by copy and remove instead.",
+    }
     FILES_UNAVAILABLE {
         code: "files_unavailable",
         rpc: APPLICATION_ERROR,

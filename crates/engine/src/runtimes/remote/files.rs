@@ -5,10 +5,11 @@
 use std::time::Duration;
 
 use cookie_agent_protocol::runtime_protocol::{
-    FsCopyParams, FsDirection, FsHandle, FsKind, FsListParams, FsListResult, FsMkdirParams,
-    FsMkdirResult, FsPrepareParams, FsPreparePathParams, FsPrepareResult, FsReadChunkParams,
-    FsReadChunkResult, FsReadOpenParams, FsReadOpenResult, FsWriteChunkParams, FsWriteCommitParams,
-    FsWriteOpenParams, FsWritten, method,
+    FsCopyParams, FsDirection, FsExpect, FsHandle, FsKind, FsListParams, FsListResult,
+    FsMkdirParams, FsMkdirResult, FsPathResult, FsPrepareParams, FsPreparePathParams,
+    FsPrepareResult, FsReadChunkParams, FsReadChunkResult, FsReadOpenParams, FsReadOpenResult,
+    FsRemoveParams, FsRenameParams, FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
+    FsWritten, method,
 };
 
 use super::{InstanceConnection, RuntimeClient};
@@ -79,14 +80,120 @@ impl RuntimeClient {
         path: &str,
         direction: FsDirection,
     ) -> Result<FsPrepareResult, String> {
+        self.fs_prepare_path_digest(path, direction, false).await
+    }
+
+    /// [`Self::fs_prepare_path`], with a file's SHA-256 when `digest` and
+    /// the runtime reports it (runtime protocol 1.21.0).
+    pub(crate) async fn fs_prepare_path_digest(
+        &self,
+        path: &str,
+        direction: FsDirection,
+        digest: bool,
+    ) -> Result<FsPrepareResult, String> {
         self.fs(
             method::FS_PREPARE_PATH,
             &FsPreparePathParams {
                 path: path.to_owned(),
                 direction,
+                digest,
             },
         )
         .await
+    }
+
+    /// Whether the runtime renames, removes, and checks a write's
+    /// `expect` (runtime protocol 1.21.0).
+    pub(crate) fn manages_files(&self) -> bool {
+        self.browse()
+            && self.protocol_version().is_some_and(|version| {
+                version
+                    .shared_minor(cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION)
+                    .is_some_and(|minor| minor >= 21)
+            })
+    }
+
+    /// `fs/*` with the runtime's coded failures told apart.
+    async fn fs_coded<P, R>(&self, method: &str, params: &P) -> Result<R, FsFault>
+    where
+        P: serde::Serialize + Sync,
+        R: serde::de::DeserializeOwned,
+    {
+        self.inner
+            .request_within(method, params, FS_REQUEST_DEADLINE)
+            .await
+            .map_err(|error| fs_fault(&self.inner.runtime_id, &error))
+    }
+
+    /// Opens a prepared route to write what `expect` says must be there.
+    pub(crate) async fn fs_write_open_expecting(
+        &self,
+        route: u64,
+        kind: FsKind,
+        overwrite: bool,
+        size: Option<u64>,
+        expect: Option<FsExpect>,
+    ) -> Result<u64, FsFault> {
+        let opened: FsHandle = self
+            .fs_coded(
+                method::FS_WRITE_OPEN,
+                &FsWriteOpenParams {
+                    route,
+                    kind,
+                    overwrite,
+                    size,
+                    expect,
+                },
+            )
+            .await?;
+        Ok(opened.handle)
+    }
+
+    /// `fs/write_commit` with a conflict told apart.
+    pub(crate) async fn fs_write_commit_coded(
+        &self,
+        handle: u64,
+        sha256: String,
+    ) -> Result<FsWritten, FsFault> {
+        self.fs_coded(
+            method::FS_WRITE_COMMIT,
+            &FsWriteCommitParams { handle, sha256 },
+        )
+        .await
+    }
+
+    /// Renames or moves `from` to `to` on the runtime (runtime protocol
+    /// 1.21.0).
+    pub(crate) async fn fs_rename(
+        &self,
+        from: &str,
+        to: &str,
+        replace: bool,
+    ) -> Result<FsPathResult, FsFault> {
+        self.fs_coded(
+            method::FS_RENAME,
+            &FsRenameParams {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                replace,
+            },
+        )
+        .await
+    }
+
+    /// Removes `path` permanently (runtime protocol 1.21.0). A large
+    /// folder takes long: no deadline.
+    pub(crate) async fn fs_remove(&self, path: &str) -> Result<FsPathResult, FsFault> {
+        self.inner
+            .peer
+            .request(
+                method::FS_REMOVE,
+                &FsRemoveParams {
+                    path: path.to_owned(),
+                },
+            )
+            .await
+            .map_err(|error| fs_fault(&self.inner.runtime_id, &error))
     }
 
     /// One folder's entries.
@@ -132,6 +239,7 @@ impl RuntimeClient {
                     kind,
                     overwrite,
                     size,
+                    expect: None,
                 },
             )
             .await?;
@@ -219,6 +327,60 @@ impl InstanceConnection {
                 },
             )
             .await
+    }
+}
+
+/// A failed `fs/*` request, its runtime's coded failures told apart.
+#[derive(Clone, Debug)]
+pub(crate) enum FsFault {
+    /// `fs_conflict`: what is at the path now.
+    Conflict {
+        detail: String,
+        sha256: Option<String>,
+        modified: Option<String>,
+    },
+    /// `fs_cross_device`.
+    CrossDevice(String),
+    Other(String),
+}
+
+impl std::fmt::Display for FsFault {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Conflict { detail, .. } | Self::CrossDevice(detail) | Self::Other(detail) => {
+                formatter.write_str(detail)
+            }
+        }
+    }
+}
+
+impl From<FsFault> for String {
+    fn from(fault: FsFault) -> Self {
+        fault.to_string()
+    }
+}
+
+fn fs_fault(runtime_id: &str, error: &cookie_agent_runtime_api::rpc::RpcError) -> FsFault {
+    let detail = fs_failure(runtime_id, error);
+    let cookie_agent_runtime_api::rpc::RpcError::Remote {
+        data: Some(data), ..
+    } = error
+    else {
+        return FsFault::Other(detail);
+    };
+    let text = |name: &str| {
+        data.get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    match data.get("code").and_then(serde_json::Value::as_str) {
+        Some("fs_conflict") => FsFault::Conflict {
+            detail,
+            sha256: text("sha256"),
+            modified: text("modified"),
+        },
+        Some("fs_cross_device") => FsFault::CrossDevice(detail),
+        _ => FsFault::Other(detail),
     }
 }
 

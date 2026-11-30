@@ -459,6 +459,7 @@ impl Workspace {
                 path,
                 offset,
                 max_bytes: Some(max_bytes),
+                digest: false,
             })
             .await
             .map_err(|error| crate::errors::describe_full(&error))

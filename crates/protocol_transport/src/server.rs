@@ -1374,6 +1374,21 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::FilesSaveAssetParams,
     ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault>;
+    /// Writes a whole file on a machine (`files.write`, client protocol 1.114.0).
+    async fn files_write(
+        &self,
+        params: cookie_agent_protocol::FilesWriteParams,
+    ) -> Result<cookie_agent_protocol::FilesWriteResult, ServerFault>;
+    /// Renames a file or folder on a machine (`files.rename`).
+    async fn files_rename(
+        &self,
+        params: cookie_agent_protocol::FilesRenameParams,
+    ) -> Result<cookie_agent_protocol::FilesRenameResult, ServerFault>;
+    /// Removes files and folders on a machine permanently (`files.remove`).
+    async fn files_remove(
+        &self,
+        params: cookie_agent_protocol::FilesRemoveParams,
+    ) -> Result<cookie_agent_protocol::FilesRemoveResult, ServerFault>;
     /// Where artifacts and assets are served over HTTP.
     async fn content_urls(
         &self,
@@ -2536,6 +2551,15 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::FILES_SAVE_ASSET_METHOD => {
             value(server.files_save_asset(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_WRITE_METHOD => {
+            value(server.files_write(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_RENAME_METHOD => {
+            value(server.files_rename(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_REMOVE_METHOD => {
+            value(server.files_remove(decode(params)?).await?)
         }
         cookie_agent_protocol::ARTIFACT_THUMBNAIL_METHOD => {
             value(server.artifact_thumbnail(decode(params)?).await?)

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `files.write` put in place.",
+  "properties": {
+    "modified": {
+      "description": "RFC 3339 in UTC.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Absolute and normalized lexically.",
+      "type": "string"
+    },
+    "sha256": {
+      "description": "Its SHA-256, lowercase hex, which the next write expects.",
+      "type": "string"
+    },
+    "size": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path",
+    "sha256",
+    "size"
+  ],
+  "title": "FilesWriteResult",
+  "type": "object"
+}

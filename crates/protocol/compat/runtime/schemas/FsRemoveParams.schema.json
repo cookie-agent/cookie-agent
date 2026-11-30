@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/remove` (runtime protocol 1.21.0): removes a file or link, or a\nfolder with everything below it, permanently. A link is removed, never\nwhat it leads to.",
+  "properties": {
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FsRemoveParams",
+  "type": "object"
+}

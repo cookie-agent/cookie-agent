@@ -48,6 +48,13 @@
       "minimum": 0,
       "type": "integer"
     },
+    "sha256": {
+      "description": "A file's SHA-256, lowercase hex, with `fs/prepare_path`'s `digest`\n(runtime protocol 1.21.0).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "size": {
       "description": "A file's size in bytes.",
       "format": "uint64",

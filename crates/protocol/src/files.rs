@@ -5,7 +5,8 @@
 //! by a machine, which the daemon serves through a runtime of it that
 //! reports `browse`, or by one runtime; with `session` (1.113.0), a runtime
 //! the session's tree reaches, a temporary runtime's own container
-//! included.
+//! included. With 1.114.0 it also changes them: `files.write`,
+//! `files.rename`, and `files.remove`.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,11 @@ pub const FILES_READ_METHOD: &str = "files.read";
 pub const FILES_URLS_METHOD: &str = "files.urls";
 pub const FILES_MKDIR_METHOD: &str = "files.mkdir";
 pub const FILES_SAVE_ASSET_METHOD: &str = "files.save_asset";
+pub const FILES_WRITE_METHOD: &str = "files.write";
+pub const FILES_RENAME_METHOD: &str = "files.rename";
+pub const FILES_REMOVE_METHOD: &str = "files.remove";
+/// The most bytes one `files.write` writes, decoded.
+pub const FILES_WRITE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// The most bytes one `files.read` returns.
 pub const FILES_READ_MAX_BYTES: u64 = 1024 * 1024;
 /// The most items one `files.urls` names.
@@ -181,6 +187,11 @@ pub struct FilesReadParams {
     /// At most [`FILES_READ_MAX_BYTES`], which is also the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<u64>,
+    /// Also report the whole file's SHA-256, for a file of at most
+    /// [`FILES_WRITE_MAX_BYTES`], which a later `files.write` expects
+    /// (client protocol 1.114.0).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub digest: bool,
 }
 
 /// The bytes `files.read` read.
@@ -197,6 +208,9 @@ pub struct FilesReadResult {
     pub media_type: String,
     /// No bytes of the file follow these.
     pub eof: bool,
+    /// With `digest`: the whole file's SHA-256, lowercase hex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// `files.urls`: HTTP addresses of files, under `/m/`.
@@ -304,4 +318,108 @@ pub struct FilesSaveAssetParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesSaveAssetResult {
     pub asset: crate::Asset,
+}
+
+/// What a `files.write` expects at its path (client protocol 1.114.0).
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesExpect {
+    /// The file must still hold this content: the SHA-256 `files.read`
+    /// reported, lowercase hex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Nothing may be at the path: a new file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub absent: bool,
+}
+
+/// `files.write`: a whole file, written in place once it has all arrived.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesWriteParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
+    /// Absolute, or starting with `~`.
+    pub path: String,
+    /// The whole file, standard base64, at most [`FILES_WRITE_MAX_BYTES`]
+    /// decoded.
+    pub data: String,
+    /// Checked just before the file is put in place; a mismatch answers
+    /// `fs_conflict` with what is there now. Without it the file is
+    /// replaced whatever it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<FilesExpect>,
+}
+
+/// What `files.write` put in place.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesWriteResult {
+    /// Absolute and normalized lexically.
+    pub path: String,
+    /// Its SHA-256, lowercase hex, which the next write expects.
+    pub sha256: String,
+    pub size: u64,
+    /// RFC 3339 in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+}
+
+/// `files.rename`: a new name in the same folder.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesRenameParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
+    /// Absolute, or starting with `~`.
+    pub path: String,
+    /// The new name: no `/`, not `.` or `..`. Something already named so
+    /// answers `fs_conflict`.
+    pub name: String,
+}
+
+/// What `files.rename` renamed to.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesRenameResult {
+    /// Absolute and normalized lexically.
+    pub path: String,
+}
+
+/// `files.remove`: files and folders, with everything below them,
+/// permanently.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesRemoveParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
+    /// Each absolute, or starting with `~`.
+    #[schemars(length(min = 1, max = FILES_URLS_MAX))]
+    pub paths: Vec<String>,
+}
+
+/// What `files.remove` removed, and what it could not.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesRemoveResult {
+    pub removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<FilesRemoveFailure>,
+}
+
+/// A path `files.remove` could not remove, or not all of.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesRemoveFailure {
+    pub path: String,
+    /// The system's reason, naming the first path that stayed.
+    pub error: String,
 }

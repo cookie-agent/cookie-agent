@@ -13,10 +13,12 @@ use std::{
 
 use base64::Engine as _;
 use cookie_agent_protocol::{
-    FILES_READ_MAX_BYTES, FileEntry, FilesListParams, FilesListResult, FilesMkdirParams,
-    FilesMkdirResult, FilesReadParams, FilesReadResult, FilesSaveAssetParams, FilesSaveAssetResult,
-    MachineName, RuntimeId, SessionId,
-    runtime_protocol::{FsDirection, FsKind, FsListParams, MAX_FS_CHUNK_BYTES},
+    FILES_READ_MAX_BYTES, FILES_WRITE_MAX_BYTES, FileEntry, FilesListParams, FilesListResult,
+    FilesMkdirParams, FilesMkdirResult, FilesReadParams, FilesReadResult, FilesRemoveFailure,
+    FilesRemoveParams, FilesRemoveResult, FilesRenameParams, FilesRenameResult,
+    FilesSaveAssetParams, FilesSaveAssetResult, FilesWriteParams, FilesWriteResult, MachineName,
+    RuntimeId, SessionId,
+    runtime_protocol::{FsDirection, FsExpect, FsKind, FsListParams, MAX_FS_CHUNK_BYTES},
 };
 
 use super::{Engine, EngineError};
@@ -41,6 +43,32 @@ pub enum FilesError {
     /// The runtime could not do it; the system's reason.
     #[error("{0}")]
     Failed(String),
+    /// A write's `expect` no longer holds, or a rename's new name is
+    /// taken: what is at the path now.
+    #[error("{detail}")]
+    Conflict {
+        detail: String,
+        sha256: Option<String>,
+        modified: Option<String>,
+    },
+}
+
+impl From<crate::runtimes::FsFault> for FilesError {
+    fn from(fault: crate::runtimes::FsFault) -> Self {
+        match fault {
+            crate::runtimes::FsFault::Conflict {
+                detail,
+                sha256,
+                modified,
+            } => Self::Conflict {
+                detail,
+                sha256,
+                modified,
+            },
+            crate::runtimes::FsFault::CrossDevice(detail)
+            | crate::runtimes::FsFault::Other(detail) => Self::Failed(detail),
+        }
+    }
 }
 
 /// The runtime a request reaches, and what clients show of it.
@@ -235,10 +263,11 @@ impl Engine {
             .unwrap_or(FILES_READ_MAX_BYTES)
             .clamp(1, FILES_READ_MAX_BYTES);
         let offset = params.offset;
-        let mut stream = FileStream::open(
+        let mut stream = FileStream::open_digest(
             reached.client,
             reached.runtime.as_str(),
             &params.path,
+            params.digest,
             |_| (offset, Some(max)),
         )
         .await?;
@@ -253,6 +282,7 @@ impl Engine {
             modified: stream.modified.clone(),
             media_type: stream.media_type.clone(),
             eof,
+            sha256: stream.sha256.clone(),
         })
     }
 
@@ -274,6 +304,200 @@ impl Engine {
             .await
             .map_err(FilesError::Failed)?;
         Ok(FilesMkdirResult { path: made.path })
+    }
+
+    /// The runtime `params` names, when it can change its files.
+    async fn files_manager(
+        &self,
+        machine: Option<&MachineName>,
+        runtime: Option<&RuntimeId>,
+        session: Option<SessionId>,
+    ) -> Result<FilesRuntime, FilesError> {
+        let reached = self.files_runtime(machine, runtime, session).await?;
+        if !reached.client.manages_files() {
+            return Err(FilesError::Unavailable(format!(
+                "runtime `{}` can list files but not change them (runtime protocol 1.21.0 \
+                 and later can): update it",
+                reached.runtime
+            )));
+        }
+        Ok(reached)
+    }
+
+    /// `files.write`: the whole file, put in place once it has arrived
+    /// and `expect` still holds.
+    pub async fn files_write(
+        &self,
+        params: FilesWriteParams,
+    ) -> Result<FilesWriteResult, EngineError> {
+        use sha2::{Digest as _, Sha256};
+
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(params.data.as_bytes())
+            .map_err(|error| FilesError::Invalid(format!("data is not base64: {error}")))?;
+        if data.len() as u64 > FILES_WRITE_MAX_BYTES {
+            return Err(FilesError::Invalid(format!(
+                "a file written at once holds at most {} MiB",
+                FILES_WRITE_MAX_BYTES / (1024 * 1024)
+            ))
+            .into());
+        }
+        let reached = self
+            .files_manager(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
+            .await?;
+        let client = &reached.client;
+        let prepared = client
+            .fs_prepare_path(&params.path, FsDirection::Write)
+            .await
+            .map_err(FilesError::Failed)?;
+        if prepared.kind == Some(FsKind::Folder) {
+            client.fs_close(prepared.route).await;
+            return Err(FilesError::Failed(format!("{} is a folder", prepared.path)).into());
+        }
+        let expect = params.expect.map(|expect| FsExpect {
+            sha256: expect.sha256,
+            absent: expect.absent,
+        });
+        let overwrite = expect.is_none();
+        let handle = match client
+            .fs_write_open_expecting(
+                prepared.route,
+                FsKind::File,
+                overwrite,
+                Some(data.len() as u64),
+                expect,
+            )
+            .await
+        {
+            Ok(handle) => handle,
+            Err(fault) => {
+                client.fs_close(prepared.route).await;
+                return Err(FilesError::from(fault).into());
+            }
+        };
+        let digest = Sha256::digest(&data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let mut offset = 0;
+        for chunk in data.chunks(MAX_FS_CHUNK_BYTES as usize) {
+            if let Err(error) = client
+                .fs_write_chunk(
+                    handle,
+                    offset,
+                    base64::engine::general_purpose::STANDARD.encode(chunk),
+                )
+                .await
+            {
+                client.fs_close(handle).await;
+                return Err(FilesError::Failed(error).into());
+            }
+            offset += chunk.len() as u64;
+        }
+        let written = client
+            .fs_write_commit_coded(handle, digest.clone())
+            .await
+            .map_err(FilesError::from)?;
+        let modified = match client
+            .fs_prepare_path(&written.path, FsDirection::Read)
+            .await
+        {
+            Ok(prepared) => {
+                client.fs_close(prepared.route).await;
+                prepared.modified
+            }
+            Err(_) => None,
+        };
+        eprintln!(
+            "cookie-agent: files: wrote {} on {} ({} bytes)",
+            written.path,
+            reached.runtime,
+            data.len()
+        );
+        Ok(FilesWriteResult {
+            path: written.path,
+            sha256: digest,
+            size: data.len() as u64,
+            modified,
+        })
+    }
+
+    /// `files.rename`: a new name in the same folder.
+    pub async fn files_rename(
+        &self,
+        params: FilesRenameParams,
+    ) -> Result<FilesRenameResult, EngineError> {
+        let name = params.name.trim();
+        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+            return Err(FilesError::Invalid(format!(
+                "{name:?} is not a name: no `/`, and not `.` or `..`"
+            ))
+            .into());
+        }
+        let reached = self
+            .files_manager(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
+            .await?;
+        let from = params.path.trim_end_matches('/');
+        let Some((folder, _)) = from.rsplit_once('/') else {
+            return Err(FilesError::Invalid(format!("{from} names no file or folder")).into());
+        };
+        let to = format!("{folder}/{name}");
+        let renamed = reached
+            .client
+            .fs_rename(from, &to, false)
+            .await
+            .map_err(FilesError::from)?;
+        eprintln!(
+            "cookie-agent: files: renamed {from} to {} on {}",
+            renamed.path, reached.runtime
+        );
+        Ok(FilesRenameResult { path: renamed.path })
+    }
+
+    /// `files.remove`: each path permanently, what can go going.
+    pub async fn files_remove(
+        &self,
+        params: FilesRemoveParams,
+    ) -> Result<FilesRemoveResult, EngineError> {
+        let reached = self
+            .files_manager(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
+            .await?;
+        let mut removed = Vec::new();
+        let mut failed = Vec::new();
+        for path in params.paths {
+            match reached.client.fs_remove(&path).await {
+                Ok(done) => {
+                    eprintln!(
+                        "cookie-agent: files: removed {} on {}",
+                        done.path, reached.runtime
+                    );
+                    removed.push(done.path);
+                }
+                Err(fault) => {
+                    eprintln!(
+                        "cookie-agent: files: could not remove {path} on {}: {fault}",
+                        reached.runtime
+                    );
+                    failed.push(FilesRemoveFailure {
+                        path,
+                        error: fault.to_string(),
+                    });
+                }
+            }
+        }
+        Ok(FilesRemoveResult { removed, failed })
     }
 
     /// `files.save_asset`: the file or folder at `path` saved as an asset of
@@ -396,6 +620,8 @@ pub struct FileStream {
     /// RFC 3339 in UTC.
     pub modified: Option<String>,
     pub media_type: String,
+    /// The whole file's SHA-256, when asked for and the runtime gave it.
+    pub sha256: Option<String>,
     /// The first chunk, read to tell the media type; [`Self::take_first`]
     /// hands it out.
     first: Option<Vec<u8>>,
@@ -408,8 +634,18 @@ impl FileStream {
         path: &str,
         part: impl FnOnce(u64) -> (u64, Option<u64>) + Send,
     ) -> Result<Self, FilesError> {
+        Self::open_digest(client, runtime, path, false, part).await
+    }
+
+    async fn open_digest(
+        client: RuntimeClient,
+        runtime: &str,
+        path: &str,
+        digest: bool,
+        part: impl FnOnce(u64) -> (u64, Option<u64>) + Send,
+    ) -> Result<Self, FilesError> {
         let prepared = client
-            .fs_prepare_path(path, FsDirection::Read)
+            .fs_prepare_path_digest(path, FsDirection::Read, digest && client.manages_files())
             .await
             .map_err(FilesError::Failed)?;
         if prepared.kind != Some(FsKind::File) {
@@ -432,6 +668,7 @@ impl FileStream {
             size,
             modified,
             media_type: String::new(),
+            sha256: prepared.sha256.clone(),
             first: None,
         };
         let first = stream.next().await?.unwrap_or_default();

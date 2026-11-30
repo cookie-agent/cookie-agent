@@ -2897,6 +2897,7 @@ impl PreparedExecutor for RemoteExecutor {
 #[cfg(test)]
 mod corpus_tests;
 mod files;
+pub(crate) use files::FsFault;
 mod net;
 #[cfg(test)]
 mod tests;

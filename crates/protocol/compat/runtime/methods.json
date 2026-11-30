@@ -164,6 +164,22 @@
     {
       "direction": "from_daemon",
       "kind": "request",
+      "method": "fs/remove",
+      "params": "FsRemoveParams",
+      "params_role": "information",
+      "result": "FsPathResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
+      "method": "fs/rename",
+      "params": "FsRenameParams",
+      "params_role": "information",
+      "result": "FsPathResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
       "method": "fs/write_chunk",
       "params": "FsWriteChunkParams",
       "params_role": "information",

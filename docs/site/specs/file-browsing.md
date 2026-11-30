@@ -870,3 +870,18 @@ Phase 4 (no protocol change). Where the code differs:
   Ctrl+O only when the runtime browses.
 - **A double click** is a second click on the same row within half a
   second.
+
+Phase 5, changing (client protocol 1.114.0, runtime protocol 1.21.0).
+Where the code differs:
+
+- **`files.rename` takes a `name`**, the new name in the same folder,
+  rather than a `to` path, so a rename can never move a file.
+- **A file's SHA-256 is asked for**: `files.read` and `fs/prepare_path`
+  take `digest`, so the `/m/` route and previews do not hash every file
+  they read.
+- **`files.write` without `expect`** replaces the file whatever it holds;
+  the editor always sends one.
+- **Changing needs runtime protocol 1.21.0** by version: an older runtime
+  that browses answers `files_unavailable`.
+- **The daemon log line** names the path, the runtime, and how it ended;
+  the engine does not know the connection, so the line does not name it.

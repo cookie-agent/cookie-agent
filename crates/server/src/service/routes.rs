@@ -2201,6 +2201,36 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
+    async fn files_write(
+        &self,
+        params: cookie_agent_protocol::FilesWriteParams,
+    ) -> Result<cookie_agent_protocol::FilesWriteResult> {
+        self.engine
+            .files_write(params)
+            .await
+            .map_err(protocol_fault)
+    }
+
+    async fn files_rename(
+        &self,
+        params: cookie_agent_protocol::FilesRenameParams,
+    ) -> Result<cookie_agent_protocol::FilesRenameResult> {
+        self.engine
+            .files_rename(params)
+            .await
+            .map_err(protocol_fault)
+    }
+
+    async fn files_remove(
+        &self,
+        params: cookie_agent_protocol::FilesRemoveParams,
+    ) -> Result<cookie_agent_protocol::FilesRemoveResult> {
+        self.engine
+            .files_remove(params)
+            .await
+            .map_err(protocol_fault)
+    }
+
     async fn content_urls(
         &self,
         params: cookie_agent_protocol::ContentUrlsParams,

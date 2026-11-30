@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `1.113.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `1.114.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -370,10 +370,13 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `forward_share.create` | `forward`, `expiry`, `reuse?` (since 1.110.0) | The `share` (`ForwardShare`) and whether it is new |
 | `content.urls` | `targets`: up to 64 of `{ type: "artifact", session_id, sha256, name? }` or `{ type: "asset", store, asset }` (since 1.108.0; see [Folders](#folders)) | `urls`, one per target: `{ path, sha256, main? }` or `null` |
 | `files.list` | `machine` or `runtime`, `path`, `hidden?`, `filter?`, `folders_only?`, `marks?` (since 1.112.0; see [Files](#files)) | `machine?`, `runtime`, `path`, `home?`, `parent?`, `entries`, `total`, `truncated` |
-| `files.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB; since 1.112.0) | `data` (base64), `size`, `modified?`, `media_type`, `eof` |
+| `files.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB; since 1.112.0), `digest?` (since 1.114.0) | `data` (base64), `size`, `modified?`, `media_type`, `eof`, with `digest` `sha256?` |
 | `files.urls` | `machine` or `runtime`, `items`: up to 64 of `{ path, scope? }` (`file` or `folder`; since 1.112.0) | `urls`, one per item: `{ path, base?, expires_at }` or `null` |
 | `files.mkdir` | `machine` or `runtime`, `path` (since 1.112.0) | `path` of the new folder |
 | `files.save_asset` | `machine` or `runtime`, `session`, `path`, `scope?` (`session`, the default, or `project`), `title?` (since 1.113.0) | The `asset` |
+| `files.write` | `machine` or `runtime`, `path`, `data` (base64, at most 8 MiB decoded), `expect?`: `{ sha256 }` or `{ absent: true }` (since 1.114.0) | `path`, `sha256`, `size`, `modified?` |
+| `files.rename` | `machine` or `runtime`, `path`, `name` (the new name in the same folder; since 1.114.0) | `path` |
+| `files.remove` | `machine` or `runtime`, `paths` (1 to 64; since 1.114.0) | `removed`, and `failed?`: `{ path, error }` |
 | `artifact.thumbnail` | Session ID, `sha256` (since 1.105.0; see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
 | `attachment.delivery` | Session ID, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (since 1.105.0; see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
 | `assets.list` | `store` (since 1.67.0; see [Assets](#assets)) | The store's `assets`, newest first |
@@ -1059,14 +1062,29 @@ applies: the user acts.
 - **`files.save_asset`** (since 1.113.0) saves a file, or a folder with
   everything below it, as an asset of `session`'s tree (or of its project
   with `scope: project`), titled after the file unless `title` says.
+- **`files.write`** (since 1.114.0) writes a whole file of at most
+  8 MiB, put in place once it has arrived; a replaced file keeps its mode.
+  `expect` is checked just before: `sha256` (what `files.read` with
+  `digest` reported) says the file must still hold that content, and
+  `absent` that nothing may be at the path, for a new file. A mismatch
+  answers `fs_conflict` with the `sha256` and `modified` of what is there
+  now. Without `expect` the file is replaced whatever it holds.
+- **`files.rename`** (since 1.114.0) gives a file or folder a new `name`
+  in its folder; a name that is taken answers `fs_conflict`.
+- **`files.remove`** (since 1.114.0) removes each path permanently, a
+  folder with everything below it and a link without what it leads to;
+  what it could not remove is in `failed`, naming the first path that
+  stayed. Clients ask before they send it.
+- **Changing** needs a runtime of runtime protocol 1.21.0; an older one
+  answers `files_unavailable`. The daemon log has a line for every change.
 - **`session`** (since 1.113.0, every `files.*` request): with `runtime`,
   a runtime that runs one process per session tree (a temporary runtime)
   is reached in that tree's process, and its `/m/` URLs name it as
   `<runtime>~<session>`.
 
 Failures: `files_unavailable` (the machine or runtime is unknown, not
-connected, or cannot browse), `ambiguous_machine`, and `files_failed` with
-the system's reason.
+connected, or cannot browse), `ambiguous_machine`, `fs_conflict`, and
+`files_failed` with the system's reason.
 
 ### Forwards
 

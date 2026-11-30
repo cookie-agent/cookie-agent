@@ -1,0 +1,42 @@
+{
+  "$defs": {
+    "FilesRemoveFailure": {
+      "description": "A path `files.remove` could not remove, or not all of.",
+      "properties": {
+        "error": {
+          "description": "The system's reason, naming the first path that stayed.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "error"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `files.remove` removed, and what it could not.",
+  "properties": {
+    "failed": {
+      "items": {
+        "$ref": "#/$defs/FilesRemoveFailure"
+      },
+      "type": "array"
+    },
+    "removed": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "removed"
+  ],
+  "title": "FilesRemoveResult",
+  "type": "object"
+}

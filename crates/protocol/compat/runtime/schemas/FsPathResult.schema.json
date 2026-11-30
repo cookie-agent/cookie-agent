@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/rename`'s and `fs/remove`'s answer.",
+  "properties": {
+    "path": {
+      "description": "The path renamed to, or removed, absolute and normalized lexically.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FsPathResult",
+  "type": "object"
+}

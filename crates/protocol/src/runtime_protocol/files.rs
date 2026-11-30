@@ -67,7 +67,15 @@ pub struct FsPreparePathParams {
     /// fails.
     pub path: String,
     pub direction: FsDirection,
+    /// Also report a file's [`FsPrepareResult::sha256`], when it is at
+    /// most [`MAX_FS_DIGEST_BYTES`] (runtime protocol 1.21.0).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub digest: bool,
 }
+
+/// The largest file whose SHA-256 `fs/prepare_path` reports with
+/// `digest`: as large as `files.write` writes.
+pub const MAX_FS_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
 
 /// What `fs/prepare` resolved.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
@@ -95,6 +103,10 @@ pub struct FsPrepareResult {
     /// (runtime protocol 1.20.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
+    /// A file's SHA-256, lowercase hex, with `fs/prepare_path`'s `digest`
+    /// (runtime protocol 1.21.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// `fs/read_open`.
@@ -171,6 +183,23 @@ pub struct FsWriteOpenParams {
     /// The bytes to come, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// What must be at the destination, checked at the open and again at
+    /// the commit, just before the file is put in place; a mismatch fails
+    /// with `fs_conflict` (runtime protocol 1.21.0). `sha256` replaces the
+    /// file without `overwrite`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<FsExpect>,
+}
+
+/// What a write expects at its destination (runtime protocol 1.21.0).
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsExpect {
+    /// The file must still hold this content: its SHA-256, lowercase hex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    /// Nothing may be at the path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub absent: bool,
 }
 
 /// `fs/close`, and the result of `fs/write_open`.
@@ -326,5 +355,35 @@ pub struct FsMkdirParams {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct FsMkdirResult {
     /// Absolute and normalized lexically.
+    pub path: String,
+}
+
+/// `fs/rename` (runtime protocol 1.21.0): renames or moves a file, folder,
+/// or link within the runtime's files with one `rename(2)`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsRenameParams {
+    /// Absolute, or starting with `~`.
+    pub from: String,
+    /// Absolute, or starting with `~`; its folder must exist.
+    pub to: String,
+    /// Replace what is at `to`; without it an existing `to` fails with
+    /// `fs_conflict`. Across devices it fails with `fs_cross_device`.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// `fs/rename`'s and `fs/remove`'s answer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsPathResult {
+    /// The path renamed to, or removed, absolute and normalized lexically.
+    pub path: String,
+}
+
+/// `fs/remove` (runtime protocol 1.21.0): removes a file or link, or a
+/// folder with everything below it, permanently. A link is removed, never
+/// what it leads to.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsRemoveParams {
+    /// Absolute, or starting with `~`.
     pub path: String,
 }
