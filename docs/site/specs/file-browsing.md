@@ -834,3 +834,24 @@ Phase 2 (no protocol change). Where the code differs:
   *Go to end* on a text preview, which shows its first 1 MiB with a note.
 - **The workspace picker** opens over its button where the window has no
   room below it, and as a sheet at the foot of a phone's screen.
+
+Phase 3 (client protocol 1.113.0). Where the code differs:
+
+- **`session` on every `files.*` request**, so a session's Files tab
+  reaches a temporary runtime's own container: the daemon resolves the
+  runtime in the session tree's process, and `/m/` names it as
+  `<runtime>~<session>`, which the key covers.
+- **`files.save_asset` names the session** whose store gets the asset
+  (`scope` picks the project's instead), since an asset's stamp names the
+  session that saved it; the Files view uses the open session and says so
+  when none is open.
+- **Paths in tool rows** link for calls hinted `file_read`, `file_write`,
+  or `file_edit` (cookie's `read`, `write`, and `edit`, and the ACP
+  agents' calls of those kinds), by their primary argument; `transfer`
+  names two places and stays text.
+- **The bottom bar's workspace** opens the Files tab when the daemon
+  browses files; the session's runtimes stay in its ⋮ menu.
+- **Attachment cards** of `<attach src>` show *Show in folder* beside
+  *Share link*.
+- **Mention in chat** puts the path in the composer, followed by
+  "on <machine>" when the file is not on the session's machine.

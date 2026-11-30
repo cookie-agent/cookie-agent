@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `1.112.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `1.113.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -373,6 +373,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `files.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB; since 1.112.0) | `data` (base64), `size`, `modified?`, `media_type`, `eof` |
 | `files.urls` | `machine` or `runtime`, `items`: up to 64 of `{ path, scope? }` (`file` or `folder`; since 1.112.0) | `urls`, one per item: `{ path, base?, expires_at }` or `null` |
 | `files.mkdir` | `machine` or `runtime`, `path` (since 1.112.0) | `path` of the new folder |
+| `files.save_asset` | `machine` or `runtime`, `session`, `path`, `scope?` (`session`, the default, or `project`), `title?` (since 1.113.0) | The `asset` |
 | `artifact.thumbnail` | Session ID, `sha256` (since 1.105.0; see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
 | `attachment.delivery` | Session ID, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (since 1.105.0; see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
 | `assets.list` | `store` (since 1.67.0; see [Assets](#assets)) | The store's `assets`, newest first |
@@ -1055,6 +1056,13 @@ applies: the user acts.
   public listener.
 - **`files.mkdir`** makes one folder, whose parent exists, for the
   workspace picker's *New folder*.
+- **`files.save_asset`** (since 1.113.0) saves a file, or a folder with
+  everything below it, as an asset of `session`'s tree (or of its project
+  with `scope: project`), titled after the file unless `title` says.
+- **`session`** (since 1.113.0, every `files.*` request): with `runtime`,
+  a runtime that runs one process per session tree (a temporary runtime)
+  is reached in that tree's process, and its `/m/` URLs name it as
+  `<runtime>~<session>`.
 
 Failures: `files_unavailable` (the machine or runtime is unknown, not
 connected, or cannot browse), `ambiguous_machine`, and `files_failed` with

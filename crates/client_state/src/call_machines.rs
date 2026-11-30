@@ -38,6 +38,13 @@ impl RuntimeMachines {
         )
     }
 
+    /// The machine `runtime` belongs to, or its own ID when the listing
+    /// knows no machine for it.
+    #[must_use]
+    pub fn machine_name(&self, runtime: &RuntimeId) -> String {
+        self.name(runtime)
+    }
+
     /// The name `runtime` goes by: its machine's, or its own ID when the
     /// listing knows no machine for it.
     fn name(&self, runtime: &RuntimeId) -> String {

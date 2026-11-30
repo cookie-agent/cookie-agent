@@ -2870,6 +2870,19 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.open_memory_at(url);
                 }
             }
+            "open-file" => {
+                if let Some(path) = target.get_attribute("data-file-path") {
+                    match target.get_attribute("data-file-runtime") {
+                        Some(runtime) => workspace.open_file_link(&runtime, &path),
+                        None => workspace.open_file_on_machine(
+                            target
+                                .get_attribute("data-file-machine")
+                                .filter(|machine| !machine.is_empty()),
+                            &path,
+                        ),
+                    }
+                }
+            }
             "deferred-prompt" => workspace.panel.set(Some(Panel::DeferredPrompt)),
             "event-copy" => {
                 if let Some(id) = target
@@ -4466,8 +4479,20 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                     // The first chip to give way when the row runs short.
                     class=format!("{} compact:hidden", CHIP.replace("shrink-0", "shrink"))
                     aria-label=format!("Runtimes: {places}")
-                    title=format!("Works in {places} (click for the runtimes)")
-                    on:click=move |_| workspace.run_command(Command::Runtime)
+                    title=move || if workspace.has_files.get() {
+                        format!("Works in {places} (click for its files)")
+                    } else {
+                        format!("Works in {places} (click for the runtimes)")
+                    }
+                    // The session's files (docs/site/specs/file-browsing.md
+                    // section 7.3); its runtimes are in the ⋮ menu.
+                    on:click=move |_| {
+                        if workspace.has_files.get_untracked() {
+                            workspace.run_command(Command::Files);
+                        } else {
+                            workspace.run_command(Command::Runtime);
+                        }
+                    }
                 >
                     // Each runtime in its machine's colour, as on the
                     // session rows; the folder when there are none.
@@ -4626,7 +4651,7 @@ const fn chip_of(panel: Panel) -> Option<&'static str> {
 /// The session panel's tabs (docs/site/specs/quiet-ink.md, D5): the sheets
 /// about the open session, each opened through its command as the
 /// Session commands sheet opens it, with what it reads.
-const SESSION_TABS: [(Panel, Command, &str, icons::Icon); 10] = [
+const SESSION_TABS: [(Panel, Command, &str, icons::Icon); 11] = [
     (Panel::Usage, Command::Usage, "Usage", icondata::LuCoins),
     (
         Panel::Permissions,
@@ -4670,6 +4695,12 @@ const SESSION_TABS: [(Panel, Command, &str, icons::Icon); 10] = [
         Command::Forwards,
         "Forwards",
         icondata::LuArrowRightLeft,
+    ),
+    (
+        Panel::Files,
+        Command::Files,
+        "Files",
+        icondata::LuFolderOpen,
     ),
     (
         Panel::Events,
@@ -4976,6 +5007,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
         Some(Panel::Schedules) => "Schedules",
         Some(Panel::Webhooks) => "Webhooks",
         Some(Panel::Forwards) => "Forwards",
+        Some(Panel::Files) => "Files",
         Some(Panel::Skills) => "Skills",
         Some(Panel::Permissions) => "Permissions",
         Some(Panel::Message) => {
@@ -5097,6 +5129,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                             Some(Panel::Schedules) => session_schedules::schedules_sheet(workspace).into_any(),
                             Some(Panel::Webhooks) => session_schedules::webhooks_sheet(workspace).into_any(),
                             Some(Panel::Forwards) => forwards::forwards_sheet(workspace).into_any(),
+                            Some(Panel::Files) => files::files_sheet(workspace).into_any(),
                             Some(Panel::Skills) => skills_sheet(workspace).into_any(),
                             Some(Panel::Permissions) => permissions_sheet(workspace).into_any(),
                             Some(Panel::Message) => message_sheet(workspace).into_any(),

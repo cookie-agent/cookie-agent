@@ -40,10 +40,18 @@
       "type": "string"
     },
     "runtime": {
-      "description": "One runtime, for a machine whose runtimes do not share files.",
+      "description": "One runtime: for a machine whose runtimes do not share files.",
       "maxLength": 32,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "session": {
+      "description": "The session whose tree reaches `runtime`, for a runtime that runs\none process per session tree (client protocol 1.113.0).",
+      "format": "uuid",
       "type": [
         "string",
         "null"

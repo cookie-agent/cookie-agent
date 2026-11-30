@@ -518,6 +518,7 @@ mod tests {
         "files.read",
         "files.urls",
         "files.mkdir",
+        "files.save_asset",
         "webhooks.create",
         "webhooks.update",
         "webhooks.delete",

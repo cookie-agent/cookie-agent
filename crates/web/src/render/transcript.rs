@@ -2377,8 +2377,9 @@ struct ToolHeader<'a> {
     header: &'a str,
     /// How much of `header` is the title (`header_title_len`).
     title_len: usize,
-    /// Where in `header` the memory URL it links starts, and the URL.
-    link: Option<(usize, &'a str)>,
+    /// Where in `header` the link it holds starts, what it shows, and what
+    /// a click opens: a memory, or a file of the call's machine.
+    link: Option<(usize, &'a str, HeaderLink)>,
     chevron: &'a str,
     icon: &'a str,
     progress: Option<&'a str>,
@@ -2386,6 +2387,34 @@ struct ToolHeader<'a> {
     status: &'a str,
     approval: &'a str,
     background: &'a str,
+}
+
+/// What a tool row's header links to.
+#[derive(Clone)]
+enum HeaderLink {
+    /// The Memory view, at the memory the URL names.
+    Memory,
+    /// The session's Files tab, at the file the call works on: its path as
+    /// the call names it, and the runtime it ran on.
+    File { path: String, runtime: String },
+}
+
+impl HeaderLink {
+    /// The link's button: `shown` is the text the header shows.
+    fn button(&self, shown: &str, class: &str) -> String {
+        match self {
+            Self::Memory => format!(
+                "<button type=\"button\" data-action=\"open-memory\" data-memory-url=\"{url}\" title=\"Open it in Memory\" class=\"{class}\" data-memory-link>{url}</button>",
+                url = escape(shown),
+            ),
+            Self::File { path, runtime } => format!(
+                "<button type=\"button\" data-action=\"open-file\" data-file-path=\"{}\" data-file-runtime=\"{}\" title=\"Show it in Files\" class=\"{class}\" data-file-link>{}</button>",
+                escape(path),
+                escape(runtime),
+                escape(shown),
+            ),
+        }
+    }
 }
 
 /// A tool's title with its code spans drawn without their backticks: an
@@ -2420,6 +2449,29 @@ fn header_text(header: &str, title_len: usize) -> String {
 }
 
 impl ToolHeader<'_> {
+    /// The header's text, with the file a file tool works on as a link
+    /// inside it: a click on it opens the file, anywhere else toggles the
+    /// row, and the row's text reads as one line.
+    fn header_html(&self) -> String {
+        let Some((at, shown, HeaderLink::File { path, runtime })) = &self.link else {
+            return header_text(self.header, self.title_len);
+        };
+        let (at, end) = (*at, *at + shown.len());
+        if end > self.header.len() {
+            return header_text(self.header, self.title_len);
+        }
+        // The text before and after the path keeps its parts: the title as
+        // the verb, the rest as the argument.
+        let before = header_text(&self.header[..at], self.title_len.min(at));
+        let after = header_text(&self.header[end..], self.title_len.saturating_sub(end));
+        format!(
+            "{before}<span role=\"link\" data-action=\"open-file\" data-file-path=\"{}\" data-file-runtime=\"{}\" title=\"Show it in Files\" class=\"cursor-pointer text-fg-2 underline decoration-dotted underline-offset-2 hover:text-accent\" data-file-link>{}</span>{after}",
+            escape(path),
+            escape(runtime),
+            escape(shown),
+        )
+    }
+
     /// A folded call's header: one line, cut to fit, its machine, status
     /// and buttons at the end.
     fn folded(&self) -> String {
@@ -2445,12 +2497,12 @@ impl ToolHeader<'_> {
             })
             .unwrap_or_default();
         let toggle = match self.link {
-            None => format!(
+            None | Some((_, _, HeaderLink::File { .. })) => format!(
                 "<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-[0.8125rem] hover:bg-hover active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span>{progress}<span class=\"flex-1\"></span>{machine}{status}</button>",
-                header_text(self.header, self.title_len),
+                self.header_html(),
             ),
-            Some((at, url)) => {
-                let suffix = self.header[at + url.len()..].trim();
+            Some((at, shown, ref link)) => {
+                let suffix = self.header[at + shown.len()..].trim();
                 let suffix = if suffix.is_empty() {
                     String::new()
                 } else {
@@ -2459,10 +2511,13 @@ impl ToolHeader<'_> {
                         escape(suffix)
                     )
                 };
+                let button = link.button(
+                    shown,
+                    "ml-2 min-h-11 min-w-0 shrink truncate rounded-md px-1 text-left font-mono text-sm underline decoration-dotted underline-offset-2 hover:bg-press active:bg-surface-2",
+                );
                 format!(
-                    "<div class=\"flex min-w-0 flex-1 items-center rounded-lg hover:bg-hover\" data-header-row><button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" class=\"flex min-h-11 min-w-0 shrink items-center gap-2 rounded-l-lg py-1 pl-2 text-left font-mono text-sm active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span></button><button type=\"button\" data-action=\"open-memory\" data-memory-url=\"{url}\" title=\"Open it in Memory\" class=\"ml-2 min-h-11 min-w-0 shrink truncate rounded-md px-1 text-left font-mono text-sm underline decoration-dotted underline-offset-2 hover:bg-press active:bg-surface-2\" data-memory-link>{url}</button><button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" tabindex=\"-1\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-r-lg py-1 pr-2 pl-2 text-left font-mono text-sm active:bg-press\">{suffix}{progress}<span class=\"flex-1\"></span>{machine}{status}</button></div>",
+                    "<div class=\"flex min-w-0 flex-1 items-center rounded-lg hover:bg-hover\" data-header-row><button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" class=\"flex min-h-11 min-w-0 shrink items-center gap-2 rounded-l-lg py-1 pl-2 text-left font-mono text-sm active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span></button>{button}<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" tabindex=\"-1\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-r-lg py-1 pr-2 pl-2 text-left font-mono text-sm active:bg-press\">{suffix}{progress}<span class=\"flex-1\"></span>{machine}{status}</button></div>",
                     escape(self.header[..at].trim_end()),
-                    url = escape(url),
                 )
             }
         };
@@ -2511,25 +2566,25 @@ impl ToolHeader<'_> {
             "<span class=\"mr-2 inline-flex w-[0.625rem] indent-0 align-top\">{chevron}</span><span class=\"mr-2 inline-flex w-[0.8125rem] indent-0 align-top\">{icon}</span>"
         );
         let (title, marker) = match self.link {
-            None => (
-                format!(
-                    "<span data-header>{}</span>",
-                    header_text(self.header, self.title_len)
-                ),
+            None | Some((_, _, HeaderLink::File { .. })) => (
+                format!("<span data-header>{}</span>", self.header_html()),
                 "",
             ),
-            Some((at, url)) => {
-                let suffix = self.header[at + url.len()..].trim();
+            Some((at, shown, ref link)) => {
+                let suffix = self.header[at + shown.len()..].trim();
                 let suffix = if suffix.is_empty() {
                     String::new()
                 } else {
                     format!(" <span>{}</span>", escape(suffix))
                 };
+                let button = link.button(
+                    shown,
+                    "pointer-events-auto rounded-md px-1 indent-0 text-left underline decoration-dotted underline-offset-2 hover:bg-press active:bg-surface-2",
+                );
                 (
                     format!(
-                        "<span data-header>{}</span> <button type=\"button\" data-action=\"open-memory\" data-memory-url=\"{url}\" title=\"Open it in Memory\" class=\"pointer-events-auto rounded-md px-1 indent-0 text-left underline decoration-dotted underline-offset-2 hover:bg-press active:bg-surface-2\" data-memory-link>{url}</button>{suffix}",
+                        "<span data-header>{}</span> {button}{suffix}",
                         escape(self.header[..at].trim_end()),
-                        url = escape(url),
                     ),
                     " data-header-row",
                 )
@@ -2635,9 +2690,28 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
     let header = tool_header_text(view, tool);
     // A memory the call names is a link to the Memory view inside the
     // header, a click target of its own between the parts that toggle.
-    let link = tool
-        .memory_url()
-        .and_then(|url| header.find(url).map(|at| (at, url)));
+    // So is the file a file tool works on, which opens in the session's
+    // Files tab (docs/site/specs/file-browsing.md section 7.3).
+    let shown_path = tool.file_path().and_then(|path| {
+        let runtime = cookie_agent_client_state::call_machines::call_runtime(tool)?;
+        let shown = crate::places::paths_under_home(path, view.homes.get(runtime));
+        Some((path.to_owned(), runtime.to_string(), shown))
+    });
+    let link = match tool.memory_url() {
+        Some(url) => header.find(url).map(|at| (at, url, HeaderLink::Memory)),
+        None => shown_path.as_ref().and_then(|(path, runtime, shown)| {
+            header.find(shown.as_str()).map(|at| {
+                (
+                    at,
+                    shown.as_str(),
+                    HeaderLink::File {
+                        path: path.clone(),
+                        runtime: runtime.clone(),
+                    },
+                )
+            })
+        }),
+    };
     let title_len = header_title_len(view, tool, &header);
     let parts = ToolHeader {
         id: &id,

@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.113.0
+
+- `files.save_asset` saves a file or folder of a machine as an asset of a
+  session's tree, or of its project ([Files](protocol.md#files)); every
+  `files.*` request takes an optional `session`, which reaches a runtime
+  that runs one process per session tree in that tree's process, and the
+  `/m/` route names such a process as `<runtime>~<session>`.
+
 ## 1.112.0
 
 - Browsing a machine's files ([file browsing spec](../specs/file-browsing.md),

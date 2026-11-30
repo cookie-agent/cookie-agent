@@ -3,10 +3,11 @@
 //! shown, its listing, the file previewed, and the folders opened lately.
 //! The view is `crate::views::files`.
 
-use cookie_agent_client_state::files::{FilesPlace, place_of, places};
+use cookie_agent_client_state::files::{FilesPlace, join, place_of, places};
 use cookie_agent_protocol::{
-    FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams, FilesReadResult, FilesUrl,
-    FilesUrlItem, FilesUrlScope, FilesUrlsParams, MachineName, RuntimeId,
+    FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams, FilesReadResult,
+    FilesSaveAssetParams, FilesUrl, FilesUrlItem, FilesUrlScope, FilesUrlsParams, MachineName,
+    RuntimeId, SessionId,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -22,11 +23,14 @@ pub enum FilesSort {
     Modified,
 }
 
-/// What the Files view shows.
+/// What a Files listing shows: the Files view's, or a session's Files tab's.
 #[derive(Clone, Copy)]
 pub struct FilesState {
-    /// The place browsed, by [`FilesPlace::key`].
+    /// The place browsed, by [`FilesPlace::key`]; the view's choice.
     pub place: RwSignal<Option<String>>,
+    /// A place set from outside: the session tab's, whatever the machines
+    /// list.
+    pub fixed: RwSignal<Option<FilesPlace>>,
     /// The folder shown, absolute; `None` until the first listing.
     pub path: RwSignal<Option<String>>,
     /// The folder's listing, or why it could not be read.
@@ -40,6 +44,8 @@ pub struct FilesState {
     pub typing: RwSignal<bool>,
     /// A listing is on its way.
     pub loading: RwSignal<bool>,
+    /// The entry the keyboard is on, by name.
+    pub cursor: RwSignal<Option<String>>,
     /// Counts listings, so only the latest lands.
     pub read: StoredValue<u64>,
 }
@@ -48,6 +54,7 @@ impl Default for FilesState {
     fn default() -> Self {
         Self {
             place: RwSignal::new(None),
+            fixed: RwSignal::new(None),
             path: RwSignal::new(None),
             listing: RwSignal::new(None),
             selected: RwSignal::new(None),
@@ -56,6 +63,7 @@ impl Default for FilesState {
             sort: RwSignal::new(FilesSort::Name),
             typing: RwSignal::new(false),
             loading: RwSignal::new(false),
+            cursor: RwSignal::new(None),
             read: StoredValue::new(0),
         }
     }
@@ -69,11 +77,11 @@ fn recent_key(place: &str) -> String {
 /// How many folders the browser keeps per place.
 const RECENT_KEPT: usize = 6;
 
-/// The `machine`/`runtime` a place's requests name.
-pub fn names(place: &FilesPlace) -> (Option<MachineName>, Option<RuntimeId>) {
+/// The `machine`, `runtime`, and `session` a place's requests name.
+pub fn names(place: &FilesPlace) -> (Option<MachineName>, Option<RuntimeId>, Option<SessionId>) {
     match &place.runtime {
-        Some(runtime) => (None, Some(runtime.clone())),
-        None => (Some(place.machine.clone()), None),
+        Some(runtime) => (None, Some(runtime.clone()), place.session),
+        None => (Some(place.machine.clone()), None, None),
     }
 }
 
@@ -89,11 +97,19 @@ impl Workspace {
         })
     }
 
-    /// The place browsed: the one chosen, else the first that can be
-    /// browsed.
+    /// The Files view's place.
     pub fn files_place(self) -> Option<FilesPlace> {
+        self.files_place_of(self.files)
+    }
+
+    /// The place `state` browses: its fixed one, else the one chosen, else
+    /// the first that can be browsed.
+    pub fn files_place_of(self, state: FilesState) -> Option<FilesPlace> {
+        if let Some(fixed) = state.fixed.get() {
+            return Some(fixed);
+        }
         let all = self.files_places();
-        let chosen = self.files.place.get();
+        let chosen = state.place.get();
         chosen
             .and_then(|key| place_of(&all, &key).cloned())
             .or_else(|| all.into_iter().find(|place| place.unavailable.is_none()))
@@ -131,46 +147,54 @@ impl Workspace {
         self.list_files();
     }
 
-    /// Opens folder `path` of the place browsed.
+    /// Opens folder `path` of the Files view's place.
     pub fn files_cd(self, path: String) {
-        self.files.path.set(Some(path));
-        self.files.selected.set(None);
-        self.files.filter.set(String::new());
-        self.files.typing.set(false);
-        self.list_files();
+        self.files_cd_in(self.files, path);
     }
 
-    /// Reads the folder shown, waiting for the machines when they are not
-    /// listed yet.
+    /// Opens folder `path` of `state`'s place.
+    pub fn files_cd_in(self, state: FilesState, path: String) {
+        state.path.set(Some(path));
+        state.selected.set(None);
+        state.cursor.set(None);
+        state.filter.set(String::new());
+        state.typing.set(false);
+        self.list_files_in(state);
+    }
+
+    /// Reads the Files view's folder.
     pub fn list_files(self) {
+        self.list_files_in(self.files);
+    }
+
+    /// Reads `state`'s folder; before the machines are read, the view lists
+    /// once they are.
+    pub fn list_files_in(self, state: FilesState) {
         let Some(client) = self.client() else {
             return;
         };
-        // Before the machines are read, the view lists once they are.
-        let Some(place) = self.files_place() else {
+        let Some(place) = self.files_place_of(state) else {
             return;
         };
         if let Some(reason) = &place.unavailable {
-            self.files.listing.set(Some(Err(reason.clone())));
+            state.listing.set(Some(Err(reason.clone())));
             return;
         }
-        let (machine, runtime) = names(&place);
-        let path = self
-            .files
-            .path
-            .get_untracked()
-            .unwrap_or_else(|| "~".to_owned());
-        let filter = self.files.filter.get_untracked();
-        let hidden = self.files.hidden.get_untracked();
-        let read = self.files.read.with_value(|read| read + 1);
-        self.files.read.set_value(read);
-        self.files.loading.set(true);
+        let (machine, runtime, session) = names(&place);
+        let path = state.path.get_untracked().unwrap_or_else(|| "~".to_owned());
+        let filter = state.filter.get_untracked();
+        let hidden = state.hidden.get_untracked();
+        let read = state.read.with_value(|read| read + 1);
+        state.read.set_value(read);
+        state.loading.set(true);
         let key = place.key();
+        let fixed = state.fixed.with_untracked(Option::is_some);
         spawn_local(async move {
             let result = client
                 .files_list(FilesListParams {
                     machine,
                     runtime,
+                    session,
                     path,
                     hidden,
                     filter: Some(filter).filter(|filter| !filter.is_empty()),
@@ -179,24 +203,201 @@ impl Workspace {
                 })
                 .await
                 .map_err(|error| crate::errors::describe_full(&error));
-            if self.files.read.get_value() != read {
+            if state.read.get_value() != read {
                 return;
             }
-            self.files.loading.set(false);
+            state.loading.set(false);
             if let Ok(listing) = &result {
-                self.files.path.set(Some(listing.path.clone()));
-                remember_recent(&key, &listing.path);
-                if self.files.place.get_untracked().is_none() {
-                    self.files.place.set(Some(key));
+                state.path.set(Some(listing.path.clone()));
+                if !fixed {
+                    remember_recent(&key, &listing.path);
+                    if state.place.get_untracked().is_none() {
+                        state.place.set(Some(key.clone()));
+                    }
+                    // The address says what the view shows, so a reload or
+                    // Back returns to it.
+                    let mut fragment = url::form_urlencoded::Serializer::new(String::new());
+                    fragment.append_pair("files", &key);
+                    fragment.append_pair("path", &listing.path);
+                    browser::replace_fragment(&format!("#{}", fragment.finish()));
                 }
             }
-            self.files.listing.set(Some(result));
+            state.listing.set(Some(result));
         });
     }
 
-    /// Previews file `name` of the folder shown.
+    /// Previews file `name` of the Files view's folder.
     pub fn files_select(self, name: Option<String>) {
         self.files.selected.set(name);
+    }
+
+    /// The places of the open session: each runtime it attaches at a
+    /// workspace, reached through the session, with that workspace.
+    pub fn session_file_places(self) -> Vec<(FilesPlace, String)> {
+        let Some(session_id) = self.selected.get() else {
+            return Vec::new();
+        };
+        let root = self.tree_root.get().unwrap_or(session_id);
+        let machines = self.runtime_machines.get();
+        let listed = self.lists_attachments.get();
+        self.sessions.with(|sessions| {
+            sessions
+                .iter()
+                .find(|session| session.session_id == root)
+                .map(|session| crate::places::places(session, listed))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|place| {
+                    let runtime = RuntimeId::new(place.runtime_id?).ok()?;
+                    let machine = machines.as_ref().map_or_else(
+                        || runtime.to_string(),
+                        |machines| machines.machine_name(&runtime),
+                    );
+                    let machine = MachineName::new(&machine)
+                        .or_else(|_| MachineName::new(runtime.as_str()))
+                        .ok()?;
+                    Some((
+                        FilesPlace {
+                            machine,
+                            runtime: Some(runtime),
+                            unavailable: None,
+                            session: Some(session_id),
+                        },
+                        place.workspace,
+                    ))
+                })
+                .collect()
+        })
+    }
+
+    /// Opens the session's Files tab at its first workspace.
+    pub fn open_session_files_tab(self) {
+        let places = self.session_file_places();
+        match places.into_iter().next() {
+            Some((place, workspace)) => self.open_session_files(place, workspace, None),
+            None => {
+                self.session_files.fixed.set(None);
+                self.session_files.listing.set(Some(Err(
+                    "This session works in no workspace: attach a runtime to browse its files"
+                        .to_owned(),
+                )));
+                self.panel.set(Some(super::Panel::Files));
+            }
+        }
+    }
+
+    /// Opens the session's Files tab at file `path` of runtime `runtime`, as
+    /// a call named it: a relative path is under the session's workspace on
+    /// that runtime.
+    pub fn open_file_link(self, runtime: &str, path: &str) {
+        let Ok(runtime) = RuntimeId::new(runtime) else {
+            return;
+        };
+        let places = self.session_file_places();
+        let found = places
+            .into_iter()
+            .find(|(place, _)| place.runtime.as_ref() == Some(&runtime));
+        let (place, workspace) = match found {
+            Some((place, workspace)) => (place, Some(workspace)),
+            None => {
+                let machine = self.runtime_machines.get_untracked().map_or_else(
+                    || runtime.to_string(),
+                    |machines| machines.machine_name(&runtime),
+                );
+                let Ok(machine) =
+                    MachineName::new(&machine).or_else(|_| MachineName::new(runtime.as_str()))
+                else {
+                    return;
+                };
+                (
+                    FilesPlace {
+                        machine,
+                        runtime: Some(runtime),
+                        unavailable: None,
+                        session: self.selected.get_untracked(),
+                    },
+                    None,
+                )
+            }
+        };
+        let absolute = path.starts_with(['/', '~', '\\']) || path.as_bytes().get(1) == Some(&b':');
+        let full = match workspace {
+            Some(workspace) if !absolute => join(&workspace, path.trim_start_matches("./")),
+            _ => path.to_owned(),
+        };
+        let (folder, name) = match full.rsplit_once('/') {
+            Some(("", name)) => ("/".to_owned(), name.to_owned()),
+            Some((folder, name)) => (folder.to_owned(), name.to_owned()),
+            None => (full.clone(), String::new()),
+        };
+        self.open_session_files(place, folder, Some(name).filter(|name| !name.is_empty()));
+    }
+
+    /// Opens the session's Files tab at file `path` of `machine` (the
+    /// session's first when `None`), as an `<attach>` tag named it.
+    pub fn open_file_on_machine(self, machine: Option<String>, path: &str) {
+        let places = self.session_file_places();
+        let found = match &machine {
+            Some(machine) => places
+                .into_iter()
+                .find(|(place, _)| place.machine.as_str() == machine),
+            None => places.into_iter().next(),
+        };
+        match found {
+            Some((place, _)) => {
+                let runtime = place
+                    .runtime
+                    .map(|runtime| runtime.to_string())
+                    .unwrap_or_default();
+                self.open_file_link(&runtime, path);
+            }
+            // A machine the session does not work on: the Files view.
+            None => {
+                let (folder, name) = match path.rsplit_once('/') {
+                    Some(("", name)) => ("/".to_owned(), Some(name.to_owned())),
+                    Some((folder, name)) => (folder.to_owned(), Some(name.to_owned())),
+                    None => (path.to_owned(), None),
+                };
+                self.open_files(machine, Some(folder), name);
+            }
+        }
+    }
+
+    /// Puts file `path` of `place` in the composer, naming its machine when
+    /// it is not the session's, and shows the chat.
+    pub fn mention_file(self, place: &FilesPlace, path: &str) {
+        let own = self
+            .session_file_places()
+            .into_iter()
+            .next()
+            .map(|(own, _)| own.machine);
+        let text = if own.as_ref() == Some(&place.machine) {
+            path.to_owned()
+        } else {
+            format!("{path} on {}", place.machine)
+        };
+        self.composer.update(|composer| {
+            if !composer.is_empty() && !composer.ends_with([' ', '\n']) {
+                composer.push(' ');
+            }
+            composer.push_str(&text);
+        });
+        if self.view.get_untracked() != View::Chat {
+            self.open_view(View::Chat, None);
+        }
+        self.status.set(format!("Mentioned {path} in the composer"));
+    }
+
+    /// Opens the session's Files tab on `place` at `path`, with `file`
+    /// previewed.
+    pub fn open_session_files(self, place: FilesPlace, path: String, file: Option<String>) {
+        let state = self.session_files;
+        state.fixed.set(Some(place));
+        state.path.set(Some(path));
+        state.filter.set(String::new());
+        state.selected.set(file);
+        self.panel.set(Some(super::Panel::Files));
+        self.list_files_in(state);
     }
 
     /// Where `paths` of `place` are served over HTTP, with the daemon's
@@ -212,11 +413,12 @@ impl Workspace {
         let Some(client) = self.client().filter(|_| !base.is_empty()) else {
             return vec![None; count];
         };
-        let (machine, runtime) = names(place);
+        let (machine, runtime, session) = names(place);
         let answer = client
             .files_urls(FilesUrlsParams {
                 machine,
                 runtime,
+                session,
                 items: items
                     .into_iter()
                     .map(|(path, scope)| FilesUrlItem { path, scope })
@@ -248,11 +450,12 @@ impl Workspace {
         max_bytes: u64,
     ) -> Result<FilesReadResult, String> {
         let client = self.client().ok_or_else(|| "not connected".to_owned())?;
-        let (machine, runtime) = names(place);
+        let (machine, runtime, session) = names(place);
         client
             .files_read(FilesReadParams {
                 machine,
                 runtime,
+                session,
                 path,
                 offset,
                 max_bytes: Some(max_bytes),
@@ -270,11 +473,12 @@ impl Workspace {
         hidden: bool,
     ) -> Result<FilesListResult, String> {
         let client = self.client().ok_or_else(|| "not connected".to_owned())?;
-        let (machine, runtime) = names(place);
+        let (machine, runtime, session) = names(place);
         client
             .files_list(FilesListParams {
                 machine,
                 runtime,
+                session,
                 path,
                 hidden,
                 filter: None,
@@ -289,15 +493,45 @@ impl Workspace {
     /// folder; the answer is the folder's path.
     pub async fn files_mkdir(self, place: &FilesPlace, path: String) -> Result<String, String> {
         let client = self.client().ok_or_else(|| "not connected".to_owned())?;
-        let (machine, runtime) = names(place);
+        let (machine, runtime, session) = names(place);
         client
             .files_mkdir(FilesMkdirParams {
                 machine,
                 runtime,
+                session,
                 path,
             })
             .await
             .map(|made| made.path)
+            .map_err(|error| crate::errors::describe_full(&error))
+    }
+}
+
+impl Workspace {
+    /// Saves the file or folder `path` of `place` as an asset of the open
+    /// session's tree; the answer is its title.
+    pub async fn files_save_asset(
+        self,
+        place: &FilesPlace,
+        path: String,
+    ) -> Result<String, String> {
+        let client = self.client().ok_or_else(|| "not connected".to_owned())?;
+        let session = place
+            .session
+            .or_else(|| self.selected.get_untracked())
+            .ok_or_else(|| "open a session to save into its assets".to_owned())?;
+        let (machine, runtime, _) = names(place);
+        client
+            .files_save_asset(FilesSaveAssetParams {
+                machine,
+                runtime,
+                session,
+                path,
+                scope: cookie_agent_protocol::AssetScope::default(),
+                title: None,
+            })
+            .await
+            .map(|saved| saved.asset.title)
             .map_err(|error| crate::errors::describe_full(&error))
     }
 }

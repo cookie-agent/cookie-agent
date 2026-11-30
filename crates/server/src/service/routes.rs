@@ -2154,9 +2154,19 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::FilesUrlsResult> {
         let (runtime, home) = self
             .engine
-            .files_runtime_id(params.machine.as_ref(), params.runtime.as_ref())
+            .files_runtime_id(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
             .await
             .map_err(protocol_fault)?;
+        // A per-session runtime's process is the session's tree's: its URLs
+        // name the session too.
+        let reach = super::files_pages::Reach {
+            runtime,
+            session: params.session.filter(|_| params.runtime.is_some()),
+        };
         let Some(token) = self.shared.token.get().cloned() else {
             return Ok(cookie_agent_protocol::FilesUrlsResult {
                 urls: vec![None; params.items.len()],
@@ -2166,11 +2176,19 @@ impl ServerProtocol for Server {
             urls: params
                 .items
                 .iter()
-                .map(|item| {
-                    super::files_pages::url(token.as_str(), &runtime, home.as_deref(), item)
-                })
+                .map(|item| super::files_pages::url(token.as_str(), &reach, home.as_deref(), item))
                 .collect(),
         })
+    }
+
+    async fn files_save_asset(
+        &self,
+        params: cookie_agent_protocol::FilesSaveAssetParams,
+    ) -> Result<cookie_agent_protocol::FilesSaveAssetResult> {
+        self.engine
+            .files_save_asset(params)
+            .await
+            .map_err(protocol_fault)
     }
 
     async fn files_mkdir(

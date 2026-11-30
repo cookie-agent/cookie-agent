@@ -444,6 +444,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "files.save_asset",
+      "params": "FilesSaveAssetParams",
+      "params_role": "command",
+      "result": "FilesSaveAssetResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "files.urls",
       "params": "FilesUrlsParams",
       "params_role": "command",

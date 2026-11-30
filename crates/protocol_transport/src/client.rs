@@ -1408,6 +1408,16 @@ impl Client {
             .await
     }
 
+    /// Saves a file or folder of a machine as an asset
+    /// (`files.save_asset`, client protocol 1.113.0).
+    pub async fn files_save_asset(
+        &self,
+        params: cookie_agent_protocol::FilesSaveAssetParams,
+    ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_SAVE_ASSET_METHOD, &params)
+            .await
+    }
+
     /// Where artifacts and assets are served over HTTP (`content.urls`,
     /// client protocol 1.108.0).
     pub async fn content_urls(

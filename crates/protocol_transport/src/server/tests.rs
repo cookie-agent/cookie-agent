@@ -961,6 +961,12 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::FilesMkdirResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn files_save_asset(
+        &self,
+        _: cookie_agent_protocol::FilesSaveAssetParams,
+    ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn content_urls(
         &self,
         _: cookie_agent_protocol::ContentUrlsParams,

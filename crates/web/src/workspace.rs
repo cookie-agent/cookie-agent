@@ -113,6 +113,9 @@ pub enum Panel {
     Webhooks,
     /// The open session's tree's forwards.
     Forwards,
+    /// The files of the session's machines
+    /// (docs/site/specs/file-browsing.md section 7.2).
+    Files,
     Skills,
     Permissions,
     /// The permission mode picker.
@@ -500,6 +503,8 @@ pub struct Workspace {
     pub has_files: RwSignal<bool>,
     /// The Files view's place, folder, listing, and preview.
     pub files: files::FilesState,
+    /// The session panel's Files tab's.
+    pub session_files: files::FilesState,
     /// Whether the daemon keeps forwards (client protocol 1.109.0).
     pub has_forwards: RwSignal<bool>,
     /// `forwards.list`: read on connect and on every `forwards.changed`;
@@ -858,6 +863,7 @@ impl Workspace {
             webhook_event: RwSignal::new(None),
             has_files: RwSignal::new(false),
             files: files::FilesState::default(),
+            session_files: files::FilesState::default(),
             has_forwards: RwSignal::new(false),
             forwards: RwSignal::new(None),
             forward_selected: RwSignal::new(None),
@@ -2299,6 +2305,7 @@ impl Workspace {
             crons: self.has_crons.get(),
             webhooks: self.has_webhooks.get(),
             forwards: self.has_forwards.get(),
+            files: self.has_files.get(),
         }
     }
 
@@ -2308,6 +2315,7 @@ impl Workspace {
             crons: self.has_crons.get_untracked(),
             webhooks: self.has_webhooks.get_untracked(),
             forwards: self.has_forwards.get_untracked(),
+            files: self.has_files.get_untracked(),
         }
     }
 
@@ -3369,6 +3377,7 @@ impl Workspace {
                 self.poll_forwards();
                 self.panel.set(Some(Panel::Forwards));
             }
+            Command::Files => self.open_session_files_tab(),
             Command::Runtime => self.open_runtimes(),
             Command::Permissions => self.open_permissions(),
             Command::Usage => {

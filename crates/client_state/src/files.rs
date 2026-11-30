@@ -3,7 +3,7 @@
 //! daemon offers it, the places to browse, a folder's breadcrumbs, and how
 //! a file is previewed.
 
-use cookie_agent_protocol::{MachineName, MachinesListResult, RuntimeId, SemVer};
+use cookie_agent_protocol::{MachineName, MachinesListResult, RuntimeId, SemVer, SessionId};
 
 /// The client protocol minor from which the daemon serves `files.*`.
 pub const FILES_MINOR: u32 = 112;
@@ -28,6 +28,10 @@ pub struct FilesPlace {
     pub runtime: Option<RuntimeId>,
     /// Why it cannot be browsed now; `None` when it can.
     pub unavailable: Option<String>,
+    /// The session whose tree reaches `runtime`: a session's Files tab
+    /// names it, so a runtime that runs a process per session tree is
+    /// reached in that tree's process (client protocol 1.113.0).
+    pub session: Option<SessionId>,
 }
 
 impl FilesPlace {
@@ -83,6 +87,7 @@ pub fn places(machines: &MachinesListResult) -> Vec<FilesPlace> {
                     machine: machine.name.clone(),
                     runtime: Some(runtime.runtime_id.clone()),
                     unavailable: None,
+                    session: None,
                 });
             }
             continue;
@@ -101,6 +106,7 @@ pub fn places(machines: &MachinesListResult) -> Vec<FilesPlace> {
             machine: machine.name.clone(),
             runtime: None,
             unavailable,
+            session: None,
         });
     }
     places

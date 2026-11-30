@@ -243,6 +243,25 @@ impl ToolCallState {
         is_memory_url(argument).then_some(argument)
     }
 
+    /// The file a call reads, writes, or edits, as its primary argument
+    /// names it, which clients link to the file in their file browsers
+    /// (`docs/site/specs/file-browsing.md` section 7.3): only for a call
+    /// whose hint says it works on a file, and one line.
+    pub fn file_path(&self) -> Option<&str> {
+        let hint = self.presentation.hint.as_ref()?;
+        if !matches!(
+            hint.rendered(),
+            cookie_agent_protocol::ToolHint::FILE_READ
+                | cookie_agent_protocol::ToolHint::FILE_WRITE
+                | cookie_agent_protocol::ToolHint::FILE_EDIT
+        ) {
+            return None;
+        }
+        let argument = self.presentation.primary_argument.as_ref()?.as_str().trim();
+        (!argument.is_empty() && !argument.contains('\n') && !is_memory_url(argument))
+            .then_some(argument)
+    }
+
     /// The progress a running call shows, unless its header already says
     /// it (an ACP agent's progress repeats the command its title runs).
     pub fn shown_progress(&self) -> Option<&str> {

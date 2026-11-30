@@ -1,8 +1,11 @@
 //! Browsing a machine's files (client protocol 1.112.0,
 //! `docs/site/specs/file-browsing.md` section 5): `files.list`,
-//! `files.read`, `files.urls`, and `files.mkdir`, for owner connections
-//! only. Each names where to act by a machine, which the daemon serves
-//! through a runtime of it that reports `browse`, or by one runtime.
+//! `files.read`, `files.urls`, `files.mkdir`, and (1.113.0)
+//! `files.save_asset`, for owner connections only. Each names where to act
+//! by a machine, which the daemon serves through a runtime of it that
+//! reports `browse`, or by one runtime; with `session` (1.113.0), a runtime
+//! the session's tree reaches, a temporary runtime's own container
+//! included.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,7 @@ pub const FILES_LIST_METHOD: &str = "files.list";
 pub const FILES_READ_METHOD: &str = "files.read";
 pub const FILES_URLS_METHOD: &str = "files.urls";
 pub const FILES_MKDIR_METHOD: &str = "files.mkdir";
+pub const FILES_SAVE_ASSET_METHOD: &str = "files.save_asset";
 /// The most bytes one `files.read` returns.
 pub const FILES_READ_MAX_BYTES: u64 = 1024 * 1024;
 /// The most items one `files.urls` names.
@@ -27,9 +31,13 @@ pub struct FilesListParams {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineName>,
-    /// One runtime, for a machine whose runtimes do not share files.
+    /// One runtime: for a machine whose runtimes do not share files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeId>,
+    /// The session whose tree reaches `runtime`, for a runtime that runs
+    /// one process per session tree (client protocol 1.113.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
     /// Absolute, or starting with `~`, the runtime's home.
     pub path: String,
     /// List names that start with `.`.
@@ -161,6 +169,10 @@ pub struct FilesReadParams {
     pub machine: Option<MachineName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeId>,
+    /// The session whose tree reaches `runtime`, for a runtime that runs
+    /// one process per session tree (client protocol 1.113.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
     /// Absolute, or starting with `~`.
     pub path: String,
     /// The first byte to read.
@@ -195,6 +207,10 @@ pub struct FilesUrlsParams {
     pub machine: Option<MachineName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeId>,
+    /// The session whose tree reaches `runtime`, for a runtime that runs
+    /// one process per session tree (client protocol 1.113.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
     #[schemars(length(max = FILES_URLS_MAX))]
     pub items: Vec<FilesUrlItem>,
 }
@@ -249,6 +265,10 @@ pub struct FilesMkdirParams {
     pub machine: Option<MachineName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<RuntimeId>,
+    /// The session whose tree reaches `runtime`, for a runtime that runs
+    /// one process per session tree (client protocol 1.113.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
     /// Absolute, or starting with `~`.
     pub path: String,
 }
@@ -257,4 +277,31 @@ pub struct FilesMkdirParams {
 pub struct FilesMkdirResult {
     /// The new folder, absolute.
     pub path: String,
+}
+
+/// `files.save_asset` (client protocol 1.113.0): a file or folder of a
+/// machine saved as an asset of `session`'s tree, or of its project.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesSaveAssetParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    /// The session whose assets get it; it also reaches a runtime that runs
+    /// one process per session tree.
+    pub session: crate::SessionId,
+    /// Absolute, or starting with `~`.
+    pub path: String,
+    /// The session tree's own (the default), or the project's.
+    #[serde(default)]
+    pub scope: crate::AssetScope,
+    /// The asset's title; the file's name when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesSaveAssetResult {
+    pub asset: crate::Asset,
 }

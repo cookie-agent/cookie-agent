@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "AssetScope": {
+      "description": "Who an asset belongs to: the session tree that wrote it, or every\nsession of its project (section 4.1).",
+      "enum": [
+        "session",
+        "project"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.save_asset` (client protocol 1.113.0): a file or folder of a\nmachine saved as an asset of `session`'s tree, or of its project.",
+  "properties": {
+    "machine": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    },
+    "runtime": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scope": {
+      "$ref": "#/$defs/AssetScope",
+      "default": "session",
+      "description": "The session tree's own (the default), or the project's."
+    },
+    "session": {
+      "description": "The session whose assets get it; it also reaches a runtime that runs\none process per session tree.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "title": {
+      "description": "The asset's title; the file's name when absent.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "session",
+    "path"
+  ],
+  "title": "FilesSaveAssetParams",
+  "type": "object"
+}

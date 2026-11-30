@@ -113,6 +113,10 @@ enum CardSource {
     Artifact {
         sha256: String,
         key: Option<AttachKey>,
+        /// The file the tag read, and its machine when the tag named one:
+        /// *Show in folder* opens it (`docs/site/specs/file-browsing.md`
+        /// section 7.3).
+        origin: Option<(String, Option<String>)>,
     },
 }
 
@@ -159,6 +163,7 @@ impl CardFile {
             source: CardSource::Artifact {
                 sha256: sha256.to_owned(),
                 key: None,
+                origin: None,
             },
         }
     }
@@ -205,7 +210,7 @@ impl CardFile {
                 escape(&block.sha256),
                 escape(block.handle.as_str()),
             ),
-            CardSource::Artifact { sha256, key } => format!(
+            CardSource::Artifact { sha256, key, .. } => format!(
                 "data-asset=\"artifact\" data-asset-sha=\"{sha}\" data-artifact-sha=\"{sha}\" data-artifact-bytes=\"{}\"{} data-asset-name=\"{}\" {common}",
                 self.byte_length,
                 key.map(|key| format!(" data-attach-key=\"{}\"", key.attribute()))
@@ -221,9 +226,28 @@ impl CardFile {
     /// (`docs/site/specs/share-links.md` section 7.1).
     fn corner(&self) -> String {
         format!(
-            "{}{}",
+            "{}{}{}",
+            self.folder_button(SHARE_CORNER),
             self.share_button(SHARE_CORNER),
             self.corner_button(CORNER)
+        )
+    }
+
+    /// *Show in folder* of a file a tag read from a machine, with the
+    /// classes `class`; none for anything else.
+    fn folder_button(&self, class: &str) -> String {
+        let CardSource::Artifact {
+            origin: Some((path, machine)),
+            ..
+        } = &self.source
+        else {
+            return String::new();
+        };
+        format!(
+            "<button type=\"button\" data-action=\"open-file\" data-file-path=\"{}\" data-file-machine=\"{}\" class=\"{class}\" aria-label=\"Show in folder\" title=\"Show in folder\">{}</button>",
+            escape(path),
+            escape(machine.as_deref().unwrap_or_default()),
+            svg(icondata::LuFolderOpen, ""),
         )
     }
 
@@ -365,6 +389,12 @@ impl CardState {
                     source: CardSource::Artifact {
                         sha256: sha256.as_str().to_owned(),
                         key: Some(key),
+                        origin: match &attachment.tag.source {
+                            cookie_agent_protocol::AttachSource::Path { path, machine, .. } => {
+                                Some((path.clone(), machine.clone()))
+                            }
+                            _ => None,
+                        },
                     },
                 })),
                 _ => Self::Failed {

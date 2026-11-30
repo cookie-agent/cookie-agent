@@ -14,7 +14,8 @@ use std::{
 use base64::Engine as _;
 use cookie_agent_protocol::{
     FILES_READ_MAX_BYTES, FileEntry, FilesListParams, FilesListResult, FilesMkdirParams,
-    FilesMkdirResult, FilesReadParams, FilesReadResult, MachineName, RuntimeId,
+    FilesMkdirResult, FilesReadParams, FilesReadResult, FilesSaveAssetParams, FilesSaveAssetResult,
+    MachineName, RuntimeId, SessionId,
     runtime_protocol::{FsDirection, FsKind, FsListParams, MAX_FS_CHUNK_BYTES},
 };
 
@@ -70,10 +71,11 @@ impl Engine {
         &self,
         machine: Option<&MachineName>,
         runtime: Option<&RuntimeId>,
+        session: Option<SessionId>,
     ) -> Result<FilesRuntime, FilesError> {
         match (machine, runtime) {
             (_, Some(runtime)) => {
-                let client = self.browse_client(runtime.as_str()).await?;
+                let client = self.browse_client(runtime.as_str(), session).await?;
                 Ok(FilesRuntime {
                     client,
                     machine: self.runtime_machine(runtime.as_str()),
@@ -115,7 +117,7 @@ impl Engine {
                 }
                 let mut last = None;
                 for listed in browsing {
-                    match self.browse_client(listed.runtime_id.as_str()).await {
+                    match self.browse_client(listed.runtime_id.as_str(), None).await {
                         Ok(client) => {
                             return Ok(FilesRuntime {
                                 client,
@@ -142,12 +144,19 @@ impl Engine {
         }
     }
 
-    /// The connection of `runtime_id`, when it is up and reports `browse`.
-    async fn browse_client(&self, runtime_id: &str) -> Result<RuntimeClient, FilesError> {
+    /// The connection of `runtime_id`, when it is up and reports `browse`;
+    /// with `session`, the process of a per-session runtime that serves the
+    /// session's tree.
+    async fn browse_client(
+        &self,
+        runtime_id: &str,
+        session: Option<SessionId>,
+    ) -> Result<RuntimeClient, FilesError> {
+        let root = session.map(|session| self.root_session_of(session));
         let link = self
             .inner
             .runtimes
-            .agent_connection(runtime_id, None)
+            .agent_connection(runtime_id, root)
             .await
             .map_err(|_| {
                 FilesError::Unavailable(format!("runtime `{runtime_id}` is not connected"))
@@ -176,7 +185,11 @@ impl Engine {
         params: FilesListParams,
     ) -> Result<FilesListResult, EngineError> {
         let reached = self
-            .files_runtime(params.machine.as_ref(), params.runtime.as_ref())
+            .files_runtime(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
             .await?;
         let listed = reached
             .client
@@ -211,7 +224,11 @@ impl Engine {
         params: FilesReadParams,
     ) -> Result<FilesReadResult, EngineError> {
         let reached = self
-            .files_runtime(params.machine.as_ref(), params.runtime.as_ref())
+            .files_runtime(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
             .await?;
         let max = params
             .max_bytes
@@ -245,7 +262,11 @@ impl Engine {
         params: FilesMkdirParams,
     ) -> Result<FilesMkdirResult, EngineError> {
         let reached = self
-            .files_runtime(params.machine.as_ref(), params.runtime.as_ref())
+            .files_runtime(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                params.session,
+            )
             .await?;
         let made = reached
             .client
@@ -255,14 +276,98 @@ impl Engine {
         Ok(FilesMkdirResult { path: made.path })
     }
 
+    /// `files.save_asset`: the file or folder at `path` saved as an asset of
+    /// the session's tree, or of its project. The user's own action: no
+    /// rule is checked.
+    pub async fn files_save_asset(
+        &self,
+        params: FilesSaveAssetParams,
+    ) -> Result<FilesSaveAssetResult, EngineError> {
+        use crate::assets::{AssetContent, AssetError, AssetWrite};
+
+        let reached = self
+            .files_runtime(
+                params.machine.as_ref(),
+                params.runtime.as_ref(),
+                Some(params.session),
+            )
+            .await?;
+        let client = reached.client;
+        let prepared = client
+            .fs_prepare_path(&params.path, FsDirection::Read)
+            .await
+            .map_err(FilesError::Failed)?;
+        let filename = Path::new(prepared.path.trim_end_matches(['/', '\\']))
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty());
+        enum Read {
+            File(AssetContent),
+            Folder(std::fs::File),
+        }
+        let read = if prepared.kind == Some(FsKind::Folder) {
+            Read::Folder(
+                crate::folders::read_tar(&client, prepared.route)
+                    .await
+                    .map_err(FilesError::Failed)?,
+            )
+        } else {
+            let bytes = crate::asset_tools::read_route(&client, prepared.route)
+                .await
+                .map_err(FilesError::Failed)?;
+            let media_type =
+                crate::assets::media_type(filename.as_deref().unwrap_or_default(), &bytes);
+            Read::File(AssetContent::File {
+                media_type: media_type.to_owned(),
+                bytes,
+            })
+        };
+        let session = params.session;
+        let scope = params.scope;
+        let title = params.title.or_else(|| filename.clone());
+        let stamp = cookie_agent_protocol::AssetStamp {
+            at: jiff::Timestamp::now(),
+            session,
+            agent: None,
+        };
+        let asset = self
+            .assets_blocking(move |engine, stores| {
+                let target = engine.session_asset_stores(session).of(scope).clone();
+                let content = match read {
+                    Read::File(content) => content,
+                    Read::Folder(tar) => {
+                        let manifest = crate::folders::unpack(tar, None, |bytes| {
+                            stores
+                                .stage_blob(&target, bytes)
+                                .map_err(|error| error.to_string())
+                        })
+                        .map_err(|error| AssetError::InvalidRequest(error.describe("`main`")))?;
+                        AssetContent::Folder(manifest)
+                    }
+                };
+                let write = AssetWrite {
+                    replace: None,
+                    title,
+                    filename,
+                    content,
+                    stamp,
+                };
+                let (asset, _) = stores.write(&target, write, &std::collections::HashSet::new())?;
+                Ok(asset)
+            })
+            .await?;
+        Ok(FilesSaveAssetResult { asset })
+    }
+
     /// Whether runtime `runtime` can be browsed now, for the `/m/` route
     /// and `files.urls`.
     pub async fn files_runtime_id(
         &self,
         machine: Option<&MachineName>,
         runtime: Option<&RuntimeId>,
+        session: Option<SessionId>,
     ) -> Result<(RuntimeId, Option<String>), EngineError> {
-        let reached = self.files_runtime(machine, runtime).await?;
+        let reached = self.files_runtime(machine, runtime, session).await?;
         Ok((reached.runtime, reached.client.home()))
     }
 
@@ -272,10 +377,11 @@ impl Engine {
     pub async fn files_open(
         &self,
         runtime: &RuntimeId,
+        session: Option<SessionId>,
         path: &str,
         part: impl FnOnce(u64) -> (u64, Option<u64>) + Send,
     ) -> Result<FileStream, EngineError> {
-        let client = self.browse_client(runtime.as_str()).await?;
+        let client = self.browse_client(runtime.as_str(), session).await?;
         Ok(FileStream::open(client, runtime.as_str(), path, part).await?)
     }
 }

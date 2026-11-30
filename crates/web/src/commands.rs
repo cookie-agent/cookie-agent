@@ -38,6 +38,8 @@ pub enum Command {
     Webhooks,
     /// The session tree's forwards (client protocol 1.109.0).
     Forwards,
+    /// The files of the session's machines (client protocol 1.112.0).
+    Files,
     /// The session's runtimes and the daemon's machines.
     Runtime,
     /// The session's permission overrides.
@@ -148,6 +150,13 @@ pub const MENU: &[MenuEntry] = &[
         description: "The web apps and ports this session's agents forwarded",
     },
     MenuEntry {
+        command: Command::Files,
+        id: "files",
+        label: "Files",
+        icon: icondata::LuFolderOpen,
+        description: "Browse the files of this session's machines",
+    },
+    MenuEntry {
         command: Command::Runtime,
         id: "runtime",
         label: "Runtimes",
@@ -193,6 +202,8 @@ pub struct Keeps {
     pub webhooks: bool,
     /// Forwards (client protocol 1.109.0).
     pub forwards: bool,
+    /// A machine's files (client protocol 1.112.0).
+    pub files: bool,
 }
 
 /// Whether the menu shows `command` to a daemon that keeps `keeps`.
@@ -201,6 +212,7 @@ pub const fn offered(command: Command, keeps: Keeps) -> bool {
         Command::Schedule | Command::Schedules => keeps.crons,
         Command::Webhook | Command::Webhooks => keeps.webhooks,
         Command::Forwards => keeps.forwards,
+        Command::Files => keeps.files,
         _ => true,
     }
 }
@@ -263,6 +275,7 @@ mod tests {
             crons,
             webhooks,
             forwards: false,
+            files: false,
         };
         assert!(offered(Command::Schedule, keeps(true, false)));
         assert!(!offered(Command::Schedule, keeps(false, true)));

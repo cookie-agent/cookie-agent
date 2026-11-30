@@ -1369,6 +1369,11 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::FilesMkdirParams,
     ) -> Result<cookie_agent_protocol::FilesMkdirResult, ServerFault>;
+    /// Saves a file of a machine as an asset (`files.save_asset`).
+    async fn files_save_asset(
+        &self,
+        params: cookie_agent_protocol::FilesSaveAssetParams,
+    ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault>;
     /// Where artifacts and assets are served over HTTP.
     async fn content_urls(
         &self,
@@ -2528,6 +2533,9 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::FILES_MKDIR_METHOD => {
             value(server.files_mkdir(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_SAVE_ASSET_METHOD => {
+            value(server.files_save_asset(decode(params)?).await?)
         }
         cookie_agent_protocol::ARTIFACT_THUMBNAIL_METHOD => {
             value(server.artifact_thumbnail(decode(params)?).await?)

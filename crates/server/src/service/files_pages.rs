@@ -91,14 +91,43 @@ fn joined(segments: &[String]) -> String {
     }
 }
 
-/// The URL of `item` on `runtime`, whose home is `home`, made with daemon
-/// token `token`; `None` for a path that is not absolute.
+/// Which runtime's process a URL reads through: a runtime, and for one
+/// that runs a process per session tree, the session whose tree it serves.
+pub(crate) struct Reach {
+    pub(crate) runtime: RuntimeId,
+    pub(crate) session: Option<cookie_agent_protocol::SessionId>,
+}
+
+impl Reach {
+    /// The URL's runtime segment: `runtime`, or `runtime~session`.
+    fn segment(&self) -> String {
+        match &self.session {
+            Some(session) => format!("{}~{session}", self.runtime),
+            None => self.runtime.to_string(),
+        }
+    }
+
+    fn parse(segment: &str) -> Option<Self> {
+        let (runtime, session) = match segment.split_once('~') {
+            Some((runtime, session)) => (runtime, Some(session.parse().ok()?)),
+            None => (segment, None),
+        };
+        Some(Self {
+            runtime: RuntimeId::new(runtime).ok()?,
+            session,
+        })
+    }
+}
+
+/// The URL of `item` through `reach`, whose runtime's home is `home`, made
+/// with daemon token `token`; `None` for a path that is not absolute.
 pub(crate) fn url(
     token: &str,
-    runtime: &RuntimeId,
+    reach: &Reach,
     home: Option<&str>,
     item: &FilesUrlItem,
 ) -> Option<FilesUrl> {
+    let runtime = reach.segment();
     let segments = segments(&item.path, home)?;
     if segments.is_empty() {
         return None;
@@ -118,7 +147,7 @@ pub(crate) fn url(
         .checked_add(jiff::SignedDuration::try_from(LIFETIME).ok()?)
         .ok()?;
     let expires = expires_at.as_second();
-    let key = key(token, runtime.as_str(), expires, &segments[..depth]);
+    let key = key(token, &runtime, expires, &segments[..depth]);
     let encoded = |segments: &[String]| {
         segments
             .iter()
@@ -197,7 +226,7 @@ pub(crate) async fn files_pages(State(state): State<WebSocketState>, request: Re
     {
         return answer(StatusCode::NOT_FOUND);
     }
-    let (Ok(runtime), Some(server)) = (RuntimeId::new(&wanted.runtime), state.server.get()) else {
+    let (Some(reach), Some(server)) = (Reach::parse(&wanted.runtime), state.server.get()) else {
         return answer(StatusCode::NOT_FOUND);
     };
     let download = request
@@ -207,18 +236,17 @@ pub(crate) async fn files_pages(State(state): State<WebSocketState>, request: Re
     let headers = request.headers().clone();
     let path = joined(&wanted.segments);
     let ranged = headers.clone();
-    let opened = server
-        .engine
-        .files_open(
-            &runtime,
-            &path,
-            move |size| match share_pages::wanted_part(&ranged, size) {
-                share_pages::Part::Whole => (0, None),
-                share_pages::Part::Range(start, end) => (start, Some(end - start + 1)),
-                share_pages::Part::Unsatisfiable => (0, Some(0)),
-            },
-        )
-        .await;
+    let opened =
+        server
+            .engine
+            .files_open(&reach.runtime, reach.session, &path, move |size| {
+                match share_pages::wanted_part(&ranged, size) {
+                    share_pages::Part::Whole => (0, None),
+                    share_pages::Part::Range(start, end) => (start, Some(end - start + 1)),
+                    share_pages::Part::Unsatisfiable => (0, Some(0)),
+                }
+            })
+            .await;
     let Ok(mut stream) = opened else {
         return answer(StatusCode::NOT_FOUND);
     };

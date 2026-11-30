@@ -449,6 +449,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(FILES_READ_METHOD, ToDaemon, FilesReadParams => FilesReadResult),
         request!(FILES_URLS_METHOD, ToDaemon, FilesUrlsParams => FilesUrlsResult),
         request!(FILES_MKDIR_METHOD, ToDaemon, FilesMkdirParams => FilesMkdirResult),
+        request!(FILES_SAVE_ASSET_METHOD, ToDaemon, FilesSaveAssetParams => FilesSaveAssetResult),
         request!(ARTIFACT_THUMBNAIL_METHOD, ToDaemon, ArtifactThumbnailParams => AssetThumbnailResult),
         request!(ATTACHMENT_DELIVERY_METHOD, ToDaemon, AttachmentDeliveryParams => AttachmentDeliveryResult),
         request!(SPEECH_TRANSCRIBE_BEGIN_METHOD, ToDaemon, SpeechTranscribeBeginParams => SpeechTranscribeBeginResult),

@@ -133,6 +133,7 @@ fn folder_picker(
             .unwrap_or_else(|_| MachineName::new("machine").expect("a valid machine name")),
         runtime: Some(runtime_id),
         unavailable: None,
+        session: None,
     };
     let listing = RwSignal::new(None::<Result<FilesListResult, String>>);
     let hidden = RwSignal::new(false);
