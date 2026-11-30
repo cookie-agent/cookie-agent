@@ -1,0 +1,1751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browsing a machine's files: mockup</title>
+<style>
+  :root {
+    --surface: #ffffff; --surface-2: #fafafa; --raised: #ffffff; --sunken: #f4f4f5;
+    --fg: #09090b; --fg-2: #3f3f46; --muted: #71717a; --faint: #a1a1aa;
+    --line: rgb(9 9 11 / .08); --line-2: rgb(9 9 11 / .14);
+    --hover: rgb(9 9 11 / .045); --press: rgb(9 9 11 / .08); --sel: rgb(91 91 214 / .09);
+    --accent: #5b5bd6; --accent-soft: rgb(91 91 214 / .12); --on-accent: #fff;
+    --bad: #d1343b; --ok: #1f8a4c; --warn: #b7791f; --scrim: rgb(9 9 11 / .25);
+    --code-kw: #7c3aed; --code-str: #0f7b4a; --code-num: #b45309; --code-com: #8a8a93; --code-key: #1d4ed8;
+    --shadow-menu: 0 12px 32px -8px rgb(0 0 0 / .18), 0 2px 6px -2px rgb(0 0 0 / .08);
+    --card-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / .03);
+    --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    --surface: #0e0e10; --surface-2: #0a0a0c; --raised: #17171a; --sunken: #1b1b1f;
+    --fg: #ededef; --fg-2: #b4b4bc; --muted: #86868f; --faint: #5c5c66;
+    --line: rgb(255 255 255 / .07); --line-2: rgb(255 255 255 / .12);
+    --hover: rgb(255 255 255 / .045); --press: rgb(255 255 255 / .08); --sel: rgb(124 124 255 / .13);
+    --accent: #7c7cff; --accent-soft: rgb(124 124 255 / .16); --on-accent: #fff;
+    --bad: #f2555a; --ok: #4ccb7f; --warn: #e0a84a; --scrim: rgb(0 0 0 / .5);
+    --code-kw: #c4a7ff; --code-str: #7fd6a4; --code-num: #f0b46a; --code-com: #6b6b75; --code-key: #8ab4ff;
+    --shadow-menu: 0 16px 40px -8px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .06);
+    --card-shadow: 0 0 0 1px var(--line);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: auto; overscroll-behavior: auto; }
+  body {
+    background: var(--surface-2); color: var(--fg);
+    font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; display: flex; flex-direction: column;
+  }
+  button { font: inherit; color: inherit; }
+  svg.i { width: 1em; height: 1em; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---- mockup controls (not part of the design) ---- */
+  .mock { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 14px; font-size: 12px; color: var(--muted);
+    background: repeating-linear-gradient(45deg, var(--sunken) 0 8px, var(--surface-2) 8px 16px); border-bottom: 1px dashed var(--line-2); }
+  .mock b { color: var(--fg-2); font-weight: 600; margin-right: 2px; }
+  .mock button { font-size: 12px; padding: 3px 9px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line-2); background: var(--raised); color: var(--fg-2); }
+  .mock button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .mock .sep { width: 1px; height: 16px; background: var(--line-2); margin: 0 6px; }
+  .note { flex-shrink: 0; padding: 7px 14px; font-size: 12.5px; color: var(--fg-2); background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+  .note b { color: var(--accent); }
+  .note code { font-family: var(--mono); font-size: 11.5px; }
+
+  /* ---- stage ---- */
+  .stage { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: stretch; }
+  .stage.phone { padding: 18px; align-items: center; }
+  .stage.tui { padding: 24px; align-items: flex-start; background: var(--surface-2); overflow: auto; }
+  .app { position: relative; overflow: hidden; display: flex; flex: 1; min-height: 600px; background: var(--surface); }
+  .stage.phone .app { flex: 0 0 390px; height: 780px; min-height: 0; border-radius: 28px; box-shadow: 0 0 0 10px #1c1c20, 0 20px 50px rgb(0 0 0 / .3); }
+  .stage.tui .app { display: none; }
+
+  /* ---- sidebar ---- */
+  .sidebar { width: 236px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--surface-2); display: flex; flex-direction: column; padding: 8px; gap: 1px; }
+  .stage.phone .sidebar { display: none; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 6px 8px 10px; font-weight: 600; font-size: 13.5px; }
+  .brand .logo { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #c98b4a, #8a5a2b); }
+  .side-h { font-size: 11px; font-weight: 600; color: var(--muted); padding: 10px 8px 4px; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 8px; font-size: 13px; color: var(--fg-2); cursor: pointer; position: relative; }
+  .nav:hover { background: var(--hover); }
+  .nav.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+  .nav.on svg { color: var(--accent); }
+  .nav svg { color: var(--muted); font-size: 15px; }
+  .nav .new { margin-left: auto; font-size: 10px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 5px; }
+  .sess { font-size: 13px; padding: 5px 10px; border-radius: 8px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .sess:hover { background: var(--hover); }
+  .sess.on { background: var(--sel); color: var(--fg); }
+
+  /* ---- main ---- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .head { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .head h1 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 0 4px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ib { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 32px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; font-size: 12.5px; color: var(--fg-2); white-space: nowrap; }
+  .ib:hover { background: var(--hover); color: var(--fg); }
+  .ib.on { background: var(--sel); color: var(--accent); }
+  .ib svg { font-size: 15px; }
+  .ib.primary { background: var(--accent); color: var(--on-accent); }
+
+  /* ---- machines row ---- */
+  .machines { display: flex; gap: 6px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .mchip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; font-size: 12.5px; cursor: pointer; border: 0; background: var(--sunken); color: var(--fg-2); }
+  .mchip:hover { background: var(--press); }
+  .mchip.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .mchip.off { opacity: .45; cursor: not-allowed; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .mchip.off .dot { background: var(--faint); }
+
+  /* ---- browser ---- */
+  .browser { flex: 1; min-height: 0; display: flex; }
+  .places { width: 188px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 10px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .place { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; font-size: 12.5px; color: var(--fg-2); cursor: pointer; white-space: nowrap; overflow: hidden; }
+  .place span { overflow: hidden; text-overflow: ellipsis; }
+  .place:hover { background: var(--hover); }
+  .place.on { background: var(--sel); color: var(--fg); }
+  .place svg { color: var(--muted); font-size: 14px; }
+  .places .side-h { padding: 8px 8px 3px; }
+  .listing { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .crumbs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 1px; padding: 3px 6px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-2); min-height: 32px; overflow: hidden; cursor: text; }
+  .crumbs .c { padding: 2px 5px; border-radius: 5px; font-size: 12.5px; color: var(--fg-2); cursor: pointer; white-space: nowrap; }
+  .crumbs .c:hover { background: var(--hover); color: var(--fg); }
+  .crumbs .c.last { color: var(--fg); font-weight: 600; }
+  .crumbs .s { color: var(--faint); font-size: 11px; }
+  .crumbs input { flex: 1; border: 0; outline: none; background: transparent; font: 12.5px var(--mono); color: var(--fg); }
+  .crumbs.editing { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+  .filter { position: relative; display: flex; align-items: center; }
+  .filter svg { position: absolute; left: 9px; color: var(--muted); font-size: 12px; }
+  .filter input { width: 130px; min-height: 32px; border: 0; border-radius: 8px; padding: 0 10px 0 28px; background: var(--surface); color: var(--fg); font: inherit; font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .filter input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+  .rows { flex: 1; min-height: 0; overflow-y: auto; }
+  table.ls { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.ls th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+  table.ls th.r, table.ls td.r { text-align: right; }
+  table.ls td { padding: 5px 10px; white-space: nowrap; }
+  table.ls tr.row { cursor: pointer; }
+  table.ls tr.row:hover td { background: var(--hover); }
+  table.ls tr.row.on td { background: var(--sel); }
+  table.ls td.name { max-width: 0; width: 100%; }
+  table.ls td.name .nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  table.ls td.name .nm > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+  td.name svg { font-size: 15px; color: var(--muted); }
+  td.name svg.folder { color: var(--accent); }
+  td.name .lnk { color: var(--faint); font-size: 11.5px; }
+  td.meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  tr.hid td.name span { color: var(--muted); }
+  .empty { padding: 30px; text-align: center; color: var(--muted); font-size: 13px; }
+  .trunc { padding: 8px 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface-2); }
+
+  /* ---- preview pane ---- */
+  .pv { width: 46%; max-width: 640px; flex-shrink: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; background: var(--surface); }
+  .pv.full { width: auto; max-width: none; flex: 1; border-left: 0; }
+  .pvh { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); min-height: 48px; }
+  .pvh .t { flex: 1; min-width: 0; }
+  .pvh .t b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pvh .t small { color: var(--muted); font-size: 11.5px; }
+  .pvb { flex: 1; min-height: 0; overflow: auto; position: relative; }
+  .pvb.center { display: flex; align-items: center; justify-content: center; padding: 16px; background: repeating-conic-gradient(var(--sunken) 0 25%, var(--surface) 0 50%) 0 0/16px 16px; }
+  .pvb.center svg.fig { max-width: 100%; max-height: 100%; background: #fff; border-radius: 6px; box-shadow: var(--card-shadow); }
+  .warnbar { display: flex; gap: 8px; align-items: center; font-size: 12px; padding: 6px 12px; background: var(--accent-soft); color: var(--fg-2); border-bottom: 1px solid var(--line); }
+  .warnbar code { font-family: var(--mono); font-size: 11.5px; }
+  .warnbar svg { color: var(--accent); }
+  iframe.page { border: 0; width: 100%; height: 100%; display: block; background: #fff; }
+  pre.code { margin: 0; font: 12px/1.6 var(--mono); padding: 10px 0; counter-reset: ln; }
+  pre.code .l { display: block; padding: 0 14px 0 0; white-space: pre; }
+  pre.code .l::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 44px; padding-right: 14px; text-align: right; color: var(--faint); user-select: none; }
+  .k { color: var(--code-kw); } .str { color: var(--code-str); } .n { color: var(--code-num); } .com { color: var(--code-com); font-style: italic; } .key { color: var(--code-key); }
+  .lvl-w { color: var(--warn); } .lvl-e { color: var(--bad); } .ts { color: var(--faint); }
+  .more { position: sticky; bottom: 0; display: flex; gap: 6px; align-items: center; padding: 8px 12px; font-size: 12px; color: var(--muted); background: var(--surface-2); border-top: 1px solid var(--line); }
+  .more .ib { min-height: 26px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .md { padding: 18px 24px 40px; max-width: 720px; font-size: 14px; }
+  .md h1 { font-size: 20px; margin: 0 0 8px; letter-spacing: -.01em; }
+  .md h2 { font-size: 15px; margin: 18px 0 6px; }
+  .md p, .md li { color: var(--fg-2); }
+  .md code { font-family: var(--mono); font-size: 12px; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+  .md table { border-collapse: collapse; font-size: 12.5px; margin: 8px 0; }
+  .md td, .md th { border: 1px solid var(--line-2); padding: 4px 10px; text-align: left; }
+  .md .mdfig { background: #fff; border-radius: 6px; box-shadow: var(--card-shadow); padding: 6px; display: inline-block; }
+  .md .cap { font-size: 12px; color: var(--muted); }
+  .video { width: 100%; max-width: 560px; background: #0b0b0e; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--card-shadow); }
+  .video .scene { aspect-ratio: 16/9; position: relative; }
+  .video .ctl { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; color: #ddd; font-size: 11.5px; background: linear-gradient(transparent, rgb(0 0 0 / .6)); }
+  .video .track { flex: 1; height: 4px; border-radius: 2px; background: rgb(255 255 255 / .2); position: relative; }
+  .video .track i { position: absolute; left: 0; top: 0; bottom: 0; width: 38%; background: var(--accent); border-radius: 2px; }
+  .video .track b { position: absolute; left: 38%; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transform: translateX(-6px); }
+  .video .track em { position: absolute; left: 0; top: 0; bottom: 0; width: 64%; background: rgb(255 255 255 / .25); border-radius: 2px; }
+  .pdf { padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 14px; background: var(--sunken); min-height: 100%; }
+  .pdf .pg { width: 92%; max-width: 460px; aspect-ratio: 8.5/11; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .15); padding: 28px 30px; display: flex; flex-direction: column; gap: 7px; }
+  .pdf .pg i { display: block; height: 6px; border-radius: 3px; background: #e4e4e7; }
+  .pdf .pg i.t { height: 12px; width: 70%; margin: 0 auto 10px; background: #a1a1aa; }
+  .pdf .pg .figbox { height: 90px; border-radius: 3px; background: #eef0ff; margin: 6px 0; }
+  .binary { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--muted); font-size: 13px; padding: 30px; text-align: center; }
+  .binary svg { font-size: 40px; color: var(--faint); }
+  .binary .ib { box-shadow: inset 0 0 0 1px var(--line-2); }
+
+  /* ---- menu ---- */
+  .menu { position: absolute; z-index: 20; min-width: 200px; background: var(--raised); border-radius: 10px; box-shadow: var(--shadow-menu); padding: 5px; font-size: 13px; }
+  .menu div { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 6px; cursor: pointer; color: var(--fg-2); }
+  .menu div:hover { background: var(--hover); color: var(--fg); }
+  .menu svg { color: var(--muted); }
+  .toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--fg); color: var(--surface); font-size: 12.5px; padding: 7px 14px; border-radius: 8px; z-index: 30; }
+
+  /* ---- chat scene ---- */
+  .chat { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px; display: flex; flex-direction: column; gap: 12px; }
+  .msg-u { align-self: flex-end; max-width: 70%; background: var(--sunken); padding: 8px 13px; border-radius: 14px; font-size: 13.5px; }
+  .msg-a { font-size: 13.5px; color: var(--fg); max-width: 720px; }
+  .msg-a code { font-family: var(--mono); font-size: 12px; background: var(--sunken); padding: 1px 5px; border-radius: 4px; }
+  .trow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 3px 0; max-width: 720px; }
+  .trow .tn { color: var(--fg-2); font-weight: 600; }
+  .trow .mc { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 5px; background: var(--sunken); color: var(--muted); }
+  a.plink { color: var(--fg-2); font-family: var(--mono); font-size: 12px; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; cursor: pointer; }
+  a.plink:hover { color: var(--accent); text-decoration: underline solid var(--accent); }
+  .trow .plain { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .bash-out { font: 11.5px/1.55 var(--mono); color: var(--fg-2); background: var(--sunken); border-radius: 8px; padding: 8px 12px; white-space: pre; max-width: 720px; overflow: hidden; }
+  .att { display: inline-flex; flex-direction: column; width: 240px; border-radius: 10px; overflow: hidden; box-shadow: var(--card-shadow); background: var(--raised); }
+  .att .th { height: 120px; background: #fff; display: flex; align-items: center; justify-content: center; }
+  .att .mt { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 10px; font-size: 12px; }
+  .att .mt span { flex: 1; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .composer { margin: 0 20px 6px; border-radius: 14px; box-shadow: var(--card-shadow), 0 4px 14px rgb(0 0 0 / .04); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; background: var(--raised); }
+  .composer .ph { color: var(--faint); font-size: 13.5px; min-height: 22px; }
+  .composer .ph .mention { color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 5px; font: 12px var(--mono); }
+  .composer .row { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .composer .chipc { padding: 2px 8px; border-radius: 999px; background: var(--sunken); }
+  .bottom { display: flex; gap: 12px; padding: 2px 22px 10px; font-size: 11.5px; color: var(--muted); }
+  .bottom .placechip { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; padding: 1px 6px; border-radius: 5px; }
+  .bottom .placechip:hover { background: var(--hover); color: var(--accent); }
+  .spanel { width: 420px; flex-shrink: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+  .tabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  .tab { padding: 5px 10px; border-radius: 7px; font-size: 12.5px; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+  .tab:hover { background: var(--hover); color: var(--fg-2); }
+  .tab.on { background: var(--sel); color: var(--fg); font-weight: 600; }
+  .tab .new { font-size: 9.5px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 4px; }
+  .callout { position: absolute; z-index: 15; background: var(--accent); color: var(--on-accent); font-size: 11.5px; padding: 5px 9px; border-radius: 7px; box-shadow: var(--shadow-menu); pointer-events: none; max-width: 230px; }
+  .callout::after { content: ""; position: absolute; width: 8px; height: 8px; background: var(--accent); transform: rotate(45deg); }
+  .callout.up::after { top: -4px; left: 16px; } .callout.left::after { left: -4px; top: 10px; } .callout.down::after { bottom: -4px; left: 16px; }
+
+  /* ---- machines scene ---- */
+  .mcards { padding: 20px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-content: start; overflow-y: auto; }
+  .mcard { border-radius: 12px; box-shadow: var(--card-shadow); background: var(--raised); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .mcard h3 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .mcard h3 .sp { flex: 1; }
+  .rt { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-2); padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+  .rt small { color: var(--muted); margin-left: auto; }
+  .browse-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 8px; border: 0; cursor: pointer; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .browse-btn:disabled { background: var(--sunken); color: var(--faint); cursor: not-allowed; font-weight: 500; }
+
+  /* ---- phone ---- */
+  .stage.phone .places, .stage.phone .pv:not(.full) { display: none; }
+  .stage.phone .bar .filter input { width: 110px; }
+  .stage.phone table.ls th.mod, .stage.phone table.ls td.mod { display: none; }
+  .stage.phone .chat { padding: 14px; }
+
+  /* ---- managing ---- */
+  table.ls td.ck, table.ls th.ck { width: 30px; padding: 0 0 0 10px; }
+  .cb { width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; color: #fff; font-size: 11px; vertical-align: middle; }
+  tr.row:hover .cb, .anysel .cb, .cb.on { opacity: 1; }
+  .cb.on { background: var(--accent); box-shadow: none; }
+  tr.row.picked td { background: var(--sel); }
+  .rowmore { margin-left: auto; opacity: 0; border: 0; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; padding: 2px 4px; display: inline-flex; }
+  tr.row:hover .rowmore { opacity: 1; }
+  .rowmore:hover { background: var(--press); color: var(--fg); }
+  .inlinein { flex: 1; min-width: 0; border: 0; outline: none; border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 13px; background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+  .inerr { display: block; font-size: 11.5px; color: var(--bad); padding: 3px 0 0 23px; white-space: normal; }
+  tr.dropin td, .place.dropin, .mchip.dropin { background: var(--accent-soft) !important; box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .selbar { display: flex; align-items: center; gap: 0; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); background: var(--sel); font-size: 12.5px; white-space: nowrap; }
+  .selbar .ib { padding: 0 6px; }
+  .selbar b { margin-right: 6px; font-weight: 600; }
+  .ib:disabled { opacity: .4; cursor: not-allowed; background: transparent; }
+  .ib.danger { color: var(--bad); }
+  .ib.dangerfill { background: var(--bad); color: #fff; }
+  .ib.primary:disabled { background: var(--sunken); color: var(--faint); }
+  .clipbar { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 12px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: 12.5px; color: var(--fg-2); }
+  .clipbar svg { color: var(--accent); }
+  .clipbar code { font: 11.5px var(--mono); }
+  .clipbar .ib.primary { padding: 0 12px; font-weight: 600; min-height: 28px; }
+  .newwrap { position: relative; display: inline-flex; }
+  .newwrap .menu { min-width: 170px; position: absolute; right: 0; left: auto; top: 36px !important; }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+  .menu .kb { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .menu .dangerrow, .menu .dangerrow svg { color: var(--bad); }
+  .dropz { position: absolute; inset: 6px; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent-soft) 70%, transparent); display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--accent); font-weight: 600; font-size: 14px; pointer-events: none; z-index: 5; }
+  .dropz code { font: 13px var(--mono); }
+  .listing { position: relative; }
+  .tray { position: absolute; right: 16px; bottom: 16px; z-index: 18; width: 380px; background: var(--raised); border-radius: 12px; box-shadow: var(--shadow-menu); overflow: hidden; font-size: 12.5px; }
+  .tray.mini { width: auto; display: flex; align-items: center; gap: 6px; padding: 8px 12px; cursor: pointer; font-weight: 600; color: var(--accent); }
+  .trh { display: flex; align-items: center; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); }
+  .op { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; border-bottom: 1px solid var(--line); }
+  .op:last-child { border-bottom: 0; }
+  .op .opt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .op code { font: 11.5px var(--mono); }
+  .op small { color: var(--muted); font-size: 11.5px; }
+  .op small.bad, .bad { color: var(--bad); }
+  .op .warn { color: var(--warn); font-weight: 600; }
+  .op.done > svg { color: var(--ok); }
+  .bar2 { height: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+  .bar2 i { display: block; height: 100%; background: var(--accent); transition: width .15s linear; }
+  @keyframes spin { to { transform: rotate(360deg); } } .spin { animation: spin 1.2s linear infinite; }
+  .scrim { position: absolute; inset: 0; z-index: 40; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .dlg { width: 440px; max-width: 100%; background: var(--raised); border-radius: 14px; box-shadow: var(--shadow-menu); padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .dlg h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+  .dlg h3.bad { color: var(--bad); }
+  .dlg p { margin: 0; color: var(--fg-2); }
+  .dlg p.bad { color: var(--bad); font-weight: 600; }
+  .dlg .muted { color: var(--muted); font-size: 12px; }
+  .dlg code { font: 12px var(--mono); }
+  .dl { margin: 0; padding: 6px 10px; list-style: none; background: var(--surface-2); border-radius: 8px; display: flex; flex-direction: column; gap: 3px; }
+  .dl li { display: flex; gap: 7px; align-items: center; }
+  .dl li svg { color: var(--muted); }
+  .dbtn { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+  .dbtn .ib { box-shadow: inset 0 0 0 1px var(--line-2); padding: 0 12px; }
+  .dbtn .ib.primary, .dbtn .ib.dangerfill { box-shadow: none; font-weight: 600; }
+  .cmp2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cmp2 > div { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+  .cmp2 small { color: var(--muted); font-size: 11.5px; }
+  .all { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--fg-2); }
+  .utoast { bottom: 64px; display: flex; gap: 12px; align-items: center; }
+  .utoast button { border: 0; background: transparent; color: var(--accent); font-weight: 700; cursor: pointer; padding: 0; filter: brightness(1.4); }
+  .edwrap { display: flex; height: 100%; min-height: 0; }
+  .gutter { margin: 0; padding: 10px 10px 10px 0; width: 44px; text-align: right; color: var(--faint); font: 12px/1.6 var(--mono); overflow: hidden; user-select: none; background: var(--surface-2); flex-shrink: 0; }
+  .cmwrap { position: relative; flex: 1; min-width: 0; background: var(--surface); }
+  .cmhl, #ed { position: absolute; inset: 0; margin: 0; padding: 10px 12px; font: 12px/1.6 var(--mono); tab-size: 4; white-space: pre; overflow: auto; }
+  .cmhl { color: var(--fg); pointer-events: none; overflow: hidden; }
+  #ed { border: 0; outline: none; resize: none; color: transparent; background: transparent; caret-color: var(--fg); }
+  #ed::selection { background: var(--accent-soft); color: transparent; }
+  .cmsearch { position: sticky; bottom: 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 8px; background: var(--surface-2); border-top: 1px solid var(--line); font-size: 12px; }
+  .cmsearch input { width: 130px; min-height: 26px; border: 0; border-radius: 6px; padding: 0 8px; font: 12px var(--mono); color: var(--fg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .cmsearch .ib { min-height: 26px; padding: 0 7px; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .cmsearch .muted { color: var(--muted); min-width: 52px; }
+  .pvb:has(.edwrap) { display: flex; flex-direction: column; }
+  .edwrap { flex: 1; }
+  .dirty { color: var(--accent); margin-left: 6px; font-size: 11px; vertical-align: 2px; }
+  .conflictbar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; background: color-mix(in srgb, var(--warn) 16%, transparent); border-bottom: 1px solid var(--line); font-size: 12.5px; flex-wrap: wrap; }
+  .conflictbar svg { color: var(--warn); }
+  .conflictbar .ib { min-height: 28px; box-shadow: inset 0 0 0 1px var(--line-2); }
+  .conflictbar .ib.dangerfill { box-shadow: none; }
+  .cmpview { display: grid; grid-template-columns: 1fr 1fr; height: 100%; }
+  .cmpview > div { min-width: 0; overflow: auto; border-right: 1px solid var(--line); }
+  .cmpview .ch { position: sticky; top: 0; background: var(--surface-2); font-size: 11.5px; color: var(--muted); padding: 4px 12px; border-bottom: 1px solid var(--line); }
+  .cmpview pre.code .l.chg { background: color-mix(in srgb, var(--warn) 18%, transparent); }
+  .pvh .ib.primary { padding: 0 12px; font-weight: 600; }
+
+  /* ---- workspace picker scene ---- */
+  .ns { flex: 1; overflow-y: auto; padding: 28px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .ns h2 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; margin: 10px 0 2px; }
+  .ns .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .ns .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; background: var(--sunken); color: var(--fg-2); }
+  .ns .chip.on { background: var(--accent-soft); color: var(--accent); }
+  .ns .chip code { font: 11.5px var(--mono); }
+  .wpanel { width: 100%; max-width: 720px; border-radius: 12px; box-shadow: var(--card-shadow); background: var(--raised); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .wpanel .noteline { font-size: 12px; color: var(--muted); }
+  .rcard { border-radius: 10px; box-shadow: inset 0 0 0 1px var(--accent); background: var(--sel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .rcard.offc { box-shadow: inset 0 0 0 1px var(--line-2); background: var(--surface); }
+  .rcard .top { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .rcard .top small { font-weight: 400; color: var(--muted); }
+  .rcard .check { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+  .rcard.offc .check { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+  .wfield { display: flex; align-items: center; gap: 4px; }
+  .wfield input { flex: 1; min-height: 34px; border: 0; border-radius: 8px; padding: 0 10px; background: var(--surface); color: var(--fg); font: 12.5px var(--mono); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .wfield .fb { min-width: 34px; min-height: 34px; border-radius: 8px; border: 0; cursor: pointer; background: var(--surface); color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line-2); display: inline-flex; align-items: center; justify-content: center; }
+  .wfield .fb:hover, .wfield .fb.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .wfield .fb svg { font-size: 15px; }
+  .picker { position: absolute; z-index: 25; width: 440px; max-width: calc(100% - 16px); background: var(--raised); border-radius: 12px; box-shadow: var(--shadow-menu); display: flex; flex-direction: column; overflow: hidden; }
+  .picker .bar { padding: 8px; }
+  .picker .plist { max-height: 300px; overflow-y: auto; padding: 4px; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; font-size: 13px; cursor: pointer; }
+  .prow:hover { background: var(--hover); }
+  .prow svg.folder { color: var(--accent); font-size: 15px; }
+  .prow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow .mark { font-size: 10.5px; padding: 0 6px; border-radius: 5px; background: var(--sunken); color: var(--muted); }
+  .prow .mark.git { color: var(--warn); }
+  .prow .use { opacity: 0; font-size: 11.5px; padding: 2px 8px; border-radius: 6px; border: 0; cursor: pointer; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .prow:hover .use { opacity: 1; }
+  .stage.phone .prow .use { opacity: 1; }
+  .picker .files { padding: 2px 12px 8px; font-size: 11.5px; color: var(--faint); }
+  .picker .foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--surface-2); }
+  .prow.newrow { background: var(--sel); cursor: default; flex-wrap: wrap; }
+  .prow.newrow input { flex: 1; min-width: 0; border: 0; outline: none; border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; background: var(--surface); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+  .prow.newrow .err { flex-basis: 100%; font-size: 11.5px; color: var(--bad); padding-left: 24px; }
+  .prow.newrow .hint { flex-basis: 100%; font-size: 11.5px; color: var(--muted); padding-left: 24px; }
+  .picker .foot code { font: 12px var(--mono); color: var(--fg-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picker .foot .ib.primary { padding: 0 12px; font-weight: 600; }
+  .stage.phone .picker { position: absolute; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-width: none; border-radius: 16px 16px 0 0; }
+  .sheet { width: 100%; max-width: 560px; border-radius: 12px; box-shadow: var(--card-shadow); background: var(--raised); padding: 14px; display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .sheet p { margin: 0; font-size: 13px; font-weight: 700; }
+  .sheet .att { width: auto; }
+
+  /* ---- TUI ---- */
+  .tuiwrap { display: none; flex-direction: column; gap: 18px; width: 100%; max-width: 1060px; }
+  .stage.tui .tuiwrap { display: flex; }
+  .term { background: #121214; color: #d4d4d8; border-radius: 10px; box-shadow: 0 20px 50px rgb(0 0 0 / .25); font: 12.5px/1.45 var(--mono); overflow: hidden; }
+  .term .tbar { display: flex; gap: 6px; padding: 8px 12px; background: #1d1d21; color: #71717a; font-size: 11px; align-items: center; }
+  .term .tbar i { width: 10px; height: 10px; border-radius: 50%; background: #3f3f46; display: inline-block; }
+  .term .scr { padding: 10px 14px; white-space: pre; position: relative; }
+  .term .dim { color: #5c5c66; } .term .acc { color: #9d9dff; } .term .ok { color: #4ccb7f; } .term .y { color: #e0a84a; } .term .w { color: #fafafa; font-weight: 600; } .term .m { color: #86868f; }
+  .term .sel { background: #2b2b55; color: #fff; }
+  .term .u { text-decoration: underline; text-decoration-color: #5c5c66; text-underline-offset: 3px; cursor: pointer; }
+  .term .u:hover { color: #9d9dff; text-decoration-color: #9d9dff; }
+  .term .rowc { cursor: pointer; }
+  .term .rowc:hover { background: #1f1f24; }
+  .tcap { font-size: 12.5px; color: var(--fg-2); }
+  .tcap b { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="mock" id="mock">
+  <b>Mockup</b>
+  <button data-theme-btn="light" aria-pressed="true">Light</button>
+  <button data-theme-btn="dark">Dark</button>
+  <span class="sep"></span>
+  <b>Where</b>
+  <button data-scene="files" aria-pressed="true">Web: Files view</button>
+  <button data-scene="panel">Web: session Files tab + path links</button>
+  <button data-scene="machines">Web: Machines view</button>
+  <button data-scene="pick">Web: workspace picker</button>
+  <button data-scene="phone">Web: phone</button>
+  <button data-scene="tui">TUI: /files</button>
+  <span class="sep"></span>
+  <b>Jump to</b>
+  <button data-jump="figs/loss.png">Image</button>
+  <button data-jump="videos/rollout_seed0.mp4">Video</button>
+  <button data-jump="index.html">HTML page</button>
+  <button data-jump="report.md">Markdown</button>
+  <button data-jump="train.log">Log</button>
+  <button data-jump="config.yaml">Code</button>
+  <button data-jump="tech_report.pdf">PDF</button>
+  <button data-jump="model_final.pt">Binary</button>
+  <span class="sep"></span>
+  <b>Manage</b>
+  <button data-demo="select">Select + menu</button>
+  <button data-demo="rename">Rename</button>
+  <button data-demo="new">New folder</button>
+  <button data-demo="edit">Edit</button>
+  <button data-demo="disk" title="While editing: make an agent change the file on disk, then Save">Change it on disk</button>
+  <button data-demo="conflict">Save conflict</button>
+  <button data-demo="upload">Upload (drop)</button>
+  <button data-demo="paste">Paste to another machine</button>
+  <button data-demo="nameconflict">Name conflict</button>
+  <button data-demo="delete">Delete</button>
+</div>
+<div class="note" id="note"></div>
+<div class="stage" id="stage"><div class="app" id="app"></div><div class="tuiwrap" id="tui"></div></div>
+
+<script>
+// ---------- icons (Lucide paths) ----------
+const P = {
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  max: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  right: '<path d="m9 18 6-6-6-6"/>', up: '<path d="m18 15-6-6-6 6"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  html: '<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>',
+  md: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  bin: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><rect x="8" y="12" width="3" height="5" rx="1"/><path d="M14 12h2v5"/>',
+  pdf: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 15h1.5a1.5 1.5 0 0 0 0-3H8v5"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  folderOpen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  drive: '<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  reload: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  sparkle: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>',
+  assets: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  panel: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+  clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+};
+const I = (k, extra = '') => `<svg class="i ${extra}" viewBox="0 0 24 24">${P[k]}</svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- a pretend filesystem ----------
+const D = (m, kids) => ({ t: 'd', m, kids });
+const F = (k, s, m, extra = {}) => ({ t: 'f', k, s, m, ...extra });
+const L = (target, tk) => ({ t: 'l', target, tk, m: '2026-11-29 22:10' });
+
+const r12 = D('2026-11-29 21:04', {
+  '.hydra': D('2026-11-29 09:12', { 'config.yaml': F('code', 2140, '2026-11-29 09:12'), 'overrides.yaml': F('code', 312, '2026-11-29 09:12') }),
+  'figs': D('2026-11-29 21:04', {
+    'loss.png': F('img', 48211, '2026-11-29 21:04', { fig: 'loss' }),
+    'reward.png': F('img', 51004, '2026-11-29 21:04', { fig: 'reward' }),
+    'contact_map.png': F('img', 120330, '2026-11-29 21:03', { fig: 'contact' }),
+  }),
+  'videos': D('2026-11-29 20:58', {
+    'rollout_seed0.mp4': F('video', 38_211_402, '2026-11-29 20:58'),
+    'rollout_seed1.mp4': F('video', 36_902_118, '2026-11-29 20:58'),
+  }),
+  'ckpt': D('2026-11-29 20:40', Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`step_${String((i + 1) * 5000).padStart(6, '0')}.pt`, F('bin', 412_000_000, '2026-11-29 ' + String(9 + i).padStart(2, '0') + ':40')]))),
+  'index.html': F('html', 18_420, '2026-11-29 21:04'),
+  'report.md': F('md', 3_812, '2026-11-29 21:05'),
+  'train.log': F('log', 38_212_771, '2026-11-29 21:02'),
+  'config.yaml': F('code', 1_904, '2026-11-29 09:12', { lang: 'yaml' }),
+  'metrics.json': F('code', 9_115, '2026-11-29 21:02', { lang: 'json' }),
+  'model_final.pt': F('bin', 412_009_331, '2026-11-29 20:40'),
+  'tech_report.pdf': F('pdf', 2_311_442, '2026-11-28 18:20'),
+});
+const FS = {
+  labpc: { home: '/home/yc', online: true, root: D('', {
+    home: D('', { yc: D('2026-11-30 08:00', {
+      '.bashrc': F('code', 4_120, '2026-10-02 11:00', { lang: 'sh' }),
+      '.ssh': D('2026-09-14 10:00', { 'config': F('code', 812, '2026-09-14 10:00') }),
+      '.cache': D('2026-11-30 07:00', {}),
+      'projects': D('2026-11-29 22:00', {
+        'UniFlow': D('2026-11-22 18:00', { '.git': D('2026-11-22 18:00', {}), 'AGENTS.md': F('md', 1_800, '2026-11-20 10:00'), 'uniflow': D('2026-11-22 18:00', {}), 'scripts': D('2026-11-22 18:00', {}), 'setup.py': F('code', 900, '2026-11-01 10:00', { lang: 'py' }) }),
+        'paper-ucma': D('2026-11-29 23:10', { '.git': D('2026-11-29 23:10', {}), 'figs': D('2026-11-29 23:10', {}), 'main.tex': F('code', 40_100, '2026-11-29 23:10') }),
+        'scratch': D('2026-11-10 10:00', { 'notes.txt': F('code', 300, '2026-11-10 10:00') }),
+        'UCMA': D('2026-11-29 22:00', {
+          '.git': D('2026-11-29 22:00', {}),
+          'AGENTS.md': F('md', 2_400, '2026-11-21 10:00'),
+          'vis': D('2026-11-25 10:00', { 'pi_report': D('2026-11-25 10:00', {}) }),
+          'save': D('2026-11-26 10:00', {}),
+          'configs': D('2026-11-20 10:00', {}),
+          'src': D('2026-11-29 22:00', { 'train.py': F('code', 14_210, '2026-11-29 22:00', { lang: 'py' }), 'model.py': F('code', 22_904, '2026-11-28 17:00', { lang: 'py' }) }),
+          'README.md': F('md', 2_100, '2026-11-20 10:00'),
+          'pyproject.toml': F('code', 880, '2026-11-02 10:00', { lang: 'toml' }),
+        }),
+      }),
+      'runs': D('2026-11-29 22:10', {
+        'r11': D('2026-11-28 19:00', { 'train.log': F('log', 30_118_220, '2026-11-28 19:00'), 'config.yaml': F('code', 1_880, '2026-11-28 08:00', { lang: 'yaml' }) }),
+        'r12': r12,
+        'r13': D('2026-11-30 07:58', { 'train.log': F('log', 4_118_220, '2026-11-30 07:58'), 'config.yaml': F('code', 1_911, '2026-11-29 22:10', { lang: 'yaml' }) }),
+        'latest': L('r13', 'folder'),
+      }),
+      'data': D('2026-11-12 10:00', { 'demos_v3.h5': F('bin', 18_331_009_331, '2026-11-12 10:00') }),
+      'Downloads': D('2026-11-27 10:00', { 'cvpr_template.zip': F('bin', 1_204_334, '2026-11-27 10:00') }),
+    }) }),
+  }) },
+  'yunhao-labserver': { home: '/home/quantumcookie', online: true, root: D('', {
+    home: D('', { quantumcookie: D('2026-11-30 08:00', {
+      'Documents': D('2026-11-30 08:00', { 'Projects': D('2026-11-30 08:00', { 'cookie_code': D('2026-11-30 08:00', {
+        'cookie-agent': D('2026-11-30 08:00', { 'README.md': F('md', 9_120, '2026-11-26 10:00'), 'Cargo.toml': F('code', 3_002, '2026-11-26 10:00', { lang: 'toml' }) }),
+      }) }) }),
+      '.bashrc': F('code', 4_120, '2026-10-02 11:00', { lang: 'sh' }),
+    }) }),
+  }) },
+  'sandbox@sandbox_3f2a': { label: 'sandbox · r12 eval', home: '/root', online: true, why: 'Container of the r12 eval session: its own files', root: D('', {
+    root: D('', { work: D('2026-11-30 07:30', { 'eval.py': F('code', 4_100, '2026-11-30 07:30', { lang: 'py' }), 'out': D('2026-11-30 07:58', { 'success.json': F('code', 812, '2026-11-30 07:58', { lang: 'json' }) }) }) }),
+  }) },
+  'sandbox@sandbox_9c1d': { label: 'sandbox · ablation sweep', home: '/root', online: true, why: 'Container of the ablation sweep session: its own files', root: D('', {
+    root: D('', { work: D('2026-11-30 06:10', { 'sweep.yaml': F('code', 600, '2026-11-30 06:10', { lang: 'yaml' }) }) }),
+  }) },
+  unicorn: { home: '/home/yc2579', online: false, why: 'Offline since 07:40' },
+  'chuanruo': { home: '/home/chuanruo', online: true, nobrowse: true, why: 'This runtime cannot list files (runtime protocol 1.18)' },
+};
+
+function nodeAt(machine, path) {
+  let n = FS[machine].root;
+  for (const seg of path.split('/').filter(Boolean)) {
+    if (!n || n.t !== 'd') return null;
+    let next = n.kids[seg];
+    if (next && next.t === 'l') next = n.kids[next.target];
+    n = next;
+  }
+  return n;
+}
+const dirname = p => p.replace(/\/[^/]+\/?$/, '') || '/';
+const join = (a, b) => (a === '/' ? '' : a) + '/' + b;
+const tilde = (machine, p) => { const h = FS[machine].home; return p === h ? '~' : p.startsWith(h + '/') ? '~' + p.slice(h.length) : p; };
+const untilde = (machine, p) => p.startsWith('~') ? FS[machine].home + p.slice(1) : p;
+function size(n) {
+  if (n == null) return '';
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return (n >= 100 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+}
+function when(m) {
+  if (!m) return '';
+  const [d, t] = m.split(' ');
+  if (d === '2026-11-30') return 'Today ' + t;
+  if (d === '2026-11-29') return 'Yesterday ' + t;
+  const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+d.slice(5, 7) - 1];
+  return mo + ' ' + (+d.slice(8));
+}
+const ICON_OF = { img: 'image', video: 'video', html: 'html', md: 'md', code: 'code', log: 'file', pdf: 'pdf', bin: 'bin' };
+const KIND_NAME = { img: 'PNG image', video: 'MP4 video', html: 'HTML page', md: 'Markdown', code: 'Text', log: 'Log', pdf: 'PDF', bin: 'Binary' };
+
+// ---------- state ----------
+const S = {
+  theme: 'light', scene: 'files',
+  machine: 'labpc', path: '/home/yc/runs/r12', file: 'report.md',
+  hidden: false, filter: '', editing: false, menu: null, toast: null,
+  phoneFile: false,
+  sort: 'name',
+  panelTab: 'files', panelPath: '/home/yc/projects/UCMA', panelFile: null, panelMachine: 'labpc', mention: null,
+  tuiSel: 4, tuiPath: '/home/yc/runs/r12',
+  pickVariant: 'new', pickField: '~/projects/UCMA', pickOpen: true, pickPath: '/home/yc/projects/UCMA',
+  tuiPickSel: 0, tuiPickPath: '/home/yc/projects/UCMA', tuiField: '~/projects/UCMA',
+};
+
+function entries(machine, path, hidden, filter) {
+  const n = nodeAt(machine, path);
+  if (!n || n.t !== 'd') return [];
+  let list = Object.entries(n.kids).map(([name, e]) => ({ name, e }));
+  if (!hidden) list = list.filter(x => !x.name.startsWith('.'));
+  if (filter) list = list.filter(x => x.name.toLowerCase().includes(filter.toLowerCase()));
+  const isDir = x => x.e.t === 'd' || (x.e.t === 'l' && x.e.tk === 'folder');
+  list.sort((a, b) => (isDir(b) - isDir(a)) || (S.sort === 'mod' ? (b.e.m || '').localeCompare(a.e.m || '') : S.sort === 'size' ? (b.e.s || 0) - (a.e.s || 0) : a.name.localeCompare(b.name)));
+  return list;
+}
+
+// ---------- sample figures ----------
+function curve(kind) {
+  const W = 520, H = 320, pad = 44;
+  const pts = []; let seed = kind === 'loss' ? 3 : 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i <= 120; i++) {
+    const x = i / 120;
+    const y = kind === 'loss' ? 0.08 + 0.85 * Math.exp(-4.2 * x) + (rnd() - .5) * 0.05 : 0.1 + 0.8 * (1 - Math.exp(-3.1 * x)) + (rnd() - .5) * 0.06;
+    pts.push([pad + x * (W - pad - 16), H - pad - y * (H - pad - 20)]);
+  }
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const grid = [0, .25, .5, .75, 1].map(g => `<line x1="${pad}" x2="${W - 16}" y1="${H - pad - g * (H - pad - 20)}" y2="${H - pad - g * (H - pad - 20)}" stroke="#e5e5ea"/>`).join('');
+  return `<svg class="fig" viewBox="0 0 ${W} ${H}" width="${W}"><rect width="${W}" height="${H}" fill="#fff"/>${grid}
+    <text x="${W / 2}" y="16" text-anchor="middle" font-size="13" font-family="Inter,sans-serif" fill="#222">${kind === 'loss' ? 'Training loss' : 'Episode reward'} · r12</text>
+    <path d="${d}" fill="none" stroke="${kind === 'loss' ? '#5b5bd6' : '#1f8a4c'}" stroke-width="2"/>
+    <text x="${W / 2}" y="${H - 10}" text-anchor="middle" font-size="11" font-family="Inter,sans-serif" fill="#71717a">step (×1k)</text>
+    ${[0, 30, 60, 90, 120].map((s, i) => `<text x="${pad + i / 4 * (W - pad - 16)}" y="${H - pad + 16}" text-anchor="middle" font-size="10" fill="#71717a" font-family="Inter,sans-serif">${s}</text>`).join('')}
+  </svg>`;
+}
+function heat() {
+  let cells = '';
+  for (let y = 0; y < 14; y++) for (let x = 0; x < 20; x++) {
+    const v = Math.max(0, Math.exp(-((x - 7) ** 2 + (y - 6) ** 2) / 18) + 0.8 * Math.exp(-((x - 14) ** 2 + (y - 8) ** 2) / 10));
+    cells += `<rect x="${20 + x * 24}" y="${30 + y * 20}" width="23" height="19" fill="rgb(${Math.round(255 - 160 * v)} ${Math.round(250 - 200 * v)} ${Math.round(255 - 40 * v)})"/>`;
+  }
+  return `<svg class="fig" viewBox="0 0 520 330" width="520"><rect width="520" height="330" fill="#fff"/><text x="260" y="18" text-anchor="middle" font-size="13" font-family="Inter,sans-serif">Contact map · fingertips</text>${cells}</svg>`;
+}
+function figure(name) { return name === 'loss' ? curve('loss') : name === 'reward' ? curve('reward') : heat(); }
+
+// ---------- previews ----------
+const CODE = {
+  yaml: `# r12: contact-aware rewards, retargeted grasp prior
+seed: 0
+env:
+  name: allegro_reorient
+  num_envs: 4096
+  episode_length: 400
+policy:
+  hidden: [512, 512, 256]
+  activation: elu
+reward:
+  contact_weight: 0.35   # v6
+  action_rate: -0.002
+train:
+  lr: 3.0e-4
+  warmup_steps: 2000
+  max_steps: 120000
+  save_every: 5000`,
+  json: `{
+  "run": "r12",
+  "step": 120000,
+  "success_rate": 0.842,
+  "episode_reward": 812.4,
+  "loss": 0.0913,
+  "contact_ratio": 0.61,
+  "wall_time_h": 11.7
+}`,
+  py: `import torch
+from ucma.model import Policy
+
+def train(cfg):
+    policy = Policy(cfg.policy).cuda()
+    opt = torch.optim.AdamW(policy.parameters(), lr=cfg.train.lr)
+    for step in range(cfg.train.max_steps):
+        loss = policy.loss(next(batches))
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        if step % cfg.train.save_every == 0:
+            torch.save(policy.state_dict(), f"ckpt/step_{step:06d}.pt")`,
+  toml: `[project]
+name = "ucma"
+version = "0.3.0"
+requires-python = ">=3.10"`,
+  sh: `# ~/.bashrc
+export PATH="$HOME/.local/bin:$PATH"
+alias gs='git status'`,
+};
+function hl(src, lang) {
+  return src.split('\n').map(line => {
+    let h = esc(line);
+    if (lang === 'yaml' || lang === 'sh' || lang === 'toml') {
+      h = h.replace(/(#.*)$/, '<span class="com">$1</span>');
+      if (lang === 'yaml') h = h.replace(/^(\s*)([\w.-]+)(:)/, '$1<span class="key">$2</span>$3');
+      if (lang === 'toml') h = h.replace(/^([\w-]+)(\s*=)/, '<span class="key">$1</span>$2').replace(/(&quot;[^&]*&quot;)/g, '<span class="str">$1</span>');
+      h = h.replace(/(:\s|\[|,\s)(-?[\d.]+(?:e-?\d+)?)(?=[\s,\]]|$)/g, '$1<span class="n">$2</span>');
+    } else if (lang === 'json') {
+      h = h.replace(/(&quot;[^&]*&quot;)(:)/g, '<span class="key">$1</span>$2').replace(/(:\s)(&quot;[^&]*&quot;)/g, '$1<span class="str">$2</span>').replace(/(:\s)(-?[\d.]+)/g, '$1<span class="n">$2</span>');
+    } else if (lang === 'py') {
+      h = h.replace(/(f?&quot;[^&]*&quot;)/g, '<span class="str">$1</span>').replace(/\b(import|from|def|for|in|if|return)\b/g, '<span class="k">$1</span>').replace(/\b(\d+)\b/g, '<span class="n">$1</span>');
+    }
+    return `<span class="l">${h || ' '}</span>`;
+  }).join('');
+}
+function logText(lines) {
+  const out = [];
+  for (let i = 0; i < lines; i++) {
+    const step = i * 500, t = `2026-11-29 ${String(9 + Math.floor(i / 7)).padStart(2, '0')}:${String((i * 8) % 60).padStart(2, '0')}:${String((i * 17) % 60).padStart(2, '0')}`;
+    const loss = (0.08 + 0.85 * Math.exp(-4.2 * step / 120000)).toFixed(4);
+    let lvl = 'INFO', cls = '';
+    if (i === 9) { lvl = 'WARN'; cls = 'lvl-w'; }
+    const msg = i === 9 ? 'grad norm 41.2 exceeds clip 10.0, clipped' : `step ${step} loss ${loss} reward ${(812 * (1 - Math.exp(-3.1 * step / 120000))).toFixed(1)} fps 41820`;
+    out.push(`<span class="l"><span class="ts">${t}</span> <span class="${cls}">${lvl}</span> ${msg}</span>`);
+  }
+  return out.join('');
+}
+const PAGE = `<!doctype html><html><head><style>
+body{margin:0;font:13px/1.5 Inter,system-ui,sans-serif;color:#18181b;background:#f7f7fb}
+header{padding:14px 18px;background:#1e1b4b;color:#fff}header h1{margin:0;font-size:16px}header p{margin:2px 0 0;opacity:.7;font-size:12px}
+main{padding:14px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{background:#fff;border-radius:10px;padding:10px;box-shadow:0 0 0 1px #e4e4e7}.card b{font-size:12px;color:#52525b}.card .v{font-size:22px;font-weight:700}
+.fig{grid-column:1/-1;background:#fff;border-radius:10px;padding:10px;box-shadow:0 0 0 1px #e4e4e7}.fig svg{width:100%;height:auto}
+code{font:11px ui-monospace,monospace;background:rgb(255 255 255 / .16);color:#fff;padding:1px 4px;border-radius:4px}
+</style></head><body><header><h1>r12 · eval dashboard</h1><p>loaded <code>data.json</code>, <code>figs/loss.png</code>, <code>videos/rollout_seed0.mp4</code> from this folder</p></header>
+<main><div class="card"><b>Success</b><div class="v">84.2%</div></div><div class="card"><b>Reward</b><div class="v">812.4</div></div><div class="card"><b>Contact ratio</b><div class="v">0.61</div></div>
+<div class="fig">FIGURE</div></main></body></html>`;
+
+function previewBody(machine, path, name, n, compact) {
+  const k = n.k;
+  if (k === 'img') return `<div class="pvb center">${figure(n.fig)}</div>`;
+  if (k === 'video') return `<div class="pvb center" style="background:var(--sunken)"><div class="video"><div class="scene">${robotScene()}</div><div class="ctl">${I('play')}<span>1:12 / 3:10</span><div class="track"><em></em><i></i><b></b></div><span>1×</span></div></div></div>`;
+  if (k === 'html') return `<div class="warnbar">${I('info')}<span>This page can read the files in <code>${esc(tilde(machine, path))}/</code></span></div><div class="pvb"><iframe class="page" sandbox="allow-scripts" data-page="1"></iframe></div>`;
+  if (k === 'md') return `<div class="pvb"><div class="md">
+      <h1>r12: contact-aware rewards</h1>
+      <p>Run <code>r12</code> adds the v6 contact reward (<code>contact_weight: 0.35</code>) on top of the retargeted grasp prior.</p>
+      <div class="mdfig">${curve('loss').replace('class="fig"', 'width="100%" style="max-width:420px;display:block"')}</div>
+      <div class="cap"><code>![](figs/loss.png)</code> resolves beside the file</div>
+      <h2>Results</h2>
+      <table><tr><th>Run</th><th>Success</th><th>Reward</th></tr><tr><td>r11</td><td>71.5%</td><td>688.0</td></tr><tr><td>r12</td><td>84.2%</td><td>812.4</td></tr></table>
+      <p>Rollouts are in <code>videos/</code>.</p></div></div>`;
+  if (k === 'code') {
+    const lang = n.lang || (name.endsWith('.json') ? 'json' : 'yaml');
+    return `<div class="pvb"><pre class="code">${hl(CODE[lang] || CODE.yaml, lang)}</pre></div>`;
+  }
+  if (k === 'log') return `<div class="pvb"><pre class="code">${logText(compact ? 26 : 40)}</pre><div class="more">Showing the first 1 MiB of ${size(n.s)}<span style="flex:1"></span><button class="ib">Load more</button><button class="ib">Go to end</button></div></div>`;
+  if (k === 'pdf') return `<div class="pvb"><div class="pdf">${[0, 1].map(p => `<div class="pg"><i class="t"></i>${p === 0 ? '<i style="width:40%;margin:0 auto 12px"></i>' : ''}${'<i></i>'.repeat(5)}<div class="figbox"></div>${'<i></i>'.repeat(7)}<i style="width:60%"></i></div>`).join('')}</div></div>`;
+  return `<div class="pvb"><div class="binary">${I('bin')}<div><b style="color:var(--fg-2)">${esc(name)}</b><br>${KIND_NAME[k]} · ${size(n.s)} · no preview</div><button class="ib">${I('download')}Download</button></div></div>`;
+}
+function robotScene() {
+  return `<svg viewBox="0 0 320 180" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="fl" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#1b1b2b"/><stop offset="1" stop-color="#2a2a40"/></linearGradient></defs>
+    <rect width="320" height="180" fill="url(#fl)"/><rect y="120" width="320" height="60" fill="#23233a"/>
+    <g stroke="#c9c9ff" stroke-width="7" stroke-linecap="round" fill="none"><path d="M120 120 L140 80 L175 70"><animate attributeName="d" dur="3s" repeatCount="indefinite" values="M120 120 L140 80 L175 70;M120 120 L135 78 L168 82;M120 120 L140 80 L175 70"/></path></g>
+    <rect x="168" y="62" width="22" height="22" rx="3" fill="#f0b46a"><animateTransform attributeName="transform" type="rotate" values="0 179 73;35 179 73;0 179 73" dur="3s" repeatCount="indefinite"/></rect>
+    <circle cx="120" cy="120" r="9" fill="#7c7cff"/></svg>`;
+}
+
+// ---------- pieces ----------
+function sidebar(active) {
+  const nav = (icon, label, on, extra = '') => `<div class="nav${on ? ' on' : ''}" ${extra}>${I(icon)}${label}${label === 'Files' ? '<span class="new">new</span>' : ''}</div>`;
+  return `<nav class="sidebar">
+    <div class="brand"><span class="logo"></span>Cookie Agent</div>
+    ${nav('chat', 'New session', false)}
+    <div class="side-h">Workspace</div>
+    ${nav('bot', 'Agents', false)}${nav('sparkle', 'Skills', false)}${nav('brain', 'Memory', false)}${nav('assets', 'Assets', false)}
+    ${nav('folderOpen', 'Files', active === 'files', 'data-go="files"')}
+    ${nav('share', 'Sharing', false)}${nav('server', 'Machines', active === 'machines', 'data-go="machines"')}${nav('plug', 'MCP', false)}${nav('clock', 'Cron', false)}
+    <div class="side-h">Sessions</div>
+    <div class="sess${active === 'panel' ? ' on' : ''}" data-go="panel">UCMA r12 analysis</div><div class="sess">v8 rollouts</div><div class="sess">Paper: experiments</div><div class="sess">Latency probe</div>
+    <div style="flex:1"></div>
+    ${nav('gear', 'Settings', false)}
+  </nav>`;
+}
+function machineChips() {
+  return `<div class="machines">${Object.entries(FS).map(([m, f]) => {
+    const off = !f.online || f.nobrowse;
+    return `<button class="mchip${m === S.machine ? ' on' : ''}${off ? ' off' : ''}" ${off ? '' : `data-machine="${m}"`} title="${esc(f.why || '')}"><span class="dot"></span>${esc(f.label || m)}</button>`;
+  }).join('')}</div>`;
+}
+function crumbs(machine, path, key) {
+  if (S.editing && key === 'main') return `<div class="crumbs editing">${I('folder')}<input id="pathin" value="${esc(tilde(machine, path))}" spellcheck="false"></div>`;
+  const home = FS[machine].home;
+  let parts, base;
+  if (path === home || path.startsWith(home + '/')) { base = home; parts = [['~', home]]; }
+  else { base = ''; parts = [['/', '/']]; }
+  let acc = base;
+  for (const seg of path.slice(base.length).split('/').filter(Boolean)) { acc += '/' + seg; parts.push([seg, acc]); }
+  return `<div class="crumbs" data-edit="${key}">${parts.map((p, i) => `${i ? '<span class="s">/</span>' : ''}<span class="c${i === parts.length - 1 ? ' last' : ''}" data-cd="${esc(p[1])}" data-k="${key}">${esc(p[0])}</span>`).join('')}</div>`;
+}
+function listTable(machine, path, sel, key, compact) {
+  const list = entries(machine, path, S.hidden, key === 'main' ? S.filter : '');
+  const mg = key === 'main' && !compact;
+  const newRow = mg && S.newRow ? `<tr class="row picked"><td class="ck"></td><td class="name" colspan="3"><div class="nm">${I(S.newRow.kind === 'folder' ? 'folder' : 'file', 'folder')}<input class="inlinein" id="newrowin" value="${esc(S.newRow.name)}" placeholder="${S.newRow.kind === 'folder' ? 'New folder name' : 'New file name, e.g. notes.md'}" spellcheck="false"></div>${S.newRow.err ? `<span class="inerr">${esc(S.newRow.err)}</span>` : ''}</td></tr>` : '';
+  if (!list.length && !newRow) return `<div class="empty">${S.filter ? `Nothing here matches “${esc(S.filter)}”` : 'This folder is empty'}</div>`;
+  const arrow = c => S.sort === c ? ' ↓' : '';
+  return `<table class="ls${mg && S.sel.size ? ' anysel' : ''}"><thead><tr>${mg ? '<th class="ck"></th>' : ''}<th data-sort="name">Name${arrow('name')}</th>${compact ? '' : `<th class="r" data-sort="size">Size${arrow('size')}</th><th class="mod" data-sort="mod">Modified${arrow('mod')}</th>`}</tr></thead><tbody>${newRow}
+    ${list.map(({ name, e }) => {
+      const dir = e.t === 'd' || (e.t === 'l' && e.tk === 'folder');
+      const icon = e.t === 'l' ? 'link' : dir ? 'folder' : ICON_OF[e.k];
+      const picked = mg && S.sel.has(name);
+      const renaming = mg && S.renaming === name;
+      const cut = S.clip && S.clip.mode === 'cut' && S.clip.machine === machine && S.clip.path === path && S.clip.names.includes(name);
+      return `<tr class="row${sel === name ? ' on' : ''}${picked ? ' picked' : ''}${name.startsWith('.') ? ' hid' : ''}" data-open="${esc(name)}" data-k="${key}"${mg ? ' draggable="true"' : ''}${cut ? ' style="opacity:.5"' : ''}>
+        ${mg ? `<td class="ck"><span class="cb${picked ? ' on' : ''}" data-ck="${esc(name)}">${picked ? '✓' : ''}</span></td>` : ''}
+        <td class="name"><div class="nm">${I(icon, dir ? 'folder' : '')}${renaming ? `<input class="inlinein" id="renamein" value="${esc(S.renameVal ?? name)}" spellcheck="false">` : `<span>${esc(name)}</span>${e.t === 'l' ? `<span class="lnk">→ ${esc(e.target)}</span>` : ''}${mg ? `<button class="rowmore" data-rowmenu="${esc(name)}" title="More">${I('more')}</button>` : ''}`}</div>${renaming && S.renameErr ? `<span class="inerr">${esc(S.renameErr)}</span>` : ''}</td>
+        ${compact ? '' : `<td class="r meta">${dir ? (e.t === 'd' ? (k => k + (k === 1 ? ' item' : ' items'))(Object.keys(e.kids).length) : '') : size(e.s)}</td><td class="meta mod">${when(e.m)}</td>`}</tr>`;
+    }).join('')}</tbody></table>`;
+}
+function previewPane(machine, path, name, opts = {}) {
+  const n = name && nodeAt(machine, join(path, name));
+  if (!n || n.t !== 'f') return `<section class="pv${opts.full ? ' full' : ''}"><div class="binary">${I('folderOpen')}<div>Select a file to preview it</div></div></section>`;
+  if (S.edit && S.edit.machine === machine && S.edit.path === path && S.edit.name === name) return editorPane(machine, path, name, n, opts);
+  const canEdit = (opts.key || 'main') === 'main' && ['code', 'md', 'log', 'html'].includes(n.k);
+  const editBtn = canEdit ? (editable(n) ? `<button class="ib" data-do="edit" title="Edit (E)">${I('pencil')}Edit</button>` : `<button class="ib" disabled title="Too large to edit: ${size(n.s)}, the limit is 8 MiB">${I('pencil')}Edit</button>`) : '';
+  return `<section class="pv${opts.full ? ' full' : ''}">
+    <div class="pvh">${opts.back ? `<button class="ib" data-back="${opts.back}">${I('back')}</button>` : ''}
+      <div class="t"><b>${esc(name)}</b><small>${KIND_NAME[n.k]} · ${size(n.s)} · ${when(n.m)}</small></div>
+      ${editBtn}${opts.openInFiles ? `<button class="ib" data-go-files="${esc(name)}" title="Open in Files">${I('max')}</button>` : `<button class="ib" title="Open">${I('max')}</button>`}
+      <button class="ib" title="Download">${I('download')}</button>
+      <button class="ib" data-menu="${esc(name)}" data-mk="${opts.key || 'main'}" title="More">${I('more')}</button>
+    </div>
+    ${previewBody(machine, path, name, n, opts.compact)}
+  </section>`;
+}
+function filesView() {
+  const phone = S.scene === 'phone';
+  const lab = S.machine === 'labpc';
+  const places = [
+    ...(lab ? [['folder', 'UCMA', '/home/yc/projects/UCMA', 'Session workspace']] : S.machine.startsWith('sandbox') ? [['folder', 'work', '/root/work', 'Session workspace']] : []),
+    ['home', '~', FS[S.machine].home],
+    ['drive', '/', '/'],
+  ];
+  const recent = lab ? ['/home/yc/runs/r12', '/home/yc/runs/r13', '/home/yc/data'] : [];
+  const listing = `<div class="listing">
+      <div class="bar">${crumbs(S.machine, S.path, 'main')}
+        <div class="filter">${I('search')}<input id="flt" placeholder="Filter" value="${esc(S.filter)}"></div>
+        <button class="ib${S.hidden ? ' on' : ''}" data-hidden title="Hidden files">${I(S.hidden ? 'eye' : 'eyeOff')}</button>
+        <button class="ib" title="Refresh">${I('reload')}</button>
+      </div>
+      ${selBar()}
+      <div class="rows">${listTable(S.machine, S.path, S.file, 'main', false)}</div>
+      ${clipBar()}
+      ${S.drop ? `<div class="dropz" id="dropz">${I('upload')}Drop to upload to <code>${esc(S.drop.label)}</code></div>` : ''}
+    </div>`;
+  if (phone && S.phoneFile && S.file) {
+    return `<section class="main">${previewPane(S.machine, S.path, S.file, { full: true, back: 'phone' })}</section>`;
+  }
+  return `<section class="main">
+    <div class="head">${phone ? `<button class="ib">${I('chat')}</button>` : ''}<h1>Files</h1>
+      <button class="ib" data-do="upload" title="Upload files (or drop them on the listing)">${I('upload')}${phone ? '' : 'Upload'}</button>
+      <span class="newwrap"><button class="ib" data-do="newmenu" title="New folder or file">${I('plus')}${phone ? '' : 'New'}</button>${newMenuView()}</span>
+      <input type="file" id="upfile" multiple hidden>
+      <button class="ib" title="Copy link">${I('link')}</button></div>
+    ${machineChips()}
+    <div class="browser">
+      <div class="places">
+        <div class="side-h">Places</div>
+        ${places.map(([ic, label, p, sub]) => `<div class="place${S.path === p ? ' on' : ''}" data-cd="${p}" data-k="main" title="${esc(sub || p)}">${I(ic)}<span>${esc(label)}</span></div>`).join('')}
+        ${recent.length ? '<div class="side-h">Recent</div>' : ''}
+        ${recent.map(p => `<div class="place${S.path === p ? ' on' : ''}" data-cd="${p}" data-k="main">${I('clock')}<span>${esc(tilde(S.machine, p))}</span></div>`).join('')}
+      </div>
+      ${listing}
+      ${phone ? '' : previewPane(S.machine, S.path, S.file, { key: 'main' })}
+    </div>
+  </section>`;
+}
+function chatView() {
+  const pl = (p, label) => `<a class="plink" data-plink="${p}">${esc(label || p)}</a>`;
+  return `<section class="main">
+    <div class="head"><h1>UCMA r12 analysis</h1><button class="ib">${I('clock')}</button><button class="ib on" data-panel>${I('panel')}</button></div>
+    <div class="chat" id="chatscroll">
+      <div class="msg-u">Why did r12's reward jump after step 60k? Check the log and the config.</div>
+      <div class="trow">${I('file')}<span class="tn">read</span>${pl('/home/yc/runs/r12/train.log', '~/runs/r12/train.log')}<span class="plain">offset 41200 · limit 200</span><span class="mc">labpc</span></div>
+      <div class="trow">${I('file')}<span class="tn">read</span>${pl('/home/yc/runs/r12/config.yaml', '~/runs/r12/config.yaml')}<span class="mc">labpc</span></div>
+      <div class="trow">${I('terminal')}<span class="tn">bash</span><span class="plain">ls -la ~/runs/r12/figs</span><span class="mc">labpc</span></div>
+      <div class="bash-out">-rw-r--r-- 1 yc yc  48211 Nov 29 21:04 loss.png
+-rw-r--r-- 1 yc yc  51004 Nov 29 21:04 reward.png
+-rw-r--r-- 1 yc yc 120330 Nov 29 21:03 contact_map.png</div>
+      <div class="trow">${I('code')}<span class="tn">edit</span>${pl('/home/yc/projects/UCMA/src/train.py', 'src/train.py')}<span class="plain">+3 −1</span><span class="mc">labpc</span></div>
+      <div class="msg-a">The jump lines up with the contact reward warming in at step 60k (<code>contact_weight: 0.35</code>). One gradient spike at step 4500 was clipped. Here is the reward curve:</div>
+      <div><div class="att"><div class="th">${curve('reward').replace('class="fig"', 'width="100%" height="120"')}</div><div class="mt">${I('image')}<span>reward.png · labpc</span><button class="ib" data-showfolder title="Show in folder">${I('folderOpen')}</button></div></div></div>
+    </div>
+    <div class="composer"><div class="ph">${S.mention ? `Compare against <span class="mention">labpc:${esc(tilde('labpc', S.mention))}</span>` : 'Message primary…'}</div><div class="row"><span class="chipc">primary</span><span class="chipc">opus-5.5</span><span style="flex:1"></span></div></div>
+    <div class="bottom"><span class="placechip" data-placechip>${I('server')} labpc · ~/projects/UCMA</span><span>${I('clock')} cache 4m</span></div>
+  </section>`;
+}
+function sessionPanel() {
+  const m = S.panelMachine;
+  const tabs = `<div class="tabs"><span class="tab">Info</span><span class="tab">Assets</span><span class="tab on">${I('folderOpen')}Files<span class="new">new</span></span><span class="tab">Schedules</span></div>`;
+  if (S.panelFile) {
+    return `<aside class="spanel">${tabs}${previewPane(m, S.panelPath, S.panelFile, { full: true, back: 'panel', openInFiles: true, compact: true, key: 'panel' })}</aside>`;
+  }
+  return `<aside class="spanel">${tabs}
+    <div class="bar">${crumbs(m, S.panelPath, 'panel')}<button class="ib" title="Refresh">${I('reload')}</button></div>
+    <div class="rows">${listTable(m, S.panelPath, null, 'panel', true)}</div>
+  </aside>`;
+}
+function machinesView() {
+  const card = (name, rts, ok, why, split) => `<div class="mcard"><h3>${I('server')}${name}<span class="sp"></span>
+    ${split ? '' : `<button class="browse-btn" ${ok ? `data-browse="${name}"` : 'disabled'} title="${esc(why || '')}">${I('folderOpen')}Browse</button>`}</h3>
+    ${rts.map(r => `<div class="rt"><span class="dot" style="${r[1] ? '' : 'background:var(--faint)'}"></span>${r[0]}<small>${r[2]}</small>${split ? `<button class="browse-btn" style="margin-left:8px;padding:3px 8px" data-browse="${name}@${r[0]}">${I('folderOpen')}Browse</button>` : ''}</div>`).join('')}
+    ${why ? `<div style="font-size:12px;color:var(--muted)">${esc(why)}</div>` : ''}</div>`;
+  return `<section class="main"><div class="head"><h1>Machines &amp; runtimes</h1></div><div class="mcards">
+    ${card('labpc', [['labpc', true, 'coding · ssh']], true)}
+    ${card('yunhao-labserver', [['local', true, 'coding · this daemon']], true)}
+    ${card('sandbox', [['sandbox_3f2a', true, 'r12 eval'], ['sandbox_9c1d', true, 'ablation sweep']], true, 'Its containers do not share files, so each is browsed on its own.', true)}
+    ${card('unicorn', [['unicorn', false, 'last seen 07:40']], false, 'Offline: connect it to browse.')}
+    ${card('chuanruo', [['chuanruo', true, 'coding · dial-in · runtime protocol 1.18']], false, 'This runtime cannot list files. Update cookie on chuanruo.')}
+  </div></section>`;
+}
+
+// ---------- workspace picker ----------
+function nearestFolder(machine, p) {
+  let q = untilde(machine, p || '') || FS[machine].home;
+  while (q && q !== '/') { const n = nodeAt(machine, q); if (n && n.t === 'd') return q; q = dirname(q); }
+  return q || '/';
+}
+function marksOf(n) { if (!n || n.t !== 'd') return []; const m = []; if (n.kids['.git']) m.push('git'); if (n.kids['AGENTS.md']) m.push('AGENTS.md'); return m; }
+function pickerView() {
+  const m = 'labpc', path = S.pickPath;
+  const all = entries(m, path, S.hidden, '');
+  const dirs = all.filter(x => x.e.t === 'd' || (x.e.t === 'l' && x.e.tk === 'folder'));
+  const files = Object.keys(nodeAt(m, path).kids).filter(k => nodeAt(m, join(path, k))?.t === 'f' && (S.hidden || !k.startsWith('.'))).length;
+  return `<div class="picker" id="picker">
+    <div class="bar">${crumbs(m, path, 'pick')}<button class="ib${S.hidden ? ' on' : ''}" data-hidden title="Hidden folders">${I(S.hidden ? 'eye' : 'eyeOff')}</button></div>
+    <div class="plist">${S.pickNew ? `<div class="prow newrow">${I('folder', 'folder')}<input id="newname" value="${esc(S.pickNew.name)}" placeholder="Folder name" spellcheck="false">${S.pickNew.err ? `<div class="err">${esc(S.pickNew.err)}</div>` : `<div class="hint">Enter creates it in ${esc(tilde(m, path))} and opens it · Esc cancels</div>`}</div>` : ''}${dirs.length ? dirs.map(({ name, e }) => {
+      const target = e.t === 'l' ? join(path, e.target) : join(path, name);
+      return `<div class="prow" data-pcd="${esc(target)}">${I(e.t === 'l' ? 'link' : 'folder', 'folder')}<span class="nm">${esc(name)}</span>${marksOf(nodeAt(m, target)).map(k => `<span class="mark ${k === 'git' ? 'git' : ''}">${k}</span>`).join('')}<button class="use" data-puse="${esc(target)}">Use</button></div>`;
+    }).join('') : '<div class="empty" style="padding:16px">No folders here</div>'}</div>
+    ${files ? `<div class="files">and ${files} file${files > 1 ? 's' : ''}</div>` : ''}
+    <div class="foot"><button class="ib" data-pnew title="New folder">${I('folder')}New folder</button><code>${esc(tilde(m, path))}</code><button class="ib" data-pclose>Cancel</button><button class="ib primary" data-puse="${esc(path)}">Use this folder</button></div>
+  </div>`;
+}
+function wfield() {
+  return `<div class="wfield"><input value="${esc(S.pickField)}" id="wsfield" spellcheck="false" list="wsrecent" aria-label="Workspace of labpc"><button class="fb${S.pickOpen ? ' on' : ''}" data-pickopen title="Browse labpc for a folder">${I('folderOpen')}</button></div>
+    <datalist id="wsrecent"><option value="~/projects/UCMA"><option value="~/projects/UniFlow"><option value="~/runs/r12"></datalist>`;
+}
+function pickView() {
+  const body = S.pickVariant === 'new' ? `
+    <h2>What should cookie work on?</h2>
+    <div class="composer" style="width:100%;max-width:720px;margin:0"><div class="ph">Message primary…</div><div class="row"><span class="chipc">primary</span><span class="chipc">opus-5.5</span></div></div>
+    <div class="chips"><span class="chip">${I('folder')}No project</span><span class="chip on">${I('home')}global + labpc</span><span class="chip">${I('folder')}<code>${esc(S.pickField || '~')}</code></span><span class="chip">${I('sparkle')}Tools &amp; skills</span></div>
+    <div class="wpanel"><div class="noteline">Pick the runtimes this session uses; a coding runtime needs a folder.</div>
+      <div class="rcard offc"><div class="top"><span class="check"></span>global<small>· tools that need no machine</small></div></div>
+      <div class="rcard" id="rcard"><div class="top"><span class="check">✓</span>labpc<small>· coding · ssh</small></div>${wfield()}</div>
+      <div class="rcard offc"><div class="top"><span class="check"></span>unicorn<small>· offline: typed paths only, no folder button</small></div><div class="wfield"><input placeholder="~/project" disabled></div></div>
+    </div>`
+  : `<div class="sheet" id="rcard"><p>Attach labpc</p>${wfield()}<div style="display:flex;gap:6px;justify-content:flex-end"><button class="ib">Cancel</button><button class="ib primary">Attach</button></div></div>`;
+  return `<section class="main">
+    <div class="head"><h1>${S.pickVariant === 'new' ? 'New session' : 'UCMA r12 analysis · /runtime'}</h1>
+      <button class="ib${S.pickVariant === 'new' ? ' on' : ''}" data-pv="new">New session</button><button class="ib${S.pickVariant === 'attach' ? ' on' : ''}" data-pv="attach">/runtime Attach</button></div>
+    <div class="ns" id="ns">${body}</div>
+  </section>`;
+}
+function placePicker() {
+  const pk = document.getElementById('picker'), fb = app.querySelector('[data-pickopen]');
+  if (!pk || !fb || S.scene === 'phone') return;
+  const ar = app.getBoundingClientRect(), r = fb.getBoundingClientRect();
+  pk.style.left = Math.max(8, Math.min(r.right - ar.left - 440, ar.width - 448)) + 'px';
+  pk.style.top = (r.bottom - ar.top + 6) + 'px';
+}
+
+// ---------- TUI ----------
+const vis = h => h.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
+const rpad = (h, w) => h + ' '.repeat(Math.max(1, w - vis(h)));
+function tuiPicker() {
+  const m = 'labpc', path = S.tuiPickPath;
+  const dirs = entries(m, path, false, '').filter(x => x.e.t === 'd' || (x.e.t === 'l' && x.e.tk === 'folder'));
+  const rows = [{ name: '. (use this folder)', here: true }, ...dirs];
+  const W = 100;
+  const out = [];
+  const title = `<span class="w">Attach labpc</span> <span class="dim">·</span> choose a workspace <span class="dim">·</span> ${esc(tilde(m, path))}`;
+  out.push(`<span class="dim">╭─</span> ${title} <span class="dim">${'─'.repeat(Math.max(2, 95 - vis(title)))}╮</span>`);
+  const H = Math.max(rows.length, 7);
+  for (let i = 0; i < H; i++) {
+    const r = rows[i];
+    let cell = '';
+    if (r) {
+      const mk = r.here ? '' : marksOf(nodeAt(m, r.e.t === 'l' ? join(path, r.e.target) : join(path, r.name))).map(k => `<span class="${k === 'git' ? 'y' : 'm'}">[${k}]</span>`).join(' ');
+      const label = r.here ? `<span class="acc">${esc(r.name)}</span>` : `<span class="acc">${esc(r.name)}/</span>`;
+      cell = `<span class="rowc ${i === S.tuiPickSel ? 'sel' : ''}" data-tpsel="${i}">${rpad(' ' + label + (mk ? '  ' + mk : ''), W - 2)}</span>`;
+    } else cell = ' '.repeat(W - 2);
+    out.push(`<span class="dim">│</span>${cell}<span class="dim">│</span>`);
+  }
+  out.push(`<span class="dim">╰${'─'.repeat(98)}╯</span>`);
+  out.push(`<span class="acc">⏎</span> open / use  <span class="acc">u</span> use highlighted  <span class="acc">n</span> new folder  <span class="acc">⌫</span> up  <span class="acc">/</span> filter  <span class="acc">.</span> hidden  <span class="acc">esc</span> back to the field`);
+  return `<div class="term"><div class="tbar"><i></i><i></i><i></i><span style="margin-left:8px">cookie · /runtime</span></div><div class="scr"><span class="m">Workspace path (on the runtime's machine)  ctrl+o browse</span>
+<span class="w">› ${esc(S.tuiField)}</span>
+
+${out.join('\n')}</div></div>`;
+}
+function tuiView() {
+  const m = 'labpc', path = S.tuiPath;
+  const list = entries(m, path, S.hidden, '');
+  const sel = list[Math.min(S.tuiSel, list.length - 1)];
+  const W = 34;
+  const pad = (s, w) => { s = String(s); return s.length > w ? s.slice(0, w - 1) + '…' : s + ' '.repeat(w - s.length); };
+  const rows = list.map(({ name, e }, i) => {
+    const dir = e.t === 'd' || (e.t === 'l' && e.tk === 'folder');
+    const left = ' ' + name + (dir && e.t === 'd' ? '/' : '') + (e.t === 'l' ? ' -> ' + e.target : '');
+    const right = dir ? '' : size(e.s);
+    const txt = pad(left, W - 10) + right.padStart(9);
+    return `<span class="rowc ${i === S.tuiSel ? 'sel' : dir ? 'acc' : ''}" data-tsel="${i}">${esc(txt)}</span>`;
+  });
+  let prev = [];
+  if (sel) {
+    const n = sel.e;
+    if (n.t === 'f' && (n.k === 'code' || n.k === 'log' || n.k === 'md')) {
+      const src = n.k === 'log' ? Array.from({ length: 16 }, (_, i) => `09:${String(i * 8 % 60).padStart(2, '0')} INFO step ${i * 500} loss ${(0.08 + 0.85 * Math.exp(-4.2 * i * 500 / 120000)).toFixed(4)}`).join('\n')
+        : n.k === 'md' ? '# r12: contact-aware rewards\n\nRun r12 adds the v6 contact reward\n(contact_weight: 0.35) on top of the\nretargeted grasp prior.\n\n![](figs/loss.png)\n\n## Results\n| Run | Success | Reward |\n| r11 | 71.5%   | 688.0  |\n| r12 | 84.2%   | 812.4  |'
+        : (CODE[n.lang || (sel.name.endsWith('.json') ? 'json' : 'yaml')] || CODE.yaml);
+      prev = src.split('\n').slice(0, 16).map((l, i) => `<span class="dim">${String(i + 1).padStart(3)}</span> ${esc(l.slice(0, 54))}`);
+    } else if (n.t === 'f') {
+      prev = ['', `  <span class="w">${esc(sel.name)}</span>`, `  <span class="m">${KIND_NAME[n.k]} · ${size(n.s)} · ${when(n.m)}</span>`, '', `  <span class="m">No preview in the terminal.</span>`, `  <span class="acc">o</span> open in the web page:`, `  <span class="u acc">https://cookie.lab/#files/labpc/${esc(tilde(m, join(path, sel.name)))}</span>`];
+    } else {
+      prev = ['', `  <span class="w">${esc(sel.name)}/</span>`, `  <span class="m">${sel.e.t === 'd' ? Object.keys(sel.e.kids).length + ' items' : 'link → ' + esc(sel.e.target)}</span>`, '', '  <span class="m">Enter to open</span>'];
+    }
+  }
+  const H = Math.max(rows.length, 17), RW = 60;
+  const lines = [];
+  const title = `<span class="w">Files</span> <span class="dim">·</span> <span class="acc">labpc</span> <span class="dim">·</span> ${esc(tilde(m, path))}`;
+  lines.push(`<span class="dim">╭─</span> ${title} <span class="dim">${'─'.repeat(Math.max(2, 95 - vis(title)))}╮</span>`);
+  for (let i = 0; i < H; i++) {
+    const l = rows[i] || ' '.repeat(W - 1);
+    const r = prev[i] || '';
+    lines.push(`<span class="dim">│</span> ${l} <span class="dim">│</span> ${r}${' '.repeat(Math.max(0, RW - vis(r)))} <span class="dim">│</span>`);
+  }
+  lines.push(`<span class="dim">╰${'─'.repeat(98)}╯</span>`);
+  lines.push(`<span class="m">clipboard:</span> 2 items copied from <span class="acc">labpc</span> ~/runs/r12  <span class="acc">p</span> paste   <span class="y">⟳ copying 2 items → yunhao-labserver ~/ckpt  34% · 1.2 of 3.4 GB</span>`);
+  lines.push(`<span class="acc">↑↓</span> move  <span class="acc">⏎</span> open  <span class="acc">⌫</span> up  <span class="acc">/</span> filter  <span class="acc">.</span> hidden  <span class="acc">m</span> place  <span class="acc">g</span> go to path  <span class="acc">y</span> copy path  <span class="acc">i</span> insert in composer  <span class="acc">o</span> open in web  <span class="acc">esc</span> close`);
+  lines.push(`<span class="acc">space</span> mark  <span class="acc">e</span> edit in $EDITOR  <span class="acc">R</span> rename  <span class="acc">n</span>/<span class="acc">N</span> new folder/file  <span class="acc">D</span> delete (asks y/n)  <span class="acc">c</span>/<span class="acc">x</span>/<span class="acc">p</span> copy/cut/paste  <span class="acc">U</span> upload from this computer`);
+  return `
+    <div class="tcap"><b>/files</b> opens a panel on the session's machine. Click a row (or use the arrow keys here) to move; folders open on a second click. Text, code, logs, and Markdown preview in the terminal; other kinds show their web link. The same changes as the web are on keys: <b>e</b> opens the file in <code>$EDITOR</code> on your own computer and saves it back when the editor exits, checked against what was opened.</div>
+    <div class="term" id="term" tabindex="0"><div class="tbar"><i></i><i></i><i></i><span style="margin-left:8px">cookie · UCMA r12 analysis</span></div><div class="scr">${lines.join('\n')}</div></div>
+    <div class="tcap"><b>Workspace picker</b>: in the Attach form, <b>Ctrl+O</b> opens the folder picker at the path typed (or the default). Enter on <b>. (use this folder)</b> chooses it, Enter on another row opens it, <b>u</b> chooses the highlighted folder, <b>n</b> makes a new folder here and opens it.</div>
+    ${tuiPicker()}
+    <div class="tcap"><b>Paths in tool rows</b> are links in the TUI as on the web. Clicking one opens <b>/files</b> at the file on the machine the call ran on.</div>
+    <div class="term"><div class="tbar"><i></i><i></i><i></i></div><div class="scr">${[
+      rpad('<span class="dim">●</span> <span class="w">read</span> <span class="u" data-tlink="/home/yc/runs/r12/train.log">~/runs/r12/train.log</span> <span class="m">offset 41200 · limit 200</span>', 92) + '<span class="m">labpc</span>',
+      rpad('<span class="dim">●</span> <span class="w">edit</span> <span class="u" data-tlink="/home/yc/projects/UCMA/src/train.py">src/train.py</span> <span class="ok">+3</span> <span class="y">−1</span>', 92) + '<span class="m">labpc</span>',
+      rpad('<span class="dim">●</span> <span class="w">bash</span> <span class="m">ls -la ~/runs/r12/figs</span>  <span class="dim">(paths in its output stay text)</span>', 92) + '<span class="m">labpc</span>',
+      '<span class="dim">' + '─'.repeat(97) + '</span>',
+      '<span class="dim">›</span> Message primary…',
+      '<span class="dim">labpc · ~/projects/UCMA   primary · opus-5.5</span>'].join('\n')}</div></div>`;
+}
+
+// ---------- notes ----------
+const NOTES = {
+  files: '<b>Files view</b> (spec §7.1): a new <b>Files</b> entry in the sidebar after Assets. Places to browse across the top: one chip per machine, but one per runtime on <b>sandbox</b>, whose containers do not share files. unicorn is offline and chuanruo\'s runtime is too old, so both are dimmed. Places on the left, the folder in the middle, and the file in the viewer assets already use on the right. Click the path bar to type a path. <b>Managing</b> (spec §7.6–7.10): check rows or Ctrl/Shift-click, right-click for the menu; F2 rename, Del delete (permanent, after one confirm), Ctrl+C/X/V across machines, E edit (CodeMirror 6: highlighting while typing, Ctrl+F search); Upload or drop files from your computer onto the listing, a folder row, or a machine chip; drag rows onto a folder or another machine. The <b>Manage</b> buttons above jump to each case.',
+  panel: '<b>Session Files tab</b> (spec §7.2, §7.3): the session panel gains a <b>Files</b> tab at the session\'s workspace. The paths in <code>read</code> and <code>edit</code> rows, the workspace in the bottom bar, and <i>Show in folder</i> on an attachment card all open it. Paths in bash output stay plain text.',
+  machines: '<b>Machines view</b> (spec §7.4): each machine card gets <b>Browse</b>, which opens the Files view on that machine. On <b>sandbox</b>, whose containers report different filesystems, each runtime row has its own Browse. Offline machines and runtimes that are too old show why browsing is not available.',
+  phone: '<b>Phone</b>: the listing fills the page. Tapping a file opens it full page, as the asset page does, and Back returns to the folder. Places stay reachable from the path bar.',
+  tui: '<b>TUI</b> (spec §8): the <code>/files [path]</code> panel, the workspace picker in the Attach form, and clickable paths in tool rows.',
+  pick: '<b>Workspace picker</b> (spec §7.5): every workspace field whose runtime can browse gets a folder button. It opens at the default workspace path (the field\'s path, else its first suggestion, else the home) and lists folders only, marking ones with <code>.git</code> or <code>AGENTS.md</code>. Click a folder to open it, <i>Use</i> on a row to choose it, or <b>Use this folder</b> for the one shown. <b>New folder</b> creates one where you are and opens it (try an existing name for the error). Switch between the new session\'s card and the <code>/runtime</code> Attach form in the header; project defaults use the same cards.',
+};
+
+// ---------- render ----------
+const app = document.getElementById('app');
+function render() {
+  document.documentElement.dataset.theme = S.theme;
+  const stage = document.getElementById('stage');
+  stage.className = 'stage' + (S.scene === 'phone' ? ' phone' : S.scene === 'tui' ? ' tui' : '');
+  const keep = app.querySelector('.rows')?.scrollTop;
+  if (S.scene === 'tui') { document.getElementById('tui').innerHTML = tuiView(); app.innerHTML = ''; }
+  else {
+    document.getElementById('tui').innerHTML = '';
+    const side = sidebar(S.scene === 'phone' ? 'files' : S.scene === 'pick' ? '' : S.scene);
+    const body = S.scene === 'panel' ? chatView() + sessionPanel() : S.scene === 'machines' ? machinesView() : S.scene === 'pick' ? pickView() : filesView();
+    const files = S.scene === 'files' || S.scene === 'phone';
+    app.innerHTML = side + body + (S.menu ? menuView() : '') + (S.scene === 'pick' && S.pickOpen ? pickerView() : '') + (files ? ctxView() + trayView() + dialogView() : '') + (S.toast ? `<div class="toast">${esc(S.toast)}</div>` : '') + calloutsFor();
+  }
+  if (keep != null) { const r = app.querySelector('.rows'); if (r) r.scrollTop = keep; }
+  app.querySelectorAll('iframe[data-page]').forEach(f => { f.srcdoc = PAGE.replace('FIGURE', curve('loss').replace('class="fig"', '')); });
+  document.getElementById('note').innerHTML = NOTES[S.scene];
+  document.querySelectorAll('[data-theme-btn]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeBtn === S.theme));
+  document.querySelectorAll('[data-scene]').forEach(b => b.setAttribute('aria-pressed', b.dataset.scene === S.scene));
+  if (S.editing) { const i = document.getElementById('pathin'); if (i) { i.focus(); i.select(); } }
+  if (S.focusNew) { const i = document.getElementById('newname'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } S.focusNew = false; }
+  if (S.focusRename) { const i = document.getElementById('renamein'); if (i) { i.focus(); const dot = i.value.lastIndexOf('.'); i.setSelectionRange(0, dot > 0 ? dot : i.value.length); } S.focusRename = false; }
+  if (S.dialog?.type === 'delete') document.querySelector('.dlg [data-do="dclose"]')?.focus();
+  if (S.focusNewRow) { const i = document.getElementById('newrowin'); if (i) i.focus(); S.focusNewRow = false; }
+  if (S.newRow && !document.activeElement?.id) { const i = document.getElementById('newrowin'); if (i) i.focus(); }
+  if (S.focusFilter) { const f = document.getElementById('flt'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } S.focusFilter = false; }
+  placeCallouts();
+  placePicker();
+}
+function calloutsFor() {
+  if (S.scene !== 'panel' || S.panelFile || S.calloutsDone) return '';
+  return `<div class="callout left" id="co1">Click a path to open it in the Files tab</div><div class="callout down" id="co2">The workspace opens the tab too</div>`;
+}
+function placeCallouts() {
+  const co1 = document.getElementById('co1'), co2 = document.getElementById('co2');
+  const ar = app.getBoundingClientRect();
+  const a = app.querySelector('[data-plink]'), b = app.querySelector('[data-placechip]');
+  if (co1 && a) { const r = a.getBoundingClientRect(); co1.style.left = (r.right - ar.left + 12) + 'px'; co1.style.top = (r.top - ar.top - 4) + 'px'; }
+  if (co2 && b) { const r = b.getBoundingClientRect(); co2.style.left = (r.left - ar.left) + 'px'; co2.style.top = (r.top - ar.top - 36) + 'px'; }
+}
+function menuView() {
+  return `<div class="menu" style="left:${S.menu.x}px;top:${S.menu.y}px">
+    <div data-act="copy">${I('copy')}Copy path</div>
+    <div data-act="mention">${I('at')}Mention in chat</div>
+    <div data-act="asset">${I('save')}Save as asset</div>
+    <div data-act="download">${I('download')}Download</div>
+  </div>`;
+}
+function toast(t) { S.toast = t; render(); clearTimeout(toast.h); toast.h = setTimeout(() => { S.toast = null; render(); }, 1800); }
+
+// ---------- events ----------
+document.getElementById('mock').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.demo) { if (b.dataset.demo === 'disk') diskChange(); else demo(b.dataset.demo); return; }
+  if (b.dataset.themeBtn) S.theme = b.dataset.themeBtn;
+  if (b.dataset.scene) { S.scene = b.dataset.scene; S.menu = null; S.phoneFile = false; }
+  if (b.dataset.jump) {
+    const j = b.dataset.jump; const parts = j.split('/');
+    S.machine = 'labpc'; S.path = '/home/yc/runs/r12' + (parts.length > 1 ? '/' + parts[0] : ''); S.file = parts[parts.length - 1]; S.filter = '';
+    if (S.scene === 'panel') { S.panelMachine = 'labpc'; S.panelPath = S.path; S.panelFile = S.file; }
+    else if (S.scene === 'phone') S.phoneFile = true;
+    else if (S.scene !== 'files') S.scene = 'files';
+  }
+  render();
+});
+
+app.addEventListener('click', e => {
+  const t = e.target;
+  if (S.menu && !t.closest('.menu')) { S.menu = null; render(); return; }
+  if ((S.scene === 'files' || S.scene === 'phone') && manageClick(e)) return;
+  const act = t.closest('[data-act]');
+  if (act) {
+    const a = act.dataset.act, p = S.menu.path; S.menu = null;
+    if (a === 'copy') return toast('Copied ' + tilde('labpc', p));
+    if (a === 'mention') { S.mention = p; S.scene = 'panel'; S.calloutsDone = true; return toast('Mentioned in the composer'); }
+    if (a === 'asset') return toast('Saved as asset “' + p.split('/').pop() + '”');
+    return toast('Downloading ' + p.split('/').pop());
+  }
+  const go = t.closest('[data-go]'); if (go) { S.scene = go.dataset.go; S.menu = null; render(); return; }
+  const pv = t.closest('[data-pv]'); if (pv) { S.pickVariant = pv.dataset.pv; render(); return; }
+  if (t.closest('[data-pickopen]')) { S.pickOpen = !S.pickOpen; if (S.pickOpen) S.pickPath = nearestFolder('labpc', S.pickField); render(); return; }
+  const pu = t.closest('[data-puse]'); if (pu) { S.pickField = tilde('labpc', pu.dataset.puse); S.pickOpen = false; render(); return; }
+  if (t.closest('[data-pclose]')) { S.pickOpen = false; S.pickNew = null; render(); return; }
+  if (t.closest('[data-pnew]')) { S.pickNew = { name: '', err: null }; S.focusNew = true; render(); return; }
+  if (t.closest('#newname')) return;
+  const pcd = t.closest('[data-pcd]'); if (pcd) { S.pickPath = pcd.dataset.pcd; S.pickNew = null; render(); return; }
+  if (S.scene === 'pick' && S.pickOpen && !t.closest('#picker') && t.closest('.main')) { S.pickOpen = false; render(); return; }
+  const mc = t.closest('[data-machine]');
+  if (mc) { S.machine = mc.dataset.machine; S.path = FS[S.machine].home; S.file = null; S.filter = ''; render(); return; }
+  const br = t.closest('[data-browse]');
+  if (br) { S.scene = 'files'; S.machine = br.dataset.browse; S.path = FS[S.machine].home; S.file = null; render(); return; }
+  const cd = t.closest('[data-cd]');
+  if (cd) {
+    if (cd.dataset.k === 'pick') { S.pickPath = cd.dataset.cd; S.pickNew = null; render(); return; }
+    if (cd.dataset.k === 'panel') { S.panelPath = cd.dataset.cd; S.panelFile = null; }
+    else { S.path = cd.dataset.cd; S.file = null; S.filter = ''; S.editing = false; }
+    render(); return;
+  }
+  const ed = t.closest('[data-edit="main"]'); if (ed) { S.editing = true; render(); return; }
+  const srt = t.closest('[data-sort]'); if (srt) { S.sort = srt.dataset.sort; render(); return; }
+  const row = t.closest('[data-open]');
+  if (row) {
+    const panel = row.dataset.k === 'panel';
+    const m = panel ? S.panelMachine : S.machine, base = panel ? S.panelPath : S.path;
+    const name = row.dataset.open; const n = nodeAt(m, join(base, name));
+    const raw = nodeAt(m, base).kids[name];
+    if (n && n.t === 'd') {
+      const target = raw.t === 'l' ? join(base, raw.target) : join(base, name);
+      if (panel) { S.panelPath = target; } else { S.path = target; S.file = null; S.filter = ''; }
+    } else if (panel) S.panelFile = name;
+    else { S.file = name; if (S.scene === 'phone') S.phoneFile = true; }
+    render(); return;
+  }
+  const back = t.closest('[data-back]');
+  if (back) { if (back.dataset.back === 'phone') S.phoneFile = false; else S.panelFile = null; render(); return; }
+  if (t.closest('[data-hidden]')) { S.hidden = !S.hidden; render(); return; }
+  const menu = t.closest('[data-menu]');
+  if (menu) {
+    const ar = app.getBoundingClientRect(), r = menu.getBoundingClientRect();
+    const base = menu.dataset.mk === 'panel' ? S.panelPath : S.path;
+    S.menu = { x: Math.min(r.right - ar.left - 200, ar.width - 210), y: r.bottom - ar.top + 4, path: join(base, menu.dataset.menu) };
+    render(); return;
+  }
+  const gf = t.closest('[data-go-files]');
+  if (gf) { S.scene = 'files'; S.machine = S.panelMachine; S.path = S.panelPath; S.file = gf.dataset.goFiles; render(); return; }
+  const pl = t.closest('[data-plink]');
+  if (pl) { const p = pl.dataset.plink; S.panelPath = dirname(p); S.panelFile = p.split('/').pop(); S.calloutsDone = true; render(); return; }
+  if (t.closest('[data-placechip]')) { S.panelPath = '/home/yc/projects/UCMA'; S.panelFile = null; S.calloutsDone = true; render(); return; }
+  if (t.closest('[data-showfolder]')) { S.panelPath = '/home/yc/runs/r12/figs'; S.panelFile = null; S.calloutsDone = true; render(); return; }
+});
+app.addEventListener('input', e => {
+  if (e.target.id === 'newname') { S.pickNew.name = e.target.value; return; }
+  if (e.target.id === 'wsfield') { S.pickField = e.target.value; return; }
+  if (e.target.id === 'flt') { S.filter = e.target.value; S.focusFilter = true; render(); }
+});
+app.addEventListener('keydown', e => {
+  if (manageKey(e)) return;
+  if (e.target.id === 'newname') {
+    if (e.key === 'Escape') { S.pickNew = null; render(); return; }
+    if (e.key !== 'Enter') return;
+    const name = e.target.value.trim();
+    const dir = nodeAt('labpc', S.pickPath);
+    let err = null;
+    if (!name) { S.pickNew = null; render(); return; }
+    if (name === '.' || name === '..' || name.includes('/')) err = 'A folder name is one part of a path: no “/”, and not “.” or “..”.';
+    else if (dir.kids[name]) err = 'Could not create ' + tilde('labpc', join(S.pickPath, name)) + ': File exists';
+    else if (S.pickPath === '/') err = 'Could not create /' + name + ': Permission denied';
+    if (err) { S.pickNew = { name, err }; S.focusNew = true; render(); return; }
+    dir.kids[name] = D('2026-11-30 08:05', {});
+    S.pickPath = join(S.pickPath, name); S.pickNew = null;
+    toast('Created ' + tilde('labpc', S.pickPath));
+    return;
+  }
+  if (e.target.id === 'pathin') {
+    if (e.key === 'Enter') {
+      const p = untilde(S.machine, e.target.value.trim().replace(/\/$/, '')) || '/';
+      const n = nodeAt(S.machine, p);
+      S.editing = false;
+      if (n && n.t === 'd') { S.path = p; S.file = null; }
+      else if (n && n.t === 'f') { S.path = dirname(p); S.file = p.split('/').pop(); }
+      else toast('No such folder: ' + e.target.value);
+      render();
+    } else if (e.key === 'Escape') { S.editing = false; render(); }
+  }
+});
+app.addEventListener('focusout', e => { if (e.target.id === 'pathin') setTimeout(() => { if (S.editing) { S.editing = false; render(); } }, 120); });
+
+document.getElementById('tui').addEventListener('click', e => {
+  const r = e.target.closest('[data-tsel]');
+  if (r) {
+    const i = +r.dataset.tsel;
+    if (i === S.tuiSel) tuiOpen(); else S.tuiSel = i;
+    render(); document.getElementById('term')?.focus(); return;
+  }
+  const tp = e.target.closest('[data-tpsel]');
+  if (tp) {
+    const i = +tp.dataset.tpsel;
+    if (i === S.tuiPickSel) tuiPickEnter(); else S.tuiPickSel = i;
+    render(); return;
+  }
+  const l = e.target.closest('[data-tlink]');
+  if (l) { const p = l.dataset.tlink; S.tuiPath = dirname(p); const list = entries('labpc', S.tuiPath, S.hidden, ''); S.tuiSel = Math.max(0, list.findIndex(x => x.name === p.split('/').pop())); render(); }
+});
+function tuiPickEnter() {
+  const path = S.tuiPickPath;
+  const dirs = entries('labpc', path, false, '').filter(x => x.e.t === 'd' || (x.e.t === 'l' && x.e.tk === 'folder'));
+  if (S.tuiPickSel === 0) { S.tuiField = tilde('labpc', path); return; }
+  const d = dirs[S.tuiPickSel - 1]; if (!d) return;
+  S.tuiPickPath = d.e.t === 'l' ? join(path, d.e.target) : join(path, d.name); S.tuiPickSel = 0;
+}
+function tuiOpen() {
+  const list = entries('labpc', S.tuiPath, S.hidden, ''); const sel = list[S.tuiSel]; if (!sel) return;
+  if (sel.e.t === 'd') { S.tuiPath = join(S.tuiPath, sel.name); S.tuiSel = 0; }
+  else if (sel.e.t === 'l' && sel.e.tk === 'folder') { S.tuiPath = join(S.tuiPath, sel.e.target); S.tuiSel = 0; }
+}
+document.addEventListener('keydown', e => {
+  if (S.scene !== 'tui' || e.target.tagName === 'INPUT') return;
+  const list = entries('labpc', S.tuiPath, S.hidden, '');
+  if (e.key === 'ArrowDown') S.tuiSel = Math.min(list.length - 1, S.tuiSel + 1);
+  else if (e.key === 'ArrowUp') S.tuiSel = Math.max(0, S.tuiSel - 1);
+  else if (e.key === 'Enter') tuiOpen();
+  else if (e.key === 'Backspace') { const up = dirname(S.tuiPath); const name = S.tuiPath.split('/').pop(); S.tuiPath = up; S.tuiSel = Math.max(0, entries('labpc', up, S.hidden, '').findIndex(x => x.name === name)); }
+  else if (e.key === '.') { S.hidden = !S.hidden; S.tuiSel = 0; }
+  else return;
+  e.preventDefault(); render();
+});
+// ---------- managing files (spec §7.6–7.10) ----------
+Object.assign(S, { sel: new Set(), anchor: null, clip: null, ops: [], dialog: null, renaming: null, renameErr: null, newRow: null, newMenu: false, edit: null, ctx: null, drop: null, drag: null, trayOpen: true });
+let opSeq = 0;
+const isDirE = e => !!e && (e.t === 'd' || (e.t === 'l' && e.tk === 'folder'));
+function sizeOf(n) { if (!n) return 0; if (n.t === 'f') return n.s || 0; if (n.t === 'd') return Object.values(n.kids).reduce((a, k) => a + sizeOf(k), 0); return 0; }
+const clone = n => JSON.parse(JSON.stringify(n));
+const placeLabel = m => FS[m].label || m;
+const EDIT_LIMIT = 8 * 1024 * 1024;
+function editable(n) { return !!n && n.t === 'f' && ['code', 'md', 'log', 'html'].includes(n.k) && n.s <= EDIT_LIMIT; }
+function kindOfName(name) {
+  const x = name.split('.').pop().toLowerCase();
+  return ({ png: 'img', jpg: 'img', jpeg: 'img', gif: 'img', webp: 'img', svg: 'img', mp4: 'video', mov: 'video', webm: 'video', md: 'md', html: 'html', pdf: 'pdf', py: 'code', yaml: 'code', yml: 'code', json: 'code', toml: 'code', sh: 'code', txt: 'code', csv: 'code', log: 'log' })[x] || 'bin';
+}
+const MD_SRC = '# r12: contact-aware rewards\n\nRun `r12` adds the v6 contact reward (`contact_weight: 0.35`) on top of\nthe retargeted grasp prior.\n\n![](figs/loss.png)\n\n## Results\n\n| Run | Success | Reward |\n|-----|---------|--------|\n| r11 | 71.5%   | 688.0  |\n| r12 | 84.2%   | 812.4  |\n\nRollouts are in `videos/`.\n';
+function srcOf(name, n) {
+  if (n.text != null) return n.text;
+  if (n.k === 'md') return MD_SRC;
+  if (n.k === 'code') return (CODE[n.lang || (name.endsWith('.json') ? 'json' : 'yaml')] || CODE.yaml) + '\n';
+  if (n.k === 'html') return '<!doctype html>\n<html>\n  <head><title>r12 · eval dashboard</title></head>\n  <body>\n    <main id="cards"></main>\n    <script type="module" src="app.js"><\/script>\n  </body>\n</html>\n';
+  return Array.from({ length: 14 }, (_, i) => `2026-11-30 07:${String(i * 4).padStart(2, '0')}:00 INFO step ${i * 500} loss ${(0.9 - i * 0.03).toFixed(4)}`).join('\n') + '\n';
+}
+function validName(name, dir) {
+  if (!name) return 'A name cannot be empty.';
+  if (name === '.' || name === '..' || name.includes('/')) return 'A name is one part of a path: no “/”, and not “.” or “..”.';
+  if (dir && dir.kids[name]) return '“' + name + '” already exists here.';
+  return null;
+}
+function keepBothName(dir, name) {
+  const m = name.match(/^(.*?)(\.[^.]+)?$/); let i = 2;
+  while (dir.kids[`${m[1]} (${i})${m[2] || ''}`]) i++;
+  return `${m[1]} (${i})${m[2] || ''}`;
+}
+const curDir = () => nodeAt(S.machine, S.path);
+function clearSel() { S.sel = new Set(); S.anchor = null; }
+
+// ---- views ----
+function selBar() {
+  if (!S.sel.size) return '';
+  const names = [...S.sel], one = names.length === 1, n1 = one && curDir().kids[names[0]];
+  return `<div class="selbar"><b>${names.length} selected</b>
+    <button class="ib" data-do="copy">${I('copy')}Copy</button><button class="ib" data-do="cut">${I('scissors')}Cut</button>
+    <button class="ib" data-do="download" ${one && n1 && n1.t === 'f' ? 'title="Download"' : 'disabled title="Download one file at a time (folder .zip waits for a later spec)"'}>${I('download')}</button>
+    <button class="ib" data-do="rename" ${one ? 'title="Rename (F2)"' : 'disabled title="Rename one item at a time"'}>${I('pencil')}</button>
+    <button class="ib danger" data-do="delete">${I('trash')}Delete</button>
+    <span style="flex:1"></span><button class="ib" data-do="clearsel" title="Clear the selection">${I('x')}</button></div>`;
+}
+function clipBar() {
+  if (!S.clip) return '';
+  const c = S.clip, here = S.machine === c.machine;
+  const into = here && c.names.some(nm => S.path === join(c.path, nm) || S.path.startsWith(join(c.path, nm) + '/'));
+  const same = here && S.path === c.path && c.mode === 'cut';
+  return `<div class="clipbar">${I(c.mode === 'cut' ? 'scissors' : 'copy')}<span>${c.names.length} item${c.names.length > 1 ? 's' : ''} ${c.mode === 'cut' ? 'cut' : 'copied'} from <b>${esc(placeLabel(c.machine))}</b> · <code>${esc(tilde(c.machine, c.path))}</code></span><span style="flex:1"></span>
+    <button class="ib primary" data-do="paste" ${into || same ? `disabled title="${into ? 'A folder cannot go into itself' : 'Already here'}"` : ''}>${I('clipboard')}Paste here</button><button class="ib" data-do="clearclip" title="Clear">${I('x')}</button></div>`;
+}
+function newMenuView() {
+  return S.newMenu ? `<div class="menu" id="newmenu" style="right:8px;top:44px"><div data-do="newfolder">${I('folder')}New folder</div><div data-do="newfile">${I('file')}New text file</div></div>` : '';
+}
+function trayView() {
+  if (!S.ops.length) return '';
+  const running = S.ops.filter(o => o.state !== 'done' && o.state !== 'cancelled');
+  if (!S.trayOpen) {
+    const pct = running.length ? Math.round(100 * running.reduce((a, o) => a + o.done, 0) / Math.max(1, running.reduce((a, o) => a + o.total, 0))) : 100;
+    return `<div class="tray mini" id="tray" data-do="trayopen" title="Operations">${I('reload', running.length ? 'spin' : '')}<span>${running.length ? pct + '%' : 'Done'}</span></div>`;
+  }
+  return `<div class="tray" id="tray"><div class="trh"><b>Operations</b><span style="flex:1"></span><button class="ib" data-do="trayclose" title="Collapse">${I('down')}</button></div>
+    ${S.ops.slice().reverse().map(o => {
+      const verb = { copy: ['Copying', 'Copied'], move: ['Moving', 'Moved'], upload: ['Uploading', 'Uploaded'] }[o.kind];
+      const what = `${o.items.length} item${o.items.length > 1 ? 's' : ''}`;
+      const dest = `<b>${esc(placeLabel(o.dest.machine))}</b> <code>${esc(tilde(o.dest.machine, o.dest.path))}</code>`;
+      if (o.state === 'done') return `<div class="op done">${I('check')}<div class="opt"><div>${verb[1]} ${o.ok === o.items.length ? what : `${o.ok} of ${what}`} to ${dest}</div>${o.failed.length ? `<small class="bad">${o.failed.map(f => esc(f)).join(' · ')}</small>` : ''}</div><button class="ib" data-show-op="${o.id}">Show</button></div>`;
+      if (o.state === 'cancelled') return `<div class="op done">${I('x')}<div class="opt"><div>Cancelled: ${verb[1].toLowerCase()} ${o.ok} of ${what}</div><small>Items already finished stay${o.kind === 'move' ? '; sources not yet moved stay where they were' : ''}.</small></div></div>`;
+      const pct = Math.min(100, 100 * o.done / Math.max(1, o.total));
+      return `<div class="op"><div class="opt"><div>${verb[0]} ${what} to ${dest}</div>
+        <div class="bar2"><i style="width:${pct.toFixed(1)}%"></i></div>
+        <small>${o.state === 'conflict' ? '<span class="warn">Waiting: a name already exists</span>' : `${size(o.done)} of ${size(o.total)} · ${esc(o.items[Math.min(o.idx, o.items.length - 1)].name)}${o.relay ? ' · relayed by the daemon' : ''}`}</small></div>
+        <button class="ib" data-cancel-op="${o.id}">Cancel</button></div>`;
+    }).join('')}</div>`;
+}
+function dialogView() {
+  const d = S.dialog; if (!d) return '';
+  let body = '';
+  if (d.type === 'delete') {
+    const dir = curDir();
+    const list = d.names.slice(0, 10).map(nm => { const n = dir.kids[nm]; return `<li>${I(isDirE(n) ? 'folder' : 'file')}<span style="flex:1">${esc(nm)}</span><small class="muted">${isDirE(n) ? (n.kids ? Object.keys(n.kids).length + ' items' : '') : size(n.s)}</small></li>`; }).join('') + (d.names.length > 10 ? `<li class="more">and ${d.names.length - 10} more</li>` : '');
+    body = `<h3>Delete ${d.names.length} item${d.names.length > 1 ? 's' : ''} from ${esc(placeLabel(S.machine))} <code>${esc(tilde(S.machine, S.path))}</code>?</h3><p class="bad">This cannot be undone.</p><ul class="dl">${list}</ul>
+      <div class="dbtn"><button class="ib" data-do="dclose" autofocus>Cancel</button><button class="ib dangerfill" data-do="dconfirm">Delete</button></div>`;
+  } else if (d.type === 'conflict') {
+    const o = S.ops.find(x => x.id === d.op), it = o.items[o.idx];
+    const dir = nodeAt(o.dest.machine, o.dest.path), old = dir.kids[it.name];
+    const folder = isDirE(old) && isDirE(it.node);
+    body = `<h3>“${esc(it.name)}” already exists in <code>${esc(tilde(o.dest.machine, o.dest.path))}</code> on ${esc(placeLabel(o.dest.machine))}</h3>
+      <div class="cmp2"><div><small>Already there</small><b>${folder ? Object.keys(old.kids).length + ' items' : size(old.s)}</b><small>${when(old.m)}</small></div><div><small>${o.kind === 'upload' ? 'Uploading' : 'From ' + esc(placeLabel(it.from))}</small><b>${folder ? Object.keys(it.node.kids).length + ' items' : size(it.node.s)}</b><small>${when(it.node.m)}</small></div></div>
+      <label class="all"><input type="checkbox" id="cfall" ${d.all ? 'checked' : ''}> Do this for the rest</label>
+      <div class="dbtn"><button class="ib" data-resolve="skip">Skip</button><button class="ib" data-resolve="keep">Keep both</button><button class="ib primary" data-resolve="replace">${folder ? 'Merge' : 'Replace'}</button></div>`;
+  } else if (d.type === 'discard') {
+    body = `<h3>Discard your changes to ${esc(S.edit.name)}?</h3><p class="muted">Unsaved text is not kept anywhere.</p><div class="dbtn"><button class="ib" data-do="dclose">Keep editing</button><button class="ib dangerfill" data-do="discard">Discard</button></div>`;
+  }
+  return `<div class="scrim"><div class="dlg">${body}</div></div>`;
+}
+function ctxView() {
+  const c = S.ctx; if (!c) return '';
+  const one = c.names.length === 1, n = one && curDir().kids[c.names[0]];
+  return `<div class="menu" id="ctx" style="left:${c.x}px;top:${c.y}px">
+    ${one ? `<div data-do="open">${I('max')}Open</div>` : ''}
+    ${one && editable(n) ? `<div data-do="edit">${I('pencil')}Edit</div>` : ''}
+    ${one ? `<div data-do="rename">${I('pencil')}Rename<span class="kb">F2</span></div>` : ''}
+    <div data-do="copy">${I('copy')}Copy<span class="kb">Ctrl C</span></div>
+    <div data-do="cut">${I('scissors')}Cut<span class="kb">Ctrl X</span></div>
+    <div data-do="delete" class="dangerrow">${I('trash')}Delete<span class="kb">Del</span></div>
+    <hr>
+    <div data-do="copypath">${I('copy')}Copy path</div>
+    <div data-do="mention">${I('at')}Mention in chat</div>
+    <div data-do="saveasset">${I('save')}Save as asset</div>
+    ${one && n && n.t === 'f' ? `<div data-do="download">${I('download')}Download</div>` : ''}
+  </div>`;
+}
+function editorPane(machine, path, name, n, opts) {
+  const E = S.edit;
+  const lines = E.text.split('\n').length;
+  let body;
+  if (E.compare) {
+    const a = E.diskText.split('\n'), b = E.text.split('\n'), L = Math.max(a.length, b.length);
+    const col = (arr, other) => Array.from({ length: L }, (_, i) => `<span class="l${(arr[i] ?? '') !== (other[i] ?? '') ? ' chg' : ''}">${esc(arr[i] ?? '') || ' '}</span>`).join('');
+    body = `<div class="cmpview"><div><div class="ch">On disk now</div><pre class="code">${col(a, b)}</pre></div><div><div class="ch">Yours</div><pre class="code">${col(b, a)}</pre></div></div>`;
+  } else {
+    body = `<div class="edwrap"><pre class="gutter" id="gut">${Array.from({ length: lines }, (_, i) => i + 1).join('\n')}</pre><div class="cmwrap"><pre class="cmhl" id="cmhl" aria-hidden="true">${edHl(E.text, E.lang)}</pre><textarea id="ed" spellcheck="false" wrap="off">${esc(E.text)}</textarea></div></div>${E.search ? `<div class="cmsearch"><input id="cmfind" placeholder="Find" value="${esc(E.find || '')}"><span class="muted">${E.find ? countHits(E.text, E.find) + ' found' : ''}</span><button class="ib">next</button><button class="ib">previous</button><button class="ib">all</button><input placeholder="Replace"><button class="ib">replace</button><button class="ib">replace all</button><span style="flex:1"></span><button class="ib" data-do="cmclose" title="Close (Esc)">${I('x')}</button></div>` : ''}`;
+  }
+  return `<section class="pv${opts.full ? ' full' : ''}">
+    <div class="pvh">${opts.back ? `<button class="ib" data-back="${opts.back}">${I('back')}</button>` : ''}
+      <div class="t"><b>${esc(name)}${E.text !== E.orig ? '<span class="dirty" title="Unsaved changes">●</span>' : ''}</b><small>Editing · ${(E.lang || 'text').toUpperCase()} · ${E.crlf ? 'CRLF' : 'LF'} · UTF-8 · ${size(new Blob([E.text]).size)} · CodeMirror 6</small></div>
+      <button class="ib" data-do="edcancel">Cancel</button><button class="ib primary" data-do="edsave" title="Ctrl+S">Save</button>
+    </div>
+    ${E.conflict ? `<div class="conflictbar">${I('info')}<span>This file changed on disk since you opened it.</span><span style="flex:1"></span><button class="ib" data-do="edreload">Reload</button><button class="ib${E.compare ? ' on' : ''}" data-do="edcompare">Compare</button><button class="ib dangerfill" data-do="edoverwrite">Overwrite</button></div>` : ''}
+    <div class="pvb">${body}</div>
+  </section>`;
+}
+
+// ---- actions ----
+function startEdit(name) {
+  const n = curDir().kids[name]; if (!editable(n)) return;
+  const text = srcOf(name, n);
+  const lang = n.k === 'md' ? 'md' : n.k === 'html' ? 'html' : n.k === 'log' ? 'log' : (n.lang || (name.endsWith('.json') ? 'json' : name.endsWith('.py') ? 'py' : 'yaml'));
+  S.file = name; S.edit = { machine: S.machine, path: S.path, name, text, orig: text, lang, crlf: false, conflict: false, compare: false, diskText: null, search: false, find: '' };
+}
+function edHl(text, lang) {
+  const known = ['yaml', 'json', 'py', 'toml', 'sh'].includes(lang);
+  const lines = text.split('\n').map(l => known ? hl(l, lang).replace(/^<span class="l">|<\/span>$/g, '') : esc(l).replace(/^(#{1,6} .*)$/, '<span class="key">$1</span>').replace(/(`[^`]*`)/g, '<span class="str">$1</span>'));
+  return lines.join('\n') + '\n';
+}
+function countHits(text, q) { if (!q) return 0; let n = 0, i = -1; const t = text.toLowerCase(), k = q.toLowerCase(); while ((i = t.indexOf(k, i + 1)) >= 0) n++; return n; }
+function editSave(force) {
+  const E = S.edit, n = nodeAt(E.machine, join(E.path, E.name));
+  if (E.diskText != null && !force) { E.conflict = true; render(); return; }
+  n.text = E.text; n.s = new Blob([E.text]).size; n.m = '2026-11-30 08:12';
+  E.orig = E.text; E.conflict = false; E.compare = false; E.diskText = null;
+  toast('Saved ' + tilde(E.machine, join(E.path, E.name)));
+}
+function doDelete(names) {
+  const dir = curDir();
+  names.forEach(nm => { delete dir.kids[nm]; S.sel.delete(nm); });
+  if (names.includes(S.file)) S.file = null;
+  S.dialog = null;
+  toast(`Deleted ${names.length} item${names.length > 1 ? 's' : ''}`);
+}
+function askDelete(names) {
+  if (!names.length) return;
+  S.dialog = { type: 'delete', names };
+  S.ctx = null; render();
+}
+function startOp(kind, items, dest) {
+  const relay = kind !== 'upload' && items.some(it => it.from !== dest.machine);
+  const op = { id: ++opSeq, kind, items, dest, total: items.reduce((a, it) => a + Math.max(1, sizeOf(it.node)), 0), done: 0, idx: 0, itemDone: 0, state: 'running', failed: [], ok: 0, all: null, relay };
+  op.speed = Math.max(op.total / 4.5, 1);
+  S.ops.push(op); S.trayOpen = true; tickStart(); render();
+}
+function paste() {
+  const c = S.clip; if (!c) return;
+  const src = nodeAt(c.machine, c.path);
+  const items = c.names.filter(nm => src.kids[nm]).map(nm => ({ name: nm, node: src.kids[nm], from: c.machine, fromPath: c.path }));
+  if (c.mode === 'cut' && c.machine === S.machine && !items.some(it => curDir().kids[it.name])) {
+    items.forEach(it => { curDir().kids[it.name] = it.node; delete src.kids[it.name]; });
+    S.clip = null; toast(`Moved ${items.length} item${items.length > 1 ? 's' : ''} (a rename on ${placeLabel(S.machine)}: instant)`); return;
+  }
+  startOp(c.mode === 'cut' ? 'move' : 'copy', items, { machine: S.machine, path: S.path });
+  if (c.mode === 'cut') S.clip = null;
+  render();
+}
+function uploadFiles(list, destPath, destMachine) {
+  const items = list.map(f => ({ name: f.name, node: f.dir ? D('2026-11-30 08:10', f.kids || {}) : F(kindOfName(f.name), f.size, '2026-11-30 08:10'), from: null }));
+  if (items.length) startOp('upload', items, { machine: destMachine || S.machine, path: destPath || S.path });
+}
+function finishItem(o, choice) {
+  const it = o.items[o.idx], dir = nodeAt(o.dest.machine, o.dest.path);
+  if (choice === 'skip') { o.failed.push(it.name + ': skipped'); }
+  else {
+    let name = it.name;
+    if (dir.kids[name] && choice === 'keep') name = keepBothName(dir, name);
+    if (dir.kids[name] && isDirE(dir.kids[name]) && isDirE(it.node)) Object.assign(dir.kids[name].kids, clone(it.node).kids);
+    else dir.kids[name] = clone(it.node);
+    if (o.kind === 'move') delete nodeAt(it.from, it.fromPath).kids[it.name];
+    o.ok++;
+  }
+}
+let tickH = null;
+function tickStart() { if (!tickH) tickH = setInterval(tick, 150); }
+function tick() {
+  let changed = false, full = false;
+  for (const o of S.ops) {
+    if (o.state !== 'running') continue;
+    changed = true;
+    const it = o.items[o.idx];
+    if (o.itemDone === 0) {
+      const dir = nodeAt(o.dest.machine, o.dest.path);
+      if (dir.kids[it.name] && !it.resolved) {
+        if (o.all) { it.resolved = o.all; }
+        else { o.state = 'conflict'; S.dialog = { type: 'conflict', op: o.id, all: false }; full = true; continue; }
+      }
+    }
+    const need = Math.max(1, sizeOf(it.node));
+    const step = o.speed * 0.15;
+    o.itemDone += step; o.done += step;
+    if (o.itemDone >= need) {
+      o.done -= o.itemDone - need;
+      finishItem(o, it.resolved || 'replace');
+      o.idx++; o.itemDone = 0;
+      if (o.idx >= o.items.length) { o.state = 'done'; o.done = o.total; full = true; }
+    }
+  }
+  if (!S.ops.some(o => o.state === 'running')) { clearInterval(tickH); tickH = null; }
+  if (full) render();
+  else if (changed) { const t = document.getElementById('tray'); if (t) t.outerHTML = trayView(); }
+}
+function rowAt(name) { return [...app.querySelectorAll('tr.row[data-k="main"]')].find(r => r.dataset.open === name); }
+function openCtx(names, x, y) {
+  const ar = app.getBoundingClientRect();
+  S.ctx = { names, x: Math.min(x - ar.left, ar.width - 230), y: Math.min(y - ar.top, ar.height - 380) };
+  render();
+}
+
+// ---- demos for the mockup bar and #demo= ----
+function demo(name) {
+  S.scene = 'files'; S.dialog = null; S.ctx = null; S.edit = null; S.newRow = null; S.renaming = null; clearSel(); S.drop = null; S.newMenu = false;
+  S.machine = 'labpc'; S.path = '/home/yc/runs/r12'; S.filter = '';
+  if (name === 'select') {
+    S.sel = new Set(['ckpt', 'model_final.pt']); S.file = 'model_final.pt'; render();
+    const r = rowAt('model_final.pt'); if (r) { const b = r.getBoundingClientRect(); openCtx(['ckpt', 'model_final.pt'], b.left + 160, b.bottom - 4); }
+    return;
+  }
+  if (name === 'edit' || name === 'conflict') {
+    startEdit('config.yaml');
+    S.edit.text = S.edit.text.replace('lr: 3.0e-4', 'lr: 1.0e-4').replace('warmup_steps: 2000', 'warmup_steps: 4000');
+    if (name === 'edit') { S.edit.search = true; S.edit.find = 'steps'; }
+    if (name === 'conflict') { S.edit.diskText = S.edit.orig.replace('seed: 0', 'seed: 1') + '# patched by primary (agent) at 08:11\n'; S.edit.conflict = true; S.edit.compare = true; }
+  }
+  if (name === 'paste') {
+    S.clip = { mode: 'copy', machine: 'labpc', path: '/home/yc/runs/r12', names: ['model_final.pt', 'figs'] };
+    S.machine = 'yunhao-labserver'; S.path = '/home/quantumcookie'; S.file = null;
+    render(); paste(); return;
+  }
+  if (name === 'nameconflict') {
+    S.clip = { mode: 'copy', machine: 'labpc', path: '/home/yc/runs/r12', names: ['config.yaml', 'report.md'] };
+    S.path = '/home/yc/runs/r13'; S.file = null; render(); paste(); return;
+  }
+  if (name === 'delete') { S.sel = new Set(['tech_report.pdf', 'metrics.json']); render(); askDelete([...S.sel]); return; }
+  if (name === 'upload') {
+    S.path = '/home/yc/data'; S.file = null; S.drop = { path: '/home/yc/data', label: '~/data/' }; render();
+    setTimeout(() => { S.drop = null; uploadFiles([{ name: 'demos_v4.h5', size: 2_310_000_000 }, { name: 'labels.csv', size: 812_000 }, { name: 'scenes', dir: true, kids: { 'kitchen.usd': F('bin', 48_000_000, '2026-11-30 08:10'), 'lab.usd': F('bin', 31_000_000, '2026-11-30 08:10') } }]); }, 1400);
+    return;
+  }
+  if (name === 'rename') { S.file = 'report.md'; S.renaming = 'report.md'; }
+  if (name === 'new') { S.newRow = { kind: 'folder', name: 'r12_ablation', err: null }; }
+  render();
+}
+
+// ---- events ----
+function manageClick(e) {
+  const t = e.target;
+  if (S.newMenu && !t.closest('#newmenu') && !t.closest('[data-do="newmenu"]')) { S.newMenu = false; render(); if (!t.closest('[data-do]')) return true; }
+  if (S.ctx && !t.closest('#ctx')) { S.ctx = null; render(); return true; }
+  const rs = t.closest('[data-resolve]');
+  if (rs) {
+    const o = S.ops.find(x => x.id === S.dialog.op), all = document.getElementById('cfall')?.checked;
+    o.items[o.idx].resolved = rs.dataset.resolve; if (all) o.all = rs.dataset.resolve;
+    o.state = 'running'; S.dialog = null; tickStart(); render(); return true;
+  }
+  const co = t.closest('[data-cancel-op]');
+  if (co) { const o = S.ops.find(x => x.id === +co.dataset.cancelOp); o.state = 'cancelled'; if (S.dialog?.op === o.id) S.dialog = null; render(); return true; }
+  const so = t.closest('[data-show-op]');
+  if (so) { const o = S.ops.find(x => x.id === +so.dataset.showOp); S.scene = 'files'; S.machine = o.dest.machine; S.path = o.dest.path; S.file = null; clearSel(); render(); return true; }
+  const ck = t.closest('[data-ck]');
+  if (ck) { const nm = ck.dataset.ck; S.sel.has(nm) ? S.sel.delete(nm) : S.sel.add(nm); S.anchor = nm; render(); return true; }
+  const rm = t.closest('[data-rowmenu]');
+  if (rm) { const nm = rm.dataset.rowmenu, r = rm.getBoundingClientRect(); openCtx(S.sel.has(nm) ? [...S.sel] : [nm], r.left - 180, r.bottom + 4); return true; }
+  if (t.closest('#renamein') || t.closest('#newrowin') || t.closest('#ed') || t.closest('.cmsearch input')) return true;
+  const d = t.closest('[data-do]');
+  if (!d) {
+    const row = t.closest('tr.row[data-k="main"]');
+    if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      const nm = row.dataset.open;
+      if (e.shiftKey && S.anchor) {
+        const names = entries(S.machine, S.path, S.hidden, S.filter).map(x => x.name);
+        const [a, b] = [names.indexOf(S.anchor), names.indexOf(nm)].sort((x, y) => x - y);
+        names.slice(a, b + 1).forEach(x => S.sel.add(x));
+      } else { S.sel.has(nm) ? S.sel.delete(nm) : S.sel.add(nm); S.anchor = nm; }
+      render(); return true;
+    }
+    if (row && S.edit && S.edit.text !== S.edit.orig && row.dataset.open !== S.edit.name) { S.dialog = { type: 'discard', then: row.dataset.open }; render(); return true; }
+    if (row) { S.edit = null; S.renaming = null; }
+    if (t.closest('[data-cd]')) clearSel();
+    return false;
+  }
+  const a = d.dataset.do, names = S.ctx ? S.ctx.names : [...S.sel];
+  S.ctx = null;
+  switch (a) {
+    case 'copy': case 'cut': S.clip = { mode: a, machine: S.machine, path: S.path, names }; clearSel(); toast(`${names.length} item${names.length > 1 ? 's' : ''} ${a === 'cut' ? 'cut' : 'copied'}: open a folder, on any machine, and paste`); break;
+    case 'paste': paste(); break;
+    case 'clearclip': S.clip = null; render(); break;
+    case 'clearsel': clearSel(); render(); break;
+    case 'delete': askDelete(names); break;
+    case 'dclose': S.dialog = null; render(); break;
+    case 'dconfirm': doDelete(S.dialog.names); break;
+    case 'rename': S.renaming = names[0]; S.renameErr = null; S.focusRename = true; render(); break;
+    case 'open': { const nm = names[0], n = curDir().kids[nm]; if (isDirE(n)) { S.path = join(S.path, n.t === 'l' ? n.target : nm); clearSel(); } else S.file = nm; render(); break; }
+    case 'edit': startEdit(names[0] || S.file); render(); break;
+    case 'download': toast('Downloading ' + (names[0] || S.file)); break;
+    case 'copypath': toast('Copied ' + tilde(S.machine, join(S.path, names[0]))); break;
+    case 'mention': S.mention = join(S.path, names[0]); toast('Mentioned in the composer'); break;
+    case 'saveasset': toast('Saved as asset “' + names[0] + '”'); break;
+    case 'upload': document.getElementById('upfile')?.click(); break;
+    case 'newmenu': S.newMenu = !S.newMenu; render(); break;
+    case 'newfolder': case 'newfile': S.newMenu = false; S.newRow = { kind: a === 'newfolder' ? 'folder' : 'file', name: '', err: null }; S.focusNewRow = true; render(); break;
+    case 'trayclose': S.trayOpen = false; render(); break;
+    case 'trayopen': S.trayOpen = true; render(); break;
+    case 'edsave': editSave(false); break;
+    case 'edoverwrite': editSave(true); break;
+    case 'edreload': { const E = S.edit; E.text = E.orig = E.diskText; nodeAt(E.machine, join(E.path, E.name)).text = E.diskText; E.diskText = null; E.conflict = false; E.compare = false; render(); break; }
+    case 'edcompare': S.edit.compare = !S.edit.compare; render(); break;
+    case 'cmclose': S.edit.search = false; render(); break;
+    case 'edcancel': if (S.edit.text !== S.edit.orig) S.dialog = { type: 'discard' }; else S.edit = null; render(); break;
+    case 'discard': { const then = S.dialog.then; S.dialog = null; S.edit = null; if (then) { const n = curDir().kids[then]; if (isDirE(n)) S.path = join(S.path, then); else S.file = then; } render(); break; }
+    case 'disk': if (S.edit) { S.edit.diskText = S.edit.orig.replace('seed: 0', 'seed: 1') + '# patched by primary (agent) at 08:11\n'; toast('Mock: an agent changed the file on disk. Now press Save.'); } break;
+  }
+  return true;
+}
+function manageKey(e) {
+  const t = e.target;
+  if (t.id === 'renamein') {
+    if (e.key === 'Escape') { S.renaming = null; render(); return true; }
+    if (e.key !== 'Enter') return true;
+    const nm = t.value.trim(), dir = curDir();
+    if (nm === S.renaming) { S.renaming = null; render(); return true; }
+    const err = validName(nm, dir);
+    if (err) { S.renameErr = err; S.focusRename = true; S.renameVal = nm; render(); return true; }
+    const node = dir.kids[S.renaming]; delete dir.kids[S.renaming]; dir.kids[nm] = node;
+    if (S.file === S.renaming) S.file = nm;
+    S.renaming = null; S.renameErr = null; toast('Renamed to ' + nm); return true;
+  }
+  if (t.id === 'newrowin') {
+    if (e.key === 'Escape') { S.newRow = null; render(); return true; }
+    if (e.key !== 'Enter') return true;
+    const nm = t.value.trim(), dir = curDir();
+    if (!nm) { S.newRow = null; render(); return true; }
+    const err = validName(nm, dir);
+    if (err) { S.newRow.err = err; S.newRow.name = nm; S.focusNewRow = true; render(); return true; }
+    if (S.newRow.kind === 'folder') { dir.kids[nm] = D('2026-11-30 08:12', {}); S.newRow = null; toast('Created ' + nm + '/'); }
+    else { dir.kids[nm] = F(kindOfName(nm) === 'bin' ? 'code' : kindOfName(nm), 0, '2026-11-30 08:12', { text: '' }); S.newRow = null; startEdit(nm); render(); }
+    return true;
+  }
+  if (t.id === 'ed') {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); editSave(false); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'h')) { e.preventDefault(); S.edit.search = true; render(); document.getElementById('cmfind')?.focus(); }
+    else if (e.key === 'Escape' && S.edit.search) { S.edit.search = false; render(); }
+    else if (e.key === 'Escape') { if (S.edit.text !== S.edit.orig) S.dialog = { type: 'discard' }; else S.edit = null; render(); }
+    else if (e.key === 'Tab') { e.preventDefault(); const s = t.selectionStart; t.setRangeText('\t', s, t.selectionEnd, 'end'); S.edit.text = t.value; }
+    return true;
+  }
+  return false;
+}
+document.addEventListener('keydown', e => {
+  if (S.scene !== 'files' || S.dialog || ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  const names = S.sel.size ? [...S.sel] : (S.file ? [S.file] : []);
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (e.key === 'Delete') askDelete(names);
+  else if (e.key === 'F2' && names.length === 1) { S.renaming = names[0]; S.focusRename = true; render(); }
+  else if (mod && (k === 'c' || k === 'x') && names.length) { S.clip = { mode: k === 'x' ? 'cut' : 'copy', machine: S.machine, path: S.path, names }; clearSel(); render(); }
+  else if (mod && k === 'v' && S.clip) paste();
+  else if (mod && k === 'a') { entries(S.machine, S.path, S.hidden, S.filter).forEach(x => S.sel.add(x.name)); render(); }
+  else if (!mod && k === 'e' && S.file && editable(curDir().kids[S.file])) { startEdit(S.file); render(); }
+  else return;
+  e.preventDefault();
+});
+app.addEventListener('contextmenu', e => {
+  const row = e.target.closest('tr.row[data-k="main"]'); if (!row) return;
+  e.preventDefault(); const nm = row.dataset.open;
+  if (!S.sel.has(nm)) { clearSel(); S.sel.add(nm); }
+  openCtx([...S.sel], e.clientX, e.clientY);
+});
+app.addEventListener('input', e => {
+  if (e.target.id === 'ed') {
+    const dirtyBefore = S.edit.text !== S.edit.orig;
+    S.edit.text = e.target.value;
+    const hlEl = document.getElementById('cmhl'); if (hlEl) hlEl.innerHTML = edHl(S.edit.text, S.edit.lang);
+    const g = document.getElementById('gut'); const n = S.edit.text.split('\n').length;
+    if (g && g.textContent.split('\n').length !== n) g.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n');
+    if (dirtyBefore !== (S.edit.text !== S.edit.orig)) { const pos = e.target.selectionStart; render(); const ed = document.getElementById('ed'); ed.focus(); ed.setSelectionRange(pos, pos); }
+  }
+});
+app.addEventListener('scroll', e => { if (e.target.id === 'ed') { const g = document.getElementById('gut'); if (g) g.scrollTop = e.target.scrollTop; const h = document.getElementById('cmhl'); if (h) { h.scrollTop = e.target.scrollTop; h.scrollLeft = e.target.scrollLeft; } } }, true);
+app.addEventListener('input', e => { if (e.target.id === 'cmfind') { S.edit.find = e.target.value; const sp = e.target.nextElementSibling; if (sp) sp.textContent = S.edit.find ? countHits(S.edit.text, S.edit.find) + ' found' : ''; } });
+app.addEventListener('change', e => {
+  if (e.target.id === 'upfile') { uploadFiles([...e.target.files].map(f => ({ name: f.name, size: f.size }))); e.target.value = ''; }
+});
+app.addEventListener('dragstart', e => {
+  const row = e.target.closest('tr.row[data-k="main"]'); if (!row) return;
+  const nm = row.dataset.open;
+  S.drag = { machine: S.machine, path: S.path, names: S.sel.has(nm) ? [...S.sel] : [nm] };
+  e.dataTransfer.setData('text/plain', S.drag.names.join('\n')); e.dataTransfer.effectAllowed = 'copyMove';
+});
+app.addEventListener('dragend', () => { S.drag = null; app.querySelectorAll('.dropin').forEach(x => x.classList.remove('dropin')); if (S.drop) { S.drop = null; render(); } });
+function dropTarget(e) {
+  const row = e.target.closest('tr.row[data-k="main"]');
+  if (row && isDirE(curDir().kids[row.dataset.open])) { const nm = row.dataset.open, n = curDir().kids[nm]; return { el: row, machine: S.machine, path: join(S.path, n.t === 'l' ? n.target : nm) }; }
+  const pl = e.target.closest('.place[data-cd]'); if (pl) return { el: pl, machine: S.machine, path: pl.dataset.cd };
+  const mc = e.target.closest('[data-machine]'); if (mc) return { el: mc, machine: mc.dataset.machine, path: FS[mc.dataset.machine].home };
+  if (e.target.closest('.rows')) return { el: null, machine: S.machine, path: S.path };
+  return null;
+}
+app.addEventListener('dragover', e => {
+  const tg = dropTarget(e); if (!tg) return;
+  e.preventDefault();
+  app.querySelectorAll('.dropin').forEach(x => x !== tg.el && x.classList.remove('dropin'));
+  if (tg.el) tg.el.classList.add('dropin');
+  if (!S.drag) {
+    const label = tilde(tg.machine, tg.path) + '/';
+    if (!S.drop || S.drop.label !== label) { S.drop = { path: tg.path, label }; const z = document.getElementById('dropz'); if (z) z.querySelector('code').textContent = label; else render(); }
+  } else e.dataTransfer.dropEffect = (tg.machine !== S.drag.machine || e.ctrlKey) ? 'copy' : 'move';
+});
+app.addEventListener('dragleave', e => { if (e.target.classList?.contains('dropin')) e.target.classList.remove('dropin'); });
+app.addEventListener('drop', e => {
+  const tg = dropTarget(e); if (!tg) return;
+  e.preventDefault(); app.querySelectorAll('.dropin').forEach(x => x.classList.remove('dropin'));
+  if (S.drag) {
+    const dg = S.drag; S.drag = null;
+    if (dg.names.some(nm => tg.machine === dg.machine && (tg.path === join(dg.path, nm) || tg.path.startsWith(join(dg.path, nm) + '/')))) { toast('A folder cannot go into itself'); return; }
+    const src = nodeAt(dg.machine, dg.path);
+    const items = dg.names.map(nm => ({ name: nm, node: src.kids[nm], from: dg.machine, fromPath: dg.path }));
+    const move = tg.machine === dg.machine && !e.ctrlKey;
+    if (move && !items.some(it => nodeAt(tg.machine, tg.path).kids[it.name])) { items.forEach(it => { nodeAt(tg.machine, tg.path).kids[it.name] = it.node; delete src.kids[it.name]; }); clearSel(); toast(`Moved ${items.length} item${items.length > 1 ? 's' : ''} to ${tilde(tg.machine, tg.path)}`); return; }
+    const save = S.machine; S.machine = tg.machine; startOp(move ? 'move' : 'copy', items, { machine: tg.machine, path: tg.path }); S.machine = save; clearSel(); render();
+    return;
+  }
+  const files = [...(e.dataTransfer.items || [])].map(it => { const en = it.webkitGetAsEntry?.(); const f = it.getAsFile(); return en && en.isDirectory ? { name: en.name, dir: true } : f ? { name: f.name, size: f.size } : null; }).filter(Boolean);
+  S.drop = null;
+  if (files.length) uploadFiles(files, tg.path, tg.machine); else render();
+});
+
+function diskChange() {
+  if (!S.edit) { demo('edit'); }
+  S.edit.diskText = S.edit.orig.replace('seed: 0', 'seed: 1') + '# patched by primary (agent) at 08:11\n';
+  toast('Mock: an agent changed config.yaml on disk. Now press Save.');
+}
+
+window.addEventListener('resize', placeCallouts);
+// #scene=panel&jump=index.html&theme=dark opens a scene directly.
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('theme')) S.theme = h.get('theme');
+  if (h.get('scene')) S.scene = h.get('scene');
+  if (h.get('pv')) S.pickVariant = h.get('pv');
+  if (h.get('demo')) setTimeout(() => demo(h.get('demo')), 0);
+  if (h.get('new') != null) S.pickNew = { name: h.get('new'), err: h.get('err') };
+  if (h.get('m')) { S.machine = h.get('m'); S.path = h.get('p') || FS[S.machine].home; S.file = null; }
+  if (h.get('pp')) { S.pickPath = h.get('pp'); S.tuiPickPath = h.get('pp'); }
+  if (h.get('jump')) {
+    const parts = h.get('jump').split('/');
+    S.path = '/home/yc/runs/r12' + (parts.length > 1 ? '/' + parts[0] : ''); S.file = parts[parts.length - 1];
+    if (S.scene === 'panel') { S.panelPath = S.path; S.panelFile = S.file; }
+    if (S.scene === 'phone') S.phoneFile = true;
+  }
+}
+render();
+</script>
+</body>
+</html>
