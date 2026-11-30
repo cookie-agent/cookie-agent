@@ -316,8 +316,16 @@ impl Connection {
                     self.workspace
                         .run_command(crate::commands::Command::Forwards);
                 }
+                Some(push::LinkTarget::Files { place, path, file }) => {
+                    self.workspace.open_files(Some(place), path, file);
+                }
                 None => {}
             }
+        } else if let Some(push::LinkTarget::Files { place, path, file }) =
+            self.pending_asset.try_update_value(Option::take).flatten()
+        {
+            // A machine's folder needs no session.
+            self.workspace.open_files(Some(place), path, file);
         }
         self.attached.set(true);
         self.phase.set(Phase::Connected {

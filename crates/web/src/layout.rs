@@ -32,14 +32,17 @@ pub enum View {
     Assets,
     /// The live share links (client protocol 1.86.0).
     Sharing,
+    /// A machine's files (client protocol 1.112.0).
+    Files,
 }
 
 impl View {
     /// The views in the sidebar's order: Chat is the session list itself,
     /// and Settings comes at the sidebar's foot, after every other view.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Chat,
         Self::Assets,
+        Self::Files,
         Self::Sharing,
         Self::Agents,
         Self::Skills,
@@ -67,6 +70,7 @@ impl View {
             Self::Forwards => "Forwards",
             Self::Assets => "Assets",
             Self::Sharing => "Sharing",
+            Self::Files => "Files",
         }
     }
 
@@ -85,7 +89,12 @@ impl View {
             | Self::Cron
             | Self::Webhooks
             | Self::Forwards => Some(PhoneList::Page),
-            Self::Skills | Self::Mcp | Self::Machines | Self::Assets | Self::Sharing => None,
+            Self::Skills
+            | Self::Mcp
+            | Self::Machines
+            | Self::Assets
+            | Self::Sharing
+            | Self::Files => None,
         }
     }
 
@@ -104,6 +113,7 @@ impl View {
             Self::Forwards => "forwards",
             Self::Assets => "assets",
             Self::Sharing => "sharing",
+            Self::Files => "files",
         }
     }
 }

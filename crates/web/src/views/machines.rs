@@ -754,6 +754,22 @@ fn machine_card(
         .map(|card| runtime_row(workspace, card, names.clone(), form, dragging, manage))
         .collect_view();
     let form_entry = entry.clone();
+    // Browse the machine's files (docs/site/specs/file-browsing.md section
+    // 7.4): here while its runtimes share files, on each runtime's row
+    // when they do not.
+    let browse = {
+        let name = name.clone();
+        move || {
+            if !workspace.has_files.get() {
+                return None;
+            }
+            let place = workspace
+                .files_places()
+                .into_iter()
+                .find(|place| place.machine == name && place.runtime.is_none())?;
+            Some(browse_button(workspace, place))
+        }
+    };
     view! {
         <section
             class="machine-card rounded-xl border border-transparent bg-raised shadow-[0_0_0_1px_var(--color-line)] transition-colors"
@@ -771,6 +787,7 @@ fn machine_card(
                     <p class="truncate text-sm font-semibold">{key.clone()}</p>
                     <p class=NOTE>{detail}</p>
                 </div>
+                {browse}
                 {actions}
             </div>
             {move || match form.get() {
@@ -1461,6 +1478,19 @@ fn runtime_row(
                 {offline_note}
                 {message.map(|message| view! { <span class="text-xs break-words text-bad">{message}</span> })}
             </div>
+            {
+                let runtime = card.id.clone();
+                move || {
+                    if !workspace.has_files.get() {
+                        return None;
+                    }
+                    let place = workspace
+                        .files_places()
+                        .into_iter()
+                        .find(|place| place.runtime.as_ref() == Some(&runtime))?;
+                    Some(browse_button(workspace, place))
+                }
+            }
             {connection}
             <button
                 type="button"
@@ -1847,5 +1877,27 @@ fn add_runtime(workspace: Workspace, adding: RwSignal<bool>) -> impl IntoView {
                 <ul class="flex flex-col">{guides}</ul>
             </div>
         </section>
+    }
+}
+
+/// *Browse*: the Files view on `place`, or why it cannot open.
+fn browse_button(
+    workspace: Workspace,
+    place: cookie_agent_client_state::files::FilesPlace,
+) -> impl IntoView {
+    let key = place.key();
+    let reason = place.unavailable.clone();
+    view! {
+        <button
+            type="button"
+            class=format!("{BUTTON} px-2")
+            disabled=reason.is_some()
+            title=reason.unwrap_or_else(|| "Browse its files".to_owned())
+            data-machine-browse=key.clone()
+            on:click=move |_| workspace.open_files(Some(key.clone()), None, None)
+        >
+            <Glyph icon=icondata::LuFolderOpen />
+            <span class="hidden sm:inline">"Browse"</span>
+        </button>
     }
 }

@@ -34,11 +34,12 @@ const NAV_TILE: &str = "group flex h-14 min-w-0 flex-col items-center justify-ce
 
 /// The views the sidebar lists under *Workspace*: every view but Chat,
 /// which is the session list itself, and Settings, at the foot.
-const WORKSPACE_VIEWS: [View; 10] = [
+const WORKSPACE_VIEWS: [View; 11] = [
     View::Agents,
     View::Skills,
     View::Memory,
     View::Assets,
+    View::Files,
     View::Sharing,
     View::Machines,
     View::Mcp,
@@ -56,6 +57,7 @@ fn nav_entry(workspace: Workspace, view: View) -> impl IntoView {
             && (view != View::Webhooks || workspace.has_webhooks.get())
             && (view != View::Forwards || workspace.has_forwards.get())
             && (view != View::Sharing || workspace.has_shares.get())
+            && (view != View::Files || workspace.has_files.get())
     };
     let label = match view {
         // Short enough for the sidebar's two columns.

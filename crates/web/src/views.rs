@@ -47,6 +47,8 @@ mod config_form;
 mod cron;
 mod depth;
 mod effort;
+mod files;
+mod folder_picker;
 mod forwards;
 mod install;
 mod live;

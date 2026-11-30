@@ -24,6 +24,7 @@ pub mod daemon_status;
 pub mod effort;
 pub mod elicitation;
 pub mod exposure;
+pub mod files;
 pub mod format;
 pub mod forward;
 pub mod held;

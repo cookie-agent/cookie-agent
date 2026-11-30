@@ -127,7 +127,7 @@ pub fn fragment_without_session(fragment: &str) -> String {
         .filter(|(name, _)| {
             !matches!(
                 name.as_ref(),
-                "session" | "asset" | "attachment" | "forward"
+                "session" | "asset" | "attachment" | "forward" | "files" | "path" | "file"
             )
         })
         .collect::<Vec<_>>();
@@ -161,6 +161,14 @@ pub enum LinkTarget {
     /// `forward=<handle>`: a forward of the session's tree
     /// (`docs/site/specs/forwards.md` section 7.1).
     Forward(String),
+    /// `files=<place>&path=<folder>&file=<name>`: a folder of a machine,
+    /// and a file of it to preview, in the Files view
+    /// (`docs/site/specs/file-browsing.md` section 7.1), with no session.
+    Files {
+        place: String,
+        path: Option<String>,
+        file: Option<String>,
+    },
 }
 
 /// What a page's `location.hash` asks to show, with its session, as
@@ -177,6 +185,19 @@ pub fn link_target(fragment: &str) -> Option<LinkTarget> {
             "asset" => Some(LinkTarget::Asset(value)),
             "attachment" => Some(LinkTarget::Attachment(value)),
             "forward" => Some(LinkTarget::Forward(value)),
+            "files" => {
+                let member = |wanted: &str| {
+                    url::form_urlencoded::parse(fragment.as_bytes())
+                        .find(|(name, _)| name == wanted)
+                        .map(|(_, value)| value.into_owned())
+                        .filter(|value| !value.is_empty())
+                };
+                Some(LinkTarget::Files {
+                    place: value,
+                    path: member("path"),
+                    file: member("file"),
+                })
+            }
             _ => None,
         }
     })

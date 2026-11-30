@@ -2050,6 +2050,20 @@ fn thumbnail_style(target: &web_sys::Element) -> String {
 /// page, with its bar. The frame gets the PDF and pdf.js once it loads,
 /// with this frame's token.
 fn pdf_frame(target: &web_sys::Element, content: &Content) {
+    pdf_blob_frame(target, content.blob.clone());
+}
+
+/// An HTML page filling `target`, in a frame of `viewer.html`, its relative
+/// references resolving against `base`: a machine's file in the Files view
+/// (`docs/site/specs/file-browsing.md` section 6.2).
+pub fn page_frame(target: &web_sys::Element, html: &str, base: Option<&str>) {
+    listen();
+    frame(target, &std::rc::Rc::from(html), Some(Fixed::Filling), base);
+}
+
+/// The PDF `pdf` filling `target`, in a frame of `pdf-viewer.html`.
+pub fn pdf_blob_frame(target: &web_sys::Element, pdf: web_sys::Blob) {
+    listen();
     let Some(document) = target.owner_document() else {
         return;
     };
@@ -2068,7 +2082,6 @@ fn pdf_frame(target: &web_sys::Element, content: &Content) {
     ] {
         let _ = iframe.set_attribute(name, value);
     }
-    let pdf = content.blob.clone();
     let sent = token.clone();
     let frame = iframe.clone();
     let on_load = Closure::<dyn Fn()>::new(move || {
@@ -2080,8 +2093,8 @@ fn pdf_frame(target: &web_sys::Element, content: &Content) {
     let _ = target.append_child(&iframe);
 }
 
-/// A file of the page's own origin as a `Blob`.
-async fn fetch_blob(url: &str) -> Result<web_sys::Blob, JsValue> {
+/// A file of the page's own origin, or of the daemon's, as a `Blob`.
+pub async fn fetch_blob(url: &str) -> Result<web_sys::Blob, JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("no window"))?;
     let response: web_sys::Response =
         wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url))
@@ -2594,7 +2607,7 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, JsValue> {
 }
 
 /// A `Blob` of `bytes` and its URL.
-fn blob_url(bytes: &[u8], media_type: &str) -> Result<(web_sys::Blob, String), JsValue> {
+pub fn blob_url(bytes: &[u8], media_type: &str) -> Result<(web_sys::Blob, String), JsValue> {
     let array = js_sys::Uint8Array::from(bytes);
     let parts = js_sys::Array::of1(&array);
     let options = web_sys::BlobPropertyBag::new();

@@ -61,6 +61,17 @@ pub(super) fn poll_while_open(every: std::time::Duration, poll: impl Fn() + 'sta
 }
 
 /// The value of the text field `id`, read once.
+/// Sets the text of the field with `id`.
+pub(super) fn set_field_value(id: &str, value: &str) {
+    if let Some(input) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(id))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
+    {
+        input.set_value(value);
+    }
+}
+
 pub(super) fn field_value(id: &str) -> String {
     web_sys::window()
         .and_then(|window| window.document())
@@ -275,14 +286,29 @@ fn attachments_view(workspace: Workspace) -> impl IntoView {
                 Some(choice) => {
                     let label = choice.label();
                     let optional = choice.capability.is_none();
+                    let runtime_id = choice.runtime_id.clone();
+                    let suggested = runtime_id.clone();
                     view! {
                         <p class="text-sm font-bold">{format!("Attach {label}")}</p>
-                        <input
-                            type="text"
-                            id="runtime-workspace"
-                            class=FIELD
-                            placeholder=if optional { "workspace path (optional)" } else { "workspace path" }
-                        />
+                        <div class="flex items-center gap-1">
+                            <input
+                                type="text"
+                                id="runtime-workspace"
+                                class=FIELD
+                                placeholder=if optional { "workspace path (optional)" } else { "workspace path" }
+                            />
+                            {super::folder_picker::folder_button(
+                                workspace,
+                                runtime_id,
+                                move || {
+                                    Some(field_value("runtime-workspace"))
+                                        .filter(|typed| !typed.trim().is_empty())
+                                        .or_else(|| workspace.workspace_suggestions(&suggested).into_iter().next())
+                                        .unwrap_or_default()
+                                },
+                                Callback::new(|path: String| set_field_value("runtime-workspace", &path)),
+                            )}
+                        </div>
                         <div class="flex gap-2">
                             <button
                                 type="button"

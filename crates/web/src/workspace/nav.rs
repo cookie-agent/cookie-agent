@@ -36,6 +36,7 @@ impl Workspace {
             View::Cron => self.open_crons(),
             View::Webhooks => self.open_webhooks(),
             View::Forwards => self.open_forwards(),
+            View::Files => self.open_files_view(),
         }
         self.view.set(view);
     }
@@ -91,6 +92,7 @@ impl Workspace {
             View::Sharing => self.refresh_shares(),
             View::Mcp => self.poll_mcp(),
             View::Forwards => self.poll_forwards(),
+            View::Files => self.list_files(),
             View::Chat | View::Machines | View::Cron | View::Webhooks => {}
         }
         match self.panel.get_untracked() {
@@ -173,7 +175,7 @@ impl Workspace {
                 !self.forward_form.get() && self.forward_selected.with(Option::is_none)
             }
             View::Assets => self.asset_page.with(Option::is_none),
-            View::Skills | View::Mcp | View::Machines | View::Sharing => true,
+            View::Skills | View::Mcp | View::Machines | View::Sharing | View::Files => true,
         }
     }
 
@@ -208,7 +210,12 @@ impl Workspace {
             View::Webhooks => self.webhook_form.with(Option::is_some),
             View::Forwards => self.forward_form.get(),
             View::Assets => self.asset_page.with(Option::is_some),
-            View::Chat | View::Skills | View::Mcp | View::Machines | View::Sharing => false,
+            View::Chat
+            | View::Skills
+            | View::Mcp
+            | View::Machines
+            | View::Sharing
+            | View::Files => false,
         };
         if editing {
             layers.push(Layer::Editor);

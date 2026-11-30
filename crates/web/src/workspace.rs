@@ -42,6 +42,7 @@ mod background;
 mod cards;
 mod cron;
 mod drafts;
+mod files;
 mod forward;
 mod goal;
 mod history;
@@ -72,6 +73,7 @@ pub use agent_documents::{AgentOpen, AgentTab};
 pub use attachments::{AttachOffer, draft_thumbnail};
 pub use cards::CardSet;
 pub use cron::CronForm;
+pub use files::{FilesSort, FilesState, names as files_names, recent_folders};
 pub use forward::ForwardTab;
 pub use history::{MenuAnchor, PointAction, UserMenu};
 pub use manage::{ConfigEdit, MemoryChoice, MemoryEdit, MemoryPending, RUNTIMES_POLL};
@@ -493,6 +495,11 @@ pub struct Workspace {
     /// The event open in the Webhooks view: the webhook, the event, and
     /// `webhooks.event` once read.
     pub webhook_event: RwSignal<Option<WebhookEventOpen>>,
+    /// Whether the daemon lets the user browse files (client protocol
+    /// 1.112.0).
+    pub has_files: RwSignal<bool>,
+    /// The Files view's place, folder, listing, and preview.
+    pub files: files::FilesState,
     /// Whether the daemon keeps forwards (client protocol 1.109.0).
     pub has_forwards: RwSignal<bool>,
     /// `forwards.list`: read on connect and on every `forwards.changed`;
@@ -849,6 +856,8 @@ impl Workspace {
             webhook_error: RwSignal::new(None),
             webhook_revealed: RwSignal::new(None),
             webhook_event: RwSignal::new(None),
+            has_files: RwSignal::new(false),
+            files: files::FilesState::default(),
             has_forwards: RwSignal::new(false),
             forwards: RwSignal::new(None),
             forward_selected: RwSignal::new(None),
@@ -1010,6 +1019,10 @@ impl Workspace {
             .set(cookie_agent_client_state::forward::daemon_has_forwards(
                 client.daemon_version(),
             ));
+        self.has_files
+            .set(cookie_agent_client_state::files::daemon_has_files(
+                client.daemon_version(),
+            ));
         self.can_restart
             .set(cookie_agent_client_state::restart::daemon_can_restart(
                 client.daemon_version(),
@@ -1044,6 +1057,7 @@ impl Workspace {
             self.can_sign_in.set(false);
             self.has_crons.set(false);
             self.has_webhooks.set(false);
+            self.has_files.set(false);
             self.can_restart.set(false);
             self.has_push.set(false);
             self.keeps_unread.set(false);

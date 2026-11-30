@@ -379,6 +379,8 @@ fn workspace_fields(workspace: Workspace, card: Card, set: CardSet) -> impl Into
                 .map(|(index, text)| {
                     let edited = card.clone();
                     let removed = card.clone();
+                    let picked = card.clone();
+                    let started = card.clone();
                     // A runtime that started while the session was being
                     // created has a card per capability now (`alt` became
                     // `alt/coding`): the error its first card got shows here.
@@ -408,6 +410,29 @@ fn workspace_fields(workspace: Workspace, card: Card, set: CardSet) -> impl Into
                                         });
                                     }
                                 />
+                                {super::folder_picker::folder_button(
+                                    workspace,
+                                    card.runtime_id.clone(),
+                                    move || {
+                                        let typed = set.selection.with_untracked(|selection| {
+                                            selection.workspaces(&started).get(index).cloned()
+                                        });
+                                        typed
+                                            .filter(|typed| !typed.trim().is_empty())
+                                            .or_else(|| {
+                                                workspace
+                                                    .workspace_suggestions(&started.runtime_id)
+                                                    .into_iter()
+                                                    .next()
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    Callback::new(move |path: String| {
+                                        set.selection.update(|selection| {
+                                            selection.set_workspace(&picked, index, path);
+                                        });
+                                    }),
+                                )}
                                 {removable.then(|| view! {
                                     <button
                                         type="button"

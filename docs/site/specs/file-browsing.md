@@ -815,3 +815,22 @@ differs from the sections above:
 - **A per-session runtime** (a temporary runtime's container) is not yet
   reached by `runtime`: its connections belong to their sessions. The
   session's Files tab (phase 3) reaches it through its session.
+
+Phase 2 (no protocol change). Where the code differs:
+
+- **A link into the Files view** is `#files=<place>&path=<folder>&file=<name>`,
+  form-encoded as the page's other links (`#session=…&asset=…`) are, not
+  `#files/<machine>/<path>`; `<place>` is the machine, or
+  `machine@runtime`. The page reads it when it opens and does not yet write
+  the place back into the address while browsing.
+- **Markdown's relative references** come back as links from the renderer,
+  which never loads a picture on its own; the preview points them at the
+  `/m/` URLs of the files beside the document, and a link to a picture
+  becomes the picture.
+- **The preview's header** has *Open in a new tab*, *Download*, and *Copy
+  path*. *Mention in chat* and *Save as asset* come with phase 3
+  (`files.save_asset`), as do the session's workspaces among the places.
+- **Not yet:** arrow keys and `Ctrl+L` in the listing, and *Load more* /
+  *Go to end* on a text preview, which shows its first 1 MiB with a note.
+- **The workspace picker** opens over its button where the window has no
+  room below it, and as a sheet at the foot of a phone's screen.

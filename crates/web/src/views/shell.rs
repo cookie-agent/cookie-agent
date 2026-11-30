@@ -34,6 +34,7 @@ pub fn view_icon(view: View) -> crate::icons::Icon {
         View::Skills => icondata::LuBookOpen,
         View::Assets => icondata::LuImages,
         View::Sharing => icondata::LuShare2,
+        View::Files => icondata::LuFolderOpen,
         View::Mcp => icondata::LuPlug,
         View::Settings => icondata::LuSettings,
         View::Machines => icondata::LuServer,
@@ -143,6 +144,7 @@ pub fn PageView(workspace: Workspace, connection: Connection) -> impl IntoView {
             {move || match workspace.view.get() {
                 View::Settings => settings_page(workspace, connection).into_any(),
                 View::Agents => agents_page(workspace).into_any(),
+                View::Files => super::files::files_page(workspace).into_any(),
                 // The list stays, hidden, under an asset's page, so Back
                 // finds it scrolled where it was.
                 View::Assets => view! {
@@ -172,7 +174,11 @@ pub fn PageView(workspace: Workspace, connection: Connection) -> impl IntoView {
                                 View::Skills => super::skills::skills_page(workspace).into_any(),
                                 View::Sharing => super::shares::sharing_page(workspace).into_any(),
                                 View::Mcp => mcp_sheet(workspace).into_any(),
-                                View::Chat | View::Settings | View::Agents | View::Assets => ().into_any(),
+                                View::Chat
+                                | View::Settings
+                                | View::Agents
+                                | View::Assets
+                                | View::Files => ().into_any(),
                             }}
                         </div>
                     </div>
