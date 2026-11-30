@@ -222,3 +222,97 @@ impl Preview {
 
 /// The most of a text file a preview reads at once.
 pub const TEXT_PREVIEW_BYTES: u64 = 1024 * 1024;
+
+/// The most of a text file the TUI's preview reads.
+pub const TUI_TEXT_PREVIEW_BYTES: u64 = 64 * 1024;
+
+/// The web page's fragment that opens `folder` of the place keyed `place`
+/// in the Files view, with `file` of it previewed:
+/// `files=<place>&path=<folder>&file=<file>`.
+#[must_use]
+pub fn files_fragment(place: &str, folder: &str, file: Option<&str>) -> String {
+    let mut fragment = format!("files={}&path={}", form_encode(place), form_encode(folder));
+    if let Some(file) = file {
+        fragment.push_str("&file=");
+        fragment.push_str(&form_encode(file));
+    }
+    fragment
+}
+
+/// `text` for a form-encoded fragment value: what is not unreserved, nor
+/// `/` or `~`, percent-encoded.
+fn form_encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// The places of a session's Files: each runtime it attaches at a
+/// workspace, as a place named by that runtime and the session, with the
+/// workspace. `machine_of` names a runtime's machine.
+#[must_use]
+pub fn session_places(
+    attachments: &[cookie_agent_protocol::RuntimeAttachment],
+    session: SessionId,
+    machine_of: impl Fn(&RuntimeId) -> String,
+) -> Vec<(FilesPlace, String)> {
+    let mut places: Vec<(FilesPlace, String)> = Vec::new();
+    for attachment in attachments {
+        let Some(workspace) = attachment.workspace.clone() else {
+            continue;
+        };
+        if places.iter().any(|(place, path)| {
+            place.runtime.as_ref() == Some(&attachment.runtime_id) && *path == workspace
+        }) {
+            continue;
+        }
+        let machine = MachineName::new(machine_of(&attachment.runtime_id))
+            .or_else(|_| MachineName::new(attachment.runtime_id.as_str()));
+        let Ok(machine) = machine else {
+            continue;
+        };
+        places.push((
+            FilesPlace {
+                machine,
+                runtime: Some(attachment.runtime_id.clone()),
+                unavailable: None,
+                session: Some(session),
+            },
+            workspace,
+        ));
+    }
+    places
+}
+
+/// The folder a file path is in, and its name: `None` for `/`.
+#[must_use]
+pub fn split_path(path: &str) -> Option<(String, String)> {
+    let trimmed = path.trim_end_matches('/');
+    let (folder, name) = trimmed.rsplit_once('/')?;
+    if name.is_empty() {
+        return None;
+    }
+    let folder = if folder.is_empty() { "/" } else { folder };
+    Some((folder.to_owned(), name.to_owned()))
+}
+
+/// `path` as a call or a user gave it, resolved against `workspace`: an
+/// absolute path or one under the home (`~`) stays, a relative one is
+/// joined to the workspace.
+#[must_use]
+pub fn resolve_path(path: &str, workspace: Option<&str>) -> String {
+    let path = path.trim();
+    if path.starts_with('/') || path == "~" || path.starts_with("~/") {
+        return path.to_owned();
+    }
+    match workspace {
+        Some(workspace) => join(workspace, path.trim_start_matches("./")),
+        None => path.to_owned(),
+    }
+}

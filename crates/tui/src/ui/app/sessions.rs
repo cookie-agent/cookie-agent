@@ -527,6 +527,7 @@ impl App {
             | Modal::Cron
             | Modal::Webhooks
             | Modal::Forwards
+            | Modal::Files
             | Modal::None => 0,
         }
     }

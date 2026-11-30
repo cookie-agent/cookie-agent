@@ -943,13 +943,21 @@ fn render_attach_form(frame: &mut Frame, area: Rect, panel: &mut RuntimePanel, t
         .iter()
         .map(|runtime| runtime.capabilities.len().max(1))
         .sum::<usize>();
+    if let Some(choice) = panel.form.as_ref().and_then(|form| form.chosen.clone()) {
+        let browses = matches!(&panel.machines, Some(Ok(machines)) if machines
+            .machines
+            .iter()
+            .flat_map(|machine| &machine.connected)
+            .any(|runtime| runtime.runtime_id == choice.runtime_id && runtime.browse));
+        let Some(form) = panel.form.as_mut() else {
+            return;
+        };
+        render_attach_parameters(frame, area, &choice, form, browses, theme);
+        return;
+    }
     let Some(form) = panel.form.as_mut() else {
         return;
     };
-    if let Some(choice) = form.chosen.clone() {
-        render_attach_parameters(frame, area, &choice, form, theme);
-        return;
-    }
     let block = |title: String, hint: &'static str| {
         crate::ui::panel_block()
             .border_style(theme.panel_border())
@@ -1056,6 +1064,7 @@ fn render_attach_parameters(
     area: Rect,
     choice: &RuntimeChoice,
     form: &mut RuntimeAttachForm,
+    browses: bool,
     theme: &Theme,
 ) {
     let mut lines = vec![Line::from(vec![
@@ -1095,8 +1104,15 @@ fn render_attach_parameters(
                 .border_style(theme.panel_border())
                 .title(crate::ui::panel_title(format!("Attach {}", choice.label())))
                 .title_bottom(crate::ui::panel_title(
-                    Line::from(Span::styled("enter attach | esc back", theme.internal()))
-                        .right_aligned(),
+                    Line::from(Span::styled(
+                        if browses {
+                            "enter attach | ctrl+o choose a folder | esc back"
+                        } else {
+                            "enter attach | esc back"
+                        },
+                        theme.internal(),
+                    ))
+                    .right_aligned(),
                 )),
         ),
         chunks[0],
@@ -1106,7 +1122,11 @@ fn render_attach_parameters(
         chunks[1],
         &mut form.workspace,
         true,
-        "Workspace path (on the runtime's machine)",
+        if browses {
+            "Workspace path (on the runtime's machine; Ctrl+O to choose a folder)"
+        } else {
+            "Workspace path (on the runtime's machine)"
+        },
         Some("~/project"),
         theme,
     );

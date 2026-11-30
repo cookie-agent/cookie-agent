@@ -199,6 +199,26 @@ impl App {
                     }
                     Err(error) => self.status = error,
                 },
+                // The workspace field's folder picker.
+                KeyCode::Char('o')
+                    if !choosing && key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    let chosen = self.runtime_panel.form.as_ref().and_then(|form| {
+                        form.chosen.as_ref().map(|choice| {
+                            (
+                                choice.runtime_id.clone(),
+                                form.workspace.as_str().to_owned(),
+                            )
+                        })
+                    });
+                    if let Some((runtime, field)) = chosen {
+                        if self.runtime_browses(&runtime) {
+                            self.open_workspace_picker(runtime, &field);
+                        } else {
+                            self.status = format!("{runtime} cannot list its folders.");
+                        }
+                    }
+                }
                 _ => {
                     if let Some(form) = self.runtime_panel.form.as_mut() {
                         edit_plain_input(form.input_mut(), key);
@@ -1276,6 +1296,7 @@ impl App {
             Modal::Cron => self.handle_cron_key(key).await,
             Modal::Webhooks => self.handle_webhook_key(key).await,
             Modal::Forwards => self.handle_forward_key(key),
+            Modal::Files => self.handle_files_key(key),
             Modal::Projects => self.handle_project_picker(key).await,
             Modal::Sessions => self.handle_session_picker(key).await,
             Modal::Presets | Modal::AgentOptions => self.handle_selection_picker(key).await,
@@ -1738,6 +1759,10 @@ impl App {
             return;
         }
         if self.modal != Modal::None {
+            if self.modal == Modal::Files {
+                self.scroll_files(column, row, up);
+                return;
+            }
             if self.modal == Modal::GoalDetail {
                 self.scroll_goal_detail(up);
                 return;
@@ -1814,6 +1839,7 @@ impl App {
                     | Modal::Cron
                     | Modal::Webhooks
                     | Modal::Forwards
+                    | Modal::Files
                     | Modal::None => 0,
                 };
                 move_picker_selection(&mut self.picker_state, len, up);

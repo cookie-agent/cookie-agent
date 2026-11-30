@@ -355,6 +355,7 @@ impl App {
             Modal::Cron => self.render_cron_panel(frame),
             Modal::Webhooks => self.render_webhook_panel(frame),
             Modal::Forwards => self.render_forward_panel(frame),
+            Modal::Files => self.render_files_panel(frame),
             Modal::Projects => self.render_project_picker(frame),
             Modal::Sessions => {
                 let area = centered(frame.area(), 72, 60);
@@ -1163,6 +1164,7 @@ impl App {
             }
             PaletteAction::Run(SlashCommand::Webhooks) => self.daemon_has_webhooks(),
             PaletteAction::Run(SlashCommand::Forwards) => self.daemon_has_forwards(),
+            PaletteAction::Files => self.daemon_has_files(),
             PaletteAction::Run(SlashCommand::WebhooksNew) => {
                 self.daemon_has_webhooks() && self.viewed_session().is_some()
             }

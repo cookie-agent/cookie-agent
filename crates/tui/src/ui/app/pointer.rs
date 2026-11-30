@@ -140,7 +140,7 @@ impl App {
             .find(|hit| hit.link_rect.is_some_and(&over))
         {
             match hit.id {
-                BlockId::Tool(call_id) => return Some(PointerTarget::MemoryLink(call_id)),
+                BlockId::Tool(call_id) => return Some(PointerTarget::ToolLink(call_id)),
                 BlockId::ModelTools => return Some(PointerTarget::DeferredPromptLink),
                 _ => {}
             }
@@ -313,6 +313,17 @@ impl App {
                     return Some(PointerTarget::SessionPickerAction(*action));
                 }
             }
+            Modal::Files => {
+                if let Some((_, index)) = hits.files.places.iter().find(|(rect, _)| over(*rect)) {
+                    return Some(PointerTarget::FilesPlace(*index));
+                }
+                return hits
+                    .files
+                    .rows
+                    .iter()
+                    .find(|(rect, _)| over(*rect))
+                    .map(|(_, index)| PointerTarget::FilesRow(*index));
+            }
             Modal::Forwards => {
                 return hits
                     .forward_rows
@@ -464,6 +475,8 @@ impl App {
             }
             PointerTarget::BackgroundRow(index) => self.background_panel.selected = index,
             PointerTarget::ForwardRow(index) => self.forward_panel.selected = index,
+            PointerTarget::FilesRow(index) => self.click_files_row(index),
+            PointerTarget::FilesPlace(index) => self.click_files_place(index),
             PointerTarget::RuntimeTab(view) => self.show_runtime_view(view),
             PointerTarget::MachineRow(index) => {
                 self.runtime_panel.machine_selection.select(Some(index));
@@ -623,7 +636,7 @@ impl App {
             }
             PointerTarget::BackgroundButton(call_id) => self.request_background(call_id),
             PointerTarget::CompactionRevert(seq) => self.confirm_compaction_revert(seq),
-            PointerTarget::MemoryLink(call_id) => self.open_tool_memory(call_id),
+            PointerTarget::ToolLink(call_id) => self.open_tool_link(call_id),
             PointerTarget::DeferredPromptLink => self.open_deferred_prompt(),
             PointerTarget::FileOpen(id) => self.open_file(id),
             PointerTarget::SeenMedia(id) => self.open_seen(id),
@@ -722,7 +735,7 @@ impl App {
                     })),
                 fill_style,
             ),
-            PointerTarget::MemoryLink(call_id) => (
+            PointerTarget::ToolLink(call_id) => (
                 one(hits
                     .blocks
                     .iter()
@@ -809,6 +822,12 @@ impl App {
             }
             PointerTarget::ForwardRow(index) => {
                 (one(indexed_rect(&hits.forward_rows, index)), text_style)
+            }
+            PointerTarget::FilesRow(index) => {
+                (one(indexed_rect(&hits.files.rows, index)), text_style)
+            }
+            PointerTarget::FilesPlace(index) => {
+                (one(indexed_rect(&hits.files.places, index)), text_style)
             }
             PointerTarget::BackgroundStop(index) => {
                 (one(indexed_rect(&hits.background_stops, index)), fill_style)

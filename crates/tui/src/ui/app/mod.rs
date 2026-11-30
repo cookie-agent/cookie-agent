@@ -18,6 +18,7 @@ pub(in crate::ui) mod config_panel;
 pub(in crate::ui) mod cron_panel;
 mod draw;
 mod emoji_backend;
+pub(in crate::ui) mod files_panel;
 pub(in crate::ui) mod forward_panel;
 mod keys;
 mod machines;
@@ -201,6 +202,9 @@ pub(super) enum Modal {
     Webhooks,
     /// `/forwards`: the daemon's forwards.
     Forwards,
+    /// `/files`: a machine's folders and files, or the workspace field's
+    /// folder picker.
+    Files,
     /// `/project` or the bottom bar's project: the project picker.
     Projects,
     /// `/options`: the session's ACP agent options, then the values of
@@ -567,6 +571,10 @@ pub(super) enum PointerTarget {
     BackgroundRow(usize),
     /// A `/forwards` panel row (selects it).
     ForwardRow(usize),
+    /// A `/files` panel row (selects it; a second click opens it), and a
+    /// row of its places list.
+    FilesRow(usize),
+    FilesPlace(usize),
     BackgroundStop(usize),
     /// A `/runtime` panel view tab.
     RuntimeTab(crate::ui::management::RuntimeView),
@@ -639,9 +647,9 @@ pub(super) enum PointerTarget {
     /// A compaction's revert button on its header row, by the compaction's
     /// sequence.
     CompactionRevert(u64),
-    /// The memory URL a call's title row names: opens it in the Memory
-    /// panel.
-    MemoryLink(cookie_agent_protocol::ToolCallId),
+    /// The memory URL a call's title row names, which opens it in the
+    /// Memory panel, or the file it names, which opens `/files` at it.
+    ToolLink(cookie_agent_protocol::ToolCallId),
     /// The expanded tools row's link: opens the deferred tools prompt.
     DeferredPromptLink,
     /// The `↗ open` that ends a file's line, by the line's region: opens
@@ -709,6 +717,7 @@ pub(super) struct UiHitMap {
     pub(super) cron: cron_panel::CronHits,
     /// The `/webhooks` panel's rows, actions, links, and events.
     pub(super) webhooks: webhook_panel::WebhookHits,
+    pub(super) files: files_panel::FilesHits,
     /// The onboarding notice's buttons and the panel's tabs, kit rows, and
     /// actions.
     pub(super) onboarding: onboarding::OnboardingHits,
@@ -770,6 +779,7 @@ impl UiHitMap {
         self.memory = memory_panel::MemoryHits::default();
         self.cron = cron_panel::CronHits::default();
         self.webhooks = webhook_panel::WebhookHits::default();
+        self.files = files_panel::FilesHits::default();
         self.onboarding = onboarding::OnboardingHits::default();
         self.title_segments.clear();
         self.queue_entries.clear();
@@ -1047,6 +1057,7 @@ pub struct App {
     pub(super) pending_webhook_editor: Option<webhook_panel::WebhookEditRequest>,
     /// The daemon's forwards, read on connect and on every change.
     pub(super) forward_panel: forward_panel::ForwardPanelState,
+    pub(super) files_panel: files_panel::FilesPanelState,
     /// A new forward's form the event loop opens in the editor next.
     pub(super) pending_forward_editor: Option<forward_panel::ForwardEditRequest>,
     /// Ctrl+Z asked the event loop to suspend the TUI (Unix job control).
@@ -1472,6 +1483,25 @@ pub(in crate::ui) enum RpcUpdate {
     },
     ForwardsListed {
         result: Result<cookie_agent_protocol::ForwardsListResult, String>,
+    },
+    /// `machines.list` for the `/files` panel's places.
+    FilesMachines {
+        result: Result<cookie_agent_protocol::MachinesListResult, String>,
+    },
+    /// A `/files` folder listed, for the panel's request `generation`.
+    FilesListed {
+        generation: u64,
+        result: Result<cookie_agent_protocol::FilesListResult, String>,
+    },
+    /// The first bytes of a file the `/files` panel previews.
+    FileRead {
+        generation: u64,
+        path: String,
+        result: Result<cookie_agent_protocol::FilesReadResult, String>,
+    },
+    /// The folder picker made a folder: its path.
+    FolderMade {
+        result: Result<String, String>,
     },
     /// A share link to a forward was made: its address.
     ForwardShared {
@@ -1921,6 +1951,7 @@ impl App {
             webhook_panel: webhook_panel::WebhookPanelState::default(),
             pending_webhook_editor: None,
             forward_panel: forward_panel::ForwardPanelState::default(),
+            files_panel: files_panel::FilesPanelState::default(),
             pending_forward_editor: None,
             pending_suspend: false,
             goal_focus: None,

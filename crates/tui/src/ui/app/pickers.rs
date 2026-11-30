@@ -686,6 +686,18 @@ impl App {
                     .to_owned();
                 self.run_rename_command(&arguments);
             }
+            PaletteAction::Files => {
+                let path = self
+                    .palette
+                    .as_ref()
+                    .and_then(|palette| {
+                        crate::ui::slash::command_argument(spec, palette.search.as_str())
+                    })
+                    .unwrap_or_default()
+                    .to_owned();
+                self.close_command_palette();
+                self.open_files_panel(&path);
+            }
             PaletteAction::Share => {
                 let label = self
                     .palette
@@ -1289,7 +1301,8 @@ impl App {
             | Modal::Memory
             | Modal::Cron
             | Modal::Webhooks
-            | Modal::Forwards => {}
+            | Modal::Forwards
+            | Modal::Files => {}
             Modal::Projects => self.choose_project_entry(index),
             Modal::AgentOptions => self.choose_agent_option(index),
             Modal::None => {}

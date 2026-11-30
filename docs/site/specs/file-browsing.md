@@ -855,3 +855,18 @@ Phase 3 (client protocol 1.113.0). Where the code differs:
   *Share link*.
 - **Mention in chat** puts the path in the composer, followed by
   "on <machine>" when the file is not on the session's machine.
+
+Phase 4 (no protocol change). Where the code differs:
+
+- **The panel** is one full-height panel: the listing on the left and the
+  preview on the right, which takes the whole panel on a narrow terminal
+  once Enter moves the arrows into it. A non-text file's preview says its
+  kind and points at `o`. `g` also answers Ctrl+L, as on the web.
+- **`m`** lists the session's workspaces first, each its runtime's place
+  in the session, then the machines, as `files.list` names them.
+- **The folder picker** is the same panel, narrower, opened by Ctrl+O on
+  the *Attach* form's workspace field, which serves a new session's
+  runtimes as well; the field's label and the form's key line name
+  Ctrl+O only when the runtime browses.
+- **A double click** is a second click on the same row within half a
+  second.

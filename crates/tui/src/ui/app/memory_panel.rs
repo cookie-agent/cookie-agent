@@ -222,21 +222,30 @@ impl App {
 
     /// Opens the Memory panel at the memory a call's title row names: the
     /// call's memory URL, else the URL its header shows whole.
-    pub(in crate::ui) fn open_tool_memory(&mut self, call_id: cookie_agent_protocol::ToolCallId) {
-        let url = self
+    pub(in crate::ui) fn open_tool_link(&mut self, call_id: cookie_agent_protocol::ToolCallId) {
+        let tool = self
             .selected
             .and_then(|session| self.store.sessions.get(&session))
-            .and_then(|state| state.tools.get(&call_id))
-            .and_then(|tool| match tool.memory_url() {
-                Some(url) => Some(url.to_owned()),
-                None => {
-                    let header = tool.header_text();
-                    let span = cookie_agent_client_state::tool_header::memory_url_span(&header)?;
-                    let url = &header[span];
-                    cookie_agent_client_state::tool_header::is_memory_url(url)
-                        .then(|| url.to_owned())
-                }
-            });
+            .and_then(|state| state.tools.get(&call_id));
+        // A file tool's path opens `/files` at it.
+        if let Some(tool) = tool
+            && tool.memory_url().is_none()
+            && let Some(path) = tool.file_path()
+            && let Some(runtime) = cookie_agent_client_state::call_machines::call_runtime(tool)
+        {
+            let (runtime, path) = (runtime.clone(), path.to_owned());
+            self.open_files_at(&runtime, &path);
+            return;
+        }
+        let url = tool.and_then(|tool| match tool.memory_url() {
+            Some(url) => Some(url.to_owned()),
+            None => {
+                let header = tool.header_text();
+                let span = cookie_agent_client_state::tool_header::memory_url_span(&header)?;
+                let url = &header[span];
+                cookie_agent_client_state::tool_header::is_memory_url(url).then(|| url.to_owned())
+            }
+        });
         if let Some(url) = url {
             self.open_memory_panel_at(url);
         }

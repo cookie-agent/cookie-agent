@@ -44,6 +44,8 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::BackgroundRow(_) => "background row",
         PointerTarget::BackgroundStop(_) => "background stop",
         PointerTarget::ForwardRow(_) => "forward row",
+        PointerTarget::FilesRow(_) => "files row",
+        PointerTarget::FilesPlace(_) => "files place",
         PointerTarget::RuntimeTab(_) => "runtime tab",
         PointerTarget::MachineRow(_) => "machine row",
         PointerTarget::MachineAction(_) => "machine action",
@@ -88,7 +90,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::UserMessage(_) => "user message",
         PointerTarget::BackgroundButton(_) => "background button",
         PointerTarget::CompactionRevert(_) => "compaction revert",
-        PointerTarget::MemoryLink(_) => "memory link",
+        PointerTarget::ToolLink(_) => "tool link",
         PointerTarget::DeferredPromptLink => "deferred prompt link",
         PointerTarget::FileOpen(_) => "file open",
         PointerTarget::SeenMedia(_) => "seen media",
@@ -105,7 +107,7 @@ fn is_transcript(target: PointerTarget) -> bool {
         PointerTarget::TranscriptBlock(_)
             | PointerTarget::BackgroundButton(_)
             | PointerTarget::CompactionRevert(_)
-            | PointerTarget::MemoryLink(_)
+            | PointerTarget::ToolLink(_)
             | PointerTarget::DeferredPromptLink
             | PointerTarget::FileOpen(_)
             | PointerTarget::SeenMedia(_)
@@ -683,7 +685,7 @@ async fn every_clickable_element_hovers_visibly() {
         "user message",
         "background button",
         "compaction revert",
-        "memory link",
+        "tool link",
         "deferred prompt link",
         "file open",
         "seen media",
@@ -859,7 +861,7 @@ async fn a_memory_url_on_a_title_row_opens_the_memory() {
     for x in link.x..link.right() {
         assert_eq!(
             app.hover_target_at(x, link.y),
-            Some(PointerTarget::MemoryLink(call_id))
+            Some(PointerTarget::ToolLink(call_id))
         );
     }
     let header = hit.hover_rect.expect("header");
@@ -889,7 +891,7 @@ async fn a_memory_url_on_a_title_row_opens_the_memory() {
         0
     );
     // The link hovers alone.
-    app.hover = Some(PointerTarget::MemoryLink(call_id));
+    app.hover = Some(PointerTarget::ToolLink(call_id));
     let hovered = draw(&mut app);
     assert!(restyled(&plain, &hovered, link) > 0);
     assert_eq!(

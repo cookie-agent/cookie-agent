@@ -815,6 +815,16 @@ impl App {
             RpcUpdate::CronChanged { result } => self.install_cron_change(result),
             RpcUpdate::WebhooksListed { result } => self.install_webhook_listing(result),
             RpcUpdate::ForwardsListed { result } => self.install_forward_listing(result),
+            RpcUpdate::FilesMachines { result } => self.install_files_machines(result),
+            RpcUpdate::FilesListed { generation, result } => {
+                self.install_files_listing(generation, result);
+            }
+            RpcUpdate::FileRead {
+                generation,
+                path,
+                result,
+            } => self.install_file_read(generation, path, result),
+            RpcUpdate::FolderMade { result } => self.install_folder_made(result),
             RpcUpdate::ForwardShared { link } => self.install_forward_share(link),
             RpcUpdate::WebhookSaved { request, result } => {
                 self.install_webhook_save(*request, *result);

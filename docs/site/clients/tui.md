@@ -148,6 +148,7 @@ Esc in a step returns to the command list with the search intact.
 | `/connect` | Connect or update a managed provider; Enter on a connected one opens its details, titled by its name with its ID dimmed and listing its available models (each name with its model ID dimmed beside it; ↑↓, PgUp/PgDn, Home/End, and the wheel scroll), where R reconnects (signs in again) and D disconnects |
 | `/mcp` | Manage MCP servers; see [MCP servers](../extend/mcp.md) |
 | `/runtime` (also `runtimes`) | Attach and detach the selected session's runtimes, or choose a new session's before its first prompt; see [Runtimes panel](#runtimes-panel) |
+| `/files [path]` (also `browse`, `ls`) | Browse the files of the selected session's machine, at its first workspace or the path typed after it; see [Files](#files) |
 | `/background` (also `bg`) | List and stop the selected session's background calls; see [Background calls](#background-calls) |
 | `/config` | Edit the daemon's `config.toml` and agent documents in your editor, create and delete agents, reload hand edits (`r` or *Reload from disk*), and restart the daemon (`R` or *Restart daemon*, highlighted while a part waits for a restart); see [config.toml](../engine/configuration.md#changes-while-the-daemon-runs) |
 | `/restart` | Restart the daemon, when idle or now; see [Restarting the daemon](#restarting-the-daemon) |
@@ -881,6 +882,51 @@ Up and Down select a forward, or click its row:
 A daemon older than client protocol 1.109 keeps no forwards: `/forwards`
 says so.
 
+## Files
+
+`/files` opens the files of the selected session's machine at the
+session's first workspace, and `/files <path>` at that path: an absolute
+one, one under the home (`~/…`), or one relative to the workspace. Without
+a workspace it opens the first machine that lists its files, at its home.
+The listing is on the left, folders first; on the right a preview of the
+highlighted file shows the first 64 KiB of a text file, highlighted, and
+for any other file its kind and size, which the web page shows in full
+(`o`). The title names the place and the folder.
+
+| Key | Action |
+|---|---|
+| Up, Down, Page Up, Page Down, Home, End | Move through the listing |
+| Enter or Right | Open a folder; on a file, move the arrows to its preview (Esc returns) |
+| Backspace or Left | The folder above |
+| `/` | Filter the listing by name as you type (Enter keeps it, Esc clears it) |
+| `.` | Show or hide names that start with `.` |
+| `m` | Browse another place: the session's workspaces, then each machine (or each runtime of a machine whose runtimes see different files) |
+| `g` or Ctrl+L | Type a folder to go to |
+| `y` | Copy the highlighted path, or the folder's |
+| `i` | Insert the highlighted path into the composer and close the panel |
+| `o` | Open the file, or the folder, in the web page's Files view (needs `[server] page_url`) |
+| `r` | List the folder again |
+| Esc | Close the panel |
+
+A click selects a row and a second click opens it; the wheel moves through
+the listing, or scrolls the preview under it. The path a file tool's
+title row names (a read, a write, an edit) is a link: a click opens
+`/files` at the file, on the runtime the call ran on.
+
+In the [runtimes panel](#runtimes-panel)'s Attach form, Ctrl+O on the
+workspace path opens the same listing as a folder picker when the runtime
+can list its folders (the field's label says so). It starts at the path in
+the field, or at the nearest folder above it that exists, or at the home,
+and lists folders only, marking those that hold `.git` or `AGENTS.md`. Its
+first row, `. (use this folder)`, chooses the folder shown; Enter on any
+other row opens that folder, and `u` chooses the highlighted folder without
+opening it. `n` asks for a new folder's name on the bottom line, makes it
+in the folder shown, and opens it. The field gets the folder in its `~/…`
+form; Esc returns to the field unchanged.
+
+A daemon older than client protocol 1.112 does not list files: `/files`
+says so.
+
 ## Background calls
 
 A running call of a tool that supports the background (such as `bash` or
@@ -1055,7 +1101,9 @@ the runtime is connected; the details below the list repeat the selected
 capability's description. Type to filter by runtime, capability, kind, or
 description, choose with the arrow keys, and press Enter. A capability that
 takes no workspace attaches at once; one that takes a workspace asks for its
-path next (Enter attaches, Esc returns to the list). A runtime that has not
+path next (Enter attaches, Ctrl+O chooses a folder in a
+[folder picker](#files) when the runtime lists its folders, Esc returns to
+the list). A runtime that has not
 connected yet is one entry: attaching it connects it and takes its only
 capability, its workspace is optional, and the details show why its last
 connection failed. The path is passed to the runtime as typed and resolved on its

@@ -2316,12 +2316,33 @@ impl App {
             self.conversation_scroll
                 .clamp(content_height, viewport.height);
         }
+        let tools = viewed
+            .and_then(|session_id| self.store.sessions.get(&session_id))
+            .map(|state| &state.tools);
+        let homes = &self.runtime_homes;
         self.hit_map.blocks.extend(
             block_regions
                 .iter()
                 .filter(|region| region.id.span_row().is_none())
                 .filter_map(|region| {
-                    block_hit_at(*region, line_at, viewport, self.conversation_scroll.offset)
+                    let mut hit =
+                        block_hit_at(*region, line_at, viewport, self.conversation_scroll.offset)?;
+                    // The file a file tool's title row names opens `/files`
+                    // at it.
+                    if hit.link_rect.is_none()
+                        && let BlockId::Tool(call_id) = &region.id
+                        && let Some(tool) = tools.and_then(|tools| tools.get(call_id))
+                    {
+                        hit.link_rect = file_link_rect(
+                            tool,
+                            homes,
+                            *region,
+                            line_at,
+                            viewport,
+                            self.conversation_scroll.offset,
+                        );
+                    }
+                    Some(hit)
                 }),
         );
         self.history_in_view = viewed.and_then(|session_id| {
@@ -3293,6 +3314,43 @@ fn append_item_layout(assembled: &mut TranscriptLayout, item_layout: ItemLayout)
             end_line,
         });
     }
+}
+
+/// Where a file tool's title row shows the path it works on, which links
+/// to `/files` (`docs/site/specs/file-browsing.md` section 8): the path as
+/// the row shows it, under the runtime's home or as the call gave it.
+fn file_link_rect<'a>(
+    tool: &cookie_agent_client_state::ToolCallState,
+    homes: &cookie_agent_client_state::paths::RuntimeHomes,
+    region: BlockRegion,
+    line_at: impl Fn(usize) -> Option<&'a Line<'static>>,
+    viewport: Rect,
+    scroll_offset: usize,
+) -> Option<Rect> {
+    let end = scroll_offset.saturating_add(usize::from(viewport.height));
+    if region.start_line < scroll_offset || region.start_line >= end {
+        return None;
+    }
+    let path = tool.file_path()?;
+    let runtime = cookie_agent_client_state::call_machines::call_runtime(tool)?;
+    let text = line_at(region.start_line)?
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    let shown = cookie_agent_client_state::paths::display_path(path, homes.get(runtime));
+    let (at, found) = [shown.as_str(), path]
+        .into_iter()
+        .find_map(|candidate| text.find(candidate).map(|at| (at, candidate)))?;
+    let column = UnicodeWidthStr::width(&text[..at]);
+    Some(Rect::new(
+        viewport
+            .x
+            .saturating_add(u16::try_from(column).unwrap_or(u16::MAX)),
+        viewport.y + u16::try_from(region.start_line - scroll_offset).unwrap_or(u16::MAX),
+        u16::try_from(UnicodeWidthStr::width(found)).unwrap_or(u16::MAX),
+        1,
+    ))
 }
 
 #[cfg(test)]

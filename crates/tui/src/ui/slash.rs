@@ -84,13 +84,16 @@ pub(crate) enum PaletteAction {
     Rename,
     /// `/share`: makes a link to the session for the guest named after it.
     Share,
+    /// `/files [path]`: the session's machine's files, at the path typed
+    /// after it.
+    Files,
 }
 
 impl PaletteAction {
     /// Whether the command reads text typed after its name in the search
     /// (`/rename <title>`).
     pub(crate) fn takes_argument(self) -> bool {
-        matches!(self, Self::Rename | Self::Share)
+        matches!(self, Self::Rename | Self::Share | Self::Files)
     }
 }
 
@@ -280,6 +283,13 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         description: "make a webhook that delivers into this session",
         action: PaletteAction::Run(SlashCommand::WebhooksNew),
         writes_session: true,
+    },
+    CommandSpec {
+        name: "files",
+        aliases: &["browse", "ls"],
+        description: "browse the session's machine's files, at the path typed after it",
+        action: PaletteAction::Files,
+        writes_session: false,
     },
     CommandSpec {
         name: "forwards",
