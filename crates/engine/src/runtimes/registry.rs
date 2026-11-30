@@ -237,6 +237,11 @@ impl std::fmt::Display for StartError {
 pub struct RuntimeListingState {
     pub connected: bool,
     pub capabilities: Vec<RuntimeCapabilityInfo>,
+    /// The user may browse the runtime's files (runtime protocol 1.20.0).
+    pub browse: bool,
+    /// With `browse`, the ID of the files the runtime sees: runtimes of
+    /// one machine with the same one see the same files.
+    pub filesystem: Option<String>,
     pub platform: Option<String>,
     /// The machine the runtime reported when it last connected; `None`
     /// when it reported none, or a malformed one.

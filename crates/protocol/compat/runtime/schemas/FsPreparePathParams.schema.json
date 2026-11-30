@@ -1,0 +1,36 @@
+{
+  "$defs": {
+    "FsDirection": {
+      "description": "What a transfer does with a prepared path.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "The source: the path must exist.",
+          "type": "string"
+        },
+        {
+          "const": "write",
+          "description": "The destination: the path may exist, and its parents need not.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/prepare_path` (runtime protocol 1.20.0, a runtime that reports\n`browse`): `fs/prepare` of a path outside any instance, for browsing.",
+  "properties": {
+    "direction": {
+      "$ref": "#/$defs/FsDirection"
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`, the runtime's home; a relative path\nfails.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "direction"
+  ],
+  "title": "FsPreparePathParams",
+  "type": "object"
+}

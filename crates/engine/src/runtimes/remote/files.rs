@@ -5,9 +5,10 @@
 use std::time::Duration;
 
 use cookie_agent_protocol::runtime_protocol::{
-    FsCopyParams, FsDirection, FsHandle, FsKind, FsPrepareParams, FsPrepareResult,
-    FsReadChunkParams, FsReadChunkResult, FsReadOpenParams, FsReadOpenResult, FsWriteChunkParams,
-    FsWriteCommitParams, FsWriteOpenParams, FsWritten, method,
+    FsCopyParams, FsDirection, FsHandle, FsKind, FsListParams, FsListResult, FsMkdirParams,
+    FsMkdirResult, FsPrepareParams, FsPreparePathParams, FsPrepareResult, FsReadChunkParams,
+    FsReadChunkResult, FsReadOpenParams, FsReadOpenResult, FsWriteChunkParams, FsWriteCommitParams,
+    FsWriteOpenParams, FsWritten, method,
 };
 
 use super::{InstanceConnection, RuntimeClient};
@@ -20,6 +21,17 @@ impl RuntimeClient {
     /// Whether the runtime takes part in transfers.
     pub(crate) fn files(&self) -> bool {
         self.inner.files.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Whether the user may browse the runtime's files (runtime protocol
+    /// 1.20.0).
+    pub(crate) fn browse(&self) -> bool {
+        self.inner.browse.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// With `browse`, the ID of the files the runtime sees.
+    pub(crate) fn filesystem(&self) -> Option<String> {
+        self.inner.filesystem.get().cloned()
     }
 
     /// The runtime's protocol version, once it initialized.
@@ -39,8 +51,58 @@ impl RuntimeClient {
     }
 
     pub(crate) async fn fs_read_open(&self, route: u64) -> Result<FsReadOpenResult, String> {
-        self.fs(method::FS_READ_OPEN, &FsReadOpenParams { route })
-            .await
+        self.fs_read_open_range(route, None, None).await
+    }
+
+    /// Opens `length` bytes (the rest when `None`) of a file from `offset`.
+    pub(crate) async fn fs_read_open_range(
+        &self,
+        route: u64,
+        offset: Option<u64>,
+        length: Option<u64>,
+    ) -> Result<FsReadOpenResult, String> {
+        self.fs(
+            method::FS_READ_OPEN,
+            &FsReadOpenParams {
+                route,
+                offset,
+                length,
+            },
+        )
+        .await
+    }
+
+    /// `fs/prepare` of an absolute or `~` path, outside any instance, for
+    /// browsing.
+    pub(crate) async fn fs_prepare_path(
+        &self,
+        path: &str,
+        direction: FsDirection,
+    ) -> Result<FsPrepareResult, String> {
+        self.fs(
+            method::FS_PREPARE_PATH,
+            &FsPreparePathParams {
+                path: path.to_owned(),
+                direction,
+            },
+        )
+        .await
+    }
+
+    /// One folder's entries.
+    pub(crate) async fn fs_list(&self, params: &FsListParams) -> Result<FsListResult, String> {
+        self.fs(method::FS_LIST, params).await
+    }
+
+    /// Makes one folder.
+    pub(crate) async fn fs_mkdir(&self, path: &str) -> Result<FsMkdirResult, String> {
+        self.fs(
+            method::FS_MKDIR,
+            &FsMkdirParams {
+                path: path.to_owned(),
+            },
+        )
+        .await
     }
 
     pub(crate) async fn fs_read_chunk(

@@ -44,7 +44,7 @@ async fn relay(
     let to = destination
         .prepare(workspace.to_owned(), to.into(), FsDirection::Write)
         .await?;
-    let reader = source.read_open(from.route).await?;
+    let reader = source.read_open(from.route, None, None).await?;
     let writer = destination.write_open(to.route, reader.kind, false).await?;
     let mut offset = 0;
     let summary = loop {

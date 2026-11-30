@@ -181,6 +181,8 @@ impl DialInTemplate {
         *lock(&self.offered) = RuntimeListingState {
             connected: true,
             capabilities: client.capabilities(),
+            browse: client.browse(),
+            filesystem: client.filesystem(),
             platform: result.platform,
             machine: result
                 .machine

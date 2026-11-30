@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/mkdir` (runtime protocol 1.20.0): one new folder, whose parent\nexists and whose path nothing holds yet.",
+  "properties": {
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FsMkdirParams",
+  "type": "object"
+}

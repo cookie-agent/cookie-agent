@@ -570,6 +570,13 @@ struct AdmittedExecution {
 }
 
 /// An `fs/*` failure on the wire.
+/// A browse request's path, `~` expanded, absolute and folded lexically.
+fn browse_path(path: &str) -> Result<std::path::PathBuf, RpcError> {
+    let path = crate::path_args::expand(path.to_owned())
+        .map_err(|error| RpcError::from(errors::FS_FAILED.error().detail(error.to_string())))?;
+    crate::files::absolute_path(&path).map_err(fs_error)
+}
+
 fn fs_error(error: crate::files::FsError) -> RpcError {
     match error {
         crate::files::FsError::UnknownHandle(id) => unknown_handle("transfer handle", id),
@@ -971,8 +978,9 @@ impl Server {
     /// The `fs/*` requests of transfers.
     async fn handle_files(&self, request: IncomingRequest) {
         use cookie_agent_protocol::runtime_protocol::{
-            FsCopyParams, FsHandle, FsPrepareParams, FsReadChunkParams, FsReadOpenParams,
-            FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
+            FsCopyParams, FsHandle, FsListParams, FsMkdirParams, FsPrepareParams,
+            FsPreparePathParams, FsReadChunkParams, FsReadOpenParams, FsWriteChunkParams,
+            FsWriteCommitParams, FsWriteOpenParams,
         };
 
         let files = &self.files;
@@ -980,8 +988,11 @@ impl Server {
             method::FS_PREPARE => {
                 let result = async {
                     let params: FsPrepareParams = request.params()?;
-                    let instance = self.instance(Some(&params.instance))?;
-                    let workspace = instance
+                    let path = crate::path_args::expand(params.path).map_err(|error| {
+                        RpcError::from(errors::FS_FAILED.error().detail(error.to_string()))
+                    })?;
+                    let workspace = self
+                        .instance(Some(&params.instance))?
                         .info
                         .workspace()
                         .map(|workspace| workspace.root().to_owned())
@@ -993,9 +1004,6 @@ impl Server {
                                     .detail("the instance has no workspace"),
                             )
                         })?;
-                    let path = crate::path_args::expand(params.path).map_err(|error| {
-                        RpcError::from(errors::FS_FAILED.error().detail(error.to_string()))
-                    })?;
                     files
                         .prepare(workspace, path, params.direction)
                         .await
@@ -1007,7 +1015,10 @@ impl Server {
             method::FS_READ_OPEN => {
                 let result = async {
                     let params: FsReadOpenParams = request.params()?;
-                    files.read_open(params.route).await.map_err(fs_error)
+                    files
+                        .read_open(params.route, params.offset, params.length)
+                        .await
+                        .map_err(fs_error)
                 }
                 .await;
                 reply(request, result).await;
@@ -1072,6 +1083,39 @@ impl Server {
                         .copy(params.from, params.to, params.overwrite)
                         .await
                         .map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_PREPARE_PATH => {
+                let result = async {
+                    let params: FsPreparePathParams = request.params()?;
+                    // Browsing: the path stands alone, so it is its own
+                    // workspace.
+                    let absolute = browse_path(&params.path)?;
+                    let path = absolute.to_string_lossy().into_owned();
+                    files
+                        .prepare(absolute, path, params.direction)
+                        .await
+                        .map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_LIST => {
+                let result = async {
+                    let params: FsListParams = request.params()?;
+                    let folder = browse_path(&params.path)?;
+                    crate::files::list(folder, params).await.map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_MKDIR => {
+                let result = async {
+                    let params: FsMkdirParams = request.params()?;
+                    let folder = browse_path(&params.path)?;
+                    crate::files::mkdir(folder).await.map_err(fs_error)
                 }
                 .await;
                 reply(request, result).await;
@@ -1197,6 +1241,8 @@ impl Server {
             acp_agents: self.acp.reports(),
             files: true,
             net: true,
+            browse: true,
+            filesystem: crate::filesystem_id(),
         })
     }
 

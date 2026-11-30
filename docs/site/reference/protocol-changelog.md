@@ -5,6 +5,16 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.112.0
+
+- Browsing a machine's files ([file browsing spec](../specs/file-browsing.md),
+  [Files](protocol.md#files)): `files.list`, `files.read`, `files.urls`, and
+  `files.mkdir`, for owner connections only; the daemon's `/m/` route, which
+  serves a file of a machine live, with ranges, at a URL that `files.urls`
+  makes and that expires; `browse` and `filesystem` on a machine's connected
+  runtimes in `machines.list`; and the errors `files_unavailable`,
+  `ambiguous_machine`, and `files_failed`. Runtime protocol 1.20.0 carries it.
+
 ## 1.111.0
 
 - `session.background.forget`: the user takes an ACP agent's own background

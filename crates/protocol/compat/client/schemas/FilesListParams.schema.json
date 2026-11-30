@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.list`: one folder's entries.",
+  "properties": {
+    "filter": {
+      "description": "Keep the names that contain it, any case.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "folders_only": {
+      "default": false,
+      "description": "Folders and links to folders only; `total` still counts the rest.",
+      "type": "boolean"
+    },
+    "hidden": {
+      "default": false,
+      "description": "List names that start with `.`.",
+      "type": "boolean"
+    },
+    "machine": {
+      "description": "The machine, when its runtimes see the same files; give `runtime`\notherwise.",
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "marks": {
+      "default": false,
+      "description": "Mark folders that hold `.git` or `AGENTS.md`.",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`, the runtime's home.",
+      "type": "string"
+    },
+    "runtime": {
+      "description": "One runtime, for a machine whose runtimes do not share files.",
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FilesListParams",
+  "type": "object"
+}

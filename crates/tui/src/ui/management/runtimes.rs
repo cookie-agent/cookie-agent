@@ -1121,6 +1121,8 @@ pub(in crate::ui) fn sample_machines() -> MachinesListResult {
     let runtime = |id: &str, assigned_by| MachineRuntime {
         runtime_id: RuntimeId::new(id).unwrap(),
         assigned_by,
+        browse: false,
+        filesystem: None,
         platform: Some("linux".into()),
     };
     MachinesListResult {

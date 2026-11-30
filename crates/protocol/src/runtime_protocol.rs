@@ -209,6 +209,15 @@ pub mod method {
     /// daemon → runtime: copies one prepared route to another on the
     /// runtime's own machine (since 1.13.0).
     pub const FS_COPY: &str = "fs/copy";
+    /// daemon → runtime: `fs/prepare` of an absolute or `~` path outside
+    /// any instance (since 1.20.0, runtimes that report `browse`).
+    pub const FS_PREPARE_PATH: &str = "fs/prepare_path";
+    /// daemon → runtime: one folder's entries (since 1.20.0, runtimes that
+    /// report `browse`).
+    pub const FS_LIST: &str = "fs/list";
+    /// daemon → runtime: makes one folder (since 1.20.0, runtimes that
+    /// report `browse`).
+    pub const FS_MKDIR: &str = "fs/mkdir";
     /// daemon → runtime: listens on a port of the runtime's machine, for a
     /// forward (since 1.19.0, runtimes that report `net`).
     pub const NET_LISTEN: &str = "net/listen";
@@ -700,6 +709,17 @@ pub struct InitializeResult {
     /// (runtime protocol 1.19.0).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub net: bool,
+    /// The user may browse the runtime's files: it answers `fs/list`,
+    /// `fs/mkdir`, and `fs/prepare_path`, and ranged
+    /// `fs/read_open` (runtime protocol 1.20.0,
+    /// `docs/site/specs/file-browsing.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browse: bool,
+    /// With `browse`: an opaque ID of the files the runtime sees. Runtimes
+    /// of one machine that report the same one see the same files; a
+    /// container's runtime reports its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filesystem: Option<String>,
 }
 
 /// The machine a runtime runs on, as `runtime/initialize` reports it.

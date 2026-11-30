@@ -90,6 +90,17 @@
         "assigned_by": {
           "$ref": "#/$defs/MachineAssignment"
         },
+        "browse": {
+          "description": "The user may browse the runtime's files with `files.*` (client\nprotocol 1.112.0).",
+          "type": "boolean"
+        },
+        "filesystem": {
+          "description": "With `browse`, an opaque ID of the files the runtime sees: runtimes\nof the machine with the same one see the same files.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "platform": {
           "description": "The operating system the runtime reports.",
           "type": [

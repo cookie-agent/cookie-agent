@@ -1371,6 +1371,43 @@ impl Client {
             .await
     }
 
+    /// One folder's entries on a machine (`files.list`, client protocol
+    /// 1.112.0).
+    pub async fn files_list(
+        &self,
+        params: cookie_agent_protocol::FilesListParams,
+    ) -> Result<cookie_agent_protocol::FilesListResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_LIST_METHOD, &params)
+            .await
+    }
+
+    /// Bytes of a file on a machine (`files.read`).
+    pub async fn files_read(
+        &self,
+        params: cookie_agent_protocol::FilesReadParams,
+    ) -> Result<cookie_agent_protocol::FilesReadResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_READ_METHOD, &params)
+            .await
+    }
+
+    /// Where files of a machine are served over HTTP (`files.urls`).
+    pub async fn files_urls(
+        &self,
+        params: cookie_agent_protocol::FilesUrlsParams,
+    ) -> Result<cookie_agent_protocol::FilesUrlsResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_URLS_METHOD, &params)
+            .await
+    }
+
+    /// Makes a folder on a machine (`files.mkdir`).
+    pub async fn files_mkdir(
+        &self,
+        params: cookie_agent_protocol::FilesMkdirParams,
+    ) -> Result<cookie_agent_protocol::FilesMkdirResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_MKDIR_METHOD, &params)
+            .await
+    }
+
     /// Where artifacts and assets are served over HTTP (`content.urls`,
     /// client protocol 1.108.0).
     pub async fn content_urls(

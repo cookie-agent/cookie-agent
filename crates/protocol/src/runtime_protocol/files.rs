@@ -9,6 +9,11 @@
 //! retargeted after approval does not redirect the transfer. A folder moves
 //! as a tar stream: regular files, folders, and symbolic links, with mode
 //! bits and modification times and no owners.
+//!
+//! A runtime that also reports `browse` (runtime protocol 1.20.0,
+//! `docs/site/specs/file-browsing.md` section 4) lists folders
+//! (`fs/list`), makes them (`fs/mkdir`), prepares an absolute or `~` path
+//! without an instance (`fs/prepare_path`), and reads a range of a file.
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +59,16 @@ pub struct FsPrepareParams {
     pub direction: FsDirection,
 }
 
+/// `fs/prepare_path` (runtime protocol 1.20.0, a runtime that reports
+/// `browse`): `fs/prepare` of a path outside any instance, for browsing.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsPreparePathParams {
+    /// Absolute, or starting with `~`, the runtime's home; a relative path
+    /// fails.
+    pub path: String,
+    pub direction: FsDirection,
+}
+
 /// What `fs/prepare` resolved.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct FsPrepareResult {
@@ -76,6 +91,10 @@ pub struct FsPrepareResult {
     /// A file's size in bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// When what is at the path was last modified, RFC 3339 in UTC
+    /// (runtime protocol 1.20.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
 }
 
 /// `fs/read_open`.
@@ -83,6 +102,15 @@ pub struct FsPrepareResult {
 pub struct FsReadOpenParams {
     /// A route `fs/prepare` returned for reading; opening consumes it.
     pub route: u64,
+    /// For a file: the first byte to read (runtime protocol 1.20.0). Past
+    /// the end reads nothing. Refused for a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<u64>,
+    /// For a file: the most bytes to read from `offset`; the rest of the
+    /// file when absent. Refused for a folder. The stream's summary then
+    /// describes the range read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<u64>,
 }
 
 /// What `fs/read_open` opened.
@@ -197,4 +225,106 @@ pub struct FsCopyParams {
     pub to: u64,
     #[serde(default)]
     pub overwrite: bool,
+}
+
+/// The most entries one `fs/list` returns.
+pub const MAX_FS_LIST_ENTRIES: u32 = 5000;
+
+/// `fs/list` (runtime protocol 1.20.0): one folder's entries.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsListParams {
+    /// Absolute, or starting with `~`, the runtime's home.
+    pub path: String,
+    /// List names that start with `.`.
+    #[serde(default)]
+    pub hidden: bool,
+    /// Keep the names that contain it, any case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// The most entries to return, at most [`MAX_FS_LIST_ENTRIES`], which
+    /// is also the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// List folders and links to folders only; `total` still counts the
+    /// rest.
+    #[serde(default)]
+    pub folders_only: bool,
+    /// Say of each folder whether it holds `.git` or `AGENTS.md`.
+    #[serde(default)]
+    pub marks: bool,
+}
+
+/// What `fs/list` found.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsListResult {
+    /// The folder, absolute and normalized lexically.
+    pub path: String,
+    /// Folders and links to folders first, then the rest, each by name in
+    /// byte order.
+    pub entries: Vec<FsEntry>,
+    /// Entries that matched `hidden` and `filter`, before `limit` and
+    /// `folders_only`.
+    pub total: u64,
+    /// Entries were left out at `limit`.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// What an entry of a folder is.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FsEntryKind {
+    File,
+    Folder,
+    /// A symbolic link; [`FsEntry::target_kind`] says what it leads to.
+    Link,
+    /// A device, socket, or FIFO, or an entry that could not be read.
+    Other,
+}
+
+/// What marks a folder as a project root.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FsMark {
+    /// It holds `.git`.
+    Git,
+    /// It holds `AGENTS.md`.
+    Agents,
+}
+
+/// One entry of a folder.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsEntry {
+    pub name: String,
+    pub kind: FsEntryKind,
+    /// A file's size in bytes, or a link to a file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// RFC 3339 in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// For a link: what it leads to; absent when it leads nowhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_kind: Option<FsKind>,
+    /// For a link: its target, as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// With `marks`, for a folder or a link to one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<FsMark>,
+}
+
+/// `fs/mkdir` (runtime protocol 1.20.0): one new folder, whose parent
+/// exists and whose path nothing holds yet.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsMkdirParams {
+    /// Absolute, or starting with `~`.
+    pub path: String,
+}
+
+/// The folder `fs/mkdir` made.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsMkdirResult {
+    /// Absolute and normalized lexically.
+    pub path: String,
 }

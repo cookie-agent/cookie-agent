@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `1.106.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `1.112.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -369,6 +369,10 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `forward.delete` | `forward` (since 1.109.0) | `{}` |
 | `forward_share.create` | `forward`, `expiry`, `reuse?` (since 1.110.0) | The `share` (`ForwardShare`) and whether it is new |
 | `content.urls` | `targets`: up to 64 of `{ type: "artifact", session_id, sha256, name? }` or `{ type: "asset", store, asset }` (since 1.108.0; see [Folders](#folders)) | `urls`, one per target: `{ path, sha256, main? }` or `null` |
+| `files.list` | `machine` or `runtime`, `path`, `hidden?`, `filter?`, `folders_only?`, `marks?` (since 1.112.0; see [Files](#files)) | `machine?`, `runtime`, `path`, `home?`, `parent?`, `entries`, `total`, `truncated` |
+| `files.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB; since 1.112.0) | `data` (base64), `size`, `modified?`, `media_type`, `eof` |
+| `files.urls` | `machine` or `runtime`, `items`: up to 64 of `{ path, scope? }` (`file` or `folder`; since 1.112.0) | `urls`, one per item: `{ path, base?, expires_at }` or `null` |
+| `files.mkdir` | `machine` or `runtime`, `path` (since 1.112.0) | `path` of the new folder |
 | `artifact.thumbnail` | Session ID, `sha256` (since 1.105.0; see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
 | `attachment.delivery` | Session ID, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (since 1.105.0; see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
 | `assets.list` | `store` (since 1.67.0; see [Assets](#assets)) | The store's `assets`, newest first |
@@ -1014,6 +1018,47 @@ the sandbox policy shared links' `raw` carries, and `?download` makes a
 file an attachment. A web page reads a file over HTTP first and over
 `artifact.read` or `asset.read` when HTTP fails. A share guest's
 connection is refused the method and reads over its connection.
+
+### Files
+
+Since 1.112.0 the user browses a machine's files ([spec](../specs/file-browsing.md)).
+Every `files.*` method is for owner connections only; a share guest is
+refused them. A request names a `machine`, which the daemon serves through
+a connected runtime of it that reports `browse`, or one `runtime`. A
+machine whose browsing runtimes report different `filesystem` IDs (the
+containers of a temporary runtime, say) is refused with
+`ambiguous_machine`, naming them; name a `runtime` then. `machines.list`
+gives each connected runtime's `browse` and `filesystem`. A path is
+absolute or starts with `~`, the runtime's home. No permission rule
+applies: the user acts.
+
+- **`files.list`** lists one folder: folders and links to folders first,
+  then the rest, by name. An entry has `name`, `kind` (`file`, `folder`,
+  `link`, `other`), `size?`, `modified?` (RFC 3339), and for a link
+  `target?` and `target_kind?`; with `marks`, a folder's `marks` (`git`,
+  `agents`). At most 5000 entries come back; `truncated` says more matched
+  `filter`, and `total` counts them all.
+- **`files.read`** reads up to 1 MiB of a file from `offset`, with the
+  whole file's `size` and its `media_type`, told from its first bytes, then
+  its extension.
+- **`files.urls`** makes HTTP addresses on the daemon's `/m/` route, which
+  serves a file read live from the runtime, `GET` and `HEAD` with ranges,
+  `?download` as an attachment. A URL names its runtime, an expiry 12 hours
+  away (`expires_at`), and a key: an HMAC of the daemon token over the
+  runtime, the expiry, and the path's first segments, which no request
+  can climb out of. A `file` URL reaches that file; a `folder` one (for an
+  HTML page) every file below its folder, whose URL comes as `base` for
+  the page's `<base>`, except a page in the home or at `/`, which gets
+  `file`. Answers allow any origin without credentials, are not cached
+  (`private, no-store`, with `Last-Modified`), and carry the sandbox
+  policy of `/f/`; every failure is the same 404. The route is not on the
+  public listener.
+- **`files.mkdir`** makes one folder, whose parent exists, for the
+  workspace picker's *New folder*.
+
+Failures: `files_unavailable` (the machine or runtime is unknown, not
+connected, or cannot browse), `ambiguous_machine`, and `files_failed` with
+the system's reason.
 
 ### Forwards
 

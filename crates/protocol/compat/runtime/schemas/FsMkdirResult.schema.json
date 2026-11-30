@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The folder `fs/mkdir` made.",
+  "properties": {
+    "path": {
+      "description": "Absolute and normalized lexically.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FsMkdirResult",
+  "type": "object"
+}

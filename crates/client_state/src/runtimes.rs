@@ -918,6 +918,8 @@ mod tests {
         let runtime = |id: &str, assigned_by| MachineRuntime {
             runtime_id: RuntimeId::new(id).unwrap(),
             assigned_by,
+            browse: false,
+            filesystem: None,
             platform: None,
         };
         MachinesListResult {

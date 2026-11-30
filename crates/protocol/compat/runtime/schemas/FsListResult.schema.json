@@ -1,0 +1,139 @@
+{
+  "$defs": {
+    "FsEntry": {
+      "description": "One entry of a folder.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FsEntryKind"
+        },
+        "marks": {
+          "description": "With `marks`, for a folder or a link to one.",
+          "items": {
+            "$ref": "#/$defs/FsMark"
+          },
+          "type": "array"
+        },
+        "modified": {
+          "description": "RFC 3339 in UTC.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "description": "A file's size in bytes, or a link to a file's.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "For a link: its target, as written.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FsKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a link: what it leads to; absent when it leads nowhere."
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "FsEntryKind": {
+      "description": "What an entry of a folder is.",
+      "oneOf": [
+        {
+          "enum": [
+            "file",
+            "folder"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "link",
+          "description": "A symbolic link; [`FsEntry::target_kind`] says what it leads to.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "A device, socket, or FIFO, or an entry that could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "FsKind": {
+      "description": "A file, or a folder moved with everything below it.",
+      "enum": [
+        "file",
+        "folder"
+      ],
+      "type": "string"
+    },
+    "FsMark": {
+      "description": "What marks a folder as a project root.",
+      "oneOf": [
+        {
+          "const": "git",
+          "description": "It holds `.git`.",
+          "type": "string"
+        },
+        {
+          "const": "agents",
+          "description": "It holds `AGENTS.md`.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `fs/list` found.",
+  "properties": {
+    "entries": {
+      "description": "Folders and links to folders first, then the rest, each by name in\nbyte order.",
+      "items": {
+        "$ref": "#/$defs/FsEntry"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "The folder, absolute and normalized lexically.",
+      "type": "string"
+    },
+    "total": {
+      "description": "Entries that matched `hidden` and `filter`, before `limit` and\n`folders_only`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "default": false,
+      "description": "Entries were left out at `limit`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path",
+    "entries",
+    "total"
+  ],
+  "title": "FsListResult",
+  "type": "object"
+}

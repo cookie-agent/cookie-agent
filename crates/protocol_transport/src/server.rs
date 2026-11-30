@@ -1349,6 +1349,26 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::ArtifactReadParams,
     ) -> Result<cookie_agent_protocol::ArtifactReadResult, ServerFault>;
+    /// One folder's entries on a machine (`files.list`).
+    async fn files_list(
+        &self,
+        params: cookie_agent_protocol::FilesListParams,
+    ) -> Result<cookie_agent_protocol::FilesListResult, ServerFault>;
+    /// Bytes of a file on a machine (`files.read`).
+    async fn files_read(
+        &self,
+        params: cookie_agent_protocol::FilesReadParams,
+    ) -> Result<cookie_agent_protocol::FilesReadResult, ServerFault>;
+    /// Where files of a machine are served over HTTP (`files.urls`).
+    async fn files_urls(
+        &self,
+        params: cookie_agent_protocol::FilesUrlsParams,
+    ) -> Result<cookie_agent_protocol::FilesUrlsResult, ServerFault>;
+    /// Makes a folder on a machine (`files.mkdir`).
+    async fn files_mkdir(
+        &self,
+        params: cookie_agent_protocol::FilesMkdirParams,
+    ) -> Result<cookie_agent_protocol::FilesMkdirResult, ServerFault>;
     /// Where artifacts and assets are served over HTTP.
     async fn content_urls(
         &self,
@@ -2489,6 +2509,25 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::ASSET_MANIFEST_METHOD => {
             value(server.asset_manifest(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_LIST_METHOD => {
+            value(server.files_list(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_READ_METHOD => {
+            value(server.files_read(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_URLS_METHOD => {
+            let params: cookie_agent_protocol::FilesUrlsParams = decode(params)?;
+            if params.items.len() > cookie_agent_protocol::FILES_URLS_MAX {
+                return Err(ServerFault::invalid_params(format!(
+                    "at most {} items",
+                    cookie_agent_protocol::FILES_URLS_MAX
+                )));
+            }
+            value(server.files_urls(params).await?)
+        }
+        cookie_agent_protocol::FILES_MKDIR_METHOD => {
+            value(server.files_mkdir(decode(params)?).await?)
         }
         cookie_agent_protocol::ARTIFACT_THUMBNAIL_METHOD => {
             value(server.artifact_thumbnail(decode(params)?).await?)

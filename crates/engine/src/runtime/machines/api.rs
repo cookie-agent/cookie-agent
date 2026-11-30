@@ -17,6 +17,8 @@ struct ConnectedRuntime {
     runtime_id: RuntimeId,
     reported: Option<RuntimeMachine>,
     platform: Option<String>,
+    browse: bool,
+    filesystem: Option<String>,
 }
 
 impl Engine {
@@ -33,6 +35,8 @@ impl Engine {
                     runtime_id: RuntimeId::new(template.runtime_id).ok()?,
                     reported: template.listing.machine,
                     platform: template.listing.platform,
+                    browse: template.listing.browse,
+                    filesystem: template.listing.filesystem,
                 })
             })
             .collect()
@@ -134,6 +138,8 @@ impl Engine {
                         runtime_id: runtime.runtime_id.clone(),
                         assigned_by: assignment.by,
                         platform: runtime.platform.clone(),
+                        browse: runtime.browse,
+                        filesystem: runtime.filesystem.clone(),
                     })
                     .collect::<Vec<_>>();
                 let remembered = remembered

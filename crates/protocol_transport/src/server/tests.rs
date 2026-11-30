@@ -937,6 +937,30 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::ForwardDeleteResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn files_list(
+        &self,
+        _: cookie_agent_protocol::FilesListParams,
+    ) -> Result<cookie_agent_protocol::FilesListResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_read(
+        &self,
+        _: cookie_agent_protocol::FilesReadParams,
+    ) -> Result<cookie_agent_protocol::FilesReadResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_urls(
+        &self,
+        _: cookie_agent_protocol::FilesUrlsParams,
+    ) -> Result<cookie_agent_protocol::FilesUrlsResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_mkdir(
+        &self,
+        _: cookie_agent_protocol::FilesMkdirParams,
+    ) -> Result<cookie_agent_protocol::FilesMkdirResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn content_urls(
         &self,
         _: cookie_agent_protocol::ContentUrlsParams,

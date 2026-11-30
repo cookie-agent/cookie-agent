@@ -116,8 +116,32 @@
     {
       "direction": "from_daemon",
       "kind": "request",
+      "method": "fs/list",
+      "params": "FsListParams",
+      "params_role": "information",
+      "result": "FsListResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
+      "method": "fs/mkdir",
+      "params": "FsMkdirParams",
+      "params_role": "information",
+      "result": "FsMkdirResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
       "method": "fs/prepare",
       "params": "FsPrepareParams",
+      "params_role": "information",
+      "result": "FsPrepareResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
+      "method": "fs/prepare_path",
+      "params": "FsPreparePathParams",
       "params_role": "information",
       "result": "FsPrepareResult"
     },

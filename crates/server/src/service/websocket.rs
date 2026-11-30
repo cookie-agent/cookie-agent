@@ -344,6 +344,10 @@ fn router(
             axum::routing::any(super::content_pages::content_pages),
         )
         .route(
+            "/m/{*path}",
+            axum::routing::any(super::files_pages::files_pages),
+        )
+        .route(
             "/p/{*path}",
             axum::routing::any(super::forward_pages::forward_pages),
         )

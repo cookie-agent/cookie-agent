@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.read`: bytes of a file.",
+  "properties": {
+    "machine": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "max_bytes": {
+      "description": "At most [`FILES_READ_MAX_BYTES`], which is also the default.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "offset": {
+      "default": 0,
+      "description": "The first byte to read.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`.",
+      "type": "string"
+    },
+    "runtime": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FilesReadParams",
+  "type": "object"
+}

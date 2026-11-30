@@ -637,6 +637,28 @@ pub(super) fn bytes_response_typed(
     total: u64,
     bytes: Vec<u8>,
 ) -> Response {
+    body_response_typed(
+        content_type,
+        media_type,
+        name,
+        download,
+        part,
+        total,
+        Body::from(bytes),
+    )
+}
+
+/// [`bytes_response_typed`] with a body that may still be arriving, such
+/// as a file streamed from a runtime.
+pub(super) fn body_response_typed(
+    content_type: &str,
+    media_type: &str,
+    name: &str,
+    download: bool,
+    part: Part,
+    total: u64,
+    body: Body,
+) -> Response {
     let mut headers = common_headers();
     let content_type = if download {
         "application/octet-stream".to_owned()
@@ -660,12 +682,12 @@ pub(super) fn bytes_response_typed(
     }
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     match part {
-        Part::Whole => (StatusCode::OK, headers, Body::from(bytes)).into_response(),
+        Part::Whole => (StatusCode::OK, headers, body).into_response(),
         Part::Range(start, end) => {
             if let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
                 headers.insert(header::CONTENT_RANGE, value);
             }
-            (StatusCode::PARTIAL_CONTENT, headers, Body::from(bytes)).into_response()
+            (StatusCode::PARTIAL_CONTENT, headers, body).into_response()
         }
         Part::Unsatisfiable => {
             if let Ok(value) = HeaderValue::from_str(&format!("bytes */{total}")) {

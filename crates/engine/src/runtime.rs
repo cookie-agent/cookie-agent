@@ -69,6 +69,7 @@ pub(crate) mod configuration;
 pub mod content;
 pub(crate) mod delegation;
 mod exposure_api;
+pub(crate) mod files_api;
 pub(crate) mod forwards_api;
 mod frozen_context;
 mod helpers;
@@ -368,6 +369,10 @@ pub enum EngineError {
     /// A forward request was refused or failed.
     #[error(transparent)]
     Forward(#[from] crate::forwards::ForwardError),
+    /// A `files.*` request was refused or failed
+    /// (`docs/site/specs/file-browsing.md`).
+    #[error(transparent)]
+    Files(#[from] files_api::FilesError),
     #[error("plugin request rejected: {0}")]
     Plugin(String),
     #[error(transparent)]

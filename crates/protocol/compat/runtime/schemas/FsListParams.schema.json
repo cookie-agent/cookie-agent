@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`fs/list` (runtime protocol 1.20.0): one folder's entries.",
+  "properties": {
+    "filter": {
+      "description": "Keep the names that contain it, any case.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "folders_only": {
+      "default": false,
+      "description": "List folders and links to folders only; `total` still counts the\nrest.",
+      "type": "boolean"
+    },
+    "hidden": {
+      "default": false,
+      "description": "List names that start with `.`.",
+      "type": "boolean"
+    },
+    "limit": {
+      "description": "The most entries to return, at most [`MAX_FS_LIST_ENTRIES`], which\nis also the default.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "marks": {
+      "default": false,
+      "description": "Say of each folder whether it holds `.git` or `AGENTS.md`.",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "Absolute, or starting with `~`, the runtime's home.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "FsListParams",
+  "type": "object"
+}

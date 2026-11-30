@@ -72,6 +72,8 @@ impl RuntimeTemplate for GlobalTemplate {
         RuntimeListingState {
             connected: true,
             capabilities: vec![global_capability()],
+            browse: false,
+            filesystem: None,
             platform: None,
             machine: RuntimeMachine::this_machine(),
             home: daemon_home(),
@@ -156,6 +158,8 @@ impl RuntimeTemplate for LocalTemplate {
         RuntimeListingState {
             connected: true,
             capabilities: vec![coding_capability()],
+            browse: false,
+            filesystem: None,
             platform: self.workspace.platform().map(str::to_owned),
             machine: RuntimeMachine::this_machine(),
             home: daemon_home(),

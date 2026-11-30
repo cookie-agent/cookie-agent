@@ -784,3 +784,34 @@ Nothing is open.
 - **Uploads into the artifact store first.** A 20 GB dataset would sit on
   the daemon's disk for nothing. The `PUT` route streams it to the runtime
   instead.
+
+## Implementation notes
+
+Phase 1 (runtime protocol 1.20.0, client protocol 1.112.0). Where the code
+differs from the sections above:
+
+- **`fs/prepare_path`, not an optional `instance`.** Making `fs/prepare`'s
+  `instance` optional is a breaking change to its params for the compat
+  check, so browsing prepares with a request of its own,
+  `fs/prepare_path { path, direction }`, which answers as `fs/prepare`.
+- **`browse` and `filesystem` are on `machines.list`'s connected runtimes**
+  (`MachineRuntime`), not on `RuntimeListing`: only a connected runtime can
+  be browsed, and the clients build the places to browse from the machines.
+- **`fs/prepare`'s result gains `modified`** but not `sha256`: the editor's
+  check is phase 5's.
+- **`files.urls` answers `base`** beside `path` for a `folder` item, the
+  folder's URL for the page's `<base>`; a page in the home or at `/` gets
+  none, as section 6.2 says.
+- **The media type** comes from the file's first 8 KiB (what
+  `media_sniff` recognizes, then text by extension as assets tell theirs),
+  with `text/javascript`, `text/css`, `application/json`, and
+  `application/wasm` added so a page's scripts, styles, and data load. The
+  daemon keeps the last 512 files' types by size and time, so the range
+  requests of a video do not read its head each time.
+- **Errors:** `files_unavailable` (unknown, not connected, or no `browse`),
+  `ambiguous_machine`, and `files_failed`; a request that names neither a
+  machine nor a runtime, or a relative path, is `bad_params` or
+  `files_failed`.
+- **A per-session runtime** (a temporary runtime's container) is not yet
+  reached by `runtime`: its connections belong to their sessions. The
+  session's Files tab (phase 3) reaches it through its session.

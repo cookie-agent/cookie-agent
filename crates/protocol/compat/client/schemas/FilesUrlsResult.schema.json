@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "FilesUrl": {
+      "description": "Where a file is served.",
+      "properties": {
+        "base": {
+          "description": "For `folder` scope: the folder's URL, ending in `/`, for a page's\n`<base>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_at": {
+          "description": "When the URL stops working; ask again before.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "path": {
+          "description": "From the daemon's root, without a leading `/`: the file's URL.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "expires_at"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "urls": {
+      "description": "One per item, in order; `None` for one the daemon cannot serve.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FilesUrl"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "urls"
+  ],
+  "title": "FilesUrlsResult",
+  "type": "object"
+}

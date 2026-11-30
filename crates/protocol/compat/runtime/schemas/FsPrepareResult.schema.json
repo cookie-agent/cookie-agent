@@ -31,6 +31,13 @@
       "description": "The path as a `read` or `write` rule matches it: as written,\nnormalized lexically against the workspace, never resolved through\nsymbolic links.",
       "type": "string"
     },
+    "modified": {
+      "description": "When what is at the path was last modified, RFC 3339 in UTC\n(runtime protocol 1.20.0).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "path": {
       "description": "The path made absolute and normalized lexically, as a result shows\nit.",
       "type": "string"

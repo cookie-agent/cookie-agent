@@ -436,6 +436,21 @@ pub(crate) fn engine_fault(error: EngineError) -> RpcFault {
         EngineError::Forward(cookie_agent_engine::ForwardError::Invalid(reason)) => {
             errors::FORWARD_INVALID.error().field("reason", reason)
         }
+        EngineError::Files(cookie_agent_engine::FilesError::Invalid(reason)) => {
+            errors::BAD_PARAMS.error().detail(reason.clone())
+        }
+        EngineError::Files(cookie_agent_engine::FilesError::Unavailable(reason)) => {
+            errors::FILES_UNAVAILABLE.error().field("reason", reason)
+        }
+        EngineError::Files(cookie_agent_engine::FilesError::Ambiguous { machine, runtimes }) => {
+            errors::AMBIGUOUS_MACHINE
+                .error()
+                .field("machine", machine)
+                .field("runtimes", runtimes.join(", "))
+        }
+        EngineError::Files(cookie_agent_engine::FilesError::Failed(reason)) => {
+            errors::FILES_FAILED.error().detail(reason.clone())
+        }
         EngineError::Mcp(reason) => errors::MCP_REJECTED
             .error()
             .field("reason", reason_text(reason)),

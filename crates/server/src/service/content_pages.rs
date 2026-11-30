@@ -256,7 +256,7 @@ fn content_headers(headers: &mut HeaderMap, shared: bool) {
 
 /// A file's `Content-Type`: its own, so scripts, styles, and data load as
 /// what they are; text in UTF-8.
-fn served_type(media_type: &str) -> String {
+pub(crate) fn served_type(media_type: &str) -> String {
     if media_type.starts_with("text/")
         || matches!(
             media_type,
@@ -292,7 +292,7 @@ fn query_value(query: Option<&str>, name: &str) -> Option<String> {
 }
 
 /// `text` with `%XX` escapes decoded; `None` when they do not make UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -310,7 +310,7 @@ fn percent_decode(text: &str) -> Option<String> {
 }
 
 /// `name` escaped for a path segment.
-fn percent_encode(name: &str) -> String {
+pub(crate) fn percent_encode(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for byte in name.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {

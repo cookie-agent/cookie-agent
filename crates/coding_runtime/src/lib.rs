@@ -216,6 +216,31 @@ pub(crate) fn runtime_home() -> Option<&'static Path> {
         .as_deref()
 }
 
+/// The `filesystem` this runtime reports with `browse`
+/// (`docs/site/specs/file-browsing.md` section 4): a hash of the machine's
+/// ID with what identifies the root it sees, the device and inode of `/` on
+/// Unix and the system drive on Windows. A container's root is its own
+/// overlay, so its runtime reports another ID than the host's.
+pub(crate) fn filesystem_id() -> Option<String> {
+    use sha2::{Digest as _, Sha256};
+    let machine = cookie_agent_protocol::paths::machine_id()?;
+    #[cfg(unix)]
+    let root = {
+        use std::os::unix::fs::MetadataExt as _;
+        let metadata = std::fs::metadata("/").ok()?;
+        format!("{}:{}", metadata.dev(), metadata.ino())
+    };
+    #[cfg(not(unix))]
+    let root = std::env::var("SystemDrive").unwrap_or_default();
+    let digest = Sha256::digest(format!("cookie-agent filesystem:{machine}:{root}").as_bytes());
+    Some(
+        digest[..12]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
+}
+
 fn strip_absolute_prefix(path: &str, prefix: &str) -> Option<String> {
     let prefix = prefix.trim_end_matches('/');
     if prefix.is_empty() {

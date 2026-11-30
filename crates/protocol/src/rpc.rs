@@ -956,6 +956,14 @@ pub struct MachineRuntime {
     /// The operating system the runtime reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    /// The user may browse the runtime's files with `files.*` (client
+    /// protocol 1.112.0).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browse: bool,
+    /// With `browse`, an opaque ID of the files the runtime sees: runtimes
+    /// of the machine with the same one see the same files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filesystem: Option<String>,
 }
 
 /// A runtime the daemon remembers on a machine while it is not connected

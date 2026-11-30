@@ -249,6 +249,8 @@ impl ProtocolTemplate {
         let listing = RuntimeListingState {
             connected: true,
             capabilities: client.capabilities(),
+            browse: client.browse(),
+            filesystem: client.filesystem(),
             platform: result.platform,
             machine: result
                 .machine
@@ -871,6 +873,10 @@ struct ClientInner {
     files: std::sync::atomic::AtomicBool,
     /// The runtime answers `net/*` (runtime protocol 1.19.0).
     net: std::sync::atomic::AtomicBool,
+    /// The user may browse the runtime's files (runtime protocol 1.20.0).
+    browse: std::sync::atomic::AtomicBool,
+    /// With `browse`, the ID of the files the runtime sees.
+    filesystem: OnceLock<String>,
     /// The runtime takes MCP servers on demand (runtime protocol 1.17.0):
     /// it starts none until `mcp/wanted` names it.
     mcp_on_demand: std::sync::atomic::AtomicBool,
@@ -1067,6 +1073,8 @@ impl RuntimeClient {
             protocol_version: OnceLock::new(),
             files: std::sync::atomic::AtomicBool::new(false),
             net: std::sync::atomic::AtomicBool::new(false),
+            browse: std::sync::atomic::AtomicBool::new(false),
+            filesystem: OnceLock::new(),
             mcp_on_demand: std::sync::atomic::AtomicBool::new(false),
             shell_environment: Mutex::default(),
         });
@@ -1095,6 +1103,12 @@ impl RuntimeClient {
         inner
             .net
             .store(result.net, std::sync::atomic::Ordering::Release);
+        inner
+            .browse
+            .store(result.browse, std::sync::atomic::Ordering::Release);
+        if let Some(filesystem) = result.filesystem.clone().filter(|id| valid_filesystem(id)) {
+            let _ = inner.filesystem.set(filesystem);
+        }
         for feature in &result.features {
             if feature == protocol::MCP_ON_DEMAND {
                 inner
@@ -1297,6 +1311,8 @@ impl RuntimeClient {
             protocol_version: OnceLock::new(),
             files: std::sync::atomic::AtomicBool::new(false),
             net: std::sync::atomic::AtomicBool::new(false),
+            browse: std::sync::atomic::AtomicBool::new(false),
+            filesystem: OnceLock::new(),
             mcp_on_demand: std::sync::atomic::AtomicBool::new(false),
             shell_environment: Mutex::default(),
         });
@@ -2884,3 +2900,9 @@ mod files;
 mod net;
 #[cfg(test)]
 mod tests;
+
+/// Whether a runtime's `filesystem` ID is one the daemon keeps: 1 to 128
+/// bytes of printable ASCII, as a machine ID is.
+fn valid_filesystem(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|byte| byte.is_ascii_graphic())
+}

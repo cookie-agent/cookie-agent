@@ -2,6 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "`fs/read_open`.",
   "properties": {
+    "length": {
+      "description": "For a file: the most bytes to read from `offset`; the rest of the\nfile when absent. Refused for a folder. The stream's summary then\ndescribes the range read.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "offset": {
+      "description": "For a file: the first byte to read (runtime protocol 1.20.0). Past\nthe end reads nothing. Refused for a folder.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "route": {
       "description": "A route `fs/prepare` returned for reading; opening consumes it.",
       "format": "uint64",

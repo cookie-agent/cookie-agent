@@ -131,7 +131,7 @@ plugin protocol adds its own (see
 
 ## Version
 
-The protocol version is a semver string, currently **1.19.0**
+The protocol version is a semver string, currently **1.20.0**
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`). The daemon sends its
 version in `runtime/initialize` and the runtime answers with its own. Each end
 reads the other's `protocol_version` from the raw JSON before it decodes
@@ -237,6 +237,10 @@ never needs to send one.
 them.
 1.19.0 added [forwards](#forwards): the optional `net` of
 `runtime/initialize`'s result and the `net/*` messages.
+1.20.0 added [browsing](#browsing): the optional `browse` and `filesystem`
+of `runtime/initialize`'s result, `fs/prepare_path`, `fs/list`, and
+`fs/mkdir`, a ranged `fs/read_open`, and `modified` in `fs/prepare`'s result
+([file browsing](../specs/file-browsing.md)).
 
 ## Capabilities and instances
 
@@ -444,6 +448,8 @@ or enables OAuth, which stays with the daemon's global runtime.
 | `acp_agents` | Optional, since 1.7.0: the ACP agents the runtime hosts, `{ id, description, enabled }` each, in ID order. Absent when it hosts none. |
 | `files` | Optional, default `false`, since 1.13.0: the runtime answers the `fs/*` requests of [transfers](#transfers). The coding runtime does. |
 | `net` | Optional, default `false`, since 1.19.0: the runtime answers the `net/*` requests of [forwards](#forwards). The coding runtime does. |
+| `browse` | Optional, default `false`, since 1.20.0: the user may browse the runtime's files; it answers the requests of [browsing](#browsing). The coding runtime does. |
+| `filesystem` | Optional, since 1.20.0, with `browse`: an opaque ID (1 to 128 printable ASCII bytes) of the files the runtime sees. Runtimes of one machine that report the same one see the same files; the daemon lists the others apart. The coding runtime reports a hash of the machine ID with the device and inode of `/` (the system drive on Windows), so a container's runtime reports its own. |
 | `mcp_servers` | Optional, since 1.5.0: every MCP server the runtime is configured with, in name order, as server reports (see [`capability/open`](#capabilityopen)) with a `scope`: the runtime-scoped ones with their status now (usually `connecting`), the workspace-scoped ones as configured, `disconnected` (or `disabled`) with no tools. Absent when it has none. |
 
 ### `capability/open`
@@ -845,8 +851,8 @@ runtime.
 
 | Method | Params | Result |
 |---|---|---|
-| `fs/prepare` | `instance`, `path`, `direction` (`read` or `write`) | `route`; `path`, the path made absolute lexically; `label`, the path as a `read` or `write` rule matches it; `binding`, the location the route led to; `kind` (`file` or `folder`) of what is there, absent for a destination that does not exist; `size` of a file |
-| `fs/read_open` | `route` | `handle`, `kind`, and a file's `size` |
+| `fs/prepare` | `instance`, `path`, `direction` (`read` or `write`) | `route`; `path`, the path made absolute lexically; `label`, the path as a `read` or `write` rule matches it; `binding`, the location the route led to; `kind` (`file` or `folder`) of what is there, absent for a destination that does not exist; `size` of a file; `modified` (RFC 3339, since 1.20.0) |
+| `fs/read_open` | `route`; for a file, `offset` and `length` (since 1.20.0) | `handle`, `kind`, and a file's whole `size` |
 | `fs/read_chunk` | `handle`, `max_bytes` (at most 1 MiB) | `data` (base64), `eof`, and at the end `summary`: `sha256` of the stream, `bytes` and `files` of the content, and `skipped` |
 | `fs/write_open` | `route`, `kind`, `overwrite`, `size` when known | `handle` |
 | `fs/write_chunk` | `handle`, `offset` (the bytes before it), `data` | `{}` |
@@ -876,6 +882,35 @@ runtime.
   rule; closing its `to` route stops it.
 
 Failures are `fs_failed`, with the reason in `detail`.
+
+### Browsing
+
+Since 1.20.0 a runtime that reports `browse: true` lets the user browse its
+files from the clients ([file browsing](../specs/file-browsing.md)): the
+daemon lists folders, reads files and ranges of them, and makes folders,
+for the user, with no permission rule. Every request is daemon → runtime.
+
+| Method | Params | Result |
+|---|---|---|
+| `fs/prepare_path` | `path`, absolute or starting with `~`; `direction` | as `fs/prepare`, outside any instance; a relative path fails |
+| `fs/list` | `path`; `hidden`; `filter`, kept names contain it, any case; `limit` (at most and by default 5000); `folders_only`; `marks` | `path`, the folder absolute; `entries`; `total`, the entries `hidden` and `filter` kept; `truncated` at `limit` |
+| `fs/mkdir` | `path`, absolute or starting with `~` | `path` of the new folder |
+
+- **An entry** has a `name`, a `kind` (`file`, `folder`, `link`, or `other`:
+  a device, socket, or FIFO, or one that could not be read), a file's
+  `size`, `modified` (RFC 3339 in UTC), and for a link its `target` as
+  written and the `target_kind` it leads to (absent when broken; a link to a
+  file has that file's `size`). With `marks`, a folder says whether it
+  holds `.git` or `AGENTS.md` (`git`, `agents`). Entries come folders and
+  links to folders first, then by name in byte order; `folders_only` keeps
+  those and still counts the rest in `total`.
+- **A range** of a file: `fs/read_open` with `offset` reads from that byte
+  (nothing past the end), and with `length` at most that many bytes; the
+  stream's summary describes what was read. A folder refuses both.
+- **`fs/mkdir`** makes one folder: its parent must exist and nothing may be
+  at the path.
+
+Failures are `fs_failed`, with the system's reason in `detail`.
 
 ### Forwards
 

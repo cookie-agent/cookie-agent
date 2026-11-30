@@ -210,6 +210,10 @@
       },
       "type": "array"
     },
+    "browse": {
+      "description": "The user may browse the runtime's files: it answers `fs/list`,\n`fs/mkdir`, and `fs/prepare_path`, and ranged\n`fs/read_open` (runtime protocol 1.20.0,\n`docs/site/specs/file-browsing.md`).",
+      "type": "boolean"
+    },
     "capabilities": {
       "description": "What the runtime offers; sessions attach each one separately.",
       "items": {
@@ -228,6 +232,13 @@
     "files": {
       "description": "The runtime takes part in transfers: it answers the `fs/*` requests\n(runtime protocol 1.13.0).",
       "type": "boolean"
+    },
+    "filesystem": {
+      "description": "With `browse`: an opaque ID of the files the runtime sees. Runtimes\nof one machine that report the same one see the same files; a\ncontainer's runtime reports its own.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "home": {
       "description": "The home directory of the user the runtime runs as, as a canonical\nabsolute path (runtime protocol 1.3.0). Clients show the paths under\nit as `~/…`, and a permission rule's leading `~` expands against it.\nAbsent when the runtime does not say; a reader treats one that\n[`is_valid_home`] refuses as absent.",

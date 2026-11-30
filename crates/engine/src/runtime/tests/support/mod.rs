@@ -148,6 +148,8 @@ impl crate::RuntimeTemplate for FakeRuntimeTemplate {
                 takes_workspace: true,
                 description: String::new(),
             }],
+            browse: false,
+            filesystem: None,
             platform: None,
             // Each fake runtime runs on a machine of its own, named after it.
             machine: Some(cookie_agent_protocol::runtime_protocol::RuntimeMachine {

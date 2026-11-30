@@ -2134,6 +2134,55 @@ impl ServerProtocol for Server {
         })
     }
 
+    async fn files_list(
+        &self,
+        params: cookie_agent_protocol::FilesListParams,
+    ) -> Result<cookie_agent_protocol::FilesListResult> {
+        self.engine.files_list(params).await.map_err(protocol_fault)
+    }
+
+    async fn files_read(
+        &self,
+        params: cookie_agent_protocol::FilesReadParams,
+    ) -> Result<cookie_agent_protocol::FilesReadResult> {
+        self.engine.files_read(params).await.map_err(protocol_fault)
+    }
+
+    async fn files_urls(
+        &self,
+        params: cookie_agent_protocol::FilesUrlsParams,
+    ) -> Result<cookie_agent_protocol::FilesUrlsResult> {
+        let (runtime, home) = self
+            .engine
+            .files_runtime_id(params.machine.as_ref(), params.runtime.as_ref())
+            .await
+            .map_err(protocol_fault)?;
+        let Some(token) = self.shared.token.get().cloned() else {
+            return Ok(cookie_agent_protocol::FilesUrlsResult {
+                urls: vec![None; params.items.len()],
+            });
+        };
+        Ok(cookie_agent_protocol::FilesUrlsResult {
+            urls: params
+                .items
+                .iter()
+                .map(|item| {
+                    super::files_pages::url(token.as_str(), &runtime, home.as_deref(), item)
+                })
+                .collect(),
+        })
+    }
+
+    async fn files_mkdir(
+        &self,
+        params: cookie_agent_protocol::FilesMkdirParams,
+    ) -> Result<cookie_agent_protocol::FilesMkdirResult> {
+        self.engine
+            .files_mkdir(params)
+            .await
+            .map_err(protocol_fault)
+    }
+
     async fn content_urls(
         &self,
         params: cookie_agent_protocol::ContentUrlsParams,

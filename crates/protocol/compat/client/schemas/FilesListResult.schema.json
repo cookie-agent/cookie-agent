@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "FileEntry": {
+      "description": "One entry of a folder.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FileEntryKind"
+        },
+        "marks": {
+          "description": "With `marks`, for a folder or a link to one.",
+          "items": {
+            "$ref": "#/$defs/FileMark"
+          },
+          "type": "array"
+        },
+        "modified": {
+          "description": "RFC 3339 in UTC.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "description": "A file's size in bytes, or a link to a file's.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "target": {
+          "description": "For a link: its target, as written.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a link: what it leads to; absent when it leads nowhere."
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "FileEntryKind": {
+      "description": "What an entry of a folder is.",
+      "oneOf": [
+        {
+          "enum": [
+            "file",
+            "folder"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "link",
+          "description": "A symbolic link; `target_kind` says what it leads to.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "A device, socket, or FIFO, or an entry that could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "FileKind": {
+      "description": "What a link leads to.",
+      "enum": [
+        "file",
+        "folder"
+      ],
+      "type": "string"
+    },
+    "FileMark": {
+      "description": "What marks a folder as a project root.",
+      "oneOf": [
+        {
+          "const": "git",
+          "description": "It holds `.git`.",
+          "type": "string"
+        },
+        {
+          "const": "agents",
+          "description": "It holds `AGENTS.md`.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `files.list` found.",
+  "properties": {
+    "entries": {
+      "description": "Folders and links to folders first, then the rest, by name.",
+      "items": {
+        "$ref": "#/$defs/FileEntry"
+      },
+      "type": "array"
+    },
+    "home": {
+      "description": "The runtime's home, for showing paths as `~/…`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "machine": {
+      "description": "The machine the runtime belongs to, when the daemon can tell.",
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parent": {
+      "description": "The folder above, absent at the root.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "The folder, absolute and normalized lexically.",
+      "type": "string"
+    },
+    "runtime": {
+      "description": "The runtime that listed it.",
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": "string"
+    },
+    "total": {
+      "description": "Entries that matched `hidden` and `filter`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncated": {
+      "default": false,
+      "description": "Entries were left out: the runtime lists at most 5000.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "runtime",
+    "path",
+    "entries",
+    "total"
+  ],
+  "title": "FilesListResult",
+  "type": "object"
+}

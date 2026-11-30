@@ -1340,6 +1340,33 @@ error_codes! {
         hint: None,
         description: "An `fs/*` request failed: the path is missing or exists already, it could not be read or written, or the bytes written do not match the source.",
     }
+    FILES_UNAVAILABLE {
+        code: "files_unavailable",
+        rpc: APPLICATION_ERROR,
+        fields: [required("reason", "Why, in the daemon's words.")],
+        message: "Those files cannot be browsed: {reason}.",
+        hint: Some("Connect the machine, or update cookie on it: browsing needs runtime protocol 1.20.0."),
+        description: "A `files.*` request named a machine or runtime that is unknown, not connected, or does not report `browse`.",
+    }
+    AMBIGUOUS_MACHINE {
+        code: "ambiguous_machine",
+        rpc: APPLICATION_ERROR,
+        fields: [
+            required("machine", "The machine name."),
+            required("runtimes", "Its runtimes that can be browsed, comma-separated."),
+        ],
+        message: "The runtimes of {machine} do not share files: name one of {runtimes}.",
+        hint: None,
+        description: "A `files.*` request named a machine whose browsing runtimes report different filesystems, such as a temporary runtime's containers; name a `runtime` instead.",
+    }
+    FILES_FAILED {
+        code: "files_failed",
+        rpc: APPLICATION_ERROR,
+        fields: [],
+        message: "The machine could not do that with the file.",
+        hint: None,
+        description: "A `files.*` request failed on the runtime: the path is missing or exists already, or it could not be read or made. The detail gives the system's reason.",
+    }
     NET_FAILED {
         code: "net_failed",
         rpc: APPLICATION_ERROR,

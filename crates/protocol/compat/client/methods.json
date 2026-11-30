@@ -420,6 +420,38 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "files.list",
+      "params": "FilesListParams",
+      "params_role": "command",
+      "result": "FilesListResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.mkdir",
+      "params": "FilesMkdirParams",
+      "params_role": "command",
+      "result": "FilesMkdirResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.read",
+      "params": "FilesReadParams",
+      "params_role": "command",
+      "result": "FilesReadResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.urls",
+      "params": "FilesUrlsParams",
+      "params_role": "command",
+      "result": "FilesUrlsResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "forward.create",
       "params": "ForwardCreateParams",
       "params_role": "command",

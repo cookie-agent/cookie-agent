@@ -28,12 +28,13 @@ use std::{
 
 use base64::Engine as _;
 use cookie_agent_protocol::runtime_protocol::{
-    FsDirection, FsKind, FsPrepareResult, FsReadChunkResult, FsReadOpenResult, FsStreamSummary,
-    FsWritten, MAX_FS_CHUNK_BYTES,
+    FsDirection, FsEntry, FsEntryKind, FsKind, FsListParams, FsListResult, FsMark, FsMkdirResult,
+    FsPrepareResult, FsReadChunkResult, FsReadOpenResult, FsStreamSummary, FsWritten,
+    MAX_FS_CHUNK_BYTES, MAX_FS_LIST_ENTRIES,
 };
 use sha2::{Digest as _, Sha256};
 use tokio::{
-    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _},
     sync::mpsc,
 };
 
@@ -159,7 +160,7 @@ impl Files {
         direction: FsDirection,
     ) -> FsResult<FsPrepareResult> {
         let label = crate::permission_path_label(&path, &workspace);
-        let (route, size) =
+        let (route, size, modified) =
             tokio::task::spawn_blocking(move || resolve(&workspace, &path, direction))
                 .await
                 .map_err(|error| {
@@ -172,6 +173,7 @@ impl Files {
             binding: route.resolved.to_string_lossy().into_owned(),
             kind: route.kind,
             size,
+            modified,
         };
         let id = self.insert(Entry::Route(route));
         Ok(FsPrepareResult {
@@ -180,10 +182,21 @@ impl Files {
         })
     }
 
-    /// `fs/read_open`.
-    pub(crate) async fn read_open(&self, route: u64) -> FsResult<FsReadOpenResult> {
+    /// `fs/read_open`: the whole of what the route names, or for a file
+    /// `length` bytes (the rest when absent) from `offset`.
+    pub(crate) async fn read_open(
+        &self,
+        route: u64,
+        offset: Option<u64>,
+        length: Option<u64>,
+    ) -> FsResult<FsReadOpenResult> {
         let route = self.take_route(route, FsDirection::Read)?;
-        let reader = Reader::open(&route).await?;
+        if route.kind == Some(FsKind::Folder) && (offset.is_some() || length.is_some()) {
+            return Err(FsError::Invalid(
+                "a folder is read whole: no offset or length".into(),
+            ));
+        }
+        let reader = Reader::open(&route, offset.unwrap_or(0), length).await?;
         let result = FsReadOpenResult {
             handle: 0,
             kind: reader.kind(),
@@ -284,7 +297,7 @@ impl Files {
         overwrite: bool,
         journal: Option<PathBuf>,
     ) -> FsResult<FsWritten> {
-        let mut reader = Reader::open(&source).await?;
+        let mut reader = Reader::open(&source, 0, None).await?;
         let mut writer = Writer::open(destination, reader.kind(), overwrite, journal).await?;
         let mut offset = 0;
         let summary = loop {
@@ -306,7 +319,11 @@ impl Files {
 
 /// Resolves `path` for `direction` as the file tools do: the same lexical
 /// normalization, the route followed once.
-fn resolve(workspace: &Path, path: &str, direction: FsDirection) -> FsResult<(Route, Option<u64>)> {
+fn resolve(
+    workspace: &Path,
+    path: &str,
+    direction: FsDirection,
+) -> FsResult<(Route, Option<u64>, Option<String>)> {
     if path.is_empty() {
         return Err(FsError::Invalid("the path is empty".into()));
     }
@@ -328,14 +345,17 @@ fn resolve(workspace: &Path, path: &str, direction: FsDirection) -> FsResult<(Ro
             cookie_agent_runtime_api::text_tools::not_found(&shown.display().to_string()),
         ));
     }
-    let size = match kind {
-        Some(FsKind::File) => Some(
-            fs::metadata(&resolved)
-                .map_err(|error| FsError::io("reading", &shown, &error))?
-                .len(),
-        ),
-        _ => None,
+    let metadata = match kind {
+        Some(_) => {
+            Some(fs::metadata(&resolved).map_err(|error| FsError::io("reading", &shown, &error))?)
+        }
+        None => None,
     };
+    let size = metadata
+        .as_ref()
+        .filter(|_| kind == Some(FsKind::File))
+        .map(fs::Metadata::len);
+    let modified = metadata.as_ref().and_then(modified_of);
     if direction == FsDirection::Write && is_partial(resolved.file_name()) {
         return Err(FsError::Invalid(format!(
             "{} is the name of a transfer's partial copy",
@@ -350,7 +370,176 @@ fn resolve(workspace: &Path, path: &str, direction: FsDirection) -> FsResult<(Ro
             kind,
         },
         size,
+        modified,
     ))
+}
+
+/// When `metadata`'s object was last modified, RFC 3339 in UTC.
+fn modified_of(metadata: &fs::Metadata) -> Option<String> {
+    let time = metadata.modified().ok()?;
+    jiff::Timestamp::try_from(time)
+        .ok()
+        .map(|time| time.to_string())
+}
+
+// --- browsing (runtime protocol 1.20.0) -----------------------------------
+
+/// `path` made absolute against nothing: it must already be absolute, as a
+/// browse request's path is once `~` is expanded. `.` and `..` are folded
+/// lexically.
+pub(crate) fn absolute_path(path: &str) -> FsResult<PathBuf> {
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Err(FsError::Invalid(format!(
+            "{} is not absolute: give an absolute path or one starting with ~",
+            path.display()
+        )));
+    }
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    Ok(out)
+}
+
+/// `fs/list` of `folder`, which is absolute.
+pub(crate) async fn list(folder: PathBuf, params: FsListParams) -> FsResult<FsListResult> {
+    tokio::task::spawn_blocking(move || list_blocking(&folder, &params))
+        .await
+        .map_err(|error| FsError::Failed(format!("listing failed: {error}")))?
+}
+
+fn list_blocking(folder: &Path, params: &FsListParams) -> FsResult<FsListResult> {
+    let reading = fs::read_dir(folder).map_err(|error| FsError::io("listing", folder, &error))?;
+    let filter = params
+        .filter
+        .as_deref()
+        .filter(|filter| !filter.is_empty())
+        .map(str::to_lowercase);
+    let mut entries = Vec::new();
+    for item in reading {
+        let Ok(item) = item else { continue };
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !params.hidden && name.starts_with('.') {
+            continue;
+        }
+        if filter
+            .as_deref()
+            .is_some_and(|filter| !name.to_lowercase().contains(filter))
+        {
+            continue;
+        }
+        entries.push(entry_of(&item.path(), name, params.marks));
+    }
+    let leads_to_folder = |entry: &FsEntry| {
+        entry.kind == FsEntryKind::Folder
+            || (entry.kind == FsEntryKind::Link && entry.target_kind == Some(FsKind::Folder))
+    };
+    entries.sort_by(|a, b| {
+        leads_to_folder(b)
+            .cmp(&leads_to_folder(a))
+            .then_with(|| a.name.as_bytes().cmp(b.name.as_bytes()))
+    });
+    let total = entries.len() as u64;
+    if params.folders_only {
+        entries.retain(leads_to_folder);
+    }
+    let limit = params
+        .limit
+        .unwrap_or(MAX_FS_LIST_ENTRIES)
+        .min(MAX_FS_LIST_ENTRIES) as usize;
+    let truncated = entries.len() > limit;
+    entries.truncate(limit);
+    Ok(FsListResult {
+        path: folder.to_string_lossy().into_owned(),
+        entries,
+        total,
+        truncated,
+    })
+}
+
+/// One entry at `path`, named `name`.
+fn entry_of(path: &Path, name: String, marks: bool) -> FsEntry {
+    let mut entry = FsEntry {
+        name,
+        kind: FsEntryKind::Other,
+        size: None,
+        modified: None,
+        target_kind: None,
+        target: None,
+        marks: Vec::new(),
+    };
+    let Ok(own) = fs::symlink_metadata(path) else {
+        return entry;
+    };
+    entry.modified = modified_of(&own);
+    let file_type = own.file_type();
+    let leads_to = if file_type.is_symlink() {
+        entry.kind = FsEntryKind::Link;
+        entry.target = fs::read_link(path)
+            .ok()
+            .map(|target| target.to_string_lossy().into_owned());
+        fs::metadata(path).ok()
+    } else {
+        Some(own)
+    };
+    let Some(metadata) = leads_to else {
+        return entry;
+    };
+    let kind = if metadata.is_dir() {
+        Some(FsKind::Folder)
+    } else if metadata.is_file() {
+        Some(FsKind::File)
+    } else {
+        None
+    };
+    if entry.kind == FsEntryKind::Link {
+        entry.target_kind = kind;
+    } else {
+        entry.kind = match kind {
+            Some(FsKind::Folder) => FsEntryKind::Folder,
+            Some(FsKind::File) => FsEntryKind::File,
+            None => FsEntryKind::Other,
+        };
+    }
+    match kind {
+        Some(FsKind::File) => entry.size = Some(metadata.len()),
+        Some(FsKind::Folder) if marks => {
+            if fs::symlink_metadata(path.join(".git")).is_ok() {
+                entry.marks.push(FsMark::Git);
+            }
+            if fs::symlink_metadata(path.join("AGENTS.md")).is_ok() {
+                entry.marks.push(FsMark::Agents);
+            }
+        }
+        _ => {}
+    }
+    entry
+}
+
+/// `fs/mkdir` of `folder`, which is absolute: its parent must exist and
+/// nothing may be there yet.
+pub(crate) async fn mkdir(folder: PathBuf) -> FsResult<FsMkdirResult> {
+    tokio::task::spawn_blocking(move || {
+        if folder.file_name().is_none() {
+            return Err(FsError::Invalid(format!(
+                "{} names no new folder",
+                folder.display()
+            )));
+        }
+        fs::create_dir(&folder).map_err(|error| FsError::io("creating", &folder, &error))?;
+        Ok(FsMkdirResult {
+            path: folder.to_string_lossy().into_owned(),
+        })
+    })
+    .await
+    .map_err(|error| FsError::Failed(format!("creating the folder failed: {error}")))?
 }
 
 fn is_partial(name: Option<&std::ffi::OsStr>) -> bool {
@@ -385,6 +574,8 @@ enum Reader {
         file: tokio::fs::File,
         size: u64,
         read: u64,
+        /// Bytes still to read of a range; `None` reads to the end.
+        remaining: Option<u64>,
         hasher: Sha256,
         done: Option<FsStreamSummary>,
     },
@@ -399,10 +590,10 @@ enum Reader {
 }
 
 impl Reader {
-    async fn open(route: &Route) -> FsResult<Self> {
+    async fn open(route: &Route, offset: u64, length: Option<u64>) -> FsResult<Self> {
         match route.kind {
             Some(FsKind::File) => {
-                let file = tokio::fs::File::open(&route.resolved)
+                let mut file = tokio::fs::File::open(&route.resolved)
                     .await
                     .map_err(|error| FsError::io("opening", &route.shown, &error))?;
                 let metadata = file
@@ -415,10 +606,18 @@ impl Reader {
                         route.shown.display()
                     )));
                 }
+                let size = metadata.len();
+                let offset = offset.min(size);
+                if offset > 0 {
+                    file.seek(io::SeekFrom::Start(offset))
+                        .await
+                        .map_err(|error| FsError::io("reading", &route.shown, &error))?;
+                }
                 Ok(Self::File {
                     file,
-                    size: metadata.len(),
+                    size,
                     read: 0,
+                    remaining: length.map(|length| length.min(size - offset)),
                     hasher: Sha256::new(),
                     done: None,
                 })
@@ -463,6 +662,7 @@ impl Reader {
             Self::File {
                 file,
                 read,
+                remaining,
                 hasher,
                 done,
                 ..
@@ -470,9 +670,12 @@ impl Reader {
                 if let Some(summary) = done {
                     return Ok((Vec::new(), Some(summary.clone())));
                 }
-                let mut data = vec![0; max];
+                let want = remaining.map_or(max, |left| {
+                    max.min(usize::try_from(left).unwrap_or(usize::MAX))
+                });
+                let mut data = vec![0; want];
                 let mut filled = 0;
-                while filled < max {
+                while filled < want {
                     let count = file
                         .read(&mut data[filled..])
                         .await
@@ -485,7 +688,10 @@ impl Reader {
                 data.truncate(filled);
                 hasher.update(&data);
                 *read += filled as u64;
-                if filled < max {
+                if let Some(left) = remaining {
+                    *left -= filled as u64;
+                }
+                if filled < want || *remaining == Some(0) {
                     let summary = FsStreamSummary {
                         sha256: hex(std::mem::take(hasher).finalize()),
                         bytes: *read,

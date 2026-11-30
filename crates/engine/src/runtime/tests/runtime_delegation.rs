@@ -706,6 +706,8 @@ impl crate::RuntimeTemplate for Switchable {
         RuntimeListingState {
             connected: true,
             capabilities: vec![crate::runtimes::coding_capability()],
+            browse: false,
+            filesystem: None,
             platform: Some("linux".into()),
             machine: Some(cookie_agent_protocol::runtime_protocol::RuntimeMachine {
                 id: format!("machine-of-{}", self.id),

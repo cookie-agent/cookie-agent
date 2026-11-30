@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "FilesUrlItem": {
+      "additionalProperties": false,
+      "description": "One file to make an address of.",
+      "properties": {
+        "path": {
+          "description": "Absolute, or starting with `~`.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/FilesUrlScope",
+          "default": "file"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "FilesUrlScope": {
+      "description": "What a URL reaches.",
+      "oneOf": [
+        {
+          "const": "file",
+          "description": "The file and nothing else.",
+          "type": "string"
+        },
+        {
+          "const": "folder",
+          "description": "Every file below the file's folder: for an HTML page that loads the\nfiles beside it. The runtime's home and `/` are never given this\nscope; such a page gets `file`.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.urls`: HTTP addresses of files, under `/m/`.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/FilesUrlItem"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "machine": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runtime": {
+      "maxLength": 32,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "FilesUrlsParams",
+  "type": "object"
+}

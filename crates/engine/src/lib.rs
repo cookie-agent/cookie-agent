@@ -93,6 +93,7 @@ pub use runtime::content::{ContentEntry, ContentFile, ContentStore};
 /// [`EngineError::Messaging`]. The tool layer surfaces them verbatim so sending
 /// models can react predictably (retry, back off, or give up).
 pub use runtime::delegation::handles::SubagentScope;
+pub use runtime::files_api::{FileStream, FilesError};
 pub use runtime::machines::api::RememberedRuntimeFacts;
 pub use runtime::memory::api::MemoryRequestError;
 pub use runtime::messaging::api::{

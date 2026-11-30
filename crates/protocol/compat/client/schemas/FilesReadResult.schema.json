@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The bytes `files.read` read.",
+  "properties": {
+    "data": {
+      "description": "Standard base64.",
+      "type": "string"
+    },
+    "eof": {
+      "description": "No bytes of the file follow these.",
+      "type": "boolean"
+    },
+    "media_type": {
+      "description": "From the file's first bytes, then its name's extension.",
+      "type": "string"
+    },
+    "modified": {
+      "description": "RFC 3339 in UTC.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "size": {
+      "description": "The whole file's size in bytes.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "data",
+    "size",
+    "media_type",
+    "eof"
+  ],
+  "title": "FilesReadResult",
+  "type": "object"
+}

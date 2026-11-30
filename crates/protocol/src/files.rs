@@ -1,0 +1,260 @@
+//! Browsing a machine's files (client protocol 1.112.0,
+//! `docs/site/specs/file-browsing.md` section 5): `files.list`,
+//! `files.read`, `files.urls`, and `files.mkdir`, for owner connections
+//! only. Each names where to act by a machine, which the daemon serves
+//! through a runtime of it that reports `browse`, or by one runtime.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::runtime_protocol::{FsEntry, FsEntryKind, FsKind, FsMark};
+use crate::{MachineName, RuntimeId};
+
+pub const FILES_LIST_METHOD: &str = "files.list";
+pub const FILES_READ_METHOD: &str = "files.read";
+pub const FILES_URLS_METHOD: &str = "files.urls";
+pub const FILES_MKDIR_METHOD: &str = "files.mkdir";
+/// The most bytes one `files.read` returns.
+pub const FILES_READ_MAX_BYTES: u64 = 1024 * 1024;
+/// The most items one `files.urls` names.
+pub const FILES_URLS_MAX: usize = 64;
+
+/// `files.list`: one folder's entries.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesListParams {
+    /// The machine, when its runtimes see the same files; give `runtime`
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    /// One runtime, for a machine whose runtimes do not share files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    /// Absolute, or starting with `~`, the runtime's home.
+    pub path: String,
+    /// List names that start with `.`.
+    #[serde(default)]
+    pub hidden: bool,
+    /// Keep the names that contain it, any case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// Folders and links to folders only; `total` still counts the rest.
+    #[serde(default)]
+    pub folders_only: bool,
+    /// Mark folders that hold `.git` or `AGENTS.md`.
+    #[serde(default)]
+    pub marks: bool,
+}
+
+/// What `files.list` found.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesListResult {
+    /// The machine the runtime belongs to, when the daemon can tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    /// The runtime that listed it.
+    pub runtime: RuntimeId,
+    /// The folder, absolute and normalized lexically.
+    pub path: String,
+    /// The runtime's home, for showing paths as `~/…`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    /// The folder above, absent at the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Folders and links to folders first, then the rest, by name.
+    pub entries: Vec<FileEntry>,
+    /// Entries that matched `hidden` and `filter`.
+    pub total: u64,
+    /// Entries were left out: the runtime lists at most 5000.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// What an entry of a folder is.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileEntryKind {
+    File,
+    Folder,
+    /// A symbolic link; `target_kind` says what it leads to.
+    Link,
+    /// A device, socket, or FIFO, or an entry that could not be read.
+    Other,
+}
+
+/// What a link leads to.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    File,
+    Folder,
+}
+
+/// What marks a folder as a project root.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileMark {
+    /// It holds `.git`.
+    Git,
+    /// It holds `AGENTS.md`.
+    Agents,
+}
+
+/// One entry of a folder.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FileEntry {
+    pub name: String,
+    pub kind: FileEntryKind,
+    /// A file's size in bytes, or a link to a file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// RFC 3339 in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// For a link: what it leads to; absent when it leads nowhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_kind: Option<FileKind>,
+    /// For a link: its target, as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// With `marks`, for a folder or a link to one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<FileMark>,
+}
+
+impl From<FsEntry> for FileEntry {
+    fn from(entry: FsEntry) -> Self {
+        let kind_of = |kind: FsKind| match kind {
+            FsKind::File => FileKind::File,
+            FsKind::Folder => FileKind::Folder,
+        };
+        Self {
+            name: entry.name,
+            kind: match entry.kind {
+                FsEntryKind::File => FileEntryKind::File,
+                FsEntryKind::Folder => FileEntryKind::Folder,
+                FsEntryKind::Link => FileEntryKind::Link,
+                FsEntryKind::Other => FileEntryKind::Other,
+            },
+            size: entry.size,
+            modified: entry.modified,
+            target_kind: entry.target_kind.map(kind_of),
+            target: entry.target,
+            marks: entry
+                .marks
+                .into_iter()
+                .map(|mark| match mark {
+                    FsMark::Git => FileMark::Git,
+                    FsMark::Agents => FileMark::Agents,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// `files.read`: bytes of a file.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesReadParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    /// Absolute, or starting with `~`.
+    pub path: String,
+    /// The first byte to read.
+    #[serde(default)]
+    pub offset: u64,
+    /// At most [`FILES_READ_MAX_BYTES`], which is also the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+}
+
+/// The bytes `files.read` read.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesReadResult {
+    /// Standard base64.
+    pub data: String,
+    /// The whole file's size in bytes.
+    pub size: u64,
+    /// RFC 3339 in UTC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<String>,
+    /// From the file's first bytes, then its name's extension.
+    pub media_type: String,
+    /// No bytes of the file follow these.
+    pub eof: bool,
+}
+
+/// `files.urls`: HTTP addresses of files, under `/m/`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUrlsParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[schemars(length(max = FILES_URLS_MAX))]
+    pub items: Vec<FilesUrlItem>,
+}
+
+/// One file to make an address of.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUrlItem {
+    /// Absolute, or starting with `~`.
+    pub path: String,
+    #[serde(default)]
+    pub scope: FilesUrlScope,
+}
+
+/// What a URL reaches.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesUrlScope {
+    /// The file and nothing else.
+    #[default]
+    File,
+    /// Every file below the file's folder: for an HTML page that loads the
+    /// files beside it. The runtime's home and `/` are never given this
+    /// scope; such a page gets `file`.
+    Folder,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesUrlsResult {
+    /// One per item, in order; `None` for one the daemon cannot serve.
+    pub urls: Vec<Option<FilesUrl>>,
+}
+
+/// Where a file is served.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesUrl {
+    /// From the daemon's root, without a leading `/`: the file's URL.
+    pub path: String,
+    /// For `folder` scope: the folder's URL, ending in `/`, for a page's
+    /// `<base>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// When the URL stops working; ask again before.
+    pub expires_at: jiff::Timestamp,
+}
+
+/// `files.mkdir`: one new folder, whose parent exists.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesMkdirParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    /// Absolute, or starting with `~`.
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesMkdirResult {
+    /// The new folder, absolute.
+    pub path: String,
+}
