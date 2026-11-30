@@ -1880,11 +1880,14 @@ def asset_figures(browser):
     browser.wait("the saved asset", lambda: "saved as asset_" in browser.text("#status"))
     send(browser, "and now?")
     idle(browser, "the next reply")
-    browser.wait(
-        "the failure told to the model",
-        lambda: "The agent was told:\n- gone.png" in browser.text("#transcript"),
-        timeout=30,
+    # The warning that says so, whose details fold behind its title.
+    told = (
+        "return [...document.querySelectorAll(\"#transcript [data-event-level='warning']\")]"
+        ".find(row => row.innerText.includes('The agent was told:'))"
     )
+    browser.wait("the failure told to the model", lambda: browser.script(told + " !== undefined"), timeout=30)
+    browser.script(told + ".querySelector(\"[data-action='toggle-block']\").click()")
+    browser.wait("what the model was told", lambda: "- gone.png" in browser.script(told + ".innerText"))
     print("a file attached from the machine shows, saves as an asset, and a failed one is told")
     choose_transcript(browser, "full")
 

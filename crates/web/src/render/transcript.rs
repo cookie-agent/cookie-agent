@@ -196,6 +196,25 @@ struct Pass<'a, 'v> {
     /// block, whose icons always show.
     latest_user: Option<u64>,
     latest_reply: Option<u64>,
+    /// The quiet diagnostic rows that stand in a run, by event ID.
+    event_runs: FastMap<u64, EventRun>,
+}
+
+/// Where a quiet diagnostic row (info or debug) stands in a run of two or
+/// more with nothing shown between them, which fold into one "N events"
+/// row: the run's first event, which draws that row, its length, and the
+/// row's place in it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct EventRun {
+    first: u64,
+    len: usize,
+    at: usize,
+}
+
+/// The block key of the run of quiet diagnostic rows that starts at the
+/// event `first`.
+fn event_run_key(first: u64) -> String {
+    format!("events:{first}")
 }
 
 impl<'a, 'v> Pass<'a, 'v> {
@@ -236,8 +255,53 @@ impl<'a, 'v> Pass<'a, 'v> {
                     }
                     _ => None,
                 }),
+            event_runs: FastMap::default(),
         }
         .with_handles()
+        .with_event_runs()
+    }
+
+    /// Finds the runs of quiet diagnostic rows: rows the level filter or a
+    /// closed fold hides do not end one, and rows a fold's work shows are
+    /// not in one.
+    fn with_event_runs(mut self) -> Self {
+        fn close(run: &mut Vec<u64>, runs: &mut FastMap<u64, EventRun>) {
+            if let [first, _, ..] = run[..] {
+                let len = run.len();
+                for (at, id) in run.drain(..).enumerate() {
+                    runs.insert(id, EventRun { first, len, at });
+                }
+            }
+            run.clear();
+        }
+        let view = self.view;
+        let mut run = Vec::new();
+        let mut runs = FastMap::default();
+        for item in &view.state.transcript {
+            if self.hidden(item) {
+                continue;
+            }
+            match item {
+                TranscriptItem::Event { level, .. } if *level < view.minimum_level => {}
+                TranscriptItem::Event { id, level, .. }
+                    if *level < EventLevel::Warning && self.folds.get(*id).is_none() =>
+                {
+                    run.push(*id);
+                }
+                _ => close(&mut run, &mut runs),
+            }
+        }
+        close(&mut run, &mut runs);
+        self.event_runs = runs;
+        self
+    }
+
+    /// Where `item`, a quiet diagnostic row, stands in a run of them.
+    fn event_run(&self, item: &TranscriptItem) -> Option<EventRun> {
+        match item {
+            TranscriptItem::Event { id, .. } => self.event_runs.get(id).copied(),
+            _ => None,
+        }
     }
 
     fn with_handles(mut self) -> Self {
@@ -328,8 +392,15 @@ impl<'a, 'v> Pass<'a, 'v> {
 
     /// Whether a folded run's work hides all of `item`: a background row
     /// inside it, or a block between the run's first and last whose every
-    /// child is folded work, no call waiting.
+    /// child is folded work, no call waiting. A folded run of quiet
+    /// diagnostic rows hides all but its first.
     fn hidden(&self, item: &TranscriptItem) -> bool {
+        if let Some(run) = self.event_run(item)
+            && run.at > 0
+            && !self.view.expanded.block(&event_run_key(run.first))
+        {
+            return true;
+        }
         match (self.folds.get(item.id()), item) {
             (Some(ItemFold::Row { key }), _) => !self.open(*key),
             (Some(ItemFold::Block(fold)), TranscriptItem::Assistant { children, .. }) => {
@@ -501,20 +572,28 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
     }
     if let TranscriptItem::Event { level, .. } = item {
         (*level >= view.minimum_level).hash(&mut hasher);
+        if let Some(run) = pass.event_run(item) {
+            run.hash(&mut hasher);
+            view.expanded
+                .block(&event_run_key(run.first))
+                .hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
 
 /// The item as HTML; `None` for a diagnostic row the level filter hides.
 pub fn item_html(view: &TranscriptView<'_>, item: &TranscriptItem) -> Option<String> {
-    item_html_in(view, item, None)
+    item_html_in(view, item, None, None)
 }
 
-/// [`item_html`], knowing the newest user message's sequence.
+/// [`item_html`], knowing the newest user message's sequence and, for a
+/// quiet diagnostic row, the run of them it stands in.
 fn item_html_in(
     view: &TranscriptView<'_>,
     item: &TranscriptItem,
     latest_user: Option<u64>,
+    run: Option<EventRun>,
 ) -> Option<String> {
     Some(match item {
         TranscriptItem::History {
@@ -600,6 +679,7 @@ fn item_html_in(
             format!("<div class=\"flex flex-col gap-1\">{html}</div>")
         }
         TranscriptItem::Event {
+            id,
             level,
             text,
             repeat,
@@ -608,21 +688,30 @@ fn item_html_in(
             if *level < view.minimum_level {
                 return None;
             }
-            let class = match level {
-                EventLevel::Error => "text-bad",
-                EventLevel::Warning => "text-accent",
-                EventLevel::Info | EventLevel::Debug => "text-muted",
-            };
-            let repeat = if *repeat > 1 {
-                format!(" ×{repeat}")
-            } else {
-                String::new()
-            };
-            format!(
-                "<div class=\"font-mono text-xs whitespace-pre-wrap {class}\">{} {}{repeat}</div>",
-                level.badge(),
-                escape(text)
-            )
+            let (title, details) = cookie_agent_client_state::rows::event_title(text);
+            let key = block_key(item).unwrap_or_default();
+            let html = event_html(&EventRow {
+                tone: match level {
+                    EventLevel::Error => EventTone::Error,
+                    EventLevel::Warning => EventTone::Warning,
+                    EventLevel::Info => EventTone::Info,
+                    EventLevel::Debug => EventTone::Debug,
+                },
+                title,
+                details,
+                prose: false,
+                repeat: *repeat,
+                expanded: view.expanded.block(&key),
+                key: &key,
+                copy: ("event", *id),
+            });
+            match run {
+                None => html,
+                Some(run) if run.at == 0 => event_run_html(view, run, &html),
+                Some(_) => format!(
+                    "<div class=\"ml-3.5 border-l border-line pl-1\" data-event-run-member>{html}</div>"
+                ),
+            }
         }
         TranscriptItem::Compacting { source, .. } => {
             let key = block_key(item).unwrap_or_default();
@@ -831,35 +920,26 @@ fn item_html_in(
                 rendered_body,
             )
         }
-        TranscriptItem::AcpNotice { notice, .. } => {
+        TranscriptItem::AcpNotice { id, notice, .. } => {
             use cookie_agent_protocol::AcpNoticeSeverity;
-            let (class, icon) = match notice.severity {
-                AcpNoticeSeverity::Error => ("text-bad", icondata::LuCircleAlert),
-                AcpNoticeSeverity::Warning => ("text-accent", icondata::LuTriangleAlert),
-                AcpNoticeSeverity::Info | AcpNoticeSeverity::Unknown => {
-                    ("text-muted", icondata::LuInfo)
-                }
-            };
-            let description = notice
-                .description
-                .as_deref()
-                .map(|description| {
-                    format!(
-                        "<div class=\"{NOTE} whitespace-pre-wrap\">{}</div>",
-                        escape(description)
-                    )
-                })
-                .unwrap_or_default();
-            format!(
-                "<div class=\"agent-notice rounded border-l-4 border-line-2 px-3 py-1\" data-severity=\"{}\"><div class=\"flex items-center gap-2 text-sm {class}\">{}<span>{}</span></div>{description}</div>",
-                match notice.severity {
-                    AcpNoticeSeverity::Error => "error",
-                    AcpNoticeSeverity::Warning => "warning",
-                    _ => "info",
+            let key = block_key(item).unwrap_or_default();
+            event_html(&EventRow {
+                tone: match notice.severity {
+                    AcpNoticeSeverity::Error => EventTone::Error,
+                    AcpNoticeSeverity::Warning => EventTone::Warning,
+                    AcpNoticeSeverity::Info | AcpNoticeSeverity::Unknown => EventTone::Info,
                 },
-                svg(icon, ""),
-                escape(&notice.title)
-            )
+                title: &notice.title,
+                details: notice
+                    .description
+                    .as_deref()
+                    .filter(|description| !description.trim().is_empty()),
+                prose: true,
+                repeat: 1,
+                expanded: view.expanded.block(&key),
+                key: &key,
+                copy: ("notice", *id),
+            })
         }
         TranscriptItem::Plan { entries, .. } => format!(
             "<div class=\"agent-plan rounded border-l-4 border-accent px-3 py-1\"><div class=\"mb-1 flex items-center gap-2 text-sm font-bold\">{}<span>Plan</span></div>{}</div>",
@@ -1231,7 +1311,7 @@ pub fn transcript_rows(
                             parts: keys,
                         }
                     }
-                    _ => match item_html_in(view, item, pass.latest_user) {
+                    _ => match item_html_in(view, item, pass.latest_user, pass.event_run(item)) {
                         Some(html) => CachedRow {
                             // A row shown inside an open fold's work is
                             // part of it, for the pinned row.
@@ -1767,6 +1847,8 @@ fn block_key(item: &TranscriptItem) -> Option<String> {
         TranscriptItem::SkillLoaded { seq, .. } => format!("skill:{seq}"),
         TranscriptItem::ModelInput { seq, .. } => format!("model-input:{seq}"),
         TranscriptItem::ProducerMessage { message_id, .. } => format!("producer:{message_id}"),
+        TranscriptItem::Event { id, .. } => format!("event:{id}"),
+        TranscriptItem::AcpNotice { id, .. } => format!("notice:{id}"),
         _ => return None,
     })
 }
@@ -1986,6 +2068,165 @@ fn collapsible_with_action(
     }
     html.push_str("</div>");
     html
+}
+
+/// How a diagnostic row stands out: a warning or an error is a callout,
+/// the rest quiet lines.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EventTone {
+    Error,
+    Warning,
+    Info,
+    Debug,
+}
+
+/// A diagnostic row as [`event_html`] draws it: a leveled event or an ACP
+/// agent's notice.
+struct EventRow<'a> {
+    tone: EventTone,
+    /// Its first line.
+    title: &'a str,
+    /// What folds behind the title.
+    details: Option<&'a str>,
+    /// Whether the details are prose (a notice's description) rather than
+    /// a log or a response body, which show in monospace.
+    prose: bool,
+    repeat: u32,
+    /// Its block key, and whether it is open.
+    key: &'a str,
+    expanded: bool,
+    /// What its copy button copies: the item's kind (`event` or `notice`)
+    /// and ID.
+    copy: (&'static str, u64),
+}
+
+/// A diagnostic row, as the TUI draws it: the title, then what follows it
+/// folded behind it. A warning or an error is a tinted callout with a
+/// repeat count and a copy button; info and debug are quiet lines.
+fn event_html(row: &EventRow<'_>) -> String {
+    let (level, icon) = match row.tone {
+        EventTone::Error => ("error", icondata::LuCircleAlert),
+        EventTone::Warning => ("warning", icondata::LuTriangleAlert),
+        EventTone::Info => ("info", icondata::LuInfo),
+        EventTone::Debug => ("debug", icondata::LuBug),
+    };
+    let chevron = |class: &str| match row.details {
+        Some(_) => svg(
+            if row.expanded {
+                icondata::LuChevronDown
+            } else {
+                icondata::LuChevronRight
+            },
+            &format!("{class} text-[0.625rem] opacity-60"),
+        ),
+        None => String::new(),
+    };
+    let details = |class: &str| match row.details {
+        Some(details) if row.expanded => format!(
+            "<div class=\"max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] {} {class}\" data-event-details>{}</div>",
+            if row.prose { "" } else { "font-mono" },
+            escape(details.trim_end())
+        ),
+        _ => String::new(),
+    };
+    // The title, a button that folds the details when there are any.
+    let lead = |class: &str, inner: String| match row.details {
+        Some(_) => format!(
+            "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{}\" class=\"flex min-w-0 flex-1 items-start gap-2 rounded-md text-left {class}\">{inner}</button>",
+            escape(row.key),
+            row.expanded
+        ),
+        None => {
+            format!("<div class=\"flex min-w-0 flex-1 items-start gap-2 {class}\">{inner}</div>")
+        }
+    };
+    let (tone, soft, border) = match row.tone {
+        EventTone::Error => ("text-bad", "bg-bad-soft", "border-bad"),
+        EventTone::Warning => ("text-warn", "bg-warn-soft", "border-warn"),
+        EventTone::Info | EventTone::Debug => {
+            let repeat = if row.repeat > 1 {
+                format!(" ×{}", row.repeat)
+            } else {
+                String::new()
+            };
+            let (text, look) = match row.tone {
+                EventTone::Debug => ("font-mono text-[0.6875rem] text-faint", "text-faint"),
+                _ => ("text-xs text-muted", "text-muted"),
+            };
+            let inner = format!(
+                "{}<span class=\"min-w-0 [overflow-wrap:anywhere]\">{}{repeat}</span>{}",
+                svg(icon, "mt-[0.1875rem] text-xs"),
+                escape(row.title),
+                chevron("mt-[0.3125rem]")
+            );
+            return format!(
+                "<div class=\"event-row {text}\" data-event-level=\"{level}\">{}{}</div>",
+                lead(
+                    if row.details.is_some() {
+                        "px-2 py-0.5 hover:bg-hover active:bg-press"
+                    } else {
+                        "px-2 py-0.5"
+                    },
+                    inner
+                ),
+                details(&format!(
+                    "mb-1 ml-[1.375rem] border-l border-line pl-3 {look}"
+                ))
+            );
+        }
+    };
+    let repeat = if row.repeat > 1 {
+        format!(
+            "<span class=\"mt-px shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-[1.125rem] tabular-nums {soft} {tone}\" title=\"Happened {} times\">×{}</span>",
+            row.repeat, row.repeat
+        )
+    } else {
+        String::new()
+    };
+    let (kind, id) = row.copy;
+    let copy = format!(
+        "<button type=\"button\" data-action=\"event-copy\" data-event-kind=\"{kind}\" data-event=\"{id}\" aria-label=\"Copy\" title=\"Copy\" class=\"event-copy hit-area -my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press\">{}</button>",
+        svg(icondata::LuCopy, "")
+    );
+    let inner = format!(
+        "{}<span class=\"min-w-0 text-[0.84375rem] text-fg [overflow-wrap:anywhere]\">{}</span>{}",
+        svg(icon, &format!("mt-[0.1875rem] text-sm {tone}")),
+        escape(row.title),
+        chevron("mt-[0.375rem]")
+    );
+    format!(
+        "<div class=\"event-row event-callout rounded-lg border-l-[3px] {border} {soft}\" data-event-level=\"{level}\"><div class=\"flex items-start gap-2 py-1.5 pr-1.5 pl-2.5\">{}{repeat}{copy}</div>{}</div>",
+        lead("", inner),
+        details("mx-2.5 mb-2 ml-8 rounded-md bg-surface px-2.5 py-2 text-xs text-fg-2")
+    )
+}
+
+/// The first row of a run of quiet diagnostic rows (`row`, its own HTML):
+/// a toggle that names how many there are, and when it is open the row
+/// itself, the run's first.
+fn event_run_html(view: &TranscriptView<'_>, run: EventRun, row: &str) -> String {
+    let key = event_run_key(run.first);
+    let open = view.expanded.block(&key);
+    let toggle = format!(
+        "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{key}\" aria-expanded=\"{open}\" class=\"flex w-full items-center gap-2 rounded-md px-2 py-0.5 text-left text-xs text-muted hover:bg-hover active:bg-press\">{}{}<span>{} events</span></button>",
+        svg(
+            if open {
+                icondata::LuChevronDown
+            } else {
+                icondata::LuChevronRight
+            },
+            "text-[0.625rem] opacity-60"
+        ),
+        svg(icondata::LuList, ""),
+        run.len
+    );
+    if open {
+        format!(
+            "<div data-event-run>{toggle}<div class=\"ml-3.5 border-l border-line pl-1\">{row}</div></div>"
+        )
+    } else {
+        format!("<div data-event-run>{toggle}</div>")
+    }
 }
 
 fn child_html(view: &TranscriptView<'_>, item_id: u64, child: &AssistantChild) -> String {
@@ -3255,7 +3496,7 @@ mod tests {
         };
         let row = TranscriptItem::internal("<careful>");
         let shown = item_html(&view(EventLevel::Info), &row).expect("shown");
-        assert!(shown.contains("[I] &lt;careful&gt;"), "{shown}");
+        assert!(shown.contains("&lt;careful&gt;"), "{shown}");
         assert_eq!(item_html(&view(EventLevel::Warning), &row), None);
         assert_ne!(
             item_key(&view(EventLevel::Info), &row),
@@ -3997,9 +4238,11 @@ mod tests {
             },
         )
         .expect("no level filter hides a notice");
-        assert!(notice.contains("data-severity=\"warning\""), "{notice}");
-        assert!(notice.contains("<span>Rate limited</span>"), "{notice}");
-        assert!(notice.contains("Retrying &lt;soon&gt;."), "{notice}");
+        assert!(notice.contains("data-event-level=\"warning\""), "{notice}");
+        assert!(notice.contains(">Rate limited</span>"), "{notice}");
+        // Its description folds behind the title.
+        assert!(notice.contains("data-block-key=\"notice:2\""), "{notice}");
+        assert!(!notice.contains("Retrying"), "{notice}");
     }
 
     #[test]

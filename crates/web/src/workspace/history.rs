@@ -2,7 +2,7 @@
 //! reply's end, from the icons under them or (on a touch screen) their
 //! menu, and a compaction's revert; and `/compact` with its cancel.
 
-use cookie_agent_client_state::cut_points::CutPoint;
+use cookie_agent_client_state::{TranscriptItem, cut_points::CutPoint};
 use cookie_agent_protocol::{
     ClientForkId, SafeDisplayText, SessionCompactCancelParams, SessionCompactParams,
     SessionForkParams, SessionId, SessionRevertParams,
@@ -401,6 +401,36 @@ impl Workspace {
             return;
         };
         self.copy_text(text, "message copied");
+    }
+
+    /// Copies the viewed session's diagnostic row `id`, an ACP agent's
+    /// notice when `notice`: its whole text, the details its row folds
+    /// included.
+    pub fn copy_event(self, id: u64, notice: bool) {
+        let Some(session_id) = self.selected.get_untracked() else {
+            return;
+        };
+        let text = self.store.with_value(|store| {
+            store.sessions.get(&session_id).and_then(|state| {
+                state.transcript.iter().find_map(|item| match item {
+                    TranscriptItem::Event {
+                        id: event, text, ..
+                    } if !notice && *event == id => Some(text.clone()),
+                    TranscriptItem::AcpNotice {
+                        id: event,
+                        notice: body,
+                        ..
+                    } if notice && *event == id => Some(match &body.description {
+                        Some(description) => format!("{}\n{description}", body.title),
+                        None => body.title.clone(),
+                    }),
+                    _ => None,
+                })
+            })
+        });
+        if let Some(text) = text {
+            self.copy_text(text, "copied");
+        }
     }
 
     /// Copies `text`, saying `copied` once it is. Elsewhere than a secure

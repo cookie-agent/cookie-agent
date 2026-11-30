@@ -144,6 +144,27 @@ html.dark {
   }
 }
 
+/* A warning's or an error's copy button shows while a mouse is over its
+   callout or the keyboard is in it, and always on a touch screen; its room
+   stays. An open run of quiet diagnostic rows reads as one list: each row
+   after the first sits against the one before it, past the rows' gap. */
+.event-copy {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.event-callout:hover .event-copy,
+.event-callout:focus-within .event-copy {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .event-copy {
+    opacity: 1;
+  }
+}
+#transcript .transcript-item:has(> [data-event-run-member]) {
+  margin-top: -0.75rem;
+}
+
 /* The transcript's rows, and the parts of a long reply, are laid out and
    painted only near the screen: a long session scrolls and streams at the
    cost of what shows. Each keeps the height it last showed at, so the

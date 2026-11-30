@@ -206,6 +206,19 @@ pub fn display_line_count(text: &str) -> usize {
     text.split('\n').count()
 }
 
+/// A diagnostic row's title, its first line, and the lines after it that
+/// fold behind the title (a provider's response body, say), when there are
+/// any but blank ones.
+pub fn event_title(text: &str) -> (&str, Option<&str>) {
+    match text.split_once('\n') {
+        Some((title, details)) => (
+            title.strip_suffix('\r').unwrap_or(title),
+            (!details.trim().is_empty()).then_some(details),
+        ),
+        None => (text, None),
+    }
+}
+
 /// Whether a session counts as active in a session list: an approval or
 /// a question waits for the user in it, it runs, it is held and waits for
 /// the user to resume it, or it waits on a producer that will start its

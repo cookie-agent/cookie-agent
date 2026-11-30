@@ -2869,6 +2869,16 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 }
             }
             "deferred-prompt" => workspace.panel.set(Some(Panel::DeferredPrompt)),
+            "event-copy" => {
+                if let Some(id) = target
+                    .get_attribute("data-event")
+                    .and_then(|id| id.parse().ok())
+                {
+                    let notice =
+                        target.get_attribute("data-event-kind").as_deref() == Some("notice");
+                    workspace.copy_event(id, notice);
+                }
+            }
             action if action.starts_with("asset-") || action.starts_with("attachment-") => {
                 let clicked = event
                     .target()

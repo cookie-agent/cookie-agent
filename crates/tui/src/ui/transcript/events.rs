@@ -343,29 +343,28 @@ pub(super) fn event_row_layout(
             role_block(role, body, width, theme)
         }
     };
-    let mut lines = text.lines();
-    let mut title = lines.next().unwrap_or_default().to_owned();
+    let (title, details) = cookie_agent_client_state::rows::event_title(text);
+    let mut title = title.to_owned();
     if repeat > 1 {
         title.push_str(&format!(" · repeated {repeat}×"));
     }
-    let details = lines.map(|line| Line::from(line.to_owned()));
     let marker = marker
         .map(|marker| format!("{marker} "))
         .unwrap_or_default();
-    if text.lines().nth(1).is_none() {
+    let Some(details) = details else {
         return ItemLayout {
             lines: block(vec![Line::from(format!("{marker}{title}"))]),
             regions: Vec::new(),
             user_seq: None,
         };
-    }
+    };
     let is_expanded = expanded.is_some_and(|blocks| blocks.contains(&block_id));
     let chevron = if is_expanded { '▾' } else { '▸' };
     let header = Line::from(format!("{marker}{chevron} {title}"));
     let header_lines = block(vec![header.clone()]).len();
     let mut body = vec![header];
     if is_expanded {
-        body.extend(details);
+        body.extend(details.lines().map(|line| Line::from(line.to_owned())));
     }
     let lines = block(body);
     ItemLayout {
