@@ -223,7 +223,8 @@ tool_search(query: string, limit?: integer)
   name and summary (section 7.1), its description, and its parameter
   names and descriptions.
 - **Matching:** case-insensitive, ranked by how many terms match, then by
-  name.
+  name. *(Replaced 2026-12-01 by the stricter matcher of
+  [tools on demand](acp-tools-on-demand.md#8-search-quality-d6).)*
 - **It never loads.** Its result is text, one line per match: the tool's
   name, its group, and the first sentence of its description, marked
   `(loaded)` for a tool already loaded.

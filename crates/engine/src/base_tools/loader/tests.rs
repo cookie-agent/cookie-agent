@@ -44,9 +44,10 @@ fn view() -> DeferralView {
 fn keywords_load_the_best_matches() {
     let result = search_result(&view(), "chrome click", 10);
     assert_eq!(result.loaded_tools, ["chrome_click"]);
+    // `chrome_type` holds one of the two words, short of two thirds.
     assert_eq!(
         result.output,
-        "Loaded 1 tool:\n- chrome_click [chrome]: Click an element.\n- chrome_type [chrome] (already loaded): Type text into an element."
+        "Loaded 1 tool:\n- chrome_click [chrome]: Click an element."
     );
 }
 

@@ -1,7 +1,7 @@
 # Tools on demand where a model cannot load them
 
 Status: **approved** (2026-12-01), with the user's decisions in
-[section 3](#3-decisions); phases 1 and 2 implemented (client protocol
+[section 3](#3-decisions); phases 1 to 3 implemented (client protocol
 1.116.0, plugin protocol 1.53.0), see
 [implementation notes](#15-implementation-notes).
 Builds on
@@ -456,4 +456,12 @@ Native models without native loading, with these differences from section 5:
 - **Tests:** the existing tests that pinned "no loader tools without native
   loading" were updated; those about something else keep their built-in
   groups up front, or match past the announcement.
+
+### 15.3 Phase 3 (2026-12-01)
+
+The matcher of section 8, with two additions: a plural keyword matches its
+singular (`emails` finds `send_email`), and a name split at `_` or camel case
+counts each part as a word. As section 8 leaves out more elaborate cutting, a
+Chinese phrase whose words run together with filler (帮我截图) is one keyword
+and finds only text holding all of it.
 

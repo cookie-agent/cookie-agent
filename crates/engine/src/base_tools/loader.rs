@@ -357,12 +357,11 @@ fn first_sentence(description: &str) -> String {
     line[..end].trim().to_owned()
 }
 
-/// The words a tool is found by (section 5.1).
+/// The text a tool is found by (deferred tools in cookie, section 5.1).
 fn haystack(entry: &DeferredEntry) -> String {
     let mut text = format!(
-        "{} {} {} {} {}",
+        "{} {} {} {}",
         entry.name,
-        entry.name.replace(['_', '-'], " "),
         entry.group.name,
         entry.group.summary.as_deref().unwrap_or_default(),
         entry.description
@@ -384,50 +383,141 @@ fn haystack(entry: &DeferredEntry) -> String {
             }
         }
     }
-    text.to_lowercase()
+    text
 }
 
-/// The deferred tools keyword `query` matches, best first.
+/// Words that say nothing of a tool.
+const STOP_WORDS: [&str; 33] = [
+    "a", "all", "an", "and", "any", "are", "as", "at", "be", "by", "can", "do", "for", "from",
+    "how", "in", "into", "is", "it", "me", "my", "of", "on", "or", "please", "some", "that", "the",
+    "this", "to", "want", "with", "your",
+];
+
+/// Whether `character` belongs to a script written without spaces between
+/// words (Han and kana).
+fn spaceless(character: char) -> bool {
+    matches!(character,
+        '\u{3040}'..='\u{30ff}'
+        | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}')
+}
+
+/// The words of `text`, lowercased: split at anything but letters and
+/// digits, where a lower case letter meets an upper case one (`getUser`), and
+/// where text written without spaces meets other text.
+fn words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut previous = None::<char>;
+    for character in text.chars() {
+        let splits = previous.is_some_and(|previous| {
+            (previous.is_lowercase() && character.is_uppercase())
+                || spaceless(previous) != spaceless(character)
+        });
+        if (!character.is_alphanumeric() || splits) && !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+        if character.is_alphanumeric() {
+            word.extend(character.to_lowercase());
+            previous = Some(character);
+        } else {
+            previous = None;
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// The words of `query` that say what is looked for: stop words and single
+/// ASCII letters left out.
+fn keywords(query: &str) -> Vec<String> {
+    let mut keywords = Vec::new();
+    for word in query.split_whitespace().flat_map(words) {
+        let single = word.len() == 1 && word.is_ascii();
+        if !single && !STOP_WORDS.contains(&word.as_str()) && !keywords.contains(&word) {
+            keywords.push(word);
+        }
+    }
+    keywords
+}
+
+/// Whether `keyword` is in a text of `words`: as a whole word, as the start
+/// of one when it has 4 letters or more (`issue` in `issues`), or as its
+/// plural. Text written without spaces holds it anywhere.
+fn holds(keyword: &str, words: &[String], text: &str) -> bool {
+    if keyword.chars().any(spaceless) {
+        return text.contains(keyword);
+    }
+    let long = keyword.chars().count() >= 4;
+    words.iter().any(|word| {
+        word == keyword
+            || (long && word.starts_with(keyword))
+            || keyword.strip_suffix('s') == Some(word.as_str())
+    })
+}
+
+/// The deferred tools keyword `query` matches, best first: a tool whose name
+/// is the query, else one that holds two thirds of the keywords or more, one
+/// of them in its name unless it holds them all. A keyword in the name
+/// counts three times one elsewhere, and `+word` must be in the name.
 fn keyword_matches<'a>(view: &'a DeferralView, query: &str) -> Vec<&'a DeferredEntry> {
-    let words = query
+    let required = query
         .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>();
-    // `+word` must be in the tool's name; every word counts toward the rank.
-    let required = words
-        .iter()
         .filter_map(|word| word.strip_prefix('+'))
         .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
         .collect::<Vec<_>>();
-    let terms = words
-        .iter()
-        .map(|word| word.trim_start_matches('+'))
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>();
+    let keywords = keywords(query);
+    let exact = query.trim().to_lowercase();
     let mut matches = view
         .deferred
         .iter()
         .filter(|entry| {
             let name = entry.name.to_lowercase();
-            required.iter().all(|word| name.contains(word))
+            required.iter().all(|word| name.contains(word.as_str()))
         })
         .filter_map(|entry| {
-            let haystack = haystack(entry);
-            let score = terms
-                .iter()
-                .filter(|term| haystack.contains(**term))
-                .count();
-            (score > 0).then_some((score, entry))
+            let name = entry.name.to_lowercase();
+            if name == exact {
+                return Some((true, 0, entry));
+            }
+            let name_words = words(&entry.name);
+            let text = haystack(entry);
+            let (text_words, text) = (words(&text), text.to_lowercase());
+            let mut found = 0;
+            let mut named = false;
+            let mut score = 0;
+            for keyword in &keywords {
+                if holds(keyword, &name_words, &name) {
+                    named = true;
+                    score += 3;
+                } else if holds(keyword, &text_words, &text) {
+                    score += 1;
+                } else {
+                    continue;
+                }
+                found += 1;
+            }
+            let enough = !keywords.is_empty()
+                && found * 3 >= keywords.len() * 2
+                && (named || found == keywords.len());
+            enough.then_some((false, score, entry))
         })
         .collect::<Vec<_>>();
-    matches.sort_by(|(left_score, left), (right_score, right)| {
-        right_score
-            .cmp(left_score)
-            .then_with(|| left.name.cmp(&right.name))
-    });
+    matches.sort_by(
+        |(left_exact, left_score, left), (right_exact, right_score, right)| {
+            right_exact
+                .cmp(left_exact)
+                .then_with(|| right_score.cmp(left_score))
+                .then_with(|| left.name.cmp(&right.name))
+        },
+    );
     matches
         .into_iter()
-        .map(|(_, entry)| entry.as_ref())
+        .map(|(_, _, entry)| entry.as_ref())
         .collect()
 }
 
