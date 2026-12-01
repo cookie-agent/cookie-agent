@@ -5,9 +5,9 @@
 
 use cookie_agent_client_state::files::{FilesPlace, join, place_of, places};
 use cookie_agent_protocol::{
-    FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams, FilesReadResult,
-    FilesSaveAssetParams, FilesUrl, FilesUrlItem, FilesUrlScope, FilesUrlsParams, MachineName,
-    RuntimeId, SessionId,
+    FileEntry, FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams,
+    FilesReadResult, FilesSaveAssetParams, FilesUrl, FilesUrlItem, FilesUrlScope, FilesUrlsParams,
+    MachineName, RuntimeId, SessionId,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -22,6 +22,10 @@ pub enum FilesSort {
     Size,
     Modified,
 }
+
+/// What a delete waits on: the entries it names, and those that failed
+/// with why.
+pub type Deleting = (Vec<FileEntry>, Vec<(String, String)>);
 
 /// What a Files listing shows: the Files view's, or a session's Files tab's.
 #[derive(Clone, Copy)]
@@ -48,6 +52,20 @@ pub struct FilesState {
     pub cursor: RwSignal<Option<String>>,
     /// Counts listings, so only the latest lands.
     pub read: StoredValue<u64>,
+    /// The entries checked, by name, in the order they were (client
+    /// protocol 1.115.0).
+    pub marked: RwSignal<Vec<String>>,
+    /// Where a Shift-click's range starts.
+    pub anchor: RwSignal<Option<String>>,
+    /// A name being typed in the listing, and why the last one failed.
+    pub naming: RwSignal<Option<(super::files_manage::Naming, Option<String>)>>,
+    /// The context menu: the entry, and where the pointer was.
+    pub menu: RwSignal<Option<(String, f64, f64)>>,
+    /// The entries a delete waits on a confirm for, and those that failed.
+    pub deleting: RwSignal<Option<Deleting>>,
+    /// What a drag is over: `Some("")` for the folder shown, else a folder
+    /// row's name.
+    pub drop_target: RwSignal<Option<String>>,
 }
 
 impl Default for FilesState {
@@ -65,6 +83,12 @@ impl Default for FilesState {
             loading: RwSignal::new(false),
             cursor: RwSignal::new(None),
             read: StoredValue::new(0),
+            marked: RwSignal::new(Vec::new()),
+            anchor: RwSignal::new(None),
+            naming: RwSignal::new(None),
+            menu: RwSignal::new(None),
+            deleting: RwSignal::new(None),
+            drop_target: RwSignal::new(None),
         }
     }
 }
@@ -156,6 +180,9 @@ impl Workspace {
     pub fn files_cd_in(self, state: FilesState, path: String) {
         state.path.set(Some(path));
         state.selected.set(None);
+        state.marked.set(Vec::new());
+        state.anchor.set(None);
+        state.naming.set(None);
         state.cursor.set(None);
         state.filter.set(String::new());
         state.typing.set(false);
@@ -460,6 +487,31 @@ impl Workspace {
                 offset,
                 max_bytes: Some(max_bytes),
                 digest: false,
+            })
+            .await
+            .map_err(|error| crate::errors::describe_full(&error))
+    }
+
+    /// Lists folder `path` of `place`, keeping the names that hold
+    /// `filter`.
+    pub async fn files_listed(
+        self,
+        place: &FilesPlace,
+        path: String,
+        filter: Option<String>,
+    ) -> Result<FilesListResult, String> {
+        let client = self.client().ok_or_else(|| "not connected".to_owned())?;
+        let (machine, runtime, session) = names(place);
+        client
+            .files_list(FilesListParams {
+                machine,
+                runtime,
+                session,
+                path,
+                hidden: true,
+                filter,
+                folders_only: false,
+                marks: false,
             })
             .await
             .map_err(|error| crate::errors::describe_full(&error))

@@ -1225,6 +1225,54 @@ setup disabled.
   cookie's website, documentation, and GitHub repository, cookie's
   license and the third-party notices, and the [credits](#credits).
 
+## Files
+
+**Files** in the sidebar browses the files of every connected machine,
+read live through its runtime ([file browsing spec](../specs/file-browsing.md)).
+A chip at the top picks the machine (or, for a machine whose runtimes see
+different files, the runtime); on the left are its home, `/`, and the
+folders opened there lately. The path bar is breadcrumbs: click its empty
+space, or press `Ctrl+L`, to type or paste a path, `~` included. The filter
+keeps the names that contain what you type, the eye shows names starting
+with `.`, and the column headers sort by name, size, or time. A folder
+opens on click; a file shows on the right in the viewer of its kind:
+pictures, video and audio with seeking, PDFs, HTML pages in the sandbox
+with the files beside them, Markdown with its pictures, and text and code
+highlighted (the first 1 MiB, with *Load more* and *Go to end*). Its header
+opens it in a new tab, downloads it, mentions its path in the composer,
+saves it as an asset of the open session, or copies its path. The address
+keeps the place and folder, so Back and a reload return to them.
+
+A session's **Files** tab (its sheet, or the bottom bar's workspace) does
+the same on the session's workspaces, the container of a temporary runtime
+included. The path a read, write, or edit names in a tool row, and an
+attachment's *Show in folder*, open it there.
+
+On a daemon of client protocol 1.115 or later, files can be changed:
+
+- **Select** with a row's checkbox, `Ctrl`/`Cmd`-click, `Shift`-click, or
+  `Ctrl+A`; a bar under the path offers Copy, Cut, Download (one file),
+  Rename (one item), and Delete. A right-click on a row, or its ⋮, opens
+  the same and Open, Copy path, Mention in chat, and Save as asset.
+- **New** (`+` in the toolbar) makes a folder or an empty text file, or
+  uploads files or a folder. A name is checked as you type: not empty, not
+  `.` or `..`, and no `/` or `\`.
+- **Rename** (`F2`) edits the name in its row; Enter renames, Esc cancels.
+- **Delete** (`Delete`) asks once, naming what goes and from where, and
+  removes it for good: nothing goes to a trash. Enter does not confirm it.
+- **Copy, cut, and paste** (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`) use the page's
+  own clipboard, shown in a bar at the foot with *Paste here*. A paste may
+  go to another machine; a cut removes each item from its source only once
+  its copy is complete and checked.
+- **Drag** rows onto a folder row to move them, or copy with `Ctrl`; between
+  machines a drag copies. **Drop** files or folders from the computer onto
+  the listing, or onto a folder row, to upload them there.
+- **Operations** run in the daemon and keep going when the page closes,
+  except uploads: the tray in the bottom corner shows each with its
+  progress and Cancel, and *Show* opens where it went. An item whose name
+  is taken asks: Replace (Merge for a folder), Keep both (`name (2)`), or
+  Skip, with *Do this for the rest*.
+
 ## Schedules
 
 **Schedules** in the sidebar opens the daemon's

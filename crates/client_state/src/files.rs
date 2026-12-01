@@ -18,6 +18,20 @@ pub fn daemon_has_files(version: Option<SemVer>) -> bool {
     })
 }
 
+/// The client protocol minor from which the daemon changes files and runs
+/// copies, moves, and uploads.
+pub const FILES_CHANGE_MINOR: u32 = 115;
+
+/// Whether a daemon speaking `version` lets the user change files.
+#[must_use]
+pub fn daemon_changes_files(version: Option<SemVer>) -> bool {
+    version.is_some_and(|version| {
+        version
+            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
+            .is_some_and(|minor| minor >= FILES_CHANGE_MINOR)
+    })
+}
+
 /// A place to browse: one machine whose runtimes see the same files, or one
 /// runtime of a machine whose runtimes do not.
 #[derive(Clone, Debug, Eq, PartialEq)]

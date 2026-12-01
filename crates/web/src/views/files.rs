@@ -12,11 +12,11 @@ use cookie_agent_protocol::{FileEntry, FileEntryKind, FileKind, FilesUrlScope, h
 use leptos::{html, prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast as _;
 
-use super::{ERROR, ICON_BUTTON, NOTE, loading};
+use super::{ERROR, ICON_BUTTON, NOTE, files_manage, loading};
 use crate::{
     icons::Glyph,
     render::escape,
-    workspace::{FilesSort, FilesState, Workspace, recent_folders},
+    workspace::{FilesSort, FilesState, Workspace, files_manage::Naming, recent_folders},
 };
 
 /// A place's chip.
@@ -62,9 +62,10 @@ pub fn files_page(workspace: Workspace) -> impl IntoView {
                     aria-label="Folder"
                 >
                     {move || path_bar(workspace, workspace.files)}
-                    <div class="min-h-0 flex-1 overflow-y-auto px-1 py-1" data-files-listing>
-                        {move || listing(workspace, workspace.files)}
-                    </div>
+                    {files_manage::selection_bar(workspace, workspace.files)}
+                    {listing_area(workspace, workspace.files, "min-h-0 flex-1 overflow-y-auto px-1 py-1")}
+                    {files_manage::clipboard_bar(workspace, workspace.files)}
+                    {files_manage::delete_dialog(workspace, workspace.files)}
                 </section>
                 <Show when=move || previewing() || !workspace.narrow.get()>
                     <FilePreview workspace state=workspace.files />
@@ -270,12 +271,13 @@ fn path_bar(workspace: Workspace, state: FilesState) -> impl IntoView {
             <button type="button" class=ICON_BUTTON title="Refresh" on:click=move |_| workspace.list_files_in(state)>
                 <Glyph icon=icondata::LuRefreshCw />
             </button>
+            {files_manage::toolbar(workspace, state)}
         </div>
     }
 }
 
 /// `entries` in the order `sort` gives, folders first.
-fn sorted(entries: &[FileEntry], sort: FilesSort) -> Vec<FileEntry> {
+pub(super) fn sorted(entries: &[FileEntry], sort: FilesSort) -> Vec<FileEntry> {
     let mut entries = entries.to_vec();
     match sort {
         FilesSort::Name => {}
@@ -305,7 +307,7 @@ fn listing_keys(workspace: Workspace, state: FilesState, event: &leptos::ev::Key
         state.typing.set(true);
         return;
     }
-    if in_field {
+    if in_field || state.deleting.with_untracked(Option::is_some) {
         return;
     }
     let Some(Ok(listed)) = state.listing.get_untracked() else {
@@ -317,6 +319,10 @@ fn listing_keys(workspace: Workspace, state: FilesState, event: &leptos::ev::Key
         .get_untracked()
         .or_else(|| state.selected.get_untracked())
         .and_then(|name| entries.iter().position(|entry| entry.name == name));
+    if workspace.changes_files() && managing_keys(workspace, state, event, &entries, at) {
+        event.prevent_default();
+        return;
+    }
     match event.key().as_str() {
         "ArrowDown" | "ArrowUp" => {
             event.prevent_default();
@@ -355,8 +361,106 @@ fn listing_keys(workspace: Workspace, state: FilesState, event: &leptos::ev::Key
     }
 }
 
+/// The keys that change files: `F2` rename, `Delete`, `Ctrl+C` / `Ctrl+X`
+/// / `Ctrl+V`, `Ctrl+A`, `Ctrl+Shift+N` new folder, and `Escape` to clear
+/// the selection. Whether one was taken.
+fn managing_keys(
+    workspace: Workspace,
+    state: FilesState,
+    event: &leptos::ev::KeyboardEvent,
+    entries: &[FileEntry],
+    at: Option<usize>,
+) -> bool {
+    let command = event.ctrl_key() || event.meta_key();
+    // Text selected on the page copies as text.
+    let text_selected = window()
+        .get_selection()
+        .ok()
+        .flatten()
+        .is_some_and(|selection| !selection.is_collapsed());
+    let here = at
+        .and_then(|at| entries.get(at))
+        .map(|entry| entry.name.clone());
+    let targets = || Workspace::files_targets(state, here.as_deref());
+    match event.key().as_str() {
+        "F2" => {
+            let marked = state.marked.get_untracked();
+            let name = match marked.as_slice() {
+                [one] => Some(one.clone()),
+                [] => here.clone(),
+                _ => None,
+            };
+            if let Some(name) = name {
+                state.naming.set(Some((Naming::Rename(name), None)));
+            }
+            true
+        }
+        "Delete" => {
+            files_manage::ask_delete(state, targets());
+            true
+        }
+        "Escape" if state.marked.with_untracked(|marked| !marked.is_empty()) => {
+            state.marked.set(Vec::new());
+            true
+        }
+        key if command && event.shift_key() && key.eq_ignore_ascii_case("n") => {
+            state.naming.set(Some((Naming::NewFolder, None)));
+            true
+        }
+        key if command && key.eq_ignore_ascii_case("a") => {
+            state
+                .marked
+                .set(entries.iter().map(|entry| entry.name.clone()).collect());
+            true
+        }
+        key if command && !text_selected && key.eq_ignore_ascii_case("c") => {
+            workspace.files_clip(state, targets(), false);
+            true
+        }
+        key if command && !text_selected && key.eq_ignore_ascii_case("x") => {
+            workspace.files_clip(state, targets(), true);
+            true
+        }
+        key if command && key.eq_ignore_ascii_case("v") => {
+            workspace.files_paste(state);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A click on an entry: Ctrl or Cmd checks it, Shift checks a range, and
+/// a plain click opens a folder or previews a file.
+fn click_entry(
+    workspace: Workspace,
+    state: FilesState,
+    event: &leptos::ev::MouseEvent,
+    name: &str,
+    opens: bool,
+    target: &str,
+) {
+    if workspace.changes_files() {
+        if event.ctrl_key() || event.meta_key() {
+            files_manage::toggle_mark(state, name);
+            return;
+        }
+        if event.shift_key() {
+            files_manage::mark_range(state, name);
+            return;
+        }
+    }
+    state.marked.set(Vec::new());
+    state.anchor.set(Some(name.to_owned()));
+    state.cursor.set(Some(name.to_owned()));
+    if opens {
+        workspace.files_cd_in(state, target.to_owned());
+    } else {
+        state.selected.set(Some(name.to_owned()));
+    }
+}
+
 /// Whether `entry` opens as a folder.
-fn is_folder(entry: &FileEntry) -> bool {
+pub(super) fn is_folder(entry: &FileEntry) -> bool {
     entry.kind == FileEntryKind::Folder
         || (entry.kind == FileEntryKind::Link && entry.target_kind == Some(FileKind::Folder))
 }
@@ -378,6 +482,49 @@ fn entry_icon(entry: &FileEntry) -> icondata::Icon {
         Preview::Text => icondata::LuFileCode,
         Preview::Other => icondata::LuFileArchive,
         Preview::Unknown => icondata::LuFile,
+    }
+}
+
+/// The listing in its scrolling box, which takes drops into the folder
+/// shown.
+fn listing_area(workspace: Workspace, state: FilesState, class: &'static str) -> impl IntoView {
+    view! {
+        <div
+            class=format!("relative {class}")
+            data-files-listing
+            on:dragover=move |event: leptos::ev::DragEvent| {
+                if files_manage::accepts_drop(workspace, &event) {
+                    event.prevent_default();
+                    if state.drop_target.with_untracked(|target| target.as_deref() != Some("")) {
+                        state.drop_target.set(Some(String::new()));
+                    }
+                }
+            }
+            on:dragleave=move |event: leptos::ev::DragEvent| {
+                // Only when it leaves the box, not a row inside it.
+                let left = event
+                    .related_target()
+                    .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+                    .is_none_or(|node| {
+                        !event
+                            .current_target()
+                            .and_then(|current| current.dyn_into::<web_sys::Node>().ok())
+                            .is_some_and(|current| current.contains(Some(&node)))
+                    });
+                if left {
+                    state.drop_target.set(None);
+                }
+            }
+            on:drop=move |event: leptos::ev::DragEvent| {
+                if files_manage::accepts_drop(workspace, &event) {
+                    event.prevent_default();
+                    files_manage::drop_into(workspace, state, &event, None);
+                }
+            }
+        >
+            {move || listing(workspace, state)}
+            {files_manage::drop_note(state)}
+        </div>
     }
 }
 
@@ -408,15 +555,42 @@ fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
             </button>
         }
     };
+    let changes = workspace.changes_files();
+    let marked = state.marked.get();
+    let any_marked = !marked.is_empty();
+    let naming = state.naming.get();
+    let creating = naming.as_ref().and_then(|(naming, error)| match naming {
+        Naming::NewFolder | Naming::NewFile => Some((naming.clone(), error.clone())),
+        Naming::Rename(_) => None,
+    });
+    let renaming = naming.as_ref().and_then(|(naming, error)| match naming {
+        Naming::Rename(name) => Some((name.clone(), error.clone())),
+        _ => None,
+    });
+    let drop_target = state.drop_target.get();
+    let new_row = creating.map(|(naming, error)| {
+        let icon = if naming == Naming::NewFolder {
+            icondata::LuFolderPlus
+        } else {
+            icondata::LuFilePlus
+        };
+        view! {
+            <div class="flex min-h-9 items-center gap-2 rounded-md px-2" data-files-new-row>
+                <Glyph icon=icon class="shrink-0 text-accent" />
+                {files_manage::name_field(workspace, state, naming, error)}
+            </div>
+        }
+    });
     let rows = if entries.is_empty() {
         view! {
+            {new_row}
             <p class=format!("p-6 text-center {NOTE}")>
                 {if state.filter.get().is_empty() { "This folder is empty".to_owned() } else { format!("Nothing here matches “{}”", state.filter.get()) }}
             </p>
         }
         .into_any()
     } else {
-        entries
+        let rows = entries
             .into_iter()
             .map(|entry| {
                 let opens = is_folder(&entry);
@@ -431,38 +605,137 @@ fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
                     .map(|then| relative_time(now, then))
                     .unwrap_or_default();
                 let link = entry.target.clone().map(|target| format!("→ {target}"));
-                let is_selected = selected.as_deref() == Some(name.as_str());
+                let is_marked = marked.contains(&name);
+                let is_selected = selected.as_deref() == Some(name.as_str()) || is_marked;
                 let is_cursor = cursor.as_deref() == Some(name.as_str());
+                let is_drop = drop_target.as_deref() == Some(name.as_str());
                 let hidden = name.starts_with('.');
+                let row_name = name.clone();
+                let main = match renaming.as_ref().filter(|(renamed, _)| *renamed == name) {
+                    Some((_, error)) => view! {
+                        <span class="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-2">
+                            <Glyph icon=icon class=if opens { "shrink-0 text-accent" } else { "shrink-0 text-muted" } />
+                            {files_manage::name_field(workspace, state, Naming::Rename(name.clone()), error.clone())}
+                        </span>
+                    }
+                    .into_any(),
+                    None => {
+                        let name = name.clone();
+                        view! {
+                            <button
+                                type="button"
+                                class=ENTRY
+                                class:ring-1=is_cursor
+                                class:ring-accent=is_cursor
+                                data-files-entry=name.clone()
+                                on:click=move |event: leptos::ev::MouseEvent| {
+                                    click_entry(workspace, state, &event, &name, opens, &target);
+                                }
+                            >
+                                <span class="flex min-w-0 items-center gap-2">
+                                    <Glyph icon=icon class=if opens { "shrink-0 text-accent" } else { "shrink-0 text-muted" } />
+                                    <span class="truncate" class:text-muted=hidden>{entry.name.clone()}</span>
+                                    {link.map(|link| view! { <span class="truncate text-xs text-faint">{link}</span> })}
+                                </span>
+                                <span class="text-right text-xs text-muted tabular-nums">{size}</span>
+                                <span class="hidden text-xs text-muted tabular-nums lg:block">{modified}</span>
+                            </button>
+                        }
+                        .into_any()
+                    }
+                };
+                let menu_entry = entry.clone();
+                let menu_name = name.clone();
+                let toggle_name = name.clone();
+                let drag_name = name.clone();
+                let over_name = name.clone();
+                let drop_name = name.clone();
                 view! {
-                    <button
-                        type="button"
-                        class=ENTRY
+                    <div
+                        class="group relative flex items-center rounded-md hover:bg-hover aria-selected:bg-sel"
+                        class:ring-2=is_drop
+                        class:ring-accent=is_drop
                         aria-selected=is_selected.to_string()
-                        class:ring-1=is_cursor
-                        class:ring-accent=is_cursor
-                        data-files-entry=name.clone()
-                        on:click=move |_| {
-                            state.cursor.set(Some(name.clone()));
+                        data-files-row=row_name.clone()
+                        draggable=if changes { "true" } else { "false" }
+                        on:dragstart=move |event: leptos::ev::DragEvent| {
+                            files_manage::start_drag(workspace, state, &event, &drag_name);
+                        }
+                        on:dragend=move |_| workspace.files_drag.set(None)
+                        on:dragover=move |event: leptos::ev::DragEvent| {
+                            if opens && files_manage::accepts_drop(workspace, &event) {
+                                event.prevent_default();
+                                event.stop_propagation();
+                                state.drop_target.set(Some(over_name.clone()));
+                            }
+                        }
+                        on:dragleave=move |_| state.drop_target.set(None)
+                        on:drop=move |event: leptos::ev::DragEvent| {
                             if opens {
-                                workspace.files_cd_in(state, target.clone());
-                            } else {
-                                state.selected.set(Some(name.clone()));
+                                event.prevent_default();
+                                event.stop_propagation();
+                                files_manage::drop_into(workspace, state, &event, Some(drop_name.clone()));
+                            }
+                        }
+                        on:contextmenu=move |event: leptos::ev::MouseEvent| {
+                            if super::row_menu::wants_context_menu(&event) {
+                                event.prevent_default();
+                                state.menu.set(Some((menu_name.clone(), f64::from(event.client_x()), f64::from(event.client_y()))));
                             }
                         }
                     >
-                        <span class="flex min-w-0 items-center gap-2">
-                            <Glyph icon=icon class=if opens { "shrink-0 text-accent" } else { "shrink-0 text-muted" } />
-                            <span class="truncate" class:text-muted=hidden>{entry.name.clone()}</span>
-                            {link.map(|link| view! { <span class="truncate text-xs text-faint">{link}</span> })}
-                        </span>
-                        <span class="text-right text-xs text-muted tabular-nums">{size}</span>
-                        <span class="hidden text-xs text-muted tabular-nums lg:block">{modified}</span>
-                    </button>
+                        {changes.then(|| view! {
+                            <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked=is_marked.to_string()
+                                aria-label="Select"
+                                class="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-fg"
+                                class:opacity-0=!any_marked
+                                class:group-hover:opacity-100=!any_marked
+                                class:focus-visible:opacity-100=!any_marked
+                                data-files-check=toggle_name.clone()
+                                on:click=move |_| files_manage::toggle_mark(state, &toggle_name)
+                            >
+                                {if is_marked {
+                                    view! { <Glyph icon=icondata::LuSquareCheck class="text-accent" /> }.into_any()
+                                } else {
+                                    view! { <Glyph icon=icondata::LuSquare /> }.into_any()
+                                }}
+                            </button>
+                        })}
+                        {main}
+                        <button
+                            type="button"
+                            class="mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted opacity-0 group-hover:opacity-100 hover:bg-press hover:text-fg focus-visible:opacity-100 compact:opacity-100"
+                            title="More"
+                            aria-haspopup="menu"
+                            data-files-more=name.clone()
+                            on:click=move |event: leptos::ev::MouseEvent| {
+                                let (x, y) = event
+                                    .current_target()
+                                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                                    .map(|element| {
+                                        let rect = element.get_bounding_client_rect();
+                                        (rect.right(), rect.bottom())
+                                    })
+                                    .unwrap_or((f64::from(event.client_x()), f64::from(event.client_y())));
+                                state.menu.set(Some((name.clone(), x, y)));
+                            }
+                        >
+                            <Glyph icon=icondata::LuEllipsisVertical />
+                        </button>
+                        {super::row_menu::context_menu(
+                            state.menu,
+                            menu_entry.name.clone(),
+                            menu_entry.name.clone(),
+                            move || files_manage::entry_menu(workspace, state, menu_entry.clone()),
+                        )}
+                    </div>
                 }
             })
-            .collect_view()
-            .into_any()
+            .collect_view();
+        view! { {new_row} {rows} }.into_any()
     };
     view! {
         <div class="grid grid-cols-[1fr_auto] gap-3 px-2 pt-1 pb-1 text-[0.6875rem] text-muted lg:grid-cols-[1fr_6rem_8rem]">
@@ -1161,13 +1434,16 @@ pub fn files_sheet(workspace: Workspace) -> impl IntoView {
                     <Glyph icon=icondata::LuMaximize2 />
                 </button>
             </div>
+            {files_manage::selection_bar(workspace, state)}
             {move || {
                 if state.selected.with(Option::is_some) {
                     view! { <FilePreview workspace state compact=true /> }.into_any()
                 } else {
-                    view! { <div class="max-h-[60vh] overflow-y-auto">{listing(workspace, state)}</div> }.into_any()
+                    listing_area(workspace, state, "max-h-[60vh] overflow-y-auto").into_any()
                 }
             }}
+            {files_manage::clipboard_bar(workspace, state)}
+            {files_manage::delete_dialog(workspace, state)}
         </div>
     }
 }

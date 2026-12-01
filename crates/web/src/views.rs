@@ -48,6 +48,7 @@ mod cron;
 mod depth;
 mod effort;
 mod files;
+mod files_manage;
 mod folder_picker;
 mod forwards;
 mod install;
@@ -77,6 +78,7 @@ mod webhook_form;
 mod webhooks;
 
 pub(crate) use assets::AssetDialogs;
+pub(crate) use files_manage::FilesOpsView;
 pub(crate) use install::{Install, InstallAction, InstallBanner};
 pub(crate) use media_viewer::MediaViewer;
 pub(crate) use restart::{RestartBanner, RestartDialog};

@@ -53,11 +53,11 @@ pub fn replace_fragment(fragment: &str) {
         return;
     };
     if let Ok(history) = window.history() {
-        let _ = history.replace_state_with_url(
-            &wasm_bindgen::JsValue::NULL,
-            "",
-            Some(&format!("{path}{search}{fragment}")),
-        );
+        // The entry keeps its state: the depth Back reads to know which of
+        // the page's layers it closes.
+        let state = history.state().unwrap_or(wasm_bindgen::JsValue::NULL);
+        let _ =
+            history.replace_state_with_url(&state, "", Some(&format!("{path}{search}{fragment}")));
     }
 }
 

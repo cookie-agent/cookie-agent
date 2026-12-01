@@ -43,6 +43,7 @@ mod cards;
 mod cron;
 mod drafts;
 mod files;
+pub(crate) mod files_manage;
 mod forward;
 mod goal;
 mod history;
@@ -505,6 +506,17 @@ pub struct Workspace {
     pub files: files::FilesState,
     /// The session panel's Files tab's.
     pub session_files: files::FilesState,
+    /// Whether the daemon changes files and runs copies, moves, and
+    /// uploads (client protocol 1.115.0).
+    pub files_change: RwSignal<bool>,
+    /// The page's clipboard of files.
+    pub files_clipboard: RwSignal<Option<files_manage::FilesClip>>,
+    /// The operations running and those that ended lately, newest first.
+    pub files_ops: RwSignal<Vec<cookie_agent_protocol::FilesOp>>,
+    /// The operations tray is open.
+    pub files_tray: RwSignal<bool>,
+    /// The rows a drag carries, while one is under way.
+    pub files_drag: RwSignal<Option<files_manage::FilesClip>>,
     /// Whether the daemon keeps forwards (client protocol 1.109.0).
     pub has_forwards: RwSignal<bool>,
     /// `forwards.list`: read on connect and on every `forwards.changed`;
@@ -864,6 +876,11 @@ impl Workspace {
             has_files: RwSignal::new(false),
             files: files::FilesState::default(),
             session_files: files::FilesState::default(),
+            files_change: RwSignal::new(false),
+            files_clipboard: RwSignal::new(None),
+            files_ops: RwSignal::new(Vec::new()),
+            files_tray: RwSignal::new(false),
+            files_drag: RwSignal::new(None),
             has_forwards: RwSignal::new(false),
             forwards: RwSignal::new(None),
             forward_selected: RwSignal::new(None),
@@ -1029,6 +1046,10 @@ impl Workspace {
             .set(cookie_agent_client_state::files::daemon_has_files(
                 client.daemon_version(),
             ));
+        self.files_change
+            .set(cookie_agent_client_state::files::daemon_changes_files(
+                client.daemon_version(),
+            ));
         self.can_restart
             .set(cookie_agent_client_state::restart::daemon_can_restart(
                 client.daemon_version(),
@@ -1064,6 +1085,7 @@ impl Workspace {
             self.has_crons.set(false);
             self.has_webhooks.set(false);
             self.has_files.set(false);
+            self.files_change.set(false);
             self.can_restart.set(false);
             self.has_push.set(false);
             self.keeps_unread.set(false);
@@ -1164,6 +1186,7 @@ impl Workspace {
         self.poll_crons();
         self.poll_webhooks();
         self.poll_forwards();
+        self.poll_files_ops();
         match client.runtime_snapshot().await {
             Ok(result) => {
                 self.runtime
@@ -1292,6 +1315,10 @@ impl Workspace {
             }
             ClientDelivery::ForwardsChanged(_) => {
                 self.poll_forwards();
+                return;
+            }
+            ClientDelivery::FilesOpChanged(op) => {
+                self.install_files_op(op.as_ref().clone());
                 return;
             }
             ClientDelivery::NotificationsChanged(_) => {

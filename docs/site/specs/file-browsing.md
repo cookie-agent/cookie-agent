@@ -901,3 +901,23 @@ Phase 5, operations (client protocol 1.115.0). Where the code differs:
   send others. `replace` of a folder by a file fails the item.
 - **Uploads check `Origin`** against the request's `Host`.
 - **The operation IDs** are `fop_` and 12 hex digits.
+
+Phase 6 (no protocol change). Where the code differs:
+
+- **The selection's actions** sit in a bar under the path bar, with their
+  labels, rather than in the toolbar, which a phone's width cannot hold
+  beside the path.
+- **Dragging onto a place** (a place chip or the places column) is not
+  offered: a place has no folder of its own to drop into. Rows go onto a
+  folder row or the listing.
+- **A long press** does not select on a phone; the row's checkbox and ⋮
+  show there instead.
+- **The conflict dialog** names the item's source and what is there now
+  (its size and time, read when the dialog opens); the source's size is
+  not shown.
+- **The tray** keeps an ended operation for a minute, and one with failed
+  items for ten.
+- **`replace_fragment` keeps the history entry's state**, so a Files view
+  opened from a link and then a menu closing do not take the page back to
+  a new session.
+
