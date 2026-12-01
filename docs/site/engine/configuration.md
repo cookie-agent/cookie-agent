@@ -250,7 +250,8 @@ The daemon writes the file through a temporary file and a rename.
 }
 ```
 
-A recorded model is sent every tool up front. An entry expires 7 days after
+A recorded model reaches its deferred tools through `tool_search` and
+`tool_call`, as a model that cannot load them does. An entry expires 7 days after
 `since`, and is dropped when the model's provider configuration, or the
 deferral support it is compiled with, no longer matches `config_digest`.
 Delete the file, or an entry, to try deferral again. `cookie config`, the

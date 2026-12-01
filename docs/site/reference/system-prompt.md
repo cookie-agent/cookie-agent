@@ -513,8 +513,6 @@ it. The refresh points:
 - an eager tool's parameter schema changed since the round started
   (`engine_updated` when the engine build that started the round differs,
   else `tools_changed`); a changed description alone waits;
-- on a model that does not load deferred tools, a tool joined
-  (`tools_changed`);
 - the run's agent or agent preset is not the previous run's
   (`agent_changed`).
 

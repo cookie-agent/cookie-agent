@@ -1092,7 +1092,9 @@ async fn headless_tool_groups_and_skill_states_shape_the_session() {
     let result = fixture.run(resumed, "").await;
     assert_eq!(result.code, 0, "{}", result.stderr);
     let request = fixture.server.requests().pop().expect("second request");
-    assert!(request.contains("\"name\":\"bash\""), "{request}");
+    // Coding joins mid-session, and this model cannot load deferred tools: it
+    // is listed behind `tool_search`.
+    assert!(request.contains("<group name=\\\"coding\\\""), "{request}");
     assert!(request.contains("release-check"), "{request}");
     fixture.shutdown().await;
 }
@@ -1201,11 +1203,12 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
     let has_webfetch = |request: &str| {
         let body: serde_json::Value =
             serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        // Declared, or joined mid-session and listed behind `tool_search`.
         body["tools"].as_array().is_some_and(|tools| {
             tools
                 .iter()
                 .any(|tool| tool["function"]["name"] == "webfetch")
-        })
+        }) || request.contains("<group name=\\\"web\\\"")
     };
     assert!(!has_webfetch(&fixture.server.requests()[0]));
 

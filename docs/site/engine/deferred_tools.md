@@ -1,9 +1,10 @@
 # Deferred Tools [deferred_tools]
 
-On a model that loads [deferred tools](../reference/tools.md#deferred-tools),
-the tools of these built-in groups are deferred: `agents`, `assets`,
+The tools of these built-in groups are
+[deferred](../reference/tools.md#deferred-tools): `agents`, `assets`,
 `cron`, `goal`, `memory`, and `runtimes`. The model sees their names in announcements and
-loads them with `tool_search` when it needs them. A deferred group's
+finds them with `tool_search` when it needs them: a model that loads
+deferred tools loads them, and any other runs them with `tool_call`. A deferred group's
 instructions, such as memory's, arrive with its first load instead of in the
 system prompt. Complete `config.toml` to send a group up front instead:
 

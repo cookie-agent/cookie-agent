@@ -188,9 +188,9 @@ loads, one at a time (see
 [Tool groups and skills](../extend/agents.md#tool-groups-and-skills) for
 groups, states, and layers):
 
-- **A tool group** is `on` (sent up front), `deferred` (loaded with
-  `tool_search` when needed, on a model that defers), or `off` (not
-  offered). A choice names the group exactly, on its runtime: `coding@labpc`,
+- **A tool group** is `on` (sent up front), `deferred` (found with
+  `tool_search` when needed: loaded where the model can, run with
+  `tool_call` elsewhere), or `off` (not offered). A choice names the group exactly, on its runtime: `coding@labpc`,
   `mcp:playwright@local`, `mcp:exa` for a top-level MCP server, `memory` for
   a daemon group.
 - **A skill** is on or off for the agent. One that is off is left out of

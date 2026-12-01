@@ -1,8 +1,9 @@
 # Tools on demand where a model cannot load them
 
 Status: **approved** (2026-12-01), with the user's decisions in
-[section 3](#3-decisions); phase 1 implemented (client protocol 1.116.0,
-plugin protocol 1.53.0), see [implementation notes](#15-implementation-notes).
+[section 3](#3-decisions); phases 1 and 2 implemented (client protocol
+1.116.0, plugin protocol 1.53.0), see
+[implementation notes](#15-implementation-notes).
 Builds on
 [deferred tools in cookie](deferred-tools-cookie.md),
 [session tool groups](session-tool-groups.md), and
@@ -433,4 +434,26 @@ As specified, with these additions and differences:
   which keeps its tests about the full list meaning what they meant. No new
   tests were added; `cookie` mode was checked end to end with a temporary
   test against the fixture agent.
+
+### 15.2 Phase 2 (2026-12-01)
+
+Native models without native loading, with these differences from section 5:
+
+- **Calls are rewritten where they are collected.** A `tool_call` becomes the
+  call of the tool it names before preparation, so approval, hooks,
+  presentation, and execution all see that tool, while the turn keeps the
+  model's own call.
+- **No special handling for switching to a model that loads** (section 5.2's
+  second bullet). oven-sdk checks only that results pair with calls, and
+  cookie already replays calls to tools a request no longer declares (a tool
+  that left its round, another agent's turns), so `tool_call` is not kept
+  declared.
+- **A rejected attempt is retried with the stand-ins** in place of the
+  deferred tools, as section 5.2 says; the retry publishes its tool set anew
+  and dispatch goes by it.
+- **A direct call of a deferred tool by name runs**, as over the bridge.
+- **The tools row** lists the on-demand tools as deferred.
+- **Tests:** the existing tests that pinned "no loader tools without native
+  loading" were updated; those about something else keep their built-in
+  groups up front, or match past the announcement.
 

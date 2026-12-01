@@ -537,6 +537,9 @@ struct AttemptTurn {
     /// invalid provider output. Dispatch must fail these instead of executing a
     /// possibly-aliased tool.
     normalized_tool_calls: HashSet<String>,
+    /// The tools a retry published instead of the request's, which dispatch
+    /// goes by.
+    republished: Option<Box<PublishedToolSet>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

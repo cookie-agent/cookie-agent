@@ -261,7 +261,7 @@ folds the tools loaded before it: from the next request on they are declared
 up front, and the model is told afresh what it can still load. The retained
 messages keep calls to the folded tools, and lose the loader calls that
 loaded them, the earlier announcements, and calls to tools the session no
-longer offers.
+longer offers; `tool_call` calls stay, since each ran a tool of its own.
 
 ## Configuration
 

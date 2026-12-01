@@ -1893,11 +1893,12 @@ impl Engine {
     /// How a run of `policy` in `session` offers the tools the policy
     /// defers. A model run follows its model: one that loads deferred tools
     /// (verified, or attempted and not remembered as rejecting them) loads
-    /// them with `tool_search`; any other is sent every tool. An ACP agent's
-    /// run follows its declaration's `tool_search`: `cookie` serves them
-    /// through `tool_search` and `tool_call`, and `agent` lists every tool
-    /// for its harness to defer. Without the base layer's loader nothing
-    /// could stand in for a deferred tool, so none is.
+    /// them with `tool_search`; any other reaches them through `tool_search`
+    /// and `tool_call`. An ACP agent's run follows its declaration's
+    /// `tool_search`: `cookie` serves them the same way as a model that
+    /// cannot load, and `agent` lists every tool for its harness to defer.
+    /// Without the base layer's loader nothing could stand in for a
+    /// deferred tool, so none is.
     pub(crate) fn deferral_mode(
         &self,
         session: SessionId,
@@ -1920,14 +1921,15 @@ impl Engine {
                 Some(AcpToolSearch::Cookie | AcpToolSearch::Unknown) => DeferralMode::Call,
             };
         }
-        let loads = policy.selected_suffix.first().is_some_and(|binding| {
-            cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor).defers()
-                && !self.inner.deferred_tools_record.rejects(binding)
-        });
-        if loads {
+        let Some(binding) = policy.selected_suffix.first() else {
+            return DeferralMode::Off;
+        };
+        if cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor).defers()
+            && !self.inner.deferred_tools_record.rejects(binding)
+        {
             DeferralMode::Load
         } else {
-            DeferralMode::Off
+            DeferralMode::Call
         }
     }
 }

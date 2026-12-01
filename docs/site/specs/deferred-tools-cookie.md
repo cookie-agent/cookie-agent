@@ -21,7 +21,10 @@ prefix (oven spec, section 3).
 
 **Decided 2026-10-27** (oven spec, section 10):
 
-1. **No loader tools without native loading.** A model whose capability is
+1. **No loader tools without native loading.** *(Replaced 2026-12-01 by
+   [tools on demand](acp-tools-on-demand.md): such a model finds deferred
+   tools with `tool_search` and runs them with `tool_call`.)* A model whose
+   capability is
    `Unsupported` gets every tool up front, and neither `tool_search` nor
    `tool_load`.
 2. **The clients show provided and searchable tools apart.**
@@ -150,7 +153,9 @@ A tool is deferred when all of these hold:
 
 - **The model defers.** The binding's `deferred_tools` is `native` or
   `attempted`, and the model is not remembered as rejecting deferral
-  (section 9).
+  (section 9). *(Since 2026-12-01 this decides only how a deferred tool comes
+  back: any other model reaches it through `tool_call`,
+  [tools on demand](acp-tools-on-demand.md).)*
 - **The policy picks it.** Today's default picks MCP and plugin tools:
   `tool_source` gives `ProvidedToolSource::Mcp` or `Plugin`. It leaves eager
   cookie's built-ins, the base layer, the `global` runtime's tools, and the

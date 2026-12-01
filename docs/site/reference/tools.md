@@ -1058,16 +1058,25 @@ reads.
 
 ## Deferred tools
 
-On a model that loads deferred tools natively, or one deferral is attempted
-on (see [providers](../extend/providers.md#provider-fields) for which models
-are), MCP and plugin tools, and the built-in groups marked deferred below,
-are sent deferred ([`[deferred_tools]`](../engine/deferred_tools.md) sends a
-group up front): the model sees their names in
-announcements, not their definitions, until it loads them with
-`tool_search`: `select:<name>` loads tools by exact name, and keywords load
-the best matches. A loaded tool stays callable. The
-[deferred tools spec](../specs/deferred-tools-cookie.md) has the details:
-tool rounds, announcements, and compaction.
+MCP and plugin tools, and the built-in groups marked deferred below, are
+deferred ([`[deferred_tools]`](../engine/deferred_tools.md) sends a group up
+front): the model sees their names in announcements, not their definitions,
+until it asks for them. How it reaches them depends on the model:
+
+- **A model that loads deferred tools** natively, or one deferral is
+  attempted on (see [providers](../extend/providers.md#provider-fields) for
+  which models are), is sent them deferred and loads them with
+  `tool_search`: `select:<name>` loads tools by exact name, and keywords
+  load the best matches. A loaded tool stays callable.
+- **Any other model** is not sent them at all. `tool_search` gives their
+  definitions as text, and [`tool_call`](#tool_call) runs one, with the
+  tool's own permission, approval, and transcript row
+  ([tools on demand](../specs/acp-tools-on-demand.md)). ACP agents declared
+  `tool_search = "cookie"` reach them the same way
+  ([ACP agents](../extend/acp-agents.md#tools-on-demand)).
+
+The [deferred tools spec](../specs/deferred-tools-cookie.md) has the
+details: tool rounds, announcements, and compaction.
 
 Every tool belongs to a group: its MCP server, its plugin, or one of the
 built-in providers below. Announcements list deferred tools under their
@@ -1114,7 +1123,7 @@ Description sent to the model:
 Load deferred tools so you can call them. Use "select:<name>,<name>" to load tools by the exact names an announcement lists, or keywords to find and load the best matches by name, group, description, and parameters; "+word" requires the word in a tool's name. An empty query lists every group and its tools. Loaded tools stay callable.
 ```
 
-Only when the request defers a tool: on a model that loads deferred tools, or for an ACP agent served its tools on demand, when an MCP or plugin tool, or a tool of a deferred built-in group, is offered. On a model it stays until the session's next compaction.
+Only when a tool is deferred: when an MCP or plugin tool, or a tool of a deferred built-in group, is offered to a model or to an ACP agent served its tools on demand. On a model it stays until the session's next compaction. Where nothing loads, its description says it gives definitions that `tool_call` runs.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1160,7 +1169,7 @@ Description sent to the model:
 Run a deferred tool, one `tool_search` found or an announcement lists: give its name and the arguments its input schema describes. Its permissions and approvals apply as for a direct call.
 ```
 
-Only where nothing loads a deferred tool: for an ACP agent served its tools on demand (`tool_search = "cookie"`), beside `tool_search`.
+Only where nothing loads a deferred tool: on a model that cannot load deferred tools, and for an ACP agent served its tools on demand (`tool_search = "cookie"`), beside `tool_search`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

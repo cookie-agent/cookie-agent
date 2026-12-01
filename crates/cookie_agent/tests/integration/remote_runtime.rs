@@ -1031,11 +1031,11 @@ async fn a_configured_runtime_hosts_its_template_mcp_servers() {
 
     let requests = fixture.model.requests();
     assert_eq!(requests.len(), 2, "{requests:#?}");
+    // This model cannot load deferred tools: the server's tool is listed
+    // behind `tool_search`, and `tool_call` runs it.
     let tools = offered_tools(&requests[0]);
-    assert!(
-        tools.iter().any(|tool| tool == "fixture_echo_text"),
-        "{tools:?}"
-    );
+    assert!(tools.iter().any(|tool| tool == "tool_call"), "{tools:?}");
+    assert!(requests[0].contains("fixture_echo_text"), "{requests:#?}");
     assert!(
         requests[1].contains("echoed by the remote MCP server"),
         "{}",
@@ -1395,10 +1395,12 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     ));
     fixture.run(session, "make the figures").await;
     let requests = fixture.model.requests();
+    // Assets are deferred: listed behind `tool_search` for this model.
     assert!(
         offered_tools(&requests[0])
             .iter()
-            .any(|tool| tool == "write_asset"),
+            .any(|tool| tool == "tool_call")
+            && requests[0].contains("write_asset"),
         "{}",
         requests[0]
     );

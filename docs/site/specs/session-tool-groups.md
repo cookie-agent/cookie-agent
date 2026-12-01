@@ -211,9 +211,10 @@ time it ran:
 ### 5.1 States
 
 - **`on`:** offered, eager or deferred as the defaults decide.
-- **`deferred`:** offered deferred, loaded with `tool_search`. On a model
-  that does not defer, and for an ACP agent whose harness searches its own
-  tools, it is `on`.
+- **`deferred`:** offered deferred, found with `tool_search`: loaded on a
+  model that loads, and run with `tool_call` on any other model (since
+  2026-12-01, [tools on demand](acp-tools-on-demand.md); before, it was `on`
+  there). For an ACP agent whose harness searches its own tools it is `on`.
 - **`off`:** not offered.
 
 `on` and `deferred` both override the deferral defaults: `on` sends the

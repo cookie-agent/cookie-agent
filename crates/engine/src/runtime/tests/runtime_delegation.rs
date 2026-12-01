@@ -213,7 +213,13 @@ async fn a_global_only_root_delegates_to_the_runtimes_it_names() {
             .contains(&serde_json::json!("capabilities")),
         "{delegate}"
     );
-    assert!(request_tool(root_request, "list_runtimes").is_some());
+    // This model cannot load deferred tools, so `list_runtimes` waits behind
+    // `tool_search`, announced.
+    assert!(request_tool(root_request, "tool_call").is_some());
+    assert!(
+        root_request.contains("<group name=\\\"runtimes\\\""),
+        "{root_request}"
+    );
     assert!(
         root_request
             .contains("No machine is attached: you have no files or shell of your own yet.")

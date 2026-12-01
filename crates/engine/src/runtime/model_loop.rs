@@ -10,8 +10,8 @@ use cookie_agent_protocol::{
     ExtensionAgentBeforeStartParams, ExtensionInterceptionHook, ExtensionToolAfterResultAction,
     ExtensionToolAfterResultParams, ExtensionUserBeforeInputAction, ExtensionUserBeforeInputParams,
     InternalAgentKind, InvocationId, OperationFingerprint, PersistedAssistantPart,
-    PluginDiagnosticKind, RunId, RunStartParams, RunStartResult, SessionId, SessionOrigin,
-    SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId, ToolCallStart,
+    PluginDiagnosticKind, RunId, RunStartParams, RunStartResult, SafeCode, SessionId,
+    SessionOrigin, SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId, ToolCallStart,
 };
 use futures_util::StreamExt;
 use oven_sdk::{ModelError, Request as ModelRequest, ToolDefinition};
@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     ActiveRun, ApprovalToolInput, AttemptTurn, Engine, EngineError, Event,
-    MAX_PENDING_PREPARED_TOOLS, ModelApprovalInput, PendingTool, SessionCommand,
+    MAX_PENDING_PREPARED_TOOLS, ModelApprovalInput, PendingTool, PublishedToolSet, SessionCommand,
     ToolCallFailureCode, ToolFailure, UserInputInterception,
     compaction::CompactionInput,
     event_origin,
@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     ToolCall, ToolConcurrency, TurnAgentContext,
+    deferred_tools::{DeferralMode, TOOL_CALL},
     events::OutputHub,
     model_bridge::{AbortBridge, TurnAccumulator},
     model_history::{persist_turn, replay_decisions_with_preflight, wire_model},
@@ -1159,7 +1160,12 @@ impl Engine {
                 )
                 .await
             {
-                Ok(events) => events,
+                Ok(mut events) => {
+                    if let Some(republished) = events.republished.take() {
+                        published_tools = *republished;
+                    }
+                    events
+                }
                 Err(error) => {
                     if active.cancellation.is_cancelled() {
                         self.append_run_cancelled_once(&active, run_id, None)?;
@@ -1220,7 +1226,7 @@ impl Engine {
                     _ => None,
                 })
                 .collect::<HashMap<_, _>>();
-            let calls = attempt
+            let mut calls = attempt
                 .turn
                 .content
                 .iter()
@@ -1244,6 +1250,29 @@ impl Engine {
                     _ => None,
                 })
                 .collect::<Vec<_>>();
+            // A `tool_call` runs the tool it names in its place: everything
+            // from here sees that tool. The turn above records the call as
+            // the model made it.
+            let mut unresolved_calls = HashMap::new();
+            if published_tools.mode == DeferralMode::Call {
+                for call in calls.iter_mut().filter(|call| call.4.as_str() == TOOL_CALL) {
+                    match super::tool_execution::unwrap_tool_call(&published_tools, &call.5) {
+                        Ok((name, arguments)) => match SafeCode::new(name.clone()) {
+                            Ok(name) => {
+                                call.4 = name;
+                                call.5 = arguments;
+                            }
+                            Err(_) => {
+                                unresolved_calls
+                                    .insert(call.0, format!("`{name}` cannot be called"));
+                            }
+                        },
+                        Err(message) => {
+                            unresolved_calls.insert(call.0, message);
+                        }
+                    }
+                }
+            }
             if active.cancellation.is_cancelled() {
                 self.append_run_cancelled_once(&active, run_id, None)?;
                 return Ok(());
@@ -1274,7 +1303,7 @@ impl Engine {
             let mut prepared = Vec::new();
             // A routed tool's call goes to the machine its `machine` names,
             // else the round's default (machines on demand, section 5.1).
-            let mut routing_failures = HashMap::new();
+            let mut routing_failures = unresolved_calls;
             let batch_calls = calls
                 .iter()
                 .map(|(id, _, _, _, tool, arguments, _)| {
@@ -1792,25 +1821,35 @@ impl Engine {
         request: &ModelRequest,
         binding: &cookie_agent_protocol::FrozenModelBinding,
     ) -> Result<(), EngineError> {
-        let tool_names = request
+        let mut tool_names = request
             .tools
             .iter()
             .map(|tool| tool.name.clone())
             .collect::<Vec<_>>();
-        let deferred_tool_names =
-            if cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor)
-                .defers()
-            {
-                let plan = oven_sdk::DeferredTools::of(request);
-                request
-                    .tools
-                    .iter()
-                    .filter(|tool| tool.is_deferred() && !plan.is_loaded(&tool.name))
-                    .map(|tool| tool.name.clone())
-                    .collect()
-            } else {
-                Vec::new()
-            };
+        // Where nothing loads, the deferred tools are not in the request:
+        // they are the ones `tool_search` finds.
+        let view = self.deferral_view(session);
+        let deferred_tool_names = if view.via_call {
+            let deferred = view
+                .deferred
+                .iter()
+                .map(|entry| entry.name.clone())
+                .collect::<Vec<_>>();
+            tool_names.extend(deferred.iter().cloned());
+            deferred
+        } else if cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor)
+            .defers()
+        {
+            let plan = oven_sdk::DeferredTools::of(request);
+            request
+                .tools
+                .iter()
+                .filter(|tool| tool.is_deferred() && !plan.is_loaded(&tool.name))
+                .map(|tool| tool.name.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.record_model_tool_names(session, run, attempt_id, tool_names, deferred_tool_names)
             .await
     }
@@ -1871,6 +1910,8 @@ impl Engine {
         // The fallback entry whose refusal of deferred tools was retried
         // without them, and why: it marks the model once a retry succeeds.
         let mut deferral_retry = None::<(usize, String)>;
+        // The tools a retry published in place of the caller's.
+        let mut republished = None::<Box<PublishedToolSet>>;
         // The system prompt the run started with; a checkpoint inside the run
         // may compose another, which its requests carry from then on
         // (`docs/site/specs/forever-sessions.md` section 5.2).
@@ -2614,6 +2655,7 @@ impl Engine {
                             model_turn_seq,
                             turn_context,
                             normalized_tool_calls,
+                            republished: republished.take(),
                         });
                     }
                     Err(error)
@@ -2711,9 +2753,24 @@ impl Engine {
                             },
                         )
                         .await?;
-                        for tool in &mut tools {
-                            tool.loading = oven_sdk::ToolLoading::Eager;
+                        // Retried with the deferred tools behind
+                        // `tool_search` and `tool_call`.
+                        let mut forced = self.published_tool_definitions_in(
+                            session,
+                            policy,
+                            DeferralMode::Call,
+                        )?;
+                        for payload in std::mem::take(&mut forced.pending) {
+                            self.append(
+                                session,
+                                Some(run),
+                                event_origin("engine:deferred-tools"),
+                                payload,
+                            )
+                            .await?;
                         }
+                        tools = std::mem::take(&mut forced.definitions);
+                        republished = Some(Box::new(forced));
                         deferral_retry = Some((entry, reason));
                         continue;
                     }
@@ -3455,10 +3512,11 @@ impl Engine {
     /// Starts the new tool round a checkpoint begins when one committed
     /// since `tools` were published, after `tools_checkpoint`
     /// (`docs/site/specs/forever-sessions.md` section 5.2): the tools are
-    /// published afresh into `tools`, every one up front when `all_eager` (a
-    /// retry after the model refused deferred tools), what that announces is
-    /// recorded, and the log's model context, which now holds it, is
-    /// returned. `None` when no checkpoint committed since.
+    /// published afresh into `tools`, with the deferred tools behind
+    /// `tool_search` and `tool_call` when `forced_call` (a retry after the
+    /// model refused deferred tools), what that announces is recorded, and
+    /// the log's model context, which now holds it, is returned. `None` when
+    /// no checkpoint committed since.
     #[allow(clippy::too_many_arguments)]
     async fn tools_after_checkpoint(
         &self,
@@ -3467,14 +3525,18 @@ impl Engine {
         policy: &FrozenRunPolicy,
         tools_checkpoint: &mut u64,
         tools: &mut Vec<ToolDefinition>,
-        all_eager: bool,
+        forced_call: bool,
     ) -> Result<Option<crate::events::EventSnapshot>, EngineError> {
         let checkpoint = self.inner.store.log(session)?.latest_checkpoint_seq();
         if checkpoint <= *tools_checkpoint {
             return Ok(None);
         }
         *tools_checkpoint = checkpoint;
-        let mut published = self.published_tool_definitions(session, policy)?;
+        let mut published = if forced_call {
+            self.published_tool_definitions_in(session, policy, DeferralMode::Call)?
+        } else {
+            self.published_tool_definitions(session, policy)?
+        };
         for payload in std::mem::take(&mut published.pending) {
             self.append(
                 session,
@@ -3485,11 +3547,6 @@ impl Engine {
             .await?;
         }
         *tools = published.definitions;
-        if all_eager {
-            for tool in tools.iter_mut() {
-                tool.loading = oven_sdk::ToolLoading::Eager;
-            }
-        }
         Ok(Some(self.inner.store.log(session)?.model_context_events()?))
     }
 }

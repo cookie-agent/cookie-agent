@@ -837,14 +837,18 @@ defer):
   prompt carries. A later record before the next checkpoint replaces the
   round, when the loader tools join it. Every session records rounds, on
   any model: a round tool that leaves the session stays declared until the
-  next compaction, and a call to it is refused. On a model that does not
-  defer, a tool that joins mid-round is sent up front at once.
-- `deferred_tools_announced`, on a model that loads deferred tools, carries
+  next compaction, and a call to it is refused. Where nothing is deferred
+  (an ACP agent whose harness searches its own tools), a tool that joins
+  mid-round is sent up front at once.
+- `deferred_tools_announced` carries `via_tool_call` (since 1.116.0, set
+  where nothing loads the tools and `tool_call` runs them), and
   `added` and `removed`, lists of groups:
   `name`, `source` (`mcp`, `plugin`, or `builtin`, an open set), `tools`,
   and an optional `summary`; `untrusted` is retired and never set. Model
   history renders it in place as a user turn; only the first one since the
-  latest checkpoint that adds groups explains `tool_search`.
+  latest checkpoint that adds groups explains `tool_search`, in the wording
+  `via_tool_call` calls for, and a change of wording announces every group
+  again.
 - `tools_availability_announced` (client protocol 1.83.0), on any model,
   carries `unavailable` and `available_again`, lists of groups: `name`,
   `source`, `tools`, an optional `machine` (absent: every machine), and,
@@ -863,7 +867,7 @@ first request after it records a new round, which declares the tools the
 checkpoint folded (`folded_tools`), and announces every tool still
 deferred afresh. In the messages the checkpoint keeps raw, announcements,
 loader calls (`tool_search`, and `tool_load` in older history), and calls to tools the new round does not declare are
-left out with their results.
+left out with their results; `tool_call` calls stay.
 
 Both are audit events: an engine that does not know them defers nothing.
 At most 1,024 tools a record, and 2 MiB for a round's tools. A tool result's

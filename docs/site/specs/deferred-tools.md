@@ -413,7 +413,9 @@ Not part of this work; noted so the oven API fits it. Carried out by
 
 **User decisions (2026-10-27):**
 
-1. **No search tool without native loading.** A model whose capability is
+1. **No search tool without native loading.** *(Replaced in cookie
+   2026-12-01 by [tools on demand](acp-tools-on-demand.md).)* A model whose
+   capability is
    `Unsupported` gets every tool up front and no `tool_search` tool, since
    there is nothing for it to load.
 2. **The clients show the two sets apart.** The tools row in the TUI and the

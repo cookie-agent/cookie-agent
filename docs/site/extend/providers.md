@@ -166,7 +166,8 @@ decided per model, in this order:
    - OpenAI's own Responses and Azure OpenAI Responses are `native`.
    - Any other model on an Anthropic or Anthropic-compatible adaptor, a Claude
      model through a gateway included, is *attempted*: deferral is tried, and
-     a rejected request falls back to sending every tool up front.
+     a rejected request falls back to
+     [`tool_search` and `tool_call`](../reference/tools.md#deferred-tools).
 
 Whether a model **binds its reasoning to its prefix** is decided per model
 too. A model that binds accepts a replayed thinking block only while the
@@ -186,10 +187,10 @@ sending, and asks Anthropic to drop any it missed
 
 A request with deferred tools that an attempted model refuses (any HTTP 400
 or 422), or that a `native` model refuses naming deferral, is tried once more
-with every tool up front. When that retry succeeds, the daemon records the
-model in `deferred-tools.json` (see
+with the deferred tools behind `tool_search` and `tool_call`. When that retry
+succeeds, the daemon records the model in `deferred-tools.json` (see
 [state kept beside the configuration](../engine/configuration.md#state-kept-beside-the-configuration))
-and sends it every tool up front until the entry expires.
+and reaches its deferred tools that way until the entry expires.
    - Everything else, an OpenAI-compatible gateway included, is
      `unsupported`.
 

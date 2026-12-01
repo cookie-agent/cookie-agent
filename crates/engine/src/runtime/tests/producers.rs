@@ -2702,9 +2702,11 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
 
     let requests = captured.await.expect("goal tool requests");
     assert_eq!(requests.len(), 4);
+    // This model cannot load deferred tools, so the goal tools wait behind
+    // `tool_search` and `tool_call`, and still run when called by name.
     let names = request_tool_names(&requests[0]);
-    assert!(names.iter().any(|name| name == "goal_get"));
-    assert!(names.iter().any(|name| name == "goal_update"));
+    assert!(names.iter().any(|name| name == "tool_call"));
+    assert!(requests[0].contains("goal_update"));
     let events = fixture
         .engine
         .inner

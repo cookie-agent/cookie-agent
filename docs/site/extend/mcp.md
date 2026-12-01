@@ -159,10 +159,11 @@ rewrites a pattern.
 
 ### Deferred tools: sent up front, and the server's summary
 
-On a model that loads [deferred tools](../reference/tools.md#deferred-tools),
-an MCP server's tools are sent deferred: the model sees their names, under
-the server's name, and loads one with `tool_search` before calling it. Two keys
-send tools up front instead, wherever a server is configured:
+An MCP server's tools are [deferred](../reference/tools.md#deferred-tools):
+the model sees their names, under the server's name, and finds one with
+`tool_search` before calling it (loading it, or running it with `tool_call`
+on a model that cannot load). Two keys send tools up front instead, wherever a
+server is configured:
 
 ```toml
 [mcp.servers.my_chrome]
@@ -500,8 +501,8 @@ described in [config.toml](../engine/configuration.md).
 | `timeout_ms` | integer | `30000` | Positive timeout for connect, list, and call operations. |
 | `include_tools` | array of strings | every tool | Patterns (`*`, `?`) over the server's own tool names; only matching tools are published. Present, it may not be empty. See [choosing a server's tools](#choosing-a-servers-tools). |
 | `exclude_tools` | array of strings | empty | Patterns over the server's own tool names, applied after `include_tools`: matching tools are not published. |
-| `always_load` | boolean | `false` | On a model that loads deferred tools, send every tool of the server up front. See [deferred tools](#deferred-tools-sent-up-front-and-the-servers-summary). |
-| `always_load_tools` | array of strings | empty | Patterns over the server's own tool names: matching tools are sent up front on a model that loads deferred tools. No pattern may be empty. |
+| `always_load` | boolean | `false` | Send every tool of the server up front rather than deferred. See [deferred tools](#deferred-tools-sent-up-front-and-the-servers-summary). |
+| `always_load_tools` | array of strings | empty | Patterns over the server's own tool names: matching tools are sent up front rather than deferred. No pattern may be empty. |
 | `instructions` | boolean | `true` | Whether the `instructions` the server sends when it connects are its summary in deferred tool announcements. |
 
 ## Runtime layers and persistence

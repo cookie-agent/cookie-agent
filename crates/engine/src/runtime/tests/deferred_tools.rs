@@ -474,7 +474,7 @@ fn deferred_names(request: &serde_json::Value) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn a_refused_deferral_is_retried_up_front_and_remembered() {
+async fn a_refused_deferral_is_retried_with_stand_ins_and_remembered() {
     let (endpoint, captured) = anthropic_replay_server(vec![
         AnthropicReplayResponse::Status400,
         AnthropicReplayResponse::Text("hello"),
@@ -528,23 +528,35 @@ async fn a_refused_deferral_is_retried_up_front_and_remembered() {
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 3);
     assert_eq!(deferred_names(&requests[0]), ["write"], "attempted");
+    let offered = |request: &serde_json::Value| {
+        request["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
     assert!(
         deferred_names(&requests[1]).is_empty(),
-        "the retry sends every tool up front"
+        "the retry declares nothing deferred"
+    );
+    let retried = offered(&requests[1]);
+    assert!(
+        retried.iter().any(|name| name == "tool_call")
+            && !retried.iter().any(|name| name == "write"),
+        "the retry puts the deferred tools behind tool_search: {retried:?}"
     );
     let marks = fixture.engine.inner.deferred_tools_record.marks();
     assert_eq!(marks.len(), 1);
     assert!(marks[0].reason.contains("HTTP 400"), "{}", marks[0].reason);
-    // The marked model is no longer sent deferred tools, nor the loaders.
-    let names = requests[2]["tools"]
-        .as_array()
-        .expect("tools")
-        .iter()
-        .filter_map(|tool| tool["name"].as_str())
-        .collect::<Vec<_>>();
+    // The marked model is no longer sent deferred tools: it reaches them
+    // through `tool_search` and `tool_call`.
+    let names = offered(&requests[2]);
     assert!(deferred_names(&requests[2]).is_empty());
-    assert!(names.contains(&"write"), "{names:?}");
-    assert!(!names.contains(&"tool_search"), "{names:?}");
+    for stand_in in ["tool_search", "tool_call"] {
+        assert!(names.iter().any(|name| name == stand_in), "{names:?}");
+    }
+    assert!(!names.iter().any(|name| name == "write"), "{names:?}");
     fixture.engine.shutdown().await;
 }
 
@@ -1211,6 +1223,7 @@ async fn an_eager_group_turned_off_mid_round_is_announced_once() {
         None,
     );
     fixture.engine.register_base_layer().expect("base layer");
+    always_load_groups(&fixture, true);
     let session = fixture
         .engine
         .create_session(selection.clone())

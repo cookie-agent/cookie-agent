@@ -41,9 +41,9 @@ only you can pause, resume, or cancel one.
 Every root run has three goal tools: `goal_get`, `goal_set`, and
 `goal_update`. They are **root-only**: delegated child sessions never see them,
 and there is no goal inheritance into subagents. They are also not a
-configurable capability; they cannot be granted to anything else. On a model
-that loads [deferred tools](../reference/tools.md#deferred-tools) they are
-deferred: the model sees their names and loads them when it needs them. An
+configurable capability; they cannot be granted to anything else. They are
+[deferred](../reference/tools.md#deferred-tools): the model sees their names
+and finds them with `tool_search` when it needs them. An
 [ACP agent's](../extend/acp-agents.md) root session has them only while your
 goal is active or paused when the run starts.
 

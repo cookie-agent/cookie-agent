@@ -783,11 +783,25 @@ pub(crate) fn scripted_message_is_subagent_notification(message: &serde_json::Va
         || (text.starts_with("<subagent_report ") && text.ends_with("</subagent_report>"))
 }
 
+/// Whether `message` is the announcement of tools a model that cannot load
+/// reaches through `tool_call`, which any of its runs may open with.
+fn scripted_message_is_on_demand_announcement(message: &serde_json::Value) -> bool {
+    scripted_user_text(message).is_some_and(|text| {
+        text.starts_with(&format!(
+            "<system-reminder>\n{}",
+            cookie_agent_protocol::model_text::DEFERRED_TOOLS_ADDED_CALL
+        ))
+    })
+}
+
 pub(crate) fn scripted_effective_last_message(request: &[u8]) -> Option<serde_json::Value> {
     scripted_request_messages(request)?
         .into_iter()
         .rev()
-        .find(|message| !scripted_message_is_subagent_notification(message))
+        .find(|message| {
+            !scripted_message_is_subagent_notification(message)
+                && !scripted_message_is_on_demand_announcement(message)
+        })
 }
 
 /// Whether `message` is one of the engine's announcements that it adds to

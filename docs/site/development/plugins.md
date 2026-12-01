@@ -392,12 +392,12 @@ diagnostic. Base-layer
 names, such as `skill`, are never taken. While a plugin is not connected its
 tools are not published.
 
-**Deferred tools.** On a model that loads
-[deferred tools](../reference/tools.md#deferred-tools), a plugin's tools are
-sent deferred: the model sees their names under the plugin's name, with the
-handshake's `summary` the first time they are announced (cut to 4 KiB and
-marked as the plugin author's text), and loads one with `tool_search` before
-calling it. `always_load = true` in the plugin's `[plugins.<name>]` table
+**Deferred tools.** A plugin's tools are
+[deferred](../reference/tools.md#deferred-tools): the model sees their names
+under the plugin's name, with the handshake's `summary` the first time they
+are announced (cut to 4 KiB and marked as the plugin author's text), and
+finds one with `tool_search` before calling it (loading it, or running it with
+`tool_call` on a model that cannot load). `always_load = true` in the plugin's `[plugins.<name>]` table
 sends them up front instead.
 
 **Permissions.** A call is approved under the action its declaration names
