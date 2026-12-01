@@ -62,7 +62,11 @@ pub(crate) enum SessionEvent {
     /// A call of one of cookie's tools through the MCP bridge, to run as a
     /// call of the agent's turn; `reply` takes the MCP `tools/call` result.
     BridgeCall {
+        /// The tool that runs.
         name: String,
+        /// The name the agent called it by, which its reports carry:
+        /// `tool_call` for a call that runs another tool.
+        reported: String,
         arguments: Value,
         /// The agent's ID of the call it stands for, when the bridge knows
         /// which of the session's reported calls that is.

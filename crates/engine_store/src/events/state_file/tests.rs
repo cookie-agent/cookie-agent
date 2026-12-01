@@ -17,10 +17,12 @@ use crate::session::projection;
 /// version, when the golden `reviewer` scenario was added: what the folds give on
 /// the earlier logs did not change, and no earlier build wrote a reviewer's log.
 /// Version 10: validation keeps each run's replay base, and the producer fold
-/// records when each message it holds settled.
+/// records when each message it holds settled. Version 12: the deferral fold
+/// keeps how deferred tools were last announced and which providers'
+/// instructions `tool_search` results carried.
 const RECORDED_DIGEST: (u32, &str) = (
-    11,
-    "e9ee2f6add2f71236abcb35ebc1d8233e204ec7df40bd76434826605c4c5c660",
+    12,
+    "364b05c582594aaab2915d7569e9023b27a54d6b99ca6788c91071528e579e7b",
 );
 
 fn golden_root() -> PathBuf {

@@ -3066,6 +3066,7 @@ pub(crate) async fn deferred_tools_app() -> (App, SessionId) {
             group("calendar", &["calendar_list"]),
         ],
         removed: Vec::new(),
+        via_tool_call: false,
     };
     assert!(app.store.apply_event(announced));
     let mut published = started;

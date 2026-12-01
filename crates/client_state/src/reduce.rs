@@ -1941,16 +1941,28 @@ pub(super) fn reduce_event_from(
             }
         }
         // Shown from the tools row, not as a transcript row.
-        EventPayload::DeferredToolsAnnounced { added, removed } => {
+        EventPayload::DeferredToolsAnnounced {
+            added,
+            removed,
+            via_tool_call,
+        } => {
             // Only the first announcement since the checkpoint that adds
             // groups explains tool_search, and it opens with that header.
+            let header = if via_tool_call {
+                cookie_agent_protocol::model_text::DEFERRED_TOOLS_ADDED_CALL
+            } else {
+                cookie_agent_protocol::model_text::DEFERRED_TOOLS_ADDED
+            };
             let first = !state
                 .deferred_announcements
                 .iter()
-                .any(|text| text.contains(cookie_agent_protocol::model_text::DEFERRED_TOOLS_ADDED));
+                .any(|text| text.contains(header));
             state.deferred_announcements.push(
                 cookie_agent_protocol::model_text::deferred_tools_announcement(
-                    &added, &removed, first,
+                    &added,
+                    &removed,
+                    first,
+                    via_tool_call,
                 ),
             );
             for group in &removed {

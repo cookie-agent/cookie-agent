@@ -236,15 +236,7 @@ impl Engine {
         runtime: &cookie_agent_protocol::RuntimeId,
         agent: &cookie_agent_protocol::AgentId,
     ) -> Option<CacheTtlStamp> {
-        let agent = cookie_agent_identity::AgentId::new(agent.as_str()).ok()?;
-        let agent = &agent;
-        let config = self.inner.config.load();
-        let declaration = config
-            .runtimes
-            .iter()
-            .find(|(id, _)| id.as_str() == runtime.as_str())
-            .and_then(|(_, template)| template.acp_agents.get(agent))
-            .or_else(|| config.runtime.acp.agents.get(agent))?;
+        let declaration = self.acp_declaration(runtime, agent)?;
         declaration.cache_ttl_duration().map(|ttl| CacheTtlStamp {
             ttl_secs: ttl.as_secs(),
             source: CacheTtlSource::Declared,

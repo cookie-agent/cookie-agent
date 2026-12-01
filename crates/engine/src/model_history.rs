@@ -350,7 +350,10 @@ impl<'a> CheckpointTail<'a> {
     fn drops_call(&self, seq: u64, tool: &str) -> bool {
         self.covers(seq)
             && self.round.as_ref().is_some_and(|round| {
-                !round.contains(tool) || crate::deferred_tools::is_loader(tool)
+                crate::deferred_tools::loads_tools(tool)
+                    // A `tool_call` ran a tool of its own, whose result
+                    // still says something after its round.
+                    || (!round.contains(tool) && tool != crate::deferred_tools::TOOL_CALL)
             })
     }
 }
@@ -1276,9 +1279,10 @@ fn assemble_history_with_replay(
     >::new();
     let mut engine_calls =
         HashMap::<(cookie_agent_protocol::RunId, ToolCallId), (usize, usize)>::new();
-    // Whether an announcement since the checkpoint added groups, so later
-    // ones skip the tool_search instructions it carried.
-    let mut announced_added = false;
+    // Whether the latest announcement since the checkpoint that added groups
+    // said they run through `tool_call`, so later ones of its kind skip the
+    // instructions it carried.
+    let mut announced_added = None::<bool>;
 
     for envelope in events {
         match &envelope.payload {
@@ -1294,11 +1298,23 @@ fn assemble_history_with_replay(
             // cookie, section 7.2). The first request after a checkpoint
             // announces afresh, so earlier announcements are left out.
             EventPayload::DeferredToolsAnnounced { .. } if tail.covers(envelope.seq) => {}
-            EventPayload::DeferredToolsAnnounced { added, removed } => {
+            EventPayload::DeferredToolsAnnounced {
+                added,
+                removed,
+                via_tool_call,
+            } => {
                 logical.push(LogicalTurn::User(user_text(
-                    &crate::deferred_tools::render_announcement(added, removed, !announced_added),
+                    &crate::deferred_tools::render_announcement(
+                        added,
+                        removed,
+                        // The first of its kind explains it.
+                        announced_added != Some(*via_tool_call),
+                        *via_tool_call,
+                    ),
                 )));
-                announced_added |= !added.is_empty();
+                if !added.is_empty() {
+                    announced_added = Some(*via_tool_call);
+                }
             }
             // Rendered in place, until the next checkpoint or refresh starts
             // a round without the tools it names (session tool groups spec,

@@ -36,6 +36,7 @@ fn view() -> DeferralView {
         eager: BTreeSet::from(["read".to_owned()]),
         loaded: BTreeSet::from(["chrome_type".to_owned()]),
         sections: std::collections::BTreeMap::new(),
+        via_call: false,
     }
 }
 

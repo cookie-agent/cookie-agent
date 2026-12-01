@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.116.0
+
+- [Tools on demand](../specs/acp-tools-on-demand.md): an ACP agent
+  declaration (`runtimes.agents.set` and listings, onboarding's inputs and
+  presets) takes `tool_search`, `agent` or `cookie`, saying who searches the
+  agent's tools; `deferred_tools_announced` gains `via_tool_call`, set where
+  nothing loads the tools and `tool_call` runs them. Plugin protocol 1.53.0
+  carries the event field.
+
 ## 1.115.0
 
 - Copying, moving, and uploading a machine's files as operations that run

@@ -937,9 +937,10 @@ Every tool belongs to a **group**: a built-in group such as `coding`
 a group a runtime declares for its own tools, an MCP server, or a plugin
 (the [groups table](../reference/tools.md#deferred-tools) lists the
 built-in ones). A document's `tool_groups` turns groups `on` (sent up
-front), `deferred` (loaded with `tool_search` on a model that defers, else
-`on`), or `off` (not offered at all), and its `skills` turns skills `on` or
-`off`:
+front), `deferred` (loaded with `tool_search` on a model that defers; hidden
+behind `tool_search` and `tool_call` for an ACP agent served
+[tools on demand](acp-agents.md#tools-on-demand); else `on`), or `off` (not
+offered at all), and its `skills` turns skills `on` or `off`:
 
 ```yaml
 tool_groups:

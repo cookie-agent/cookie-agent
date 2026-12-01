@@ -29,6 +29,17 @@
           },
           "description": "Variables merged over the runtime's environment.",
           "type": "object"
+        },
+        "tool_search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcpToolSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who searches its tools; absent is the default, `cookie` (client\nprotocol 1.116.0)."
         }
       },
       "required": [
@@ -36,6 +47,28 @@
         "enabled"
       ],
       "type": "object"
+    },
+    "AcpToolSearch": {
+      "description": "Who searches an ACP agent's tools (client protocol 1.116.0;\n`docs/site/specs/acp-tools-on-demand.md`). A value this build does not\nknow reads as `unknown`, which a declaration cannot be set to.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "agent",
+          "description": "The agent's harness searches its own tools: cookie's MCP bridge\nlists every tool.",
+          "type": "string"
+        },
+        {
+          "const": "cookie",
+          "description": "The bridge serves deferred tools on demand, through `tool_search`\nand `tool_call`.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

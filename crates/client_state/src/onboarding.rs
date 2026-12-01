@@ -638,6 +638,7 @@ pub fn acp_preset_input(preset: &AcpPreset, place: AcpPlace) -> OnboardingAcpAge
         model: None,
         effort: None,
         cache_ttl: preset.cache_ttl.clone(),
+        tool_search: preset.tool_search,
     }
 }
 
@@ -681,6 +682,7 @@ pub fn other_acp_input(
         model: None,
         effort: None,
         cache_ttl: None,
+        tool_search: None,
     })
 }
 

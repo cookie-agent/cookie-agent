@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use cookie_agent_protocol::{AgentId, RuntimeId, SessionId};
+use cookie_agent_protocol::{AcpToolSearch, AgentId, RuntimeId, SessionId};
 
 use super::Engine;
 use crate::runtime_snapshot::RuntimeAgent;
@@ -131,6 +131,35 @@ impl AcpState {
     /// The agents runtimes host now.
     pub(crate) fn runtime_agents(&self) -> Vec<RuntimeAgent> {
         lock(&self.agents).clone()
+    }
+}
+
+impl Engine {
+    /// The declaration of ACP agent `agent` on `runtime`: the runtime's own,
+    /// else the one every runtime offers.
+    pub(crate) fn acp_declaration(
+        &self,
+        runtime: &RuntimeId,
+        agent: &AgentId,
+    ) -> Option<cookie_agent_config::AcpAgentConfig> {
+        let agent = cookie_agent_identity::AgentId::new(agent.as_str()).ok()?;
+        let config = self.inner.config.load();
+        config
+            .runtimes
+            .iter()
+            .find(|(id, _)| id.as_str() == runtime.as_str())
+            .and_then(|(_, template)| template.acp_agents.get(&agent))
+            .or_else(|| config.runtime.acp.agents.get(&agent))
+            .cloned()
+    }
+
+    /// Who searches the tools of ACP agent `agent` on `runtime`: its
+    /// declaration's `tool_search`, else cookie.
+    pub(crate) fn acp_tool_search(&self, runtime: &RuntimeId, agent: &AgentId) -> AcpToolSearch {
+        self.acp_declaration(runtime, agent)
+            .map_or(AcpToolSearch::Cookie, |declaration| {
+                declaration.tool_search_mode()
+            })
     }
 }
 

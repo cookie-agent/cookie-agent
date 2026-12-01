@@ -1032,12 +1032,13 @@ fn the_deferred_tools_prompt_and_inherited_context_show_what_the_model_reads() {
             EventPayload::DeferredToolsAnnounced {
                 added: vec![group.clone()],
                 removed: Vec::new(),
+                via_tool_call: false,
             },
         ),
     ];
     let replayed = reduce_session_events(session, 0, &events);
     let announcement =
-        cookie_agent_protocol::model_text::deferred_tools_announcement(&[group], &[], true);
+        cookie_agent_protocol::model_text::deferred_tools_announcement(&[group], &[], true, false);
     // The announcement is the tools row's deferred tools prompt, not a row.
     assert_eq!(
         model_inputs(&replayed),
@@ -1075,6 +1076,7 @@ fn every_announcement_is_kept_and_a_removal_leaves_the_groups() {
             EventPayload::DeferredToolsAnnounced {
                 added: vec![group.clone()],
                 removed: Vec::new(),
+                via_tool_call: false,
             },
         )
     };
@@ -1085,6 +1087,7 @@ fn every_announcement_is_kept_and_a_removal_leaves_the_groups() {
         EventPayload::DeferredToolsAnnounced {
             added: Vec::new(),
             removed: vec![group.clone()],
+            via_tool_call: false,
         },
     );
     let both = reduce_session_events(session, 0, &[announced(1), removed.clone()]);

@@ -100,6 +100,8 @@ pub(in crate::ui) struct AcpAgentForm {
     pub(in crate::ui) focus: AcpFormFocus,
     /// The declaration's `cache_ttl`, kept as it was.
     cache_ttl: String,
+    /// The declaration's `tool_search`, kept as it was.
+    tool_search: Option<cookie_agent_protocol::AcpToolSearch>,
 }
 
 fn input(value: &str) -> InputState {
@@ -119,12 +121,14 @@ impl AcpAgentForm {
             enabled: fields.enabled,
             focus: AcpFormFocus::Agent,
             cache_ttl: fields.cache_ttl.clone(),
+            tool_search: fields.tool_search,
         }
     }
 
     pub(in crate::ui) fn fields(&self) -> AcpAgentFields {
         AcpAgentFields {
             cache_ttl: self.cache_ttl.clone(),
+            tool_search: self.tool_search,
             agent: self.agent.as_str().to_owned(),
             command: self.command.as_str().to_owned(),
             environment: self.environment.as_str().to_owned(),

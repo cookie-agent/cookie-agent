@@ -58,8 +58,13 @@ fn availability(name: &str) -> Option<&'static str> {
         "skill" => "Only when at least one skill is visible to the session.",
         "tool_search" => {
             "Only when the request defers a tool: on a model that loads deferred tools, \
-             when an MCP or plugin tool, or a tool of a deferred built-in group, is offered. \
-             It stays until the session's next compaction."
+             or for an ACP agent served its tools on demand, when an MCP or plugin tool, \
+             or a tool of a deferred built-in group, is offered. On a model it stays until \
+             the session's next compaction."
+        }
+        "tool_call" => {
+            "Only where nothing loads a deferred tool: for an ACP agent served its tools on \
+             demand (`tool_search = \"cookie\"`), beside `tool_search`."
         }
         "delegate_subagent" => {
             "Only when the agent can delegate to at least one subagent at this depth. The \

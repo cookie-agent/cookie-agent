@@ -6,8 +6,8 @@
 
 use cookie_agent_config::{AcpAgentConfig, ConfigTree, LoadedConfiguration, McpServerConfig};
 use cookie_agent_protocol::{
-    AcpAgentDefinition, AgentId, McpServerDefinition, McpServerInfo, RuntimeAgentDeclaration,
-    RuntimeId,
+    AcpAgentDefinition, AcpToolSearch, AgentId, McpServerDefinition, McpServerInfo,
+    RuntimeAgentDeclaration, RuntimeId,
 };
 
 use super::{Engine, EngineError, configuration::config_error};
@@ -89,14 +89,18 @@ fn identity_agent(agent: &AgentId) -> Result<cookie_agent_identity::AgentId, Eng
         .map_err(|_| refused(format!("invalid agent ID `{agent}`")))
 }
 
-fn agent_config(definition: AcpAgentDefinition) -> AcpAgentConfig {
-    AcpAgentConfig {
+fn agent_config(definition: AcpAgentDefinition) -> Result<AcpAgentConfig, EngineError> {
+    if definition.tool_search == Some(AcpToolSearch::Unknown) {
+        return Err(refused("`tool_search` must be `agent` or `cookie`"));
+    }
+    Ok(AcpAgentConfig {
         command: definition.command,
         env: definition.env,
         description: definition.description,
         enabled: definition.enabled,
         cache_ttl: definition.cache_ttl,
-    }
+        tool_search: definition.tool_search,
+    })
 }
 
 /// The agent documents that run declaration `agent`: the one of its own ID
@@ -317,6 +321,7 @@ impl Engine {
                         env: declared.env,
                         description: declared.description,
                         enabled: declared.enabled,
+                        tool_search: declared.tool_search,
                     },
                     available,
                 })
@@ -333,7 +338,7 @@ impl Engine {
         definition: AcpAgentDefinition,
     ) -> Result<Vec<RuntimeAgentDeclaration>, EngineError> {
         identity_agent(&agent)?;
-        let value = toml_value(&format!("ACP agent `{agent}`"), &agent_config(definition))?;
+        let value = toml_value(&format!("ACP agent `{agent}`"), &agent_config(definition)?)?;
         let key = agent_key(&runtime, agent.as_str());
         self.edit_configuration(move |_, candidate| set(candidate, key, Some(value)))
             .await?;

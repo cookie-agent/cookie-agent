@@ -55,6 +55,17 @@
           "description": "What each machine that runs it needs, as a sentence.",
           "maxLength": 1024,
           "type": "string"
+        },
+        "tool_search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AcpToolSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The declaration's `tool_search` (client protocol 1.116.0): `agent`\nfor a harness that searches its own tools."
         }
       },
       "required": [
@@ -65,6 +76,28 @@
         "needs"
       ],
       "type": "object"
+    },
+    "AcpToolSearch": {
+      "description": "Who searches an ACP agent's tools (client protocol 1.116.0;\n`docs/site/specs/acp-tools-on-demand.md`). A value this build does not\nknow reads as `unknown`, which a declaration cannot be set to.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "agent",
+          "description": "The agent's harness searches its own tools: cookie's MCP bridge\nlists every tool.",
+          "type": "string"
+        },
+        {
+          "const": "cookie",
+          "description": "The bridge serves deferred tools on demand, through `tool_search`\nand `tool_call`.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     },
     "McpPreset": {
       "description": "An MCP server that needs no login, which onboarding's Tools step offers\n(`docs/site/specs/acp-onboarding.md` section 9.1, client protocol\n1.73.0).",

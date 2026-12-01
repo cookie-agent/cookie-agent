@@ -218,6 +218,7 @@ pub(crate) fn request_from_wire(params: OnboardingRunParams) -> Result<Onboardin
                 model: agent.model,
                 effort: agent.effort,
                 cache_ttl: agent.cache_ttl,
+                tool_search: agent.tool_search,
             })
             .collect(),
         mcp_servers: params

@@ -4343,6 +4343,10 @@
             "type": {
               "const": "deferred_tools_announced",
               "type": "string"
+            },
+            "via_tool_call": {
+              "description": "Nothing loads these tools: the model reads a definition with\n`tool_search` and runs it with `tool_call` (client protocol\n1.116.0).",
+              "type": "boolean"
             }
           },
           "required": [

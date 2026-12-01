@@ -4,7 +4,7 @@ use std::{
 };
 
 use cookie_agent_protocol::{
-    ApprovalConstraints, ApprovalId, ApprovalRequest, ApprovalTrigger,
+    AcpToolSearch, ApprovalConstraints, ApprovalId, ApprovalRequest, ApprovalTrigger,
     ExtensionToolBeforeCallAction, ExtensionToolBeforeCallParams, Open, OperationFingerprint,
     PersistedToolResult as ToolResult, PluginDiagnosticKind, PreparedOperationIdentity, RunId,
     RuntimeId, SessionId, Sha256Digest, ToolIdentity, ToolPresentation, ToolSource,
@@ -25,6 +25,7 @@ use super::{
 use crate::{
     PreparedTool, ProgressSink, SessionToolContext, ToolCall, ToolError, ToolExecutionContext,
     ToolPreparationContext, ToolProgress, ToolProvider,
+    deferred_tools::{DeferralMode, TOOL_CALL, TOOL_SEARCH},
     events::OutputHub,
     permissions::{MergedRules, PermissionDecision, PermissionPipeline, PermissionScope},
     policy::FrozenRunPolicy,
@@ -1558,7 +1559,18 @@ impl Engine {
         session: SessionId,
         policy: &FrozenRunPolicy,
     ) -> Result<PublishedToolSet, EngineError> {
-        let defers = self.defers_tools(policy);
+        self.published_tool_definitions_in(session, policy, self.deferral_mode(session, policy))
+    }
+
+    /// [`Self::published_tool_definitions`] with the deferred tools reached
+    /// the way `mode` says, whatever the model's.
+    pub(super) fn published_tool_definitions_in(
+        &self,
+        session: SessionId,
+        policy: &FrozenRunPolicy,
+        mode: DeferralMode,
+    ) -> Result<PublishedToolSet, EngineError> {
+        let defers = mode != DeferralMode::Off;
         let composition = self.compose_for_policy_with(session, policy, defers)?;
         let projection = self.inner.store.get(session)?;
         let exposure = crate::exposure::Layers::of(&projection, policy);
@@ -1570,6 +1582,11 @@ impl Engine {
         let mut loaders = Vec::new();
         let (entries, routed_names) = self.route_tools(session, composition.tools.clone())?;
         for (ComposedTool { name, source, spec }, routes) in entries {
+            let loader = source.provider.provider_id() == crate::base_tools::LOADER_PROVIDER_ID;
+            // `tool_call` is offered only where nothing loads a tool.
+            if loader && spec.name == TOOL_CALL && mode != DeferralMode::Call {
+                continue;
+            }
             spec.output.validate().map_err(EngineError::ToolFailed)?;
             let mut parameters = spec.parameters.clone();
             if let Some(routes) = &routes {
@@ -1590,6 +1607,11 @@ impl Engine {
                 Some(note) if spec.description.is_empty() => note.clone(),
                 Some(note) => format!("{}\n\n{note}", spec.description),
                 None => spec.description.clone(),
+            };
+            let description = if loader && spec.name == TOOL_SEARCH && mode == DeferralMode::Call {
+                crate::base_tools::loader::SEARCH_DESCRIPTION_CALL.to_owned()
+            } else {
+                description
             };
             let definition = ToolDefinition::new(name.clone(), description, schema);
             // A routed tool's name is the tool's own: nothing to pin.
@@ -1612,7 +1634,7 @@ impl Engine {
                 })
                 .unwrap_or_default();
             if defers {
-                if source.provider.provider_id() == crate::base_tools::LOADER_PROVIDER_ID {
+                if loader {
                     loaders.push(definition);
                 } else {
                     candidates.push(crate::deferred_tools::Candidate {
@@ -1670,7 +1692,11 @@ impl Engine {
             })
             .collect::<std::collections::HashMap<_, Vec<String>>>();
         let availability = crate::deferred_tools::availability_announcement(&current, &fold);
+        // An ACP agent keeps its own conversation: cookie records no tool
+        // rounds for it, and nothing it loaded or folded.
+        let acp = policy.acp_agent().is_some();
         if !defers {
+            self.forget_deferral_view(session);
             let drift = crate::deferred_tools::round_drift(
                 fold.round.as_ref(),
                 output.iter().map(|candidate| &candidate.definition),
@@ -1687,6 +1713,7 @@ impl Engine {
                 pending: plan.pending,
                 composition,
                 drift,
+                mode,
             });
         }
         // A tool that joins mid-round is deferred, so only a changed
@@ -1700,23 +1727,48 @@ impl Engine {
             false,
         );
         let previous = self.deferral_view(session);
-        let mut plan = crate::deferred_tools::plan_reusing(candidates, &loaders, &fold, &previous);
-        plan.pending.extend(availability);
-        let unloaded = plan
-            .view
-            .deferred
-            .iter()
-            .filter(|entry| !fold.loaded.contains(&entry.name))
-            .map(|entry| entry.name.clone())
-            .collect();
+        // Once an ACP agent has been told of deferred tools, its stand-ins
+        // stay listed, so its tool list keeps its shape.
+        let keep_loaders = acp && fold.announced_via_tool_call == Some(true);
+        let plan_fold = plan_fold(&fold, acp);
+        let mut plan = crate::deferred_tools::plan_reusing(
+            candidates,
+            &loaders,
+            &plan_fold,
+            &previous,
+            mode,
+            keep_loaders,
+        );
+        if acp {
+            plan.pending
+                .retain(|payload| matches!(payload, Event::DeferredToolsAnnounced { .. }));
+        } else {
+            plan.pending.extend(availability);
+        }
+        // Where nothing loads, a deferred tool runs through `tool_call`, and
+        // a direct call of one is let through as well.
+        let unloaded = if mode == DeferralMode::Call {
+            HashSet::new()
+        } else {
+            plan.view
+                .deferred
+                .iter()
+                .filter(|entry| !fold.loaded.contains(&entry.name))
+                .map(|entry| entry.name.clone())
+                .collect()
+        };
         for provider in &plan.deferred_providers {
             // Delivered with the provider's first load; a provider with a
-            // loaded tool has had them.
+            // loaded tool, or one a search described, has had them.
             if plan
                 .view
                 .deferred
                 .iter()
                 .any(|entry| &entry.provider == provider && fold.loaded.contains(&entry.name))
+                || (mode == DeferralMode::Call
+                    && fold
+                        .instructed
+                        .contains(&crate::deferred_tools::provider_label(provider)))
             {
                 continue;
             }
@@ -1751,6 +1803,7 @@ impl Engine {
             pending: plan.pending,
             composition,
             drift,
+            mode,
         })
     }
 
@@ -1765,7 +1818,7 @@ impl Engine {
         policy: &FrozenRunPolicy,
         composition: Option<&Composition>,
     ) -> Result<HashSet<crate::deferred_tools::ProviderKey>, EngineError> {
-        if !self.defers_tools(policy) {
+        if self.deferral_mode(session, policy) == DeferralMode::Off {
             return Ok(HashSet::new());
         }
         let owned;
@@ -1783,7 +1836,8 @@ impl Engine {
         };
         let projection = self.inner.store.get(session)?;
         let exposure = crate::exposure::Layers::of(&projection, policy);
-        let fold = projection.log.deferral();
+        let recorded = projection.log.deferral();
+        let fold = plan_fold(&recorded, policy.acp_agent().is_some());
         let config = self.inner.config.load();
         let keys = tools()
             .map(|tool| (tool.name.as_str(), provider_key(&tool.source)))
@@ -1810,6 +1864,16 @@ impl Engine {
         .collect())
     }
 
+    /// Forgets what `session`'s loader tools see, once a request of it
+    /// defers nothing.
+    fn forget_deferral_view(&self, session: SessionId) {
+        self.inner
+            .deferral_views
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&session);
+    }
+
     /// What `session`'s loader tools see: its latest request's deferral.
     pub(crate) fn deferral_view(
         &self,
@@ -1826,18 +1890,82 @@ impl Engine {
 }
 
 impl Engine {
-    /// Whether a run of `policy` defers tools: its model does, and the
-    /// loader tool exists to load them. Without the base layer's loader a
-    /// request would declare tools nothing can load.
-    pub(crate) fn defers_tools(&self, policy: &FrozenRunPolicy) -> bool {
-        defers_tools(policy, &self.inner.deferred_tools_record)
-            && self
-                .inner
-                .runtimes
-                .base_providers()
-                .iter()
-                .any(|provider| provider.provider_id() == crate::base_tools::LOADER_PROVIDER_ID)
+    /// How a run of `policy` in `session` offers the tools the policy
+    /// defers. A model run follows its model: one that loads deferred tools
+    /// (verified, or attempted and not remembered as rejecting them) loads
+    /// them with `tool_search`; any other is sent every tool. An ACP agent's
+    /// run follows its declaration's `tool_search`: `cookie` serves them
+    /// through `tool_search` and `tool_call`, and `agent` lists every tool
+    /// for its harness to defer. Without the base layer's loader nothing
+    /// could stand in for a deferred tool, so none is.
+    pub(crate) fn deferral_mode(
+        &self,
+        session: SessionId,
+        policy: &FrozenRunPolicy,
+    ) -> DeferralMode {
+        let loader = self
+            .inner
+            .runtimes
+            .base_providers()
+            .iter()
+            .any(|provider| provider.provider_id() == crate::base_tools::LOADER_PROVIDER_ID);
+        if !loader {
+            return DeferralMode::Off;
+        }
+        if let Some(offers) = policy.acp_agent() {
+            let placed = self.place_acp_agent(session, offers).ok();
+            let agent = placed.as_ref().or_else(|| offers.offers.first());
+            return match agent.map(|agent| self.acp_tool_search(&agent.runtime, &agent.agent)) {
+                Some(AcpToolSearch::Agent) | None => DeferralMode::Off,
+                Some(AcpToolSearch::Cookie | AcpToolSearch::Unknown) => DeferralMode::Call,
+            };
+        }
+        let loads = policy.selected_suffix.first().is_some_and(|binding| {
+            cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor).defers()
+                && !self.inner.deferred_tools_record.rejects(binding)
+        });
+        if loads {
+            DeferralMode::Load
+        } else {
+            DeferralMode::Off
+        }
     }
+}
+
+/// The call a `tool_call` of `arguments` makes among the tools `published`
+/// offers: the published name of the tool and its arguments, or why it
+/// names none.
+pub(super) fn unwrap_tool_call(
+    published: &PublishedToolSet,
+    arguments: &Value,
+) -> Result<(String, Value), String> {
+    let (requested, passed) = crate::base_tools::loader::call_request(arguments)?;
+    let name = crate::base_tools::loader::resolve_call_name(
+        &requested,
+        published.tools.keys().map(String::as_str),
+    )?;
+    if published.departed.contains(&name) {
+        return Err(format!("`{name}` is no longer available in this session"));
+    }
+    Ok((name, passed))
+}
+
+/// The deferral records a request of `session` plans from: an ACP agent's
+/// ignores the rounds, loads, and folds a model run left, since the agent
+/// keeps its own conversation.
+pub(crate) fn plan_fold(
+    fold: &crate::events::DeferralFold,
+    acp: bool,
+) -> std::borrow::Cow<'_, crate::events::DeferralFold> {
+    if !acp {
+        return std::borrow::Cow::Borrowed(fold);
+    }
+    std::borrow::Cow::Owned(crate::events::DeferralFold {
+        round: None,
+        loaded: Default::default(),
+        folded: Default::default(),
+        ..fold.clone()
+    })
 }
 
 /// A published tool and, when it is routed by `machine`, its routes.
@@ -1846,22 +1974,6 @@ type RoutedEntry = (ComposedTool, Option<ToolRoutes>);
 /// The calls of a batch one source answers: each call's index in the batch
 /// and the tool it calls, as the source declares it.
 type CallGroup = (SourcedProvider, Vec<(usize, Arc<crate::ToolSpec>)>);
-
-/// Whether a run of `policy` defers tools. Deferral follows the run's
-/// model: one verified or attempted that has not rejected deferral
-/// (deferred tools in cookie, section 9). An ACP agent's run never defers:
-/// its harness gets every tool in full over MCP and defers them itself, if
-/// it does.
-fn defers_tools(
-    policy: &FrozenRunPolicy,
-    record: &crate::deferred_tools::record::DeferredToolsRecord,
-) -> bool {
-    policy.acp_agent().is_none()
-        && policy.selected_suffix.first().is_some_and(|binding| {
-            cookie_agent_models::DeferredToolsSupport::of_descriptor(&binding.descriptor).defers()
-                && !record.rejects(binding)
-        })
-}
 
 /// A source's provider as prompt sections key it.
 fn provider_key(source: &crate::runtimes::SourcedProvider) -> crate::deferred_tools::ProviderKey {

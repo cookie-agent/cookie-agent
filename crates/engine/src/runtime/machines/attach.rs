@@ -192,10 +192,13 @@ impl Engine {
     ) -> Result<Vec<AttachedTool>, EngineError> {
         let composition = self.compose_for_policy(session, policy)?;
         let (entries, _) = self.route_tools(session, composition.tools)?;
-        let defers = self.defers_tools(policy);
+        let defers =
+            self.deferral_mode(session, policy) != crate::deferred_tools::DeferralMode::Off;
         let projection = self.inner.store.get(session)?;
         let exposure = crate::exposure::Layers::of(&projection, policy);
-        let fold = projection.log.deferral();
+        let recorded = projection.log.deferral();
+        let fold =
+            crate::runtime::tool_execution::plan_fold(&recorded, policy.acp_agent().is_some());
         let config = self.inner.config.load();
         let mut tools = entries
             .into_iter()

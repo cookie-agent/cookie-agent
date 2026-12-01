@@ -44,6 +44,7 @@ block under the system prompt in the TUI transcript.
 | [`read_artifact`](#read_artifact) | *none* |
 | [`stop_background`](#stop_background) | *none* |
 | [`tool_search`](#tool_search) | *none* |
+| [`tool_call`](#tool_call) | *none* |
 | [`memory_search`](#memory_search) | *none* |
 | [`memory_read`](#memory_read) | `memory` |
 | [`memory_write`](#memory_write) | `memory_write` |
@@ -1110,10 +1111,10 @@ tool_search(limit?: integer, query: string)
 Description sent to the model:
 
 ```text
-Load deferred tools so you can call them. Use "select:<name>,<name>" to load tools by the exact names an announcement lists, or keywords to find and load the best matches by name, group, description, and parameters; "+word" requires the word in a tool's name. Loaded tools stay callable.
+Load deferred tools so you can call them. Use "select:<name>,<name>" to load tools by the exact names an announcement lists, or keywords to find and load the best matches by name, group, description, and parameters; "+word" requires the word in a tool's name. An empty query lists every group and its tools. Loaded tools stay callable.
 ```
 
-Only when the request defers a tool: on a model that loads deferred tools, when an MCP or plugin tool, or a tool of a deferred built-in group, is offered. It stays until the session's next compaction.
+Only when the request defers a tool: on a model that loads deferred tools, or for an ACP agent served its tools on demand, when an MCP or plugin tool, or a tool of a deferred built-in group, is offered. On a model it stays until the session's next compaction.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1138,6 +1139,52 @@ Only when the request defers a tool: on a model that loads deferred tools, when 
       },
       "required": [
         "query"
+      ],
+      "type": "object"
+    }
+    ```
+
+<!-- /generated -->
+
+### `tool_call`
+
+<!-- generated: tool tool_call -->
+
+```text
+tool_call(arguments?: object, name: string)
+```
+
+Description sent to the model:
+
+```text
+Run a deferred tool, one `tool_search` found or an announcement lists: give its name and the arguments its input schema describes. Its permissions and approvals apply as for a direct call.
+```
+
+Only where nothing loads a deferred tool: for an ACP agent served its tools on demand (`tool_search = "cookie"`), beside `tool_search`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `arguments` | `object` | no | The tool's arguments, as its input schema describes them; leave out for none. |
+| `name` | `string` | yes | The tool's name, as `tool_search` or an announcement gives it. |
+
+??? note "Parameters JSON Schema"
+
+    ```json
+    {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "description": "The tool's arguments, as its input schema describes them; leave out for none.",
+          "type": "object"
+        },
+        "name": {
+          "description": "The tool's name, as `tool_search` or an announcement gives it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     }

@@ -247,6 +247,10 @@ pub struct OnboardingAcpAgentInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 32))]
     pub cache_ttl: Option<String>,
+    /// The declaration's `tool_search`, from its preset or the user's
+    /// choice (client protocol 1.116.0); absent leaves the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_search: Option<crate::AcpToolSearch>,
 }
 
 /// An MCP server `onboarding.run` adds (client protocol 1.74.0).
@@ -497,6 +501,10 @@ pub struct AcpPreset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 32))]
     pub cache_ttl: Option<String>,
+    /// The declaration's `tool_search` (client protocol 1.116.0): `agent`
+    /// for a harness that searches its own tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_search: Option<crate::AcpToolSearch>,
 }
 
 /// Where an MCP preset's server goes. A value this build does not know

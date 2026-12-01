@@ -594,6 +594,32 @@ the start of a turn. Claude Code fetches the new list and can call the new
 tools in the same turn. Codex ignores the notification and sees a change
 only in a new session.
 
+### Tools on demand
+
+A harness that hides tools behind its own search, such as Claude Code or
+Codex, gets every tool from cookie and hides them itself. Set its
+declaration to `tool_search = "agent"`. Without the setting, or with
+`tool_search = "cookie"`, cookie does the hiding:
+
+- **The bridge lists only the tools a model would be sent up front.** The
+  tools of MCP servers and plugins (unless `always_load`), the built-in
+  groups that defer, and any group the session sets to `deferred` are left
+  out.
+- **Two tools stand in for them**, listed when anything is deferred and kept
+  once listed: `tool_search`, which gives their definitions as text, and
+  `tool_call {name, arguments}`, which runs one. `tool_call` goes through the
+  same rules, approvals, and records as a direct call, and the transcript
+  shows the tool it ran. A `deny` rule on that tool refuses it.
+- **The agent is told what is there** in the context cookie gives it (the
+  system prompt, or ahead of its first message): each group, its summary,
+  and its tool names. A change is told ahead of the next prompt, never
+  mid-turn, and shown in the transcript. A harness that compacts its own
+  conversation may drop the list; `tool_search` with an empty query lists it
+  again.
+- **The tool list stays the same** while groups and servers come and go, so
+  the agent's prompt cache holds, and Codex, which ignores
+  `tools/list_changed`, can still reach tools that appear mid-session.
+
 Which of cookie's tool groups the agent gets is the document's and the
 session's [tool groups](agents.md#tool-groups-and-skills). By default an
 ACP agent gets every group but `web`, since a fetch reads the same page
@@ -602,8 +628,9 @@ back. Cookie's `read`, `write`, `edit`, and `bash` (`coding`) are offered
 for every attached machine, the agent's own included, so that the agent
 can work on the machines its own tools cannot reach (see
 [Several machines](#several-machines)); `coding: off` leaves the agent its
-own tools only. A group that is `deferred` is offered as `on`: the harness
-chooses its own deferral. Tool groups only take away: your `deny` rules
+own tools only. A group that is `deferred` is offered as `on` to an agent
+declared `tool_search = "agent"`, whose harness chooses its own deferral,
+and hidden behind `tool_search` otherwise. Tool groups only take away: your `deny` rules
 still refuse calls. The former `acp.hide_tools` is removed, and a document
 that declares it fails.
 

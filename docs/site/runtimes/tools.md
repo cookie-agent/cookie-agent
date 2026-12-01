@@ -103,6 +103,7 @@ env = { CODEX_HOME = "/home/ada/.codex" }
 | `description` | string | `""` | Shown where the agent is listed when its daemon document gives none; at most 512 bytes without control characters. |
 | `enabled` | boolean | `true` | A disabled agent is listed as unavailable. |
 | `cache_ttl` | duration string | none | How long the agent keeps its prompt cache, such as `"1h"` (`"0s"` never expires). Set, an idle session of the agent is compacted with its `/compact` command shortly [before the cache expires](../sessions/compaction.md#before-the-cache-expires), and both clients show the cache's state. The official presets set `"1h"` for Claude Code and `"30m"` for Codex. |
+| `tool_search` | `"agent"` or `"cookie"` | `"cookie"` | Who searches the agent's tools. `agent`: the agent's harness hides tools behind its own search, so cookie lists every tool for it. `cookie`: cookie lists only the tools it would send a model up front, and serves the rest through `tool_search` and `tool_call` ([tools on demand](../extend/acp-agents.md#tools-on-demand)). The official presets set `"agent"` for Claude Code and Codex. |
 
 - **IDs.** The table key is an agent ID (lowercase letters, digits, and
   single inner hyphens) and the agent's ID: `[runtimes.local.acp.agents.claude]`

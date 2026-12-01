@@ -732,6 +732,8 @@ struct PublishedToolSet {
     /// How the live tools moved from the round's record (frozen context
     /// spec, section 6.1).
     drift: crate::deferred_tools::RoundDrift,
+    /// How the deferred tools are reached.
+    mode: crate::deferred_tools::DeferralMode,
 }
 
 #[derive(Clone, Debug)]

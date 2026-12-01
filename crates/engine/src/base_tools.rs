@@ -14,7 +14,7 @@ use crate::{Engine, EngineError, ToolLayer, ToolProvider, ToolSpec};
 
 pub(crate) mod delegate;
 mod goal;
-mod loader;
+pub(crate) mod loader;
 mod message;
 mod read_artifact;
 mod skill;
@@ -125,6 +125,7 @@ pub fn base_layer_tool_specs(delegate_target: &str) -> Vec<ToolSpec> {
     specs.push(ReadArtifactTool::spec());
     specs.push(StopBackgroundTool::spec());
     specs.push(LoaderTools::search_spec());
+    specs.push(LoaderTools::call_spec());
     specs
 }
 

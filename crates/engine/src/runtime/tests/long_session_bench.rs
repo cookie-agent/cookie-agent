@@ -602,7 +602,7 @@ async fn bench(target: u64) {
          composition {runtimes_block_shared:?}); tool_instructions \
          block {tool_instructions:?}; skills block {skills_block:?}; session_project_name \
          {project_lookup:?}",
-        engine.defers_tools(&policy),
+        engine.deferral_mode(session, &policy) != crate::deferred_tools::DeferralMode::Off,
         engine
             .published_tool_definitions(session, &policy)
             .expect("published tools")

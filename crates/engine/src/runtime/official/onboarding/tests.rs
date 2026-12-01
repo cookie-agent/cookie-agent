@@ -314,6 +314,7 @@ async fn a_run_declares_acp_agents_adds_mcp_servers_and_sets_the_default_agent()
                 description: Some("Claude Code".into()),
                 model: Some("opus".into()),
                 effort: Some("high".into()),
+                tool_search: None,
             }],
             mcp_servers: vec![super::OnboardingMcpRequest {
                 name: "exa".into(),

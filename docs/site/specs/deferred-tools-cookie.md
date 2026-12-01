@@ -129,10 +129,12 @@ Open Responses), as it rejects native compaction there.
 **The binding** carries the value, so the engine can tell `native` from
 `attempted`.
 
-**ACP agents never defer.** An ACP agent's run has no model of cookie's, and
-its harness gets every cookie tool in full over MCP, with no loader tools.
-Deferring them is the harness's own feature, if it has one, as Claude Code's
-tool search does for MCP tools.
+**ACP agents defer only where their declaration asks.** An ACP agent's run
+has no model of cookie's. One declared `tool_search = "agent"` gets every
+cookie tool in full over MCP, with no loader tools, and deferring them is its
+harness's own feature, as Claude Code's tool search does for MCP tools. Any
+other is served [tools on demand](acp-tools-on-demand.md) (2026-12-01,
+which replaces "ACP agents never defer").
 
 ## 4. What is deferred
 

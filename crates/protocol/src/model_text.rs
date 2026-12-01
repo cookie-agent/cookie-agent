@@ -299,6 +299,14 @@ pub const DEFERRED_TOOLS_ADDED: &str = "The following deferred tool groups are n
 pub const DEFERRED_TOOLS_ADDED_MORE: &str =
     "More deferred tool groups are now available via `tool_search`:";
 
+/// [`DEFERRED_TOOLS_ADDED`] where nothing loads a tool: `tool_search` reads
+/// definitions and `tool_call` runs them (tools on demand).
+pub const DEFERRED_TOOLS_ADDED_CALL: &str = "The following deferred tool groups are available through `tool_search` and `tool_call`. They are not in your tool list: call `tool_search` with query \"select:<name>[,<name>...]\", or with keywords (\"+word\" requires a word in the tool's name), to read a tool's definition, then run it with `tool_call` (its name and arguments):";
+
+/// What opens a later announcement of [`DEFERRED_TOOLS_ADDED_CALL`]'s.
+pub const DEFERRED_TOOLS_ADDED_MORE_CALL: &str =
+    "More deferred tool groups are now available through `tool_search` and `tool_call`:";
+
 /// What opens an announcement of deferred tools that left.
 pub const DEFERRED_TOOLS_REMOVED: &str = "The following deferred tool groups are no longer available in this session. Do not search for them — `tool_search` will return no match:";
 
@@ -306,12 +314,14 @@ pub const DEFERRED_TOOLS_REMOVED: &str = "The following deferred tool groups are
 /// history (deferred tools spec section 7.2): the groups that became
 /// loadable, each with its summary the first time, then those that left.
 /// `first` is whether no earlier announcement since the latest checkpoint
-/// added groups; only the first explains tool_search.
+/// added groups; only the first explains tool_search. With `via_tool_call`
+/// nothing loads the tools: the wording points at `tool_call`.
 #[must_use]
 pub fn deferred_tools_announcement(
     added: &[AnnouncedToolGroup],
     removed: &[AnnouncedToolGroup],
     first: bool,
+    via_tool_call: bool,
 ) -> String {
     fn group(text: &mut String, group: &AnnouncedToolGroup) {
         text.push_str(&format!(
@@ -331,10 +341,11 @@ pub fn deferred_tools_announcement(
     }
     let mut parts = Vec::new();
     if !added.is_empty() {
-        let header = if first {
-            DEFERRED_TOOLS_ADDED
-        } else {
-            DEFERRED_TOOLS_ADDED_MORE
+        let header = match (first, via_tool_call) {
+            (true, false) => DEFERRED_TOOLS_ADDED,
+            (false, false) => DEFERRED_TOOLS_ADDED_MORE,
+            (true, true) => DEFERRED_TOOLS_ADDED_CALL,
+            (false, true) => DEFERRED_TOOLS_ADDED_MORE_CALL,
         };
         let mut text = format!("{header}\n");
         for (index, announced) in added.iter().enumerate() {

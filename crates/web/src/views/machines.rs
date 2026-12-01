@@ -450,9 +450,11 @@ fn acp_form(workspace: Workspace, manage: Manage, edit: AcpEdit) -> impl IntoVie
     };
     let renames = editing.is_some();
     let cache_ttl = fields.cache_ttl.clone();
+    let tool_search = fields.tool_search;
     let submit = move || {
         let fields = AcpAgentFields {
             cache_ttl: cache_ttl.clone(),
+            tool_search,
             agent: field_value("acp-agent"),
             command: field_value("acp-command"),
             environment: field_value("acp-env"),

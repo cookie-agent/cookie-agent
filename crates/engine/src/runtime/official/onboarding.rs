@@ -141,6 +141,9 @@ pub struct OnboardingAcpRequest {
     pub effort: Option<String>,
     /// The declaration's `cache_ttl`, from its preset.
     pub cache_ttl: Option<String>,
+    /// The declaration's `tool_search`; `None` writes nothing, which is
+    /// `cookie`.
+    pub tool_search: Option<cookie_agent_protocol::AcpToolSearch>,
 }
 
 /// An MCP server `onboarding.run` adds.
@@ -428,6 +431,15 @@ fn apply_agents_and_tools(
         }
         if let Some(cache_ttl) = &agent.cache_ttl {
             table.insert("cache_ttl".into(), serde_json::json!(cache_ttl));
+        }
+        if let Some(tool_search) = agent.tool_search {
+            let value = tool_search.as_str().ok_or_else(|| {
+                EngineError::ConfigChangeRefused(format!(
+                    "ACP agent `{}`: `tool_search` must be `agent` or `cookie`",
+                    agent.id
+                ))
+            })?;
+            table.insert("tool_search".into(), serde_json::json!(value));
         }
         candidate
             .set_key_json(&key, &serde_json::Value::Object(table))

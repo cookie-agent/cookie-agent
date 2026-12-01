@@ -1141,7 +1141,7 @@ struct Turn<'a> {
     /// as a model run's request tools are: those the session's own rules
     /// offer, or for the agent's own subagent its parent's, whose bridge it
     /// shares.
-    published_tools: Option<Vec<String>>,
+    published_tools: Option<(Vec<String>, Vec<String>)>,
 }
 
 /// A `_session/steering` request on its way.
@@ -1184,14 +1184,14 @@ impl Turn<'_> {
                 },
             )
             .await?;
-        if let Some(names) = &self.published_tools {
+        if let Some((names, deferred)) = &self.published_tools {
             self.engine
                 .record_model_tool_names(
                     self.session(),
                     self.run,
                     attempt_id,
                     names.clone(),
-                    Vec::new(),
+                    deferred.clone(),
                 )
                 .await?;
         }
@@ -1561,12 +1561,13 @@ impl Turn<'_> {
             }
             SessionEvent::BridgeCall {
                 name,
+                reported,
                 arguments,
                 call,
                 for_subagent,
                 reply,
             } => {
-                self.bridge_call(name, arguments, call, for_subagent, reply)
+                self.bridge_call(name, reported, arguments, call, for_subagent, reply)
                     .await?
             }
             SessionEvent::Elicitation(_, incoming) if cancelling => elicitation::cancel(incoming),
@@ -2555,6 +2556,7 @@ impl Turn<'_> {
     async fn bridge_call(
         &mut self,
         name: String,
+        reported: String,
         arguments: Value,
         call: Option<String>,
         for_subagent: bool,
@@ -2575,7 +2577,7 @@ impl Turn<'_> {
                 None => self
                     .echoes
                     .iter_mut()
-                    .filter(|(_, echo)| !echo.claimed && echo.tool == name)
+                    .filter(|(_, echo)| !echo.claimed && echo.tool == reported)
                     .min_by_key(|(_, echo)| echo.order)
                     .map(|(call, echo)| (call.clone(), echo)),
             };
@@ -2585,7 +2587,7 @@ impl Turn<'_> {
                     self.forget_sighting(&echoed);
                     prestarted = self.prestarted.remove(&echoed);
                 }
-                None if call.is_none() => self.unclaimed_bridge_calls.push(name.clone()),
+                None if call.is_none() => self.unclaimed_bridge_calls.push(reported.clone()),
                 None => {}
             }
             if prestarted.is_none()
@@ -2596,7 +2598,7 @@ impl Turn<'_> {
         }
         let turn_context = self.bridge_turn_context();
         // The row the agent's request started, else a new one.
-        let (tool_call_id, started) = match prestarted.filter(|row| row.tool == name) {
+        let (tool_call_id, started) = match prestarted.filter(|row| row.tool == reported) {
             Some(row) => (row.tool_call_id, true),
             None => (ToolCallId::new_v7(), false),
         };
@@ -2849,6 +2851,21 @@ impl Turn<'_> {
         incoming: cookie_agent_runtime_api::rpc::IncomingRequest,
     ) -> Result<(), EngineError> {
         let arguments = permissions::bridge_arguments(&call);
+        // A request to call `tool_call` is decided, and shown, as the call
+        // of the tool it names; one naming no tool is let through for the
+        // bridge to refuse with its reason.
+        let (run_tool, arguments) = if tool == crate::deferred_tools::TOOL_CALL {
+            self.engine
+                .published_tool_definitions(self.session(), &self.active.policy)
+                .ok()
+                .filter(|published| published.mode == crate::deferred_tools::DeferralMode::Call)
+                .and_then(|published| {
+                    super::super::tool_execution::unwrap_tool_call(&published, &arguments).ok()
+                })
+                .unwrap_or((tool.clone(), arguments))
+        } else {
+            (tool.clone(), arguments)
+        };
         let turn_context = self.bridge_turn_context();
         let prepared = self
             .engine
@@ -2857,14 +2874,15 @@ impl Turn<'_> {
                 self.run,
                 cookie_agent_runtime_api::ToolCall {
                     id: ToolCallId::new_v7(),
-                    name: tool.clone(),
+                    name: run_tool.clone(),
                     arguments: arguments.clone(),
                 },
                 &self.active.policy,
                 turn_context,
             )
             .await;
-        self.start_bridged_row(&tool, arguments, &prepared).await?;
+        self.start_bridged_row(&run_tool, arguments, &prepared)
+            .await?;
         self.prestarted.insert(
             request.tool_call.tool_call_id.clone(),
             PrestartedBridge {
@@ -3065,17 +3083,33 @@ impl Engine {
             .await?;
         let home = process.client.home();
         let platform = process.client.platform();
+        // The names of the tools the bridge lists and, for tools on demand,
+        // those it leaves for `tool_search`, which the list also names.
         let bridge_tools = |session: SessionId, policy: &crate::policy::FrozenRunPolicy| {
-            self.bridged_tool_definitions(session, policy)
-                .ok()
-                .map(|tools| tools.into_iter().map(|tool| tool.name).collect::<Vec<_>>())
+            let mut names = self
+                .bridged_tool_definitions(session, policy)
+                .ok()?
+                .into_iter()
+                .map(|tool| tool.name)
+                .collect::<Vec<_>>();
+            let view = self.deferral_view(session);
+            let deferred = if view.via_call {
+                view.deferred
+                    .iter()
+                    .map(|entry| entry.name.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            names.extend(deferred.iter().cloned());
+            Some((names, deferred))
         };
         // The agent's own subagent sees its parent's bridge: the tools row
         // names what that offers, as the parent's does. The parent records
         // its list with its first step, which can come after the subagent
         // starts: until then it is what the parent's run offers.
         let published_tools = match self.acp_subagent_parent(active.session) {
-            Some(parent) => self.latest_model_tool_names(parent).or_else(|| {
+            Some(parent) => self.latest_model_tools(parent).or_else(|| {
                 let parent_policy = self
                     .inner
                     .sessions
@@ -3199,6 +3233,25 @@ impl Engine {
                 )
                 .await;
             }
+            // A live session hears of changes to the tools it finds on
+            // demand the same way, never mid-turn.
+            let deferred_note = if first_round
+                && context.is_empty()
+                && !self.inner.store.log(active.session)?.is_acp_subagent()
+            {
+                self.announce_acp_deferred(active.session, run_id, &active.policy, false)
+                    .await?
+            } else {
+                None
+            };
+            if let Some(note) = &deferred_note {
+                self.acp_notice(
+                    active.session,
+                    Some(run_id),
+                    format!("The agent was told its tools on demand changed:\n{note}"),
+                )
+                .await;
+            }
             // Attachments that failed since the agent last heard: told with
             // this prompt, and recorded so the user sees it.
             let attachments_note = self.take_attachment_notes(active.session);
@@ -3233,10 +3286,11 @@ impl Engine {
                 )
                 .await?;
             }
-            let notes = match (machines_note, attachments_note) {
-                (Some(machines), Some(attachments)) => Some(format!("{machines}\n\n{attachments}")),
-                (machines, attachments) => machines.or(attachments),
-            };
+            let notes = [machines_note, deferred_note, attachments_note]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            let notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
             let prompt = self.acp_prompt(
                 active.session,
                 &claim.state,
@@ -3656,6 +3710,72 @@ impl Engine {
         ))
     }
 
+    /// What an ACP agent served tools on demand is told of its deferred
+    /// tools (`docs/site/specs/acp-tools-on-demand.md` section 7): every
+    /// group there is now (`all`, for a new session of the agent's), or
+    /// what changed since it was last told. The record to append, and the
+    /// text the agent reads; `None` for any other agent, or when there is
+    /// nothing to say.
+    fn acp_deferred_announcement(
+        &self,
+        session: SessionId,
+        policy: &crate::policy::FrozenRunPolicy,
+        all: bool,
+    ) -> Result<Option<(Event, String)>, EngineError> {
+        if self.deferral_mode(session, policy) != crate::deferred_tools::DeferralMode::Call {
+            return Ok(None);
+        }
+        let published = self.published_tool_definitions(session, policy)?;
+        let fold = self.inner.store.get(session)?.log.deferral();
+        let announced = if all {
+            // A new session of the agent's has heard nothing: every group,
+            // as though the wording had changed, with what left since.
+            let reset = crate::events::DeferralFold {
+                announced_via_tool_call: Some(false),
+                ..(*fold).clone()
+            };
+            let view = self.deferral_view(session);
+            let present = published.tools.keys().cloned().collect();
+            crate::deferred_tools::announcement(&view.deferred, &reset, true, &present)
+        } else {
+            published
+                .pending
+                .into_iter()
+                .find(|payload| matches!(payload, Event::DeferredToolsAnnounced { .. }))
+        };
+        let Some(Event::DeferredToolsAnnounced { added, removed, .. }) = &announced else {
+            return Ok(None);
+        };
+        // A new session is not told of tools it never heard of leaving.
+        let gone: &[cookie_agent_protocol::AnnouncedToolGroup] = if all { &[] } else { removed };
+        if added.is_empty() && gone.is_empty() {
+            return Ok(announced.clone().map(|event| (event, String::new())));
+        }
+        let text = crate::deferred_tools::render_announcement(
+            added,
+            gone,
+            all || fold.announced_via_tool_call != Some(true),
+            true,
+        );
+        Ok(announced.clone().map(|event| (event, text)))
+    }
+
+    /// Records the announcement of [`Self::acp_deferred_announcement`], and
+    /// gives the text the agent reads.
+    async fn announce_acp_deferred(
+        &self,
+        session: SessionId,
+        run: RunId,
+        policy: &crate::policy::FrozenRunPolicy,
+        all: bool,
+    ) -> Result<Option<String>, EngineError> {
+        let Some((record, text)) = self.acp_deferred_announcement(session, policy, all)? else {
+            return Ok(None);
+        };
+        self.append(session, Some(run), origin(), record).await?;
+        Ok(Some(text).filter(|text| !text.is_empty()))
+    }
+
     /// The context cookie gives an ACP session, as its system prompt or
     /// ahead of its first prompt (`docs/site/specs/acp-agents.md` section
     /// 15), in a model run's order, each part left out when empty: the
@@ -3692,7 +3812,19 @@ impl Engine {
         }
         context.extend(self.acp_runtimes_block(session, policy, runtime, cwd));
         context.push(self.session_attachments_block(session));
-        context.extend(self.tool_prompt_block(policy, session, Some(&offered), &|_, _| true)?);
+        // The sections of providers whose tools are all on demand come with
+        // the first `tool_search` that describes one.
+        let on_demand = self.deferred_prompt_providers(session, policy, None)?;
+        context.extend(self.tool_prompt_block(
+            policy,
+            session,
+            Some(&offered),
+            &|id, attachment| !on_demand.contains(&(id.to_owned(), attachment.map(str::to_owned))),
+        )?);
+        context.extend(
+            self.announce_acp_deferred(session, run, policy, true)
+                .await?,
+        );
         if offered.skill {
             context.extend(self.skill_listing(
                 session,

@@ -324,6 +324,14 @@ pub struct DeferralFold {
     /// (`None`: every machine), since the round started (session tool
     /// groups spec, section 8.2).
     pub unavailable: std::collections::BTreeSet<(String, Option<String>)>,
+    /// Whether the latest announcement that added groups said they run
+    /// through `tool_call`; `None` before any (tools on demand).
+    #[serde(default)]
+    pub announced_via_tool_call: Option<bool>,
+    /// Providers whose instructions a `tool_search` result carried, by
+    /// their label.
+    #[serde(default)]
+    pub instructed: std::collections::BTreeSet<String>,
 }
 
 /// The eager tools of a tool round and the groups whose prompt sections the
@@ -356,10 +364,9 @@ impl DeferralFold {
         ) || matches!(
             payload,
             EventPayload::ToolCallTerminated { termination }
-                if termination
-                    .result
-                    .as_ref()
-                    .is_some_and(|result| !result.loaded_tools.is_empty())
+                if termination.result.as_ref().is_some_and(|result| {
+                    !result.loaded_tools.is_empty() || instructed_providers(result).next().is_some()
+                })
         )
     }
 
@@ -409,9 +416,18 @@ impl DeferralFold {
             EventPayload::ToolCallTerminated { termination } => {
                 if let Some(result) = &termination.result {
                     self.loaded.extend(result.loaded_tools.iter().cloned());
+                    self.instructed
+                        .extend(instructed_providers(result).map(str::to_owned));
                 }
             }
-            EventPayload::DeferredToolsAnnounced { added, removed } => {
+            EventPayload::DeferredToolsAnnounced {
+                added,
+                removed,
+                via_tool_call,
+            } => {
+                if !added.is_empty() {
+                    self.announced_via_tool_call = Some(*via_tool_call);
+                }
                 for group in removed {
                     if let Some(state) = self.announced.get_mut(&group.name) {
                         for tool in &group.tools {
@@ -433,6 +449,19 @@ impl DeferralFold {
             _ => {}
         }
     }
+}
+
+/// The providers whose instructions `result` says it carried.
+fn instructed_providers(
+    result: &cookie_agent_protocol::PersistedToolResult,
+) -> impl Iterator<Item = &str> {
+    result
+        .metadata
+        .get(cookie_agent_protocol::TOOL_RESULT_INSTRUCTED_PROVIDERS)
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
 }
 
 /// Whether `model` is an ACP agent's synthetic model.
@@ -3404,6 +3433,12 @@ impl EventLog {
             .last_model_tools
             .as_ref()
             .map(|(names, _)| names.clone())
+    }
+
+    /// [`Self::last_model_tool_names`] with those of them that were
+    /// deferred.
+    pub fn last_model_tools(&self) -> Option<(Vec<String>, Vec<String>)> {
+        self.storage().index.last_model_tools.clone()
     }
 
     /// Whether the latest recorded model request offered tool `name`, at

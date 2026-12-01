@@ -117,7 +117,7 @@ pub(super) async fn acp_fixture_with(
         .collect::<Vec<_>>()
         .join(", ");
     let config = format!(
-        "{extra_config}\n[runtimes.local.acp.agents.fixture]\ncommand = [{}, {}]\nenv = {{ {env_table} }}\ndescription = \"Fixture agent\"\n",
+        "{extra_config}\n[runtimes.local.acp.agents.fixture]\ncommand = [{}, {}]\nenv = {{ {env_table} }}\ndescription = \"Fixture agent\"\ntool_search = \"agent\"\n",
         toml_string(python_command()),
         toml_string(&fixture_script().to_string_lossy()),
     );

@@ -295,6 +295,8 @@ pub struct AcpAgentFields {
     pub enabled: bool,
     /// The prompt cache's lifetime, such as `1h`; empty for none.
     pub cache_ttl: String,
+    /// Who searches its tools; `None` writes nothing, which is `cookie`.
+    pub tool_search: Option<cookie_agent_protocol::AcpToolSearch>,
 }
 
 impl AcpAgentFields {
@@ -308,6 +310,7 @@ impl AcpAgentFields {
             description: String::new(),
             enabled: true,
             cache_ttl: String::new(),
+            tool_search: None,
         }
     }
 
@@ -323,6 +326,7 @@ impl AcpAgentFields {
             description: declaration.definition.description.clone(),
             enabled: declaration.definition.enabled,
             cache_ttl: declaration.definition.cache_ttl.clone().unwrap_or_default(),
+            tool_search: declaration.definition.tool_search,
         }
     }
 
@@ -350,6 +354,7 @@ impl AcpAgentFields {
                 description: self.description.trim().to_owned(),
                 enabled: self.enabled,
                 cache_ttl: Some(self.cache_ttl.trim().to_owned()).filter(|ttl| !ttl.is_empty()),
+                tool_search: self.tool_search,
             },
         ))
     }

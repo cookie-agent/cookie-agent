@@ -359,13 +359,11 @@ impl Engine {
 
     /// The tools the latest model request of `session` was offered
     /// (`model_tools_published`).
-    pub(crate) fn latest_model_tool_names(&self, session: SessionId) -> Option<Vec<String>> {
-        self.inner
-            .store
-            .get(session)
-            .ok()?
-            .log
-            .last_model_tool_names()
+    pub(crate) fn latest_model_tools(
+        &self,
+        session: SessionId,
+    ) -> Option<(Vec<String>, Vec<String>)> {
+        self.inner.store.get(session).ok()?.log.last_model_tools()
     }
 }
 

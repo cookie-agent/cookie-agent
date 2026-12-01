@@ -60,7 +60,7 @@ fn round_of(plan: &DeferralPlan) -> Option<&Vec<RoundToolDefinition>> {
 
 fn announced(plan: &DeferralPlan) -> Option<(&[AnnouncedToolGroup], &[AnnouncedToolGroup])> {
     plan.pending.iter().find_map(|payload| match payload {
-        EventPayload::DeferredToolsAnnounced { added, removed } => {
+        EventPayload::DeferredToolsAnnounced { added, removed, .. } => {
             Some((added.as_slice(), removed.as_slice()))
         }
         _ => None,
@@ -237,7 +237,7 @@ fn announcements_render_groups_with_their_summaries() {
         tools: vec!["exa_search".into()],
     };
     assert_eq!(
-        render_announcement(&[chrome, memory.clone()], &[exa], true),
+        render_announcement(&[chrome, memory.clone()], &[exa], true, false),
         "<system-reminder>\nThe following deferred tool groups are now available via `tool_search`. Their schemas are NOT loaded — calling them directly will fail. Use `tool_search` with query \"select:<name>[,<name>...]\" to load tool schemas before calling them, or with keywords to load the best matches (\"+word\" requires a word in the tool's name):\n\
          <group name=\"chrome\" source=\"mcp\" summary=\"Use &lt;snapshot&gt; first.\">\nchrome_click\n</group>\n\
          <group name=\"memory\" source=\"builtin\" summary=\"Durable notes.\">\nmemory_write\n</group>\n\n\
@@ -245,7 +245,7 @@ fn announcements_render_groups_with_their_summaries() {
          <group name=\"exa\" source=\"mcp\">\nexa_search\n</group>\n</system-reminder>"
     );
     assert_eq!(
-        render_announcement(&[memory], &[], false),
+        render_announcement(&[memory], &[], false, false),
         "<system-reminder>\nMore deferred tool groups are now available via `tool_search`:\n\
          <group name=\"memory\" source=\"builtin\" summary=\"Durable notes.\">\nmemory_write\n</group>\n</system-reminder>"
     );
@@ -386,7 +386,14 @@ fn a_tool_that_stays_deferred_keeps_its_entry_until_it_changes() {
     let first = plan(candidates(), &loaders(), &DeferralFold::default());
     let mut changed = candidates();
     changed[2].definition.description = "Types into an element.".into();
-    let next = plan_reusing(changed, &loaders(), &DeferralFold::default(), &first.view);
+    let next = plan_reusing(
+        changed,
+        &loaders(),
+        &DeferralFold::default(),
+        &first.view,
+        DeferralMode::Load,
+        false,
+    );
     let entry = |view: &DeferralView, name: &str| {
         std::sync::Arc::clone(
             view.deferred

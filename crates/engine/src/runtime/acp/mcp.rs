@@ -24,19 +24,26 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use cookie_agent_protocol::SessionId;
+use cookie_agent_protocol::{AcpToolSearch, SessionId};
 use cookie_agent_runtime_api::protocol::{AgentMcpClosedParams, AgentMcpParams, method};
 use serde_json::{Value, json};
 
 use super::super::{Engine, Inner};
 use super::process::AgentProcess;
 use super::runner::LiveSession;
+use crate::deferred_tools::{DeferralMode, TOOL_CALL};
 use crate::runtime_snapshot::RuntimeAgent;
 use crate::runtimes::RuntimeClient;
 
 /// The name the agent knows cookie's MCP server by, in `session/new` and
 /// in the names it gives the server's tools (`mcp__cookie__<tool>`).
 pub(crate) const BRIDGE_SERVER: &str = "cookie";
+
+/// What `initialize` says where the deferred tools are served on demand
+/// (`docs/site/specs/acp-tools-on-demand.md`). Hosts that read server
+/// instructions show them; the groups themselves come with the agent's
+/// context.
+const ON_DEMAND_INSTRUCTIONS: &str = "Some of this server's tools are given on demand: `tool_search` finds them and gives their definitions, and `tool_call` runs one by name.";
 
 /// The MCP versions the server answers with, newest first; a client asking
 /// for another gets the first.
@@ -364,11 +371,17 @@ impl Engine {
                     .iter()
                     .find(|version| **version == asked)
                     .unwrap_or(&MCP_VERSIONS[0]);
-                Ok(json!({
+                let mut answer = json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": true}},
                     "serverInfo": {"name": BRIDGE_SERVER, "version": env!("CARGO_PKG_VERSION")},
-                }))
+                });
+                if self.acp_tool_search(&binding.agent.runtime, &binding.agent.agent)
+                    != AcpToolSearch::Agent
+                {
+                    answer["instructions"] = json!(ON_DEMAND_INSTRUCTIONS);
+                }
+                Ok(answer)
             }
             "ping" => Ok(json!({})),
             "tools/list" => {
@@ -445,9 +458,13 @@ impl Engine {
         self.tool_definitions(session, policy)
     }
 
-    /// The session's tools as the agent gets them.
-    fn bridge_tools(&self, binding: &BridgeBinding) -> Result<Vec<Value>, crate::EngineError> {
-        let policy = match self.bridge_run(binding) {
+    /// The policy the bridge's calls and lists go by: its run's, else the
+    /// one a run of its agent would have.
+    fn bridge_policy(
+        &self,
+        binding: &BridgeBinding,
+    ) -> Result<Arc<super::super::FrozenRunPolicy>, crate::EngineError> {
+        Ok(match self.bridge_run(binding) {
             Some((_, active)) => Arc::clone(&active.policy),
             None => {
                 let projection = self.inner.store.get(binding.session)?;
@@ -460,7 +477,22 @@ impl Engine {
                 let memory = self.memory_variables(binding.session);
                 Arc::new(self.freeze_root_selection(&selection, true, &memory)?.0)
             }
-        };
+        })
+    }
+
+    /// Everything the bridge's session is offered now, the deferred tools
+    /// its list leaves out included.
+    fn bridge_published(
+        &self,
+        binding: &BridgeBinding,
+    ) -> Result<super::super::PublishedToolSet, crate::EngineError> {
+        let policy = self.bridge_policy(binding)?;
+        self.published_tool_definitions(binding.session, &policy)
+    }
+
+    /// The session's tools as the agent gets them.
+    fn bridge_tools(&self, binding: &BridgeBinding) -> Result<Vec<Value>, crate::EngineError> {
+        let policy = self.bridge_policy(binding)?;
         Ok(self
             .bridged_tool_definitions(binding.session, &policy)?
             .into_iter()
@@ -585,6 +617,7 @@ impl Engine {
         binding: &BridgeBinding,
         bridge: &LiveSession,
         tool: &str,
+        run_tool: &str,
         named: Option<&str>,
     ) -> Result<Attribution, String> {
         let deadline = tokio::time::Instant::now() + REPORT_WAIT;
@@ -593,7 +626,7 @@ impl Engine {
             tokio::pin!(sighted);
             sighted.as_mut().enable();
             if let Some(found) = self.claim_sighting(bridge, tool, named)? {
-                return Ok(self.offer_to_subagent(binding, bridge, tool, found));
+                return Ok(self.offer_to_subagent(binding, bridge, run_tool, found));
             }
             if named.is_none() && !self.bridge_shared(bridge) {
                 return Ok(Attribution {
@@ -696,11 +729,9 @@ impl Engine {
             session,
             agent: binding.agent.clone(),
         };
-        let offered = self.bridge_tools(&subagent).is_ok_and(|tools| {
-            tools
-                .iter()
-                .any(|offered| offered.get("name").and_then(Value::as_str) == Some(tool))
-        });
+        let offered = self
+            .bridge_published(&subagent)
+            .is_ok_and(|published| published.tools.contains_key(tool));
         if offered {
             return Attribution {
                 session,
@@ -730,21 +761,37 @@ impl Engine {
             return failed("the call names no tool".to_owned());
         };
         // A tool the session's choices or rules took away since the agent
-        // fetched its list is refused, not run.
-        if !self.bridge_tools(binding).is_ok_and(|tools| {
-            tools
-                .iter()
-                .any(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
-        }) {
+        // fetched its list is refused, not run. Where nothing loads, a
+        // deferred tool the agent read about runs when called by name too.
+        let Some(published) = self.bridge_published(binding).ok().filter(|published| {
+            published.definitions.iter().any(|tool| tool.name == name)
+                || (published.mode == DeferralMode::Call
+                    && published.tools.contains_key(name)
+                    && !published.departed.contains(name))
+        }) else {
             return failed(format!("`{name}` is no longer available in this session"));
-        }
+        };
+        let arguments = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        // `tool_call` runs the tool it names: the agent reported a call of
+        // `tool_call`, and everything else is of that tool.
+        let (run_name, arguments) = if name == TOOL_CALL {
+            match super::super::tool_execution::unwrap_tool_call(&published, &arguments) {
+                Ok(unwrapped) => unwrapped,
+                Err(refusal) => return failed(refusal),
+            }
+        } else {
+            (name.to_owned(), arguments)
+        };
         let outside_turns =
             || failed("these tools can be called only during your turns".to_owned());
         let Some(bridge) = self.live_session(binding.session) else {
             return outside_turns();
         };
         let attribution = match self
-            .bridge_call_session(binding, &bridge, name, named_call(params))
+            .bridge_call_session(binding, &bridge, name, &run_name, named_call(params))
             .await
         {
             Ok(attribution) => attribution,
@@ -757,11 +804,9 @@ impl Engine {
         };
         let (reply, answer) = tokio::sync::oneshot::channel();
         let event = super::process::SessionEvent::BridgeCall {
-            name: name.to_owned(),
-            arguments: params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({})),
+            name: run_name,
+            reported: name.to_owned(),
+            arguments,
             call: attribution.call,
             for_subagent: attribution.for_subagent,
             reply,

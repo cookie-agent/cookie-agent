@@ -670,6 +670,7 @@ async fn a_runtimes_acp_agents_are_set_listed_renamed_and_removed() {
         env: std::collections::BTreeMap::new(),
         description: "Claude Code".into(),
         enabled: true,
+        tool_search: None,
     };
     let listed = engine
         .set_runtime_agent(labpc.clone(), claude.clone(), definition)
@@ -722,6 +723,7 @@ async fn an_acp_agent_for_every_runtime_is_global_and_a_runtimes_own_wins() {
         env: std::collections::BTreeMap::new(),
         description: String::new(),
         enabled,
+        tool_search: None,
     };
     let listed = engine
         .set_runtime_agent(

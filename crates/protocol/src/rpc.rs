@@ -813,6 +813,36 @@ pub struct RuntimeAgentDeclaration {
     pub documents: Vec<String>,
 }
 
+/// Who searches an ACP agent's tools (client protocol 1.116.0;
+/// `docs/site/specs/acp-tools-on-demand.md`). A value this build does not
+/// know reads as `unknown`, which a declaration cannot be set to.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[schemars(extend("x-open" = true))]
+pub enum AcpToolSearch {
+    /// The agent's harness searches its own tools: cookie's MCP bridge
+    /// lists every tool.
+    Agent,
+    /// The bridge serves deferred tools on demand, through `tool_search`
+    /// and `tool_call`.
+    #[default]
+    Cookie,
+    #[serde(other)]
+    Unknown,
+}
+
+impl AcpToolSearch {
+    /// The value `config.toml` takes, `None` for [`Self::Unknown`].
+    #[must_use]
+    pub const fn as_str(self) -> Option<&'static str> {
+        match self {
+            Self::Agent => Some("agent"),
+            Self::Cookie => Some("cookie"),
+            Self::Unknown => None,
+        }
+    }
+}
+
 /// What an ACP agent declaration sets.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct AcpAgentDefinition {
@@ -829,6 +859,10 @@ pub struct AcpAgentDefinition {
     /// never expires; client protocol 1.78.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_ttl: Option<String>,
+    /// Who searches its tools; absent is the default, `cookie` (client
+    /// protocol 1.116.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_search: Option<AcpToolSearch>,
 }
 
 /// `runtimes.agents.set` (client protocol 1.37.0): adds the declaration

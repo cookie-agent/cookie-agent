@@ -745,6 +745,12 @@ impl<'de> Deserialize<'de> for ToolEmittedMessage {
         Self::new(wire.role, wire.content).map_err(serde::de::Error::custom)
     }
 }
+/// The key of a tool result's `metadata` that lists the providers whose
+/// instructions the result carried, as `tool_search` records where it
+/// returns definitions instead of loading (tools on demand): the next
+/// result does not repeat them.
+pub const TOOL_RESULT_INSTRUCTED_PROVIDERS: &str = "instructed_providers";
+
 /// A tool result as sessions store it and clients receive it. `display` is
 /// what clients show, a list of display blocks sharing one 64 KiB budget;
 /// empty means nothing to show. A session log stores the display's text that
@@ -3290,6 +3296,11 @@ pub enum EventPayload {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[schemars(length(max = 1024))]
         removed: Vec<AnnouncedToolGroup>,
+        /// Nothing loads these tools: the model reads a definition with
+        /// `tool_search` and runs it with `tool_call` (client protocol
+        /// 1.116.0).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        via_tool_call: bool,
     },
     /// Tools the round declares up front that left mid-round, on one
     /// machine or everywhere, and ones that came back while still declared
@@ -4249,7 +4260,7 @@ impl EventPayload {
             {
                 return Err(EventSchemaError::InvalidModelTools);
             }
-            Self::DeferredToolsAnnounced { added, removed }
+            Self::DeferredToolsAnnounced { added, removed, .. }
                 if added.len() + removed.len() > MAX_MODEL_TOOL_NAMES
                     || !added.iter().chain(removed).all(AnnouncedToolGroup::valid) =>
             {

@@ -212,7 +212,8 @@ time it ran:
 
 - **`on`:** offered, eager or deferred as the defaults decide.
 - **`deferred`:** offered deferred, loaded with `tool_search`. On a model
-  that does not defer, and for an ACP agent, it is `on`.
+  that does not defer, and for an ACP agent whose harness searches its own
+  tools, it is `on`.
 - **`off`:** not offered.
 
 `on` and `deferred` both override the deferral defaults: `on` sends the
@@ -431,7 +432,10 @@ exa_web_search_exa
   `claude.md` and `codex.md` (`hide_tools: [read, write, edit, bash,
   webfetch]`) become `tool_groups: {coding: off, web: off}`, the same
   effect on every machine, since routed tools share one name.
-- **`deferred` is `on`:** the harness chooses its own deferral.
+- **`deferred` is `on`** for an agent declared `tool_search = "agent"`,
+  whose harness chooses its own deferral. Any other agent finds a deferred
+  group with `tool_search` ([tools on demand](acp-tools-on-demand.md),
+  2026-12-01).
 - **The notice** (section 8.2) reaches the agent ahead of its next prompt,
   as `<machines_changed>` does.
 

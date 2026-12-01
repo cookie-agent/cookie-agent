@@ -6,6 +6,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use cookie_agent_identity::{AgentId, RuntimeId};
+use cookie_agent_protocol::AcpToolSearch;
 use serde::Deserialize;
 
 use crate::{ConfigError, McpConfig, McpOAuthConfig, McpServerConfig, ShellEnvironmentOverride};
@@ -78,6 +79,7 @@ pub(crate) struct RawAcpAgent {
     description: Option<String>,
     enabled: Option<bool>,
     cache_ttl: Option<String>,
+    tool_search: Option<String>,
 }
 
 /// One ACP agent a runtime hosts (`docs/site/specs/acp-agents.md`
@@ -96,9 +98,20 @@ pub struct AcpAgentConfig {
     /// `"0s"` never expires): set, cookie compacts its idle sessions before
     /// expiry (`docs/site/specs/cache-aware-idle.md` section 4.4).
     pub cache_ttl: Option<String>,
+    /// Who searches its tools, as authored: `agent` or `cookie`
+    /// (`docs/site/specs/acp-tools-on-demand.md`). Not authored is
+    /// [`AcpToolSearch::Cookie`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_search: Option<AcpToolSearch>,
 }
 
 impl AcpAgentConfig {
+    /// Who searches its tools.
+    #[must_use]
+    pub fn tool_search_mode(&self) -> AcpToolSearch {
+        self.tool_search.unwrap_or_default()
+    }
+
     /// [`Self::cache_ttl`] as a duration; zero is a cache that never
     /// expires.
     #[must_use]
@@ -505,6 +518,17 @@ fn validate_acp_agents(
                     ),
                 ));
             }
+            let tool_search = match agent.tool_search.as_deref() {
+                None => None,
+                Some("agent") => Some(AcpToolSearch::Agent),
+                Some("cookie") => Some(AcpToolSearch::Cookie),
+                Some(other) => {
+                    return Err(invalid(
+                        id,
+                        format!("{what}`tool_search` must be `agent` or `cookie`, not `{other}`"),
+                    ));
+                }
+            };
             Ok((
                 agent_id,
                 AcpAgentConfig {
@@ -513,6 +537,7 @@ fn validate_acp_agents(
                     description,
                     enabled: agent.enabled.unwrap_or(true),
                     cache_ttl: agent.cache_ttl,
+                    tool_search,
                 },
             ))
         })

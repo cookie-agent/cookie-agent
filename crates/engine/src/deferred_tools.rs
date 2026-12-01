@@ -22,15 +22,40 @@ use crate::runtimes::SourcedProvider;
 
 pub(crate) mod record;
 
-/// The loader tool: finds and loads deferred tools.
+/// The loader tool: finds deferred tools, and loads them where the model
+/// can.
 pub(crate) const TOOL_SEARCH: &str = "tool_search";
+/// Runs a deferred tool by name where nothing can load one (tools on
+/// demand, `docs/site/specs/acp-tools-on-demand.md`).
+pub(crate) const TOOL_CALL: &str = "tool_call";
 /// The retired loader that loaded deferred tools by name; history written
 /// before `tool_search` loaded holds its calls.
 pub(crate) const LEGACY_TOOL_LOAD: &str = "tool_load";
 
-/// Whether `name` is a loader tool, the retired one included.
+/// Whether `name` is one of the tools that stand in for deferred ones, the
+/// retired loader included.
 pub(crate) fn is_loader(name: &str) -> bool {
+    matches!(name, TOOL_SEARCH | TOOL_CALL | LEGACY_TOOL_LOAD)
+}
+
+/// Whether the calls of `name` only load tools, so their results say
+/// nothing once the tools are folded.
+pub(crate) fn loads_tools(name: &str) -> bool {
     matches!(name, TOOL_SEARCH | LEGACY_TOOL_LOAD)
+}
+
+/// How a request offers the tools the policy defers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DeferralMode {
+    /// Nothing is deferred: every tool is declared (an ACP agent whose
+    /// harness searches its own tools, or no loader tool to stand in).
+    Off,
+    /// The model loads deferred tools: they are declared deferred, and
+    /// `tool_search` loads them.
+    Load,
+    /// Nothing loads them: they are left out of the request, `tool_search`
+    /// gives their definitions, and `tool_call` runs them.
+    Call,
 }
 
 /// The deferral policy: whether a composed tool is deferred on a model that
@@ -176,9 +201,14 @@ pub(crate) struct DeferralView {
     pub(crate) deferred: Vec<std::sync::Arc<DeferredEntry>>,
     pub(crate) eager: BTreeSet<String>,
     pub(crate) loaded: BTreeSet<String>,
-    /// The rendered prompt sections of each deferred provider none of whose
-    /// tools is loaded yet; the first load of one of its tools carries them.
+    /// The rendered prompt sections of each deferred provider the model has
+    /// not had them of; the first load of one of its tools carries them,
+    /// or where nothing loads, the first `tool_search` result that
+    /// describes one.
     pub(crate) sections: BTreeMap<ProviderKey, String>,
+    /// Nothing loads the deferred tools: `tool_search` gives definitions
+    /// and `tool_call` runs them.
+    pub(crate) via_call: bool,
 }
 
 /// A request's tools under deferral.
@@ -288,22 +318,32 @@ fn declared(definition: &RoundToolDefinition) -> Option<ToolDefinition> {
     Some(declared)
 }
 
-/// [`plan_reusing`] with no request before.
+/// [`plan_reusing`] with no request before, on a model that loads.
 #[cfg(test)]
 pub(crate) fn plan(
     candidates: Vec<Candidate>,
     loaders: &[ToolDefinition],
     fold: &DeferralFold,
 ) -> DeferralPlan {
-    plan_reusing(candidates, loaders, fold, &DeferralView::default())
+    plan_reusing(
+        candidates,
+        loaders,
+        fold,
+        &DeferralView::default(),
+        DeferralMode::Load,
+        false,
+    )
 }
 
-/// Plans a request's tools on a model that defers (sections 4, 7 and 8).
+/// Plans a request's tools under deferral (sections 4, 7 and 8), `mode`
+/// saying whether the model loads deferred tools or they run through
+/// `tool_call` (tools on demand).
 ///
 /// `candidates` are the composed tools, the loader tools excluded;
 /// `loaders` are the loader tools' definitions. The tool round comes from
-/// `fold`, or starts here when the log has none since its checkpoint. The
-/// view takes each deferred tool's entry from `previous`, the view of the
+/// `fold`, or starts here when the log has none since its checkpoint, with
+/// the loader tools when a tool is deferred or `keep_loaders`. The view
+/// takes each deferred tool's entry from `previous`, the view of the
 /// request before, while the tool is unchanged: a step copies no
 /// description or schema of a tool that stayed deferred.
 pub(crate) fn plan_reusing(
@@ -311,15 +351,20 @@ pub(crate) fn plan_reusing(
     loaders: &[ToolDefinition],
     fold: &DeferralFold,
     previous: &DeferralView,
+    mode: DeferralMode,
+    keep_loaders: bool,
 ) -> DeferralPlan {
+    let via_call = mode == DeferralMode::Call;
     let mut pending = Vec::new();
     // The round's record is borrowed, not copied, unless it changes here.
     let mut round: Cow<'_, [RoundToolDefinition]> = match &fold.round {
         Some(round) => Cow::Borrowed(&round.tools),
         None => {
-            // A round after a checkpoint declares the tools it folded.
+            // A round after a checkpoint declares the tools it folded; where
+            // nothing loads, one declares what an earlier model loaded.
             for candidate in candidates.iter_mut() {
-                candidate.deferred &= !fold.folded.contains(&candidate.definition.name);
+                candidate.deferred &= !fold.folded.contains(&candidate.definition.name)
+                    && !(via_call && fold.loaded.contains(&candidate.definition.name));
             }
             let mut tools = candidates
                 .iter()
@@ -333,7 +378,7 @@ pub(crate) fn plan_reusing(
                     )
                 })
                 .collect::<Vec<_>>();
-            if candidates.iter().any(|candidate| candidate.deferred) {
+            if keep_loaders || candidates.iter().any(|candidate| candidate.deferred) {
                 tools.extend(
                     loaders
                         .iter()
@@ -360,22 +405,30 @@ pub(crate) fn plan_reusing(
         .iter()
         .map(|tool| tool.name.clone())
         .collect::<BTreeSet<_>>();
-    let present = candidates
+    let all_present = candidates
         .iter()
         .map(|candidate| candidate.definition.name.clone())
         .collect::<HashSet<_>>();
+    let present = all_present.clone();
     let deferred_providers = deferred_providers(
         candidates
             .iter()
             .map(|candidate| (candidate.definition.name.as_str(), &candidate.provider)),
         &eager_names,
     );
+    let present = if via_call {
+        present
+    } else {
+        // Where tools load, one that left the deferred set is told as gone.
+        HashSet::new()
+    };
     // A tool not in the round is deferred: the policy defers it, or it
-    // arrived mid-round (section 8.2).
-    let deferred = candidates
+    // arrived mid-round (section 8.2). Where nothing loads, one an earlier
+    // model loaded is declared all the same, since the history calls it.
+    let (promoted, deferred): (Vec<_>, Vec<_>) = candidates
         .into_iter()
         .filter(|candidate| !eager_names.contains(&candidate.definition.name))
-        .collect::<Vec<_>>();
+        .partition(|candidate| via_call && fold.loaded.contains(&candidate.definition.name));
     if fold.round.is_some()
         && !deferred.is_empty()
         && !loaders.is_empty()
@@ -403,17 +456,43 @@ pub(crate) fn plan_reusing(
                 .and_then(|round| round.engine_build.clone()),
         });
     }
-    let mut definitions = Vec::with_capacity(round.len() + deferred.len());
+    let mut definitions = Vec::with_capacity(round.len() + promoted.len() + deferred.len());
     let mut departed = HashSet::new();
     let mut eager = BTreeSet::new();
+    // The stand-ins a round declares keep its record's descriptions, unless
+    // the model now reaches deferred tools another way than when the round
+    // started: then the request's own stand in.
+    let recorded_stand_ins = round
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .filter(|name| matches!(*name, TOOL_SEARCH | TOOL_CALL))
+        .collect::<BTreeSet<_>>();
+    let live_stand_ins = loaders
+        .iter()
+        .map(|loader| loader.name.as_str())
+        .collect::<BTreeSet<_>>();
+    let replace_stand_ins = !recorded_stand_ins.is_empty() && recorded_stand_ins != live_stand_ins;
     for tool in round.iter() {
+        if replace_stand_ins && matches!(tool.name.as_str(), TOOL_SEARCH | TOOL_CALL) {
+            continue;
+        }
         if let Some(definition) = declared(tool) {
             eager.insert(tool.name.clone());
             definitions.push(definition);
         }
-        if !present.contains(&tool.name) && !is_loader(&tool.name) {
+        if !all_present.contains(&tool.name) && !is_loader(&tool.name) {
             departed.insert(tool.name.clone());
         }
+    }
+    if replace_stand_ins {
+        for loader in loaders {
+            eager.insert(loader.name.clone());
+            definitions.push(loader.clone());
+        }
+    }
+    for candidate in promoted {
+        eager.insert(candidate.definition.name.clone());
+        definitions.push(candidate.definition);
     }
     let previous = previous
         .deferred
@@ -441,10 +520,13 @@ pub(crate) fn plan_reusing(
                 provider: candidate.provider,
             })
         }));
-        definitions.push(candidate.definition.deferred());
+        // Where nothing loads, a deferred tool is not declared at all.
+        if !via_call {
+            definitions.push(candidate.definition.deferred());
+        }
     }
     definitions.sort_by(|left, right| left.name.cmp(&right.name));
-    if let Some(announcement) = announcement(&entries, fold) {
+    if let Some(announcement) = announcement(&entries, fold, via_call, &present) {
         pending.push(announcement);
     }
     DeferralPlan {
@@ -456,6 +538,7 @@ pub(crate) fn plan_reusing(
             eager,
             loaded: fold.loaded.clone(),
             sections: BTreeMap::new(),
+            via_call,
         },
         deferred_providers,
     }
@@ -545,10 +628,17 @@ pub(crate) fn plan_eager(candidates: Vec<EagerCandidate>, fold: &DeferralFold) -
 
 /// The announcement of what became loadable and what left since the
 /// announcements `fold` adds up to; `None` when nothing changed (section 7.2).
-fn announcement(
+/// A tool of `present` has not left. A change of how deferred tools are
+/// reached (`via_call`) tells every group again, in the new wording.
+pub(crate) fn announcement(
     entries: &[std::sync::Arc<DeferredEntry>],
     fold: &DeferralFold,
+    via_call: bool,
+    present: &HashSet<String>,
 ) -> Option<EventPayload> {
+    let reworded = fold
+        .announced_via_tool_call
+        .is_some_and(|before| before != via_call);
     let mut loadable = BTreeMap::<&str, (&Group, BTreeSet<&str>)>::new();
     for entry in entries {
         if !fold.loaded.contains(&entry.name) {
@@ -565,7 +655,7 @@ fn announcement(
         .collect::<HashSet<_>>();
     let mut added = Vec::new();
     for (name, (group, tools)) in &loadable {
-        let known = fold.announced.get(*name);
+        let known = fold.announced.get(*name).filter(|_| !reworded);
         let new = tools
             .iter()
             .filter(|tool| known.is_none_or(|state| !state.tools.contains(**tool)))
@@ -594,7 +684,7 @@ fn announcement(
         let gone = state
             .tools
             .iter()
-            .filter(|tool| !declared.contains(tool.as_str()))
+            .filter(|tool| !declared.contains(tool.as_str()) && !present.contains(*tool))
             .cloned()
             .collect::<Vec<_>>();
         if !gone.is_empty() {
@@ -610,8 +700,11 @@ fn announcement(
             });
         }
     }
-    (!added.is_empty() || !removed.is_empty())
-        .then_some(EventPayload::DeferredToolsAnnounced { added, removed })
+    (!added.is_empty() || !removed.is_empty()).then_some(EventPayload::DeferredToolsAnnounced {
+        added,
+        removed,
+        via_tool_call: via_call,
+    })
 }
 
 /// The notice of the round's tools that left since the notices `fold` adds
