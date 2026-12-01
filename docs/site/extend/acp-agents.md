@@ -442,7 +442,9 @@ way: its pinned system prompt row shows the parts before the memory
 message) · claude` for an agent without one), and the memory row shows
 the memory.
 An agent's title that only repeats the start of what cookie put ahead of
-your first message names nothing: the session keeps cookie's title.
+your first message names nothing: the session keeps cookie's title. So
+does a title that is the session's own with ` (fork)` after it, which
+Claude Code gives the conversation cookie forks for it after a revert.
 
 ## Forking, reverting, and deleting a session
 

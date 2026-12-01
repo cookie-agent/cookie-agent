@@ -4935,6 +4935,19 @@ impl Engine {
         if projection.fold.titled_by_user() || projection.meta.title.as_ref() == Some(&title) {
             return Ok(());
         }
+        // Claude Code names a forked conversation after its source plus
+        // " (fork)", and its adapter publishes that at the fork's first turn.
+        // The fork cookie makes when a revert cuts into the conversation is
+        // no new session, so that name is not taken. A session cookie forks
+        // carries its own name, which the user-set check above keeps.
+        if projection
+            .meta
+            .title
+            .as_ref()
+            .is_some_and(|current| title.as_str().strip_suffix(" (fork)") == Some(current.as_str()))
+        {
+            return Ok(());
+        }
         let input_through_seq = self.inner.store.get(session)?.meta.last_event_seq;
         self.append(
             session,
