@@ -941,3 +941,19 @@ Phase 7 (no protocol change). Where the code differs:
 - **Compare** is a side-by-side table of lines; two texts too large to
   compare line by line show each whole.
 
+Phase 8 (no protocol change). Where the code differs:
+
+- **The last line** carries every question and state in one row: a
+  prompt first, then a delete's confirm, an edit's conflict, an
+  operation's conflict, the newest operation (for 30 seconds once it
+  ends), and the clipboard. There is no tray of operations.
+- **`e` opens the editor on a copy named like the file**, in a folder of
+  its own under the system's temporary folder, so the editor picks the
+  file's highlighting. A file with CRLF line endings or a byte-order mark
+  is edited and saved as it is.
+- **An operation's conflict on an upload** waits on the last line's
+  answer, which the upload sees by asking `files.ops`, then sends the item
+  again.
+- **The clipboard and the operations** are kept while the panel is
+  closed, for a paste into another folder or place later.
+

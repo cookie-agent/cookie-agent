@@ -825,6 +825,14 @@ impl App {
                 result,
             } => self.install_file_read(generation, path, result),
             RpcUpdate::FolderMade { result } => self.install_folder_made(result),
+            RpcUpdate::FilesChanged { result, reveal } => {
+                self.install_files_changed(result, reveal)
+            }
+            RpcUpdate::FilesOpStarted { op } => self.install_files_op(*op),
+            RpcUpdate::FileEditLoaded { result } => self.install_file_edit_loaded(result),
+            RpcUpdate::FileEditConflicted { conflict } => {
+                self.install_file_edit_conflict(conflict);
+            }
             RpcUpdate::ForwardShared { link } => self.install_forward_share(link),
             RpcUpdate::WebhookSaved { request, result } => {
                 self.install_webhook_save(*request, *result);
@@ -1354,6 +1362,9 @@ impl App {
         }
         if matches!(delivery, ClientDelivery::ForwardsChanged(_)) {
             self.poll_forwards();
+        }
+        if let ClientDelivery::FilesOpChanged(op) = &delivery {
+            self.install_files_op((**op).clone());
         }
         if let ClientDelivery::OnboardingChanged(status) = &delivery {
             self.note_onboarding_changed((**status).clone());

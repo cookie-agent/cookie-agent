@@ -908,6 +908,26 @@ for any other file its kind and size, which the web page shows in full
 | `r` | List the folder again |
 | Esc | Close the panel |
 
+On a daemon of client protocol 1.115 or later, the panel also changes
+files. An action acts on the rows `Space` marked (`*` before the name), or
+on the highlighted row:
+
+| Key | Action |
+|---|---|
+| `Space` | Mark or unmark the highlighted row, and move down |
+| `e` | Edit the highlighted text file (up to 8 MiB) in `$VISUAL` or `$EDITOR`; it is saved when the editor exits with changes, only if the file still holds what was opened. If it changed meanwhile, the last line asks: `r` reload (drops yours), `o` overwrite, `k` keep your text in a file on this computer, whose path it shows |
+| `R` | Rename the highlighted row, on the last line |
+| `n` / `N` | Make a folder (and open it) or an empty file, named on the last line |
+| `D` or Delete | Delete for good, after a confirm that names what goes: `y` deletes, anything else keeps |
+| `c` / `x` | Copy or cut the rows; the last line shows what is held |
+| `p` | Paste into the folder shown, which may be on another place (`m`): a copy, or for a cut a move whose sources go only once each copy is complete and checked |
+| `U` | Upload a file or folder of this computer, typed on the last line, into the folder shown |
+
+Copies, moves, and uploads run in the daemon, and the last line shows the
+newest with its progress. When an item's name is taken it asks there:
+`r` replace (merge, for a folder), `k` keep both (`name (2)`), `s` skip,
+or `R`, `K`, `S` for every later one.
+
 A click selects a row and a second click opens it; the wheel moves through
 the listing, or scrolls the preview under it. The path a file tool's
 title row names (a read, a write, an edit) is a link: a click opens

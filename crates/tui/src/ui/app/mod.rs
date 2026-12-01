@@ -18,6 +18,7 @@ pub(in crate::ui) mod config_panel;
 pub(in crate::ui) mod cron_panel;
 mod draw;
 mod emoji_backend;
+pub(in crate::ui) mod files_manage_panel;
 pub(in crate::ui) mod files_panel;
 pub(in crate::ui) mod forward_panel;
 mod keys;
@@ -1057,9 +1058,14 @@ pub struct App {
     pub(super) pending_webhook_editor: Option<webhook_panel::WebhookEditRequest>,
     /// The daemon's forwards, read on connect and on every change.
     pub(super) forward_panel: forward_panel::ForwardPanelState,
-    pub(super) files_panel: files_panel::FilesPanelState,
+    /// Boxed: the panel's state is large, and an `App` lives on the stack
+    /// in tests.
+    pub(super) files_panel: Box<files_panel::FilesPanelState>,
     /// A new forward's form the event loop opens in the editor next.
     pub(super) pending_forward_editor: Option<forward_panel::ForwardEditRequest>,
+    /// A file `/files` opens in the editor, read and waiting for the
+    /// terminal.
+    pub(super) pending_file_editor: Option<Box<files_manage_panel::FileEditRequest>>,
     /// Ctrl+Z asked the event loop to suspend the TUI (Unix job control).
     pub(super) pending_suspend: bool,
     pub(super) goal_focus: Option<GoalBarAction>,
@@ -1502,6 +1508,24 @@ pub(in crate::ui) enum RpcUpdate {
     /// The folder picker made a folder: its path.
     FolderMade {
         result: Result<String, String>,
+    },
+    /// A rename, new file, delete, or save landed: what it did, and an
+    /// entry to highlight.
+    FilesChanged {
+        result: Result<String, String>,
+        reveal: Option<String>,
+    },
+    /// A copy, move, or upload started.
+    FilesOpStarted {
+        op: Box<cookie_agent_protocol::FilesOp>,
+    },
+    /// A file read whole for the editor.
+    FileEditLoaded {
+        result: Result<Box<files_manage_panel::FileEditRequest>, String>,
+    },
+    /// A save from the editor found the file changed on disk.
+    FileEditConflicted {
+        conflict: Box<files_manage_panel::FileEditConflict>,
     },
     /// A share link to a forward was made: its address.
     ForwardShared {
@@ -1951,8 +1975,9 @@ impl App {
             webhook_panel: webhook_panel::WebhookPanelState::default(),
             pending_webhook_editor: None,
             forward_panel: forward_panel::ForwardPanelState::default(),
-            files_panel: files_panel::FilesPanelState::default(),
+            files_panel: Box::default(),
             pending_forward_editor: None,
+            pending_file_editor: None,
             pending_suspend: false,
             goal_focus: None,
             picker_state: ListState::default().with_selected(Some(0)),
@@ -2547,7 +2572,11 @@ async fn event_loop(
             (None, Some(request), _, _) => Some(EditorJob::Memory(request)),
             (None, None, Some(request), _) => Some(EditorJob::Cron(Box::new(request))),
             (None, None, None, Some(request)) => Some(EditorJob::Webhook(Box::new(request))),
-            (None, None, None, None) => app.pending_forward_editor.take().map(EditorJob::Forward),
+            (None, None, None, None) => app
+                .pending_forward_editor
+                .take()
+                .map(EditorJob::Forward)
+                .or_else(|| app.pending_file_editor.take().map(EditorJob::File)),
         };
         if let Some(job) = editing {
             drop(events);
@@ -2568,6 +2597,9 @@ async fn event_loop(
                 EditorJob::Forward(request) => {
                     edit_blocking(|| config_panel::run_editor("forward.txt", &request.text))
                 }
+                EditorJob::File(request) => {
+                    edit_blocking(|| run_file_editor(&request.path, &request.text))
+                }
             };
             let resumed = resume_terminal().context("resume the terminal");
             // Clear before the event stream reads stdin again, so it cannot
@@ -2582,6 +2614,7 @@ async fn event_loop(
                 EditorJob::Cron(request) => app.finish_cron_edit(*request, edited),
                 EditorJob::Webhook(request) => app.finish_webhook_edit(*request, edited),
                 EditorJob::Forward(request) => app.finish_forward_edit(request, edited),
+                EditorJob::File(request) => app.finish_file_edit(*request, edited),
             }
             render.mark_immediate();
         }
@@ -2762,6 +2795,31 @@ enum EditorJob {
     Cron(Box<cron_panel::CronEditRequest>),
     Webhook(Box<webhook_panel::WebhookEditRequest>),
     Forward(forward_panel::ForwardEditRequest),
+    File(Box<files_manage_panel::FileEditRequest>),
+}
+
+/// Runs the editor on `text` in a temporary file named like `path`, so the
+/// editor highlights it as it would the file.
+fn run_file_editor(path: &str, text: &str) -> Result<String, String> {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file.txt".to_owned());
+    let folder = tempfile::Builder::new()
+        .prefix("cookie-edit-")
+        .tempdir()
+        .map_err(|error| format!("create a folder to edit in: {error}"))?;
+    let file = folder.path().join(&name);
+    std::fs::write(&file, text.as_bytes())
+        .map_err(|error| format!("write the file to edit: {error}"))?;
+    let editor = cookie_agent_protocol::editor::editor();
+    let status = cookie_agent_protocol::editor::editor_command(&editor, &file)
+        .status()
+        .map_err(|error| format!("run the editor `{editor}`: {error}"))?;
+    if !status.success() {
+        return Err(format!("the editor `{editor}` exited with {status}"));
+    }
+    std::fs::read_to_string(&file).map_err(|error| format!("read the edited file: {error}"))
 }
 
 /// Runs the editor, letting the runtime's other work go on meanwhile when it

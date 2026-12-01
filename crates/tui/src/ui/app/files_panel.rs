@@ -42,8 +42,14 @@ pub(in crate::ui) enum FilesPrompt {
     Filter,
     /// `g`: a folder to go to.
     Path,
-    /// `n` in the folder picker: a new folder's name.
+    /// `n`: a new folder's name.
     NewFolder,
+    /// `R`: the highlighted entry's new name (client protocol 1.115).
+    Rename,
+    /// `N`: a new file's name.
+    NewFile,
+    /// `U`: a file or folder of this computer to upload.
+    Upload,
 }
 
 /// The folder picker's errand: the *Attach* form's workspace field gets
@@ -113,6 +119,18 @@ pub(in crate::ui) struct FilesPanelState {
     /// Answers to an older request are dropped.
     pub(in crate::ui) generation: u64,
     pub(in crate::ui) last_click: Option<(usize, Instant)>,
+    /// The rows Space marked, by name.
+    pub(in crate::ui) marked: Vec<String>,
+    /// The entry a rename prompt renames.
+    pub(in crate::ui) renaming: Option<String>,
+    /// The entries a delete waits on `y` for.
+    pub(in crate::ui) confirm_delete: Option<Vec<String>>,
+    /// What `c` or `x` took, kept while the panel is closed.
+    pub(in crate::ui) clipboard: Option<super::files_manage_panel::FilesClip>,
+    /// Copies, moves, and uploads, newest first, from `files.op.changed`.
+    pub(in crate::ui) ops: Vec<cookie_agent_protocol::FilesOp>,
+    /// An editor's save that found the file changed on disk.
+    pub(in crate::ui) edit_conflict: Option<Box<super::files_manage_panel::FileEditConflict>>,
 }
 
 /// The panel's rows and regions this frame, which clicks and hovers use.
@@ -248,10 +266,15 @@ impl App {
             return false;
         }
         let machines = self.files_panel.machines.take();
-        self.files_panel = FilesPanelState {
-            workspaces: self.session_file_places(),
+        let clipboard = self.files_panel.clipboard.take();
+        let ops = std::mem::take(&mut self.files_panel.ops);
+        let workspaces = self.session_file_places();
+        *self.files_panel = FilesPanelState {
+            workspaces,
             machines,
             pick,
+            clipboard,
+            ops,
             ..FilesPanelState::default()
         };
         self.modal = Modal::Files;
@@ -749,6 +772,9 @@ impl App {
                         }
                     }
                     FilesPrompt::NewFolder => self.make_picked_folder(input.as_str()),
+                    FilesPrompt::Rename | FilesPrompt::NewFile | FilesPrompt::Upload => {
+                        self.submit_files_change_prompt(prompt, input.as_str());
+                    }
                 },
                 _ => {
                     edit_plain_input(&mut input, key);
@@ -761,6 +787,9 @@ impl App {
                     self.files_panel.prompt = Some((prompt, input));
                 }
             }
+            return;
+        }
+        if self.files_panel.choosing_place.is_none() && self.handle_files_change_key(key) {
             return;
         }
         if let Some(index) = self.files_panel.choosing_place {
@@ -880,9 +909,44 @@ impl App {
                 self.files_panel.folder(),
                 self.files_panel.home(),
             )),
-            FilesPrompt::NewFolder => {}
+            FilesPrompt::NewFolder
+            | FilesPrompt::Rename
+            | FilesPrompt::NewFile
+            | FilesPrompt::Upload => {}
         }
         self.files_panel.prompt = Some((prompt, input));
+    }
+
+    /// Opens prompt `prompt` holding `initial`.
+    pub(super) fn begin_files_prompt_with(&mut self, prompt: FilesPrompt, initial: String) {
+        let mut input = InputState::default();
+        input.set_buffer(initial);
+        self.files_panel.prompt = Some((prompt, input));
+    }
+
+    /// The highlighted entry's name.
+    pub(super) fn files_highlighted_name(&self) -> Option<String> {
+        match self.selected_files_row() {
+            Some(FilesRow::Entry(entry)) => Some(entry.name),
+            _ => None,
+        }
+    }
+
+    /// The highlighted entry's name, when it is a file.
+    pub(super) fn files_highlighted_file(&self) -> Option<String> {
+        match self.selected_files_row() {
+            Some(FilesRow::Entry(entry)) if !is_folder(&entry) => Some(entry.name),
+            _ => None,
+        }
+    }
+
+    pub(super) fn files_panel_row_count(&self) -> usize {
+        self.files_panel.rows().len()
+    }
+
+    /// Lists folder `path` again.
+    pub(super) fn files_list_again(&mut self, path: String) {
+        self.list_files_at(path);
     }
 
     fn choose_files_place(&mut self, index: usize) {
@@ -1011,14 +1075,32 @@ impl App {
             area,
         );
         // The bottom row of the inside asks, while a prompt is up.
-        let (body, prompt_row) = if self.files_panel.prompt.is_some() && inner.height > 2 {
-            (
-                Rect::new(inner.x, inner.y, inner.width, inner.height - 1),
-                Some(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1)),
-            )
-        } else {
-            (inner, None)
-        };
+        // The last row says what is pending: a prompt, a question, the
+        // clipboard, or an operation.
+        let note = self.files_note();
+        let (body, prompt_row) =
+            if (self.files_panel.prompt.is_some() || note.is_some()) && inner.height > 2 {
+                (
+                    Rect::new(inner.x, inner.y, inner.width, inner.height - 1),
+                    Some(Rect::new(inner.x, inner.bottom() - 1, inner.width, 1)),
+                )
+            } else {
+                (inner, None)
+            };
+        if let (Some(row), None, Some((note, loud))) = (prompt_row, &self.files_panel.prompt, &note)
+        {
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate_with_ellipsis(note, usize::from(row.width)),
+                    if *loud {
+                        self.theme.heading()
+                    } else {
+                        self.theme.muted()
+                    },
+                ))),
+                row,
+            );
+        }
         if let Some(index) = self.files_panel.choosing_place {
             self.render_files_places(frame, body, index);
         } else {
@@ -1056,6 +1138,9 @@ impl App {
                 FilesPrompt::Filter => "Filter: ",
                 FilesPrompt::Path => "Go to: ",
                 FilesPrompt::NewFolder => "New folder: ",
+                FilesPrompt::Rename => "New name: ",
+                FilesPrompt::NewFile => "New file: ",
+                FilesPrompt::Upload => "Upload from this computer: ",
             };
             let text = input.as_str();
             let before = UnicodeWidthStr::width(&text[..input.cursor_byte().min(text.len())]);
@@ -1074,12 +1159,83 @@ impl App {
         }
     }
 
+    /// What the last row says when no prompt is up, and whether it asks.
+    fn files_note(&self) -> Option<(String, bool)> {
+        if let Some(names) = &self.files_panel.confirm_delete {
+            return Some((
+                format!(
+                    "Delete {}? It cannot be undone: y deletes, anything else keeps.",
+                    if names.len() == 1 {
+                        names[0].clone()
+                    } else {
+                        format!("{} items", names.len())
+                    }
+                ),
+                true,
+            ));
+        }
+        if let Some(conflict) = &self.files_panel.edit_conflict {
+            return Some((
+                format!(
+                    "{} changed on disk: r reload · o overwrite · k keep my copy",
+                    conflict.request.path
+                ),
+                true,
+            ));
+        }
+        if let Some(op) = self.files_conflict()
+            && let Some(conflict) = &op.conflict
+        {
+            return Some((
+                format!(
+                    "{} exists: r replace · k keep both · s skip (R K S for all)",
+                    conflict.path
+                ),
+                true,
+            ));
+        }
+        if let Some(op) = self.files_panel.ops.first() {
+            let running = !matches!(
+                op.state,
+                cookie_agent_protocol::FilesOpState::Done
+                    | cookie_agent_protocol::FilesOpState::Failed
+                    | cookie_agent_protocol::FilesOpState::Cancelled
+            );
+            if running
+                || op.ended_at.is_some_and(|ended| {
+                    jiff::Timestamp::now().as_second() - ended.as_second() < 30
+                })
+            {
+                return Some((super::files_manage_panel::op_line(op), false));
+            }
+        }
+        self.files_panel.clipboard.as_ref().map(|clip| {
+            (
+                format!(
+                    "{} {} from {} {}: p pastes here",
+                    if clip.names.len() == 1 {
+                        clip.names[0].clone()
+                    } else {
+                        format!("{} items", clip.names.len())
+                    },
+                    if clip.cut { "cut" } else { "copied" },
+                    clip.place.label(),
+                    clip.folder
+                ),
+                false,
+            )
+        })
+    }
+
     fn files_hint(&self) -> String {
         if let Some((prompt, _)) = &self.files_panel.prompt {
             return match prompt {
                 FilesPrompt::Filter => "Enter: keep · Esc: clear".into(),
                 FilesPrompt::Path => "Enter: go · Esc: back".into(),
                 FilesPrompt::NewFolder => "Enter: make it and open it · Esc: back".into(),
+                FilesPrompt::Rename => "Enter: rename · Esc: back".into(),
+                FilesPrompt::NewFile => "Enter: make it · Esc: back".into(),
+                FilesPrompt::Upload => "a file or folder path · Enter: upload · Esc: back".into(),
             };
         }
         if self.files_panel.choosing_place.is_some() {
@@ -1091,6 +1247,9 @@ impl App {
         if self.files_panel.preview_focus {
             return "↑↓ scroll · Esc back to the list · y copy path · i insert · o open in web"
                 .into();
+        }
+        if self.daemon_changes_files() {
+            return "Enter open · ⌫ up · Space mark · e edit · R rename · n/N new · D delete · c/x/p · U upload · / filter · m place · y copy · o web · Esc".into();
         }
         "Enter open · ⌫ up · / filter · . hidden · m place · g path · y copy · i insert · o web · r refresh · Esc".into()
     }
@@ -1200,7 +1359,13 @@ impl App {
                 .files
                 .rows
                 .push((Rect::new(area.x, y, area.width, 1), index));
-            let marker = if index == selected { "›" } else { " " };
+            let marked = matches!(row, FilesRow::Entry(entry) if self.files_panel.marked.contains(&entry.name));
+            let marker = match (index == selected, marked) {
+                (true, true) => "›*",
+                (true, false) => "› ",
+                (false, true) => " *",
+                (false, false) => "  ",
+            };
             let (name, detail) = match row {
                 FilesRow::UseThis => (". (use this folder)".to_owned(), String::new()),
                 FilesRow::Entry(entry) => {
