@@ -2390,6 +2390,7 @@ impl StateStore {
             | ClientDelivery::CronsChanged(_)
             | ClientDelivery::WebhooksChanged(_)
             | ClientDelivery::ForwardsChanged(_)
+            | ClientDelivery::FilesOpChanged(_)
             | ClientDelivery::NotificationsChanged(_)
             | ClientDelivery::DaemonRestarting(_)
             | ClientDelivery::DaemonStatus(_) => DeliveryOutcome::Applied,

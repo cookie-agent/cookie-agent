@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "FileKind": {
+      "description": "What a link leads to.",
+      "enum": [
+        "file",
+        "folder"
+      ],
+      "type": "string"
+    },
+    "FilesOp": {
+      "description": "A copy, move, or upload, as `files.ops` lists it and\n`files.op.changed` announces it.",
+      "properties": {
+        "bytes_done": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_total": {
+          "description": "Absent while a folder's size is unknown.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "conflict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilesOpConflict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current": {
+          "description": "The item being worked on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failures": {
+          "items": {
+            "$ref": "#/$defs/FilesOpFailure"
+          },
+          "type": "array"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilesOpPlace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent for an upload, whose items come from the client."
+        },
+        "items_done": {
+          "description": "Items in place, skipped, or failed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items_total": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/FilesOpKind"
+        },
+        "op": {
+          "description": "`fop_` and 12 hex digits.",
+          "type": "string"
+        },
+        "skipped": {
+          "default": 0,
+          "description": "Items left out by a `skip`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/FilesOpState"
+        },
+        "to": {
+          "$ref": "#/$defs/FilesOpPlace"
+        }
+      },
+      "required": [
+        "op",
+        "kind",
+        "state",
+        "to",
+        "items_total",
+        "items_done",
+        "bytes_done",
+        "started_at"
+      ],
+      "type": "object"
+    },
+    "FilesOpConflict": {
+      "description": "An item whose destination exists.",
+      "properties": {
+        "item": {
+          "description": "The source item: a path, or an upload's relative path.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileKind"
+        },
+        "path": {
+          "description": "What is at the destination.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "path",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "FilesOpFailure": {
+      "description": "An item that failed.",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "error"
+      ],
+      "type": "object"
+    },
+    "FilesOpKind": {
+      "description": "What an operation does.",
+      "enum": [
+        "copy",
+        "move",
+        "upload"
+      ],
+      "type": "string"
+    },
+    "FilesOpPlace": {
+      "description": "One side of an operation, as clients show it.",
+      "properties": {
+        "machine": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The destination folder, or for a copy or move the sources' first\npath.",
+          "type": "string"
+        },
+        "runtime": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runtime",
+        "path"
+      ],
+      "type": "object"
+    },
+    "FilesOpState": {
+      "description": "Where an operation is.",
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "conflict",
+          "description": "Waiting on `files.op.resolve` for [`FilesOp::conflict`].",
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "Every item is in place, skipped, or failed.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It stopped: a failure no item could go on after, or an upload whose\nconnection closed.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "ops": {
+      "description": "Newest first.",
+      "items": {
+        "$ref": "#/$defs/FilesOp"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ops"
+  ],
+  "title": "FilesOpsResult",
+  "type": "object"
+}

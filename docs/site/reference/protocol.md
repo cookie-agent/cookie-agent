@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `1.114.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `1.115.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -377,6 +377,14 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `files.write` | `machine` or `runtime`, `path`, `data` (base64, at most 8 MiB decoded), `expect?`: `{ sha256 }` or `{ absent: true }` (since 1.114.0) | `path`, `sha256`, `size`, `modified?` |
 | `files.rename` | `machine` or `runtime`, `path`, `name` (the new name in the same folder; since 1.114.0) | `path` |
 | `files.remove` | `machine` or `runtime`, `paths` (1 to 64; since 1.114.0) | `removed`, and `failed?`: `{ path, error }` |
+| `files.copy` | `from`: `{ machine or runtime, paths }` (1 to 64); `to`: `{ machine or runtime, path }`, a folder (since 1.115.0) | The `op` (`FilesOp`) |
+| `files.move` | As `files.copy` (since 1.115.0) | The `op` |
+| `files.upload.begin` | `to`: `{ machine or runtime, path }`; `items`: `{ path, size }`, each path relative to `to` (since 1.115.0) | The `op`, and `urls`: one `PUT` address per item |
+| `files.upload.chunk` | `op`, `item`, `offset`, `data` (base64, at most 1 MiB; since 1.115.0) | `{}` |
+| `files.upload.finish` | `op`, `item` (since 1.115.0) | `path?`, absent for a skipped item |
+| `files.op.resolve` | `op`, `choice` (`replace`, `keep_both`, `skip`), `all?` (since 1.115.0) | `{}` |
+| `files.op.cancel` | `op` (since 1.115.0) | `{}` |
+| `files.ops` | (since 1.115.0) | `ops`: those running and those that ended in the last hour, newest first |
 | `artifact.thumbnail` | Session ID, `sha256` (since 1.105.0; see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
 | `attachment.delivery` | Session ID, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (since 1.105.0; see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
 | `assets.list` | `store` (since 1.67.0; see [Assets](#assets)) | The store's `assets`, newest first |
@@ -1077,6 +1085,35 @@ applies: the user acts.
   stayed. Clients ask before they send it.
 - **Changing** needs a runtime of runtime protocol 1.21.0; an older one
   answers `files_unavailable`. The daemon log has a line for every change.
+- **Operations** (since 1.115.0) take time and run in the daemon:
+  `files.copy` and `files.move` put each source into the `to` folder under
+  its own name, and `files.upload.begin` the client's files under their
+  relative paths. Within one runtime a copy is the runtime's own copy and a
+  move a rename; between runtimes, or a move across devices, the daemon
+  relays the bytes as `transfer` does, checking each item's SHA-256, and a
+  move removes its source only once the copy is in place. A `FilesOp` has
+  `op` (`fop_` and 12 hex digits), `kind` (`copy`, `move`, `upload`),
+  `state` (`running`, `conflict`, `done`, `failed`, `cancelled`), `from?`
+  and `to` (`machine?`, `runtime`, `path`), `items_total`, `items_done`,
+  `bytes_total?`, `bytes_done`, `current?`, `conflict?`, `failures`
+  (`item`, `error`), `skipped`, `started_at`, and `ended_at?`. Every owner
+  connection gets **`files.op.changed`** with the whole `FilesOp` on each
+  change of state and at most four times a second as bytes move.
+- **Conflicts:** an item whose name is taken in the destination pauses
+  the operation in `conflict`, naming the item, the `path` there, and its
+  `kind`, until `files.op.resolve` answers: `replace` replaces the file or
+  merges into the folder, `keep_both` names the new item `name (2).ext`,
+  `skip` leaves it out; `all` answers every later conflict the same way.
+  `files.op.cancel` stops an operation; what was put in place stays, and
+  a partly written item is removed.
+- **Uploads** send each item's bytes with `PUT` to its URL (`m/up/<op>/
+  <item>/<key>` from the daemon's root, keyed with the daemon token), from
+  the page's own origin: `201` with the path once it is in place, `204`
+  for a skipped item, and `409` while its name is taken and nobody has
+  answered; once answered, the client sends it again. Without HTTP, it
+  sends `files.upload.chunk` in order and then `files.upload.finish`. An
+  upload belongs to its connection and fails when that closes; a copy or
+  move belongs to the daemon and outlives its connection.
 - **`session`** (since 1.113.0, every `files.*` request): with `runtime`,
   a runtime that runs one process per session tree (a temporary runtime)
   is reached in that tree's process, and its `/m/` URLs name it as
@@ -2064,6 +2101,7 @@ subscriptions to the deleted sessions end with them: no further
 | `crons.changed` | A cron job was created, changed, fired, or deleted; an empty object |
 | `webhooks.changed` | A webhook was created, changed, received an event, or was deleted; an empty object |
 | `forwards.changed` | A forward was made, changed, or deleted, or its status or counts moved, at most once a second (since 1.109.0); an empty object |
+| `files.op.changed` | A copy, move, or upload of files changed: the whole `FilesOp`, on every change of state and at most four times a second as bytes move (since 1.115.0) |
 | `notifications.changed` | A push subscription was added, changed, or removed (since 1.30.0); an empty object |
 | `daemon.status` | The daemon's status changed (since 1.65.0): the new status, as the `daemon.status` method answers it. At most one every 250 ms, but a phase change goes at once; see [Daemon status](#daemon-status) |
 | `daemon.restarting` | Only to clients before 1.65.0, which read the restart from `daemon.status` instead. A restart is scheduled: `when` (`idle` or `now`), the `active_runs` and `background_calls` (since 1.35.0, omitted when zero) it still waits for, and an optional `reason` to show (since 1.19.0; see [Restarting the daemon](#restarting-the-daemon)) |

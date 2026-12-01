@@ -967,6 +967,62 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn files_copy(
+        &self,
+        _: cookie_agent_protocol::FilesCopyParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_move(
+        &self,
+        _: cookie_agent_protocol::FilesCopyParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_upload_begin(
+        &self,
+        _: cookie_agent_protocol::FilesUploadBeginParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadBeginResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_upload_chunk(
+        &self,
+        _: cookie_agent_protocol::FilesUploadChunkParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_upload_finish(
+        &self,
+        _: cookie_agent_protocol::FilesUploadFinishParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadItemResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_op_resolve(
+        &self,
+        _: cookie_agent_protocol::FilesOpResolveParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_op_cancel(
+        &self,
+        _: cookie_agent_protocol::FilesOpRef,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn files_ops(
+        &self,
+        _: cookie_agent_protocol::FilesOpsParams,
+        _: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpsResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn files_write(
         &self,
         _: cookie_agent_protocol::FilesWriteParams,

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Where an uploaded item went, or that it was skipped.",
+  "properties": {
+    "path": {
+      "description": "Absent when the item was skipped.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "FilesUploadItemResult",
+  "type": "object"
+}

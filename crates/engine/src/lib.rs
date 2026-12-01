@@ -94,6 +94,7 @@ pub use runtime::content::{ContentEntry, ContentFile, ContentStore};
 /// models can react predictably (retry, back off, or give up).
 pub use runtime::delegation::handles::SubagentScope;
 pub use runtime::files_api::{FileStream, FilesError};
+pub use runtime::files_ops::ItemWriter;
 pub use runtime::machines::api::RememberedRuntimeFacts;
 pub use runtime::memory::api::MemoryRequestError;
 pub use runtime::messaging::api::{

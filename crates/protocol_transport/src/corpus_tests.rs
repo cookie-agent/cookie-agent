@@ -492,6 +492,7 @@ fn delivery_kind(delivery: &ClientDelivery) -> Option<&'static str> {
         ClientDelivery::CronsChanged(_) => "crons_changed",
         ClientDelivery::WebhooksChanged(_) => "webhooks_changed",
         ClientDelivery::ForwardsChanged(_) => "forwards_changed",
+        ClientDelivery::FilesOpChanged(_) => "files_op_changed",
         ClientDelivery::NotificationsChanged(_) => "notifications_changed",
         ClientDelivery::DaemonRestarting(_) => "daemon_restarting",
         ClientDelivery::DaemonStatus(_) => "daemon_status",

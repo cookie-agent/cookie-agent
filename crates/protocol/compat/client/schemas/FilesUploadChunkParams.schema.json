@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.upload.chunk`: an item's next bytes, when HTTP does not work.",
+  "properties": {
+    "data": {
+      "description": "Standard base64, at most 1 MiB decoded.",
+      "type": "string"
+    },
+    "item": {
+      "description": "The item's index in `files.upload.begin`'s `items`.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "offset": {
+      "description": "The bytes of the item sent before these; `0` starts it.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "op": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "op",
+    "item",
+    "offset",
+    "data"
+  ],
+  "title": "FilesUploadChunkParams",
+  "type": "object"
+}

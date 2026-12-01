@@ -1389,6 +1389,54 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::FilesRemoveParams,
     ) -> Result<cookie_agent_protocol::FilesRemoveResult, ServerFault>;
+    /// Copies files and folders into a folder, maybe on another machine (`files.copy`, client protocol 1.115.0).
+    async fn files_copy(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault>;
+    /// Moves files and folders into a folder (`files.move`).
+    async fn files_move(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault>;
+    /// Starts an upload of files into a folder (`files.upload.begin`).
+    async fn files_upload_begin(
+        &self,
+        params: cookie_agent_protocol::FilesUploadBeginParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadBeginResult, ServerFault>;
+    /// An uploaded item's next bytes (`files.upload.chunk`).
+    async fn files_upload_chunk(
+        &self,
+        params: cookie_agent_protocol::FilesUploadChunkParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
+    /// Puts an uploaded item in place (`files.upload.finish`).
+    async fn files_upload_finish(
+        &self,
+        params: cookie_agent_protocol::FilesUploadFinishParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadItemResult, ServerFault>;
+    /// Answers the conflict an operation waits on (`files.op.resolve`).
+    async fn files_op_resolve(
+        &self,
+        params: cookie_agent_protocol::FilesOpResolveParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
+    /// Stops an operation (`files.op.cancel`).
+    async fn files_op_cancel(
+        &self,
+        params: cookie_agent_protocol::FilesOpRef,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
+    /// The operations running and those that ended lately (`files.ops`).
+    async fn files_ops(
+        &self,
+        params: cookie_agent_protocol::FilesOpsParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpsResult, ServerFault>;
     /// Where artifacts and assets are served over HTTP.
     async fn content_urls(
         &self,
@@ -2551,6 +2599,30 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::FILES_SAVE_ASSET_METHOD => {
             value(server.files_save_asset(decode(params)?).await?)
+        }
+        cookie_agent_protocol::FILES_COPY_METHOD => {
+            value(server.files_copy(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_MOVE_METHOD => {
+            value(server.files_move(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_UPLOAD_BEGIN_METHOD => {
+            value(server.files_upload_begin(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_UPLOAD_CHUNK_METHOD => {
+            value(server.files_upload_chunk(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_UPLOAD_FINISH_METHOD => {
+            value(server.files_upload_finish(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_OP_RESOLVE_METHOD => {
+            value(server.files_op_resolve(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_OP_CANCEL_METHOD => {
+            value(server.files_op_cancel(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::FILES_OPS_METHOD => {
+            value(server.files_ops(decode(params)?, context).await?)
         }
         cookie_agent_protocol::FILES_WRITE_METHOD => {
             value(server.files_write(decode(params)?).await?)

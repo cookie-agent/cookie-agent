@@ -70,6 +70,7 @@ pub mod content;
 pub(crate) mod delegation;
 mod exposure_api;
 pub(crate) mod files_api;
+pub(crate) mod files_ops;
 pub(crate) mod forwards_api;
 mod frozen_context;
 mod helpers;
@@ -1139,6 +1140,8 @@ pub(crate) struct Inner {
     pub(crate) push: push_signals::PushSignalState,
     pub(crate) compaction: CompactionState,
     pub(crate) uploads: artifacts::uploads::UploadState,
+    /// Copies, moves, and uploads of machines' files.
+    pub(crate) files_ops: files_ops::FilesOps,
     /// Voice recordings in progress and transcriptions running.
     pub(crate) speech: speech::SpeechState,
     pub(crate) onboarding: official::onboarding::OnboardingRuntimeState,
@@ -1514,6 +1517,7 @@ impl Engine {
                 push: push_signals::PushSignalState::default(),
                 compaction: CompactionState::default(),
                 uploads: artifacts::uploads::UploadState::default(),
+                files_ops: files_ops::FilesOps::default(),
                 speech: speech::SpeechState::default(),
                 onboarding: official::onboarding::OnboardingRuntimeState::new(initial_onboarding),
                 official_skills: official::skills::OfficialSkillsState::new(&options.data_dir),

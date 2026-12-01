@@ -6,7 +6,9 @@
 //! reports `browse`, or by one runtime; with `session` (1.113.0), a runtime
 //! the session's tree reaches, a temporary runtime's own container
 //! included. With 1.114.0 it also changes them: `files.write`,
-//! `files.rename`, and `files.remove`.
+//! `files.rename`, and `files.remove`; with 1.115.0 it copies, moves, and
+//! uploads them as operations that run in the daemon (`files.copy`,
+//! `files.move`, `files.upload.*`, `files.ops`, `files.op.*`).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,16 @@ pub const FILES_SAVE_ASSET_METHOD: &str = "files.save_asset";
 pub const FILES_WRITE_METHOD: &str = "files.write";
 pub const FILES_RENAME_METHOD: &str = "files.rename";
 pub const FILES_REMOVE_METHOD: &str = "files.remove";
+pub const FILES_COPY_METHOD: &str = "files.copy";
+pub const FILES_MOVE_METHOD: &str = "files.move";
+pub const FILES_UPLOAD_BEGIN_METHOD: &str = "files.upload.begin";
+pub const FILES_UPLOAD_CHUNK_METHOD: &str = "files.upload.chunk";
+pub const FILES_UPLOAD_FINISH_METHOD: &str = "files.upload.finish";
+pub const FILES_OP_RESOLVE_METHOD: &str = "files.op.resolve";
+pub const FILES_OP_CANCEL_METHOD: &str = "files.op.cancel";
+pub const FILES_OPS_METHOD: &str = "files.ops";
+/// daemon → client: an operation changed (its whole state).
+pub const FILES_OP_CHANGED_METHOD: &str = "files.op.changed";
 /// The most bytes one `files.write` writes, decoded.
 pub const FILES_WRITE_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// The most bytes one `files.read` returns.
@@ -423,3 +435,242 @@ pub struct FilesRemoveFailure {
     /// The system's reason, naming the first path that stayed.
     pub error: String,
 }
+
+/// Where a copy, move, or upload acts: a machine or runtime, and the
+/// session whose tree reaches it (client protocol 1.115.0).
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesSources {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
+    /// Files and folders, each absolute or starting with `~`.
+    #[schemars(length(min = 1, max = FILES_URLS_MAX))]
+    pub paths: Vec<String>,
+}
+
+/// The folder a copy, move, or upload puts its items in.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesDestination {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::SessionId>,
+    /// A folder, absolute or starting with `~`.
+    pub path: String,
+}
+
+/// `files.copy` and `files.move`: each source into the destination folder
+/// under its own name.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesCopyParams {
+    pub from: FilesSources,
+    pub to: FilesDestination,
+}
+
+/// The operation `files.copy`, `files.move`, or `files.upload.begin`
+/// started.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOpResult {
+    pub op: FilesOp,
+}
+
+/// One file of an upload.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUploadItem {
+    /// Relative to the destination folder, `/`-separated, so a dropped
+    /// folder keeps its tree; no `..`.
+    pub path: String,
+    pub size: u64,
+}
+
+/// `files.upload.begin`: files from the client, into a folder.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUploadBeginParams {
+    pub to: FilesDestination,
+    #[schemars(length(min = 1, max = FILES_UPLOAD_MAX_ITEMS))]
+    pub items: Vec<FilesUploadItem>,
+}
+
+/// The most files one upload sends.
+pub const FILES_UPLOAD_MAX_ITEMS: usize = 10_000;
+
+/// The upload, and where each item's bytes go over HTTP.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesUploadBeginResult {
+    pub op: FilesOp,
+    /// One per item, in order: the path from the daemon's root, without a
+    /// leading `/`, to `PUT` its bytes to.
+    pub urls: Vec<String>,
+}
+
+/// `files.upload.chunk`: an item's next bytes, when HTTP does not work.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUploadChunkParams {
+    pub op: String,
+    /// The item's index in `files.upload.begin`'s `items`.
+    pub item: u32,
+    /// The bytes of the item sent before these; `0` starts it.
+    pub offset: u64,
+    /// Standard base64, at most 1 MiB decoded.
+    pub data: String,
+}
+
+/// `files.upload.finish`: puts one item in place once all its bytes came.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesUploadFinishParams {
+    pub op: String,
+    pub item: u32,
+}
+
+/// Where an uploaded item went, or that it was skipped.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesUploadItemResult {
+    /// Absent when the item was skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// What a conflict is answered with.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesConflictChoice {
+    /// Replace the file there, or merge into the folder there.
+    Replace,
+    /// Put the new item beside it as `name (2).ext`.
+    KeepBoth,
+    /// Leave this item out.
+    Skip,
+}
+
+/// `files.op.resolve`: the answer to the conflict an operation waits on.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesOpResolveParams {
+    pub op: String,
+    pub choice: FilesConflictChoice,
+    /// The same answer for every later conflict of the operation.
+    #[serde(default)]
+    pub all: bool,
+}
+
+/// `files.op.cancel`.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesOpRef {
+    pub op: String,
+}
+
+/// `files.ops`: the operations running, and those that ended in the last
+/// hour.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilesOpsParams {}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOpsResult {
+    /// Newest first.
+    pub ops: Vec<FilesOp>,
+}
+
+/// What an operation does.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesOpKind {
+    Copy,
+    Move,
+    Upload,
+}
+
+/// Where an operation is.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilesOpState {
+    Running,
+    /// Waiting on `files.op.resolve` for [`FilesOp::conflict`].
+    Conflict,
+    /// Every item is in place, skipped, or failed.
+    Done,
+    /// It stopped: a failure no item could go on after, or an upload whose
+    /// connection closed.
+    Failed,
+    Cancelled,
+}
+
+/// One side of an operation, as clients show it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOpPlace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineName>,
+    pub runtime: RuntimeId,
+    /// The destination folder, or for a copy or move the sources' first
+    /// path.
+    pub path: String,
+}
+
+/// An item whose destination exists.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOpConflict {
+    /// The source item: a path, or an upload's relative path.
+    pub item: String,
+    /// What is at the destination.
+    pub path: String,
+    pub kind: FileKind,
+}
+
+/// An item that failed.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOpFailure {
+    pub item: String,
+    pub error: String,
+}
+
+/// A copy, move, or upload, as `files.ops` lists it and
+/// `files.op.changed` announces it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesOp {
+    /// `fop_` and 12 hex digits.
+    pub op: String,
+    pub kind: FilesOpKind,
+    pub state: FilesOpState,
+    /// Absent for an upload, whose items come from the client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<FilesOpPlace>,
+    pub to: FilesOpPlace,
+    pub items_total: u64,
+    /// Items in place, skipped, or failed.
+    pub items_done: u64,
+    /// Absent while a folder's size is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_total: Option<u64>,
+    pub bytes_done: u64,
+    /// The item being worked on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<FilesOpConflict>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<FilesOpFailure>,
+    /// Items left out by a `skip`.
+    #[serde(default)]
+    pub skipped: u64,
+    pub started_at: jiff::Timestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<jiff::Timestamp>,
+}
+
+/// The answer to `files.upload.chunk`, `files.op.resolve`, and
+/// `files.op.cancel`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct FilesAck {}

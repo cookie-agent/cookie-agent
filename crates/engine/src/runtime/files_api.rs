@@ -73,9 +73,9 @@ impl From<crate::runtimes::FsFault> for FilesError {
 
 /// The runtime a request reaches, and what clients show of it.
 pub(crate) struct FilesRuntime {
-    client: RuntimeClient,
-    runtime: RuntimeId,
-    machine: Option<MachineName>,
+    pub(super) client: RuntimeClient,
+    pub(super) runtime: RuntimeId,
+    pub(super) machine: Option<MachineName>,
 }
 
 /// The bytes before the media type is known to be what the extension says:

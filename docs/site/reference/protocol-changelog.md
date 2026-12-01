@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.115.0
+
+- Copying, moving, and uploading a machine's files as operations that run
+  in the daemon ([Files](protocol.md#files)): `files.copy`, `files.move`,
+  `files.upload.begin`, `files.upload.chunk`, `files.upload.finish`,
+  `files.op.resolve`, `files.op.cancel`, and `files.ops`; the
+  `files.op.changed` notification; and the daemon's `PUT /m/up/…` route for
+  an upload's bytes.
+
 ## 1.114.0
 
 - Changing a machine's files ([Files](protocol.md#files)): `files.write`

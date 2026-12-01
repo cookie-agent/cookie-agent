@@ -415,6 +415,32 @@ impl Server {
         });
     }
 
+    /// Sends every change of a copy, move, or upload of files to this
+    /// connection; a guest's guard keeps them out.
+    pub(super) fn start_files_op_notifications(&self, context: ServerContext) {
+        let mut receiver = self.engine.subscribe_files_ops();
+        tokio::spawn(async move {
+            let shutdown = context.shutdown();
+            loop {
+                let op = tokio::select! {
+                    _ = shutdown.cancelled() => return,
+                    received = receiver.recv() => match received {
+                        Ok(op) => op,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    },
+                };
+                if context
+                    .notify(cookie_agent_protocol::FILES_OP_CHANGED_METHOD, &op)
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+    }
+
     /// Signals forward changes to this connection; bursts coalesce.
     pub(super) fn start_forward_notifications(&self, context: ServerContext) {
         let mut receiver = self.engine.subscribe_forward_changes();

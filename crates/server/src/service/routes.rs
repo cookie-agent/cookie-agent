@@ -51,6 +51,7 @@ impl ServerProtocol for Server {
         self.start_cron_notifications(context.clone());
         self.start_webhook_notifications(context.clone());
         self.start_forward_notifications(context.clone());
+        self.start_files_op_notifications(context.clone());
         self.start_push_notifications(context.clone());
         self.start_restart_notifications(context.clone());
         self.start_background_notifications(context.clone());
@@ -2231,6 +2232,101 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
+    async fn files_copy(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult> {
+        self.engine
+            .files_copy(params, false)
+            .await
+            .map_err(protocol_fault)
+    }
+
+    async fn files_move(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpResult> {
+        self.engine
+            .files_copy(params, true)
+            .await
+            .map_err(protocol_fault)
+    }
+
+    async fn files_upload_begin(
+        &self,
+        params: cookie_agent_protocol::FilesUploadBeginParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadBeginResult> {
+        let Some(token) = self.shared.token.get().cloned() else {
+            return Err(ServerFault::internal());
+        };
+        let items = u32::try_from(params.items.len()).unwrap_or(u32::MAX);
+        let op = self
+            .engine
+            .files_upload_begin(params, context.connection_id())
+            .await
+            .map_err(protocol_fault)?;
+        let urls = (0..items)
+            .map(|item| super::files_pages::upload_url(token.as_str(), &op.op, item))
+            .collect();
+        Ok(cookie_agent_protocol::FilesUploadBeginResult { op, urls })
+    }
+
+    async fn files_upload_chunk(
+        &self,
+        params: cookie_agent_protocol::FilesUploadChunkParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck> {
+        self.engine
+            .files_upload_chunk(&params.op, params.item, params.offset, &params.data)
+            .await
+            .map_err(protocol_fault)?;
+        Ok(cookie_agent_protocol::FilesAck {})
+    }
+
+    async fn files_upload_finish(
+        &self,
+        params: cookie_agent_protocol::FilesUploadFinishParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesUploadItemResult> {
+        self.engine
+            .files_upload_finish(&params.op, params.item)
+            .await
+            .map_err(protocol_fault)
+    }
+
+    async fn files_op_resolve(
+        &self,
+        params: cookie_agent_protocol::FilesOpResolveParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck> {
+        self.engine
+            .files_op_resolve(params)
+            .map_err(protocol_fault)?;
+        Ok(cookie_agent_protocol::FilesAck {})
+    }
+
+    async fn files_op_cancel(
+        &self,
+        params: cookie_agent_protocol::FilesOpRef,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesAck> {
+        self.engine
+            .files_op_cancel(&params.op)
+            .map_err(protocol_fault)?;
+        Ok(cookie_agent_protocol::FilesAck {})
+    }
+
+    async fn files_ops(
+        &self,
+        _params: cookie_agent_protocol::FilesOpsParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::FilesOpsResult> {
+        Ok(self.engine.files_ops())
+    }
+
     async fn content_urls(
         &self,
         params: cookie_agent_protocol::ContentUrlsParams,
@@ -2390,6 +2486,7 @@ impl Server {
         tokio::spawn(async move {
             shutdown.cancelled().await;
             engine.drop_connection_uploads(connection);
+            engine.drop_connection_file_uploads(connection);
             engine.drop_connection_transcriptions(connection);
         });
     }

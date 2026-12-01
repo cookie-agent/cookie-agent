@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.upload.finish`: puts one item in place once all its bytes came.",
+  "properties": {
+    "item": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "op": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "op",
+    "item"
+  ],
+  "title": "FilesUploadFinishParams",
+  "type": "object"
+}

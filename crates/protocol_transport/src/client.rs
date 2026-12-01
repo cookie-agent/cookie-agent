@@ -228,6 +228,9 @@ pub enum ClientDelivery {
     /// A forward was made, changed, or deleted, or its status or counts
     /// moved (client protocol 1.109.0); refetch `forwards.list`.
     ForwardsChanged(cookie_agent_protocol::ForwardsChangedNotification),
+    /// A copy, move, or upload of files changed (client protocol
+    /// 1.115.0): its whole state.
+    FilesOpChanged(Box<cookie_agent_protocol::FilesOp>),
     /// The push subscriptions changed; refetch `notifications.get`.
     NotificationsChanged(cookie_agent_protocol::NotificationsChangedNotification),
     /// The daemon will restart: when, and how many runs it still waits
@@ -1442,6 +1445,78 @@ impl Client {
         params: cookie_agent_protocol::FilesRemoveParams,
     ) -> Result<cookie_agent_protocol::FilesRemoveResult, ClientError> {
         self.call(cookie_agent_protocol::FILES_REMOVE_METHOD, &params)
+            .await
+    }
+
+    /// Copies files and folders into a folder, maybe on another machine (`files.copy`, client protocol 1.115.0).
+    pub async fn files_copy(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_COPY_METHOD, &params)
+            .await
+    }
+
+    /// Moves files and folders into a folder (`files.move`).
+    pub async fn files_move(
+        &self,
+        params: cookie_agent_protocol::FilesCopyParams,
+    ) -> Result<cookie_agent_protocol::FilesOpResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_MOVE_METHOD, &params)
+            .await
+    }
+
+    /// Starts an upload of files into a folder (`files.upload.begin`).
+    pub async fn files_upload_begin(
+        &self,
+        params: cookie_agent_protocol::FilesUploadBeginParams,
+    ) -> Result<cookie_agent_protocol::FilesUploadBeginResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_UPLOAD_BEGIN_METHOD, &params)
+            .await
+    }
+
+    /// An uploaded item's next bytes (`files.upload.chunk`).
+    pub async fn files_upload_chunk(
+        &self,
+        params: cookie_agent_protocol::FilesUploadChunkParams,
+    ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
+        self.call(cookie_agent_protocol::FILES_UPLOAD_CHUNK_METHOD, &params)
+            .await
+    }
+
+    /// Puts an uploaded item in place (`files.upload.finish`).
+    pub async fn files_upload_finish(
+        &self,
+        params: cookie_agent_protocol::FilesUploadFinishParams,
+    ) -> Result<cookie_agent_protocol::FilesUploadItemResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_UPLOAD_FINISH_METHOD, &params)
+            .await
+    }
+
+    /// Answers the conflict an operation waits on (`files.op.resolve`).
+    pub async fn files_op_resolve(
+        &self,
+        params: cookie_agent_protocol::FilesOpResolveParams,
+    ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
+        self.call(cookie_agent_protocol::FILES_OP_RESOLVE_METHOD, &params)
+            .await
+    }
+
+    /// Stops an operation (`files.op.cancel`).
+    pub async fn files_op_cancel(
+        &self,
+        params: cookie_agent_protocol::FilesOpRef,
+    ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
+        self.call(cookie_agent_protocol::FILES_OP_CANCEL_METHOD, &params)
+            .await
+    }
+
+    /// The operations running and those that ended lately (`files.ops`).
+    pub async fn files_ops(
+        &self,
+        params: cookie_agent_protocol::FilesOpsParams,
+    ) -> Result<cookie_agent_protocol::FilesOpsResult, ClientError> {
+        self.call(cookie_agent_protocol::FILES_OPS_METHOD, &params)
             .await
     }
 
@@ -3473,6 +3548,10 @@ async fn route_notification(
             let changed: cookie_agent_protocol::ForwardsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::ForwardsChanged(changed));
+        }
+        cookie_agent_protocol::FILES_OP_CHANGED_METHOD => {
+            let changed: cookie_agent_protocol::FilesOp = serde_json::from_str(params)?;
+            let _ = deliveries.send(ClientDelivery::FilesOpChanged(Box::new(changed)));
         }
         cookie_agent_protocol::NOTIFICATIONS_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::NotificationsChangedNotification =

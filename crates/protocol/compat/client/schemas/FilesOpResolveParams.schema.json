@@ -1,0 +1,46 @@
+{
+  "$defs": {
+    "FilesConflictChoice": {
+      "description": "What a conflict is answered with.",
+      "oneOf": [
+        {
+          "const": "replace",
+          "description": "Replace the file there, or merge into the folder there.",
+          "type": "string"
+        },
+        {
+          "const": "keep_both",
+          "description": "Put the new item beside it as `name (2).ext`.",
+          "type": "string"
+        },
+        {
+          "const": "skip",
+          "description": "Leave this item out.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.op.resolve`: the answer to the conflict an operation waits on.",
+  "properties": {
+    "all": {
+      "default": false,
+      "description": "The same answer for every later conflict of the operation.",
+      "type": "boolean"
+    },
+    "choice": {
+      "$ref": "#/$defs/FilesConflictChoice"
+    },
+    "op": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "op",
+    "choice"
+  ],
+  "title": "FilesOpResolveParams",
+  "type": "object"
+}

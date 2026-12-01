@@ -454,6 +454,14 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(FILES_WRITE_METHOD, ToDaemon, FilesWriteParams => FilesWriteResult),
         request!(FILES_RENAME_METHOD, ToDaemon, FilesRenameParams => FilesRenameResult),
         request!(FILES_REMOVE_METHOD, ToDaemon, FilesRemoveParams => FilesRemoveResult),
+        request!(FILES_COPY_METHOD, ToDaemon, FilesCopyParams => FilesOpResult),
+        request!(FILES_MOVE_METHOD, ToDaemon, FilesCopyParams => FilesOpResult),
+        request!(FILES_UPLOAD_BEGIN_METHOD, ToDaemon, FilesUploadBeginParams => FilesUploadBeginResult),
+        request!(FILES_UPLOAD_CHUNK_METHOD, ToDaemon, FilesUploadChunkParams => FilesAck),
+        request!(FILES_UPLOAD_FINISH_METHOD, ToDaemon, FilesUploadFinishParams => FilesUploadItemResult),
+        request!(FILES_OP_RESOLVE_METHOD, ToDaemon, FilesOpResolveParams => FilesAck),
+        request!(FILES_OP_CANCEL_METHOD, ToDaemon, FilesOpRef => FilesAck),
+        request!(FILES_OPS_METHOD, ToDaemon, FilesOpsParams => FilesOpsResult),
         request!(ARTIFACT_THUMBNAIL_METHOD, ToDaemon, ArtifactThumbnailParams => AssetThumbnailResult),
         request!(ATTACHMENT_DELIVERY_METHOD, ToDaemon, AttachmentDeliveryParams => AttachmentDeliveryResult),
         request!(SPEECH_TRANSCRIBE_BEGIN_METHOD, ToDaemon, SpeechTranscribeBeginParams => SpeechTranscribeBeginResult),
@@ -524,6 +532,7 @@ fn client_methods() -> Vec<MethodSpec> {
             FromDaemon,
             ForwardsChangedNotification
         ),
+        notification!(FILES_OP_CHANGED_METHOD, FromDaemon, FilesOp),
         notification!(
             NOTIFICATIONS_CHANGED_METHOD,
             FromDaemon,

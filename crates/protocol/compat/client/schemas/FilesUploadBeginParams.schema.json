@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "FilesDestination": {
+      "additionalProperties": false,
+      "description": "The folder a copy, move, or upload puts its items in.",
+      "properties": {
+        "machine": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "A folder, absolute or starting with `~`.",
+          "type": "string"
+        },
+        "runtime": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "FilesUploadItem": {
+      "additionalProperties": false,
+      "description": "One file of an upload.",
+      "properties": {
+        "path": {
+          "description": "Relative to the destination folder, `/`-separated, so a dropped\nfolder keeps its tree; no `..`.",
+          "type": "string"
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "size"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.upload.begin`: files from the client, into a folder.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/FilesUploadItem"
+      },
+      "maxItems": 10000,
+      "minItems": 1,
+      "type": "array"
+    },
+    "to": {
+      "$ref": "#/$defs/FilesDestination"
+    }
+  },
+  "required": [
+    "to",
+    "items"
+  ],
+  "title": "FilesUploadBeginParams",
+  "type": "object"
+}

@@ -420,6 +420,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "files.copy",
+      "params": "FilesCopyParams",
+      "params_role": "command",
+      "result": "FilesOpResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "files.list",
       "params": "FilesListParams",
       "params_role": "command",
@@ -432,6 +440,46 @@
       "params": "FilesMkdirParams",
       "params_role": "command",
       "result": "FilesMkdirResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.move",
+      "params": "FilesCopyParams",
+      "params_role": "command",
+      "result": "FilesOpResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.op.cancel",
+      "params": "FilesOpRef",
+      "params_role": "command",
+      "result": "FilesAck"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "files.op.changed",
+      "params": "FilesOp",
+      "params_role": "information",
+      "result": null
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.op.resolve",
+      "params": "FilesOpResolveParams",
+      "params_role": "command",
+      "result": "FilesAck"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.ops",
+      "params": "FilesOpsParams",
+      "params_role": "command",
+      "result": "FilesOpsResult"
     },
     {
       "direction": "to_daemon",
@@ -464,6 +512,30 @@
       "params": "FilesSaveAssetParams",
       "params_role": "command",
       "result": "FilesSaveAssetResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.upload.begin",
+      "params": "FilesUploadBeginParams",
+      "params_role": "command",
+      "result": "FilesUploadBeginResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.upload.chunk",
+      "params": "FilesUploadChunkParams",
+      "params_role": "command",
+      "result": "FilesAck"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "files.upload.finish",
+      "params": "FilesUploadFinishParams",
+      "params_role": "command",
+      "result": "FilesUploadItemResult"
     },
     {
       "direction": "to_daemon",

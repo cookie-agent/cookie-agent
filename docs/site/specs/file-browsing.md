@@ -885,3 +885,19 @@ Where the code differs:
   that browses answers `files_unavailable`.
 - **The daemon log line** names the path, the runtime, and how it ended;
   the engine does not know the connection, so the line does not name it.
+
+Phase 5, operations (client protocol 1.115.0). Where the code differs:
+
+- **The operation is answered at once**: `files.copy`, `files.move`, and
+  `files.upload.begin` return the whole `FilesOp`, not only its ID, and
+  `files.op.changed` carries the whole `FilesOp` every time, so a client
+  needs no `files.ops` after the first.
+- **A copy or move of one item** knows its bytes from the file's size; one
+  of several items or of a folder reports `bytes_done` without a total.
+- **A move into the folder it is in** is a skipped item, never a replace
+  of itself.
+- **An upload's conflict** pauses only that item: the `PUT` answers `409`
+  and the item waits for the page to send it again, while the page may
+  send others. `replace` of a folder by a file fails the item.
+- **Uploads check `Origin`** against the request's `Host`.
+- **The operation IDs** are `fop_` and 12 hex digits.

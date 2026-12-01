@@ -1,0 +1,104 @@
+{
+  "$defs": {
+    "FilesDestination": {
+      "additionalProperties": false,
+      "description": "The folder a copy, move, or upload puts its items in.",
+      "properties": {
+        "machine": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "A folder, absolute or starting with `~`.",
+          "type": "string"
+        },
+        "runtime": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "FilesSources": {
+      "additionalProperties": false,
+      "description": "Where a copy, move, or upload acts: a machine or runtime, and the\nsession whose tree reaches it (client protocol 1.115.0).",
+      "properties": {
+        "machine": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paths": {
+          "description": "Files and folders, each absolute or starting with `~`.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "runtime": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`files.copy` and `files.move`: each source into the destination folder\nunder its own name.",
+  "properties": {
+    "from": {
+      "$ref": "#/$defs/FilesSources"
+    },
+    "to": {
+      "$ref": "#/$defs/FilesDestination"
+    }
+  },
+  "required": [
+    "from",
+    "to"
+  ],
+  "title": "FilesCopyParams",
+  "type": "object"
+}

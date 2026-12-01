@@ -202,6 +202,15 @@ fn wanted(below: &str) -> Option<Wanted> {
 
 /// Serves a path below `/m/`.
 pub(crate) async fn files_pages(State(state): State<WebSocketState>, request: Request) -> Response {
+    if let Some(rest) = request
+        .uri()
+        .path()
+        .strip_prefix(PREFIX)
+        .and_then(|path| path.strip_prefix("up/"))
+    {
+        let rest = rest.to_owned();
+        return upload(state, request, &rest).await;
+    }
     let method = request.method().clone();
     if method != Method::GET && method != Method::HEAD {
         return answer(StatusCode::METHOD_NOT_ALLOWED);
@@ -319,4 +328,104 @@ fn answer(status: StatusCode) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     (status, headers).into_response()
+}
+
+/// What an upload URL's key is derived for.
+const UPLOAD_LABEL: &[u8] = b"cookie-upload/1";
+
+/// The key of item `item` of upload `op`.
+fn upload_key(token: &str, op: &str, item: u32) -> String {
+    use base64::Engine as _;
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, token.as_bytes());
+    let mut context = aws_lc_rs::hmac::Context::with_key(&key);
+    context.update(UPLOAD_LABEL);
+    context.update(&[0]);
+    context.update(op.as_bytes());
+    context.update(&[0]);
+    context.update(item.to_string().as_bytes());
+    let tag = context.sign();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&tag.as_ref()[..KEY_BYTES])
+}
+
+/// Where item `item` of upload `op` is `PUT`, from the daemon's root.
+pub(crate) fn upload_url(token: &str, op: &str, item: u32) -> String {
+    format!("m/up/{op}/{item}/{}", upload_key(token, op, item))
+}
+
+/// `PUT /m/up/<op>/<item>/<key>`: an uploaded item's bytes, streamed to
+/// its runtime as they arrive.
+async fn upload(state: WebSocketState, request: Request, rest: &str) -> Response {
+    if request.method() != Method::PUT {
+        return answer(StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let mut parts = rest.split('/');
+    let (Some(op), Some(item), Some(given), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return answer(StatusCode::NOT_FOUND);
+    };
+    let Ok(item) = item.parse::<u32>() else {
+        return answer(StatusCode::NOT_FOUND);
+    };
+    let expected = upload_key(state.token.as_str(), op, item);
+    if aws_lc_rs::constant_time::verify_slices_are_equal(expected.as_bytes(), given.as_bytes())
+        .is_err()
+    {
+        return answer(StatusCode::NOT_FOUND);
+    }
+    // This route changes files: only the page's own origin may send.
+    let headers = request.headers();
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok());
+    let origin_host = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|origin| origin.split_once("://").map(|(_, host)| host));
+    if host.is_none() || origin_host != host {
+        return answer(StatusCode::FORBIDDEN);
+    }
+    let Some(server) = state.server.get() else {
+        return answer(StatusCode::NOT_FOUND);
+    };
+    let writer = match server.engine.files_upload_open(op, item).await {
+        Ok(Some(writer)) => writer,
+        Ok(None) => return answer(StatusCode::NO_CONTENT),
+        Err(cookie_agent_engine::EngineError::Files(
+            cookie_agent_engine::FilesError::Conflict { .. },
+        )) => return answer(StatusCode::CONFLICT),
+        Err(error) => return text_answer(StatusCode::UNPROCESSABLE_ENTITY, &error.to_string()),
+    };
+    let mut writer = writer;
+    let mut body = request.into_body().into_data_stream();
+    use futures_util::StreamExt as _;
+    while let Some(chunk) = body.next().await {
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            // The page went away: dropping the writer removes what came.
+            Err(_) => return answer(StatusCode::BAD_REQUEST),
+        };
+        if let Err(error) = writer.write(&chunk).await {
+            return text_answer(StatusCode::UNPROCESSABLE_ENTITY, &error.to_string());
+        }
+    }
+    match writer.finish().await {
+        Ok(path) => text_answer(StatusCode::CREATED, &path),
+        Err(error) => text_answer(StatusCode::UNPROCESSABLE_ENTITY, &error.to_string()),
+    }
+}
+
+/// An answer with a short text.
+fn text_answer(status: StatusCode, text: &str) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    (status, headers, text.to_owned()).into_response()
 }
