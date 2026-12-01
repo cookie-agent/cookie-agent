@@ -348,12 +348,13 @@ fn icon_html(asset: &Asset) -> String {
 /// its content was read already, else empty, for the viewer to read it
 /// when it shows it (`docs/site/specs/asset-opening.md` section 4).
 pub fn viewing_of(asset: &Asset) -> crate::media::Viewing {
-    let url = CONTENTS
+    let (url, download) = CONTENTS
         .with(|contents| contents.borrow_mut().get(&asset.sha256))
-        .map(|content| content.url)
+        .map(|content| (content.url, content.download))
         .unwrap_or_default();
     crate::media::Viewing {
         url,
+        download,
         media_type: asset.media_type.clone(),
         alt: asset.title.clone(),
         handle: Some(asset.handle.to_string()),
@@ -405,6 +406,7 @@ pub fn load_viewing(viewing: crate::media::Viewing, workspace: Workspace) {
             Ok(content) => {
                 let filled = crate::media::Viewing {
                     url: content.url,
+                    download: content.download,
                     media_type: content.media_type,
                     ..viewing.clone()
                 };
@@ -839,6 +841,7 @@ fn show_deck(card: &web_sys::Element, scope: &web_sys::Element, workspace: Works
         }
         group.push(crate::media::Viewing {
             url: content.url,
+            download: content.download,
             media_type: content.media_type,
             alt: each.get_attribute("data-asset-title").unwrap_or_default(),
             handle: each.get_attribute("data-asset-handle"),
@@ -886,15 +889,16 @@ fn open_seen(tile: &web_sys::Element, workspace: Workspace) {
         };
         let attribute = |name: &str| each.get_attribute(name).unwrap_or_default();
         let sha256 = attribute("data-artifact-sha");
-        let url = CONTENTS
+        let (url, download) = CONTENTS
             .with(|contents| contents.borrow_mut().get(&sha256))
-            .map(|content| content.url)
+            .map(|content| (content.url, content.download))
             .unwrap_or_default();
         if each == *tile {
             start = Some(group.len());
         }
         group.push(crate::media::Viewing {
             url,
+            download,
             media_type: attribute("data-asset-type"),
             alt: attribute("data-asset-title"),
             handle: None,
@@ -2364,19 +2368,23 @@ async fn content(asset: &Asset, source: &Source, workspace: Workspace) -> Result
         Source::Artifact { media_type, .. } => media_type.clone(),
     };
     // Video and audio play from their URL, which seeks with ranges, rather
-    // than read whole first.
+    // than read whole first. They are remembered like the rest, holding no
+    // bytes, as the card's Download and the media viewer find what was read
+    // there.
     if let Some(http) = &http
         && http.main.is_none()
         && (shown_type.starts_with("video/") || shown_type.starts_with("audio/"))
     {
-        return Ok(Content {
+        let content = Content {
             url: http.url.clone(),
             base: None,
             download: Some(http.download(&download_name(asset))),
             blob: web_sys::Blob::new().map_err(|_| "the asset could not be shown".to_owned())?,
             text: None,
             media_type: shown_type,
-        });
+        };
+        remember(asset.sha256.clone(), content.clone(), 0);
+        return Ok(content);
     }
     let fetched = match &http {
         Some(http) => match fetch_bytes(&http.shown()).await {
@@ -2424,18 +2432,24 @@ async fn content(asset: &Asset, source: &Source, workspace: Workspace) -> Result
         text,
         media_type,
     };
+    let held = (bytes.len() + content.text.as_ref().map_or(0, |text| text.len())) as u64;
+    remember(sha256, content.clone(), held);
+    Ok(content)
+}
+
+/// Keeps `content`, which holds `bytes` of the page's memory, under
+/// `sha256`, and lets go of the `Blob` URLs of what it pushed out.
+fn remember(sha256: String, content: Content, bytes: u64) {
     let left = CONTENTS.with(|contents| {
-        contents.borrow_mut().insert(
-            sha256,
-            content.clone(),
-            (bytes.len() + content.text.as_ref().map_or(0, |text| text.len())) as u64,
-            |content| url_on_page(&content.url),
-        )
+        contents
+            .borrow_mut()
+            .insert(sha256, content, bytes, |content| url_on_page(&content.url))
     });
     for left in left {
-        let _ = web_sys::Url::revoke_object_url(&left.url);
+        if left.url.starts_with("blob:") {
+            let _ = web_sys::Url::revoke_object_url(&left.url);
+        }
     }
-    Ok(content)
 }
 
 thread_local! {

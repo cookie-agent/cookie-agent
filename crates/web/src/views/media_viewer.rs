@@ -204,10 +204,12 @@ fn Viewer(workspace: Workspace, viewing: Viewing) -> impl IntoView {
     let is_video = viewing.is_video();
     let title = viewing.title().to_owned();
     let label = title.clone();
-    let download = if viewing.alt.is_empty() {
-        "media".to_owned()
-    } else {
-        viewing.alt.clone()
+    // A Blob URL saves under the label; an HTTP download under the name
+    // its answer gives, which an empty `download` leaves to it.
+    let (download_url, download) = match &viewing.download {
+        Some(url) => (url.clone(), String::new()),
+        None if viewing.alt.is_empty() => (viewing.url.clone(), "media".to_owned()),
+        None => (viewing.url.clone(), viewing.alt.clone()),
     };
 
     // The focus goes to the viewer, for its keys, and back where it was
@@ -869,7 +871,7 @@ fn Viewer(workspace: Workspace, viewing: Viewing) -> impl IntoView {
                 <a
                     id="media-viewer-download"
                     class=BAR_BUTTON
-                    href=viewing.url.clone()
+                    href=download_url
                     download=download
                     aria-label="Download"
                     title="Download"

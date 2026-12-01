@@ -2908,6 +2908,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.media_group.set(Vec::new());
                     workspace.media_viewer.set(Some(crate::media::Viewing {
                         url,
+                        download: None,
                         media_type: target.get_attribute("data-media-type").unwrap_or_default(),
                         alt: target.get_attribute("data-alt").unwrap_or_default(),
                         handle: None,

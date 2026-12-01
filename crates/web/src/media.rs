@@ -111,6 +111,9 @@ pub struct Viewing {
     /// The file's `Blob` URL; empty until an asset opened from the Assets
     /// tab is read (`docs/site/specs/asset-opening.md` section 4).
     pub url: String,
+    /// Where it downloads from when that is not `url`: its HTTP URL that
+    /// answers as an attachment, under the file's own name.
+    pub download: Option<String>,
     pub media_type: String,
     /// The file's label; empty when it has none.
     pub alt: String,
