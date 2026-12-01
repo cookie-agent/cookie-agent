@@ -921,3 +921,23 @@ Phase 6 (no protocol change). Where the code differs:
   opened from a link and then a menu closing do not take the page back to
   a new session.
 
+Phase 7 (no protocol change). Where the code differs:
+
+- **The bundle is about 330 KB compressed**, not 150 KB: the grammars of
+  C++, Rust, JavaScript, and Java are most of it. It is one file still,
+  imported the first time an editor opens, so the page's start is
+  unchanged.
+- **The colours follow the page** through its CSS variables, and the
+  highlighting switches with the page's `dark` class, so the wrapper takes
+  no theme.
+- **The other editors keep their text areas**, hidden once the editor
+  loads: the editor writes each change into its text area with an `input`
+  event, so the code that reads them by `id` and their listeners work on,
+  and a text area is what shows if the bundle cannot load. Prompts (cron
+  and webhook) use the page's font and keep their placeholders; the agent
+  documents and `config.toml` save with `Ctrl+S` as Apply does.
+- **Leaving with unsaved changes** asks with the browser's confirm, and a
+  closing tab with the browser's own prompt.
+- **Compare** is a side-by-side table of lines; two texts too large to
+  compare line by line show each whole.
+

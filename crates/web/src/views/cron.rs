@@ -583,12 +583,15 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
             </label>
             <label class=LABEL>
                 <span class="font-bold">"Prompt"</span>
-                <textarea
+                <crate::code_editor::CodeArea
                     id="cron-prompt"
                     class="min-h-[8rem] w-full resize-y rounded-lg bg-surface p-2 text-sm hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none shadow-[inset_0_0_0_1px_var(--color-line-2)]"
-                    prop:value=move || prompt.get()
-                    on:input=move |event| prompt.set(event_target_value(&event))
-                ></textarea>
+                    frame="min-h-[8rem] w-full overflow-hidden rounded-lg shadow-[inset_0_0_0_1px_var(--color-line-2)] focus-within:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)]"
+                    language="markdown"
+                    prose=true
+                    text=prompt
+                    on_input=Callback::new(move |text| prompt.set(text))
+                />
             </label>
             <div class="grid gap-2 sm:grid-cols-[2fr_1fr]">
                 <label class=LABEL>
@@ -747,13 +750,16 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
                 </p>
                 <label class=LABEL>
                     <span class="font-bold">"Thread prompt"</span>
-                    <textarea
+                    <crate::code_editor::CodeArea
                         id="cron-thread-prompt"
                         class="min-h-[6rem] w-full resize-y rounded-lg bg-surface p-2 text-sm hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none shadow-[inset_0_0_0_1px_var(--color-line-2)]"
+                        frame="min-h-[8rem] w-full overflow-hidden rounded-lg shadow-[inset_0_0_0_1px_var(--color-line-2)] focus-within:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)]"
+                        language="markdown"
+                        prose=true
                         placeholder="optional; sent as your message when a session starts, and again after each compaction"
-                        prop:value=move || thread_prompt.get()
-                        on:input=move |event| thread_prompt.set(event_target_value(&event))
-                    ></textarea>
+                        text=thread_prompt
+                        on_input=Callback::new(move |text| thread_prompt.set(text))
+                    />
                 </label>
                 // What the sessions are called (docs/site/specs/webhooks-view.md
                 // section 6).

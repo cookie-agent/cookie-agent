@@ -12,7 +12,7 @@ use cookie_agent_protocol::{FileEntry, FileEntryKind, FileKind, FilesUrlScope, h
 use leptos::{html, prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast as _;
 
-use super::{ERROR, ICON_BUTTON, NOTE, files_manage, loading};
+use super::{ERROR, ICON_BUTTON, NOTE, files_edit, files_manage, loading};
 use crate::{
     icons::Glyph,
     render::escape,
@@ -298,11 +298,20 @@ pub(super) fn sorted(entries: &[FileEntry], sort: FilesSort) -> Vec<FileEntry> {
 /// The listing's keys: arrows move, Enter opens, Backspace goes up, and
 /// `Ctrl+L` types a path. Keys in a text field are the field's.
 fn listing_keys(workspace: Workspace, state: FilesState, event: &leptos::ev::KeyboardEvent) {
+    // Keys typed into a field or an editor are its own.
     let in_field = event
         .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .is_some_and(|element| matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA"));
-    if (event.ctrl_key() || event.meta_key()) && event.key().eq_ignore_ascii_case("l") {
+        .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+        .is_some_and(|element| {
+            matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+                || element.is_content_editable()
+        });
+    let in_editor = event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+        .is_some_and(|element| element.is_content_editable());
+    if !in_editor && (event.ctrl_key() || event.meta_key()) && event.key().eq_ignore_ascii_case("l")
+    {
         event.prevent_default();
         state.typing.set(true);
         return;
@@ -399,6 +408,18 @@ fn managing_keys(
             files_manage::ask_delete(state, targets());
             true
         }
+        "e" | "E" if !command => {
+            let entry = here
+                .as_ref()
+                .and_then(|name| entries.iter().find(|entry| entry.name == *name));
+            if let Some(entry) = entry
+                && files_edit::editable(entry).is_ok()
+                && !is_folder(entry)
+            {
+                workspace.files_edit(state, entry.name.clone());
+            }
+            true
+        }
         "Escape" if state.marked.with_untracked(|marked| !marked.is_empty()) => {
             state.marked.set(Vec::new());
             true
@@ -448,6 +469,9 @@ fn click_entry(
             files_manage::mark_range(state, name);
             return;
         }
+    }
+    if state.selected.get_untracked().as_deref() != Some(name) && !Workspace::files_leave(state) {
+        return;
     }
     state.marked.set(Vec::new());
     state.anchor.set(Some(name.to_owned()));
@@ -825,6 +849,29 @@ fn FilePreview(
             .unwrap_or_default()
     };
     let path = move || chosen.get().map(|(_, path, _)| path).unwrap_or_default();
+    // The file shown is open in the editor.
+    let editing = Memo::new(move |_| {
+        let selected = state.selected.get();
+        state.editing.with(|edit| {
+            edit.as_ref()
+                .is_some_and(|edit| Some(&edit.name) == selected.as_ref())
+        })
+    });
+    let dirty = move || {
+        editing.get()
+            && state.editing.with(|edit| {
+                edit.as_ref()
+                    .is_some_and(|edit| state.edit_text.with(|text| *text != edit.saved))
+            })
+    };
+    // A page with unsaved changes asks before it closes.
+    let unload = window_event_listener(leptos::ev::beforeunload, move |event| {
+        if Workspace::files_dirty(state) {
+            event.prevent_default();
+            event.set_return_value("unsaved");
+        }
+    });
+    on_cleanup(move || unload.remove());
     view! {
         <aside
             class=if compact {
@@ -834,18 +881,33 @@ fn FilePreview(
             }
             aria-label="Preview"
             data-files-preview
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                if editing.get_untracked() && event.key() == "Escape" && !event.default_prevented() {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    files_edit::cancel(state);
+                }
+            }
         >
             <Show when=move || chosen.with(Option::is_some)>
                 <div class="flex min-h-12 shrink-0 items-center gap-1 border-b border-line px-2 py-1">
                     <Show when=move || compact || workspace.narrow.get()>
-                        <button type="button" class=ICON_BUTTON title="Back" on:click=move |_| state.selected.set(None)>
+                        <button type="button" class=ICON_BUTTON title="Back" on:click=move |_| if Workspace::files_leave(state) { state.selected.set(None) }>
                             <Glyph icon=icondata::LuArrowLeft />
                         </button>
                     </Show>
                     <span class="flex min-w-0 flex-1 flex-col px-1">
-                        <span class="truncate text-sm font-semibold" data-files-preview-title>{title}</span>
+                        <span class="truncate text-sm font-semibold" data-files-preview-title>
+                            {title}
+                            {move || dirty().then(|| view! { <span class="ml-1 text-accent" title="Unsaved changes" data-files-edit-dirty>"●"</span> })}
+                        </span>
                         <span class="truncate text-[0.6875rem] text-muted">{meta}</span>
                     </span>
+                    <Show when=move || editing.get()>
+                        {files_edit::edit_actions(workspace, state)}
+                    </Show>
+                    <Show when=move || !editing.get()>
+                    {move || chosen.get().map(|(_, _, entry)| files_edit::edit_button(workspace, state, entry))}
                     <a
                         class=ICON_BUTTON
                         title="Open in a new tab"
@@ -923,9 +985,13 @@ fn FilePreview(
                     >
                         <Glyph icon=icondata::LuCopy />
                     </button>
+                    </Show>
                 </div>
             </Show>
-            <div node_ref=body class="flex min-h-0 flex-1 flex-col overflow-auto" data-files-preview-body></div>
+            <Show when=move || editing.get()>
+                {files_edit::edit_body(workspace, state)}
+            </Show>
+            <div node_ref=body class="flex min-h-0 flex-1 flex-col overflow-auto" class:hidden=move || editing.get() data-files-preview-body></div>
         </aside>
     }
 }

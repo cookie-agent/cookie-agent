@@ -43,6 +43,7 @@ mod cards;
 mod cron;
 mod drafts;
 mod files;
+pub(crate) mod files_edit;
 pub(crate) mod files_manage;
 mod forward;
 mod goal;

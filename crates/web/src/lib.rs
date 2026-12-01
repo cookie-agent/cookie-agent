@@ -14,6 +14,7 @@ pub mod badges;
 pub mod blob_cache;
 pub mod browser;
 pub mod cards;
+pub mod code_editor;
 pub mod commands;
 pub mod config_toml;
 pub mod connect;

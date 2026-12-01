@@ -66,6 +66,10 @@ pub struct FilesState {
     /// What a drag is over: `Some("")` for the folder shown, else a folder
     /// row's name.
     pub drop_target: RwSignal<Option<String>>,
+    /// The file open in the editor.
+    pub editing: RwSignal<Option<super::files_edit::FileEdit>>,
+    /// The editor's text as it is now.
+    pub edit_text: RwSignal<String>,
 }
 
 impl Default for FilesState {
@@ -89,6 +93,8 @@ impl Default for FilesState {
             menu: RwSignal::new(None),
             deleting: RwSignal::new(None),
             drop_target: RwSignal::new(None),
+            editing: RwSignal::new(None),
+            edit_text: RwSignal::new(String::new()),
         }
     }
 }
@@ -178,6 +184,9 @@ impl Workspace {
 
     /// Opens folder `path` of `state`'s place.
     pub fn files_cd_in(self, state: FilesState, path: String) {
+        if !Self::files_leave(state) {
+            return;
+        }
         state.path.set(Some(path));
         state.selected.set(None);
         state.marked.set(Vec::new());

@@ -48,6 +48,7 @@ mod cron;
 mod depth;
 mod effort;
 mod files;
+mod files_edit;
 mod files_manage;
 mod folder_picker;
 mod forwards;

@@ -1267,6 +1267,16 @@ On a daemon of client protocol 1.115 or later, files can be changed:
 - **Drag** rows onto a folder row to move them, or copy with `Ctrl`; between
   machines a drag copies. **Drop** files or folders from the computer onto
   the listing, or onto a folder row, to upload them there.
+- **Edit** a text file of up to 8 MiB with the pencil in its preview, or
+  `E`: the preview becomes an editor with line numbers, highlighting,
+  search and replace (`Ctrl+F`, `Ctrl+H`), and several cursors. **Save**
+  (`Ctrl+S`) writes the whole file only if it is still the one that was
+  opened; when something else changed it meanwhile, the editor keeps your
+  text and offers *Reload* (drop yours), *Compare* (the two side by side),
+  and *Overwrite*. *Cancel* (`Esc`) and leaving the file ask first when
+  there are changes; a dot on the name marks them. Line endings, a
+  byte-order mark, and the last newline stay as the file has them. A
+  Markdown file has *Preview*. A new text file opens in the editor.
 - **Operations** run in the daemon and keep going when the page closes,
   except uploads: the tray in the bottom corner shows each with its
   progress and Cancel, and *Show* opens where it went. An item whose name

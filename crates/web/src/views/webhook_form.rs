@@ -607,22 +607,28 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
             <div class=GRID>
                 <Show when=move || new.get()>
                     <label class=LABEL for="webhook-thread-prompt">"When a session starts"</label>
-                    <textarea
+                    <crate::code_editor::CodeArea
                         id="webhook-thread-prompt"
                         class=AREA
+                        frame="min-h-[8rem] w-full overflow-hidden rounded-lg shadow-[inset_0_0_0_1px_var(--color-line-2)] focus-within:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)]"
+                        language="markdown"
+                        prose=true
                         placeholder="optional; sent as your message when a session starts, and again after each compaction"
-                        prop:value=move || thread_prompt.get()
-                        on:input=move |event| thread_prompt.set(event_target_value(&event))
-                    ></textarea>
+                        text=thread_prompt
+                        on_input=Callback::new(move |text| thread_prompt.set(text))
+                    />
                 </Show>
                 <label class=LABEL for="webhook-prompt">"With every event"</label>
-                <textarea
+                <crate::code_editor::CodeArea
                     id="webhook-prompt"
                     class=AREA
+                    frame="min-h-[8rem] w-full overflow-hidden rounded-lg shadow-[inset_0_0_0_1px_var(--color-line-2)] focus-within:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)]"
+                    language="markdown"
+                    prose=true
                     placeholder="optional; sent with every event, inside its webhook_event block"
-                    prop:value=move || prompt.get()
-                    on:input=move |event| prompt.set(event_target_value(&event))
-                ></textarea>
+                    text=prompt
+                    on_input=Callback::new(move |text| prompt.set(text))
+                />
             </div>
 
             <h3 class=STEP>"3 · Who may send it"</h3>

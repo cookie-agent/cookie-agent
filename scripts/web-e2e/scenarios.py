@@ -3629,7 +3629,8 @@ def cron_jobs(browser):
     # thread; cleared again, each run starts its own session.
     set_text(browser, "#cron-thread-key", "%Y-%m-%d")
     browser.wait("the thread preview", lambda: re.search(r"session for \d{4}-\d\d-\d\d", browser.text("#cron-thread-preview")))
-    assert shown(browser, "#cron-delivery") and shown(browser, "#cron-thread-prompt")
+    # The thread prompt is an editor over its text area.
+    assert shown(browser, "#cron-delivery") and shown(browser, "[data-code-area='cron-thread-prompt']")
     browser.shot("cron-thread")
     set_text(browser, "#cron-thread-key", "")
     browser.wait("no delivery", lambda: not shown(browser, "#cron-delivery"))

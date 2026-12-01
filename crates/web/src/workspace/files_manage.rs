@@ -352,6 +352,10 @@ impl Workspace {
         }
         state.cursor.set(Some(name.trim().to_owned()));
         self.list_files_in(state);
+        if !folder_kind {
+            // A new text file opens in the editor.
+            self.files_edit(state, name.trim().to_owned());
+        }
         Ok(())
     }
 

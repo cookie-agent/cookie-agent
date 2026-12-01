@@ -1547,7 +1547,14 @@ pub fn config_sheet(workspace: Workspace) -> impl IntoView {
                 <div class=EDITOR_PAGE>
                 <p class="font-mono text-sm font-bold" id="config-path">{path}</p>
                 {move || workspace.config_error.get().map(|error| view! { <p class=ERROR id="config-error">{error}</p> })}
-                <textarea id="config-text" class=EDITOR spellcheck="false">{edit.text.clone()}</textarea>
+                <crate::code_editor::CodeArea
+                    id="config-text"
+                    text=Signal::stored(edit.text.clone())
+                    language="toml"
+                    line_numbers=true
+                    class=EDITOR
+                    on_save=Callback::new(move |()| workspace.apply_config(area_value("config-text")))
+                />
                 <div class=EDITOR_ACTIONS>
                     <button
                         type="button"

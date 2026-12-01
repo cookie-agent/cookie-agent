@@ -567,7 +567,15 @@ fn agent_detail(workspace: Workspace) -> impl IntoView {
                         }
                     }
                 </Show>
-                <textarea id="config-text" class=EDITOR class:hidden=move || tab.get() != AgentTab::File spellcheck="false">{edit.text.clone()}</textarea>
+                <crate::code_editor::CodeArea
+                    id="config-text"
+                    text=Signal::stored(edit.text.clone())
+                    language="markdown"
+                    line_numbers=true
+                    class=EDITOR
+                    hidden=Signal::derive(move || tab.get() != AgentTab::File)
+                    on_save=Callback::new(move |()| workspace.apply_config(area_value("config-text")))
+                />
                 <Show when=move || confirm_delete.get()>
                     <div class=CONFIRM role="alertdialog">
                         <p class="text-sm">{format!("Delete {}? This cannot be undone.", deleted.clone())}</p>
