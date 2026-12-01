@@ -94,7 +94,8 @@ connects. Its steps start from what is already configured, with **Back** and
 6. **ACP agent** (the ACP path): the daemon's presets (Claude Code, Codex, Antigravity CLI)
    with what each machine needs, or **Another ACP agent**; where it runs,
    **on every machine** or **on this daemon's machine only**; and its ID,
-   command, environment, and description, filled in from the preset.
+   command, environment, and description, filled in from the preset, and
+   whether it [searches its own tools](../extend/acp-agents.md#tools-on-demand).
    **Add ACP agent** declares it at once, and each runtime that offers it
    has a **Check**, which starts the agent there and says whether it works
    (`acp.check`). With an ACP agent, the model steps are optional.
@@ -1039,8 +1040,9 @@ setup disabled.
     `include_tools` when that is what leaves it out; a tool an
     `exclude_tools` pattern leaves out says so instead.
   - **ACP agents.** **ACP agent** declares one on the runtime (its ID, its
-    command as a JSON array, its environment, description, and whether it is
-    enabled); each declaration shows whether a session that attaches the
+    command as a JSON array, its environment, description, whether it is
+    enabled, and whether it
+    [searches its own tools](../extend/acp-agents.md#tools-on-demand)); each declaration shows whether a session that attaches the
     runtime can run it now, its command, and its documents, with **Edit** (a
     new ID renames it, and its document when no other runtime declares the
     old ID), **Enable** or **Disable**, **New template** (a document over it

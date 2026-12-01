@@ -1,8 +1,8 @@
 # Tools on demand where a model cannot load them
 
-Status: **approved** (2026-12-01), with the user's decisions in
-[section 3](#3-decisions); phases 1 to 3 implemented (client protocol
-1.116.0, plugin protocol 1.53.0), see
+Status: **implemented** (2026-12-01), with the user's decisions in
+[section 3](#3-decisions); implemented (client protocol 1.116.0, plugin
+protocol 1.53.0), see
 [implementation notes](#15-implementation-notes).
 Builds on
 [deferred tools in cookie](deferred-tools-cookie.md),
@@ -464,4 +464,19 @@ singular (`emails` finds `send_email`), and a name split at `_` or camel case
 counts each part as a word. As section 8 leaves out more elaborate cutting, a
 Chinese phrase whose words run together with filler (帮我截图) is one keyword
 and finds only text holding all of it.
+
+### 15.4 Phase 4 (2026-12-01)
+
+- **"Searches its own tools"** is a checkbox in the web Machines view's ACP
+  form and in onboarding, a row in the TUI's ACP form and onboarding, and
+  `cookie onboard` asks it for another agent (`--acp-searches-tools`).
+- **The web onboarding keeps a preset's `cache_ttl`** too, which it had
+  dropped.
+- **The tool groups menu says "found when needed"** for Deferred, which is
+  true of every model and agent. There was no per-agent note to keep
+  (section 10 was wrong about that), and none was added: an agent whose
+  harness searches finds a deferred group through its own search.
+- **Not changed:** the runtime's declaration listing still reports no
+  `cache_ttl`, so editing a declaration in a client drops it. That predates
+  this work.
 

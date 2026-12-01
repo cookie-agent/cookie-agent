@@ -439,6 +439,7 @@ fn acp_form(workspace: Workspace, manage: Manage, edit: AcpEdit) -> impl IntoVie
         editing,
     } = edit;
     let enabled = RwSignal::new(fields.enabled);
+    let own_search = RwSignal::new(fields.searches_own_tools());
     let place = if runtime.as_str() == RuntimeId::GLOBAL {
         "every runtime".to_owned()
     } else {
@@ -452,7 +453,7 @@ fn acp_form(workspace: Workspace, manage: Manage, edit: AcpEdit) -> impl IntoVie
     let cache_ttl = fields.cache_ttl.clone();
     let tool_search = fields.tool_search;
     let submit = move || {
-        let fields = AcpAgentFields {
+        let mut fields = AcpAgentFields {
             cache_ttl: cache_ttl.clone(),
             tool_search,
             agent: field_value("acp-agent"),
@@ -461,6 +462,7 @@ fn acp_form(workspace: Workspace, manage: Manage, edit: AcpEdit) -> impl IntoVie
             description: field_value("acp-description"),
             enabled: enabled.get_untracked(),
         };
+        fields.set_searches_own_tools(own_search.get_untracked());
         match workspace.submit_runtime_agent(
             runtime.clone(),
             &fields,
@@ -501,6 +503,13 @@ fn acp_form(workspace: Workspace, manage: Manage, edit: AcpEdit) -> impl IntoVie
             <input type="checkbox" id="acp-enabled" class="h-5 w-5" prop:checked=move || enabled.get() on:change=move |_| enabled.update(|on| *on = !*on) />
             <span>"Enabled"</span>
         </label>
+        <div class="flex flex-col">
+            <label class="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" id="acp-own-search" class="h-5 w-5" prop:checked=move || own_search.get() on:change=move |_| own_search.update(|on| *on = !*on) />
+                <span>"Searches its own tools"</span>
+            </label>
+            <span class=NOTE>"Claude Code and Codex do. Otherwise cookie serves deferred tools through tool_search and tool_call."</span>
+        </div>
         {move || manage.acp_error.get().map(|message| view! { <p class=ERROR>{message}</p> })}
         <div class="flex gap-2">
             <button type="button" id="acp-save" class=PRIMARY on:click=move |_| submit()>

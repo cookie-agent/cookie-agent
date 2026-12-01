@@ -190,7 +190,10 @@ pub(in crate::ui) struct OtherAcpForm {
     pub(in crate::ui) command: crate::ui::input::InputState,
     /// `KEY=VALUE` pairs separated by spaces.
     pub(in crate::ui) env: crate::ui::input::InputState,
-    /// The field being edited: 0 the ID, 1 the command, 2 the environment.
+    /// Its harness searches its own tools (space toggles).
+    pub(in crate::ui) searches_own_tools: bool,
+    /// The field being edited: 0 the ID, 1 the command, 2 the environment,
+    /// 3 whether it searches its own tools.
     pub(in crate::ui) focus: Option<usize>,
 }
 
@@ -549,6 +552,12 @@ impl App {
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
                 rules::other_acp_input(other.id.as_str(), other.command.as_str(), &env, "", place)
+                    .map(|mut input| {
+                        input.tool_search = other
+                            .searches_own_tools
+                            .then_some(cookie_agent_protocol::AcpToolSearch::Agent);
+                        input
+                    })
             }
         };
         let input = match input {
@@ -1028,8 +1037,12 @@ impl App {
         if let Some(focus) = self.onboarding.other.focus {
             match key.code {
                 KeyCode::Esc | KeyCode::Enter => self.onboarding.other.focus = None,
-                KeyCode::Tab => self.onboarding.other.focus = Some((focus + 1) % 3),
-                KeyCode::BackTab => self.onboarding.other.focus = Some((focus + 2) % 3),
+                KeyCode::Tab => self.onboarding.other.focus = Some((focus + 1) % 4),
+                KeyCode::BackTab => self.onboarding.other.focus = Some((focus + 3) % 4),
+                KeyCode::Char(' ') if focus == 3 => {
+                    self.onboarding.other.searches_own_tools ^= true;
+                }
+                _ if focus == 3 => {}
                 _ => super::keys::edit_plain_input(self.onboarding.other.field_mut(focus), key),
             }
             return;
@@ -1313,6 +1326,17 @@ impl App {
                             },
                         ));
                     }
+                    lines.push(Line::styled(
+                        format!(
+                            "    searches its own tools: {}",
+                            if form.searches_own_tools { "yes" } else { "no" }
+                        ),
+                        if form.focus == Some(3) {
+                            self.theme.selected()
+                        } else {
+                            muted
+                        },
+                    ));
                 }
                 lines.push(Line::raw(""));
                 lines.push(Line::styled(

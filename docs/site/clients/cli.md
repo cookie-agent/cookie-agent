@@ -248,7 +248,8 @@ cookie onboard [--yes] [--default-model <KEY[:VARIANT]>]...
                [--utility-model <KEY[:VARIANT]|FIELD>]...
                [--acp <PRESET|other>] [--acp-where <every|local>]
                [--acp-id <ID>] [--acp-command <COMMAND>]
-               [--acp-env <KEY=VALUE>]... [--acp-check]
+               [--acp-env <KEY=VALUE>]... [--acp-searches-tools]
+               [--acp-check]
                [--mcp <ID,...>] [--mcp-runtime <RUNTIME>]
                [--default-agent <AGENT>]
                [--url <URL>] [--token <TOKEN>]
@@ -297,6 +298,10 @@ and where it runs, on every machine or on the daemon's machine only. It is
 declared in `config.toml` and follows the official `_acp`
 [template](../extend/agents.md#templates). The agent's harness must be
 installed and logged in on each machine that runs it; cookie runs no login.
+For another agent it asks whether its harness
+[searches its own tools](../extend/acp-agents.md#tools-on-demand), which the
+Claude Code and Codex presets say they do; `--acp-searches-tools` says so
+for any choice.
 Then it offers to start the agent once, to check it works (`--acp-check`
 without asking). With an ACP agent, the models are optional.
 
@@ -306,9 +311,9 @@ that runs a program, such as Playwright, runs on `--mcp-runtime` (the
 daemon's machine by default). It also offers to start new sessions with the
 linked ACP agent (`[agents] default`).
 
-`--acp`, `--acp-where`, `--acp-id`, `--acp-command`, `--acp-env`, `--mcp`,
-`--mcp-runtime`, and `--default-agent` answer those questions; `--acp-where`
-defaults to `local`.
+`--acp`, `--acp-where`, `--acp-id`, `--acp-command`, `--acp-env`,
+`--acp-searches-tools`, `--mcp`, `--mcp-runtime`, and `--default-agent`
+answer those questions; `--acp-where` defaults to `local`.
 
 ### `cookie connect`
 

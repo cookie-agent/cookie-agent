@@ -63,6 +63,11 @@ pub(crate) struct OnboardArgs {
     /// An environment variable of the ACP agent; repeat it.
     #[arg(long, value_name = "KEY=VALUE")]
     pub(crate) acp_env: Vec<String>,
+    /// The ACP agent's harness searches its own tools, so cookie lists it
+    /// every tool (`tool_search = "agent"`); the Claude Code and Codex
+    /// presets already say so.
+    #[arg(long)]
+    pub(crate) acp_searches_tools: bool,
     /// Start the ACP agent once set up, to see that it works.
     #[arg(long)]
     pub(crate) acp_check: bool,
@@ -467,10 +472,24 @@ fn choose_acp_agent(
                 None if args.yes => anyhow::bail!("--acp other needs --acp-command"),
                 None => io.read_public("The command line that starts it in ACP mode: ")?,
             };
-            rules::other_acp_input(&id, &command, &args.acp_env, "", place)
-                .map_err(anyhow::Error::msg)?
+            let mut agent = rules::other_acp_input(&id, &command, &args.acp_env, "", place)
+                .map_err(anyhow::Error::msg)?;
+            if !args.yes
+                && !args.acp_searches_tools
+                && confirm(
+                    io,
+                    "Does it search its own tools, as Claude Code and Codex do? [y/N] ",
+                    false,
+                )?
+            {
+                agent.tool_search = Some(cookie_agent_protocol::AcpToolSearch::Agent);
+            }
+            agent
         }
     };
+    if args.acp_searches_tools {
+        agent.tool_search = Some(cookie_agent_protocol::AcpToolSearch::Agent);
+    }
     if let Some(id) = &args.acp_id {
         agent.id = id
             .parse()

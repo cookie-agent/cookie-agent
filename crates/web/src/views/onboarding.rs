@@ -336,9 +336,13 @@ fn acp_step(workspace: Workspace) -> impl IntoView {
     let command = RwSignal::new(String::new());
     let env = RwSignal::new(String::new());
     let description = RwSignal::new(String::new());
+    let own_search = RwSignal::new(false);
     let pick = move |index: Option<usize>| {
         picked.set(index);
         let preset = index.and_then(|index| presets().get(index).cloned());
+        own_search.set(preset.as_ref().is_some_and(|preset| {
+            preset.tool_search == Some(cookie_agent_protocol::AcpToolSearch::Agent)
+        }));
         id.set(
             preset
                 .as_ref()
@@ -386,7 +390,16 @@ fn acp_step(workspace: Workspace) -> impl IntoView {
             &description.get_untracked(),
             place.get_untracked(),
         ) {
-            Ok(agent) => workspace.add_onboarding_acp(agent),
+            Ok(mut agent) => {
+                agent.cache_ttl = picked
+                    .get_untracked()
+                    .and_then(|index| presets().get(index).cloned())
+                    .and_then(|preset| preset.cache_ttl);
+                agent.tool_search = own_search
+                    .get_untracked()
+                    .then_some(cookie_agent_protocol::AcpToolSearch::Agent);
+                workspace.add_onboarding_acp(agent);
+            }
             Err(reason) => onboarding.acp_note.set(Some(reason)),
         }
     };
@@ -477,6 +490,13 @@ fn acp_step(workspace: Workspace) -> impl IntoView {
             ></textarea>
         </label>
         {field("Description", description, "description")}
+        <div class="flex flex-col">
+            <label class="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" data-acp-field="own-search" class="h-5 w-5" prop:checked=move || own_search.get() on:change=move |_| own_search.update(|on| *on = !*on) />
+                <span>"Searches its own tools"</span>
+            </label>
+            <span class=NOTE>"Claude Code and Codex do. Otherwise cookie serves deferred tools through tool_search and tool_call."</span>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="onboarding-acp-add" class=PRIMARY disabled=move || onboarding.running.get() on:click=add>
                 "Add ACP agent"

@@ -221,6 +221,9 @@ impl App {
             match key.code {
                 KeyCode::Esc => view.form = None,
                 KeyCode::Tab | KeyCode::BackTab => form.move_focus(key.code == KeyCode::BackTab),
+                KeyCode::Char(' ') if form.focus == AcpFormFocus::OwnSearch => {
+                    form.toggle_own_search();
+                }
                 KeyCode::Char(' ') if form.focus == AcpFormFocus::Enabled => {
                     form.enabled = !form.enabled;
                 }

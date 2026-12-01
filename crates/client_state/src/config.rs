@@ -140,7 +140,7 @@ pub fn record_lines(status: &ConfigStatus) -> Vec<String> {
     });
     let deferred = status.deferred_tools.iter().map(|mark| {
         format!(
-            "`{}/{}`: deferred tools rejected, sent up front ({}), {}",
+            "`{}/{}`: deferred tools rejected, run through tool_call ({}), {}",
             mark.provider_id,
             mark.model_id,
             mark.reason,
@@ -341,7 +341,7 @@ mod tests {
                 "Note: an agent is missing",
                 "Note: `gateway`: native compaction unsupported (the compact endpoint answered HTTP 404), 2 hours ago",
                 "Note: `openai`: compacted windows rejected (a request carrying a compacted window was refused), less than a minute ago",
-                "Note: `gateway/claude-opus`: deferred tools rejected, sent up front (a request with deferred tools was refused (HTTP 400)), 2 hours ago",
+                "Note: `gateway/claude-opus`: deferred tools rejected, run through tool_call (a request with deferred tools was refused (HTTP 400)), 2 hours ago",
             ]
         );
     }

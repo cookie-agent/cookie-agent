@@ -988,7 +988,7 @@ pub(crate) fn mcp_form(
         <label class="flex flex-col gap-1 text-sm">
             <span>"Always load tools"</span>
             <input type="text" id="mcp-always-load-tools" class=FIELD value=fields.always_load_tools.clone() />
-            <span class=NOTE>"Tools sent up front on models that load tools on demand, as patterns"</span>
+            <span class=NOTE>"Tools sent up front rather than deferred, as patterns"</span>
         </label>
         <label class="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" id="mcp-always-load" class="h-5 w-5" prop:checked=move || always_load.get() on:change=move |_| always_load.update(|on| *on = !*on) />

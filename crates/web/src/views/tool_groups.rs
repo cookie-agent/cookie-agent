@@ -344,7 +344,7 @@ fn group_menu(workspace: Workspace, group: SessionToolGroup, open: ChipsOpen) ->
                 {format!(" · {} tools · ~{:.1}k tok", group.tools.len(), group.token_estimate as f64 / 1000.0)}
             </p>
             {option("On", "sent up front", ToolGroupState::On)}
-            {option("Deferred", "loaded on demand", ToolGroupState::Deferred)}
+            {option("Deferred", "found when needed", ToolGroupState::Deferred)}
             {option("Off", "not offered", ToolGroupState::Off)}
             {reset}
             <p class="border-t border-line px-2 py-1 font-mono text-xs text-muted">{group.tools.join(" · ")}</p>
@@ -671,7 +671,7 @@ fn card_group_menu(
                 {format!(" · {} tools · ~{:.1}k tok", group.tools.len(), group.token_estimate as f64 / 1000.0)}
             </p>
             {option("On", "sent up front", ToolGroupState::On)}
-            {option("Deferred", "loaded on demand", ToolGroupState::Deferred)}
+            {option("Deferred", "found when needed", ToolGroupState::Deferred)}
             {option("Off", "not offered", ToolGroupState::Off)}
             {reset}
             <p class="border-t border-line px-2 py-1 font-mono text-xs text-muted">{group.tools.join(" · ")}</p>

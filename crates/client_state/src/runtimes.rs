@@ -330,6 +330,22 @@ impl AcpAgentFields {
         }
     }
 
+    /// Whether the agent's harness searches its own tools, rather than
+    /// cookie serving them on demand.
+    #[must_use]
+    pub fn searches_own_tools(&self) -> bool {
+        self.tool_search == Some(cookie_agent_protocol::AcpToolSearch::Agent)
+    }
+
+    /// Records that choice, writing nothing where the default already says it.
+    pub fn set_searches_own_tools(&mut self, searches: bool) {
+        if searches {
+            self.tool_search = Some(cookie_agent_protocol::AcpToolSearch::Agent);
+        } else if self.searches_own_tools() {
+            self.tool_search = None;
+        }
+    }
+
     /// The key and definition the form describes, or what is wrong.
     pub fn definition(&self) -> Result<(AgentId, AcpAgentDefinition), String> {
         let agent = AgentId::new(self.agent.trim()).map_err(|_| {

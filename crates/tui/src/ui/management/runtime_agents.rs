@@ -76,15 +76,17 @@ pub(in crate::ui) enum AcpFormFocus {
     Environment,
     Description,
     Enabled,
+    OwnSearch,
     Submit,
 }
 
-const FOCUS_ORDER: [AcpFormFocus; 6] = [
+const FOCUS_ORDER: [AcpFormFocus; 7] = [
     AcpFormFocus::Agent,
     AcpFormFocus::Command,
     AcpFormFocus::Environment,
     AcpFormFocus::Description,
     AcpFormFocus::Enabled,
+    AcpFormFocus::OwnSearch,
     AcpFormFocus::Submit,
 ];
 
@@ -100,7 +102,7 @@ pub(in crate::ui) struct AcpAgentForm {
     pub(in crate::ui) focus: AcpFormFocus,
     /// The declaration's `cache_ttl`, kept as it was.
     cache_ttl: String,
-    /// The declaration's `tool_search`, kept as it was.
+    /// The declaration's `tool_search`, toggled by the search row.
     tool_search: Option<cookie_agent_protocol::AcpToolSearch>,
 }
 
@@ -137,6 +139,14 @@ impl AcpAgentForm {
         }
     }
 
+    /// Flips whether the agent's harness searches its own tools.
+    pub(in crate::ui) fn toggle_own_search(&mut self) {
+        let mut fields = self.fields();
+        let searches = !fields.searches_own_tools();
+        fields.set_searches_own_tools(searches);
+        self.tool_search = fields.tool_search;
+    }
+
     pub(in crate::ui) fn move_focus(&mut self, backward: bool) {
         let index = FOCUS_ORDER
             .iter()
@@ -156,7 +166,7 @@ impl AcpAgentForm {
             AcpFormFocus::Command => Some(&mut self.command),
             AcpFormFocus::Environment => Some(&mut self.environment),
             AcpFormFocus::Description => Some(&mut self.description),
-            AcpFormFocus::Enabled | AcpFormFocus::Submit => None,
+            AcpFormFocus::Enabled | AcpFormFocus::OwnSearch | AcpFormFocus::Submit => None,
         }
     }
 }
@@ -292,6 +302,11 @@ fn render_form(
             form.description.as_str().to_owned(),
         ),
         (AcpFormFocus::Enabled, "Enabled", form.enabled.to_string()),
+        (
+            AcpFormFocus::OwnSearch,
+            "Searches its own tools",
+            form.fields().searches_own_tools().to_string(),
+        ),
         (AcpFormFocus::Submit, "Submit", "press enter".into()),
     ];
     let mut lines = rows

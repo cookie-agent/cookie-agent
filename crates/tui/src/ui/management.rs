@@ -743,7 +743,7 @@ fn render_mcp_form(frame: &mut Frame, area: Rect, form: &McpForm, theme: &Theme)
         ),
         (
             McpFormFocus::AlwaysLoadTools,
-            "Always load tools (patterns sent up front on models that load tools on demand)",
+            "Always load tools (patterns sent up front rather than deferred)",
             form.always_load_tools.as_str().to_owned(),
         ),
         (
