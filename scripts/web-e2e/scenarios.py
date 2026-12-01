@@ -1583,7 +1583,10 @@ def pinned_rows(browser):
     ), "the system prompt is not the transcript's first row"
     title = browser.text(prompt)
     assert re.search(r"system prompt · primary \(last run\) \(\d+ lines\)", title), title
-    assert re.fullmatch(r"tools · \d+ available \(last request\)", browser.text(tools).strip()), browser.text(tools)
+    # The scripted model cannot load deferred tools: they are the searchable ones.
+    assert re.fullmatch(
+        r"tools · \d+ (available|provided, \d+ searchable) \(last request\)", browser.text(tools).strip()
+    ), browser.text(tools)
     assert count(browser, "[data-system-prompt], [data-model-tools]") == 0, "a pinned row starts open"
     # Folded, they share one compact line.
     tops, height = browser.script(
@@ -1603,7 +1606,7 @@ def pinned_rows(browser):
     browser.click(tools + " button")
     browser.wait("the tools", lambda: count(browser, "[data-model-tools] li") > 0)
     names = browser.script("return [...document.querySelectorAll('[data-model-tools] li')].map((l) => l.textContent)")
-    offered = int(re.search(r"(\d+) available", browser.text(tools)).group(1))
+    offered = sum(map(int, re.findall(r"(\d+) (?:available|provided|searchable)", browser.text(tools))))
     assert len(names) == offered and "bash" in names, names
     browser.shot("pinned-rows")
     print("the pinned system prompt and tools rows open:", offered, "tools")
