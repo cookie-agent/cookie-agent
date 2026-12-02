@@ -1288,12 +1288,25 @@ impl Engine {
         handle: DelegateHandle,
     ) -> Result<ToolResult, EngineError> {
         let mut changes = self.watch_subagent(handle.child_session_id);
+        let mut handle = handle;
         loop {
             #[cfg(test)]
             self.inner
                 .test_hooks
                 .subagent_wait_checks
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // A queued delegation's handle has no run: the run it waits for
+            // is the one the queue starts later, which its record learns.
+            if handle.child_run_id.is_none() {
+                match self.delegation_start(handle) {
+                    DelegationStart::Started(run) => handle.child_run_id = Some(run),
+                    DelegationStart::Pending => {
+                        subagent_changed_or_recheck(&mut changes).await;
+                        continue;
+                    }
+                    DelegationStart::Never => {}
+                }
+            }
             let child = match self.inner.store.get(handle.child_session_id) {
                 Ok(child) => child,
                 Err(_) => {
@@ -1316,15 +1329,15 @@ impl Engine {
             };
             match status {
                 SessionStatus::Running | SessionStatus::Idle => {
-                    let active = {
+                    let active = handle.child_run_id.and_then(|run| {
                         self.inner
                             .sessions
                             .active
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .get(&handle.child_run_id.expect("running delegate has a run"))
+                            .get(&run)
                             .cloned()
-                    };
+                    });
                     if let Some(active) = active {
                         // The child's run ending signals `changes`. Once
                         // cancelled, the token is always ready, so the wait
@@ -1369,6 +1382,42 @@ impl Engine {
                     return Ok(result);
                 }
             }
+        }
+    }
+
+    /// Whether the delegation behind `handle` has started its child run.
+    /// A queued delegation is pending until the queue starts it; one that
+    /// ended first (stopped while queued, failed to start) never does.
+    fn delegation_start(&self, handle: DelegateHandle) -> DelegationStart {
+        let record = self
+            .inner
+            .delegation
+            .by_session
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&handle.child_session_id)
+            .copied()
+            .filter(|record| record.invocation_id == handle.invocation_id);
+        let Some(record) = record else {
+            return DelegationStart::Never;
+        };
+        if let Some(run) = record.child_run_id {
+            return DelegationStart::Started(run);
+        }
+        let finished = self
+            .inner
+            .delegation_events
+            .get(handle.invocation_id)
+            .is_some_and(|entry| entry.terminal_status.is_some());
+        if !finished
+            && matches!(
+                record.state,
+                DelegationState::Queued | DelegationState::Starting
+            )
+        {
+            DelegationStart::Pending
+        } else {
+            DelegationStart::Never
         }
     }
 
@@ -3367,6 +3416,13 @@ impl Drop for RecoveryMonitorTicket {
     fn drop(&mut self) {
         self.engine.release_recovery_claim(self.root_session_id);
     }
+}
+
+/// See [`Engine::delegation_start`].
+enum DelegationStart {
+    Started(RunId),
+    Pending,
+    Never,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

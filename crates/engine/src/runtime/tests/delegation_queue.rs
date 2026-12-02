@@ -162,6 +162,81 @@ async fn fifth_background_delegate_queues_and_starts_when_a_slot_frees() {
     fixture.engine.shutdown().await;
 }
 
+/// The real `delegate_subagent` waits on a background call's handle until
+/// it detaches, and a queued delegation's handle has no run yet: that wait
+/// once panicked, failing the call while the queue still started the child.
+#[tokio::test]
+async fn a_queued_background_delegate_call_succeeds_through_the_real_tool() {
+    let (endpoint, server) = scripted_queued_delegation_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_base_layer().expect("base layer");
+    let parent = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("queued parent session");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session_id: parent.session_id,
+                client_run_id: ClientRunId::new("queued-real-delegation").expect("run ID"),
+                selection,
+                content: "launch five background children".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("accepted queued parent run");
+
+    let parent_projection = await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "queued delegation completion",
+        |parent_projection| {
+            let finished = parent_projection
+                .log
+                .events()
+                .iter()
+                .filter(|event| matches!(event.payload, EventPayload::DelegationFinished { .. }))
+                .count();
+            let completed_children = fixture
+                .engine
+                .children(parent.session_id)
+                .expect("children")
+                .iter()
+                .filter(|child| child.status == SessionStatus::Completed)
+                .count();
+            finished == 5 && completed_children == 5
+        },
+    )
+    .await;
+    assert!(
+        parent_projection
+            .log
+            .events()
+            .iter()
+            .any(|event| is_queued(&event.payload))
+    );
+    let failed = parent_projection
+        .log
+        .events()
+        .iter()
+        .filter(|event| {
+            matches!(
+                &event.payload,
+                EventPayload::ToolCallTerminated { termination }
+                    if termination.outcome == ToolTerminationOutcome::Failed
+            )
+        })
+        .count();
+    assert_eq!(failed, 0, "no delegate call fails");
+    with_watchdog("server fixture completion", server)
+        .await
+        .expect("queued delegation server");
+    fixture.engine.shutdown().await;
+}
+
 #[tokio::test]
 async fn background_delegation_rejects_when_four_x_queue_is_full() {
     let (endpoint, server) = scripted_full_delegation_queue_server().await;
