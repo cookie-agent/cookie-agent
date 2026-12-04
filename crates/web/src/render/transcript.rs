@@ -624,7 +624,7 @@ fn item_html_in(
                 String::new()
             } else {
                 format!(
-                    "<div class=\"min-w-0 rounded-2xl rounded-tr-sm bg-sunken px-3 py-2\" data-bubble><div class=\"markdown\">{}</div></div>",
+                    "<div class=\"min-w-0 max-w-full rounded-2xl rounded-tr-sm bg-sunken px-3 py-2\" data-bubble><div class=\"markdown\">{}</div></div>",
                     document_html(markdown)
                 )
             };
