@@ -152,6 +152,19 @@ pub(super) struct CompactionInput<'a> {
     pub(super) origin: cookie_agent_protocol::EventOrigin,
     /// Why the checkpoint is made, when not for the usual reasons.
     pub(super) reason: Option<cookie_agent_protocol::Open<cookie_agent_protocol::CheckpointReason>>,
+    /// A summary for an incoming ACP agent, when it is one.
+    pub(super) handoff: Option<HandoffCompaction>,
+}
+
+/// What sets a compaction for an incoming ACP agent apart
+/// (`docs/site/specs/agent-switch-handoff.md` section 5): it keeps no recent
+/// messages and no provider window, never takes the run's producer input,
+/// and need not shrink the context, since what it is for is the summary.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HandoffCompaction {
+    /// The run whose system prompt the summary request starts with: the
+    /// outgoing native run's, for its prompt cache, else the incoming one's.
+    pub(crate) prompt_run: RunId,
 }
 
 impl Engine {
@@ -329,6 +342,7 @@ impl Engine {
                 focus,
                 origin,
                 reason,
+                handoff: None,
             })
             .await
         {
@@ -433,8 +447,8 @@ impl Engine {
             return Ok(current_events);
         }
 
-        let has_producer_input =
-            crate::goal_projection::GoalProducerProjection::from_events(&input.events)
+        let has_producer_input = input.handoff.is_none()
+            && crate::goal_projection::GoalProducerProjection::from_events(&input.events)
                 .messages
                 .iter()
                 .any(|message| {
@@ -537,18 +551,25 @@ impl Engine {
             }
         }
 
-        let composed_prompt = self.run_agent_prompt(input.session, input.run)?;
+        let prompt_run = input
+            .handoff
+            .map_or(input.run, |handoff| handoff.prompt_run);
+        let composed_prompt = self.run_agent_prompt(input.session, prompt_run)?;
         let mut events = input.events.clone();
+        // A handoff's events end before the incoming run's input, which the
+        // whole log's model context holds.
         #[cfg(test)]
-        self.assert_assembles_as_whole(&events, input.binding, &composed_prompt);
+        if input.handoff.is_none() {
+            self.assert_assembles_as_whole(&events, input.binding, &composed_prompt);
+        }
         // The context before the conversation is read as compaction starts,
         // so its size counts in the budgets below, and recorded only just
         // before the checkpoint commits (forever sessions spec, section 5.2).
         let fresh = self.checkpoint_context(&input, &events).await?;
         // Native compaction runs beside the summary when the model has it and
         // the provider record allows it (native compaction spec section 3).
-        let native_model = (input.binding.descriptor.capabilities.compaction
-            == CompactionCapability::Native
+        let native_model = (input.handoff.is_none()
+            && input.binding.descriptor.capabilities.compaction == CompactionCapability::Native
             && self
                 .inner
                 .native_compaction
@@ -620,6 +641,12 @@ impl Engine {
             None,
         );
         let prior_summary_count = usize::from(summary_base.is_some());
+        // A handoff summarizes everything: the incoming agent reads nothing else.
+        let configured_recent = if input.handoff.is_some() {
+            0
+        } else {
+            config.keep_recent_tokens
+        };
 
         let native = async {
             let Some(model) = &native_model else {
@@ -675,7 +702,7 @@ impl Engine {
             let base_tokens =
                 self.estimated_request_tokens(input.session, &base.history, input.tools)?;
             let keep_recent_tokens = effective_recent_budget(
-                config.keep_recent_tokens,
+                configured_recent,
                 input_budget,
                 retained_limit.saturating_sub(base_tokens),
             );
@@ -873,12 +900,13 @@ impl Engine {
             let actual_base_tokens =
                 self.estimated_request_tokens(input.session, &actual_base.history, input.tools)?;
             let keep_recent_tokens = effective_recent_budget(
-                config.keep_recent_tokens,
+                configured_recent,
                 input_budget,
                 retained_limit.saturating_sub(actual_base_tokens),
             );
-            if input_tokens_after > retained_limit
-                || input_tokens_after.saturating_sub(actual_base_tokens) > keep_recent_tokens
+            if input.handoff.is_none()
+                && (input_tokens_after > retained_limit
+                    || input_tokens_after.saturating_sub(actual_base_tokens) > keep_recent_tokens)
             {
                 return Ok::<Option<SummaryParts>, EngineError>(None);
             }
@@ -891,7 +919,13 @@ impl Engine {
                 context_limit_tokens: context_limit,
                 trigger_tokens: trigger_tokens.max(1).min(context_limit),
                 input_tokens_before: context_tokens_before,
-                input_tokens_after,
+                // A summary for an incoming agent may outgrow a short session,
+                // and a checkpoint shrinks the context: it counts one less.
+                input_tokens_after: if input.handoff.is_some() {
+                    input_tokens_after.min(context_tokens_before.saturating_sub(1))
+                } else {
+                    input_tokens_after
+                },
                 max_summary_bytes: summary_limit,
                 keep_recent_tokens,
             };
@@ -984,15 +1018,18 @@ impl Engine {
             cookie_agent_protocol::SessionOrigin::Root
         );
         let agent_md = if root && policy.acp_agent().is_none() {
-            let preset =
-                projection
-                    .log
-                    .state()
-                    .run_started(input.run)
-                    .and_then(|event| match &event.payload {
-                        Event::RunStarted { selection, .. } => selection.preset.clone(),
-                        _ => None,
-                    });
+            let preset = projection
+                .log
+                .state()
+                .run_started(
+                    input
+                        .handoff
+                        .map_or(input.run, |handoff| handoff.prompt_run),
+                )
+                .and_then(|event| match &event.payload {
+                    Event::RunStarted { selection, .. } => selection.preset.clone(),
+                    _ => None,
+                });
             let agent_override = policy
                 .registry
                 .get(&policy.agent.agent)
@@ -1917,7 +1954,11 @@ pub(crate) fn default_compaction_prompt(updates_summary: bool) -> String {
 
 /// Expands the compaction agent's document body, whose `{{default_prompt}}`
 /// and `{{focus}}` placeholders the config loader has already validated.
-fn compaction_instruction(template: &str, focus: Option<&str>, updates_summary: bool) -> String {
+pub(super) fn compaction_instruction(
+    template: &str,
+    focus: Option<&str>,
+    updates_summary: bool,
+) -> String {
     render_internal_prompt(
         template,
         InternalPromptValues {

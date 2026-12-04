@@ -1185,6 +1185,7 @@ fn an_acp_agents_context_shows_as_its_system_prompt_and_its_memory_once() {
             forked_from: None,
             fork: None,
             fork_point: None,
+            seeded_by_checkpoint: None,
         },
     };
     let given = EventPayload::AcpSessionUpdated {
@@ -4847,6 +4848,7 @@ fn an_acp_sessions_commands_options_and_plan_fold_from_its_events() {
                 forked_from: None,
                 fork: None,
                 fork_point: None,
+                seeded_by_checkpoint: None,
             },
         },
     );
@@ -4983,6 +4985,7 @@ fn an_acp_agents_own_subagent_session_refuses_messages() {
             forked_from: None,
             fork: None,
             fork_point: None,
+            seeded_by_checkpoint: None,
         },
     };
     let at = jiff::Timestamp::new(1, 0).expect("timestamp");
@@ -5044,6 +5047,7 @@ fn an_acp_sessions_steering_notices_and_late_tool_presentations_fold_from_its_ev
                 forked_from: None,
                 fork: None,
                 fork_point: None,
+                seeded_by_checkpoint: None,
             },
         },
     );
@@ -6274,6 +6278,7 @@ fn an_acp_subagent_shows_what_it_inherits_and_no_system_prompt() {
             forked_from: None,
             fork: None,
             fork_point: None,
+            seeded_by_checkpoint: None,
         },
     };
     let inherited = EventPayload::AcpSessionUpdated {

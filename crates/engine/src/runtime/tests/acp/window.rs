@@ -551,7 +551,7 @@ const NATIVE_DOCUMENT: &str = "---\ndescription: A native agent\nmode: all\nmode
 #[tokio::test(flavor = "multi_thread")]
 async fn a_switch_to_a_native_agent_and_back_reads_the_log_whole_and_windows_it_again() {
     let (config, captured) =
-        super::titles::title_model(&["A title", "from the native model"]).await;
+        super::titles::title_model(&["A title", "from the native model", "Summary: so far."]).await;
     let acp = acp_fixture_with(&[], &[("native.md", NATIVE_DOCUMENT)], &config).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
@@ -605,7 +605,8 @@ async fn a_switch_to_a_native_agent_and_back_reads_the_log_whole_and_windows_it_
     );
     assert_eq!(log.recent().len(), log.event_snapshot().len());
 
-    // Back to the ACP agent: its next committed turn windows the log again.
+    // Back to the ACP agent, from the native model's summary of the session:
+    // its next committed turn windows the log again.
     turn(engine, session, "back", "say back").await;
     assert_eq!(log.window_for_test(), log.state_latest_turn_seq_for_test());
     assert!(log.window_for_test().is_some());
@@ -630,6 +631,7 @@ async fn a_switch_to_a_native_agent_and_back_reads_the_log_whole_and_windows_it_
     drop(acp);
     let requests = captured.await.unwrap();
     let request = requests.last().unwrap();
+    // The summary for the ACP agent, the last request, covers it all.
     for words in ["say acp 0", "say acp 2", "say native"] {
         assert!(request.contains(words), "the native model read {words}");
     }
@@ -668,8 +670,9 @@ async fn native_turn(engine: &Engine, session: SessionId, key: &str, text: &str)
 /// Section 5.4 both ways and back, with a native model's checkpoint: from an ACP
 /// agent to a native one the log reads whole, and holds it until the checkpoint,
 /// which moves its window to what the model's context needs; back to the ACP
-/// agent it narrows at the agent's next committed turn; and to the native one
-/// again it reads whole once and holds the context since that checkpoint.
+/// agent, whose summary of the session is another checkpoint, it narrows at the
+/// agent's next committed turn; and to the native one again it reads whole once
+/// and holds the context since the latest checkpoint.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_switch_between_an_acp_agent_and_a_native_one_with_a_checkpoint_windows_either_way() {
     let (config, captured) = super::titles::title_model(&[
@@ -678,6 +681,7 @@ async fn a_switch_between_an_acp_agent_and_a_native_one_with_a_checkpoint_window
         "native more",
         "Summary: the session so far.",
         "native two",
+        "Summary: for the ACP agent.",
         "native three",
     ])
     .await;
@@ -742,12 +746,13 @@ async fn a_switch_between_an_acp_agent_and_a_native_one_with_a_checkpoint_window
     );
     assert_answers_as_reopened(&log, "back on the ACP agent");
 
-    // And native again: read whole once, then the context since its checkpoint.
+    // And native again: read whole once, then the context since the
+    // checkpoint the ACP agent's summary made.
     assert_eq!(
         native_turn(engine, session, "native-3", "say native three").await,
         "native three"
     );
-    assert_eq!(log.window_for_test(), Some(native_window));
+    assert!(log.window_for_test() > Some(native_window));
     assert_answers_as_reopened(&log, "native again");
     drop(acp);
     let requests = captured.await.unwrap();

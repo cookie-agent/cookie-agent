@@ -1,7 +1,8 @@
 # Switching agents: a summary for the incoming ACP agent
 
-Status: **approved** (2026-12-04), being implemented, with the user's
-decisions in [section 3](#3-decisions). The open questions of
+Status: **implemented** (2026-12-04; client protocol 1.117.0, plugin
+1.54.0), with the user's decisions in [section 3](#3-decisions); see the
+[implementation notes](#14-implementation-notes). The open questions of
 [section 13](#13-open-questions) are implemented as proposed until the user
 decides otherwise.
 Builds on [ACP agents](acp-agents.md) (sections 6 and 7, and its addendum
@@ -361,3 +362,31 @@ with claude's runtime away.
   agent document's own timeout when it sets one?
 - **The planning mode (section 6.2, step 2):** worth setting, given every
   permission request is denied anyway?
+
+## 14. Implementation notes
+
+Phases 1 and 2 landed together (2026-12-04): the existing tests of a switch
+between two ACP agents needed the outgoing agent's summary, which phase 2
+brings, and would otherwise have been rewritten twice.
+
+- **Detection reads no log.** A run of an ACP agent asks the log's index
+  for the latest turn's model (a new index field, so `STATE_VERSION` 13),
+  the agent's latest record's `seeded_by_checkpoint`, and the latest
+  checkpoint's sequence; only a checkpoint after the latest turn reads the
+  model context. A normal ACP turn reads nothing more than before.
+- **A session started without a summary settles nothing.** Setting an
+  agent's option resumes its earlier session, which records a start; only a
+  record with `seeded_by_checkpoint` counts as holding the session. A resumed
+  or forked session carries its source's `seeded_by_checkpoint`.
+- **`utility_model` follows the compaction agent's models in every
+  handoff,** not only behind the built-in compaction prompt (section 6.4).
+- **A handoff checkpoint records its size as at least one token less than
+  before.** A checkpoint must shrink the context, and a summary can outgrow a
+  short session; without this, a switch after one short exchange failed.
+- **The transcript says the agent starts from the summary** with a notice
+  after the checkpoint row, rather than with a pinned `session summary` row
+  (section 9).
+- **The fork's usage is not recorded** (section 6.3). Its planning mode is
+  set when a `mode` option offers the value `plan`.
+- **Its earlier session is closed** when the incoming agent had one live in
+  the session; another agent's live session is left as before.

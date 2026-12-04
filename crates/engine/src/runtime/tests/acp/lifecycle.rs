@@ -421,8 +421,8 @@ async fn a_branch_after_a_fork_or_a_revert_keeps_the_recorded_context() {
 }
 
 /// An ACP session's context stays what it was given: going to another agent and
-/// back resumes the first with its own, not with the other's, which is what the
-/// log recorded last.
+/// back starts the first afresh, from a summary of the session, with its own
+/// context, not with the other's, which is what the log recorded last.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resume_after_another_agents_session_sends_its_own_context() {
     let document = |body: &str| {
@@ -434,12 +434,16 @@ async fn a_resume_after_another_agents_session_sends_its_own_context() {
         (document("You are first."), document("You are second."));
     let other = cookie_agent_protocol::AgentId::new("second").unwrap();
     let second = format!(
-        "[runtimes.local.acp.agents.second]\ncommand = [{}, {}]\nenv = {{ ACP_FIXTURE_SYSTEM_PROMPT = \"1\" }}\ndescription = \"Second fixture agent\"\n",
+        "[runtimes.local.acp.agents.second]\ncommand = [{}, {}]\nenv = {{ ACP_FIXTURE_SYSTEM_PROMPT = \"1\", ACP_FIXTURE_FORK = \"1\" }}\ndescription = \"Second fixture agent\"\n",
         toml_string(python_command()),
         toml_string(&fixture_script().to_string_lossy()),
     );
+    // Each forks its conversation, to summarize the session for the other.
     let acp = acp_fixture_with(
-        &[("ACP_FIXTURE_SYSTEM_PROMPT", "1")],
+        &[
+            ("ACP_FIXTURE_SYSTEM_PROMPT", "1"),
+            ("ACP_FIXTURE_FORK", "1"),
+        ],
         &[
             ("fixture.md", &*first_document),
             ("second.md", &*second_document),
@@ -484,9 +488,11 @@ async fn a_resume_after_another_agents_session_sends_its_own_context() {
     );
 
     turn(engine, session, "back", "say back").await;
-    let resumed = requests(&acp, "session/resume");
-    assert_eq!(resumed.len(), 1, "{resumed:?}");
-    assert_eq!(resumed[0]["systemPrompt"], sent);
+    assert!(requests(&acp, "session/resume").is_empty());
+    // The first agent's own: its process logs what it was sent.
+    let started = requests(&acp, "session/new");
+    assert_eq!(started.len(), 2, "{started:?}");
+    assert_eq!(started[1]["systemPrompt"], sent);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -244,6 +244,22 @@ impl LogState {
         self.inputs.boundary
     }
 
+    /// Where the input the session took after `boundary` starts in the log:
+    /// the earliest submission of its user input or admission of its
+    /// producer messages ([`Self::inputs_since`]); `None` when it took none.
+    #[must_use]
+    pub fn first_input_seq_since(&self, boundary: u64) -> Option<u64> {
+        self.inputs
+            .taken
+            .iter()
+            .filter(|taken| taken.seq() > boundary)
+            .map(|taken| match taken {
+                Taken::User { submission, .. } => submission.seq,
+                Taken::Producer { seq, .. } => *seq,
+            })
+            .min()
+    }
+
     /// The input the session took after `boundary`, which is at or after
     /// [`Self::input_boundary`], in log order: user input applied, and
     /// producer messages admitted.

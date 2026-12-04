@@ -1954,6 +1954,7 @@ impl Engine {
                 let compacted = self
                     .maybe_compact_context(CompactionInput {
                         reason: None,
+                        handoff: None,
                         session,
                         run,
                         cancellation,
@@ -2009,6 +2010,7 @@ impl Engine {
                         let request_events = self
                             .maybe_compact_context(CompactionInput {
                                 reason: None,
+                                handoff: None,
                                 session,
                                 run,
                                 cancellation,
@@ -2684,6 +2686,7 @@ impl Engine {
                         match self
                             .maybe_compact_context(CompactionInput {
                                 reason: None,
+                                handoff: None,
                                 session,
                                 run,
                                 cancellation,

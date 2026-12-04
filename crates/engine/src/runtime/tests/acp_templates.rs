@@ -208,7 +208,14 @@ async fn another_template_or_declaration_starts_a_new_acp_session() {
         serde_json::to_string(python_command()).unwrap(),
         serde_json::to_string(&fixture_script().to_string_lossy()).unwrap(),
     );
-    let acp = acp_fixture_with(&[], &[("review.md", REVIEW), ("open.md", OPEN)], &second).await;
+    // `fixture` forks its conversation, to summarize the session for the
+    // template switched to after it.
+    let acp = acp_fixture_with(
+        &[("ACP_FIXTURE_FORK", "1")],
+        &[("review.md", REVIEW), ("open.md", OPEN)],
+        &second,
+    )
+    .await;
     let engine = acp.engine();
     let session = engine
         .create_session(selection_of("review"))
@@ -217,30 +224,32 @@ async fn another_template_or_declaration_starts_a_new_acp_session() {
     turn_of(engine, session, "review", "first", "say hello").await;
     turn_of(engine, session, "review", "again", "say hello").await;
     assert_eq!(session_starts(engine, session).len(), 1, "resumed");
-    // Switching to another template starts its own ACP session.
+    // Switching to another template starts its own ACP session, from a
+    // summary of the session.
     turn_of(engine, session, "open", "switch", "say hello").await;
     let starts = session_starts(engine, session);
     assert_eq!(starts.len(), 2);
     assert_eq!(starts[1].agent.as_str(), "open");
+    assert!(starts[1].seeded_by_checkpoint.is_some());
 
     // A document that now runs another declaration starts afresh there.
-    let moved = REVIEW.replace("agent: fixture", "agent: second");
+    let moved = OPEN.replace("agent: fixture", "agent: second");
     let agents = acp.fixture._directory.path().join("user/agents");
-    std::fs::write(agents.join("review.md"), moved).unwrap();
+    std::fs::write(agents.join("open.md"), moved).unwrap();
     engine
         .reload_configuration()
         .await
         .expect("reloaded configuration");
     assert_eq!(
-        descriptor(engine, "review").unwrap().runtimes[0]
+        descriptor(engine, "open").unwrap().runtimes[0]
             .agent
             .as_str(),
         "second"
     );
-    turn_of(engine, session, "review", "moved", "say hello").await;
+    turn_of(engine, session, "open", "moved", "say hello").await;
     let starts = session_starts(engine, session);
     assert_eq!(starts.len(), 3);
-    assert_eq!(starts[2].agent.as_str(), "review");
+    assert_eq!(starts[2].agent.as_str(), "open");
     assert_eq!(starts[2].runtime_agent.as_str(), "second");
     let notices = events(engine, session)
         .into_iter()

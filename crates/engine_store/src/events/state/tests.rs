@@ -64,6 +64,7 @@ fn started(name: &str, declaration: &str, session: &str) -> (Option<RunId>, Even
                 forked_from: None,
                 fork: Some(true),
                 fork_point: Some(true),
+                seeded_by_checkpoint: None,
             },
         },
     )

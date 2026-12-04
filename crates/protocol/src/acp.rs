@@ -232,6 +232,13 @@ pub struct AcpSessionRecord {
     /// protocol 1.24.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_point: Option<bool>,
+    /// The sequence of the checkpoint whose summary the session's first
+    /// prompt carried, when cookie handed it the session after another
+    /// agent's turns (`docs/site/specs/agent-switch-handoff.md`; client
+    /// protocol 1.117.0). Absent for a session that started without one,
+    /// and in records written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeded_by_checkpoint: Option<u64>,
 }
 
 crate::open_enum! {

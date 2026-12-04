@@ -184,6 +184,10 @@ struct EventIndex {
     last_checkpoint_input_through_seq: u64,
     last_recorded_usage: Option<(u64, u64)>,
     last_turn_usage: Option<(u64, u64)>,
+    /// The `seq` and model of the latest committed turn: whose it was, which
+    /// a run of an ACP agent asks without a pass over the log
+    /// (`docs/site/specs/agent-switch-handoff.md` section 4).
+    last_turn: Option<(u64, cookie_agent_protocol::ModelKey)>,
     /// Visible `ModelAttemptStarted` records of each of the latest
     /// [`ATTEMPTED_RUNS_KEPT`] runs to try a model, oldest first: an attempt asks
     /// of its own run, the latest.
@@ -596,6 +600,7 @@ impl EventIndex {
                 if let Some(usage) = usage_total(event.seq, &turn.usage) {
                     self.last_turn_usage = Some(usage);
                 }
+                self.last_turn = Some((event.seq, resolved_model.selection.model.clone()));
                 self.window_start = is_acp_model(&resolved_model.selection).then_some(event.seq);
             }
             EventPayload::ModelAttemptStarted { .. } => {
@@ -3511,6 +3516,16 @@ impl EventLog {
             .last_model_tools
             .as_ref()
             .is_some_and(|(last, last_deferred)| last == names && last_deferred == deferred)
+    }
+
+    /// The `seq` and model of the latest committed turn.
+    pub fn latest_turn_model(&self) -> Option<(u64, cookie_agent_protocol::ModelKey)> {
+        self.events
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .index
+            .last_turn
+            .clone()
     }
 
     pub fn latest_checkpoint_seq(&self) -> u64 {

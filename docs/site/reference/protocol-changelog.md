@@ -5,6 +5,16 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.117.0
+
+- [Switching agents](../specs/agent-switch-handoff.md): a checkpoint's
+  `reason` may be `{"type": "agent_switch", "from", "to", "summarized_by",
+  "fallback"?}`, the summary of the session an ACP agent starts from after
+  another agent's turns (`summarized_by`: `native` or `agent`; `fallback`:
+  why the outgoing ACP agent did not write it), and `acp_session_started`'s
+  record gains `seeded_by_checkpoint`, the checkpoint whose summary its first
+  prompt carried. Plugin protocol 1.54.0 carries both.
+
 ## 1.116.0
 
 - [Tools on demand](../specs/acp-tools-on-demand.md): an ACP agent

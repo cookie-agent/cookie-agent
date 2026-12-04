@@ -416,6 +416,9 @@ out when it is empty:
    (the `# Memory` reminder), as it is when cookie starts the agent's
    session.
 
+After another agent's turns, the first prompt also carries a summary of
+the session ([switching agents](#switching-agents)).
+
 `AGENTS.md` is not sent: the agents read it themselves. The prompt carries
 these again when cookie has to start a new ACP session because the agent
 lost the one it had (or a fork or revert before its first reply starts
@@ -445,6 +448,50 @@ An agent's title that only repeats the start of what cookie put ahead of
 your first message names nothing: the session keeps cookie's title. So
 does a title that is the session's own with ` (fork)` after it, which
 Claude Code gives the conversation cookie forks for it after a revert.
+
+## Switching agents
+
+A session can change its agent between runs, between native agents and ACP
+agents alike. A native model reads the session's log, an ACP agent's turns
+included, so a switch to one needs nothing. An ACP agent reads only its own
+conversation, so when the turns before its run were another agent's (a
+native model's, or another ACP agent's), cookie hands it the session
+([agent switch handoff](../specs/agent-switch-handoff.md)):
+
+1. **A summary.** Cookie makes a checkpoint that summarizes all of the
+   session, keeping no recent messages; what it summarizes ends before the
+   message the new run takes. A checkpoint that already summarizes
+   everything, with nothing since, is used as it is.
+   - **After another ACP agent's turns,** that agent writes it: cookie forks
+     its conversation, asks the fork with the compaction agent's prompt
+     (the body of `compaction.md`), and deletes the fork, so the agent's own
+     conversation stays as it was. In the fork, every permission request is
+     denied, every question declined, and a `plan` mode set when the agent
+     offers one; only its final message counts, within 10 minutes. The
+     transcript shows `session summarized for codex by claude`.
+   - **After a native model's turns,** or when the outgoing agent cannot
+     (its conversation does not hold everything since the latest
+     checkpoint, its runtime is away, it cannot fork, or its fork gives no
+     usable answer; the transcript says which), the compaction agent writes
+     it on the model of the latest native run, from that run's prompt, else
+     on its other models and then `utility_model`. The transcript shows
+     `session summarized for codex, after build`.
+2. **A new ACP session.** The agent starts a new session, even when it had
+   one in this session before: it would not know what the other agents
+   did. The new session's first prompt carries the summary in a
+   `<session_summary>` block of its own, after
+   [what the first prompt carries](#what-the-first-prompt-carries) and
+   before your message. Its earlier session is closed, not deleted: a
+   revert to before the switch resumes it.
+3. **No summary, no run.** When nothing can write the summary (the
+   outgoing agent cannot, the session used no native model, and
+   `utility_model` is not set, say), the run fails with an error saying
+   why, and no checkpoint or ACP session is recorded. Its
+   message stays in the session, and the agent's next run tries again.
+
+A longer path is a sequence of such switches: A → native → A gives A a new
+session from the summary of everything, its own earlier turns included.
+Changing the model or the options of one ACP agent is not a switch.
 
 ## Forking, reverting, and deleting a session
 

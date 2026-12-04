@@ -74,6 +74,10 @@ pub(crate) struct LiveSession {
     /// Whether the next prompt is the session's first, which carries the
     /// agent document's body.
     pub first_prompt: bool,
+    /// The summary of the session the next prompt carries ahead of its
+    /// input, for a session started from one
+    /// (`docs/site/specs/agent-switch-handoff.md` section 7).
+    pub summary: Option<Arc<str>>,
     /// What the process routes to the session.
     pub events: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<SessionEvent>>>,
     /// What the listener between runs read, which the next round takes
@@ -3024,7 +3028,7 @@ async fn bridge_media_blocks(
 }
 
 /// The MCP result of a call through the bridge outside the agent's turn.
-fn bridge_refusal() -> Value {
+pub(super) fn bridge_refusal() -> Value {
     serde_json::json!({
         "content": [{"type": "text", "text": "these tools can be called only during your turns"}],
         "isError": true,
@@ -3060,6 +3064,13 @@ impl Engine {
             .get(&agent.id)
             .map(|agent| agent.document.clone())
             .ok_or_else(|| EngineError::InvalidRuntimeAgent(agent.id.clone()))?;
+        // Another agent's turns came last: the agent starts from a summary
+        // of the session (`docs/site/specs/agent-switch-handoff.md`).
+        let seed = self.acp_handoff(&active, run_id, &agent.id).await?;
+        if active.cancellation.is_cancelled() {
+            self.append_run_cancelled_once(&active, run_id, None)?;
+            return Ok(());
+        }
         let (process, _use) = self
             .inner
             .acp
@@ -3079,6 +3090,7 @@ impl Engine {
                 &document,
                 &process,
                 Some(&active.policy),
+                seed,
             )
             .await?;
         let home = process.client.home();
@@ -3863,6 +3875,9 @@ impl Engine {
         if live.first_prompt {
             prompt.extend(context.iter().map(|part| wire::text_block(part)));
         }
+        if let Some(summary) = live.summary.take() {
+            prompt.push(wire::text_block(&summary));
+        }
         prompt.extend(machines_note.as_deref().map(wire::text_block));
         let caps = &process.init().capabilities.prompt();
         prompt.extend(self.input_since(session, state, boundary, caps).0);
@@ -4110,7 +4125,10 @@ impl Engine {
     /// one its log records resumed or loaded, else, when a fork or a revert
     /// left that one behind, one branched off it
     /// ([`super::lifecycle::Plan`]), else a new one. Starting, resuming,
-    /// loading, or forking one records it.
+    /// loading, or forking one records it. With `seed`, the summary of the
+    /// session after other agents' turns, a new one that starts from it
+    /// (`docs/site/specs/agent-switch-handoff.md`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn acp_session(
         &self,
         session: SessionId,
@@ -4119,10 +4137,24 @@ impl Engine {
         document: &cookie_agent_config::AgentDocument,
         process: &Arc<AgentProcess>,
         policy: Option<&crate::policy::FrozenRunPolicy>,
+        mut seed: Option<super::handoff::Seed>,
     ) -> Result<LiveSession, EngineError> {
+        // A session handed over from other agents starts afresh: the agent's
+        // own earlier one, when it is open, is closed first.
+        if seed.is_some()
+            && self
+                .live_session(session)
+                .is_some_and(|live| live.agent.id == agent.id)
+        {
+            self.close_acp_session(session).await;
+        }
         self.await_acp_session_close(session).await;
         let state = self.inner.store.get(session)?.log.state();
-        let plan = super::lifecycle::plan(&state, &agent.id);
+        let plan = if seed.is_some() {
+            super::lifecycle::Plan::New
+        } else {
+            super::lifecycle::plan(&state, &agent.id)
+        };
         // The live session serves while the log still makes it the
         // session's: a fork or a revert since detached it.
         if let Some(live) = self.live_session(session)
@@ -4356,12 +4388,37 @@ impl Engine {
                 (id, response, AcpSessionStart::New, receiver)
             }
         };
+        // A session that started from a summary and is lost gives its
+        // replacement the latest summary again.
+        if lost
+            && seed.is_none()
+            && let Some(at) = prior.as_ref().and_then(|prior| prior.seeded_by_checkpoint)
+        {
+            seed = super::handoff::latest_seed(
+                &self.inner.store.log(session)?.model_context_events()?,
+                at,
+            );
+        }
         if lost {
             self.acp_notice(
                 session,
                 run,
-                "The agent could not resume its earlier session, so this turn starts a new one; \
-                 the agent does not remember the conversation so far."
+                if seed.is_some() {
+                    "The agent could not resume its earlier session, so this turn starts a new \
+                     one from the latest summary of the session."
+                } else {
+                    "The agent could not resume its earlier session, so this turn starts a new \
+                     one; the agent does not remember the conversation so far."
+                }
+                .to_owned(),
+            )
+            .await;
+        } else if seed.is_some() {
+            self.acp_notice(
+                session,
+                run,
+                "Other agents worked in this session since this agent's last turn, so it starts \
+                 a new session from the summary above, sent ahead of its first message."
                     .to_owned(),
             )
             .await;
@@ -4385,6 +4442,19 @@ impl Engine {
                     forked_from,
                     fork: Some(caps.session("fork")),
                     fork_point: process.fork_point.get().copied(),
+                    // A resumed or forked conversation holds the summary its
+                    // session started from.
+                    seeded_by_checkpoint: seed.as_ref().map(|seed| seed.checkpoint_seq).or(
+                        match how {
+                            AcpSessionStart::Resumed => {
+                                prior.as_ref().and_then(|prior| prior.seeded_by_checkpoint)
+                            }
+                            AcpSessionStart::Forked => branch
+                                .as_ref()
+                                .and_then(|(from, _, _)| from.seeded_by_checkpoint),
+                            _ => None,
+                        },
+                    ),
                 },
             },
         )
@@ -4428,6 +4498,7 @@ impl Engine {
             // The context went with the system prompt, or goes with the
             // first prompt.
             first_prompt: matches!(how, AcpSessionStart::New) && system_context.is_empty(),
+            summary: seed.as_ref().map(|seed| Arc::from(seed.block())),
             events: Arc::new(tokio::sync::Mutex::new(receiver)),
             carried: Arc::default(),
             wanted: Arc::default(),
@@ -5142,6 +5213,7 @@ impl Engine {
                 &agent,
                 &resolved.document,
                 &process,
+                None,
                 None,
             )
             .await?;

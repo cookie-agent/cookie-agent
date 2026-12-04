@@ -260,6 +260,16 @@ pub(super) fn latest_run_policy(
     Ok((agent, suffix, internal_agents, preset))
 }
 
+/// The agent `run_id` ran, by its `run_started`.
+pub(crate) fn latest_run_agent(
+    log: &crate::events::EventLog,
+    run_id: RunId,
+) -> Option<cookie_agent_protocol::AgentId> {
+    latest_run_policy(log, run_id)
+        .ok()
+        .map(|(agent, ..)| agent.agent)
+}
+
 /// The fallback `run_id` is on: its latest attempt or fallback. A pass over the
 /// log only for a run another has since tried a model after.
 pub(crate) fn active_fallback_index(

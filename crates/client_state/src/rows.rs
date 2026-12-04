@@ -157,6 +157,18 @@ pub fn compaction_header(
             }
             header
         }
+        // A switch to an ACP agent (`docs/site/specs/agent-switch-handoff.md`).
+        Some(cookie_agent_protocol::CheckpointReason::AgentSwitch {
+            from,
+            to,
+            summarized_by,
+            ..
+        }) => match summarized_by {
+            cookie_agent_protocol::HandoffSummarizer::Agent => {
+                format!("session summarized for {to} by {from} ({sizes})")
+            }
+            _ => format!("session summarized for {to}, after {from} ({sizes})"),
+        },
         None => format!("context compacted ({sizes})"),
     }
 }

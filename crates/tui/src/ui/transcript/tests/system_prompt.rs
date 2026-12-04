@@ -1421,6 +1421,7 @@ async fn an_acp_subagent_shows_its_tools_but_no_system_prompt() {
             forked_from: None,
             fork: None,
             fork_point: None,
+            seeded_by_checkpoint: None,
         },
     };
     let mut published = started.clone();

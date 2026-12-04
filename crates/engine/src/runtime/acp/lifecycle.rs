@@ -547,8 +547,16 @@ impl super::super::Engine {
             .acquire(&self.inner, &agent, Some(self.root_session_of(forked)))
             .await
             .map_err(super::super::EngineError::Acp)?;
-        self.acp_session(forked, None, &agent, &resolved.document, &process, None)
-            .await?;
+        self.acp_session(
+            forked,
+            None,
+            &agent,
+            &resolved.document,
+            &process,
+            None,
+            None,
+        )
+        .await?;
         // A session on another runtime than the one that runs it now, or
         // of another declaration, starts anew there, which forks nothing.
         match plan(&self.inner.store.get(forked)?.log.state(), &record.agent) {

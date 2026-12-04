@@ -19,10 +19,12 @@ use crate::session::projection;
 /// Version 10: validation keeps each run's replay base, and the producer fold
 /// records when each message it holds settled. Version 12: the deferral fold
 /// keeps how deferred tools were last announced and which providers'
-/// instructions `tool_search` results carried.
+/// instructions `tool_search` results carried. Version 13: the index keeps the
+/// latest turn's model, which a run of an ACP agent asks whether another
+/// agent's turns came before it.
 const RECORDED_DIGEST: (u32, &str) = (
-    12,
-    "364b05c582594aaab2915d7569e9023b27a54d6b99ca6788c91071528e579e7b",
+    13,
+    "11b2d7aedcce34f53879c9e7c4b6e8b89bad1aa427624a855420d4c059c8f935",
 );
 
 fn golden_root() -> PathBuf {

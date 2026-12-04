@@ -306,6 +306,20 @@ Both clients show the cache's state in the session header as a flame with
 the minutes left, or a snowflake and "cache expired"; see the
 [web client](../clients/web.md) and the [TUI](../clients/tui.md).
 
+## When an ACP agent takes over
+
+An ACP agent reads only its own conversation. When a session's agent
+changes to one after another agent's turns, cookie compacts the session for
+it with no recent messages kept, so the summary covers everything, and
+hands the summary to the agent's new session in its first prompt. The
+checkpoint records `reason` `agent_switch`. After another ACP agent's turns,
+that agent writes the summary in a fork of its own conversation, with the
+compaction agent's prompt; otherwise, or when it cannot, the compaction
+agent writes it on the model of the latest native run, else on its other
+models and then `utility_model`. No provider window is made, and the
+checkpoint need not shrink the context. See
+[switching agents](../extend/acp-agents.md#switching-agents).
+
 ## Manual compaction
 
 Choosing `/compact` in the [command palette](../clients/tui.md#command-palette) forces a

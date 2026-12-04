@@ -192,7 +192,9 @@ You review changes for this project before they are committed.
 - **Durability.** Each turn is recorded as model turns and tool calls with a
   synthetic model reference (`acp:<agent>`), so history, reports, and clients
   work unchanged. The agent keeps its own conversation; cookie never replays
-  history to it.
+  history to it. *(Revised 2026-12-04: after another agent's turns, the
+  agent starts a new session from a summary of the session; see
+  [agent switch handoff](agent-switch-handoff.md).)*
 - **The end.** `end_turn` completes the run with the last message as its
   final text; `cancelled` cancels it; `max_tokens`, `max_turn_requests`, and
   `refusal` fail it with that reason.

@@ -227,6 +227,7 @@ impl Engine {
                 forked_from: None,
                 fork: Some(false),
                 fork_point: None,
+                seeded_by_checkpoint: None,
             },
         });
         let store = self.inner.store.clone();
@@ -244,6 +245,7 @@ impl Engine {
             bridge: parent.bridge.clone(),
             options: Vec::new(),
             first_prompt: false,
+            summary: None,
             events: Arc::new(tokio::sync::Mutex::new(receiver)),
             carried: Arc::default(),
             wanted: Arc::default(),

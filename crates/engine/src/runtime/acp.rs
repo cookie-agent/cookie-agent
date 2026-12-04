@@ -28,6 +28,7 @@ mod check;
 pub(crate) mod compaction;
 mod diff;
 pub(crate) mod elicitation;
+pub(crate) mod handoff;
 pub(crate) mod lifecycle;
 pub(crate) mod mcp;
 pub(crate) mod options;

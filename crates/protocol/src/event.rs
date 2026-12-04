@@ -2604,11 +2604,57 @@ pub enum CheckpointReason {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         job_id: Option<crate::CronJobId>,
     },
+    /// The session's agent changed to the ACP agent `to`, which reads only
+    /// its own conversation: the checkpoint summarizes the whole session for
+    /// it, keeping no recent messages, after the turns of `from`
+    /// (`docs/site/specs/agent-switch-handoff.md`; client protocol 1.117.0).
+    AgentSwitch {
+        from: crate::AgentId,
+        to: crate::AgentId,
+        summarized_by: HandoffSummarizer,
+        /// Why the outgoing ACP agent did not write the summary, when cookie
+        /// wrote it in its place.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fallback: Option<HandoffFallback>,
+    },
 }
 
 crate::open_enum!(tagged CheckpointReason, tag = "type", {
     CacheExpiry => "cache_expiry",
+    AgentSwitch => "agent_switch",
 });
+
+crate::open_enum! {
+    /// Who wrote the summary of a [`CheckpointReason::AgentSwitch`]
+    /// checkpoint.
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum HandoffSummarizer {
+        /// Cookie's compaction agent, on a model.
+        Native,
+        /// The outgoing ACP agent, asked in a fork of its conversation.
+        Agent,
+    }
+}
+
+crate::open_enum! {
+    /// Why the outgoing ACP agent of a [`CheckpointReason::AgentSwitch`] did
+    /// not summarize the session itself.
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum HandoffFallback {
+        /// Its conversation does not hold everything since the latest
+        /// checkpoint.
+        NoCoverage,
+        /// Its runtime is away, or it is turned off or gone.
+        Unreachable,
+        /// It cannot fork its conversation, or not at the point the session
+        /// keeps.
+        NoFork,
+        /// Its fork gave no usable summary.
+        NoAnswer,
+    }
+}
 
 /// A compaction the daemon plans before a session's prompt cache expires
 /// (`docs/site/specs/cache-aware-idle.md` section 4.5), on
