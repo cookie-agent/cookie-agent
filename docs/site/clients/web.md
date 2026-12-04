@@ -817,7 +817,7 @@ buttons.
     25 MB upload limit is refused.
   - A chip says what the model will get, as the daemon answers
     (`attachment.delivery`) for the draft's model or agent and the
-    session's runtimes: nothing for a file it gets, **name only** for one it
+    session's runtimes: nothing for a file it gets, **linked** for one it
     sees by its label but can fetch with `read_artifact` or `transfer`, and
     a warning, **model can't read it**, for one nothing it has can read.
     The tooltip gives the reason and the label. The file is still sent.

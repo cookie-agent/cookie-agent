@@ -149,7 +149,7 @@ pub fn daemon_answers_delivery(version: Option<cookie_agent_protocol::SemVer>) -
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChipBadge {
     /// The model sees its label, and `read_artifact` or `transfer` can get
-    /// at it: the neutral **name only** badge.
+    /// at it: the neutral **linked** badge.
     NameOnly(String),
     /// Nothing the model has can read it: the warning **model can't read
     /// it** badge. The file is still attached and sent.

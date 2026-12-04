@@ -53,7 +53,7 @@ accept or past its count of a kind, reaches it as its label.
 
 Before the message is sent, a client asks `attachment.delivery` what the
 model or agent the draft names would get of each file, and its chip says
-so: no mark for a file it gets, **name only** for one it sees by its label
+so: no mark for a file it gets, **linked** for one it sees by its label
 but can fetch with `read_artifact` or `transfer`, and a warning, **model
 can't read it**, for one nothing it has can read. The file can still be
 sent; the tooltip says why.
@@ -105,7 +105,7 @@ media still goes up with its own type, unrecognized content as a file, and
 only a file over the daemon's 25 MiB limit is refused. It does not
 downscale.
 Attachments show on the composer's border as `📎 name · type · size`, with
-` · name only` or ` · can't read` as `attachment.delivery` answers, and
+` · linked` or ` · can't read` as `attachment.delivery` answers, and
 Backspace at the start of the draft removes the newest. See
 [Terminal UI](../clients/tui.md#attachments).
 

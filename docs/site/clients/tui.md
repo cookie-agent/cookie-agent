@@ -109,7 +109,7 @@ application/octet-stream · 3.2 MB · artifact 5f2c81d0 · not included; use
 transfer to copy it to a machine you work on]`, and can copy it to a machine
 with `transfer`. Only a file over the daemon's
 25 MB upload limit is refused. The TUI does not shrink images. Each attachment shows on the composer's
-bottom border as `📎 name · type · size`, followed by ` · name only` when the
+bottom border as `📎 name · type · size`, followed by ` · linked` when the
 model sees only its label but `read_artifact` or `transfer` can get at it,
 or ` · can't read` when nothing the model has can; the daemon says which
 (`attachment.delivery`), and the status line gives the reason when the file

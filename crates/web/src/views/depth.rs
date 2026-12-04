@@ -129,8 +129,8 @@ pub fn DraftFiles(workspace: Workspace) -> impl IntoView {
                                     <span class="min-w-0 truncate">{label}</span>
                                     {badge.map(|badge| match badge {
                                         ChipBadge::NameOnly(reason) => view! {
-                                            <span class="name-only rounded-full bg-surface-2 px-2 text-muted" title=reason>
-                                                "name only"
+                                            <span class="linked rounded-full bg-surface-2 px-2 text-muted" title=reason>
+                                                "linked"
                                             </span>
                                         }
                                             .into_any(),

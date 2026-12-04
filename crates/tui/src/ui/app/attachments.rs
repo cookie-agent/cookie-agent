@@ -554,9 +554,10 @@ impl App {
     }
 
     /// The draft's attachments as chips on the composer's bottom border,
-    /// `📎 name · type word · size` each, `· name only` after one the model sees
-    /// by its label alone and `· can't read` after one nothing it has can
-    /// read, as many as fit and a count of the rest.
+    /// `📎 name · type word · size` each, `· linked` after one the model sees
+    /// by its label and fetches with `read_artifact` or `transfer`, and
+    /// `· can't read` after one nothing it has can read, as many as fit and
+    /// a count of the rest.
     /// Draws the attachment chips into the composer's bottom border, and
     /// returns how many columns they take.
     pub(super) fn render_attachment_chips(&self, frame: &mut ratatui::Frame, area: Rect) -> u16 {
@@ -578,7 +579,7 @@ impl App {
                 accepted.as_ref(),
             ) {
                 None => "",
-                Some(ChipBadge::NameOnly(_)) => " · name only",
+                Some(ChipBadge::NameOnly(_)) => " · linked",
                 Some(ChipBadge::CantRead(_)) => " · can't read",
             };
             let chip = format!(
