@@ -1672,14 +1672,14 @@ send_message(body: string, mode?: "steer" | "queue", to: string)
 Description sent to the model:
 
 ```text
-Send a message to another agent: `to` is its session ID, such as `explore_1a2b3c4d`, or its full UUID. A session in another session tree takes its full UUID.
+Send a message to another agent
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `body` | `string` | yes | The message, not empty. |
-| `mode` | `"steer" \| "queue"` | no | `steer` (the default) joins the recipient's current turn; `queue` waits for it to end. Default: `"steer"`. |
-| `to` | `string` | yes | Handle of an agent in your session tree, or the full UUID of any session. |
+| `mode` | `"steer" \| "queue"` | no | `steer` notifies the recipient immediately; `queue` waits until it finishes its current turn. Default: `"steer"`. |
+| `to` | `string` | yes | Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session. |
 
 ??? note "Parameters JSON Schema"
 
@@ -1704,10 +1704,10 @@ Send a message to another agent: `to` is its session ID, such as `explore_1a2b3c
         "mode": {
           "$ref": "#/$defs/ProducerDeliveryMode",
           "default": "steer",
-          "description": "`steer` (the default) joins the recipient's current turn; `queue` waits for it to end."
+          "description": "`steer` notifies the recipient immediately; `queue` waits until it finishes its current turn."
         },
         "to": {
-          "description": "Handle of an agent in your session tree, or the full UUID of any session.",
+          "description": "Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session.",
           "type": "string"
         }
       },

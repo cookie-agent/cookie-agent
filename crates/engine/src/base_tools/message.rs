@@ -21,14 +21,14 @@ fn default_mode() -> ProducerDeliveryMode {
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MessageArgs {
-    /// Handle of an agent in your session tree, or the full UUID of any
-    /// session.
+    /// Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or
+    /// the full UUID of any session.
     to: String,
     /// The message, not empty.
     #[schemars(length(min = 1))]
     body: String,
-    /// `steer` (the default) joins the recipient's current turn; `queue`
-    /// waits for it to end.
+    /// `steer` notifies the recipient immediately; `queue` waits until it
+    /// finishes its current turn.
     #[serde(default = "default_mode")]
     mode: ProducerDeliveryMode,
 }
@@ -57,7 +57,7 @@ impl MessageToolProvider {
             result_truncation: cookie_agent_runtime_api::ToolResultTruncationPolicy::Bounded,
             name: "send_message".into(),
             permission_name: Some("message".into()),
-            description: "Send a message to another agent: `to` is its session ID, such as `explore_1a2b3c4d`, or its full UUID. A session in another session tree takes its full UUID.".into(),
+            description: "Send a message to another agent".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<MessageArgs>(),
         }
     }
