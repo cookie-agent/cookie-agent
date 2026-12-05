@@ -1,6 +1,6 @@
 # Silent replies
 
-Status: **approved** (2026-12-05), being implemented, with the user's decisions of 2026-12-05 in
+Status: **implemented** (2026-12-05; client protocol 1.118.0, plugin 1.55.0), with the user's decisions of 2026-12-05 in
 [section 11](#11-decisions). Client protocol minor bump (one optional
 field); no history converter; no `config.toml` change.
 
