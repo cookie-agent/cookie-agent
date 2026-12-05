@@ -762,19 +762,9 @@ body {
 }
 
 /* The pinned copy of an open work row (`[data-work-pinned]`) takes the
-   rounding of the box it sits in. It floats over the transcript, so its
-   hover and press are the row's colours made opaque: the translucent ones
-   would let the work scrolling under it show through. */
+   rounding of the box it sits in. */
 [data-work-pinned] > button {
   border-radius: 0;
-}
-@media (hover: hover) {
-  [data-work-pinned] > button:hover {
-    background-color: color-mix(in srgb, var(--qi-fg) 4.5%, var(--qi-surface));
-  }
-}
-[data-work-pinned] > button:active {
-  background-color: color-mix(in srgb, var(--qi-fg) 8%, var(--qi-surface));
 }
 
 /* A status message comes in at once and dims out once it is no longer

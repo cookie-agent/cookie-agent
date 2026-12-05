@@ -1607,17 +1607,18 @@ fn work_row_html(
     };
     // Open, the row keeps the hover's colour, so it is easy to find and
     // fold again, and the page pins a copy of it to the top while its work
-    // (`[data-work-in]`) scrolls past.
+    // (`[data-work-in]`) scrolls past. Its hover and press are opaque, so
+    // the pinned copy hides the work scrolling under it.
     let (open_attribute, surface) = if open {
         (
             " data-open",
-            "rounded-lg bg-surface text-fg-2 hover:bg-hover",
+            "rounded-lg bg-surface text-fg-2 hover:bg-[color-mix(in_srgb,var(--color-fg)_4.5%,var(--color-surface))] active:bg-[color-mix(in_srgb,var(--color-fg)_8%,var(--color-surface))]",
         )
     } else {
-        ("", "rounded-lg hover:bg-hover")
+        ("", "rounded-lg hover:bg-hover active:bg-press")
     };
     format!(
-        "<div class=\"collapsible-row\" data-work=\"{}\" data-block-key=\"{block}\"{open_attribute}><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{block}\" aria-expanded=\"{open}\" class=\"flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 {surface} px-2 py-1 text-left text-sm text-muted active:bg-press\"><span class=\"flex min-w-0 items-center gap-2\">{}{spinner}<span class=\"min-w-0 truncate\" data-work-label>{}</span>{label_failed}{label_seen}{touched}</span>{lines}</button></div>",
+        "<div class=\"collapsible-row\" data-work=\"{}\" data-block-key=\"{block}\"{open_attribute}><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{block}\" aria-expanded=\"{open}\" class=\"flex min-h-11 w-full min-w-0 flex-col justify-center gap-0.5 {surface} px-2 py-1 text-left text-sm text-muted\"><span class=\"flex min-w-0 items-center gap-2\">{}{spinner}<span class=\"min-w-0 truncate\" data-work-label>{}</span>{label_failed}{label_seen}{touched}</span>{lines}</button></div>",
         if summary.live { "live" } else { "done" },
         svg(chevron, "text-[0.625rem] opacity-70"),
         escape(&summary.label()),
