@@ -206,7 +206,8 @@ fn empty_state(icon: icons::Icon, text: &'static str) -> impl IntoView {
 }
 
 /// What a sheet shows while it reads what it lists.
-fn loading(text: &'static str) -> impl IntoView {
+fn loading(text: impl Into<String>) -> impl IntoView {
+    let text = text.into();
     view! {
         <p class="flex items-center gap-2 py-4 text-sm text-muted">
             <Glyph icon=icondata::LuLoaderCircle class="animate-spin" />

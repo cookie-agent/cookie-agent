@@ -134,6 +134,7 @@ fn folder_picker(
         runtime: Some(runtime_id),
         unavailable: None,
         session: None,
+        connect: None,
     };
     let listing = RwSignal::new(None::<Result<FilesListResult, String>>);
     let hidden = RwSignal::new(false);

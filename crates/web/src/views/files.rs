@@ -91,18 +91,28 @@ fn place_chips(workspace: Workspace) -> impl IntoView {
                     let key = place.key();
                     let pressed = current.as_deref() == Some(key.as_str());
                     let label = place.label();
-                    let reason = place.unavailable.clone();
+                    let choosable = place.choosable();
+                    let (title, dot) = match (&place.unavailable, &place.connect) {
+                        (None, _) => (String::new(), "h-1.5 w-1.5 rounded-full bg-ok"),
+                        (Some(reason), Some(runtime)) => (
+                            format!("{reason}: choose it to connect runtime `{runtime}`"),
+                            "h-1.5 w-1.5 rounded-full border border-muted",
+                        ),
+                        (Some(reason), None) => {
+                            (reason.clone(), "h-1.5 w-1.5 rounded-full bg-faint")
+                        }
+                    };
                     view! {
                         <button
                             type="button"
                             class=PLACE_CHIP
                             aria-pressed=pressed.to_string()
-                            disabled=reason.is_some()
-                            title=reason.clone().unwrap_or_default()
+                            disabled=!choosable
+                            title=title
                             data-files-place=key.clone()
                             on:click=move |_| workspace.files_switch(key.clone())
                         >
-                            <span class=if reason.is_some() { "h-1.5 w-1.5 rounded-full bg-faint" } else { "h-1.5 w-1.5 rounded-full bg-ok" }></span>
+                            <span class=dot></span>
                             {label}
                         </button>
                     }
@@ -554,6 +564,9 @@ fn listing_area(workspace: Workspace, state: FilesState, class: &'static str) ->
 
 /// The folder's entries.
 fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
+    if let Some(runtime) = state.connecting.get() {
+        return loading(format!("Connecting runtime `{runtime}`…")).into_any();
+    }
     let listed = match state.listing.get() {
         None => return loading("Reading the folder…").into_any(),
         Some(Err(error)) => {

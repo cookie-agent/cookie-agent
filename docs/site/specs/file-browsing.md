@@ -957,3 +957,23 @@ Phase 8 (no protocol change). Where the code differs:
 - **The clipboard and the operations** are kept while the panel is
   closed, for a paste into another folder or place later.
 
+
+Connecting a template runtime from the Files view (no protocol change;
+the user asked for it on 2026-12-04):
+
+- **A place whose machine has nothing connected that lists files** names
+  in `connect` a template runtime pinned to that machine or remembered on
+  it, from `runtimes.list`: one the daemon starts itself, that every
+  session shares, and that is down. Choosing the place (its chip, a
+  machine card's *Browse*, the TUI's `m` list) calls `runtimes.connect`,
+  shows "Connecting runtime `…`…" in place of the listing, then reads the
+  machines and runtimes again and browses the place that reaches the
+  runtime from its home. A failed connect shows its error there.
+- **A template runtime that has never connected** has no machine yet, so
+  it is a place of its own after the machines, named after the runtime,
+  that connects it the same way.
+- **Nothing connects on its own:** a link or a reload that lands on such
+  a place says to choose it, so following a link never starts a process,
+  and a runtime the user disconnected stays down until they choose it.
+- Temporary runtimes (`scope = "session"`) and dial-in runtimes stay
+  dimmed: the daemon cannot connect them on request.

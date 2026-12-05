@@ -3,7 +3,9 @@
 //! daemon offers it, the places to browse, a folder's breadcrumbs, and how
 //! a file is previewed.
 
-use cookie_agent_protocol::{MachineName, MachinesListResult, RuntimeId, SemVer, SessionId};
+use cookie_agent_protocol::{
+    MachineName, MachinesListResult, RuntimeId, RuntimeLifetime, RuntimeListing, SemVer, SessionId,
+};
 
 /// The client protocol minor from which the daemon serves `files.*`.
 pub const FILES_MINOR: u32 = 112;
@@ -46,17 +48,32 @@ pub struct FilesPlace {
     /// names it, so a runtime that runs a process per session tree is
     /// reached in that tree's process (client protocol 1.113.0).
     pub session: Option<SessionId>,
+    /// The template runtime to connect (`runtimes.connect`) before the
+    /// place can be browsed: one whose machine has nothing connected that
+    /// lists files, or one that has never connected and so has no machine
+    /// yet. Choosing the place connects it.
+    pub connect: Option<RuntimeId>,
 }
 
 impl FilesPlace {
     /// What its chip says: the machine, then the runtime when it is one of
-    /// several.
+    /// several; a runtime that has no machine yet goes by its ID alone.
     #[must_use]
     pub fn label(&self) -> String {
         match &self.runtime {
-            Some(runtime) => format!("{} · {runtime}", self.machine),
+            Some(runtime) if runtime.as_str() != self.machine.as_str() => {
+                format!("{} · {runtime}", self.machine)
+            }
+            Some(runtime) => runtime.to_string(),
             None => self.machine.to_string(),
         }
+    }
+
+    /// Whether choosing it does anything: it can be browsed, or it connects
+    /// first.
+    #[must_use]
+    pub const fn choosable(&self) -> bool {
+        self.unavailable.is_none() || self.connect.is_some()
     }
 
     /// The key a URL and the browser's storage use: `machine`, or
@@ -73,9 +90,13 @@ impl FilesPlace {
 /// The places to browse, in the machines' order: a machine is one place
 /// while its browsing runtimes report one `filesystem`, and one place per
 /// runtime when they report several. A machine with no runtime connected,
-/// or none that can browse, is one place that says why.
+/// or none that can browse, is one place that says why; when `runtimes`
+/// (`runtimes.list`) has a template runtime on it that the daemon can
+/// connect, the place names it in `connect`. Last come the template
+/// runtimes that have never connected, so have no machine: a place each,
+/// named after the runtime, that connects it.
 #[must_use]
-pub fn places(machines: &MachinesListResult) -> Vec<FilesPlace> {
+pub fn places(machines: &MachinesListResult, runtimes: &[RuntimeListing]) -> Vec<FilesPlace> {
     let mut places = Vec::new();
     for machine in &machines.machines {
         let browsing = machine
@@ -102,28 +123,90 @@ pub fn places(machines: &MachinesListResult) -> Vec<FilesPlace> {
                     runtime: Some(runtime.runtime_id.clone()),
                     unavailable: None,
                     session: None,
+                    connect: None,
                 });
             }
             continue;
         }
-        let unavailable = if machine.connected.is_empty() {
-            Some(format!("{} is not connected", machine.name))
-        } else if browsing.is_empty() {
-            Some(format!(
-                "No runtime of {} can list files: update cookie there",
-                machine.name
-            ))
+        let (unavailable, connect) = if !browsing.is_empty() {
+            (None, None)
         } else {
-            None
+            // A pinned runtime first, then the ones remembered here.
+            let connect = machine
+                .pinned
+                .iter()
+                .chain(machine.remembered.iter().map(|runtime| &runtime.runtime_id))
+                .find(|runtime_id| {
+                    runtimes.iter().any(|runtime| {
+                        runtime.runtime_id == **runtime_id
+                            && runtime.machine.as_ref() == Some(&machine.name)
+                            && connectable(runtime)
+                    })
+                })
+                .cloned();
+            let reason = if machine.connected.is_empty() {
+                format!("{} is not connected", machine.name)
+            } else {
+                format!(
+                    "No runtime of {} can list files: update cookie there",
+                    machine.name
+                )
+            };
+            (Some(reason), connect)
         };
         places.push(FilesPlace {
             machine: machine.name.clone(),
             runtime: None,
             unavailable,
             session: None,
+            connect,
+        });
+    }
+    for runtime in runtimes {
+        if runtime.machine.is_some() || !connectable(runtime) {
+            continue;
+        }
+        let Ok(machine) = MachineName::new(runtime.runtime_id.as_str()) else {
+            continue;
+        };
+        places.push(FilesPlace {
+            machine,
+            runtime: Some(runtime.runtime_id.clone()),
+            unavailable: Some(format!(
+                "runtime `{}` has not connected yet",
+                runtime.runtime_id
+            )),
+            session: None,
+            connect: Some(runtime.runtime_id.clone()),
         });
     }
     places
+}
+
+/// Whether the daemon connects `runtime` when asked (`runtimes.connect`):
+/// a template runtime that is down and that every session shares.
+fn connectable(runtime: &RuntimeListing) -> bool {
+    runtime.lifetime == RuntimeLifetime::Spawned && !runtime.connected && !runtime.per_session
+}
+
+/// The place that browses `runtime` once it has connected: the one naming
+/// it, else its machine's.
+#[must_use]
+pub fn place_reaching<'a>(
+    places: &'a [FilesPlace],
+    machines: &MachinesListResult,
+    runtime: &RuntimeId,
+) -> Option<&'a FilesPlace> {
+    let machine = machines.machines.iter().find(|machine| {
+        machine
+            .connected
+            .iter()
+            .any(|connected| connected.runtime_id == *runtime)
+    })?;
+    places
+        .iter()
+        .filter(|place| place.machine == machine.name && place.unavailable.is_none())
+        .find(|place| place.runtime.as_ref().is_none_or(|named| named == runtime))
 }
 
 /// The place `key` names among `places` ([`FilesPlace::key`]).
@@ -297,6 +380,7 @@ pub fn session_places(
                 runtime: Some(attachment.runtime_id.clone()),
                 unavailable: None,
                 session: Some(session),
+                connect: None,
             },
             workspace,
         ));

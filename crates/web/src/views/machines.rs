@@ -1897,15 +1897,19 @@ fn browse_button(
     place: cookie_agent_client_state::files::FilesPlace,
 ) -> impl IntoView {
     let key = place.key();
-    let reason = place.unavailable.clone();
+    let title = match (&place.unavailable, &place.connect) {
+        (None, _) => "Browse its files".to_owned(),
+        (Some(_), Some(runtime)) => format!("Connect runtime `{runtime}` and browse its files"),
+        (Some(reason), None) => reason.clone(),
+    };
     view! {
         <button
             type="button"
             class=format!("{BUTTON} px-2")
-            disabled=reason.is_some()
-            title=reason.unwrap_or_else(|| "Browse its files".to_owned())
+            disabled=!place.choosable()
+            title=title
             data-machine-browse=key.clone()
-            on:click=move |_| workspace.open_files(Some(key.clone()), None, None)
+            on:click=move |_| workspace.browse_place(key.clone())
         >
             <Glyph icon=icondata::LuFolderOpen />
             <span class="hidden sm:inline">"Browse"</span>

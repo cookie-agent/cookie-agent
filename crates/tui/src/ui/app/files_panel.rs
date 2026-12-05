@@ -12,7 +12,7 @@ use base64::Engine as _;
 use cookie_agent_client_state::{
     files::{
         FilesPlace, Preview, TUI_TEXT_PREVIEW_BYTES, daemon_has_files, files_fragment, join,
-        places, resolve_path, session_places, split_path,
+        place_reaching, places, resolve_path, session_places, split_path,
     },
     memory::message_of,
     paths::display_path,
@@ -20,6 +20,7 @@ use cookie_agent_client_state::{
 use cookie_agent_protocol::{
     FileEntry, FileEntryKind, FileKind, FileMark, FilesListParams, FilesListResult,
     FilesMkdirParams, FilesReadParams, FilesReadResult, MachinesListResult, RuntimeId,
+    RuntimeListing, RuntimesConnectParams,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
@@ -94,6 +95,10 @@ pub(in crate::ui) struct FilesPanelState {
     pub(in crate::ui) workspaces: Vec<(FilesPlace, String)>,
     /// `machines.list`, for the other places (`m`).
     pub(in crate::ui) machines: Option<Result<MachinesListResult, String>>,
+    /// `runtimes.list`, for the template runtimes a place connects.
+    pub(in crate::ui) runtimes: Vec<RuntimeListing>,
+    /// The template runtime being connected so its place can be browsed.
+    pub(in crate::ui) connecting: Option<RuntimeId>,
     /// The folder asked for; the listing names it normalized.
     pub(in crate::ui) path: String,
     pub(in crate::ui) listing: Option<Result<FilesListResult, String>>,
@@ -187,7 +192,11 @@ impl FilesPanelState {
             .map(|(place, workspace)| (place.clone(), Some(workspace.clone())))
             .collect::<Vec<_>>();
         if let Some(Ok(machines)) = &self.machines {
-            choices.extend(places(machines).into_iter().map(|place| (place, None)));
+            choices.extend(
+                places(machines, &self.runtimes)
+                    .into_iter()
+                    .map(|place| (place, None)),
+            );
         }
         choices
     }
@@ -266,12 +275,14 @@ impl App {
             return false;
         }
         let machines = self.files_panel.machines.take();
+        let runtimes = std::mem::take(&mut self.files_panel.runtimes);
         let clipboard = self.files_panel.clipboard.take();
         let ops = std::mem::take(&mut self.files_panel.ops);
         let workspaces = self.session_file_places();
         *self.files_panel = FilesPanelState {
             workspaces,
             machines,
+            runtimes,
             pick,
             clipboard,
             ops,
@@ -341,6 +352,7 @@ impl App {
                         runtime: Some(runtime.clone()),
                         unavailable: None,
                         session: self.selected,
+                        connect: None,
                     },
                     None,
                 )
@@ -378,6 +390,7 @@ impl App {
             runtime: Some(runtime),
             unavailable: None,
             session,
+            connect: None,
         });
         let start = match field.trim() {
             "" => "~".to_owned(),
@@ -386,29 +399,30 @@ impl App {
         self.list_files_at(start);
     }
 
-    /// Fetches `machines.list` for the places.
+    /// Fetches `machines.list` and `runtimes.list` for the places.
     fn poll_files_machines(&mut self) {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
-            let result = client
-                .list_machines()
-                .await
-                .map_err(|error| message_of(&error));
-            let _ = updates.send(RpcUpdate::FilesMachines { result });
+            let (result, runtimes) = machines_and_runtimes(&client).await;
+            let _ = updates.send(RpcUpdate::FilesMachines { result, runtimes });
         });
     }
 
     pub(in crate::ui) fn install_files_machines(
         &mut self,
         result: Result<MachinesListResult, String>,
+        runtimes: Option<Vec<RuntimeListing>>,
     ) {
         self.files_panel.machines = Some(result);
+        if let Some(runtimes) = runtimes {
+            self.files_panel.runtimes = runtimes;
+        }
         if self.modal != Modal::Files || self.files_panel.place.is_some() {
             return;
         }
         let first = match &self.files_panel.machines {
-            Some(Ok(machines)) => places(machines)
+            Some(Ok(machines)) => places(machines, &self.files_panel.runtimes)
                 .into_iter()
                 .find(|place| place.unavailable.is_none()),
             _ => None,
@@ -956,12 +970,94 @@ impl App {
         };
         self.files_panel.choosing_place = None;
         if let Some(reason) = &place.unavailable {
-            self.status = reason.clone();
+            match place.connect.clone() {
+                Some(runtime) => self.connect_files_runtime(runtime),
+                None => self.status = reason.clone(),
+            }
             return;
         }
         self.files_panel.place = Some(place);
         self.files_panel.listing = None;
         self.list_files_at(workspace.unwrap_or_else(|| "~".to_owned()));
+    }
+
+    /// Connects template runtime `runtime` (`runtimes.connect`), then
+    /// browses the place that reaches it from its home.
+    fn connect_files_runtime(&mut self, runtime: RuntimeId) {
+        if self.files_panel.connecting.is_some() {
+            return;
+        }
+        // A listing still on its way does not land over this.
+        self.files_panel.generation += 1;
+        self.files_panel.connecting = Some(runtime.clone());
+        self.files_panel.listing = None;
+        self.files_panel.loading = false;
+        self.files_panel.preview = None;
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let connected = client
+                .connect_runtime(RuntimesConnectParams {
+                    runtime_id: runtime.clone(),
+                    session: None,
+                })
+                .await
+                .map(drop)
+                .map_err(|error| {
+                    format!(
+                        "runtime `{runtime}` did not connect: {}",
+                        message_of(&error)
+                    )
+                });
+            let (machines, runtimes) = machines_and_runtimes(&client).await;
+            let _ = updates.send(RpcUpdate::FilesConnected {
+                runtime,
+                connected,
+                machines,
+                runtimes,
+            });
+        });
+    }
+
+    /// What connecting `runtime` came to, with the machines and runtimes
+    /// afterwards.
+    pub(in crate::ui) fn install_files_connected(
+        &mut self,
+        runtime: &RuntimeId,
+        connected: Result<(), String>,
+        machines: Result<MachinesListResult, String>,
+        runtimes: Option<Vec<RuntimeListing>>,
+    ) {
+        self.files_panel.connecting = None;
+        self.files_panel.machines = Some(machines);
+        if let Some(runtimes) = runtimes {
+            self.files_panel.runtimes = runtimes;
+        }
+        if self.modal != Modal::Files {
+            return;
+        }
+        if let Err(error) = connected {
+            self.files_panel.listing = Some(Err(error));
+            return;
+        }
+        let reached = match &self.files_panel.machines {
+            Some(Ok(machines)) => {
+                let all = places(machines, &self.files_panel.runtimes);
+                place_reaching(&all, machines, runtime).cloned()
+            }
+            _ => None,
+        };
+        match reached {
+            Some(place) => {
+                self.files_panel.place = Some(place);
+                self.list_files_at("~".to_owned());
+            }
+            None => {
+                self.files_panel.listing = Some(Err(format!(
+                    "runtime `{runtime}` connected but cannot list files: update cookie there"
+                )));
+            }
+        }
     }
 
     /// A click on row `index`: selects it, and a second click opens it.
@@ -1284,9 +1380,14 @@ impl App {
                     )
                 ),
                 (None, Some(reason)) => format!(
-                    "{} {}  {reason}",
+                    "{} {}  {reason}{}",
                     if index == selected { "›" } else { " " },
-                    place.label()
+                    place.label(),
+                    if place.connect.is_some() {
+                        ": Enter connects it"
+                    } else {
+                        ""
+                    }
                 ),
                 (None, None) => format!(
                     "{} {}",
@@ -1296,7 +1397,7 @@ impl App {
             };
             let style = if index == selected {
                 self.theme.selected()
-            } else if place.unavailable.is_some() {
+            } else if !place.choosable() {
                 self.theme.muted()
             } else {
                 self.theme.body()
@@ -1336,7 +1437,13 @@ impl App {
                 truncate_with_ellipsis(error, width),
                 self.theme.error(),
             ))),
-            None => lines.push(Line::from(Span::styled("Listing…", self.theme.muted()))),
+            None => lines.push(Line::from(Span::styled(
+                match &self.files_panel.connecting {
+                    Some(runtime) => format!("Connecting runtime `{runtime}`…"),
+                    None => "Listing…".to_owned(),
+                },
+                self.theme.muted(),
+            ))),
             Some(Ok(_)) if rows.is_empty() => lines.push(Line::from(Span::styled(
                 if self.files_panel.filter.is_empty() {
                     "Nothing here."
@@ -1537,4 +1644,23 @@ fn text_of(bytes: &[u8]) -> Option<String> {
         }
         Err(_) => None,
     }
+}
+
+/// `machines.list` and `runtimes.list`, the second `None` when it fails.
+async fn machines_and_runtimes(
+    client: &crate::Client,
+) -> (
+    Result<MachinesListResult, String>,
+    Option<Vec<RuntimeListing>>,
+) {
+    let machines = client
+        .list_machines()
+        .await
+        .map_err(|error| message_of(&error));
+    let runtimes = client
+        .list_runtimes()
+        .await
+        .ok()
+        .map(|listing| listing.runtimes);
+    (machines, runtimes)
 }

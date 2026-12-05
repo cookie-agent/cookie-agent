@@ -1490,9 +1490,18 @@ pub(in crate::ui) enum RpcUpdate {
     ForwardsListed {
         result: Result<cookie_agent_protocol::ForwardsListResult, String>,
     },
-    /// `machines.list` for the `/files` panel's places.
+    /// `machines.list` and `runtimes.list` for the `/files` panel's places.
     FilesMachines {
         result: Result<cookie_agent_protocol::MachinesListResult, String>,
+        runtimes: Option<Vec<cookie_agent_protocol::RuntimeListing>>,
+    },
+    /// A `/files` place's template runtime connected, or why not, with the
+    /// machines and runtimes afterwards.
+    FilesConnected {
+        runtime: cookie_agent_protocol::RuntimeId,
+        connected: Result<(), String>,
+        machines: Result<cookie_agent_protocol::MachinesListResult, String>,
+        runtimes: Option<Vec<cookie_agent_protocol::RuntimeListing>>,
     },
     /// A `/files` folder listed, for the panel's request `generation`.
     FilesListed {

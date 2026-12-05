@@ -877,6 +877,7 @@ pub fn conflict_dialog(workspace: Workspace) -> impl IntoView {
                         runtime: Some(op.to.runtime.clone()),
                         unavailable: None,
                         session: None,
+                        connect: None,
                     })
                 });
             if let Some(reach) = reach {

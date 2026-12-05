@@ -3,11 +3,11 @@
 //! shown, its listing, the file previewed, and the folders opened lately.
 //! The view is `crate::views::files`.
 
-use cookie_agent_client_state::files::{FilesPlace, join, place_of, places};
+use cookie_agent_client_state::files::{FilesPlace, join, place_of, place_reaching, places};
 use cookie_agent_protocol::{
     FileEntry, FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams,
     FilesReadResult, FilesSaveAssetParams, FilesUrl, FilesUrlItem, FilesUrlScope, FilesUrlsParams,
-    MachineName, RuntimeId, SessionId,
+    MachineName, RuntimeId, RuntimesConnectParams, SessionId,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -48,6 +48,8 @@ pub struct FilesState {
     pub typing: RwSignal<bool>,
     /// A listing is on its way.
     pub loading: RwSignal<bool>,
+    /// The template runtime being connected so its place can be browsed.
+    pub connecting: RwSignal<Option<RuntimeId>>,
     /// The entry the keyboard is on, by name.
     pub cursor: RwSignal<Option<String>>,
     /// Counts listings, so only the latest lands.
@@ -85,6 +87,7 @@ impl Default for FilesState {
             sort: RwSignal::new(FilesSort::Name),
             typing: RwSignal::new(false),
             loading: RwSignal::new(false),
+            connecting: RwSignal::new(None),
             cursor: RwSignal::new(None),
             read: StoredValue::new(0),
             marked: RwSignal::new(Vec::new()),
@@ -116,14 +119,19 @@ pub fn names(place: &FilesPlace) -> (Option<MachineName>, Option<RuntimeId>, Opt
 }
 
 impl Workspace {
-    /// The places to browse, from `machines.list`.
+    /// The places to browse, from `machines.list` and `runtimes.list`.
     pub fn files_places(self) -> Vec<FilesPlace> {
-        self.machines.with(|machines| {
-            machines
+        self.runtimes.with(|runtimes| {
+            let runtimes = runtimes
                 .as_ref()
-                .and_then(|machines| machines.as_ref().ok())
-                .map(places)
-                .unwrap_or_default()
+                .map_or(&[][..], |listing| listing.runtimes.as_slice());
+            self.machines.with(|machines| {
+                machines
+                    .as_ref()
+                    .and_then(|machines| machines.as_ref().ok())
+                    .map(|machines| places(machines, runtimes))
+                    .unwrap_or_default()
+            })
         })
     }
 
@@ -168,13 +176,99 @@ impl Workspace {
         self.list_files();
     }
 
-    /// Browses `place` from its home.
+    /// Browses `place` from its home, connecting its runtime first when
+    /// it is down.
     pub fn files_switch(self, place: String) {
+        let connect =
+            place_of(&self.files_places(), &place).and_then(|place| place.connect.clone());
         self.files.place.set(Some(place));
         self.files.path.set(None);
         self.files.selected.set(None);
         self.files.filter.set(String::new());
-        self.list_files();
+        match connect {
+            Some(runtime) => self.files_connect(self.files, runtime),
+            None => self.list_files(),
+        }
+    }
+
+    /// Opens the Files view on `place` from its home, connecting its
+    /// runtime first when it is down: a machine card's *Browse*.
+    pub fn browse_place(self, place: String) {
+        if self.view.get_untracked() != View::Files {
+            self.open_view(View::Files, None);
+        }
+        self.files_switch(place);
+    }
+
+    /// Connects template runtime `runtime` (`runtimes.connect`), then
+    /// browses the place that reaches it.
+    fn files_connect(self, state: FilesState, runtime: RuntimeId) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        if state.connecting.with_untracked(Option::is_some) {
+            return;
+        }
+        // A listing still on its way does not land over this.
+        state.read.update_value(|read| *read += 1);
+        state.loading.set(false);
+        state.connecting.set(Some(runtime.clone()));
+        state.listing.set(None);
+        spawn_local(async move {
+            let connected = client
+                .connect_runtime(RuntimesConnectParams {
+                    runtime_id: runtime.clone(),
+                    session: None,
+                })
+                .await;
+            if let Err(error) = connected {
+                state.connecting.set(None);
+                state.listing.set(Some(Err(format!(
+                    "runtime `{runtime}` did not connect: {}",
+                    crate::errors::describe(&error)
+                ))));
+                return;
+            }
+            // The places as they are now, before the next poll.
+            let runtimes = client.list_runtimes().await;
+            let machines = client
+                .list_machines()
+                .await
+                .map_err(|error| crate::errors::describe_full(&error));
+            if let Ok(listing) = runtimes {
+                super::manage::set_changed(self.runtimes, Some(listing));
+            }
+            let reached = machines.as_ref().ok().and_then(|machines| {
+                let all = self.files_places_with(machines);
+                place_reaching(&all, machines, &runtime).map(FilesPlace::key)
+            });
+            super::manage::set_changed(self.machines, Some(machines));
+            state.connecting.set(None);
+            match reached {
+                Some(key) => {
+                    state.place.set(Some(key));
+                    self.list_files_in(state);
+                }
+                None => state.listing.set(Some(Err(format!(
+                    "runtime `{runtime}` connected but cannot list files: update cookie there"
+                )))),
+            }
+        });
+    }
+
+    /// [`Self::files_places`] with `machines` in place of the ones shown.
+    fn files_places_with(
+        self,
+        machines: &cookie_agent_protocol::MachinesListResult,
+    ) -> Vec<FilesPlace> {
+        self.runtimes.with_untracked(|runtimes| {
+            places(
+                machines,
+                runtimes
+                    .as_ref()
+                    .map_or(&[][..], |listing| listing.runtimes.as_slice()),
+            )
+        })
     }
 
     /// Opens folder `path` of the Files view's place.
@@ -212,8 +306,17 @@ impl Workspace {
         let Some(place) = self.files_place_of(state) else {
             return;
         };
+        if state.connecting.with_untracked(Option::is_some) {
+            return;
+        }
         if let Some(reason) = &place.unavailable {
-            state.listing.set(Some(Err(reason.clone())));
+            let reason = match &place.connect {
+                Some(runtime) => {
+                    format!("{reason}: choose it above to connect runtime `{runtime}`.")
+                }
+                None => reason.clone(),
+            };
+            state.listing.set(Some(Err(reason)));
             return;
         }
         let (machine, runtime, session) = names(&place);
@@ -298,6 +401,7 @@ impl Workspace {
                             runtime: Some(runtime),
                             unavailable: None,
                             session: Some(session_id),
+                            connect: None,
                         },
                         place.workspace,
                     ))
@@ -351,6 +455,7 @@ impl Workspace {
                         runtime: Some(runtime),
                         unavailable: None,
                         session: self.selected.get_untracked(),
+                        connect: None,
                     },
                     None,
                 )

@@ -815,7 +815,15 @@ impl App {
             RpcUpdate::CronChanged { result } => self.install_cron_change(result),
             RpcUpdate::WebhooksListed { result } => self.install_webhook_listing(result),
             RpcUpdate::ForwardsListed { result } => self.install_forward_listing(result),
-            RpcUpdate::FilesMachines { result } => self.install_files_machines(result),
+            RpcUpdate::FilesMachines { result, runtimes } => {
+                self.install_files_machines(result, runtimes);
+            }
+            RpcUpdate::FilesConnected {
+                runtime,
+                connected,
+                machines,
+                runtimes,
+            } => self.install_files_connected(&runtime, connected, machines, runtimes),
             RpcUpdate::FilesListed { generation, result } => {
                 self.install_files_listing(generation, result);
             }
