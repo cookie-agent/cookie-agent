@@ -48,9 +48,7 @@ fn end_run(engine: &Engine, session: SessionId, outcome: RunOutcome) {
 }
 
 fn completed(text: &str) -> RunOutcome {
-    RunOutcome::Completed {
-        final_text: Some(text.into()),
-    }
+    RunOutcome::completed(Some(text.into()))
 }
 
 async fn next_signal(signals: &mut broadcast::Receiver<PushSignal>) -> PushSignal {

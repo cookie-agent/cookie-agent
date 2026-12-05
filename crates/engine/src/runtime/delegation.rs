@@ -3719,6 +3719,7 @@ fn last_assistant_message(child: &session::SessionProjection) -> Result<String, 
                 outcome:
                     cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed {
                         final_text: Some(text),
+                        ..
                     }),
             } => run_text = Some(text.clone()),
             // Only worth keeping while no completed run answers.

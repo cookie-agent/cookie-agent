@@ -14,7 +14,8 @@ For a root or delegated run, the engine composes the model request in this order
    the working directory, or the list of runtimes when there are several. The
    prompt and document fingerprints are updated.
 3. How to attach files to a reply is appended (see
-   [Attachments](#attachments)).
+   [Attachments](#attachments)), then how to end a turn with no reply (see
+   [Silent replies](#silent-replies)).
 4. Tool providers may append bounded behavioral-policy sections. Sections
    retain provider provenance and update both prompt and document
    fingerprints.
@@ -33,7 +34,7 @@ For a root or delegated run, the engine composes the model request in this order
 
 Appended blocks are joined by a markdown horizontal rule (`\n\n---\n\n`) so the
 boundaries between the authored body, the runtimes block, the attachments
-block, tool-provider sections, the skills listing, and a plugin addendum are visible. The authored
+block, the no-reply block, tool-provider sections, the skills listing, and a plugin addendum are visible. The authored
 body is first and carries no leading separator; a plugin `replace_system_prompt`
 replaces the whole prompt instead of appending to it.
 
@@ -225,6 +226,24 @@ A session with no runtime besides `global` has no machine to read a file
 from: its block leaves out the `src` form and names only artifacts and
 assets. Attaching a machine changes the block for the next run. An ACP agent
 gets the block in its first prompt, after the machines block.
+
+## Silent replies
+
+After the attachments block, every session's prompt says how to end a turn
+with nothing for the user ([silent replies](../specs/silent-replies.md)):
+
+```text
+To end a turn with nothing for the user, make your whole final message `<no_reply/>`, or `<no_reply>a short note</no_reply>`; a message whose last line is `<no_reply/>` counts too, the text before it becoming the note. The user is not notified, and the turn shows folded, with the note's first line. If you are a subagent, your parent is not told either.
+```
+
+A silent run sends no push, marks nothing unread, and a subagent's sends no
+`<subagent_report>`; its `run_finished` outcome says `silent`. A session
+whose system prompt came before the block hears of it at its next run in
+an `<instructions_changed>` announcement (block `no_reply`), and moves it
+into the system prompt at its next refresh point. An ACP agent gets the
+block after the attachments block; a live ACP session given its context
+before the block gets it once, as a `<no_reply_available>` note ahead of its
+next prompt, and the block joins its recorded context.
 
 ## Notices and envelopes
 

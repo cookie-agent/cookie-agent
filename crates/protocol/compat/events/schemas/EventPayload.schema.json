@@ -6686,6 +6686,10 @@
                 "null"
               ]
             },
+            "silent": {
+              "description": "The final text is a silent reply, `<no_reply/>`\n([`crate::no_reply::parse`]): the run notifies no one (client\nprotocol 1.118.0, `docs/site/specs/silent-replies.md`).",
+              "type": "boolean"
+            },
             "type": {
               "const": "completed",
               "type": "string"

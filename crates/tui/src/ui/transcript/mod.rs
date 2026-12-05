@@ -375,6 +375,9 @@ pub(super) enum BlockId {
         content_index: u32,
     },
     Thinking(u64),
+    /// A silent reply's row, by its text part's ID: a click opens its note
+    /// (`docs/site/specs/silent-replies.md` section 5).
+    NoReply(u64),
     /// The footer that closes the reply of the assistant block with this
     /// item ID: a click opens its revert/fork menu.
     ReplyEnd(u64),

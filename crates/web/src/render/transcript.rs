@@ -537,6 +537,9 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
                     hash_thinking_status(view.state, *id, *part, &mut hasher);
                 }
                 AssistantChild::Tool { call_id } => pass.hash_tool(call_id, &mut hasher),
+                AssistantChild::Text {
+                    id: part, markdown, ..
+                } => hash_no_reply(view, *id, *part, markdown.as_str(), &mut hasher),
                 _ => {}
             }
         }
@@ -1224,6 +1227,7 @@ fn part_key(pass: &Pass<'_, '_>, item_id: u64, child: &AssistantChild) -> u64 {
             markdown,
         } => {
             (id, version).hash(&mut hasher);
+            hash_no_reply(view, item_id, *id, markdown.as_str(), &mut hasher);
             if pass.names_assets(markdown) {
                 pass.handles_key.hash(&mut hasher);
             }
@@ -1422,6 +1426,18 @@ fn reply_parts(
                 let html = match used.get(&key).or_else(|| cache.parts.get(&key)) {
                     Some(html) => html.clone(),
                     None => match child {
+                        // A silent reply is one folded row.
+                        AssistantChild::Text { id, markdown, .. }
+                            if let Some(note) = transcript_mode::no_reply_note(
+                                pass.view.state,
+                                item_id,
+                                *id,
+                                markdown.as_str(),
+                            ) =>
+                        {
+                            cache.drawn += 1;
+                            PartHtml::Html(Arc::from(no_reply_html(pass.view, *id, note)))
+                        }
                         // Each block is drawn once, and kept with its block.
                         AssistantChild::Text { id, markdown, .. } => pass.text_html(*id, markdown),
                         _ => {
@@ -2008,6 +2024,49 @@ fn thinking_key(id: u64) -> String {
     format!("thinking:{id}")
 }
 
+/// The block key of the silent reply of text part `id`.
+fn no_reply_key(id: u64) -> String {
+    format!("noreply:{id}")
+}
+
+/// Hashes what a text part's silent row shows: whether it is one, its note,
+/// and whether it is open.
+fn hash_no_reply(
+    view: &TranscriptView<'_>,
+    item_id: u64,
+    part: u64,
+    text: &str,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    let note = transcript_mode::no_reply_note(view.state, item_id, part, text);
+    if note.is_some() {
+        view.expanded.block(&no_reply_key(part)).hash(hasher);
+    }
+    note.hash(hasher);
+}
+
+/// A silent reply's row (`docs/site/specs/silent-replies.md` section 5):
+/// `No reply · <the note's first line>`, folded, and once opened its note.
+fn no_reply_html(view: &TranscriptView<'_>, id: u64, note: Option<String>) -> String {
+    let key = no_reply_key(id);
+    let expanded = view.expanded.block(&key);
+    let first = note
+        .as_deref()
+        .and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()));
+    let header = match first {
+        Some(first) if !expanded => format!("No reply · {first}"),
+        _ => "No reply".to_owned(),
+    };
+    collapsible(
+        expanded,
+        &key,
+        icondata::LuMessageSquareOff,
+        &header,
+        None,
+        note.as_deref().unwrap_or("(no note)"),
+    )
+}
+
 /// A row that shows `header` and, once clicked open (`expanded`), `detail`
 /// and `body`; `key` is its block key.
 fn collapsible(
@@ -2232,6 +2291,12 @@ fn event_run_html(view: &TranscriptView<'_>, run: EventRun, row: &str) -> String
 
 fn child_html(view: &TranscriptView<'_>, item_id: u64, child: &AssistantChild) -> String {
     match child {
+        AssistantChild::Text { id, markdown, .. }
+            if let Some(note) =
+                transcript_mode::no_reply_note(view.state, item_id, *id, markdown.as_str()) =>
+        {
+            no_reply_html(view, *id, note)
+        }
         AssistantChild::Text { markdown, .. } => {
             format!("<div class=\"markdown\">{}</div>", document_html(markdown))
         }
@@ -3229,6 +3294,8 @@ mod tests {
                         .map(|id| cookie_agent_protocol::RuntimeId::new(*id).unwrap())
                         .collect(),
                     seen: Vec::new(),
+                    silent: false,
+                    wakeups: 0,
                 },
                 lines: None,
             };

@@ -229,6 +229,7 @@ impl Engine {
         composed.prompt_blocks.clear();
         self.compose_runtimes_prompt(&mut composed, session);
         self.compose_attachments_prompt(&mut composed, session);
+        super::prompt_blocks::compose_no_reply_prompt(&mut composed);
         match self.compose_tool_prompt_sections(&mut composed, session) {
             Err(EngineError::ToolPrompt(_)) => return Ok(()),
             composed => composed?,

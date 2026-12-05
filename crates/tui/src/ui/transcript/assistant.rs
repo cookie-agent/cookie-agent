@@ -335,7 +335,9 @@ fn push_assistant_child(
     // gutter row whenever the reply switches between them; runs of rows
     // stay tight. Separators sit between parts, never inside a part's
     // rows, so each part stays one shared chunk.
-    let is_prose = matches!(child, AssistantChild::Text { .. });
+    // A silent reply is a compact row, as a thinking row is.
+    let is_prose = matches!(child, AssistantChild::Text { id, markdown, .. }
+        if transcript_mode::no_reply_note(state, item_id, *id, markdown.as_str()).is_none());
     if previous_is_prose.is_some_and(|previous| previous != is_prose) {
         layout.lines.push_lines(assistant_body_line(
             Line::default(),
@@ -369,6 +371,27 @@ fn push_assistant_child(
             } else {
                 let previous = context.assistant_part_cache.remove(&child.id());
                 let cached = match child {
+                    AssistantChild::Text { id, markdown, .. }
+                        if let Some(note) = transcript_mode::no_reply_note(
+                            state,
+                            item_id,
+                            *id,
+                            markdown.as_str(),
+                        ) =>
+                    {
+                        let part_layout =
+                            no_reply_layout(*id, note, key.expanded, context.width, context.theme);
+                        let mut lines = LineChunks::default();
+                        lines.push_lines(part_layout.lines);
+                        CachedAssistantPartLayout {
+                            key,
+                            lines,
+                            regions: part_layout.regions,
+                            blocks: Vec::new(),
+                            thinking_rows: ThinkingRows::default(),
+                            deferred: Vec::new(),
+                        }
+                    }
                     AssistantChild::Text { markdown, .. } => {
                         let (lines, blocks, deferred) = text_part_lines(
                             markdown,
@@ -866,8 +889,15 @@ pub(super) fn assistant_part_layout_key(
     child: &AssistantChild,
     context: &TranscriptRenderContext<'_>,
 ) -> AssistantPartLayoutKey {
+    let silent = match child {
+        AssistantChild::Text { id, markdown, .. } => {
+            transcript_mode::no_reply_note(state, item_id, *id, markdown.as_str()).is_some()
+        }
+        _ => false,
+    };
     let block_id = match child {
         AssistantChild::Thinking { id, .. } => Some(BlockId::Thinking(*id)),
+        AssistantChild::Text { id, .. } if silent => Some(BlockId::NoReply(*id)),
         AssistantChild::Text { .. }
         | AssistantChild::Tool { .. }
         | AssistantChild::Attribution { .. }
@@ -875,7 +905,11 @@ pub(super) fn assistant_part_layout_key(
         | AssistantChild::MediaFile { .. }
         | AssistantChild::Notice { .. } => None,
     };
-    let streaming = matches!(child, AssistantChild::Thinking { id, .. } if state.is_open_thinking(item_id, *id));
+    // A silent reply's row lays out again as its text ends, when its note
+    // can be read.
+    let streaming = matches!(child, AssistantChild::Thinking { id, .. } if state.is_open_thinking(item_id, *id))
+        || matches!(child, AssistantChild::Text { id, .. } if silent && state.is_open_text(item_id, *id));
+    let dots_streaming = matches!(child, AssistantChild::Thinking { .. }) && streaming;
     let duration = match child {
         AssistantChild::Thinking { id, .. } if !streaming => state
             .thinking_duration(item_id, *id)
@@ -887,8 +921,63 @@ pub(super) fn assistant_part_layout_key(
         expanded: block_id
             .is_some_and(|id| context.expanded.is_some_and(|blocks| blocks.contains(&id))),
         streaming,
-        dots: if streaming { context.clock_bucket } else { 0 },
+        dots: if dots_streaming {
+            context.clock_bucket
+        } else {
+            0
+        },
         duration,
+    }
+}
+
+/// A silent reply's row: `🤫 ▸ No reply · <the note's first line>`, and
+/// once opened its note, muted, as a thinking row shows its text.
+fn no_reply_layout(
+    id: u64,
+    note: Option<String>,
+    expanded: bool,
+    width: u16,
+    theme: &Theme,
+) -> ItemLayout {
+    let chevron = if expanded { "▾" } else { "▸" };
+    let head = format!("🤫 {chevron} No reply");
+    let first = note
+        .as_deref()
+        .and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()))
+        .filter(|_| !expanded);
+    let mut spans = vec![Span::styled(head.clone(), theme.muted_text())];
+    if let Some(first) = first {
+        // The row stays one line: the note's first line cut to the room
+        // left beside the label and the margins.
+        let room = usize::from(width)
+            .saturating_sub(unicode_width::UnicodeWidthStr::width(head.as_str()) + 8);
+        let first = crate::ui::app::truncate_with_ellipsis(first, room);
+        if !first.is_empty() {
+            spans.push(Span::styled(format!(" · {first}"), theme.muted()));
+        }
+    }
+    let label = Line::from(spans);
+    let (mut lines, header_gutter) = if panel_margin(width) {
+        let (rows, gutter) = margin_rows(label, width, theme, None);
+        (rows, (gutter > 0).then_some(2))
+    } else {
+        (assistant_body_line(label, width, theme), None)
+    };
+    let header_lines = lines.len();
+    if expanded {
+        let note = note.unwrap_or_else(|| "(no note)".to_owned());
+        lines.extend(thinking_body_lines(&note, width, theme).0);
+    }
+    ItemLayout {
+        regions: vec![BlockRegion {
+            id: BlockId::NoReply(id),
+            start_line: 0,
+            end_line: lines.len(),
+            header_lines: Some(header_lines),
+            header_gutter,
+        }],
+        lines,
+        user_seq: None,
     }
 }
 

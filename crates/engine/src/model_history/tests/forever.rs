@@ -76,9 +76,7 @@ impl Scenario {
 
     fn finish_run(&mut self) {
         self.record(EventPayload::run_finished(
-            cookie_agent_protocol::RunOutcome::Completed {
-                final_text: Some("Done.".into()),
-            },
+            cookie_agent_protocol::RunOutcome::completed(Some("Done.".into())),
         ));
     }
 

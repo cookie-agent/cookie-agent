@@ -514,9 +514,7 @@ async fn run_lifecycle_events_patch_watched_and_background_panel_statuses_withou
                     session_id,
                     3,
                     run,
-                    EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                        final_text: None,
-                    }),
+                    EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
                 )),
             }),
             generation: 0,
@@ -717,9 +715,7 @@ fn run_terminal_status_patches_match_engine_session_projection() {
     let run = run_id();
     let cases = [
         (
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
             SessionStatus::Completed,
         ),
         (

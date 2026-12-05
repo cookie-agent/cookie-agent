@@ -506,6 +506,7 @@ impl Engine {
         if prompt_blocks_live && !acp {
             self.compose_runtimes_prompt(&mut run_policy, params.session_id);
             self.compose_attachments_prompt(&mut run_policy, params.session_id);
+            super::prompt_blocks::compose_no_reply_prompt(&mut run_policy);
             self.compose_tool_prompt_sections(&mut run_policy, params.session_id)?;
             self.compose_skill_listing(params.session_id, &mut run_policy)?;
         }

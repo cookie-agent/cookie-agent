@@ -1231,7 +1231,9 @@ Select `text`, `json`, or `none` with `-o/--output`. `--json` is an alias for
 redirects text or JSON output to a file and cannot be combined with
 `--output none`.
 
-Text mode writes only the terminal `final_text` to standard output. It does not
+Text mode writes only the terminal `final_text` to standard output, and
+nothing for a [silent reply](../specs/silent-replies.md) (`<no_reply/>`),
+whose JSON `summary` says `"silent": true`. It does not
 stream model deltas. With `--verbose`, ANSI-free progress lines are written to
 standard error, including one for each finished tool call: `cookie run: tool`
 and the call's title (with `(failed)`, `(cancelled)`, or `(interrupted)` when

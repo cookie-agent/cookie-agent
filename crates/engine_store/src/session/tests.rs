@@ -2580,9 +2580,7 @@ fn an_active_goal_is_what_the_session_waits_on() {
             session_id,
             Some(run_id),
             test_origin(),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         )
         .unwrap();
     let meta = store.get(session_id).unwrap().meta.clone();
@@ -2775,9 +2773,7 @@ fn in_run_fold_ignored_records_defer_the_metadata_cache_until_the_run_ends() {
             session_id,
             Some(attempt.run_id),
             test_origin(),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         )
         .unwrap();
     let completed = store.get(session_id).unwrap().meta.clone();
@@ -3607,9 +3603,7 @@ fn appends_fold_in_place() {
             session_id,
             Some(run_id),
             fuzz_origin(),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         )
         .expect("complete run");
     assert_eq!(
@@ -3875,9 +3869,7 @@ fn run_projection_fuzz(seed: u64, steps: usize) {
                 append(
                     &store,
                     Some(run_id),
-                    EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                        final_text: None,
-                    }),
+                    EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
                 );
                 run_id = RunId::new_v7();
                 attempt_id = AttemptId::new_v7();
@@ -4310,9 +4302,9 @@ fn append_realistic_run(
     }
     append(
         Some(run_id),
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: Some("Done: the refactor is in place and the tests pass.".into()),
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(Some(
+            "Done: the refactor is in place and the tests pass.".into(),
+        ))),
     );
     next_turn_seq
 }
@@ -4485,9 +4477,9 @@ fn in_place_projection_matches_a_full_fold_through_truncation_and_late_usage() {
             session_id,
             Some(run_id),
             fuzz_origin(),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: Some("done".into()),
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(Some(
+                "done".into(),
+            ))),
         )
         .expect("complete run");
 

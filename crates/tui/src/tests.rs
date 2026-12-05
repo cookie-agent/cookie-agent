@@ -572,9 +572,7 @@ fn terminal_run_expires_pending_approvals() {
         run_id: Some(run_id),
         seq: 2,
         timestamp: Timestamp::now(),
-        payload: EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        }),
+        payload: EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     });
     assert!(store.sessions[&session].approvals.is_empty());
 }

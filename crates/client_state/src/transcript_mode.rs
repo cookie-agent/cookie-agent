@@ -102,6 +102,13 @@ pub struct WorkSummary {
     /// The pictures, videos, and PDFs its calls returned to the agent, in
     /// call order, each once (`docs/site/specs/folded-media.md` section 3).
     pub seen: Vec<SeenMedia>,
+    /// Its run ended on a silent reply, `<no_reply/>`, which folds into
+    /// the work (`docs/site/specs/silent-replies.md` section 6).
+    pub silent: bool,
+    /// The quiet wake-ups it folds: runs that ended silently, with the
+    /// messages that woke them (`docs/site/specs/silent-replies.md`
+    /// section 6); 0 for any other work.
+    pub wakeups: usize,
 }
 
 /// A picture, video, or PDF a call in folded work returned to the agent:
@@ -191,6 +198,18 @@ impl WorkSummary {
         if self.live {
             return format!("Working… {elapsed}");
         }
+        if self.wakeups > 0 {
+            let noun = if self.wakeups == 1 {
+                "wake-up"
+            } else {
+                "wake-ups"
+            };
+            let mut label = format!("{} quiet {noun} · {elapsed}", self.wakeups);
+            if self.tool_calls > 0 {
+                label.push_str(&format!(" · {}", self.calls_label()));
+            }
+            return label;
+        }
         let mut label = if self.stopped {
             format!("Stopped after {elapsed}")
         } else {
@@ -198,6 +217,9 @@ impl WorkSummary {
         };
         if self.tool_calls > 0 {
             label.push_str(&format!(" · {}", self.calls_label()));
+        }
+        if self.silent {
+            label.push_str(" · no reply");
         }
         label
     }
@@ -296,6 +318,8 @@ fn fold_summary<'a>(
             failed: 0,
             runtimes: Vec::new(),
             seen: Vec::new(),
+            silent: false,
+            wakeups: 0,
         },
     )
 }
@@ -598,6 +622,47 @@ impl WorkRow {
 pub fn filler(text: &str) -> bool {
     text.chars()
         .all(|char| char.is_whitespace() || matches!(char, '…' | '.'))
+        || silent(text)
+}
+
+/// Whether `text` is a silent reply, `<no_reply/>`
+/// (`docs/site/specs/silent-replies.md`): it folds into the work as filler
+/// does, and a block whose reply it is has no reply.
+#[must_use]
+pub fn silent(text: &str) -> bool {
+    cookie_agent_protocol::no_reply::parse(text).is_some()
+}
+
+/// What the text part `part_id` of the block `item_id` shows as a silent
+/// reply (`docs/site/specs/silent-replies.md` section 5): `Some` with its
+/// note, if any, when it is one, or while it streams and may still turn out
+/// to be one (its note unknown until it ends); `None` for any other text.
+#[must_use]
+pub fn no_reply_note(
+    state: &SessionState,
+    item_id: u64,
+    part_id: u64,
+    text: &str,
+) -> Option<Option<String>> {
+    if state.is_open_text(item_id, part_id) {
+        return cookie_agent_protocol::no_reply::may_be_silent(text).then_some(None);
+    }
+    cookie_agent_protocol::no_reply::parse(text).map(|silent| silent.note.map(str::to_owned))
+}
+
+/// Whether the reply of a block, its `children` from `start`, is silent:
+/// its text, joined, is a silent reply, and it holds nothing but text.
+#[must_use]
+pub fn silent_reply(children: &[AssistantChild], start: usize) -> bool {
+    let reply = children.get(start..).unwrap_or_default();
+    let mut text = String::new();
+    for child in reply {
+        match child {
+            AssistantChild::Text { markdown, .. } => text.push_str(markdown.as_str()),
+            _ => return false,
+        }
+    }
+    !reply.is_empty() && silent(&text)
 }
 
 /// The reduced mode's folds of a transcript. A run's blocks that only
@@ -660,6 +725,8 @@ struct Stretch {
     /// The rows it planned into its folds.
     rows: Vec<u64>,
     folds: Vec<WorkKey>,
+    /// Its runs ended silently, so a later quiet run may join it.
+    quiet: bool,
 }
 
 /// What the plan of the stretch from `start` to `end` read: its items, its
@@ -805,6 +872,8 @@ impl SessionState {
 struct Fold {
     children: Vec<(u64, usize)>,
     end: FoldEnd,
+    /// It folds quiet wake-ups: runs that ended silently and what woke them.
+    quiet: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -840,6 +909,13 @@ impl FoldPlan {
             .stretches
             .iter()
             .position(|stretch| stretch.signature != signature(state, stretch.start, stretch.end));
+        // A quiet stretch takes in the quiet runs after it, which its own
+        // signature does not read: the last before what is planned again
+        // is planned again with it.
+        let stale = match stale.unwrap_or(self.stretches.len()) {
+            index if index > 0 && self.stretches[index - 1].quiet => Some(index - 1),
+            _ => stale,
+        };
         if let Some(index) = stale {
             for stretch in self.stretches.drain(index..) {
                 for id in &stretch.blocks {
@@ -864,7 +940,14 @@ impl FoldPlan {
 
     /// Plans the transcript from `from`, where no stretch is open.
     fn build_from(&mut self, state: &SessionState, from: usize) {
+        let quiet = quiet_runs(state);
+        let is_quiet =
+            |run: Option<cookie_agent_protocol::RunId>| run.is_some_and(|run| quiet.contains(&run));
         let mut stretch: Option<Building<'_>> = None;
+        // The messages that came since the last block, while no stretch
+        // was open or after a quiet one: they join the next stretch when
+        // its run is quiet, as what woke it.
+        let mut wakes: Vec<(u64, usize)> = Vec::new();
         for (position, item) in state.transcript.iter().enumerate().skip(from) {
             if let TranscriptItem::Assistant { id, children, .. } = item {
                 self.positions.insert(*id, position);
@@ -877,22 +960,69 @@ impl FoldPlan {
                     building.blocks.push((*id, children));
                     continue;
                 }
-                if let Some(done) = stretch.take() {
-                    self.add(state, done, position);
+                // A quiet run joins the quiet stretch before it, with the
+                // messages between them.
+                if let Some(building) = stretch
+                    .as_mut()
+                    .filter(|building| building.quiet && is_quiet(run))
+                {
+                    let before = building.blocks.len();
+                    building.woken |= !wakes.is_empty();
+                    building.rows.append(&mut building.pending);
+                    building
+                        .rows
+                        .extend(wakes.drain(..).map(|(row, _)| (row, before)));
+                    building.blocks.push((*id, children));
+                    building.run = run;
+                    continue;
                 }
+                let lead = if is_quiet(run) {
+                    std::mem::take(&mut wakes)
+                } else {
+                    Vec::new()
+                };
+                if let Some(done) = stretch.take() {
+                    // A quiet stretch ends where the messages after it began.
+                    let end = wakes.first().map_or(position, |(_, at)| *at);
+                    let end = lead.first().map_or(end, |(_, at)| *at.min(&end));
+                    self.add(state, done, end);
+                }
+                wakes.clear();
                 stretch = Some(Building {
-                    start: position,
+                    start: lead.first().map_or(position, |(_, at)| *at),
                     run,
+                    quiet: is_quiet(run),
+                    woken: !lead.is_empty(),
                     blocks: vec![(*id, children)],
-                    rows: Vec::new(),
+                    rows: lead.into_iter().map(|(row, _)| (row, 0)).collect(),
                     pending: Vec::new(),
                 });
             } else if background_row(item) {
-                if let Some(building) = stretch.as_mut() {
-                    building.pending.push((item.id(), building.blocks.len()));
+                match stretch.as_mut() {
+                    Some(building) if wakes.is_empty() => {
+                        building.pending.push((item.id(), building.blocks.len()));
+                    }
+                    _ => wakes.push((item.id(), position)),
                 }
-            } else if let Some(done) = stretch.take() {
-                self.add(state, done, position);
+            } else if wake_row(item) {
+                // A message ends a stretch unless a quiet run may follow it.
+                match stretch.take() {
+                    Some(building) if building.quiet => {
+                        wakes.push((item.id(), position));
+                        stretch = Some(building);
+                    }
+                    Some(done) => {
+                        self.add(state, done, position);
+                        wakes.push((item.id(), position));
+                    }
+                    None => wakes.push((item.id(), position)),
+                }
+            } else {
+                if let Some(done) = stretch.take() {
+                    let end = wakes.first().map_or(position, |(_, at)| *at);
+                    self.add(state, done, end);
+                }
+                wakes.clear();
             }
         }
         if let Some(mut done) = stretch {
@@ -903,7 +1033,8 @@ impl FoldPlan {
             if last.is_some_and(|last| state.assistant_live(last)) {
                 done.rows.append(&mut done.pending);
             }
-            self.add(state, done, state.transcript.len());
+            let end = wakes.first().map_or(state.transcript.len(), |(_, at)| *at);
+            self.add(state, done, end);
         }
         self.live.sort_unstable();
     }
@@ -918,6 +1049,7 @@ impl FoldPlan {
             blocks: stretch.blocks.iter().map(|(id, _)| *id).collect(),
             rows: Vec::new(),
             folds: Vec::new(),
+            quiet: stretch.quiet,
         };
         self.plan(state, &stretch, &mut planned);
         // A row whose work ended says the same at any time: worked out once
@@ -972,10 +1104,16 @@ impl FoldPlan {
         // text, all of it when the block holds no work. While it works, text
         // after its last call breaks the work as any text between calls
         // does.
+        // A silent reply is work, so the block has none.
         let reply = if state.assistant_live(last) {
             units.len()
         } else {
-            units.len() - (last_children.len() - reply_start(last_children).unwrap_or(0))
+            let start = reply_start(last_children).unwrap_or(0);
+            if silent_reply(last_children, start) {
+                units.len()
+            } else {
+                units.len() - (last_children.len() - start)
+            }
         };
         let mut places: Map<(u64, usize), ChildFold> = Map::default();
         let mut rows = Vec::new();
@@ -994,7 +1132,13 @@ impl FoldPlan {
                 },
                 _ => FoldEnd::Run { item: last },
             };
-            if let Some(key) = self.fold(&units[start..at], end, &mut places, &mut rows) {
+            if let Some(key) = self.fold(
+                &units[start..at],
+                end,
+                stretch.quiet && stretch.woken,
+                &mut places,
+                &mut rows,
+            ) {
                 planned.folds.push(key);
                 folded = true;
             }
@@ -1037,21 +1181,25 @@ impl FoldPlan {
         &mut self,
         units: &[Unit<'_>],
         end: FoldEnd,
+        quiet: bool,
         places: &mut Map<(u64, usize), ChildFold>,
         rows: &mut Vec<(u64, WorkKey)>,
     ) -> Option<WorkKey> {
-        let worked = units.iter().any(|unit| {
-            matches!(
-                unit,
-                Unit::Child(
-                    _,
-                    _,
-                    AssistantChild::Thinking { .. }
-                        | AssistantChild::Tool { .. }
-                        | AssistantChild::CommittedTool { .. }
+        // Quiet wake-ups fold whatever their work, once their runs ended.
+        let quiet = quiet && matches!(end, FoldEnd::Run { .. });
+        let worked = quiet
+            || units.iter().any(|unit| {
+                matches!(
+                    unit,
+                    Unit::Child(
+                        _,
+                        _,
+                        AssistantChild::Thinking { .. }
+                            | AssistantChild::Tool { .. }
+                            | AssistantChild::CommittedTool { .. }
+                    )
                 )
-            )
-        });
+            });
         let first = units.iter().find_map(|unit| match unit {
             Unit::Child(item, child, _) => Some((*item, *child)),
             Unit::Row(_) => None,
@@ -1081,7 +1229,14 @@ impl FoldPlan {
                 Unit::Row(row) => rows.push((*row, key)),
             }
         }
-        self.folds.insert(key, Fold { children, end });
+        self.folds.insert(
+            key,
+            Fold {
+                children,
+                end,
+                quiet,
+            },
+        );
         Some(key)
     }
 
@@ -1175,16 +1330,57 @@ impl FoldPlan {
                         failed: 0,
                         runtimes: Vec::new(),
                         seen: Vec::new(),
+                        silent: false,
+                        wakeups: 0,
                     },
                 )
             }
-            FoldEnd::Run { item } => fold_summary(
-                state,
-                started,
-                item,
-                work.iter().map(|(_, child)| *child),
-                now,
-            ),
+            FoldEnd::Run { item } => {
+                let mut summary = fold_summary(
+                    state,
+                    started,
+                    item,
+                    work.iter().map(|(_, child)| *child),
+                    now,
+                );
+                // The work ends on a silent reply: its last text is one.
+                summary.silent = !summary.live
+                    && work.iter().rev().find_map(|(_, child)| match child {
+                        AssistantChild::Text { markdown, .. } => Some(silent(markdown.as_str())),
+                        AssistantChild::Thinking { .. }
+                        | AssistantChild::Tool { .. }
+                        | AssistantChild::CommittedTool { .. } => Some(false),
+                        _ => None,
+                    }) == Some(true);
+                if fold.quiet && !summary.live {
+                    // Each run's own time, not the waits between them.
+                    let mut blocks = fold
+                        .children
+                        .iter()
+                        .map(|(item, _)| *item)
+                        .collect::<Vec<_>>();
+                    blocks.dedup();
+                    let mut runs = blocks
+                        .iter()
+                        .filter_map(|item| state.assistant_runs.get(item))
+                        .collect::<Vec<_>>();
+                    runs.sort_unstable();
+                    runs.dedup();
+                    summary.wakeups = runs.len().max(1);
+                    summary.elapsed = blocks
+                        .iter()
+                        .map(|item| {
+                            let end = state
+                                .assistant_ends
+                                .get(item)
+                                .map(|end| end.at)
+                                .or_else(|| state.assistant_last_child_time(*item));
+                            span(state.item_time(*item), end)
+                        })
+                        .sum();
+                }
+                summary
+            }
         };
         let lines = summary
             .live
@@ -1198,6 +1394,10 @@ impl FoldPlan {
 /// since its last block, which join it only if another of its blocks
 /// follows or its last block still works.
 struct Building<'a> {
+    /// Its runs ended silently, so a later quiet run may join it.
+    quiet: bool,
+    /// It holds a message that woke one of its quiet runs.
+    woken: bool,
     /// The position of its first block.
     start: usize,
     run: Option<cookie_agent_protocol::RunId>,
@@ -1210,6 +1410,32 @@ struct Building<'a> {
 /// goes on past it, or while the run's block before it still works: an ACP agent's background command that ended, a
 /// background call's report, a diagnostic below the warning level, or a
 /// producer message not shown yet.
+/// The runs that ended on a silent reply: their last block shown is done
+/// and its reply is silent.
+fn quiet_runs(state: &SessionState) -> std::collections::HashSet<cookie_agent_protocol::RunId> {
+    let mut last = HashMap::new();
+    for item in &state.transcript {
+        if let TranscriptItem::Assistant { id, children, .. } = item
+            && let Some(run) = state.assistant_runs.get(id)
+        {
+            last.insert(*run, (*id, children));
+        }
+    }
+    last.into_iter()
+        .filter(|(_, (id, children))| {
+            !state.assistant_live(*id) && silent_reply(children, reply_start(children).unwrap_or(0))
+        })
+        .map(|(run, _)| run)
+        .collect()
+}
+
+/// Whether `item` is a message that may have woken a run: a producer's
+/// message, such as a background result, a subagent's report, an agent's
+/// mail, or a cron job's or a webhook's, never the user's.
+fn wake_row(item: &TranscriptItem) -> bool {
+    matches!(item, TranscriptItem::ProducerMessage { .. })
+}
+
 fn background_row(item: &TranscriptItem) -> bool {
     match item {
         TranscriptItem::AgentBackgroundEnded { .. } => true,

@@ -1592,7 +1592,7 @@ impl Engine {
                 session,
                 Some(run),
                 crate::runtime::event_origin("engine:model-loop"),
-                Event::run_finished(cookie_agent_protocol::RunOutcome::Completed { final_text }),
+                Event::run_finished(cookie_agent_protocol::RunOutcome::completed(final_text)),
             ) {
                 self.restore_active_run(run, released);
                 return Err(error);

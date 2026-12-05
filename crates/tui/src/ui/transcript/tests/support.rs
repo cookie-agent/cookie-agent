@@ -2916,11 +2916,8 @@ pub(crate) async fn app_with_finished_replies() -> (App, SessionId) {
     app.selected = Some(session);
     app.tree_root = Some(session);
     app.store.sessions.insert(session, SessionState::default());
-    let finished = || {
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        })
-    };
+    let finished =
+        || EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None));
     let (first, second) = (run_id(), run_id());
     let (attempt_one, attempt_two) = (AttemptId::new_v7(), AttemptId::new_v7());
     let model = resolved_model(None);

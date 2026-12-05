@@ -1396,9 +1396,7 @@ fn attempts_after_a_composed_prompt_carry_its_fingerprint() {
         session_id,
         run_id,
         3,
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     );
     validate_record_incremental(path, session_id, &finished, &mut state, true).unwrap();
     let late = event(session_id, run_id, 4, records[4].payload.clone());
@@ -1817,9 +1815,7 @@ fn later_events_record_runtime_revisions_only_where_they_changed() {
         log.append(
             Some(run_id),
             origin(),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         )
         .expect("finish run");
     };

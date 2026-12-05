@@ -31,6 +31,9 @@ pub struct RunEnd {
     pub status: RunEndStatus,
     /// The reply a completed run left, if any.
     pub final_text: Option<String>,
+    /// The reply was silent, `<no_reply/>`
+    /// (`docs/site/specs/silent-replies.md`).
+    pub silent: bool,
     /// Why the run did not complete: a failed run's error with the model
     /// failure behind it, else the cancel or interrupt reason it gave.
     pub reason: Option<String>,
@@ -39,8 +42,9 @@ pub struct RunEnd {
 impl RunEnd {
     /// The end `outcome` describes.
     pub fn of(outcome: &Open<RunOutcome>) -> Self {
+        let silent = outcome.known().is_some_and(RunOutcome::is_silent);
         let (status, final_text, reason) = match outcome.known() {
-            Some(RunOutcome::Completed { final_text }) => {
+            Some(RunOutcome::Completed { final_text, .. }) => {
                 (RunEndStatus::Completed, final_text.clone(), None)
             }
             Some(RunOutcome::Failed {
@@ -71,6 +75,7 @@ impl RunEnd {
         Self {
             status,
             final_text,
+            silent,
             reason,
         }
     }
@@ -268,7 +273,7 @@ mod tests {
         assert!(!watch.is_own(&event(session_id, Some(RunId::new_v7()), diagnostic())));
         assert!(watch.is_own(&event(session_id, Some(run_id), diagnostic())));
         // Only a diagnostic belongs to the run from outside every run.
-        let finished = EventPayload::run_finished(RunOutcome::Completed { final_text: None });
+        let finished = EventPayload::run_finished(RunOutcome::completed(None));
         assert!(!watch.is_own(&event(session_id, None, finished)));
     }
 
@@ -288,9 +293,7 @@ mod tests {
 
     #[test]
     fn a_run_end_keeps_its_reply_or_reason_and_an_unknown_one_is_an_interruption() {
-        let completed = RunEnd::of(&Open::Known(RunOutcome::Completed {
-            final_text: Some("done".into()),
-        }));
+        let completed = RunEnd::of(&Open::Known(RunOutcome::completed(Some("done".into()))));
         assert_eq!(completed.status, RunEndStatus::Completed);
         assert_eq!(completed.final_text.as_deref(), Some("done"));
         assert_eq!(completed.reason, None);

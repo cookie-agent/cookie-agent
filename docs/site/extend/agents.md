@@ -385,7 +385,10 @@ final assistant message (see
 line count; it wakes an idle parent. The one exception is the first turn of a
 foreground call, whose report is the tool result instead. Each turn reports
 exactly once, across retries and restarts; a grandchild reports to its own
-parent only.
+parent only. A turn that ends on a [silent reply](../specs/silent-replies.md)
+(`<no_reply/>`) reports nothing, and does not wake the parent; a parent
+waiting on the call itself, or reading `get_subagent_result`, still gets
+its text.
 
 Use `get_subagent_result` with the child's handle or UUID and a 1-based
 `offset` and a `limit` to read the last assistant message of the child's most

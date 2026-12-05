@@ -199,8 +199,7 @@ async fn an_idle_restart_waits_for_the_agent_to_follow_up_on_a_command() {
             event.payload,
             EventPayload::RunFinished {
                 outcome: cookie_agent_protocol::Open::Known(RunOutcome::Completed {
-                    final_text: Some(text),
-                }),
+                    final_text: Some(text), .. }),
                 ..
             } if text == "woke"
         )

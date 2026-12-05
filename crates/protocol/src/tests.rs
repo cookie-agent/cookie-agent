@@ -1612,7 +1612,7 @@ fn transient_payloads_travel_only_as_transient_events() {
         message
     );
     let durable = TransientEvent {
-        payload: EventPayload::run_finished(crate::RunOutcome::Completed { final_text: None }),
+        payload: EventPayload::run_finished(crate::RunOutcome::completed(None)),
         ..transient.clone()
     };
     assert_eq!(

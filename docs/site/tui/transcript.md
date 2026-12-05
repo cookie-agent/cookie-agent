@@ -27,6 +27,12 @@ not a `[transcript]` table.
   calls has no row. When something in the background interrupts a run, such
   as a background command of the agent's ending, the run's work stays one
   row, and the interruption folds into it.
+  A [silent reply](../specs/silent-replies.md), an agent's `<no_reply/>`,
+  is a `🤫 ▸ No reply` row with its note's first line, which a click opens
+  to the note (in both modes); in this mode it folds into the work
+  (`· no reply`), and silent runs with the messages that woke them, such as
+  background results and subagent reports, fold into one row
+  (`▸ 3 quiet wake-ups · 2m 4s`).
 - **`full`** shows every thinking block and tool call.
 
 `/transcript reduced`, `/transcript full`, and Ctrl-O change the mode in the

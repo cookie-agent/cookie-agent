@@ -220,9 +220,7 @@ fn root_history(
                 root,
                 seq.next(),
                 run_id,
-                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                    final_text: None,
-                }),
+                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
             ),
             base + 41,
         ));
@@ -774,9 +772,7 @@ async fn tool_heavy_scenario() {
                 root,
                 seq.next(),
                 run_id,
-                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                    final_text: None,
-                }),
+                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
             ),
             base + 30,
         ));

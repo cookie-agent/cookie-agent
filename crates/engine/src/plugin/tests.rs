@@ -766,9 +766,8 @@ async fn event_patterns_select_what_each_plugin_receives() {
     );
     let mut finished = stored_event(session_id, 3);
     finished.run_id = Some(run_id);
-    finished.payload = EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-        final_text: None,
-    });
+    finished.payload =
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None));
     assert!(registry.stream_session_event(&finished).is_empty());
     // A live-only event is selected by its type too.
     let delta = cookie_agent_protocol::TransientEvent {

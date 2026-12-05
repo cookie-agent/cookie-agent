@@ -88,9 +88,7 @@ fn finished(session: SessionId, run: RunId) -> StoredEvent {
             session,
             7,
             run,
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         ),
         112,
     )

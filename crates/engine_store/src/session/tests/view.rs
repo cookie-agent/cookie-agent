@@ -44,9 +44,7 @@ fn long_session(store: &SessionStore, runs: usize) -> (SessionId, RunId) {
             store,
             id,
             run,
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         );
         run = RunId::new_v7();
         append(store, id, run, run_started.clone());

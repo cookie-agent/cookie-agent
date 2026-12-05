@@ -2514,7 +2514,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         ))
         .expect("pause notice response");
     await_event(&fixture.engine, session_id, "pause notice delivery run", |event| {
-        matches!(&event.payload, EventPayload::RunFinished { outcome: cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed { final_text }) } if final_text.as_deref() == Some("pause notice acknowledged"))
+        matches!(&event.payload, EventPayload::RunFinished { outcome: cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed { final_text, .. }) } if final_text.as_deref() == Some("pause notice acknowledged"))
     })
     .await;
     fixture

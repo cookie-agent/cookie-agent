@@ -700,7 +700,7 @@ async fn scripted_root_run_completes_through_the_real_adapter_and_reopens() {
             .iter()
             .any(|event| matches!(
                 &event.payload,
-                EventPayload::RunFinished { outcome: cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed { final_text: Some(text) }) }
+                EventPayload::RunFinished { outcome: cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed { final_text: Some(text), .. }) }
                     if text == "scripted root complete"
             ))
     );

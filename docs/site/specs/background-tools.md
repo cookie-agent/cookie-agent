@@ -256,6 +256,8 @@ ends, its direct parent receives:
   `steer` delivery, and the child's run ID as idempotency key, so each run
   reports exactly once and a restart or replay cannot report it twice.
 - Only the direct parent hears it; a grandchild reports to its own parent.
+- Since [silent replies](silent-replies.md) (2026-12-05), a turn that
+  ends on `<no_reply/>` reports nothing (section 4 there).
 
 ### 7.3 The foreground exception
 

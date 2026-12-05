@@ -237,3 +237,40 @@ The user decided on 2026-12-05:
    one; the parent sees `waiting_on` change.
 5. **Quiet wake-ups fold together** with the messages that woke them.
 6. **The `No reply` row shows the note's first line** beside the label.
+
+## 12. Implementation notes (2026-12-05)
+
+- **Where it lives.** `cookie_agent_protocol::no_reply` parses the tag
+  (`parse`, and `may_be_silent` for a streaming part);
+  `RunOutcome::completed` sets `silent` as the run ends. The engine's
+  block is `prompt_blocks::NO_REPLY_PROMPT`; the live ACP note is
+  `acp_no_reply_note` in `acp/runner.rs`. Clients share
+  `transcript_mode::{silent, silent_reply, no_reply_note}`, and the fold
+  plan's quiet stretches (`quiet_runs`, `wake_row`).
+- **Deviations.**
+  - The prompt's last sentence reads "If you are a subagent, your parent
+    is not told either", so a root agent is not told of a parent it does
+    not have (section 7).
+  - A foreground `delegate_subagent` and `get_subagent_result` return the
+    text as written, whose tag shows it was silent; nothing else marks it
+    (section 4).
+  - A silent run arms no push; an earlier armed one is already disarmed
+    when the next run starts, as before (section 4).
+  - The note shows as plain text, muted and wrapped, as a thinking row's
+    text, not as Markdown (section 5).
+  - A streaming text that is a prefix of `<no_reply` shows as a live
+    `No reply` row rather than being held back; empty text shows as
+    nothing yet (section 5).
+  - In the reduced mode a silent reply with no other work and no message
+    that woke it shows as the full mode's row, icon included (section 6).
+  - A quiet wake-up row's time is the sum of its blocks' own times, not
+    the span from the first to the last; a stretch folds as quiet wake-ups
+    only when it holds a message that woke one of its runs, so a silent
+    answer to the user's own message reads `Worked for … · no reply`
+    (section 6).
+  - The `<instructions_changed>` announcement's closing sentence, which
+    names each block, is unchanged, so announcements already in a
+    session's history render as before (section 7).
+  - No tests were added (the user's standing preference); existing tests
+    were updated for the new field.
+

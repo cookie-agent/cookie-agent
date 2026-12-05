@@ -180,11 +180,19 @@ impl Engine {
                     return;
                 }
                 let armed = match outcome {
-                    cookie_agent_protocol::Open::Known(RunOutcome::Completed { final_text }) => {
-                        Some(SettledOutcome::Completed {
-                            final_text: final_text.clone(),
-                        })
-                    }
+                    // A silent reply notifies no one, and so does not
+                    // mark the root unread
+                    // (`docs/site/specs/silent-replies.md` section 4).
+                    cookie_agent_protocol::Open::Known(RunOutcome::Completed {
+                        silent: true,
+                        ..
+                    }) => None,
+                    cookie_agent_protocol::Open::Known(RunOutcome::Completed {
+                        final_text,
+                        ..
+                    }) => Some(SettledOutcome::Completed {
+                        final_text: final_text.clone(),
+                    }),
                     cookie_agent_protocol::Open::Known(RunOutcome::Failed { error, .. }) => {
                         Some(SettledOutcome::Failed {
                             error: error.to_string(),

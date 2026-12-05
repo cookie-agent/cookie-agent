@@ -221,7 +221,7 @@ mod tests {
         let mut completed = event(
             2,
             "engine:model-loop",
-            EventPayload::run_finished(crate::RunOutcome::Completed { final_text: None }),
+            EventPayload::run_finished(crate::RunOutcome::completed(None)),
         );
         completed.run_id = Some(RunId::new_v7());
         assert!(queue.apply(&completed).is_empty());

@@ -2775,6 +2775,11 @@ pub enum RunOutcome {
     Completed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         final_text: Option<String>,
+        /// The final text is a silent reply, `<no_reply/>`
+        /// ([`crate::no_reply::parse`]): the run notifies no one (client
+        /// protocol 1.118.0, `docs/site/specs/silent-replies.md`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        silent: bool,
     },
     Failed {
         error: SafeErrorMessage,
@@ -2800,6 +2805,22 @@ crate::open_enum!(tagged RunOutcome, tag = "type", {
 });
 
 impl RunOutcome {
+    /// A completed run whose final message is `final_text`, silent when
+    /// that is a silent reply.
+    #[must_use]
+    pub fn completed(final_text: Option<String>) -> Self {
+        let silent = final_text
+            .as_deref()
+            .is_some_and(|text| crate::no_reply::parse(text).is_some());
+        Self::Completed { final_text, silent }
+    }
+
+    /// Whether the run completed with a silent reply.
+    #[must_use]
+    pub const fn is_silent(&self) -> bool {
+        matches!(self, Self::Completed { silent: true, .. })
+    }
+
     /// The status the run ends with.
     #[must_use]
     pub const fn status(&self) -> SessionStatus {

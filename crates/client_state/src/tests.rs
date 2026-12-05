@@ -1972,9 +1972,7 @@ fn producer_queue_survives_terminal_and_consumption_updates_one_non_user_row() {
             session_id,
             Some(first_run),
             3,
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         ),
     ] {
         reduce_event(
@@ -2313,9 +2311,7 @@ fn invalid_producer_admissions_do_not_mark_initial_input() {
         &mut state,
         &mut seq,
         Some(terminal_run),
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     );
     apply(
         &mut state,

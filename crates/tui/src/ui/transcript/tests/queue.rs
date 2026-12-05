@@ -160,9 +160,9 @@ async fn producer_started_tool_loop_promotes_steers_without_composer_restore_and
             session,
             16,
             run,
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: Some("goal complete".into()),
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(Some(
+                "goal complete".into(),
+            ))),
         ),
     ];
     assert!(
@@ -854,9 +854,7 @@ async fn pending_producer_survives_run_terminal_and_cramped_frames_do_not_overla
         session,
         2,
         run,
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     )));
     assert_eq!(
         app.selected_queue_entries()[0].kind,
@@ -957,9 +955,7 @@ async fn run_end_voids_pending_and_restores_the_composer() {
         session,
         3,
         run,
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     )))
     .await;
     // The engine voided the lane without per-entry events: the strip
@@ -989,9 +985,7 @@ async fn replayed_run_end_never_restores_the_composer() {
                 session,
                 3,
                 run,
-                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                    final_text: None,
-                }),
+                EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
             ),
         ] {
             app.handle_delivery(ClientDelivery::ReplayEvent {

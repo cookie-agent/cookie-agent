@@ -401,7 +401,9 @@ out when it is empty:
    session in a [project](../concepts/projects.md) also names the project
    here;
 3. how to give the user a file in a reply with an `<attach …/>` tag (see
-   [System prompt](../reference/system-prompt.md#attachments));
+   [System prompt](../reference/system-prompt.md#attachments)), then how to
+   end a turn with no reply, `<no_reply/>` (see
+   [Silent replies](../reference/system-prompt.md#silent-replies));
 4. the tool instructions cookie would give a model for the tools the agent
    is offered over the [bridge](#cookies-tools-for-the-agent-the-mcp-bridge),
    after the tool groups and the rules (`<tool_instructions provider=...>`
@@ -429,7 +431,9 @@ new ACP session (its memory tools read memory as it is now). The one
 exception is the session's machines: when one was attached or detached
 between the agent's turns, outside a run, the next prompt starts with a
 `<machines_changed>` block holding the machines block as it stands now,
-and the session shows what the agent was told. A machine the agent attaches
+and the session shows what the agent was told. Likewise a session given its
+context before cookie had [silent replies](../specs/silent-replies.md) gets
+the no-reply block once, as a `<no_reply_available>` note. A machine the agent attaches
 itself with `attach_machine` is described in that tool's result, which also
 says that its own tools do not reach it.
 

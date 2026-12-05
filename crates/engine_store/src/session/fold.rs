@@ -643,7 +643,7 @@ impl ProjectionFolds {
                     run.status = status;
                     run.ended_seq = Some(envelope.seq);
                     if let cookie_agent_protocol::Open::Known(
-                        cookie_agent_protocol::RunOutcome::Completed { final_text },
+                        cookie_agent_protocol::RunOutcome::Completed { final_text, .. },
                     ) = outcome
                     {
                         run.final_text = final_text.clone();
@@ -816,7 +816,7 @@ impl SessionProjection {
                     if let Some(known) = &mut outcome {
                         known.status = finished.status();
                         if let cookie_agent_protocol::Open::Known(
-                            cookie_agent_protocol::RunOutcome::Completed { final_text },
+                            cookie_agent_protocol::RunOutcome::Completed { final_text, .. },
                         ) = finished
                         {
                             known.final_text.clone_from(final_text);

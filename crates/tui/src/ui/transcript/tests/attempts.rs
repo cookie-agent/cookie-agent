@@ -1722,9 +1722,7 @@ fn a_second_run_starts_a_second_assistant_item() {
             session,
             4,
             first_run,
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         ),
         run_started_with_suffix(session, 5, second_run, vec![resolved_model(None)]),
         attempt_started(session, 6, second_run, second_attempt, None),

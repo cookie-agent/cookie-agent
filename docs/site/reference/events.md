@@ -659,7 +659,9 @@ this build cannot read it, that operation fails with
 `unreadable_model_binding`; the session still opens, and a new run resolves
 its models afresh as always.
 
-`run_finished { outcome }` ends a run. `outcome` is `completed { final_text? }`,
+`run_finished { outcome }` ends a run. `outcome` is `completed { final_text?,
+silent? }`, `silent` set (client protocol 1.118.0) when the final text is a
+[silent reply](../specs/silent-replies.md),
 `failed { error, model_error?, resolved_model? }`, `cancelled { reason? }`, or
 `interrupted { reason? }`; an outcome this build does not know reads as
 interrupted. `internal_agent_finished { invocation_id, internal_run_id, kind,

@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.118.0
+
+- [Silent replies](../specs/silent-replies.md): `run_finished`'s
+  `completed` outcome gains `silent`, set when the run's final text is a
+  silent reply (`<no_reply/>`, `<no_reply>note</no_reply>`, or text ending
+  in a `<no_reply/>` line), which notifies no one. Plugin protocol 1.55.0
+  carries it.
+
 ## 1.117.0
 
 - [Switching agents](../specs/agent-switch-handoff.md): a checkpoint's

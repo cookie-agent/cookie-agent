@@ -158,6 +158,11 @@ pub(super) fn for_each_item_block_id(
                         turn_seq: *turn_seq,
                         content_index: *content_index,
                     }),
+                    AssistantChild::Text { id, markdown, .. }
+                        if cookie_agent_protocol::no_reply::parse(markdown.as_str()).is_some() =>
+                    {
+                        Some(BlockId::NoReply(*id))
+                    }
                     AssistantChild::Text { .. }
                     | AssistantChild::Attribution { .. }
                     | AssistantChild::CommittedTool { .. }

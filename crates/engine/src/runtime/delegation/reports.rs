@@ -1,6 +1,6 @@
 //! Subagent reports (`docs/site/specs/background-tools.md` section 7.2): every
 //! turn a delegated session finishes reports to its direct parent, whatever
-//! started the turn.
+//! started the turn, but a silent one (`docs/site/specs/silent-replies.md`).
 //!
 //! A run of a delegated session that ends schedules a `<subagent_report>`
 //! producer message to the parent, owned by `Subagent { session_id }` (the
@@ -110,9 +110,20 @@ impl Engine {
         };
         // The run may be one the child's projection let go of, as its log
         // keeps only the latest that ended while an ACP agent's window holds it.
-        let Some(status) = projection.run_outcome(run)?.map(|run| run.status) else {
+        let Some(outcome) = projection.run_outcome(run)? else {
             return Ok(());
         };
+        // A silent reply reports nothing: the parent is not woken
+        // (`docs/site/specs/silent-replies.md` section 4).
+        if outcome.status == SessionStatus::Completed
+            && outcome
+                .final_text
+                .as_deref()
+                .is_some_and(|text| cookie_agent_protocol::no_reply::parse(text).is_some())
+        {
+            return Ok(());
+        }
+        let status = outcome.status;
         if !matches!(
             status,
             SessionStatus::Completed

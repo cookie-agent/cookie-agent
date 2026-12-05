@@ -3264,6 +3264,14 @@ impl Engine {
                 )
                 .await;
             }
+            // A live session whose context came before silent replies hears
+            // of them once (`docs/site/specs/silent-replies.md` section 7).
+            let no_reply_note = if first_round && context.is_empty() {
+                self.acp_no_reply_note(active.session, run_id, &turn.live, process)
+                    .await?
+            } else {
+                None
+            };
             // Attachments that failed since the agent last heard: told with
             // this prompt, and recorded so the user sees it.
             let attachments_note = self.take_attachment_notes(active.session);
@@ -3298,10 +3306,15 @@ impl Engine {
                 )
                 .await?;
             }
-            let notes = [machines_note, deferred_note, attachments_note]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>();
+            let notes = [
+                machines_note,
+                deferred_note,
+                no_reply_note,
+                attachments_note,
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
             let notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
             let prompt = self.acp_prompt(
                 active.session,
@@ -3722,6 +3735,56 @@ impl Engine {
         ))
     }
 
+    /// What a live ACP session is told ahead of `run`'s prompt when the
+    /// context it was given lacks the no-reply block: the block, once, as
+    /// a `<no_reply_available>` note, after which the block joins its
+    /// recorded context, so a resume carries it and the user sees it.
+    /// `None` when it was told, and for an agent's own subagent, which
+    /// takes no prompt.
+    async fn acp_no_reply_note(
+        &self,
+        session: SessionId,
+        run: RunId,
+        live: &LiveSession,
+        process: &AgentProcess,
+    ) -> Result<Option<String>, EngineError> {
+        let block = crate::runtime::prompt_blocks::NO_REPLY_PROMPT;
+        let log = self.inner.store.log(session)?;
+        if log.is_acp_subagent() {
+            return Ok(None);
+        }
+        let mut context = log.state().acp_prompt_context(&live.agent.id).to_vec();
+        if context.iter().any(|part| part == block) {
+            return Ok(None);
+        }
+        context.push(block.to_owned());
+        let note = cookie_agent_protocol::model_text::system_reminder(&format!(
+            "<no_reply_available>\n{block}\n</no_reply_available>"
+        ));
+        self.append(
+            session,
+            Some(run),
+            origin(),
+            Event::AcpSessionUpdated {
+                update: AcpSessionUpdate {
+                    prompt_context: Some(context),
+                    prompt_context_system_prompt: Some(
+                        process.init().capabilities.session("systemPrompt"),
+                    ),
+                    ..AcpSessionUpdate::default()
+                },
+            },
+        )
+        .await?;
+        self.acp_notice(
+            session,
+            Some(run),
+            format!("The agent was told it can end a turn silently:\n{note}"),
+        )
+        .await;
+        Ok(Some(note))
+    }
+
     /// What an ACP agent served tools on demand is told of its deferred
     /// tools (`docs/site/specs/acp-tools-on-demand.md` section 7): every
     /// group there is now (`all`, for a new session of the agent's), or
@@ -3824,6 +3887,7 @@ impl Engine {
         }
         context.extend(self.acp_runtimes_block(session, policy, runtime, cwd));
         context.push(self.session_attachments_block(session));
+        context.push(crate::runtime::prompt_blocks::NO_REPLY_PROMPT.to_owned());
         // The sections of providers whose tools are all on demand come with
         // the first `tool_search` that describes one.
         let on_demand = self.deferred_prompt_providers(session, policy, None)?;

@@ -299,6 +299,9 @@ struct JsonSummary {
     event_recoveries: u32,
     cancellation: Option<CancellationCause>,
     final_text: Option<String>,
+    /// The final text is a silent reply, `<no_reply/>`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    silent: bool,
     error: Option<String>,
     usage: UsageRollup,
 }
@@ -1270,7 +1273,9 @@ fn write_terminal(
         end: terminal,
         exit_code,
     } = result;
+    // A silent reply prints nothing (`docs/site/specs/silent-replies.md`).
     if mode == OutputMode::Text
+        && !terminal.silent
         && let Some(text) = &terminal.final_text
     {
         output.write_all(text.as_bytes())?;
@@ -1294,6 +1299,7 @@ fn write_terminal(
                 event_recoveries: state.event_recoveries,
                 cancellation: state.cancellation,
                 final_text: terminal.final_text,
+                silent: terminal.silent,
                 error: terminal.reason,
                 usage,
             },
@@ -1459,11 +1465,13 @@ mod tests {
         let cancelled = RunEnd {
             status: RunEndStatus::Cancelled,
             final_text: None,
+            silent: false,
             reason: None,
         };
         let interrupted = RunEnd {
             status: RunEndStatus::Interrupted,
             final_text: None,
+            silent: false,
             reason: None,
         };
         assert_eq!(

@@ -325,9 +325,14 @@ async fn one_runtime_gives_the_prompt_its_working_directory() {
     let (block, attachments) = blocks
         .split_once("\n\n---\n\n")
         .expect("the attachments block follows the runtimes block");
+    // The no-reply block follows the attachments block.
     assert_eq!(
         attachments,
-        crate::runtime::prompt_blocks::attachments_block(true)
+        format!(
+            "{}\n\n---\n\n{}",
+            crate::runtime::prompt_blocks::attachments_block(true),
+            crate::runtime::prompt_blocks::NO_REPLY_PROMPT
+        )
     );
     assert!(
         block.starts_with("This session is attached to the following machines."),

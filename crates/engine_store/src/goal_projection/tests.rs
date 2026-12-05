@@ -685,9 +685,7 @@ fn agent_hop_counts_a_live_claim_after_its_admission_moves_to_a_new_run() {
         event(
             4,
             Some(first),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: None,
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
         ),
         // The unreleased claim survives even though the admission now
         // belongs to the replacement run.
@@ -862,9 +860,7 @@ fn finished(seq: u64, run: RunId) -> StoredEvent {
     event(
         seq,
         Some(run),
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-            final_text: None,
-        }),
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
     )
 }
 

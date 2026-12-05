@@ -701,6 +701,8 @@ fn a_live_rows_shown_hash_moves_with_its_label_not_its_clock() {
                 failed: 0,
                 runtimes: Vec::new(),
                 seen: Vec::new(),
+                silent: false,
+                wakeups: 0,
             },
             lines: None,
         };

@@ -308,9 +308,9 @@ impl Grower<'_> {
         }
         self.append(
             Some(run),
-            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Completed {
-                final_text: Some("Done.".into()),
-            }),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(Some(
+                "Done.".into(),
+            ))),
         )
         .await;
         self.runs += 1;

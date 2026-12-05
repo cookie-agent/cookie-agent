@@ -20,6 +20,8 @@ pub(crate) fn push_prompt_block(prompt: &mut String, block: &str) {
 pub(crate) const RUNTIMES_BLOCK: &str = "runtimes";
 /// The prompt block on attaching files to a reply.
 pub(crate) const ATTACHMENTS_BLOCK: &str = "attachments";
+/// The prompt block on silent replies.
+pub(crate) const NO_REPLY_BLOCK: &str = "no_reply";
 /// The prompt block of the tool providers' `<tool_instructions>` sections.
 pub(crate) const TOOL_INSTRUCTIONS_BLOCK: &str = "tool_instructions";
 /// The prompt block of the skill listing.
@@ -53,6 +55,28 @@ pub(crate) fn attachments_block(machine: bool) -> String {
         cookie_agent_protocol::FOLDER_MAX_BYTES / (1024 * 1024),
         cookie_agent_protocol::ATTACH_MAX_PER_MESSAGE,
     )
+}
+
+/// How to end a turn with nothing for the user
+/// (`docs/site/specs/silent-replies.md` section 7), composed after the
+/// attachments block, the same for every turn and agent.
+pub(crate) const NO_REPLY_PROMPT: &str = "To end a turn with nothing for the user, make your \
+     whole final message `<no_reply/>`, or `<no_reply>a short note</no_reply>`; a message whose \
+     last line is `<no_reply/>` counts too, the text before it becoming the note. The user is \
+     not notified, and the turn shows folded, with the note's first line. If you are a \
+     subagent, your parent is not told either.";
+
+/// Appends the no-reply block to `policy`'s composed prompt, skipped
+/// rather than truncated at the prompt's byte limit.
+pub(crate) fn compose_no_reply_prompt(policy: &mut FrozenRunPolicy) {
+    if !prompt_block_fits(policy, NO_REPLY_PROMPT) {
+        eprintln!(
+            "cookie-agent: skipping the no_reply prompt: the composed prompt would exceed {} bytes",
+            AgentSnapshot::MAX_PROMPT_BYTES
+        );
+        return;
+    }
+    append_prompt_block(policy, NO_REPLY_BLOCK, NO_REPLY_PROMPT);
 }
 
 impl Engine {
@@ -133,6 +157,7 @@ impl Engine {
             ATTACHMENTS_BLOCK.to_owned(),
             self.session_attachments_block(session),
         ));
+        blocks.push((NO_REPLY_BLOCK.to_owned(), NO_REPLY_PROMPT.to_owned()));
         if let Some(block) = self.live_tool_instructions_block_with(policy, session, composition)? {
             blocks.push((TOOL_INSTRUCTIONS_BLOCK.to_owned(), block));
         }

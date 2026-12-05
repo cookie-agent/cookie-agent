@@ -208,6 +208,7 @@ mod memory;
 mod message_attachment;
 mod model;
 pub mod model_text;
+pub mod no_reply;
 mod notifications;
 #[cfg(all(feature = "oauth-callback", not(target_arch = "wasm32")))]
 pub mod oauth_callback;

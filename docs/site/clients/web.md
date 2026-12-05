@@ -604,6 +604,12 @@ buttons.
     it is done and reads `Worked for`, and the work after it folds into a
     row of its own. Text of only ellipses (`…`), as Kimi models write
     between calls, folds into the work.
+    A [silent reply](../specs/silent-replies.md), an agent's
+    `<no_reply/>`, is a folded `No reply` row with its note's first line,
+    which opens to the note; in the folded mode it folds into the work
+    (`· no reply`), and silent runs with the messages that woke them, such
+    as background results and subagent reports, fold into one row
+    (`3 quiet wake-ups · 2m 4s`).
     The pictures, videos, and PDFs the agent's calls returned to it
     (`read`, `read_artifact`, MCP tools, an ACP agent's own Read) are
     counted on the row (`· 3 images, 1 video, 1 PDF`) and show under it
