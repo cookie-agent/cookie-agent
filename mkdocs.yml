@@ -224,6 +224,7 @@ nav:
           - Tree-local sessions: specs/tree-local-sessions.md
           - Store lock retention: specs/store-lock-retention.md
       - Drafts and records:
+          - "Consistent tool, parameter, and permission names": specs/tool-naming.md
           - "Switching agents: a summary for the incoming ACP agent": specs/agent-switch-handoff.md
           - "Browsing and managing a machine's files": specs/file-browsing.md
           - Asking for a GitHub star: specs/github-star.md
