@@ -538,25 +538,25 @@ async fn the_memory_tools_write_read_edit_search_and_delete() {
             "start-memory-tools",
             "write-1",
             "memory_write",
-            serde_json::json!({"url": "project://web/build", "description": "Build conventions", "keywords": ["cargo"], "body": "- run cargo test\n"}),
+            serde_json::json!({"memory": "project://web/build", "description": "Build conventions", "keywords": ["cargo"], "content": "- run cargo test\n"}),
         ),
         (
             "write-1",
             "read-1",
             "memory_read",
-            serde_json::json!({"url": "project://web/build"}),
+            serde_json::json!({"memory": "project://web/build"}),
         ),
         (
             "read-1",
             "edit-1",
             "memory_edit",
-            serde_json::json!({"url": "project://web/build", "old_string": "cargo test", "new_string": "cargo nextest"}),
+            serde_json::json!({"memory": "project://web/build", "old_string": "cargo test", "new_string": "cargo nextest"}),
         ),
         (
             "edit-1",
             "edit-miss",
             "memory_edit",
-            serde_json::json!({"url": "project://web/build", "old_string": "cargo test", "new_string": "x"}),
+            serde_json::json!({"memory": "project://web/build", "old_string": "cargo test", "new_string": "x"}),
         ),
         (
             "edit-miss",
@@ -568,37 +568,37 @@ async fn the_memory_tools_write_read_edit_search_and_delete() {
             "search-1",
             "replace-1",
             "memory_write",
-            serde_json::json!({"url": "project://web/build", "description": "Build conventions", "keywords": ["cargo"], "body": "- run cargo nextest --no-fail-fast\n"}),
+            serde_json::json!({"memory": "project://web/build", "description": "Build conventions", "keywords": ["cargo"], "content": "- run cargo nextest --no-fail-fast\n"}),
         ),
         (
             "replace-1",
             "delete-1",
             "memory_delete",
-            serde_json::json!({"url": "project://web/build"}),
+            serde_json::json!({"memory": "project://web/build"}),
         ),
         (
             "delete-1",
             "create-user",
             "memory_write",
-            serde_json::json!({"url": "user://hobbies", "description": "Hobbies", "keywords": [], "body": ""}),
+            serde_json::json!({"memory": "user://hobbies", "description": "Hobbies", "keywords": [], "content": ""}),
         ),
         (
             "create-user",
             "delete-user",
             "memory_delete",
-            serde_json::json!({"url": "user://profile"}),
+            serde_json::json!({"memory": "user://profile"}),
         ),
         (
             "delete-user",
             "create-ghost",
             "memory_write",
-            serde_json::json!({"url": "agent://ghost", "description": "Nobody", "keywords": [], "body": ""}),
+            serde_json::json!({"memory": "agent://ghost", "description": "Nobody", "keywords": [], "content": ""}),
         ),
         (
             "create-ghost",
             "unseen",
             "memory_write",
-            serde_json::json!({"url": "user://feedback", "description": "Feedback", "body": "- replaced\n"}),
+            serde_json::json!({"memory": "user://feedback", "description": "Feedback", "content": "- replaced\n"}),
         ),
     ];
     for (matcher, id, name, arguments) in calls {
@@ -885,12 +885,12 @@ async fn an_edit_that_cannot_apply_is_refused_before_approval() {
         (
             "start-edits",
             "several",
-            serde_json::json!({"url": "user://feedback", "old_string": "same", "new_string": "x"}),
+            serde_json::json!({"memory": "user://feedback", "old_string": "same", "new_string": "x"}),
         ),
         (
             "several",
             "missing",
-            serde_json::json!({"url": "user://nothing", "old_string": "a", "new_string": "b"}),
+            serde_json::json!({"memory": "user://nothing", "old_string": "a", "new_string": "b"}),
         ),
     ] {
         responses
@@ -953,7 +953,7 @@ async fn a_delete_follows_the_memory_write_rules() {
             scripted_tool_body(
                 "denied",
                 "memory_delete",
-                serde_json::json!({"url": "user://feedback"}),
+                serde_json::json!({"memory": "user://feedback"}),
             ),
         ))
         .unwrap();
@@ -1086,7 +1086,7 @@ async fn a_delegated_run_sees_only_its_agent_and_writes_only_its_file() {
             scripted_tool_body(
                 "elsewhere",
                 "memory_write",
-                serde_json::json!({"url": "project://web/notes", "description": "Notes", "keywords": [], "body": ""}),
+                serde_json::json!({"memory": "project://web/notes", "description": "Notes", "keywords": [], "content": ""}),
             ),
         ),
         (
@@ -1094,7 +1094,7 @@ async fn a_delegated_run_sees_only_its_agent_and_writes_only_its_file() {
             scripted_tool_body(
                 "own",
                 "memory_write",
-                serde_json::json!({"url": "agent://primary", "description": "Lessons", "keywords": ["checks"], "body": "- check twice\n"}),
+                serde_json::json!({"memory": "agent://primary", "description": "Lessons", "keywords": ["checks"], "content": "- check twice\n"}),
             ),
         ),
         ("\"own\"", scripted_text_body("done")),
@@ -1166,12 +1166,13 @@ async fn a_delegated_run_sees_only_its_agent_and_writes_only_its_file() {
 #[tokio::test]
 async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
     let (endpoint, responses, captured) = scripted_channel_server(3).await;
-    // Without write access the memory section stays short, so this small
-    // history still has something to compact.
+    // Without write access the memory section stays short, and without the
+    // tools it does not use the request stays small, so this small history
+    // still has something to compact within the test model's 3072 tokens.
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
         &endpoint,
         &agent(
-            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny }",
+            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny, attach: deny, list_runtimes: deny }",
         ),
     );
     let session = fixture

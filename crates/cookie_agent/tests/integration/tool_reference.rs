@@ -75,10 +75,10 @@ fn availability(name: &str) -> Option<&'static str> {
              optional, as shown, when the root has other attachments too, and required when it \
              has only `global`. Each runtime it names is checked as `delegate@<runtime>`."
         }
-        "get_subagent_result" => {
+        "read_subagent_result" => {
             "Only when the agent can delegate to at least one subagent at this depth."
         }
-        "goal_get" | "goal_set" | "goal_update" => {
+        "goal_read" | "goal_create" | "goal_update" => {
             "Only in a root session. An ACP agent's root session has them only while the \
              user's goal is active or paused when the run starts."
         }
@@ -127,10 +127,14 @@ fn availability(name: &str) -> Option<&'static str> {
             "Only next to the other cron tools. It needs no rule of its own: it lists the jobs \
              whose target kind the `cron` rules allow or ask for."
         }
-        "write_asset" | "read_asset" | "list_assets" | "delete_asset" => {
+        "asset_list" => {
+            "Only next to the other asset tools. It needs no rule of its own and never asks: it \
+             lists assets when the `asset` rules allow or ask for `read`."
+        }
+        "asset_write" | "asset_read" | "asset_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `asset` hides them. A root run of any agent but an internal one is allowed them by \
-             default; a delegated run is denied them. `write_asset` also checks its file as \
+             default; a delegated run is denied them. `asset_write` also checks its file as \
              `read` on the machine it reads it from."
         }
         "webhook_create" | "webhook_update" | "webhook_delete" => {
@@ -143,11 +147,14 @@ fn availability(name: &str) -> Option<&'static str> {
             "Only next to the other webhook tools. It needs no rule of its own: it lists the \
              webhooks whose target kind the `webhook` rules allow or ask for."
         }
-        "forward_create" | "forward_list" | "forward_delete" => {
+        "forward_list" => {
+            "Only next to the other forward tools. It needs no rule of its own and never asks: \
+             it lists forwards when the `forward` rules allow or ask for `read`."
+        }
+        "forward_create" | "forward_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `forward` hides them. A root run of any agent but an internal one is asked about \
-             `forward_create` and `forward_delete` and allowed `forward_list`; a delegated run is \
-             denied them. A listener on an address that is not loopback is also checked as \
+             them; a delegated run is denied them. A listener on an address that is not loopback is also checked as \
              `public <machine>:<bind>`, which no default allows."
         }
         "share_link" => {
@@ -480,7 +487,7 @@ fn schema_objects<'a>(
 /// is written: unknown arguments refused, nothing a model need not read (the
 /// meta-schema, Rust type names, extension keywords), every argument
 /// described, descriptions without the line breaks of wrapped doc comments,
-/// and 1-based paging arguments that say so.
+/// 1-based paging offsets, and limits where 0 or less means no limit.
 #[test]
 fn built_in_tool_schemas_keep_one_shape() {
     let mut faults = Vec::new();
@@ -504,11 +511,15 @@ fn built_in_tool_schemas_keep_one_shape() {
             if schema.get("description").and_then(Value::as_str).is_none() {
                 faults.push(format!("{name}: `{argument}` has no description"));
             }
+            // A limit is an integer where 0 or less means no limit (tool
+            // naming spec, rule 8).
             if argument == "limit"
-                && name != "tool_search"
-                && schema.get("minimum").and_then(Value::as_u64) != Some(1)
+                && (schema.get("type").and_then(Value::as_str) != Some("integer")
+                    || schema.get("minimum").is_some())
             {
-                faults.push(format!("{name}: `{argument}` is not at least 1"));
+                faults.push(format!(
+                    "{name}: `{argument}` does not take 0 or less for no limit"
+                ));
             }
             // A line `offset` counts back from the end when negative.
             if argument == "offset" && name != "tool_search" && schema.get("minimum").is_some() {

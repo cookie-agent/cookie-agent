@@ -77,8 +77,8 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "cron_list",
     "memory_search",
     "memory_read",
-    "goal_get",
-    "get_subagent_result",
+    "goal_read",
+    "read_subagent_result",
     "skill",
 ];
 

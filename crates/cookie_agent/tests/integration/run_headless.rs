@@ -2611,8 +2611,8 @@ async fn environment_gap_recovery_and_delegated_approval_are_hermetic() {
     .expect("parent session ID");
 
     fixture.server.enqueue(MockResponse::Sse(tool_response(
-        "get_subagent_result",
-        &serde_json::json!({"session_id": child_session}).to_string(),
+        "read_subagent_result",
+        &serde_json::json!({"subagent": child_session}).to_string(),
     )));
     fixture
         .server
@@ -2628,10 +2628,10 @@ async fn environment_gap_recovery_and_delegated_approval_are_hermetic() {
         .find_map(|record| {
             let payload = &record["event"]["payload"];
             (payload["type"] == "tool_call_started"
-                && payload["presentation"]["tool"]["name"] == "get_subagent_result")
+                && payload["presentation"]["tool"]["name"] == "read_subagent_result")
                 .then(|| payload["tool_call_id"].clone())
         })
-        .expect("get_subagent_result tool call");
+        .expect("read_subagent_result tool call");
     assert!(result_records.iter().any(|record| {
         let payload = &record["event"]["payload"];
         payload["type"] == "tool_call_terminated"

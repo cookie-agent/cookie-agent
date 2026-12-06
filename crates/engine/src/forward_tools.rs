@@ -105,7 +105,9 @@ fn spec(name: &str, description: &str, parameters: serde_json::Value) -> ToolSpe
         },
         result_truncation: ToolResultTruncationPolicy::Bounded,
         name: name.into(),
-        permission_name: Some(PermissionAction::FORWARD.as_str().to_owned()),
+        // `forward_list` comes with the other forward tools and declares no
+        // permission of its own (tool naming spec, rule 15).
+        permission_name: (name != LIST).then(|| PermissionAction::FORWARD.as_str().to_owned()),
         description: description.into(),
         parameters,
     }
@@ -120,7 +122,7 @@ pub(crate) fn specs() -> Vec<ToolSpec> {
                 spec(
                     CREATE,
                     CREATE_DESCRIPTION,
-                    cookie_agent_runtime_api::authoring::schema::<CreateArgs>(),
+                    cookie_agent_runtime_api::authoring::strict_schema::<CreateArgs>(),
                 ),
                 spec(
                     LIST,
@@ -145,7 +147,8 @@ pub fn forward_tool_specs() -> Vec<ToolSpec> {
 
 fn permission_name(tool: &str) -> Result<Option<&'static str>, ToolError> {
     match tool {
-        CREATE | LIST | DELETE => Ok(Some("forward")),
+        LIST => Ok(None),
+        CREATE | DELETE => Ok(Some("forward")),
         other => Err(ToolError::execution(format!(
             "the forward provider received another tool, `{other}`"
         ))),
@@ -225,7 +228,8 @@ impl ToolProvider for ForwardTools {
         name: &str,
         _arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
-        Ok((permission_name(name)?, Some(resource(name).to_owned())))
+        let permission = permission_name(name)?;
+        Ok((permission, permission.map(|_| resource(name).to_owned())))
     }
 
     fn get_display_argument(
@@ -297,6 +301,16 @@ impl ToolProvider for ForwardTools {
             }
             LIST => {
                 let _: ListArgs = parse_args(LIST, call.arguments.clone())?;
+                if !engine.global_action_visible(
+                    ctx.session,
+                    ctx.run,
+                    &PermissionAction::FORWARD,
+                    "read",
+                ) {
+                    return Err(refused(
+                        "your permissions do not let you see forwards, so there are none to list",
+                    ));
+                }
                 ForwardCall::List
             }
             DELETE => {

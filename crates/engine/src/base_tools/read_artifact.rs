@@ -51,9 +51,9 @@ struct ReadArtifactArgs {
     /// The 1-based line to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
     #[schemars(extend("default" = 1))]
     offset: Option<i64>,
-    /// The most lines to return. Defaults to 2000.
-    #[schemars(range(min = 1), extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
-    limit: Option<usize>,
+    /// The most lines to return; 0 or less returns as many as fit in one page. Defaults to 2000.
+    #[schemars(extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
+    limit: Option<i64>,
 }
 
 /// What the model reads about `read_artifact`.
@@ -224,7 +224,10 @@ impl ToolProvider for ReadArtifactTool {
         let window = (args.stream.is_some() || paged).then_some(request);
         if !args.is_job() {
             args.offset = Some(request.offset());
-            args.limit = Some(request.limit());
+            args.limit = Some(
+                args.limit
+                    .unwrap_or(cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT as i64),
+            );
         }
         let label = args.label();
         let binding = serde_json::to_vec(&args).map_err(tool_error)?;
@@ -798,7 +801,6 @@ mod tests {
             serde_json::json!({"artifact": "A".repeat(64)}),
             serde_json::json!({"artifact": digest, "stream": "../bad"}),
             serde_json::json!({"artifact": digest, "stream": "out/more"}),
-            serde_json::json!({"artifact": digest, "limit": 0}),
             serde_json::json!({"artifact": digest, "offset": 0}),
             serde_json::json!({"artifact": digest, "folder": "x"}),
         ] {

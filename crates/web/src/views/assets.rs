@@ -229,7 +229,7 @@ pub fn assets_page(workspace: Workspace) -> impl IntoView {
         Some(Err(message)) => view! { <p class=ERROR>{message}</p> }.into_any(),
         Some(Ok(found)) if found.assets.is_empty() => empty_state(
             icondata::LuImages,
-            "No assets here yet. Agents save them with write_asset.",
+            "No assets here yet. Agents save them with asset_write.",
         )
         .into_any(),
         Some(Ok(found)) => {

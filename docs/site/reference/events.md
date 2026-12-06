@@ -600,7 +600,7 @@ result reaches the parent's model as its tool result, and a background one's as
 the steer producer message the engine durably accepts for it (see
 [Goal and producer contracts](#goal-and-producer-contracts)), so the result is
 in history exactly once. Full output remains available through
-`get_subagent_result`.
+`read_subagent_result`.
 
 `delegate_child_terminated` is written runless to the *child* session when a
 delegation ends it before it ran (cancelled or failed); it sets the child's own
@@ -613,7 +613,7 @@ reports, which read as any other message), but none of the `delegation_*`
 records. Each is replaced, at its sequence and with its run, time, and origin,
 by `record_omitted { omitted_type }` naming its type, so the sequence stays
 contiguous. The fork has no children until it delegates itself, and
-`get_subagent_result` refuses the source's children. Runtime revisions that
+`read_subagent_result` refuses the source's children. Runtime revisions that
 only a dropped `delegation_reserved` recorded go with it.
 
 Engine startup projects delegation state while opening session logs. A reserved

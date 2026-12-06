@@ -220,10 +220,10 @@ mod tests {
     #[test]
     fn static_permission_names_cover_every_base_tool() {
         assert_eq!(SkillTool::get_permission_name("skill").unwrap(), None);
-        assert_eq!(GoalTools::get_permission_name("goal_get").unwrap(), None);
-        assert_eq!(GoalTools::get_permission_name("goal_set").unwrap(), None);
+        assert_eq!(GoalTools::get_permission_name("goal_read").unwrap(), None);
+        assert_eq!(GoalTools::get_permission_name("goal_create").unwrap(), None);
         assert_eq!(GoalTools::get_permission_name("goal_update").unwrap(), None);
-        for name in ["delegate_subagent", "get_subagent_result"] {
+        for name in ["delegate_subagent", "read_subagent_result"] {
             assert_eq!(
                 DelegateToolProvider::get_permission_name(name).unwrap(),
                 Some("delegate")
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn subagent_results_declare_truncation_opt_out() {
         assert_eq!(
-            super::delegate::result_truncation_policy("get_subagent_result"),
+            super::delegate::result_truncation_policy("read_subagent_result"),
             ToolResultTruncationPolicy::OptOut
         );
     }

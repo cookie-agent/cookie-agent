@@ -18,6 +18,22 @@ use crate::ToolError;
 
 /// Lines one page holds when a call gives no `limit`.
 pub const DEFAULT_LIMIT: usize = 2_000;
+/// The `limit` a call's 0 or less stands for: as many lines as fit in one
+/// page, which the result size limit still stops.
+pub const UNBOUNDED_LIMIT: usize = u32::MAX as usize;
+
+/// A call's `limit`: [`DEFAULT_LIMIT`] when left out, and
+/// [`UNBOUNDED_LIMIT`] when 0 or less.
+#[must_use]
+pub fn page_limit(limit: Option<i64>) -> usize {
+    match limit {
+        None => DEFAULT_LIMIT,
+        Some(limit) if limit <= 0 => UNBOUNDED_LIMIT,
+        Some(limit) => {
+            usize::try_from(limit).map_or(UNBOUNDED_LIMIT, |limit| limit.min(UNBOUNDED_LIMIT))
+        }
+    }
+}
 /// Longest line returned in full; the rest of a longer line is replaced by a
 /// marker, so one huge minified line cannot fill or fail the result.
 pub const MAX_LINE_BYTES: usize = 4 * 1024;
@@ -110,20 +126,20 @@ pub struct LineRequest {
 
 impl LineRequest {
     /// The request a call's `offset` and `limit` give, from line 1 and
-    /// [`DEFAULT_LIMIT`] lines when they are left out. An `offset` of 0 and
-    /// a `limit` of 0 are refused.
-    pub fn new(offset: Option<i64>, limit: Option<usize>) -> Result<Self, ToolError> {
+    /// [`DEFAULT_LIMIT`] lines when they are left out ([`page_limit`]). An
+    /// `offset` of 0 is refused; a `limit` of 0 or less reads as many lines
+    /// as fit in one page.
+    pub fn new(offset: Option<i64>, limit: Option<i64>) -> Result<Self, ToolError> {
         let offset = offset.unwrap_or(1);
         if offset == 0 {
             return Err(ToolError::execution(
                 "offset is 1-based: the first line is offset=1, and offset=-1 the last",
             ));
         }
-        let limit = limit.unwrap_or(DEFAULT_LIMIT);
-        if limit == 0 {
-            return Err(ToolError::execution("limit must be positive"));
-        }
-        Ok(Self { offset, limit })
+        Ok(Self {
+            offset,
+            limit: page_limit(limit),
+        })
     }
 
     /// The `offset` as the call gave it.

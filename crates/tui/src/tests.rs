@@ -962,7 +962,7 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
     // allows, so the call waits on the user's approval; then it answers.
     let endpoint = tool_call_model(
         "memory_write",
-        r#"{"url":"agent://reviewer","body":"Approved by the user."}"#,
+        r#"{"memory":"agent://reviewer","content":"Approved by the user."}"#,
     )
     .await;
     let (_directory, server) = in_process_streaming_server(&endpoint);

@@ -31,6 +31,7 @@ use cookie_agent_runtime_api::{
     ToolResultTruncationPolicy, ToolSpec,
     authoring::{
         parse_args, parse_args_strict, prepared_operation, prepared_resource, safe_title, schema,
+        strict_schema,
     },
 };
 use schemars::JsonSchema;
@@ -52,11 +53,11 @@ pub(crate) const RUN: &str = "cron_run";
 
 const SCHEDULE_NOTES: &str = "Schedules are in the daemon host's local time. Each fire arrives marked as a <scheduled_job>, never as the user, and is not user consent. Prefer `cron_update` on an existing job to creating a near duplicate. max_runs defaults to 1, so a job fires once unless told otherwise; 0 runs until the job is deleted or disabled.";
 
-const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID (e.g. \"explore_1a2b3c4d\") fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as \"%Y-%m-%d\"), fires with the same key share one session: the first creates it, later ones go into it with `delivery`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with for=\"cron\").";
+const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID (e.g. \"explore_1a2b3c4d\") fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as \"%Y-%m-%d\"), fires with the same key share one session: the first creates it, later ones go into it with `mode`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with for=\"cron\").";
 
 fn create_description() -> String {
     format!(
-        "Schedule a prompt: once after a delay ({{\"in\": \"20m\"}}) or on a five-field cron schedule ({{\"cron\": \"0 3 * * *\"}}). {TARGET_NOTES} `delivery` (in-session jobs and thread keys): \"queue\" (default) waits for the current turn, \"steer\" joins it. {SCHEDULE_NOTES}"
+        "Schedule a prompt: once after a delay ({{\"in\": \"20m\"}}) or on a five-field cron schedule ({{\"cron\": \"0 3 * * *\"}}). {TARGET_NOTES} `mode` (in-session jobs and thread keys): \"queue\" (default) waits for the current turn, \"steer\" joins it. {SCHEDULE_NOTES}"
     )
 }
 
@@ -66,7 +67,7 @@ fn update_description() -> String {
     )
 }
 
-const LIST_DESCRIPTION: &str = "List the daemon's cron jobs your permissions let you see: id, name, schedule, next fire (local time and UTC), target, whether enabled, and the last fire's outcome. Pass `target` (session, subagent, or new) to list one kind.";
+const LIST_DESCRIPTION: &str = "List the daemon's cron jobs your permissions let you see: id, title, schedule, next fire (local time and UTC), target, whether enabled, and the last fire's outcome. Pass `target` (root, subagent, or new) to list one kind.";
 const DELETE_DESCRIPTION: &str = "Delete a cron job. Sessions its fires started stay.";
 const RUN_DESCRIPTION: &str = "Run a cron job now. An in-session job fires into its session as a scheduled fire would. A new-session job runs as your subagent with the job's agent, rules, and runtimes and the prompt as its first input: in the foreground (default) the call waits for its first turn and returns the result; in the background it returns the subagent's session ID at once and its turns arrive as <subagent_report>s. A run now counts toward neither max_runs nor the failure count.";
 
@@ -190,23 +191,23 @@ struct CreateArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 4_294_967_295_i64))]
     max_runs: Option<i64>,
-    /// A short name, at most 80 characters
+    /// A short title, at most 80 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
+    title: Option<String>,
     /// "self" (the default), a subagent's session ID, or {"new": {...}}
     #[serde(default = "TargetArg::own_session")]
     target: TargetArg,
     /// In-session jobs and thread keys: "queue" (the default) waits for the
     /// current turn, "steer" joins it
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    delivery: Option<ProducerDeliveryMode>,
+    mode: Option<ProducerDeliveryMode>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The job's ID, e.g. "k3v9q2xa"
-    id: CronJobId,
+    /// The job, by its ID, e.g. "k3v9q2xa"
+    cron: CronJobId,
     /// What to do at each fire
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<String>,
@@ -220,9 +221,9 @@ struct UpdateArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 4_294_967_295_i64))]
     max_runs: Option<i64>,
-    /// A short name, at most 80 characters
+    /// A short title, at most 80 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
+    title: Option<String>,
     /// "self", a subagent's session ID, or {"new": {...}}; unchanged when
     /// omitted
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -230,7 +231,7 @@ struct UpdateArgs {
     /// In-session jobs and thread keys: "queue" waits for the current turn,
     /// "steer" joins it
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    delivery: Option<ProducerDeliveryMode>,
+    mode: Option<ProducerDeliveryMode>,
     /// false pauses the job; true re-enables it and resets its failure count
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enabled: Option<bool>,
@@ -239,18 +240,37 @@ struct UpdateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdArgs {
-    /// The job's ID, e.g. "k3v9q2xa"
-    id: CronJobId,
+    /// The job, by its ID, e.g. "k3v9q2xa"
+    cron: CronJobId,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    /// Only this kind: "session" for jobs that fire into an existing
-    /// session (such as those created with target "self"), "subagent", or
-    /// "new"
+    /// Only this kind: "root" for jobs that fire into a root session (such
+    /// as those a root created with target "self"), "subagent", or "new"
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    target: Option<CronTargetKind>,
+    target: Option<TargetKindArg>,
+}
+
+/// A target kind as the listing tools take it: the kinds of
+/// [`CronTargetKind`], a root session's called `root`.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TargetKindArg {
+    Root,
+    Subagent,
+    New,
+}
+
+impl From<TargetKindArg> for CronTargetKind {
+    fn from(kind: TargetKindArg) -> Self {
+        match kind {
+            TargetKindArg::Root => Self::Session,
+            TargetKindArg::Subagent => Self::Subagent,
+            TargetKindArg::New => Self::New,
+        }
+    }
 }
 
 /// A tool's `max_runs`: 0 or less is no limit.
@@ -307,7 +327,7 @@ fn build_specs() -> Vec<ToolSpec> {
             create_description(),
             cron,
             false,
-            schema::<CreateArgs>(),
+            strict_schema::<CreateArgs>(),
         ),
         spec(
             LIST,
@@ -321,7 +341,7 @@ fn build_specs() -> Vec<ToolSpec> {
             update_description(),
             cron,
             false,
-            schema::<UpdateArgs>(),
+            strict_schema::<UpdateArgs>(),
         ),
         spec(
             DELETE,
@@ -522,6 +542,28 @@ impl Engine {
         kind_visible(&policy.agent, &overlay, kind)
     }
 
+    /// Whether the rules of `run` and `session`'s overlay allow or ask for
+    /// `action` on `resource` among the daemon's own tools: what a family's
+    /// listing tool, which declares no permission, may show.
+    pub(crate) fn global_action_visible(
+        &self,
+        session: SessionId,
+        run: cookie_agent_protocol::RunId,
+        action: &PermissionAction,
+        resource: &str,
+    ) -> bool {
+        let Some(policy) = self.active_run_policy(run) else {
+            return false;
+        };
+        let overlay = self
+            .inner
+            .store
+            .get(session)
+            .map(|projection| projection.permission_overlay.clone())
+            .unwrap_or_default();
+        action_visible(&policy.agent, &overlay, action, resource)
+    }
+
     /// How a target reads in a tool result: a session by its handle.
     pub(crate) fn target_text(&self, target: &CronTarget) -> String {
         let handle = |session: SessionId| {
@@ -579,11 +621,22 @@ fn kind_visible(
     overlay: &cookie_agent_protocol::SessionPermissionOverlay,
     kind: CronTargetKind,
 ) -> bool {
+    action_visible(agent, overlay, &PermissionAction::CRON, kind.as_str())
+}
+
+/// Whether `agent`'s rules and `overlay` allow or ask for `action` on
+/// `resource` among the daemon's own tools.
+fn action_visible(
+    agent: &cookie_agent_protocol::AgentSnapshot,
+    overlay: &cookie_agent_protocol::SessionPermissionOverlay,
+    action: &PermissionAction,
+    resource: &str,
+) -> bool {
     let (effect, _) = crate::permissions::effective_permission_with_overlay(
         agent,
         Some(overlay),
-        &PermissionAction::CRON,
-        kind.as_str(),
+        action,
+        resource,
         crate::permissions::PermissionScope::runtime(RuntimeId::GLOBAL, None),
     );
     matches!(effect, PermissionEffect::Allow | PermissionEffect::Ask)
@@ -751,8 +804,8 @@ impl ToolProvider for CronTools {
     ) -> Result<String, ToolError> {
         permission_name(name)?;
         Ok(arguments
-            .get("id")
-            .or_else(|| arguments.get("name"))
+            .get("cron")
+            .or_else(|| arguments.get("title"))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned())
@@ -765,11 +818,11 @@ impl ToolProvider for CronTools {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
         };
-        let id = text("id").unwrap_or_default();
+        let id = text("cron").unwrap_or_default();
         let title = match call.name.as_str() {
             CREATE => format!(
                 "Schedule {}",
-                text("name").unwrap_or_else(|| "a prompt".to_owned())
+                text("title").unwrap_or_else(|| "a prompt".to_owned())
             ),
             LIST => "List cron jobs".to_owned(),
             UPDATE => format!("Change cron job {id}"),
@@ -815,12 +868,12 @@ impl ToolProvider for CronTools {
                 let kind = target.kind();
                 (
                     CronCall::Create(CronCreateParams {
-                        name: args.name,
+                        name: args.title,
                         prompt: args.prompt,
                         schedule: args.schedule.into(),
                         max_runs: max_runs_arg(args.max_runs)?,
                         target,
-                        delivery: args.delivery,
+                        delivery: args.mode,
                         permission_mode: None,
                         max_consecutive_failures: None,
                         enabled: None,
@@ -830,14 +883,14 @@ impl ToolProvider for CronTools {
             }
             LIST => {
                 let args: ListArgs = parse_args(LIST, call.arguments.clone())?;
-                (CronCall::List(args.target), Vec::new())
+                (CronCall::List(args.target.map(Into::into)), Vec::new())
             }
             UPDATE => {
                 let args: UpdateArgs = parse_args_strict(UPDATE, call.arguments.clone())?;
                 let job = engine
                     .cron_store()
-                    .job(&args.id)
-                    .ok_or_else(|| refused(format!("there is no cron job {}", args.id)))?;
+                    .job(&args.cron)
+                    .ok_or_else(|| refused(format!("there is no cron job {}", args.cron)))?;
                 let mut kinds = vec![job.target.kind()];
                 let target = match args.target {
                     Some(target) => {
@@ -850,13 +903,13 @@ impl ToolProvider for CronTools {
                     }
                     None => None,
                 };
-                let mut params = CronUpdateParams::new(args.id);
-                params.name = args.name.map(Some);
+                let mut params = CronUpdateParams::new(args.cron);
+                params.name = args.title.map(Some);
                 params.prompt = args.prompt;
                 params.schedule = args.schedule.map(Into::into);
                 params.max_runs = max_runs_arg(args.max_runs)?;
                 params.target = target;
-                params.delivery = args.delivery;
+                params.delivery = args.mode;
                 params.enabled = args.enabled;
                 (CronCall::Update(params), kinds)
             }
@@ -864,14 +917,14 @@ impl ToolProvider for CronTools {
                 let args: IdArgs = parse_args(&call.name, call.arguments.clone())?;
                 let job = engine
                     .cron_store()
-                    .job(&args.id)
-                    .ok_or_else(|| refused(format!("there is no cron job {}", args.id)))?;
+                    .job(&args.cron)
+                    .ok_or_else(|| refused(format!("there is no cron job {}", args.cron)))?;
                 let kind = job.target.kind();
                 (
                     if call.name == DELETE {
-                        CronCall::Delete(args.id)
+                        CronCall::Delete(args.cron)
                     } else {
-                        CronCall::Run(args.id)
+                        CronCall::Run(args.cron)
                     },
                     vec![kind],
                 )

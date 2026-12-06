@@ -2,7 +2,7 @@
 
 Goal mode lets you give a root session a durable objective and a checklist the
 agent maintains while it works. You set one with `/goal`, or the agent sets
-one with `goal_set`, for example when you ask it in your own words to set a
+one with `goal_create`, for example when you ask it in your own words to set a
 goal. Only root sessions can have one.
 
 The [goal mode design spec](../specs/goal-mode.md) describes the runtime,
@@ -29,7 +29,7 @@ the bar is hidden when no goal exists. The producer queue strip is separate and
 appears above the goal bar and composer.
 
 Setting a new objective errors if a goal is already active or paused; cancel or
-complete the current goal first. The same holds for the agent's `goal_set`.
+complete the current goal first. The same holds for the agent's `goal_create`.
 
 A goal moves through four lifecycle states: `active`, `paused`, `completed`,
 and `cancelled`. Completed and cancelled are terminal. The agent can start a
@@ -38,7 +38,7 @@ only you can pause, resume, or cancel one.
 
 ## Checklist and tools
 
-Every root run has three goal tools: `goal_get`, `goal_set`, and
+Every root run has three goal tools: `goal_read`, `goal_create`, and
 `goal_update`. They are **root-only**: delegated child sessions never see them,
 and there is no goal inheritance into subagents. They are also not a
 configurable capability; they cannot be granted to anything else. They are
@@ -47,7 +47,7 @@ and finds them with `tool_search` when it needs them. An
 [ACP agent's](../extend/acp-agents.md) root session has them only while your
 goal is active or paused when the run starts.
 
-`goal_set { objective, items? }` starts a goal, with its first checklist when
+`goal_create { objective, items? }` starts a goal, with its first checklist when
 it gives one, as `/goal` does. A goal the agent started is continued and
 completed like yours.
 

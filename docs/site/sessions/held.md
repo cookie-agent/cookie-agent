@@ -47,7 +47,7 @@ tooltip saying why), and `⏸` after its title in the TUI.
 - **Any message you send** resumes the session as well, and takes what waits
   with it.
 - **A subagent's parent** resumes it by continuing it
-  (`delegate_subagent` with its `resume_session_id`) or by sending it a
+  (`delegate_subagent` with its `resume`) or by sending it a
   message.
 
 Clients use `session.held.resume` (client protocol 1.34.0); see

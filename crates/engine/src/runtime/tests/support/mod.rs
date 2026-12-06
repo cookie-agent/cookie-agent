@@ -2452,7 +2452,7 @@ pub(crate) fn page_window(
 ) -> cookie_agent_runtime_api::text_tools::LineRequest {
     cookie_agent_runtime_api::text_tools::LineRequest::new(
         Some(i64::try_from(offset).unwrap_or(i64::MAX)),
-        Some(limit),
+        Some(i64::try_from(limit).unwrap_or(i64::MAX)),
     )
     .expect("a valid window")
 }

@@ -432,7 +432,7 @@ async fn capabilities_that_cannot_be_given_fail_the_call_and_create_nothing() {
             "resumed",
             serde_json::json!({
                 "capabilities": [{"capability": "labpc/coding", "workspace": api}],
-                "resume_session_id": "sub-worker_1a2b3c4d",
+                "resume": "sub-worker_1a2b3c4d",
             }),
         ),
         call(
@@ -468,7 +468,7 @@ async fn capabilities_that_cannot_be_given_fail_the_call_and_create_nothing() {
         "runtime `labpc` has no capability `shell`; it offers `labpc/coding`",
         "`global` follows this session's root",
         "`labpc/coding` takes a workspace",
-        "cannot be combined with resume_session_id",
+        "cannot be combined with resume",
         "`offline/coding` could not be opened at `/srv`",
     ] {
         assert!(

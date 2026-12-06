@@ -199,16 +199,10 @@ async fn offsets_are_one_based_and_checked_before_approval() {
             },
         )
     };
-    for (arguments, message) in [
-        (
-            serde_json::json!({"path":"value.txt","offset":0}),
-            "offset is 1-based: the first line is offset=1, and offset=-1 the last",
-        ),
-        (
-            serde_json::json!({"path":"value.txt","limit":0}),
-            "limit must be positive",
-        ),
-    ] {
+    for (arguments, message) in [(
+        serde_json::json!({"path":"value.txt","offset":0}),
+        "offset is 1-based: the first line is offset=1, and offset=-1 the last",
+    )] {
         let Err(error) = prepare(arguments).await else {
             panic!("an invalid window is refused");
         };
@@ -339,7 +333,7 @@ fn schema_documents_one_based_offset_and_limit_default() {
     );
     assert_eq!(
         parameters["properties"]["limit"]["description"],
-        "The most lines, or directory entries, to return. Defaults to 2000."
+        "The most lines, or directory entries, to return; 0 or less returns as many as fit in one page. Defaults to 2000."
     );
     assert_eq!(parameters["additionalProperties"], false);
 }

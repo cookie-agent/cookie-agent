@@ -1,10 +1,10 @@
 # Consistent tool, parameter, and permission names
 
-Status: **approved** (2026-12-06), being implemented, with the user's
-decisions of 2026-12-06 in [section 9](#9-decisions). Three phases: the tool
-surface (no protocol change), permission names with history format 4, and
-client protocol 2.0.0 for the cron and webhook wire names. No
-`config.toml` key changes.
+Status: **approved** (2026-12-06), being implemented (phase 1 done), with
+the user's decisions of 2026-12-06 in [section 9](#9-decisions). Three
+phases: the tool surface (no protocol change), permission names with
+history format 4, and client protocol 2.0.0 for the cron and webhook wire
+names. No `config.toml` key changes.
 
 ## 1. Problem
 
@@ -40,11 +40,11 @@ feature at a time:
   `int64` with 0 or less meaning *every match* in `tool_search`.
 - **Undeclared defaults**: `transfer`'s `overwrite` and `write_asset`'s
   `machine` state theirs only in prose.
-- **Loose webhook arguments.** The tool reference promises strict
-  arguments, but `filter`, `verify`, and `thread_key` are the protocol's
-  information types (`WebhookCondition`, `WebhookVerify`,
-  `WebhookValueSource`), which must tolerate unknown members, so a misspelt
-  filter key is ignored. The `{new: …}` wrapper of `target` is open too.
+- **Schemas looser than the parsing.** `filter`, `verify`, and
+  `thread_key` are the protocol's information types (`WebhookCondition`,
+  `WebhookVerify`, `WebhookValueSource`), whose schemas allow unknown
+  members, as does the `{new: …}` wrapper of `target`. The tools refuse
+  them anyway (section 4.3), but the model is not told.
 - **Permission names follow no rule**: `list_runtimes` is a tool's name,
   `attach` and `delegate` are verbs, `webfetch` runs words together, and
   listing needs the family's permission for forwards and assets
@@ -97,7 +97,9 @@ Non-goals:
    `expires_in_hours`.
 8. A limit (a count, a size, a duration) is an integer where 0 or less
    means no limit, or the most the tool allows; never a string sentinel.
-9. Every optional parameter with a default declares it in the schema.
+9. Every optional parameter with a fixed default declares it in the schema;
+   a default that depends on the session (such as `asset_write`'s machine)
+   is stated in the description.
 10. Tool arguments are strict at every depth: unknown members are refused.
 
 **Permissions.**
@@ -131,9 +133,9 @@ No protocol change: tool specs are values on the wire.
 | `goal_get` | `goal_read` |
 | `goal_set` | `goal_create` |
 | `get_subagent_result` | `read_subagent_result` |
-| `webfetch` (coding runtime, and the global runtime's fallback) | `web_fetch` |
 
-Every other tool keeps its name. Descriptions, tool instructions, the
+Every other tool keeps its name; `webfetch` becomes `web_fetch` in phase 2,
+with its permission. Descriptions, tool instructions, the
 system prompt sections, skills, and docs that name a tool follow; so do
 the ACP bridge's default hidden tools and the clients' tool rows (section
 6.3). `forward_delete`'s description says "Delete a forward".
@@ -149,31 +151,29 @@ the ACP bridge's default hidden tools and the clients' tool rows (section
 | `read_subagent_result` | `session_id` | `subagent` |
 | `delegate_subagent` | `resume_session_id` | `resume` |
 | `cron_create`, `cron_update`, `webhook_create`, `webhook_update` | `delivery` | `mode` (defaults unchanged: `queue`; `send_message` keeps `steer`) |
-| `cron_create`, `cron_update`, `webhook_create`, `webhook_update` | `name` (80) | `title` (96) |
+| `cron_create`, `cron_update`, `webhook_create`, `webhook_update` | `name` | `title` (80 characters until phase 3 makes every title 96) |
 | `cron_list`, `webhook_list` | `target: "session"` | `target: "root"` (`root`, `subagent`, `new`) |
 | `list_agents` | `for: "delegate" \| "cron"` | adds `"webhook"`, the same agents as `"cron"` |
 | `share_link` | `expires_in: "1d" \| "7d" \| "30d" \| "never"` | `expires_in_hours`: integer, default 168, 0 or less never |
-| `asset_write`, `forward_create` | `title` (200) | `title` (96) |
 | `read`, `read_artifact`, `asset_read`, `memory_read`, `read_subagent_result` | `limit`: `uint`/`uint32`, at least 1 | `limit`: `int64`, default 2000, 0 or less as many as fit in one page |
 | `memory_search` | `limit`: 1 to 25 | `limit`: `int64`, default 10, at most 25, 0 or less 25 |
 | `transfer` | `overwrite` | declares `"default": false` |
-| `asset_write` | `machine` | declares its default as the routed tools do |
 
 `stop_background(job)`, `send_message(to)`, `read_artifact(artifact)`,
 `forward_*(forward)`, `asset_*(asset)`, and `share_link(asset)` already fit
-rule 5. A title longer than 96 characters is refused when written; titles
-stored before stay as they are (size caps are writer-only).
+rule 5.
 
 Until phase 3, the cron and webhook tools still show and take bare IDs; the
 `cron_`/`wh_` prefixes come with the wire change.
 
-### 4.3 Strict webhook arguments
+### 4.3 Strict arguments, strict schemas
 
-The webhook tools parse `filter`, `verify`, `new.thread_key`, and the
-`target` wrapper into tool-argument types of their own with
-`deny_unknown_fields`, converted to the protocol types after parsing; the
-protocol's information types stay tolerant, as the compatibility rules
-require. The cron tools' `{new: …}` wrapper gets the same treatment.
+The cron, webhook, and forward create and update tools already refuse
+unknown members at every depth (`parse_args_strict` checks the arguments
+against their schema), but published the plain schema, whose protocol
+types (`WebhookCondition`, `WebhookVerify`, `WebhookValueSource`, the
+`{new: …}` wrapper) say nothing of it. They publish `strict_schema`, which
+closes every object, so the model sees what is refused.
 
 ### 4.4 Listing tools
 
@@ -184,8 +184,12 @@ and lists what the session may read under that action. `cron_list` and
 
 ### 4.5 `AGENTS.md`
 
-A *Tool and permission names* section states the rules of section 3, with
-a pointer to this spec, so a new tool or permission follows them.
+A *Tool and permission names* section states the rules of section 3 in
+full, with the schema rules the tool reference test enforces (1-based and
+negative offsets, described parameters, no extension keywords), and makes
+checking every added or changed tool, parameter, and permission action
+against them a required step before every push (the user's request of
+2026-12-06); the Commits section points to it.
 
 ## 5. Phase 2: permission names
 
@@ -193,7 +197,7 @@ a pointer to this spec, so a new tool or permission follows them.
 
 | Now | After | Covers |
 |---|---|---|
-| `webfetch` | `web_fetch` | `web_fetch` |
+| `webfetch` | `web_fetch` | `web_fetch` (the tool `webfetch` is renamed with it, in the coding runtime and the global runtime's fallback, and in `hide_tools` defaults) |
 | `delegate` | `subagent` | `delegate_subagent`, `read_subagent_result`, `list_agents(for: "delegate")`; the resource stays the agent's name |
 | `attach` | `machine` | `attach_machine`, `detach_machine`; the resource stays the workspace, checked on the target runtime |
 | `list_runtimes` | (none) | `list_runtimes` declares no permission; it is offered when `machine` or `subagent` is allowed or asks for the session |

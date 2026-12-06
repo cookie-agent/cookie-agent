@@ -87,7 +87,7 @@ prints a `<runtime id=…>` and one of its `<capability id=…>`, with a
 - **Refusals.** A runtime the daemon does not have, or a capability the
   runtime does not offer (the error lists the ones it does), refuses the
   call. So does a missing workspace for a capability that takes one, and
-  `capabilities` together with `resume_session_id`: a resumed subagent
+  `capabilities` together with `resume`: a resumed subagent
   keeps its own attachments.
 - **Deeper children** inherit their parent's attachments, with `global`
   exactly when the root has it. A runtime attached to or detached from the

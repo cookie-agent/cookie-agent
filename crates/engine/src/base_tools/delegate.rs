@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 use super::{base_presentation, prepared_operation, prepared_resource};
 use crate::runtime::delegation::runtimes::{CapabilitiesParam, CapabilityArg};
 
-const DEFAULT_RESULT_LIMIT: u32 = 2_000;
+const DEFAULT_RESULT_LIMIT: i64 = 2_000;
 
 pub(crate) fn result_truncation_policy(
     tool_name: &str,
 ) -> cookie_agent_runtime_api::ToolResultTruncationPolicy {
-    if matches!(tool_name, "get_subagent_result" | "delegate_subagent") {
+    if matches!(tool_name, "read_subagent_result" | "delegate_subagent") {
         cookie_agent_runtime_api::ToolResultTruncationPolicy::OptOut
     } else {
         cookie_agent_runtime_api::ToolResultTruncationPolicy::Bounded
@@ -39,14 +39,14 @@ struct DelegateArgs {
     prompt: String,
     /// The agent to start, from `list_agents` with for="delegate"
     agent_type: AgentId,
-    /// The session ID, such as `explore_1a2b3c4d`, or full UUID of an
-    /// existing subagent of yours to resume. Only subagents you delegated
-    /// are valid.
+    /// The subagent of yours to resume, by its session ID, such as
+    /// `explore_1a2b3c4d`, or full UUID. Only subagents you delegated are
+    /// valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    resume_session_id: Option<String>,
+    resume: Option<String>,
     /// Start a new subagent with this conversation's user and assistant text
     /// (no tool calls or results, at most 64 KiB, oldest dropped first).
-    /// Cannot be combined with `resume_session_id`.
+    /// Cannot be combined with `resume`.
     #[serde(default)]
     inherit_context: bool,
     /// The runtime capabilities the subagent works through; a root only.
@@ -56,22 +56,22 @@ struct DelegateArgs {
 }
 
 /// What each `capabilities` item does and how to write it.
-const CAPABILITY_ITEMS: &str = "Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. Cannot be combined with `resume_session_id`.";
+const CAPABILITY_ITEMS: &str = "Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. Cannot be combined with `resume`.";
 
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GetResultArgs {
-    /// The session ID, such as `explore_1a2b3c4d`, or full UUID of one of
-    /// your subagents.
-    session_id: String,
+    /// One of your subagents, by its session ID, such as
+    /// `explore_1a2b3c4d`, or full UUID.
+    subagent: String,
     /// The 1-based line of the result to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = 1))]
     offset: Option<i64>,
-    /// The most lines to return. Defaults to 2000.
+    /// The most lines to return; 0 or less returns as many as fit in one page. Defaults to 2000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 1), extend("default" = DEFAULT_RESULT_LIMIT))]
-    limit: Option<u32>,
+    #[schemars(extend("default" = DEFAULT_RESULT_LIMIT))]
+    limit: Option<i64>,
 }
 
 enum DelegateExecutor {
@@ -141,7 +141,7 @@ impl DelegateToolProvider {
             result_truncation: result_truncation_policy("delegate_subagent"),
             name: "delegate_subagent".into(),
             permission_name: Some("delegate".into()),
-            description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume_session_id`, or send it a message.".into(),
+            description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume`, or send it a message.".into(),
             parameters,
         },
         ToolSpec {
@@ -150,8 +150,8 @@ impl DelegateToolProvider {
             collision: Default::default(),
             output: Default::default(),
             concurrency: Default::default(),
-            result_truncation: result_truncation_policy("get_subagent_result"),
-            name: "get_subagent_result".into(),
+            result_truncation: result_truncation_policy("read_subagent_result"),
+            name: "read_subagent_result".into(),
             permission_name: Some("delegate".into()),
             description: "Read the current status and latest result of a subagent you delegated, such as the full output a <subagent_report> cut short. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`. Only your own subagents are visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<GetResultArgs>(),
@@ -226,12 +226,12 @@ impl DelegateToolProvider {
         };
         if param == CapabilitiesParam::Absent {
             return Err(ToolError::execution(
-                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent_type`, `resume_session_id`, `inherit_context`",
+                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent_type`, `resume`, `inherit_context`",
             ));
         }
-        if args.resume_session_id.is_some() {
+        if args.resume.is_some() {
             return Err(ToolError::execution(
-                "capabilities cannot be combined with resume_session_id: a resumed subagent keeps its own attachments",
+                "capabilities cannot be combined with resume: a resumed subagent keeps its own attachments",
             ));
         }
         let capabilities = items
@@ -318,7 +318,7 @@ impl ToolProvider for DelegateToolProvider {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            "delegate_subagent" | "get_subagent_result" => Ok(Some("delegate")),
+            "delegate_subagent" | "read_subagent_result" => Ok(Some("delegate")),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -342,7 +342,7 @@ impl ToolProvider for DelegateToolProvider {
     ) -> Result<String, ToolError> {
         match name {
             "delegate_subagent" => Ok(parse_delegate(arguments)?.description),
-            "get_subagent_result" => Ok(parse_result(arguments)?.session_id.to_string()),
+            "read_subagent_result" => Ok(parse_result(arguments)?.subagent.to_string()),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -358,7 +358,7 @@ impl ToolProvider for DelegateToolProvider {
                         ("agent", args.agent_type.to_string()),
                         ("description", args.description.clone()),
                     ];
-                    entries.extend(args.resume_session_id.clone().map(|id| ("resume", id)));
+                    entries.extend(args.resume.clone().map(|id| ("resume", id)));
                     if args.inherit_context {
                         entries.push(("inherit context", "yes".into()));
                     }
@@ -375,17 +375,17 @@ impl ToolProvider for DelegateToolProvider {
                 }
                 Err(_) => cookie_agent_runtime_api::tool_title_only(&call.name),
             },
-            "get_subagent_result" => match parse_result(&call.arguments) {
+            "read_subagent_result" => match parse_result(&call.arguments) {
                 Ok(args) => {
-                    let mut entries = vec![("session", args.session_id.clone())];
+                    let mut entries = vec![("session", args.subagent.clone())];
                     if let Some(offset) = args.offset.filter(|offset| *offset != 1) {
                         entries.push(("offset", offset.to_string()));
                     }
                     entries.extend(args.limit.map(|limit| ("limit", limit.to_string())));
                     base_presentation(
-                        &format!("Read subagent {}", args.session_id),
+                        &format!("Read subagent {}", args.subagent),
                         hint,
-                        &args.session_id,
+                        &args.subagent,
                         entries,
                     )
                 }
@@ -408,9 +408,9 @@ impl ToolProvider for DelegateToolProvider {
                         "description and prompt must not be empty",
                     ));
                 }
-                if args.resume_session_id.is_some() && args.inherit_context {
+                if args.resume.is_some() && args.inherit_context {
                     return Err(ToolError::execution(
-                        "resume_session_id and inherit_context cannot both be set",
+                        "resume and inherit_context cannot both be set",
                     ));
                 }
                 if !self.targets(ctx.session)?.contains(&args.agent_type) {
@@ -443,19 +443,19 @@ impl ToolProvider for DelegateToolProvider {
                 // `delegate`.
                 return Ok(prepared.with_permission_runtimes(runtimes));
             }
-            "get_subagent_result" => {
+            "read_subagent_result" => {
                 let mut args = parse_result(&call.arguments)?;
                 let request = cookie_agent_runtime_api::text_tools::LineRequest::new(
                     args.offset,
-                    Some(args.limit.unwrap_or(DEFAULT_RESULT_LIMIT) as usize),
+                    Some(args.limit.unwrap_or(DEFAULT_RESULT_LIMIT)),
                 )?;
-                args.offset = Some(args.offset.unwrap_or(1));
-                args.limit = Some(request.limit() as u32);
+                args.offset = Some(request.offset());
+                args.limit = Some(args.limit.unwrap_or(DEFAULT_RESULT_LIMIT));
                 let target = self
                     .engine
                     .resolve_subagent_target(
                         ctx.session,
-                        &args.session_id,
+                        &args.subagent,
                         crate::SubagentScope::DirectChildren,
                     )
                     .map_err(|error| ToolError::execution(error.to_string()))?;
@@ -464,7 +464,7 @@ impl ToolProvider for DelegateToolProvider {
                     .subagent_agent_type(ctx.session, target)
                     .map_err(|error| ToolError::execution(error.to_string()))?;
                 let parts =
-                    Self::operation(&ctx, "get_subagent_result", &args, "read", &agent_type)?;
+                    Self::operation(&ctx, "read_subagent_result", &args, "read", &agent_type)?;
                 let normalized = serde_json::to_value(&args)
                     .map_err(|error| ToolError::execution(error.to_string()))?;
                 let executor = DelegateExecutor::GetResult {
@@ -490,7 +490,7 @@ fn delegate_permission_resource(
 ) -> Result<Option<String>, ToolError> {
     match name {
         "delegate_subagent" => Ok(Some(parse_delegate(arguments)?.agent_type.to_string())),
-        "get_subagent_result" => Ok(None),
+        "read_subagent_result" => Ok(None),
         _ => Err(ToolError::execution(
             "delegate provider received another tool",
         )),
@@ -526,7 +526,7 @@ impl PreparedExecutor for DelegateExecutor {
                             description: args.description,
                             prompt: args.prompt,
                             background,
-                            resume_session_id: args.resume_session_id,
+                            resume_session_id: args.resume,
                             inherit_context: args.inherit_context,
                             capabilities,
                         })
@@ -546,11 +546,11 @@ impl PreparedExecutor for DelegateExecutor {
                 Self::GetResult { engine, args } => engine
                     .get_subagent_result(
                         context.session,
-                        &args.session_id,
+                        &args.subagent,
                         false,
                         cookie_agent_runtime_api::text_tools::LineRequest::new(
                             args.offset,
-                            args.limit.map(|limit| limit as usize),
+                            args.limit,
                         )?,
                         context.cancellation,
                     )
@@ -572,7 +572,7 @@ pub(crate) fn detach_note(
 ) -> String {
     let label = short_id.unwrap_or_else(|| child_session_id.to_string());
     format!(
-        "[subagent session {label}] Each time its turn ends you get a <subagent_report session_id=\"{label}\">. Message it with `send_message(to=\"{label}\", ...)`; read its full output with `get_subagent_result(session_id=\"{label}\")`; stop its turn with `stop_background(job=\"{label}\")`."
+        "[subagent session {label}] Each time its turn ends you get a <subagent_report session_id=\"{label}\">. Message it with `send_message(to=\"{label}\", ...)`; read its full output with `read_subagent_result(subagent=\"{label}\")`; stop its turn with `stop_background(job=\"{label}\")`."
     )
 }
 
@@ -604,16 +604,16 @@ fn parse_delegate(arguments: &serde_json::Value) -> Result<DelegateArgs, ToolErr
             "delegate prompt uses a reserved staged-skill prefix",
         ));
     }
-    if args.resume_session_id.is_some() && args.inherit_context {
+    if args.resume.is_some() && args.inherit_context {
         return Err(ToolError::execution(
-            "resume_session_id and inherit_context cannot both be set",
+            "resume and inherit_context cannot both be set",
         ));
     }
     Ok(args)
 }
 
 fn parse_result(arguments: &serde_json::Value) -> Result<GetResultArgs, ToolError> {
-    cookie_agent_runtime_api::authoring::parse_args("get_subagent_result", arguments.clone())
+    cookie_agent_runtime_api::authoring::parse_args("read_subagent_result", arguments.clone())
 }
 
 #[cfg(test)]
@@ -686,10 +686,10 @@ mod tests {
     fn legacy_scoped_delegate_grants_do_not_match_current_session_tools() {
         let session_id = SessionId::new_v7();
         assert_legacy_grant_does_not_match(
-            "get_subagent_result",
+            "read_subagent_result",
             "read",
             &GetResultArgs {
-                session_id: session_id.to_string(),
+                subagent: session_id.to_string(),
                 offset: None,
                 limit: Some(super::DEFAULT_RESULT_LIMIT),
             },
@@ -700,7 +700,7 @@ mod tests {
 
     #[test]
     fn delegate_permission_metadata_distinguishes_spawn_from_session_tools() {
-        for name in ["delegate_subagent", "get_subagent_result"] {
+        for name in ["delegate_subagent", "read_subagent_result"] {
             assert_eq!(
                 DelegateToolProvider::get_permission_name(name).expect("permission name"),
                 Some("delegate")
@@ -721,8 +721,8 @@ mod tests {
         let session_id = cookie_agent_protocol::SessionId::new_v7();
         assert_eq!(
             delegate_permission_resource(
-                "get_subagent_result",
-                &serde_json::json!({"session_id":session_id}),
+                "read_subagent_result",
+                &serde_json::json!({"subagent":session_id}),
             )
             .expect("provider-managed label resource"),
             None
@@ -735,7 +735,7 @@ mod tests {
             super::result_truncation_policy("send_message"),
             cookie_agent_runtime_api::ToolResultTruncationPolicy::Bounded
         );
-        for name in ["delegate_subagent", "get_subagent_result"] {
+        for name in ["delegate_subagent", "read_subagent_result"] {
             assert_eq!(
                 super::result_truncation_policy(name),
                 cookie_agent_runtime_api::ToolResultTruncationPolicy::OptOut
@@ -751,7 +751,7 @@ mod tests {
             note.starts_with("[subagent session explore_1a2b3c4d]"),
             "{note}"
         );
-        assert!(note.contains(r#"`get_subagent_result(session_id="explore_1a2b3c4d")`"#));
+        assert!(note.contains(r#"`read_subagent_result(subagent="explore_1a2b3c4d")`"#));
         assert!(note.contains(r#"`stop_background(job="explore_1a2b3c4d")`"#));
         assert!(!note.contains(&session_id.to_string()));
         let legacy = detach_note(session_id, None);
@@ -763,7 +763,7 @@ mod tests {
         let session_id = SessionId::new_v7();
         assert!(
             parse_result(&serde_json::json!({
-                "session_id": session_id,
+                "subagent": session_id,
                 "wait": true
             }))
             .is_err()
@@ -780,7 +780,7 @@ mod tests {
         let args = parse_delegate(&arguments).expect("delegate arguments");
         assert_eq!(args.agent_type.as_str(), "reviewer");
         assert_eq!(args.description, "Review API");
-        assert_eq!(args.resume_session_id, None);
+        assert_eq!(args.resume, None);
         assert!(!args.inherit_context);
         assert!(matches!(
             parse_delegate(&serde_json::json!({"task":"review","agent":"reviewer"})),
@@ -795,21 +795,21 @@ mod tests {
             "description":"Continue review",
             "prompt":"Review the latest changes.",
             "agent_type":"reviewer",
-            "resume_session_id":session_id
+            "resume":session_id
         }))
         .expect("resume arguments");
-        assert_eq!(resumed.resume_session_id, Some(session_id.to_string()));
+        assert_eq!(resumed.resume, Some(session_id.to_string()));
         assert!(!resumed.inherit_context);
         let error = parse_delegate(&serde_json::json!({
             "description":"Invalid delegation",
             "prompt":"Do not run.",
             "agent_type":"reviewer",
-            "resume_session_id":session_id,
+            "resume":session_id,
             "inherit_context":true
         }))
         .expect_err("resume and inheritance are incompatible");
         let text = error.to_string();
-        assert!(text.contains("resume_session_id"));
+        assert!(text.contains("resume"));
         assert!(text.contains("inherit_context"));
     }
 

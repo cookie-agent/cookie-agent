@@ -246,7 +246,7 @@ artifacts remain resolvable without copying their bytes.
 
 A fork does not take its source's subagents. The conversation comes along,
 including what the subagents reported, but the subagents stay the source's:
-the fork starts with no children, `get_subagent_result` refuses the source's,
+the fork starts with no children, `read_subagent_result` refuses the source's,
 and the fork creates its own when it delegates. Each delegation record the fork leaves
 behind is replaced by a `record_omitted` event (see
 [Events](../reference/events.md#delegation)).

@@ -247,32 +247,32 @@ struct SearchArgs {
     /// Only search this layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     layer: Option<LayerArg>,
-    /// The most results to return: 1 to 25. Defaults to 10.
+    /// The most results to return, at most 25; 0 or less returns 25. Defaults to 10.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 1, max = 25), extend("default" = DEFAULT_LIMIT))]
-    limit: Option<u32>,
+    #[schemars(range(max = 25), extend("default" = DEFAULT_LIMIT))]
+    limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
     /// The memory URL.
-    url: String,
+    memory: String,
     /// The 1-based body line to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = 1))]
     offset: Option<i64>,
-    /// The most body lines to return. Defaults to 2000.
+    /// The most body lines to return; 0 or less returns as many as fit in one page. Defaults to 2000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 1), extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
-    limit: Option<usize>,
+    #[schemars(extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
+    limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WriteArgs {
     /// The memory URL.
-    url: String,
+    memory: String,
     /// One line, 1 to 200 characters, that states the memory's fact; shown
     /// in indexes and search results. Required except for agent:// and a
     /// project's overview, whose description the daemon sets.
@@ -288,7 +288,7 @@ struct WriteArgs {
     #[schemars(schema_with = "keywords_schema")]
     keywords: Vec<String>,
     /// The memory's Markdown body; may be empty.
-    body: String,
+    content: String,
     /// True to create a memory that looks like ones that exist, after
     /// checking it is new; needs `reason`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -347,7 +347,7 @@ fn keywords_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 #[serde(deny_unknown_fields)]
 struct EditArgs {
     /// The memory URL.
-    url: String,
+    memory: String,
     /// The exact text to replace; it must occur exactly once in the body.
     #[serde(alias = "oldString")]
     old_string: String,
@@ -360,7 +360,7 @@ struct EditArgs {
 #[serde(deny_unknown_fields)]
 struct DeleteArgs {
     /// The memory URL.
-    url: String,
+    memory: String,
 }
 
 /// One checked call.
@@ -422,12 +422,18 @@ fn check(name: &str, arguments: serde_json::Value) -> Result<MemoryCall, ToolErr
                     "the query must have 1 to {MAX_QUERY_CHARS} characters and a search term; it has {length}"
                 )));
             }
-            let limit = args.limit.unwrap_or(DEFAULT_LIMIT);
-            if !(1..=MAX_LIMIT).contains(&limit) {
-                return Err(ToolError::execution(format!(
-                    "limit must be 1 to {MAX_LIMIT}; it is {limit}"
-                )));
-            }
+            let limit = match args.limit {
+                None => DEFAULT_LIMIT,
+                Some(limit) if limit <= 0 => MAX_LIMIT,
+                Some(limit) => u32::try_from(limit)
+                    .ok()
+                    .filter(|limit| *limit <= MAX_LIMIT)
+                    .ok_or_else(|| {
+                        ToolError::execution(format!(
+                            "limit must be at most {MAX_LIMIT}, or 0 or less for {MAX_LIMIT}; it is {limit}"
+                        ))
+                    })?,
+            };
             Ok(MemoryCall::Search {
                 query: args.query,
                 layer: args.layer.map(LayerArg::layer),
@@ -437,13 +443,13 @@ fn check(name: &str, arguments: serde_json::Value) -> Result<MemoryCall, ToolErr
         READ => {
             let args: ReadArgs = parse_args(READ, arguments)?;
             Ok(MemoryCall::Read {
-                url: parse_url(&args.url)?,
+                url: parse_url(&args.memory)?,
                 request: LineRequest::new(args.offset, args.limit)?,
             })
         }
         WRITE => {
             let args: WriteArgs = parse_args(WRITE, arguments)?;
-            let url = parse_url(&args.url)?;
+            let url = parse_url(&args.memory)?;
             match (&args.reason, args.new) {
                 (None, true) => {
                     return Err(ToolError::execution(
@@ -485,10 +491,11 @@ fn check(name: &str, arguments: serde_json::Value) -> Result<MemoryCall, ToolErr
                     )));
                 }
             };
-            let document =
-                MemoryDocument::new(description, args.keywords, args.body).map_err(|reason| {
+            let document = MemoryDocument::new(description, args.keywords, args.content).map_err(
+                |reason| {
                     ToolError::execution(format!("{url} would not be a valid memory: {reason}"))
-                })?;
+                },
+            )?;
             Ok(MemoryCall::Write {
                 url,
                 document,
@@ -500,7 +507,7 @@ fn check(name: &str, arguments: serde_json::Value) -> Result<MemoryCall, ToolErr
         EDIT => {
             let args: EditArgs = parse_args(EDIT, arguments)?;
             Ok(MemoryCall::Edit {
-                url: parse_url(&args.url)?,
+                url: parse_url(&args.memory)?,
                 old: args.old_string,
                 new: args.new_string,
             })
@@ -508,7 +515,7 @@ fn check(name: &str, arguments: serde_json::Value) -> Result<MemoryCall, ToolErr
         DELETE => {
             let args: DeleteArgs = parse_args(DELETE, arguments)?;
             Ok(MemoryCall::Delete {
-                url: parse_url(&args.url)?,
+                url: parse_url(&args.memory)?,
             })
         }
         other => Err(ToolError::execution(format!(
@@ -530,7 +537,7 @@ fn permission_name(tool: &str) -> Result<Option<&'static str>, ToolError> {
 
 /// The URL or query a call names, for its header.
 fn display_argument(name: &str, arguments: &serde_json::Value) -> Option<String> {
-    let member = if name == SEARCH { "query" } else { "url" };
+    let member = if name == SEARCH { "query" } else { "memory" };
     arguments
         .get(member)
         .and_then(serde_json::Value::as_str)
@@ -812,7 +819,7 @@ fn call_presentation(
                 .unwrap_or_default(),
         ),
         WRITE => {
-            let mut entries = vec![("url", primary.clone())];
+            let mut entries = vec![("memory", primary.clone())];
             entries.extend(text("description").map(|value| ("description", value)));
             entries.extend(call.arguments.get("keywords").and_then(|keywords| {
                 let keywords = match keywords {
@@ -826,7 +833,7 @@ fn call_presentation(
                 };
                 Some(("keywords", keywords.join(", ")))
             }));
-            entries.extend(text("body").map(|value| ("body", value)));
+            entries.extend(text("content").map(|value| ("content", value)));
             entries.extend(text("reason").map(|value| ("reason", value)));
             (
                 format!("Write memory {primary}"),
@@ -840,7 +847,7 @@ fn call_presentation(
             Vec::new(),
         ),
         EDIT => {
-            let mut entries = vec![("url", primary.clone())];
+            let mut entries = vec![("memory", primary.clone())];
             entries.extend(
                 text("old_string")
                     .or_else(|| text("oldString"))

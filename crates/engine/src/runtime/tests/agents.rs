@@ -109,6 +109,10 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
     assert_eq!(
         tool_names,
         [
+            "asset_delete",
+            "asset_list",
+            "asset_read",
+            "asset_write",
             "attach_machine",
             "bash",
             "cron_create",
@@ -116,7 +120,6 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
             "cron_list",
             "cron_run",
             "cron_update",
-            "delete_asset",
             "detach_machine",
             "edit",
             "fixture_mcp",
@@ -124,7 +127,6 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
             "forward_delete",
             "forward_list",
             "list_agents",
-            "list_assets",
             "list_runtimes",
             "memory_delete",
             "memory_edit",
@@ -132,14 +134,12 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
             "memory_search",
             "memory_write",
             "read",
-            "read_asset",
             "share_link",
             "webhook_create",
             "webhook_delete",
             "webhook_list",
             "webhook_update",
             "write",
-            "write_asset"
         ]
     );
     assert!(frozen.permissions.iter().any(|rule| {
@@ -271,20 +271,22 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
         // A primary agent that names no MCP, `list_runtimes`, memory, cron,
         // or attach rule gets them by default in a root run.
         [
+            "asset_delete",
+            "asset_list",
+            "asset_read",
+            "asset_write",
             "attach_machine",
             "cron_create",
             "cron_delete",
             "cron_list",
             "cron_run",
             "cron_update",
-            "delete_asset",
             "detach_machine",
             "fixture_mcp",
             "forward_create",
             "forward_delete",
             "forward_list",
             "list_agents",
-            "list_assets",
             "list_runtimes",
             "memory_delete",
             "memory_edit",
@@ -292,13 +294,11 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
             "memory_search",
             "memory_write",
             "read",
-            "read_asset",
             "share_link",
             "webhook_create",
             "webhook_delete",
             "webhook_list",
             "webhook_update",
-            "write_asset"
         ]
     );
     assert!(
@@ -345,6 +345,10 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
             .map(|tool| tool.name)
             .collect::<Vec<_>>(),
         [
+            "asset_delete",
+            "asset_list",
+            "asset_read",
+            "asset_write",
             "attach_machine",
             "bash",
             "cron_create",
@@ -353,7 +357,6 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
             "cron_run",
             "cron_update",
             "delegate",
-            "delete_asset",
             "detach_machine",
             "edit",
             "fixture_mcp",
@@ -361,7 +364,6 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
             "forward_delete",
             "forward_list",
             "list_agents",
-            "list_assets",
             "list_runtimes",
             "memory_delete",
             "memory_edit",
@@ -369,14 +371,12 @@ fn tool_definitions_enforce_sparse_permissions_and_delegate_structure() {
             "memory_search",
             "memory_write",
             "read",
-            "read_asset",
             "share_link",
             "webhook_create",
             "webhook_delete",
             "webhook_list",
             "webhook_update",
             "write",
-            "write_asset"
         ]
     );
 }
@@ -478,19 +478,21 @@ async fn published_tool_order_is_stable_across_registration_and_overlay_order() 
             .collect::<Vec<_>>(),
         [
             "alpha",
+            "asset_delete",
+            "asset_list",
+            "asset_read",
+            "asset_write",
             "attach_machine",
             "cron_create",
             "cron_delete",
             "cron_list",
             "cron_run",
             "cron_update",
-            "delete_asset",
             "detach_machine",
             "forward_create",
             "forward_delete",
             "forward_list",
             "list_agents",
-            "list_assets",
             "list_runtimes",
             "memory_delete",
             "memory_edit",
@@ -498,14 +500,12 @@ async fn published_tool_order_is_stable_across_registration_and_overlay_order() 
             "memory_search",
             "memory_write",
             "middle",
-            "read_asset",
             "share_link",
             "webhook_create",
             "webhook_delete",
             "webhook_list",
             "webhook_update",
-            "write_asset",
-            "zeta"
+            "zeta",
         ]
     );
     assert_eq!(

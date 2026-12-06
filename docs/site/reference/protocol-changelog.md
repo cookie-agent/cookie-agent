@@ -454,7 +454,7 @@ adds and a major breaks; before it, every minor could break the wire (see the
   `tag` an `AttachTag`, `outcome` an `AttachmentOutcome`), and the methods
   `attachment.decide` and `attachment.save_asset`. Plugin protocol 1.38.0
   carries the event.
-- The `show_asset` tool and `write_asset`'s `show` and `caption` are gone:
+- The `show_asset` tool and `asset_write`'s `show` and `caption` are gone:
   agents show assets with `<attach asset="…"/>`. The `asset` display block
   and the `figure` hint stay, for calls older builds recorded.
 

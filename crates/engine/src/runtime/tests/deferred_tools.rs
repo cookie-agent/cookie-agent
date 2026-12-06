@@ -694,12 +694,12 @@ async fn a_deferred_built_in_group_is_announced_unless_always_loaded() {
             })
             .expect("announcement turn")
             .to_owned();
-        let goal_group = "<group name=\"goal\" source=\"builtin\" summary=\"The session's goal and the checklist that tracks it.\">\ngoal_get\ngoal_set\ngoal_update\n</group>";
+        let goal_group = "<group name=\"goal\" source=\"builtin\" summary=\"The session's goal and the checklist that tracks it.\">\ngoal_create\ngoal_read\ngoal_update\n</group>";
         if always_load {
-            assert!(names.contains(&"goal_set".to_owned()), "{names:?}");
+            assert!(names.contains(&"goal_create".to_owned()), "{names:?}");
             assert!(!announcement.contains("name=\"goal\""), "{announcement}");
         } else {
-            assert!(!names.contains(&"goal_set".to_owned()), "{names:?}");
+            assert!(!names.contains(&"goal_create".to_owned()), "{names:?}");
             assert!(announcement.contains(goal_group), "{announcement}");
         }
         fixture.engine.shutdown().await;

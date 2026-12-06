@@ -26,7 +26,7 @@ struct MessageArgs {
     to: String,
     /// The message, not empty.
     #[schemars(length(min = 1))]
-    body: String,
+    content: String,
     /// `steer` notifies the recipient immediately; `queue` waits until it
     /// finishes its current turn.
     #[serde(default = "default_mode")]
@@ -83,7 +83,7 @@ impl MessageToolProvider {
             }
             Err(cookie_agent_protocol::strict::CommandDecodeError::Invalid(_)) | Ok(()) => {}
         }
-        for member in ["to", "body"] {
+        for member in ["to", "content"] {
             match members.get(member) {
                 None => return Err(invalid(format!("missing `{member}`"))),
                 Some(value) if !value.is_string() => {
@@ -94,7 +94,7 @@ impl MessageToolProvider {
         }
         let value: MessageArgs = serde_json::from_value(args.clone())
             .map_err(|_| invalid("`mode` must be `steer` or `queue`".into()))?;
-        if value.body.trim().is_empty() {
+        if value.content.trim().is_empty() {
             return Err(ToolError::execution(MESSAGE_INVALID_BODY));
         }
         Ok(value)
@@ -172,7 +172,11 @@ impl ToolProvider for MessageToolProvider {
                     &format!("Message {}", args.to),
                     cookie_agent_protocol::ToolHint::MESSAGE,
                     &args.to,
-                    vec![("to", args.to.clone()), ("mode", mode), ("body", args.body)],
+                    vec![
+                        ("to", args.to.clone()),
+                        ("mode", mode),
+                        ("content", args.content),
+                    ],
                 )
             }
             Err(_) => cookie_agent_runtime_api::tool_title_only(&call.name),
@@ -252,7 +256,7 @@ impl PreparedExecutor for MessageExecutor {
                 sender_run_id: context.run,
                 sender_tool_call_id: self.call_id,
                 recipient_session_id: recipient,
-                body: self.args.body,
+                body: self.args.content,
                 mode: self.args.mode,
             })
             .await
@@ -279,7 +283,7 @@ mod tests {
     use super::{MessageArgs, MessageToolProvider};
 
     fn arguments(body: &str) -> serde_json::Value {
-        serde_json::json!({"to": SessionId::new_v7().to_string(), "body": body})
+        serde_json::json!({"to": SessionId::new_v7().to_string(), "content": body})
     }
 
     /// The execution-message wrapper keeps the stable code verbatim.
@@ -297,7 +301,7 @@ mod tests {
     fn surface_addresses_the_recipient_with_to() {
         let spec = MessageToolProvider::spec().parameters;
         assert_eq!(spec["properties"]["to"]["type"], "string");
-        assert_eq!(spec["required"], serde_json::json!(["to", "body"]));
+        assert_eq!(spec["required"], serde_json::json!(["to", "content"]));
         assert_eq!(spec["additionalProperties"], false);
         assert!(spec["properties"].get("recipient_session_id").is_none());
     }
@@ -307,18 +311,18 @@ mod tests {
         let recipient = SessionId::new_v7();
         let parsed = MessageToolProvider::parse(&serde_json::json!({
             "to": recipient.to_string(),
-            "body":"chain start"
+            "content":"chain start"
         }))
         .expect("valid arguments");
         assert_eq!(parsed.to, recipient.to_string());
-        assert_eq!(parsed.body, "chain start");
+        assert_eq!(parsed.content, "chain start");
         assert_eq!(
             parsed.mode,
             cookie_agent_protocol::ProducerDeliveryMode::Steer
         );
         let queued = MessageToolProvider::parse(&serde_json::json!({
             "to": recipient.to_string(),
-            "body":"chain start",
+            "content":"chain start",
             "mode":"queue"
         }))
         .expect("queued arguments");
@@ -333,7 +337,7 @@ mod tests {
         let recipient = SessionId::new_v7();
         let parsed = MessageToolProvider::parse(&serde_json::json!({
             "to": recipient.to_string(),
-            "body":"chain start"
+            "content":"chain start"
         }))
         .expect("valid arguments");
         let normalized = serde_json::to_value(&parsed).expect("normalized arguments");
@@ -346,13 +350,13 @@ mod tests {
         let recipient = SessionId::new_v7();
         for arguments in [
             // The pre-rename argument name is unknown, not an alias.
-            &serde_json::json!({"recipient_session_id": recipient.to_string(), "body":"mail"}),
-            &serde_json::json!({"body":"missing recipient"}),
+            &serde_json::json!({"recipient_session_id": recipient.to_string(), "content":"mail"}),
+            &serde_json::json!({"content":"missing recipient"}),
             // A non-UUID string is a loose-typed reference the resolver rejects
             // later, not a parse error.
-            &serde_json::json!({"to":recipient.to_string(),"body":"mail","extra":true}),
-            &serde_json::json!({"to":recipient.to_string(),"body":42}),
-            &serde_json::json!({"to":recipient.to_string(),"body":"mail","mode":"later"}),
+            &serde_json::json!({"to":recipient.to_string(),"content":"mail","extra":true}),
+            &serde_json::json!({"to":recipient.to_string(),"content":42}),
+            &serde_json::json!({"to":recipient.to_string(),"content":"mail","mode":"later"}),
             &serde_json::json!([]),
         ] {
             let rejection = rejection(arguments);
@@ -368,13 +372,16 @@ mod tests {
         let recipient = SessionId::new_v7().to_string();
         for (arguments, member) in [
             (
-                serde_json::json!({"to": recipient, "body": "mail", "extra": true}),
+                serde_json::json!({"to": recipient, "content": "mail", "extra": true}),
                 "`extra`",
             ),
-            (serde_json::json!({"body": "mail"}), "`to`"),
-            (serde_json::json!({"to": recipient, "body": 42}), "`body`"),
+            (serde_json::json!({"content": "mail"}), "`to`"),
             (
-                serde_json::json!({"to": recipient, "body": "mail", "mode": "later"}),
+                serde_json::json!({"to": recipient, "content": 42}),
+                "`content`",
+            ),
+            (
+                serde_json::json!({"to": recipient, "content": "mail", "mode": "later"}),
                 "`mode`",
             ),
         ] {
@@ -396,7 +403,7 @@ mod tests {
         // never sees that name.
         let normalized = serde_json::to_value(MessageArgs {
             to: SessionId::new_v7().to_string(),
-            body: "mail".into(),
+            content: "mail".into(),
             mode: cookie_agent_protocol::ProducerDeliveryMode::Queue,
         })
         .expect("serializable");
@@ -407,6 +414,6 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         keys.sort();
-        assert_eq!(keys, vec!["body", "mode", "to"]);
+        assert_eq!(keys, vec!["content", "mode", "to"]);
     }
 }

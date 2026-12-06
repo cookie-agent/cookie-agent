@@ -1332,7 +1332,7 @@ async fn list_agents_shows_declared_rules_and_collapses_the_defaults() {
         "\
 helper (all) — Helper test agent
   models: custom.test/group/model
-  usable for: delegate, cron
+  usable for: delegate, cron, webhook
   permissions as a root run:
     bash: ask
     defaults: read, write, webfetch, mcp, delegate, list_runtimes, memory, memory_write, cron, attach, asset, share, webhook, forward, message
@@ -1341,7 +1341,7 @@ helper (all) — Helper test agent
     defaults: read, write, webfetch, mcp, delegate, list_runtimes, memory, memory_write, asset, share, forward, message
 primary (primary) — Primary test agent
   models: custom.test/group/model
-  usable for: cron
+  usable for: cron, webhook
   permissions:
     read: allow
     write: ${workspace_dir}/* allow; * ask
@@ -1538,7 +1538,7 @@ async fn cron_run_runs_a_new_session_job_as_a_subagent_of_the_caller() {
             scripted_tool_body(
                 "cron-run",
                 "cron_run",
-                serde_json::json!({ "id": job.id.as_str() }),
+                serde_json::json!({ "cron": job.id.as_str() }),
             ),
         ),
         MatchedScriptedResponse::last_message_contains(
@@ -1972,7 +1972,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
     assert_eq!(
         labels(
             "cron_update",
-            serde_json::json!({ "id": id, "target": { "new": {} } })
+            serde_json::json!({ "cron": id, "target": { "new": {} } })
         )
         .await,
         ["session", "new"]
@@ -1980,7 +1980,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
     assert_eq!(
         labels(
             "cron_update",
-            serde_json::json!({ "id": id, "target": "self" })
+            serde_json::json!({ "cron": id, "target": "self" })
         )
         .await,
         ["session"]
@@ -1988,7 +1988,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
     assert_eq!(
         labels(
             "cron_update",
-            serde_json::json!({ "id": id, "name": "Renamed" })
+            serde_json::json!({ "cron": id, "title": "Renamed" })
         )
         .await,
         ["session"]
@@ -2004,11 +2004,11 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
         ["new"]
     );
     assert_eq!(
-        labels("cron_delete", serde_json::json!({ "id": id })).await,
+        labels("cron_delete", serde_json::json!({ "cron": id })).await,
         ["session"]
     );
     assert_eq!(
-        labels("cron_run", serde_json::json!({ "id": id })).await,
+        labels("cron_run", serde_json::json!({ "cron": id })).await,
         ["session"]
     );
 }
@@ -2036,7 +2036,7 @@ async fn a_rule_that_denies_the_new_kind_refuses_the_change_of_kind() {
             scripted_tool_body(
                 "cron-update",
                 "cron_update",
-                serde_json::json!({ "id": job.id.as_str(), "target": { "new": {} } }),
+                serde_json::json!({ "cron": job.id.as_str(), "target": { "new": {} } }),
             ),
         ),
         MatchedScriptedResponse::last_message_role("tool", scripted_text_body("refused")),

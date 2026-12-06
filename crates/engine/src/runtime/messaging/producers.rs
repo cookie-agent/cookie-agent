@@ -908,7 +908,7 @@ impl Engine {
     }
 
     /// Starts a goal the agent set itself, with its first checklist when it
-    /// gives one: `goal_set` (stable prefix spec, section 3).
+    /// gives one: `goal_create` (stable prefix spec, section 3).
     pub async fn goal_set(
         &self,
         session: SessionId,

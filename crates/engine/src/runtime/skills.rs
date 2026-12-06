@@ -662,7 +662,7 @@ impl Engine {
                         "prompt": format!("Apply the staged skill `{name}`."),
                         "agent_type": agent_type,
                         "background": false,
-                        "resume_session_id": null,
+                        "resume": null,
                         "inherit_context": false,
                     }),
                 },

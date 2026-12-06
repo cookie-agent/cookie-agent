@@ -739,7 +739,7 @@ fn guest_link(record: &ShareRecord) -> Option<GuestLink> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl Engine {
-    /// Saves `bytes` as a new asset of `store`, as `write_asset` would, for
+    /// Saves `bytes` as a new asset of `store`, as `asset_write` would, for
     /// tests outside the engine. Blocking.
     pub fn write_asset_for_test(
         &self,

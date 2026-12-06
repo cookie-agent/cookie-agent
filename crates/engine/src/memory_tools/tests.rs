@@ -78,8 +78,11 @@ fn search_bounds_its_query_and_limit() {
     assert!(
         error("memory_search", json!({"query": "x".repeat(201)})).contains("1 to 200 characters")
     );
-    assert!(error("memory_search", json!({"query": "a", "limit": 0})).contains("1 to 25"));
-    assert!(error("memory_search", json!({"query": "a", "limit": 26})).contains("1 to 25"));
+    assert!(matches!(
+        check("memory_search", json!({"query": "a", "limit": 0})),
+        Ok(MemoryCall::Search { limit: 25, .. })
+    ));
+    assert!(error("memory_search", json!({"query": "a", "limit": 26})).contains("at most 25"));
     assert!(error("memory_search", json!({"query": "a", "layer": "session"})).contains("invalid"));
 }
 
@@ -89,33 +92,33 @@ fn arguments_are_strict() {
         ("memory_search", json!({"query": "a", "extra": 1})),
         (
             "memory_read",
-            json!({"url": "user://profile", "revision": "0"}),
+            json!({"memory": "user://profile", "revision": "0"}),
         ),
         (
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "keywords": [], "body": "", "extra": true}),
+            json!({"memory": "project://web/build", "description": "d", "keywords": [], "content": "", "extra": true}),
         ),
         (
             "memory_edit",
-            json!({"url": "project://web/build", "old_string": "a", "new_string": "b", "revision": "0123456789abcdef"}),
+            json!({"memory": "project://web/build", "old_string": "a", "new_string": "b", "revision": "0123456789abcdef"}),
         ),
         // The edit's arguments are `old_string` and `new_string`, as `edit`'s.
         (
             "memory_edit",
-            json!({"url": "project://web/build", "old": "a", "new": "b"}),
+            json!({"memory": "project://web/build", "old": "a", "new": "b"}),
         ),
         (
             "memory_delete",
-            json!({"url": "project://web/build", "revision": "0123456789abcdef"}),
+            json!({"memory": "project://web/build", "revision": "0123456789abcdef"}),
         ),
         (
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "body": "", "revision": "0123456789abcdef"}),
+            json!({"memory": "project://web/build", "description": "d", "content": "", "revision": "0123456789abcdef"}),
         ),
         // `body` is required.
         (
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "keywords": []}),
+            json!({"memory": "project://web/build", "description": "d", "keywords": []}),
         ),
     ] {
         assert!(
@@ -127,24 +130,24 @@ fn arguments_are_strict() {
 
 #[test]
 fn urls_and_memories_are_checked_before_the_call_runs() {
-    assert!(error("memory_read", json!({"url": "user://Profile"})).contains("user://Profile"));
-    assert!(error("memory_read", json!({"url": "file:///etc"})).contains("not a memory URL"));
+    assert!(error("memory_read", json!({"memory": "user://Profile"})).contains("user://Profile"));
+    assert!(error("memory_read", json!({"memory": "file:///etc"})).contains("not a memory URL"));
     // A bad URL is `invalid_url`, as the tool error kinds name it.
     assert!(matches!(
-        check("memory_read", json!({"url": "file:///etc"})),
+        check("memory_read", json!({"memory": "file:///etc"})),
         Err(cookie_agent_runtime_api::ToolError::InvalidUrl(_))
     ));
     assert!(matches!(
         check(
             "memory_edit",
-            json!({"url": "user://feedback", "old_string": "a", "new_string": "b"})
+            json!({"memory": "user://feedback", "old_string": "a", "new_string": "b"})
         ),
         Ok(MemoryCall::Edit { ref old, ref new, .. }) if old == "a" && new == "b"
     ));
     assert!(
         error(
             "memory_write",
-            json!({"url": "project://web/build", "description": "", "keywords": [], "body": ""})
+            json!({"memory": "project://web/build", "description": "", "keywords": [], "content": ""})
         )
         .contains("would not be a valid memory")
     );
@@ -157,7 +160,7 @@ fn urls_and_memories_are_checked_before_the_call_runs() {
     ] {
         assert!(
             matches!(
-                check("memory_delete", json!({"url": url})),
+                check("memory_delete", json!({"memory": url})),
                 Ok(MemoryCall::Delete { .. })
             ),
             "{url}"
@@ -166,7 +169,7 @@ fn urls_and_memories_are_checked_before_the_call_runs() {
             matches!(
                 check(
                     "memory_edit",
-                    json!({"url": url, "old_string": "a", "new_string": "b"})
+                    json!({"memory": url, "old_string": "a", "new_string": "b"})
                 ),
                 Ok(MemoryCall::Edit { .. })
             ),
@@ -180,7 +183,8 @@ fn urls_and_memories_are_checked_before_the_call_runs() {
 #[test]
 fn new_and_reason_go_together() {
     let write = |extra: serde_json::Value| {
-        let mut arguments = json!({"url": "project://web/build", "description": "d", "body": ""});
+        let mut arguments =
+            json!({"memory": "project://web/build", "description": "d", "content": ""});
         arguments
             .as_object_mut()
             .unwrap()
@@ -396,7 +400,7 @@ keywords: release
 }
 
 fn window(offset: i64, limit: usize) -> LineRequest {
-    LineRequest::new(Some(offset), Some(limit)).unwrap()
+    LineRequest::new(Some(offset), Some(limit as i64)).unwrap()
 }
 
 /// `memory_read` pages a memory's body as `read` pages a file: numbered
@@ -455,13 +459,16 @@ fn a_read_pages_the_body_from_a_one_based_offset() {
         "offset=5 is past the end of user://notes, which has 4 lines"
     );
     assert_eq!(
-        error("memory_read", json!({"url": "user://notes", "offset": 0})),
+        error(
+            "memory_read",
+            json!({"memory": "user://notes", "offset": 0})
+        ),
         "tool failed: offset is 1-based: the first line is offset=1, and offset=-1 the last"
     );
     assert!(matches!(
         check(
             "memory_read",
-            json!({"url": "user://notes", "offset": 3, "limit": 2})
+            json!({"memory": "user://notes", "offset": 3, "limit": 2})
         ),
         Ok(MemoryCall::Read { request, .. })
             if request == LineRequest::new(Some(3), Some(2)).unwrap()
@@ -537,7 +544,7 @@ fn keywords_are_optional_and_an_agent_memory_needs_no_description() {
     assert!(matches!(
         check(
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "body": ""})
+            json!({"memory": "project://web/build", "description": "d", "content": ""})
         ),
         Ok(MemoryCall::Write {
             described: true,
@@ -548,7 +555,7 @@ fn keywords_are_optional_and_an_agent_memory_needs_no_description() {
     assert!(matches!(
         check(
             "memory_write",
-            json!({"url": "agent://reviewer", "body": "- a lesson\n"})
+            json!({"memory": "agent://reviewer", "content": "- a lesson\n"})
         ),
         Ok(MemoryCall::Write {
             described: false,
@@ -561,7 +568,8 @@ fn keywords_are_optional_and_an_agent_memory_needs_no_description() {
         "machine://labpc/gpu",
     ] {
         assert!(
-            error("memory_write", json!({"url": url, "body": ""})).contains("needs a description"),
+            error("memory_write", json!({"memory": url, "content": ""}))
+                .contains("needs a description"),
             "{url}"
         );
     }
@@ -573,7 +581,7 @@ fn keywords_are_optional_and_an_agent_memory_needs_no_description() {
 fn keywords_may_be_one_comma_separated_string() {
     let keywords = |value: serde_json::Value| match check(
         "memory_write",
-        json!({"url": "project://web/build", "description": "d", "keywords": value, "body": ""}),
+        json!({"memory": "project://web/build", "description": "d", "keywords": value, "content": ""}),
     ) {
         Ok(MemoryCall::Write { document, .. }) => document.keywords().to_vec(),
         Ok(_) => panic!("{value}: not a write"),
@@ -596,7 +604,7 @@ fn keywords_may_be_one_comma_separated_string() {
     assert!(
         check(
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "keywords": 3, "body": ""})
+            json!({"memory": "project://web/build", "description": "d", "keywords": 3, "content": ""})
         )
         .is_err()
     );
@@ -605,7 +613,7 @@ fn keywords_may_be_one_comma_separated_string() {
     assert!(
         check(
             "memory_write",
-            json!({"url": "project://web/build", "description": "d", "keywords": format!("cargo, {long}"), "body": ""})
+            json!({"memory": "project://web/build", "description": "d", "keywords": format!("cargo, {long}"), "content": ""})
         )
         .is_err()
     );

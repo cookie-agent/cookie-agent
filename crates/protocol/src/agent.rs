@@ -59,8 +59,8 @@ impl PermissionAction {
     /// `detach_machine`); checked on the target runtime, with the workspace
     /// as resource.
     pub const ATTACH: Self = Self(Cow::Borrowed("attach"));
-    /// Reading, showing, writing, and deleting assets (`read_asset`,
-    /// `show_asset`, `list_assets`, `write_asset`, `delete_asset`); the
+    /// Reading, showing, writing, and deleting assets (`asset_read`,
+    /// `show_asset`, `asset_list`, `asset_write`, `asset_delete`); the
     /// resource is what the call does: `read`, `write`, or `delete`
     /// (`docs/site/specs/assets.md` section 6).
     pub const ASSET: Self = Self(Cow::Borrowed("asset"));

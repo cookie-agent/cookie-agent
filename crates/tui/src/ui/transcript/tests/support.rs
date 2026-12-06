@@ -2619,10 +2619,10 @@ pub(crate) fn builtin_presentation(
         "write" => ToolHint::FILE_WRITE,
         "edit" => ToolHint::FILE_EDIT,
         "webfetch" => ToolHint::FETCH,
-        "delegate_subagent" | "get_subagent_result" => ToolHint::DELEGATE,
+        "delegate_subagent" | "read_subagent_result" => ToolHint::DELEGATE,
         "send_message" => ToolHint::MESSAGE,
         "skill" => ToolHint::SKILL,
-        "goal_get" | "goal_update" => ToolHint::GOAL,
+        "goal_read" | "goal_update" => ToolHint::GOAL,
         _ => ToolHint::GENERIC,
     };
     hinted_presentation(name, hint, primary)

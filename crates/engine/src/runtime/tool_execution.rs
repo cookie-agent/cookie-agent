@@ -1372,7 +1372,10 @@ impl Engine {
             }
             let delegation_tool = tool.permission_name.as_deref() == Some("delegate");
             let goal_tool = source.attachment.is_none()
-                && matches!(tool.name.as_str(), "goal_get" | "goal_set" | "goal_update");
+                && matches!(
+                    tool.name.as_str(),
+                    "goal_read" | "goal_create" | "goal_update"
+                );
             let memory_tool = source.provider.provider_id() == crate::memory_tools::PROVIDER_ID;
             let memory_write_tool =
                 memory_tool && tool.permission_name.as_deref() == Some("memory_write");
@@ -1422,6 +1425,16 @@ impl Engine {
             from_global(tool, crate::webhook_tools::PROVIDER_ID)
                 && tool.spec.permission_name.is_some()
         });
+        // `forward_list` and `asset_list` likewise come with their families
+        // (tool naming spec, rule 15).
+        let offers = |provider: &str| {
+            composition
+                .tools
+                .iter()
+                .any(|tool| from_global(tool, provider) && tool.spec.permission_name.is_some())
+        };
+        let offers_forwards = offers(crate::forward_tools::PROVIDER_ID);
+        let offers_assets = offers(crate::asset_tools::PROVIDER_ID);
         let offers_delegate = composition
             .tools
             .iter()
@@ -1429,6 +1442,8 @@ impl Engine {
         composition.tools.retain(|tool| {
             (offers_cron || !from_global(tool, crate::cron_tools::PROVIDER_ID))
                 && (offers_webhooks || !from_global(tool, crate::webhook_tools::PROVIDER_ID))
+                && (offers_forwards || !from_global(tool, crate::forward_tools::PROVIDER_ID))
+                && (offers_assets || !from_global(tool, crate::asset_tools::PROVIDER_ID))
                 && (offers_cron
                     || offers_webhooks
                     || offers_delegate
@@ -2295,7 +2310,7 @@ fn fallback_permission_name(tool_name: &str) -> Option<&'static str> {
         "read" => Some("read"),
         "write" | "edit" => Some("write"),
         "bash" => Some("bash"),
-        "delegate_subagent" | "get_subagent_result" => Some("delegate"),
+        "delegate_subagent" | "read_subagent_result" => Some("delegate"),
         "webfetch" => Some("webfetch"),
         _ => None,
     }
@@ -2577,7 +2592,7 @@ mod tests {
             ("edit", "write"),
             ("bash", "bash"),
             ("delegate_subagent", "delegate"),
-            ("get_subagent_result", "delegate"),
+            ("read_subagent_result", "delegate"),
         ] {
             let call = ToolCall {
                 id: ToolCallId::new_v7(),

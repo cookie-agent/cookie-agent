@@ -334,7 +334,7 @@ the [security guidance](../daemon/security.md#agentsmd-context-files). Configure
 ## Subagent tools
 
 `delegate_subagent` requires a short `description`, a self-contained `prompt`,
-an allowed `agent_type`, and accepts optional `background`, `resume_session_id`,
+an allowed `agent_type`, and accepts optional `background`, `resume`,
 and `inherit_context` arguments. `delegate_subagent` is a
 [background-capable](../reference/tools.md#background-calls) tool that runs in the
 foreground by default: a foreground call blocks and returns the child's first
@@ -349,7 +349,7 @@ new child, the description becomes the delegated session title. It is truncated
 to `session_title.max_chars` using the same Unicode-character limit as generated
 titles; invalid title text rejects the delegation.
 
-`resume_session_id` accepts the handle or full UUID of an existing direct child
+`resume` accepts the handle or full UUID of an existing direct child
 that was previously created by this same parent session. Top-level, unknown,
 foreign, self, and ancestor sessions are rejected. A terminal child starts a new run with the new
 prompt; an active child receives the prompt through its pending-input FIFO. The
@@ -366,7 +366,7 @@ text is copied: system content, files, tool calls, and tool outputs/results are
 dropped. The retained text is capped at 64 KiB by truncating the oldest content
 first. This is a capability and privacy boundary: retained parent text crosses
 into the child agent's model context and must be appropriate for that child.
-`inherit_context` and `resume_session_id` cannot both be set.
+`inherit_context` and `resume` cannot both be set.
 
 A new child is attached to the same [runtimes](../specs/runtimes.md) as the
 root session of its tree, under the same attachment names, and records those
@@ -387,10 +387,10 @@ foreground call, whose report is the tool result instead. Each turn reports
 exactly once, across retries and restarts; a grandchild reports to its own
 parent only. A turn that ends on a [silent reply](../specs/silent-replies.md)
 (`<no_reply/>`) reports nothing, and does not wake the parent; a parent
-waiting on the call itself, or reading `get_subagent_result`, still gets
+waiting on the call itself, or reading `read_subagent_result`, still gets
 its text.
 
-Use `get_subagent_result` with the child's handle or UUID and a 1-based
+Use `read_subagent_result` with the child's handle or UUID and a 1-based
 `offset` and a `limit` to read the last assistant message of the child's most
 recent turn in pages, numbered from 1 as `read` numbers a file's lines, with
 its 4 KiB line cut and continuation marker; a running child (including one just woken by `send_message`)
@@ -437,7 +437,7 @@ delivered still keeps it.
 Paging happens only after event appends have been synced and, for background
 work, after the parent completion teaser is durable. Session listings retain
 lightweight metadata for paged children. Opening one in the TUI, reading its
-result, sending it a message, or using `resume_session_id` transparently
+result, sending it a message, or using `resume` transparently
 reopens its event log and rebuilds the in-memory projection and actor.
 
 On attach, the TUI replays the selected session and the tree's live children
@@ -1078,12 +1078,12 @@ Tool providers publish a static permission name and an optional resource label:
 | `write`, `edit` | `write` | Workspace-relative path inside the workspace; absolute path outside it |
 | `bash` | `bash` | Complete command string |
 | `delegate_subagent` | `delegate` | Target `agent_type` |
-| `get_subagent_result` | `delegate` | Owned subagent's `agent_type` |
+| `read_subagent_result` | `delegate` | Owned subagent's `agent_type` |
 | `stop_background` | none | Needs no permission |
 | `send_message` | `message` | Recipient's relationship to the sender: `parent`, `child`, `sibling`, `*`, or `other_tree` |
 | `<server>_<tool>` | `mcp` | The complete generated MCP tool name |
 | `skill` | none | None: skills take no permission; a session's and agent's [skill choices](#tool-groups-and-skills) decide which the model may load |
-| `goal_get`, `goal_set`, `goal_update` | none | None: published to root runs (an ACP agent's only while the session has an active or paused goal), and always allowed |
+| `goal_read`, `goal_create`, `goal_update` | none | None: published to root runs (an ACP agent's only while the session has an active or paused goal), and always allowed |
 | `read_artifact` | none | None: always sent and always allowed, because it reads only the session tree's own retained output |
 | `webfetch` | `webfetch` | Initial URL as given, including its query string |
 | `memory_search` | none | None: published with `memory_read`; each result is checked against the `memory` rules instead (see [Memory permissions](#memory-permissions)) |
@@ -1256,7 +1256,7 @@ page show it), the agent is not among the targets, and delegating to it is
 refused with "no agent `<id>` (its runtime is not connected)". A typo stays
 a diagnostic. A target whose document exists but is disabled or of mode
 `primary` still fails the configuration. This action controls
-`delegate_subagent` and `get_subagent_result`. Both tools use the target
+`delegate_subagent` and `read_subagent_result`. Both tools use the target
 subagent's agent type as their permission resource.
 Result retains its existing ownership and argument
 validation, and permission evaluation uses that agent type. Their approval
@@ -1265,7 +1265,7 @@ permission resource.
 
 This changes existing mapped delegation policies. For example,
 `delegate: {reviewer: allow, "*": deny}` allows `delegate_subagent` targeting
-`reviewer`, but denies `get_subagent_result` for other agent types. Existing tree grants issued for their
+`reviewer`, but denies `read_subagent_result` for other agent types. Existing tree grants issued for their
 former identities do not carry over.
 Runtime `delegation.max_depth` defaults to 3 and `max_concurrency` defaults to 4.
 

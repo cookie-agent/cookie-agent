@@ -14,7 +14,7 @@ use super::support::*;
 
 #[test]
 fn goal_hinted_rows_show_the_goal_icon_collapsed_and_expanded() {
-    for name in ["goal_get", "goal_update"] {
+    for name in ["goal_read", "goal_update"] {
         let mut state = read_tool_state("unused", ToolStatus::Completed, "goal result");
         let call_id = read_tool_id(&state);
         state.tools.get_mut(&call_id).unwrap().presentation = builtin_presentation(name, None);
@@ -61,9 +61,9 @@ fn tool_headers_cut_arguments_without_losing_expanded_content() {
         "write",
         "edit",
         "delegate_subagent",
-        "get_subagent_result",
+        "read_subagent_result",
         "skill",
-        "goal_get",
+        "goal_read",
         "goal_update",
     ] {
         let argument = if matches!(name, "read" | "write" | "edit") {

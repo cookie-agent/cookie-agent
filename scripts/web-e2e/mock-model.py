@@ -36,14 +36,14 @@ otherwise the last user text decides.
 - containing "long session <n>": a reply of <n> steps, each a sentence and
   a `read` call, then the "stream only" answer at 1,500 lines, for the
   page's frame time on a long transcript;
-- containing "show a figure": a `write_asset` of `figure.html`; containing
+- containing "show a figure": a `asset_write` of `figure.html`; containing
   "show a report": one of `report.md`; containing "replace the figure"
-  and an asset's handle: a `write_asset` of `report.md` over that asset;
-  containing "save a project report": a `write_asset` of `report.md` kept
+  and an asset's handle: a `asset_write` of `report.md` over that asset;
+  containing "save a project report": a `asset_write` of `report.md` kept
   for the project, titled "Shared report"; after any of these, the reply
   names the asset's handle, and shows a new one with `<attach asset/>`;
-- containing "save a paper": a `write_asset` of `paper.pdf`;
-- containing "show two images": `write_asset`s of `one.png` and
+- containing "save a paper": a `asset_write` of `paper.pdf`;
+- containing "show two images": `asset_write`s of `one.png` and
   `two.png`, then a reply that shows both, next to each other;
 - containing "attach a file": a reply that attaches `report.md` and a
   file that is not there with `<attach src/>`;
@@ -173,7 +173,7 @@ def two_images_step(messages):
             break
         done += message.get("role") == "tool"
     if done == 1:
-        return tool_reply("write_asset", {"path": "two.png", "title": "Second image"})
+        return tool_reply("asset_write", {"path": "two.png", "title": "Second image"})
     handles = re.findall(r"asset_[0-9a-f]{8}", json.dumps([m for m in messages if m.get("role") == "tool"][-2:]))
     tags = " ".join('<attach asset="%s"/>' % handle for handle in dict.fromkeys(handles))
     return text_reply(["Two plots:\n\n" + tags])
@@ -189,7 +189,7 @@ def reply(request):
         if "show two images" in last_text(messages).lower():
             return two_images_step(messages)
         handle = re.search(r"asset_[0-9a-f]{8}", str(messages[-1].get("content")))
-        if handle and "write_asset" in json.dumps(messages[-2:]):
+        if handle and "asset_write" in json.dumps(messages[-2:]):
             shown = ""
             if "new" in str(messages[-1].get("content")) and "project scope" not in str(messages[-1].get("content")):
                 shown = '\n\n<attach asset="%s"/>' % handle.group(0)
@@ -260,37 +260,37 @@ def reply(request):
     if "picture" in text:
         return tool_reply("read", {"path": "dot.png"})
     if "show a figure" in text:
-        return tool_reply("write_asset", {"path": "figure.html", "title": "Live page"})
+        return tool_reply("asset_write", {"path": "figure.html", "title": "Live page"})
     if "replace the figure" in text:
         handle = re.search(r"asset_[0-9a-f]{8}", text)
-        return tool_reply("write_asset", {"path": "report.md", "asset": handle.group(0) if handle else ""})
+        return tool_reply("asset_write", {"path": "report.md", "asset": handle.group(0) if handle else ""})
     if "save a paper" in text:
-        return tool_reply("write_asset", {"path": "paper.pdf", "title": "Paper draft"})
+        return tool_reply("asset_write", {"path": "paper.pdf", "title": "Paper draft"})
     if "save a project report" in text:
-        return tool_reply("write_asset", {"path": "report.md", "scope": "project", "title": "Shared report"})
+        return tool_reply("asset_write", {"path": "report.md", "scope": "project", "title": "Shared report"})
     if "show two images" in text:
-        return tool_reply("write_asset", {"path": "one.png", "title": "First image"})
+        return tool_reply("asset_write", {"path": "one.png", "title": "First image"})
     if "show a report" in text:
-        return tool_reply("write_asset", {"path": "report.md"})
+        return tool_reply("asset_write", {"path": "report.md"})
     if "attach a file" in text:
         return text_reply(['The report: <attach src="report.md" title="The report"/>\n\n<attach src="gone.png"/>'])
     if "remember" in text:
         return tool_reply(
             "memory_write",
             {
-                "url": "user://e2e-build",
+                "memory": "user://e2e-build",
                 "description": "The browser scenario builds with trunk",
                 "keywords": ["e2e-scenario"],
-                "body": "The user said the browser scenario builds with trunk.\n",
+                "content": "The user said the browser scenario builds with trunk.\n",
             },
         )
     if "revise" in text:
         return tool_reply(
             "memory_edit",
-            {"url": "user://e2e-build", "old_string": "trunk and tailwind", "new_string": "trunk, tailwind, and wasm"},
+            {"memory": "user://e2e-build", "old_string": "trunk and tailwind", "new_string": "trunk, tailwind, and wasm"},
         )
     if "forget" in text:
-        return tool_reply("memory_delete", {"url": "user://e2e-build"})
+        return tool_reply("memory_delete", {"memory": "user://e2e-build"})
     if "tool" in text:
         return tool_reply()
     if "very slow" in text:

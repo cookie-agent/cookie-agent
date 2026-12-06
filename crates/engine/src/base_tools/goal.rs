@@ -50,7 +50,7 @@ collision: Default::default(),
 output: Default::default(),
             concurrency: cookie_agent_runtime_api::ToolConcurrency::Parallel,
             result_truncation: cookie_agent_runtime_api::ToolResultTruncationPolicy::OptOut,
-            name: "goal_get".into(),
+            name: "goal_read".into(),
             permission_name: None,
             description: "Read the root session's objective, lifecycle status, revision, and full checklist, or that no goal is set. The root checklist is authoritative; verify work directly or through subagents before treating an item as finished.".into(),
             parameters: schema::<GoalGetParams>(),
@@ -65,7 +65,7 @@ output: Default::default(),
             output: Default::default(),
             concurrency: Default::default(),
             result_truncation: cookie_agent_runtime_api::ToolResultTruncationPolicy::OptOut,
-            name: "goal_set".into(),
+            name: "goal_create".into(),
             permission_name: None,
             description: "Start a goal for this session when the user asks you to set one, or a task needs several runs to finish: the objective, and optionally its first checklist. While the goal is active, you are reminded to continue whenever you stop with unfinished items; a nonempty all-finished checklist completes it. Fails if a goal is already active or paused; only the user can pause or cancel a goal.".into(),
             parameters: strict_schema::<GoalSetParams>(),
@@ -139,7 +139,7 @@ impl ToolProvider for GoalTools {
     /// runs, and act on that session's goal alone.
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            "goal_get" | "goal_set" | "goal_update" => Ok(None),
+            "goal_read" | "goal_create" | "goal_update" => Ok(None),
             _ => Err(ToolError::execution("goal provider received another tool")),
         }
     }
@@ -150,11 +150,11 @@ impl ToolProvider for GoalTools {
         arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
         match name {
-            "goal_get" => {
+            "goal_read" => {
                 let _: GoalGetParams = parse_args(name, arguments.clone())?;
                 Ok((None, Some("goal:current".into())))
             }
-            "goal_set" => {
+            "goal_create" => {
                 let _: GoalSetParams = parse_args_strict(name, arguments.clone())?;
                 Ok((None, Some("goal:current".into())))
             }
@@ -172,11 +172,11 @@ impl ToolProvider for GoalTools {
         arguments: &serde_json::Value,
     ) -> Result<String, ToolError> {
         match name {
-            "goal_get" => {
+            "goal_read" => {
                 let _: GoalGetParams = parse_args(name, arguments.clone())?;
                 Ok("current goal".into())
             }
-            "goal_set" => {
+            "goal_create" => {
                 let params: GoalSetParams = parse_args_strict(name, arguments.clone())?;
                 Ok(params.objective)
             }
@@ -198,7 +198,7 @@ impl ToolProvider for GoalTools {
         call: ToolCall,
     ) -> Result<PreparedTool, ToolError> {
         let (normalized_arguments, operation, policy_label, executor) = match call.name.as_str() {
-            "goal_get" => {
+            "goal_read" => {
                 let params: GoalGetParams = parse_args(&call.name, call.arguments)?;
                 let label = "goal:current".to_owned();
                 let resource = prepared_resource(
@@ -210,7 +210,7 @@ impl ToolProvider for GoalTools {
                     ApprovalResourceSource::PrimaryOperation,
                 )?;
                 let operation = prepared_operation(
-                    "goal_get",
+                    "goal_read",
                     &params,
                     vec![(PermissionAction::READ, "get")],
                     vec![resource],
@@ -226,7 +226,7 @@ impl ToolProvider for GoalTools {
                     },
                 )
             }
-            "goal_set" => {
+            "goal_create" => {
                 let params: GoalSetParams = parse_args_strict(&call.name, call.arguments)?;
                 let label = "goal:current".to_owned();
                 let normalized = serde_json::to_value(&params).map_err(tool_error)?;
@@ -240,7 +240,7 @@ impl ToolProvider for GoalTools {
                     ApprovalResourceSource::PrimaryOperation,
                 )?;
                 let operation = prepared_operation(
-                    "goal_set",
+                    "goal_create",
                     &params,
                     vec![(PermissionAction::WRITE, "set")],
                     vec![resource],
@@ -350,10 +350,10 @@ impl PreparedExecutor for GoalExecutor {
 fn goal_presentation(call: &ToolCall) -> cookie_agent_protocol::PreparedPresentation {
     let hint = cookie_agent_protocol::ToolHint::GOAL;
     match call.name.as_str() {
-        "goal_get" if parse_args::<GoalGetParams>(&call.name, call.arguments.clone()).is_ok() => {
+        "goal_read" if parse_args::<GoalGetParams>(&call.name, call.arguments.clone()).is_ok() => {
             base_presentation("Read goal", hint, "current goal", Vec::new())
         }
-        "goal_set" => {
+        "goal_create" => {
             match parse_args_strict::<GoalSetParams>(&call.name, call.arguments.clone()) {
                 Ok(params) => base_presentation(
                     "Start goal",
@@ -542,7 +542,7 @@ mod tests {
     fn strict_goal_arguments_reject_unknown_fields() {
         let get = serde_json::json!({"unexpected":true});
         assert!(
-            crate::base_tools::parse_args::<cookie_agent_protocol::GoalGetParams>("goal_get", get)
+            crate::base_tools::parse_args::<cookie_agent_protocol::GoalGetParams>("goal_read", get)
                 .is_err()
         );
         assert!(

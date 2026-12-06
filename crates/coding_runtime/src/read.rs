@@ -44,9 +44,9 @@ struct ReadArgs {
     )]
     /// Path to the file or directory. Relative paths resolve against the session working directory.
     file_path: String,
-    /// The most lines, or directory entries, to return. Defaults to 2000.
-    #[schemars(range(min = 1), extend("default" = text_tools::DEFAULT_LIMIT))]
-    limit: Option<usize>,
+    /// The most lines, or directory entries, to return; 0 or less returns as many as fit in one page. Defaults to 2000.
+    #[schemars(extend("default" = text_tools::DEFAULT_LIMIT))]
+    limit: Option<i64>,
     /// The 1-based line, or directory entry, to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
     #[schemars(extend("default" = 1))]
     offset: Option<i64>,

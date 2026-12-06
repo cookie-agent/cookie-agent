@@ -7,6 +7,10 @@ subject style: `type(scope): imperative summary`, for example
 `refactor(engine): remove obsolete decoder`. Omit the scope for repository-wide
 changes when no single component owns the work.
 
+Before pushing a change that adds or changes a tool, a tool parameter, or
+a permission action, check it against [Tool and permission
+names](#tool-and-permission-names).
+
 ## Compatibility
 
 The client, plugin, and runtime protocols and session history follow
@@ -31,6 +35,78 @@ fields, wrong types, and malformed values are hard errors. Do not silently
 ignore fields, migrate authored files, or upconvert old shapes.
 Every configuration-surface change must update the configuration reference and
 cover defaults, strict unknown-field handling, and boundary semantics in tests.
+
+## Tool and permission names
+
+**Before every push, check each tool, tool parameter, and permission action
+the change adds or changes against the rules below**, built-in tools of the
+engine and of the coding runtime alike. A change that breaks one is not
+pushed; fix it, or ask the user for an exception and record it in the
+change's spec. `docs/site/specs/tool-naming.md` gives the reasons.
+`built_in_tool_schemas_keep_one_shape` in
+`crates/cookie_agent/tests/integration/tool_reference.rs` enforces the
+schema rules it can; the rest is on the reviewer. Until that spec's
+phases 2 and 3 land, a few existing names still break rules 6 and 13
+(bare cron and webhook IDs; the `webfetch`, `delegate`, `attach`, and
+`list_runtimes` actions); do not copy them.
+
+Tool names:
+
+1. `snake_case`; words are never run together (`web_fetch`, not
+   `webfetch`).
+2. A family of tools over one kind of thing is `<noun>_<verb>`, the noun
+   singular: `cron_create`, `asset_list`, `memory_read`.
+3. A lone tool is a verb (`read`, `transfer`) or `<verb>_<noun>`
+   (`attach_machine`, `send_message`, `read_artifact`).
+4. Verbs: `read` returns one thing's content (never `get`); `list`;
+   `create` makes something new (never `set`); `update` changes members;
+   `edit` replaces exact text; `write` creates or replaces a whole thing;
+   `delete`; `run`.
+
+Parameters:
+
+5. The parameter naming an existing thing is called after the thing:
+   `cron`, `webhook`, `forward`, `asset`, `memory`, `artifact`, `subagent`,
+   `job`. Never `id` or `<noun>_id`.
+6. A handle carries its kind as a prefix: `cron_…`, `wh_…`, `fw_…`,
+   `asset_…`, `job_…`.
+7. One concept has one name everywhere: `mode` (`steer`/`queue`), `title`
+   (a display label, at most 96 characters), `content` (text a call stores
+   or sends), `machine`, `path`, `background`, `offset`, `limit`,
+   `expires_in_hours`. Reuse these before inventing a name.
+
+Schemas:
+
+8. A limit (a count, a size, a duration) is an integer where 0 or less
+   means no limit, or the most the tool allows; never a string sentinel
+   such as `"never"` or `"unlimited"`, and never a `minimum` of 1.
+9. A paging `offset` is 1-based, and a negative one counts back from the
+   end; a paging `limit` defaults to 2000 lines.
+10. Every optional parameter with a fixed default declares it (`default`);
+    a default that depends on the session is stated in the description.
+11. Arguments are strict at every depth: unknown members are refused. A
+    tool whose arguments embed protocol types parses with
+    `parse_args_strict` and publishes `strict_schema`; every other one uses
+    `deny_unknown_fields` types.
+12. Every parameter has a description; descriptions keep no wrapped-line
+    breaks, and schemas carry no meta-schema, Rust type names, or `x-`
+    keywords (`authoring::schema` does this).
+
+Permissions:
+
+13. An action is one `snake_case` noun naming the area its tools work in:
+    the family's noun (`cron` for `cron_*`), or for a lone tool its name or
+    the thing it makes (`bash`, `web_fetch`, `share`). Never a verb phrase
+    or another tool's name.
+14. The resource says what a call touches or does: a path, a command, a
+    URL, a target kind, or an operation.
+15. Where reading is granted apart from changing, the changing half is
+    `<area>_write` (`memory_write`).
+16. The one exception: the file actions `read` and `write` are verbs,
+    because their resource is the path.
+17. A family's listing tool declares no permission of its own: it is
+    offered whenever another tool of the family is, never asks, and shows
+    only what the session's rules allow or ask for.
 
 ## TUI
 

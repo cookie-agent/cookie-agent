@@ -67,7 +67,7 @@ pub struct GoalUpdateParams {
     pub items: Vec<GoalItem>,
 }
 
-/// `goal_set` starts a goal on the agent's own initiative, as the user's
+/// `goal_create` starts a goal on the agent's own initiative, as the user's
 /// `/goal` does, when the root session has no active or paused goal. It may
 /// set the first checklist in the same call.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

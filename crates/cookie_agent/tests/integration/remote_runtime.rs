@@ -1377,15 +1377,15 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     fs::write(fixture.repo.join("report.md"), "# Report\n\nAll good.\n").unwrap();
     // The workspace's machine by default, and the remote one by name.
     fixture.model.enqueue(tool_call(
-        "write_asset",
+        "asset_write",
         &serde_json::json!({"path": "plot.svg", "title": "Loss curves"}),
     ));
     fixture.model.enqueue(tool_call(
-        "write_asset",
+        "asset_write",
         &serde_json::json!({"path": "report.md", "machine": remote, "scope": "project"}),
     ));
     fixture.model.enqueue(tool_call(
-        "write_asset",
+        "asset_write",
         &serde_json::json!({"path": "missing.png"}),
     ));
     // The reply attaches a file, one that is not there, and an asset no
@@ -1400,7 +1400,7 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
         offered_tools(&requests[0])
             .iter()
             .any(|tool| tool == "tool_call")
-            && requests[0].contains("write_asset"),
+            && requests[0].contains("asset_write"),
         "{}",
         requests[0]
     );
@@ -1581,22 +1581,22 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     .unwrap();
     let handle = plot.handle.to_string();
     fixture.model.enqueue(tool_call(
-        "read_asset",
+        "asset_read",
         &serde_json::json!({"asset": handle}),
     ));
     fixture
         .model
-        .enqueue(tool_call("list_assets", &serde_json::json!({})));
+        .enqueue(tool_call("asset_list", &serde_json::json!({})));
     fixture.model.enqueue(tool_call(
-        "write_asset",
+        "asset_write",
         &serde_json::json!({"path": "plot.svg", "asset": handle}),
     ));
     fixture.model.enqueue(tool_call(
-        "write_asset",
+        "asset_write",
         &serde_json::json!({"path": "plot.svg", "asset": handle, "scope": "project"}),
     ));
     fixture.model.enqueue(tool_call(
-        "delete_asset",
+        "asset_delete",
         &serde_json::json!({"asset": shared[0].handle.to_string()}),
     ));
     fixture.model.enqueue(final_answer("done"));
@@ -1664,7 +1664,7 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     // The agent shares the plot; a second call gets the same link back.
     fixture.model.enqueue(tool_call(
         "share_link",
-        &serde_json::json!({"asset": handle, "expires_in": "1d"}),
+        &serde_json::json!({"asset": handle, "expires_in_hours": 24}),
     ));
     fixture.model.enqueue(tool_call(
         "share_link",

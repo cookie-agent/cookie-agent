@@ -461,7 +461,7 @@ impl Engine {
             .map(super::skills::PreparedSkillInvocation::staged_payload);
         if invocation.resume_session_id.is_some() && invocation.inherit_context {
             return Err(EngineError::ToolFailed(
-                "resume_session_id and inherit_context cannot both be set".into(),
+                "resume and inherit_context cannot both be set".into(),
             ));
         }
         let resume_session_id = invocation
@@ -3522,7 +3522,7 @@ pub(crate) fn render_delegate_teaser_body(
     let more = if preview.lines().any(is_omission_marker) {
         String::new()
     } else if preview_line_count(preview) < total_lines {
-        format!("; use `get_subagent_result(session_id=\"{handle}\")` for the full output")
+        format!("; use `read_subagent_result(subagent=\"{handle}\")` for the full output")
     } else {
         "; full output shown".to_owned()
     };
@@ -3545,7 +3545,7 @@ pub(crate) fn render_delegate_teaser_body(
 
 /// Whether `line` is the marker [`preview_text`] puts where it cut a report.
 fn is_omission_marker(line: &str) -> bool {
-    line.starts_with("[… ") && line.contains(" omitted. Read more: `get_subagent_result(")
+    line.starts_with("[… ") && line.contains(" omitted. Read more: `read_subagent_result(")
 }
 
 fn preview_line_count(preview: &str) -> u64 {
@@ -3743,7 +3743,7 @@ fn last_assistant_message(child: &session::SessionProjection) -> Result<String, 
 }
 
 /// A subagent report within `limits`, or its first and last lines around a
-/// marker that pages the rest through `get_subagent_result`.
+/// marker that pages the rest through `read_subagent_result`.
 fn preview_text(text: &str, handle: &str, limits: PreviewLimits) -> String {
     let limits = limits.with_byte_ceiling(cookie_agent_config::SUBAGENT_OUTPUT_MAX_BYTES);
     let whole = text.lines().collect::<Vec<_>>().join("\n");
@@ -3754,7 +3754,7 @@ fn preview_text(text: &str, handle: &str, limits: PreviewLimits) -> String {
     let marker = preview::marker(
         &preview::omitted(preview::newlines(text), text.len() as u64, head, tail),
         &format!(
-            "`get_subagent_result(session_id=\"{handle}\", offset={})`",
+            "`read_subagent_result(subagent=\"{handle}\", offset={})`",
             // The 1-based number of the first line the preview left out.
             preview::newlines(head) + 1
         ),
@@ -4151,7 +4151,7 @@ mod concurrency_tests {
 first line
 second line
 
-[subagent session explore_1a2b3c4d; completed; 79 lines; use `get_subagent_result(session_id="explore_1a2b3c4d")` for the full output]
+[subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(subagent="explore_1a2b3c4d")` for the full output]
 </subagent_report>
 "###
         );
@@ -4172,7 +4172,7 @@ second line
 first line
 second line
 
-[subagent session explore_1a2b3c4d; completed; 79 lines; use `get_subagent_result(session_id="explore_1a2b3c4d")` for the full output]
+[subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(subagent="explore_1a2b3c4d")` for the full output]
 "###
         );
     }
@@ -4282,7 +4282,7 @@ second line
             .map(|line| format!("line {line}\n"))
             .collect::<String>();
         expected.push_str(
-            "[… 110 lines omitted. Read more: `get_subagent_result(session_id=\"explore_1a2b3c4d\", \
+            "[… 110 lines omitted. Read more: `read_subagent_result(subagent=\"explore_1a2b3c4d\", \
              offset=21)`]\n",
         );
         expected.push_str(

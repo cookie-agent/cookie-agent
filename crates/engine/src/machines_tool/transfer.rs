@@ -37,6 +37,7 @@ struct TransferArgs {
     /// Replace an existing file, or merge into an existing folder. Defaults
     /// to false: an existing destination is an error
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
     overwrite: bool,
 }
 

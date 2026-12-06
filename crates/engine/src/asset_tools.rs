@@ -1,11 +1,11 @@
 //! The asset tools of the `global` runtime (`docs/site/specs/assets.md`
-//! section 5): `write_asset`, `read_asset`, `list_assets`, and
-//! `delete_asset`, provider `builtin.assets`, group `assets`. An agent shows
+//! section 5): `asset_write`, `asset_read`, `asset_list`, and
+//! `asset_delete`, provider `builtin.assets`, group `assets`. An agent shows
 //! an asset with `<attach asset="…"/>` in its reply
 //! (`docs/site/specs/message-attachments.md`).
 //!
 //! Every tool is checked under the `asset` action with what the call does
-//! as its resource (`read`, `write`, or `delete`); `write_asset` also checks
+//! as its resource (`read`, `write`, or `delete`); `asset_write` also checks
 //! its file as `read@<runtime>` on the machine it reads it from, as
 //! `transfer` checks its source. A session reaches its tree's assets and
 //! its project's (the shared store for a session in no project); a handle
@@ -45,15 +45,15 @@ use crate::{
 /// The provider's ID.
 pub(crate) const PROVIDER_ID: &str = "builtin.assets";
 
-pub(crate) const WRITE: &str = "write_asset";
-pub(crate) const READ: &str = "read_asset";
-pub(crate) const LIST: &str = "list_assets";
-pub(crate) const DELETE: &str = "delete_asset";
+pub(crate) const WRITE: &str = "asset_write";
+pub(crate) const READ: &str = "asset_read";
+pub(crate) const LIST: &str = "asset_list";
+pub(crate) const DELETE: &str = "asset_delete";
 pub(crate) const SHARE: &str = "share_link";
 
 /// How many assets an unresolved handle's error lists.
 const LISTED_ON_ERROR: usize = 20;
-/// The most assets `list_assets` lists.
+/// The most assets `asset_list` lists.
 const LIST_MAX: usize = 100;
 
 const WRITE_DESCRIPTION: &str = "Save a file as an asset, a file you give the user, or replace an asset you saved before. The file is read from a machine of this session: `path` resolves as `read` resolves it, against the machine's working directory or under `~`, and `machine` names the machine as the machines block and `list_runtimes` do; omitted, it is the default machine the machines block marks. Any file up to 25 MiB works, or a folder of up to 200 MiB and 2000 files. Images, SVG, video, and audio are shown as they are, and a Markdown file (`.md`) as a rendered document, for reports and notes. An HTML page is rendered live, with its scripts and network access; to give it images, scripts, or data as separate files, save the folder that holds them and its relative paths will work. A folder shows as its `index.html`, else its `README.md` or `index.md`, else its only file; `main` names another file of it to show. Anything else is offered as a download. Without `asset` this saves a new asset and returns its handle, such as `asset_3f9a1c2e`. With a handle it replaces that asset's content, and every place it was shown updates, so revise something you saved before by its handle rather than saving it again. `scope` is `session` by default: the asset belongs to this conversation and its subagents, and is deleted with it. Use `project` for something to keep after this conversation, which every session of the project can use. Saving does not show the asset: write `<attach asset=\"asset_3f9a1c2e\"/>` in your reply where it should show.";
@@ -62,7 +62,7 @@ const READ_DESCRIPTION: &str = "Read an asset's content by its handle, as `read`
 
 const LIST_DESCRIPTION: &str = "List the assets you can use: this conversation's and the project's, newest first, each with its handle, title, type, size, scope, and which session last saved it and when. At most 100 are listed.";
 
-const SHARE_DESCRIPTION: &str = "Make a public link to an asset, or to a web forward by its handle (`fw_…`), whose app the link opens, for the user to send to people outside cookie: anyone with the link can open it in a browser, without signing in, until the link expires. The link always shows the asset's current content. The user is usually asked to approve the call. `expires_in` is `7d` by default; `1d`, `30d`, and `never` are the others. An asset that already has a live link gets that link back, with its own expiry. Only share what the user asked to share.";
+const SHARE_DESCRIPTION: &str = "Make a public link to an asset, or to a web forward by its handle (`fw_…`), whose app the link opens, for the user to send to people outside cookie: anyone with the link can open it in a browser, without signing in, until the link expires. The link always shows the asset's current content. The user is usually asked to approve the call. `expires_in_hours` is 168 (7 days) by default; 0 or less never ends. An asset that already has a live link gets that link back, with its own expiry. Only share what the user asked to share.";
 
 const DELETE_DESCRIPTION: &str = "Delete an asset by its handle. Every place it was shown then says it was deleted, and it cannot be brought back.";
 
@@ -109,10 +109,10 @@ struct ReadArgs {
     #[serde(default)]
     #[schemars(extend("default" = 1))]
     offset: Option<i64>,
-    /// The most lines to return, for text. Defaults to 2000.
+    /// The most lines to return, for text; 0 or less returns as many as fit in one page. Defaults to 2000.
     #[serde(default)]
-    #[schemars(range(min = 1), extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
-    limit: Option<usize>,
+    #[schemars(extend("default" = cookie_agent_runtime_api::text_tools::DEFAULT_LIMIT))]
+    limit: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -140,31 +140,29 @@ struct DeleteArgs {
     asset: String,
 }
 
-/// How long a link `share_link` makes lasts.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq)]
-enum ShareLifetime {
-    #[serde(rename = "1d")]
-    Day,
-    #[default]
-    #[serde(rename = "7d")]
-    Week,
-    #[serde(rename = "30d")]
-    Month,
-    #[serde(rename = "never")]
-    Never,
+/// How long a link `share_link` makes lasts, in hours; 0 or less never
+/// ends.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
+#[serde(transparent)]
+struct ShareLifetime(i64);
+
+/// A link's lifetime when the call names none: 7 days.
+const DEFAULT_SHARE_HOURS: i64 = 7 * 24;
+
+impl Default for ShareLifetime {
+    fn default() -> Self {
+        Self(DEFAULT_SHARE_HOURS)
+    }
 }
 
 impl ShareLifetime {
-    fn expiry(self, now: jiff::Timestamp) -> cookie_agent_protocol::ShareExpiry {
-        let days = match self {
-            Self::Day => 1,
-            Self::Week => 7,
-            Self::Month => 30,
-            Self::Never => return cookie_agent_protocol::ShareExpiry::Never,
-        };
-        cookie_agent_protocol::ShareExpiry::At {
-            at: now + jiff::SignedDuration::from_hours(24 * days),
+    fn expiry(self, now: jiff::Timestamp) -> Result<cookie_agent_protocol::ShareExpiry, ToolError> {
+        if self.0 <= 0 {
+            return Ok(cookie_agent_protocol::ShareExpiry::Never);
         }
+        now.checked_add(jiff::SignedDuration::from_secs(self.0.saturating_mul(3600)))
+            .map(|at| cookie_agent_protocol::ShareExpiry::At { at })
+            .map_err(|_| refused(format!("expires_in_hours {} is too far away", self.0)))
     }
 }
 
@@ -173,10 +171,10 @@ impl ShareLifetime {
 struct ShareArgs {
     /// The asset's handle, or a web forward's (fw_…)
     asset: String,
-    /// How long the link works: `7d` (default), `1d`, `30d`, or `never`
+    /// Hours the link works. Default 168 (7 days); 0 or less never ends
     #[serde(default)]
-    #[schemars(extend("default" = "7d"))]
-    expires_in: ShareLifetime,
+    #[schemars(extend("default" = DEFAULT_SHARE_HOURS))]
+    expires_in_hours: ShareLifetime,
 }
 
 fn spec(name: &str, description: &str, parameters: serde_json::Value) -> ToolSpec {
@@ -192,7 +190,9 @@ fn spec(name: &str, description: &str, parameters: serde_json::Value) -> ToolSpe
         },
         result_truncation: ToolResultTruncationPolicy::Bounded,
         name: name.into(),
-        permission_name: Some(permission_action(name).as_str().to_owned()),
+        // `asset_list` comes with the other asset tools and declares no
+        // permission of its own (tool naming spec, rule 15).
+        permission_name: (name != LIST).then(|| permission_action(name).as_str().to_owned()),
         description: description.into(),
         parameters,
     }
@@ -349,7 +349,7 @@ pub(crate) fn resolve(
             listed.join("\n"),
             if known.len() > LISTED_ON_ERROR {
                 format!(
-                    "\n({} more; call `list_assets`)",
+                    "\n({} more; call `asset_list`)",
                     known.len() - LISTED_ON_ERROR
                 )
             } else {
@@ -418,7 +418,7 @@ enum AssetCall {
     ShareForward(String, ShareLifetime),
 }
 
-/// A prepared `write_asset`: the file's route on its machine, and where it
+/// A prepared `asset_write`: the file's route on its machine, and where it
 /// goes.
 struct WriteCall {
     client: RuntimeClient,
@@ -449,7 +449,7 @@ impl Drop for WriteCall {
 }
 
 impl Engine {
-    /// The machine `write_asset` reads from when it names none: the
+    /// The machine `asset_write` reads from when it names none: the
     /// machine of the session's first attachment whose runtime takes
     /// transfers.
     pub(crate) fn default_asset_machine(
@@ -502,7 +502,11 @@ impl ToolProvider for AssetTools {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         resource(tool_name)?;
-        Ok(Some(if tool_name == SHARE { "share" } else { "asset" }))
+        Ok(match tool_name {
+            LIST => None,
+            SHARE => Some("share"),
+            _ => Some("asset"),
+        })
     }
 
     fn get_permission_resource(
@@ -510,8 +514,12 @@ impl ToolProvider for AssetTools {
         name: &str,
         _arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
-        let action = if name == SHARE { "share" } else { "asset" };
-        Ok((Some(action), Some(resource(name)?.to_owned())))
+        let resource = resource(name)?.to_owned();
+        Ok(match name {
+            LIST => (None, None),
+            SHARE => (Some("share"), Some(resource)),
+            _ => (Some("asset"), Some(resource)),
+        })
     }
 
     fn get_display_argument(
@@ -551,10 +559,17 @@ impl ToolProvider for AssetTools {
             _ => return cookie_agent_runtime_api::tool_title_only(&call.name),
         };
         let mut entries = Vec::new();
-        for member in ["machine", "asset", "title", "scope", "expires_in"] {
+        for member in ["machine", "asset", "title", "scope"] {
             if let Some(value) = text(member) {
                 entries.push((member, value));
             }
+        }
+        if let Some(hours) = call
+            .arguments
+            .get("expires_in_hours")
+            .and_then(serde_json::Value::as_i64)
+        {
+            entries.push(("expires_in_hours", hours.to_string()));
         }
         crate::base_tools::base_presentation(&title, ToolHint::GENERIC, &primary, entries)
     }
@@ -669,6 +684,12 @@ impl ToolProvider for AssetTools {
             }
             LIST => {
                 let args: ListArgs = parse_args(LIST, call.arguments.clone())?;
+                if !engine.global_action_visible(session, ctx.run, &PermissionAction::ASSET, "read")
+                {
+                    return Err(refused(
+                        "your permissions do not let you read assets, so there are none to list",
+                    ));
+                }
                 (AssetCall::List(args.scope), None)
             }
             DELETE => {
@@ -698,14 +719,17 @@ impl ToolProvider for AssetTools {
                             args.asset
                         )));
                     }
-                    (AssetCall::ShareForward(args.asset, args.expires_in), None)
+                    (
+                        AssetCall::ShareForward(args.asset, args.expires_in_hours),
+                        None,
+                    )
                 } else {
                     let reference = args.asset;
                     let asset = blocking(&engine, session, move |engine, stores| {
                         resolve(engine, stores, &reference)
                     })
                     .await?;
-                    (AssetCall::Share(asset, args.expires_in), None)
+                    (AssetCall::Share(asset, args.expires_in_hours), None)
                 }
             }
             _ => unreachable!("checked by resource"),
@@ -836,7 +860,7 @@ impl PreparedExecutor for AssetExecutor {
                     .make_forward_share(
                         cookie_agent_protocol::ForwardShareCreateParams {
                             forward: handle.clone(),
-                            expiry: lifetime.expiry(now),
+                            expiry: lifetime.expiry(now)?,
                             reuse: true,
                         },
                         cookie_agent_protocol::ShareCreated {
@@ -903,7 +927,7 @@ async fn execute_share(
     let params = cookie_agent_protocol::ShareCreateParams {
         store: asset.store.clone(),
         asset: asset.id,
-        expiry: lifetime.expiry(now),
+        expiry: lifetime.expiry(now)?,
         reuse: true,
     };
     let created = cookie_agent_protocol::ShareCreated {
@@ -953,7 +977,7 @@ async fn execute_share(
     ))
 }
 
-/// The most files `read_asset` lists of a folder.
+/// The most files `asset_read` lists of a folder.
 const FOLDER_LISTED: usize = 200;
 
 /// A folder's files, one a line after its header, then where its main
@@ -978,7 +1002,7 @@ fn folder_listing(manifest: &cookie_agent_protocol::FolderManifest) -> String {
     listing
 }
 
-/// One `list_assets` line: the asset, its scope, and who saved it when.
+/// One `asset_list` line: the asset, its scope, and who saved it when.
 fn list_line(
     engine: &Engine,
     tree: cookie_agent_protocol::SessionId,

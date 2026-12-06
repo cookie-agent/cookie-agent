@@ -2511,7 +2511,7 @@ fn delegation_rules() -> Rules {
                     resumed["resume_session_id"] = json!("$child:0");
                     resumed
                 }),
-                tool("get_subagent_result", json!({"session_id": "$child:1"})),
+                tool("read_subagent_result", json!({"session_id": "$child:1"})),
                 tool(
                     "send_message",
                     json!({"to": "$child:0", "body": "#k:child-a3 One more thing: check the docs.", "mode": "queue"}),
@@ -2592,7 +2592,7 @@ async fn record_delegation(scenario: &Path) {
     .await;
     quiesce(engine, root).await;
 
-    let goal_set = engine
+    let goal_create = engine
         .inner
         .store
         .log(root)
@@ -2614,7 +2614,7 @@ async fn record_delegation(scenario: &Path) {
     // The goal's reminder starts a run; the checklist is then finished
     // through the API, which completes the goal.
     await_event(engine, root, "the goal's first run", |event| {
-        matches!(event.payload, EventPayload::RunFinished { .. }) && event.seq > goal_set
+        matches!(event.payload, EventPayload::RunFinished { .. }) && event.seq > goal_create
     })
     .await;
     engine

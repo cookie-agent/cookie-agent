@@ -72,7 +72,7 @@ impl ToolProvider for GoalVisibilityProvider {
     fn tools_for_session(&self, _ctx: &SessionToolContext) -> Result<Vec<ToolSpec>, ToolError> {
         Ok([
             (
-                "goal_get",
+                "goal_read",
                 "Read the current goal",
                 serde_json::json!({
                     "type": "object",
@@ -123,7 +123,7 @@ impl ToolProvider for GoalVisibilityProvider {
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
             // Like the real goal tools, these declare no permission.
-            "goal_get" | "goal_update" => Ok(None),
+            "goal_read" | "goal_update" => Ok(None),
             _ => Err(ToolError::execution("unexpected goal visibility tool")),
         }
     }
@@ -2619,7 +2619,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
     assert!(requests[2].contains("was paused by the user"));
     // Before the goal, with it, and after it ends: the agent can start one.
     for request in &requests {
-        assert_eq!(request_tool_names(request), ["goal_get", "goal_update"]);
+        assert_eq!(request_tool_names(request), ["goal_read", "goal_update"]);
         let parameters = request_tool_parameters(request, "goal_update");
         assert_eq!(parameters["required"], serde_json::json!(["items"]));
         assert_eq!(
@@ -2661,7 +2661,7 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
         ),
         (
             "goal-update-open",
-            scripted_tool_body("goal-get", "goal_get", serde_json::json!({})),
+            scripted_tool_body("goal-get", "goal_read", serde_json::json!({})),
         ),
         (
             "goal-get",
@@ -2735,20 +2735,20 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
             "{termination:?}"
         );
     }
-    // `goal_get` read the checklist the first update wrote.
+    // `goal_read` read the checklist the first update wrote.
     assert!(requests[2].contains("Draft the plan"));
     let goal_get_result =
-        scripted_effective_last_message(requests[2].as_bytes()).expect("the goal_get result");
+        scripted_effective_last_message(requests[2].as_bytes()).expect("the goal_read result");
     assert_eq!(goal_get_result["tool_call_id"], "goal-get");
     let parts: serde_json::Value = serde_json::from_str(
         goal_get_result["content"]
             .as_str()
-            .expect("goal_get result content"),
+            .expect("goal_read result content"),
     )
-    .expect("goal_get result parts");
+    .expect("goal_read result parts");
     let read: serde_json::Value =
-        serde_json::from_str(parts[0]["value"].as_str().expect("goal_get result text"))
-            .expect("goal_get result JSON");
+        serde_json::from_str(parts[0]["value"].as_str().expect("goal_read result text"))
+            .expect("goal_read result JSON");
     assert_eq!(read["goal"]["status"], "active");
     assert_eq!(read["goal"]["items"], open_item(false)["items"]);
     let final_goal = fixture
@@ -3233,7 +3233,7 @@ async fn producer_projection_follows_appends_and_reverts() {
     fixture.engine.shutdown().await;
 }
 
-/// `goal_set` starts a goal on the agent's own initiative, with its first
+/// `goal_create` starts a goal on the agent's own initiative, with its first
 /// checklist, and only when no goal is active or paused; a bad checklist
 /// starts none.
 #[tokio::test]
