@@ -751,13 +751,17 @@ not in it.
   with the new session and apply when its agent session starts, after the
   document's `acp.config` and `models`; one the agent no longer takes is skipped with a
   note in the transcript. Before the agent has started a session on that
-  runtime, there is nothing to offer yet: send a first message.
+  runtime, a runtime running the shared declaration (`[acp.agents.<id>]`,
+  with no `[runtimes.<id>.acp.agents.<id>]` of its own) offers what the
+  agent offered on another runtime running it (of several, the list that
+  changed last) until the agent starts there; otherwise there is nothing to
+  offer yet: send a first message.
 - **Attachments.** Files go to the agent as it takes them: images to an
   agent that takes images, audio to one that takes audio, and
   text files, up to 1 MiB, as embedded context to one that takes it
   (Claude Code and Codex do). The composers offer attaching once the
-  agent has started on that runtime and check files against what it
-  advertised. Each file comes after the label models get,
+  agent has started on that runtime, or on another runtime as for the
+  draft's options, and check files against what it advertised. Each file comes after the label models get,
   `[file Screenshot.jpg attached to this user message · image/jpeg · 671 KB
   · artifact 0c697e90 · included below]`, which names its artifact for
   `read_artifact`, `transfer`, and `<attach artifact=…/>`. Anything else,

@@ -5,7 +5,10 @@
 //! starting values a session was created with.
 //!
 //! The daemon keeps the last-known options in `acp-agents.json` in its data
-//! folder, a cache: a file it cannot read is ignored and written again.
+//! folder, a cache: a file it cannot read is ignored and written again. A
+//! runtime that has not offered an agent's options or files yet borrows
+//! those another runtime running the same shared declaration
+//! (`[acp.agents.<id>]`) offered last, until the agent starts there.
 
 use std::{
     collections::BTreeMap,
@@ -32,6 +35,10 @@ pub(crate) struct KnownAgent {
     /// The files it takes in a prompt, from its `initialize` answer.
     #[serde(default)]
     pub input_media: Vec<cookie_agent_protocol::InputMedia>,
+    /// When `options` or `input_media` last changed; absent in files
+    /// written before it was kept, which count as the oldest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<jiff::Timestamp>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -85,11 +92,56 @@ impl KnownAgents {
     }
 
     /// What `agent` offered on `runtime` last.
+    #[cfg(test)]
     pub(crate) fn get(&self, agent: &AgentId, runtime: &RuntimeId) -> KnownAgent {
         self.lock()
             .get(&(agent.to_string(), runtime.to_string()))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// What `agent` offered on `runtime` last, with the options and the
+    /// files it has none of borrowed, each from the runtime whose entry
+    /// changed last among the others `lends` accepts (in runtime order on
+    /// a tie). Nothing borrowed is stored, so the runtime's own entry
+    /// takes over once the agent starts there.
+    pub(crate) fn get_or_borrow(
+        &self,
+        agent: &AgentId,
+        runtime: &RuntimeId,
+        lends: impl Fn(&str) -> bool,
+    ) -> KnownAgent {
+        let entries = self.lock();
+        let mut known = entries
+            .get(&(agent.to_string(), runtime.to_string()))
+            .cloned()
+            .unwrap_or_default();
+        let lender = |has: fn(&KnownAgent) -> bool| {
+            entries
+                .iter()
+                .filter(|((id, runtime_id), entry)| {
+                    id == agent.as_str()
+                        && runtime_id != runtime.as_str()
+                        && has(entry)
+                        && lends(runtime_id)
+                })
+                .map(|(_, entry)| entry)
+                // `max_by_key` keeps the last of equal keys; reversed, the
+                // first in runtime order.
+                .rev()
+                .max_by_key(|entry| entry.updated_at)
+        };
+        if known.options.is_empty()
+            && let Some(lender) = lender(|entry| !entry.options.is_empty())
+        {
+            known.options.clone_from(&lender.options);
+        }
+        if known.input_media.is_empty()
+            && let Some(lender) = lender(|entry| !entry.input_media.is_empty())
+        {
+            known.input_media.clone_from(&lender.input_media);
+        }
+        known
     }
 
     /// Changes what `agent` offered on `runtime` with `change`, and writes
@@ -109,6 +161,7 @@ impl KnownAgents {
         if *entry == before {
             return false;
         }
+        entry.updated_at = Some(jiff::Timestamp::now());
         let snapshot = entries
             .iter()
             .map(|((agent, runtime_id), known)| KnownEntry {

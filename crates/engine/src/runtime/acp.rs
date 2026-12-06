@@ -113,7 +113,9 @@ impl AcpState {
             .collect();
         let reported = Mutex::default();
         let known = options::KnownAgents::open(data_dir);
-        let agents = runtime_agents(declared, &reported, &known);
+        let agents = runtime_agents(declared, &reported, &known, &|runtime, agent| {
+            runs_shared_declaration(config, runtime, agent)
+        });
         Self {
             agents: Mutex::new(agents),
             reported,
@@ -171,13 +173,33 @@ fn report_once(reported: &Mutex<HashSet<String>>, message: String) {
     }
 }
 
+/// Whether `runtime` runs the declaration of `agent` that every runtime
+/// offers (`[acp.agents.<agent>]`) rather than one of its own.
+fn runs_shared_declaration(
+    config: &cookie_agent_config::LoadedConfiguration,
+    runtime: &str,
+    agent: &AgentId,
+) -> bool {
+    let Ok(agent) = cookie_agent_identity::AgentId::new(agent.as_str()) else {
+        return false;
+    };
+    runtime != RuntimeId::GLOBAL
+        && config.runtime.acp.agents.contains_key(&agent)
+        && !config.runtimes.iter().any(|(id, template)| {
+            id.as_str() == runtime && template.acp_agents.contains_key(&agent)
+        })
+}
+
 /// The agents of every runtime, one entry per runtime and agent, in
-/// agent and runtime order, with what `known` remembers of each. A
+/// agent and runtime order, with what `known` remembers of each: a
+/// runtime running the shared declaration borrows what another runtime
+/// running it offered, while it has not offered that itself. A
 /// declaration whose ID is not an agent ID is refused and reported.
 fn runtime_agents(
     by_runtime: BTreeMap<String, crate::runtimes::RuntimeAcpAgents>,
     reported: &Mutex<HashSet<String>>,
     known: &options::KnownAgents,
+    shared: &dyn Fn(&str, &AgentId) -> bool,
 ) -> Vec<RuntimeAgent> {
     let mut agents = BTreeMap::<(AgentId, RuntimeId), RuntimeAgent>::new();
     for (runtime, declared) in by_runtime {
@@ -198,7 +220,12 @@ fn runtime_agents(
             agents.insert(
                 (agent.clone(), runtime_id.clone()),
                 RuntimeAgent {
-                    known: known.get(&agent, &runtime_id),
+                    known: {
+                        let borrows = shared(&runtime, &agent);
+                        known.get_or_borrow(&agent, &runtime_id, |lender| {
+                            borrows && shared(lender, &agent)
+                        })
+                    },
                     id: agent.clone(),
                     runtime: runtime_id.clone(),
                     agent,
@@ -251,10 +278,12 @@ impl Engine {
     pub(crate) fn refresh_runtime_agents(&self) {
         // A daemon document without an `acp` block keeps its ID; the
         // configuration status names the declarations it shadows.
+        let config = self.inner.config.load();
         let agents = runtime_agents(
             self.inner.runtimes.acp_agents(),
             &self.inner.acp.reported,
             &self.inner.acp.known,
+            &|runtime, agent| runs_shared_declaration(&config, runtime, agent),
         );
         {
             let mut current = lock(&self.inner.acp.agents);
@@ -323,6 +352,7 @@ mod tests {
             ]),
             &reported,
             &options::KnownAgents::default(),
+            &|_, _| false,
         );
         let listed = agents
             .iter()

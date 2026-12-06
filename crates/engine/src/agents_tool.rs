@@ -449,8 +449,27 @@ pub(crate) fn render_agent_list(
                 }
             })
             .collect::<Vec<_>>();
-        // An ACP agent chooses its own model.
-        if !models.is_empty() && agent.acp.is_none() {
+        if agent.acp.is_some() {
+            // An ACP agent's `models` are its own model and effort values.
+            let models = frontmatter
+                .acp
+                .as_ref()
+                .map(|settings| {
+                    crate::runtime::acp::options::document_models(settings)
+                        .into_iter()
+                        .map(|choice| match &choice.variant {
+                            Some(variant) => format!("{} ({variant})", choice.model),
+                            None => choice.model.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if models.is_empty() {
+                let _ = writeln!(output, "  models: this agent chooses its own default model");
+            } else {
+                let _ = writeln!(output, "  models: {}", models.join(", "));
+            }
+        } else if !models.is_empty() {
             let _ = writeln!(output, "  models: {}", models.join(", "));
         }
         let _ = writeln!(output, "  usable for: {}", uses.join(", "));
