@@ -153,7 +153,7 @@ fn project_skill_grants_apply_to_the_contributing_attachment_only() {
         vec![
             grant(cookie_agent_protocol::PermissionAction::BASH, "make *"),
             grant(
-                cookie_agent_protocol::PermissionAction::DELEGATE,
+                cookie_agent_protocol::PermissionAction::SUBAGENT,
                 "reviewer",
             ),
         ],

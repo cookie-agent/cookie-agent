@@ -30,7 +30,7 @@ fn config_agent_wire_types_match_protocol() {
         (ConfigPermissionAction::READ, PermissionAction::READ),
         (ConfigPermissionAction::WRITE, PermissionAction::WRITE),
         (ConfigPermissionAction::BASH, PermissionAction::BASH),
-        (ConfigPermissionAction::DELEGATE, PermissionAction::DELEGATE),
+        (ConfigPermissionAction::SUBAGENT, PermissionAction::SUBAGENT),
         (ConfigPermissionAction::MCP, PermissionAction::MCP),
     ] {
         assert_same_json(&config, &protocol);

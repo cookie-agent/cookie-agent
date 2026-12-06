@@ -1186,7 +1186,7 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
         let agent_path = workspace.join(".cookie-agent/agents/primary.md");
         let agent = fs::read_to_string(&agent_path)
             .unwrap()
-            .replace("  bash: ask\n", "  bash: ask\n  webfetch: deny\n");
+            .replace("  bash: ask\n", "  bash: ask\n  web_fetch: deny\n");
         fs::write(agent_path, agent).unwrap();
     })
     .await;
@@ -1207,7 +1207,7 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
         body["tools"].as_array().is_some_and(|tools| {
             tools
                 .iter()
-                .any(|tool| tool["function"]["name"] == "webfetch")
+                .any(|tool| tool["function"]["name"] == "web_fetch")
         }) || request.contains("<group name=\\\"web\\\"")
     };
     assert!(!has_webfetch(&fixture.server.requests()[0]));
@@ -1217,7 +1217,7 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
             .engine
             .set_session_permission(
                 session_id,
-                &PermissionAction::WEBFETCH,
+                &PermissionAction::WEB_FETCH,
                 None,
                 cookie_agent_protocol::WildcardPattern::new("http://127.0.0.1:1/allowed?key=given")
                     .unwrap(),
@@ -1233,7 +1233,7 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
             "http://127.0.0.1:1/allowed?key=given"
         };
         fixture.server.enqueue(MockResponse::Sse(tool_response(
-            "webfetch",
+            "web_fetch",
             &serde_json::json!({"url":url}).to_string(),
         )));
         if effect == PermissionEffect::Allow {
@@ -1519,7 +1519,7 @@ async fn fork_skill_uses_delegate_approval_and_installs_only_in_child() {
     let mut allowed = run_args("fork with approval grant");
     allowed.agent = Some("skill-host".parse().expect("agent"));
     allowed.allowed_tools = vec![AllowedTool::Action(
-        cookie_agent_protocol::PermissionAction::DELEGATE,
+        cookie_agent_protocol::PermissionAction::SUBAGENT,
     )];
     allowed.output = Some(OutputMode::Json);
     let allowed = fixture.run(allowed, "").await;
@@ -1599,7 +1599,7 @@ async fn direct_fork_skill_uses_prepared_delegate_path() {
     args.agent = Some("skill-host".parse().expect("agent"));
     args.skill = Some("fork-skill".into());
     args.allowed_tools = vec![AllowedTool::Action(
-        cookie_agent_protocol::PermissionAction::DELEGATE,
+        cookie_agent_protocol::PermissionAction::SUBAGENT,
     )];
     args.output = Some(OutputMode::Json);
     let result = fixture.run(args, "").await;
@@ -3149,7 +3149,7 @@ permissions:
   read: ask
   write: ask
   bash: ask
-  delegate:
+  subagent:
     reviewer: allow
 skills:
   denied-skill: off
@@ -3211,7 +3211,7 @@ models:
   - { model: "custom.local/test", variant: null }
 permissions:
   bash: ask
-  delegate: ask
+  subagent: ask
 ---
 Use loaded skills.
 "#,

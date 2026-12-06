@@ -94,7 +94,7 @@ impl MachinesTool {
             concurrency: ToolConcurrency::Exclusive,
             result_truncation: ToolResultTruncationPolicy::OptOut,
             name: name.into(),
-            permission_name: Some(PermissionAction::ATTACH.as_str().to_owned()),
+            permission_name: Some(PermissionAction::MACHINE.as_str().to_owned()),
             description: description.into(),
             parameters,
         };
@@ -182,7 +182,7 @@ impl ToolProvider for MachinesTool {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            ATTACH_MACHINE | DETACH_MACHINE => Ok(Some("attach")),
+            ATTACH_MACHINE | DETACH_MACHINE => Ok(Some("machine")),
             TRANSFER => Ok(Some("write")),
             other => Err(wrong_tool(other)),
         }
@@ -225,7 +225,7 @@ impl ToolProvider for MachinesTool {
             }
             other => return Err(wrong_tool(other)),
         };
-        Ok((Some("attach"), Some(resource)))
+        Ok((Some("machine"), Some(resource)))
     }
 
     fn get_display_argument(
@@ -345,7 +345,7 @@ impl ToolProvider for MachinesTool {
             other => return Err(wrong_tool(other)),
         };
         let resource = prepared_resource(
-            PermissionAction::ATTACH,
+            PermissionAction::MACHINE,
             "workspace",
             label.as_bytes(),
             label.as_bytes(),
@@ -355,7 +355,7 @@ impl ToolProvider for MachinesTool {
         let operation = prepared_operation(
             &call.name,
             &args_value,
-            vec![(PermissionAction::ATTACH, operation_name)],
+            vec![(PermissionAction::MACHINE, operation_name)],
             vec![resource],
             &ctx.context_bytes(),
         )?;

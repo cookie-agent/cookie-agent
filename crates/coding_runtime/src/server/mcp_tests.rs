@@ -327,7 +327,7 @@ async fn template_servers_publish_their_tools_and_answer_calls_with_media() {
             "write",
             "edit",
             "bash",
-            "webfetch",
+            "web_fetch",
             "fixture_echo_text",
             "fixture_fail",
             "fixture_image",
@@ -464,7 +464,7 @@ async fn a_crashed_server_reconnects_and_one_that_cannot_is_dropped_and_reported
     );
     assert_eq!(
         tool_names(tools.last().expect("a new tool list")),
-        ["read", "write", "edit", "bash", "webfetch"]
+        ["read", "write", "edit", "bash", "web_fetch"]
     );
     let gone: PrepareResult = harness
         .daemon
@@ -507,7 +507,7 @@ async fn a_server_that_fails_at_initialize_publishes_nothing_until_it_reconnects
         .await;
     assert_eq!(
         tool_names(&result.tools),
-        ["read", "write", "edit", "bash", "webfetch"]
+        ["read", "write", "edit", "bash", "web_fetch"]
     );
     let states = result
         .mcp_servers
@@ -555,7 +555,7 @@ async fn a_server_that_fails_at_initialize_publishes_nothing_until_it_reconnects
             "write",
             "edit",
             "bash",
-            "webfetch",
+            "web_fetch",
             "fixture_echo_text",
             "fixture_fail"
         ]
@@ -812,7 +812,7 @@ async fn a_runtime_scoped_server_starts_with_the_runtime_and_every_workspace_sha
                 "write",
                 "edit",
                 "bash",
-                "webfetch",
+                "web_fetch",
                 "docs_echo_text",
                 "docs_fail",
                 "nested_echo_text",

@@ -30,16 +30,16 @@ fn published_names(fixture: &Fixture, session: SessionId, policy: &FrozenRunPoli
 }
 
 /// `policy` with the default rules that publish the `global` runtime's
-/// memory tools, `list_runtimes`, the cron, attach, webhook, and forward tools
-/// replaced by `*` denies, so they stay out of tests about other tools.
+/// memory tools, the cron, machine (with `list_runtimes`), webhook, and
+/// forward tools replaced by `*` denies, so they stay out of tests about
+/// other tools.
 fn without_memory(mut policy: FrozenRunPolicy) -> FrozenRunPolicy {
     use cookie_agent_protocol::PermissionAction;
     let hidden = [
         PermissionAction::MEMORY,
         PermissionAction::MEMORY_WRITE,
-        PermissionAction::LIST_RUNTIMES,
         PermissionAction::CRON,
-        PermissionAction::ATTACH,
+        PermissionAction::MACHINE,
         PermissionAction::ASSET,
         PermissionAction::SHARE,
         PermissionAction::WEBHOOK,

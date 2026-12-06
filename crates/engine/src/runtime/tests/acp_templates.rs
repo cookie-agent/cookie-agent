@@ -117,7 +117,7 @@ async fn two_documents_run_one_declaration_each_with_its_own_rules_and_tools() {
     assert!(!tools(&listed).contains(&"read"), "{listed}");
     let listed = turn_of(engine, open, "open", "list", "mcp list").await;
     assert!(tools(&listed).contains(&"read"), "{listed}");
-    assert!(!tools(&listed).contains(&"webfetch"), "{listed}");
+    assert!(!tools(&listed).contains(&"web_fetch"), "{listed}");
 
     // One process serves both sessions, each with its own ACP session.
     let methods = acp.received_methods();

@@ -98,7 +98,7 @@ and no configuration switch enables that path.
 
 ## Runtimes
 
-`global` (MCP servers, plugins, the fallback `webfetch`) is available to every
+`global` (MCP servers, plugins, the fallback `web_fetch`) is available to every
 session and is never mentioned by name. A root session with nothing else
 attached is told how to reach a machine, naming only the tools its run is
 offered:

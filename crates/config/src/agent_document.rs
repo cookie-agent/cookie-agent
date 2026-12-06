@@ -358,11 +358,11 @@ fn validate_permission_expressions(
 /// `${workspace_dir}` for `read` and `write`; the memory variables
 /// (`docs/site/specs/memory.md` section 16.9.9) for `memory` and
 /// `memory_write`, each a whole URL segment, after a `/` and before a `/`
-/// or the end; and `${agent_id}` as a whole `delegate` resource, the agent
+/// or the end; and `${agent_id}` as a whole `subagent` resource, the agent
 /// itself. Any other `${` is malformed.
 pub(crate) fn permission_expressions_valid(action: &str, resource: &str) -> bool {
     let [agent_id, ..] = cookie_agent_identity::WildcardPattern::MEMORY_VARIABLES;
-    if action == "delegate" {
+    if action == "subagent" {
         return !resource.contains("${") || resource == agent_id;
     }
     let mut rest = resource;

@@ -381,7 +381,7 @@ fn anthropic_layer_fixture(primary: &str, provider_cache: Option<&str>) -> (Fixt
     )
 }
 
-const LAYER_PRIMARY: &str = "---\ndescription: Layered cache owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
+const LAYER_PRIMARY: &str = "---\ndescription: Layered cache owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
 
 #[test]
 fn rolling_cache_default_follows_the_session_layer() {
@@ -431,7 +431,7 @@ fn authored_cache_values_apply_to_both_layers() {
 
     // An agent's own entry travels with the models a model-less child
     // inherits.
-    let primary = "---\ndescription: Layered cache owner\nmode: primary\nenabled: true\nmodels:\n  - model: custom.test/group/model\n    variant: base\n    cache:\n      anthropic: { system: 5m, rolling: 5m }\npermissions:\n  delegate:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
+    let primary = "---\ndescription: Layered cache owner\nmode: primary\nenabled: true\nmodels:\n  - model: custom.test/group/model\n    variant: base\n    cache:\n      anthropic: { system: 5m, rolling: 5m }\npermissions:\n  subagent:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
     let (fixture, selection) = anthropic_layer_fixture(primary, Some("rolling = \"1h\""));
     let (root, child) = root_and_delegated_policies(&fixture, &selection);
     let binding = root.selected_suffix.first().unwrap();
@@ -471,7 +471,7 @@ fn anthropic_one_hour_markers_need_no_beta_option() {
 
 #[tokio::test]
 async fn model_less_delegated_child_first_request_inherits_parent_cache_strategy() {
-    let primary = "---\ndescription: Cached owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
+    let primary = "---\ndescription: Cached owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n    \"*\": deny\n---\nStable owner prompt.\n";
     let worker = "---\ndescription: Inheriting worker\nmode: subagent\nenabled: true\nmodels: []\npermissions: {}\n---\nWorker prompt.\n";
     let (endpoint, captured) = scripted_delegation_server().await;
     let (fixture, selection) =

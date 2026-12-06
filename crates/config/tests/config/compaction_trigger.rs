@@ -271,7 +271,7 @@ fn agent_internal_mode_and_parent_model_are_strict() {
     write_agent(
         &delegation,
         "primary.md",
-        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  delegate:\n    approval: allow\n---\nPrimary.\n",
+        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  subagent:\n    approval: allow\n---\nPrimary.\n",
     );
     assert!(matches!(
         load_from_user_root(Some(&delegation)),
@@ -297,7 +297,7 @@ fn wildcard_delegation_patterns_load_whatever_they_match() {
     write_agent(
         &root,
         "primary.md",
-        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  delegate:\n    sub-*: allow\n---\nPrimary.\n",
+        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  subagent:\n    sub-*: allow\n---\nPrimary.\n",
     );
     // The pattern matches at least one known eligible subagent.
     assert!(load_from_user_root(Some(&root)).is_ok());
@@ -314,7 +314,7 @@ fn wildcard_delegation_patterns_load_whatever_they_match() {
     write_agent(
         &dead,
         "primary.md",
-        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  delegate:\n    sub-*: allow\n---\nPrimary.\n",
+        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  subagent:\n    sub-*: allow\n---\nPrimary.\n",
     );
     assert!(load_from_user_root(Some(&dead)).is_ok());
 
@@ -324,7 +324,7 @@ fn wildcard_delegation_patterns_load_whatever_they_match() {
     write_agent(
         &unknown,
         "primary.md",
-        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  delegate:\n    ghost-*: allow\n---\nPrimary.\n",
+        "---\ndescription: Primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  subagent:\n    ghost-*: allow\n---\nPrimary.\n",
     );
     assert!(load_from_user_root(Some(&unknown)).is_ok());
 }
@@ -748,7 +748,7 @@ fn agent_presets_replace_shared_documents_and_add_agents() {
     write_agent(
         &root,
         "python/primary.md",
-        "---\ndescription: Python primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/python\" }]\npermissions:\n  delegate:\n    python-only: allow\n---\nPython prompt.\n",
+        "---\ndescription: Python primary\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/python\" }]\npermissions:\n  subagent:\n    python-only: allow\n---\nPython prompt.\n",
     );
     write_agent(
         &root,
@@ -815,7 +815,7 @@ fn preset_override_cannot_disable_a_shared_delegation_target() {
     write_agent(
         &root,
         "primary.md",
-        "---\ndescription: Delegator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  delegate:\n    worker: allow\n---\nDelegate.\n",
+        "---\ndescription: Delegator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/model\" }]\npermissions:\n  subagent:\n    worker: allow\n---\nDelegate.\n",
     );
     write_agent(
         &root,

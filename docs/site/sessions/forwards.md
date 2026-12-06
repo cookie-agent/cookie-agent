@@ -102,8 +102,9 @@ its own share link.
 
 The forward tools, `forward_create`, `forward_list`, and `forward_delete`,
 are in the deferred `forwards` group; see the
-[tool reference](../reference/tools.md#forward_create). Their permission
-action is `forward`. By default a root session asks before it makes or
+[tool reference](../reference/tools.md#forward_create). `forward_create`
+and `forward_delete` use the permission action `forward`; `forward_list`
+declares none, is offered with them, and never asks. By default a root session asks before it makes or
 deletes a forward and lists them freely, and a subagent may not use them. A
 listener on an address other than loopback is checked as the resource
 `public <machine>:<bind>` as well, which no default rule allows, so the user

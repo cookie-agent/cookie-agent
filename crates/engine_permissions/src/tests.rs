@@ -115,7 +115,7 @@ fn message_tool_visibility_needs_an_allow_or_ask_beside_a_star_deny() {
         deny_all(),
         rule(
             "allow-delegate",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "*",
             PermissionEffect::Allow,
         ),
@@ -200,7 +200,7 @@ fn message_relationship_labels_match_literal_resources_with_wildcard_catch_all()
 fn default_message_rules_ask_before_mailing_another_tree() {
     let delegate = [rule(
         "delegate",
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
         "*",
         PermissionEffect::Allow,
     )];
@@ -519,9 +519,9 @@ fn decide_loose(policy: &AgentSnapshot, action: PermissionAction) -> super::Perm
 #[test]
 fn loose_permission_uses_only_bare_or_wildcard_effect() {
     let bare_allow = cookie_agent_config::PermissionValue::Effect(PermissionEffect::Allow)
-        .rules(PermissionAction::DELEGATE);
+        .rules(PermissionAction::SUBAGENT);
     assert_eq!(
-        decide_loose(&policy(bare_allow), PermissionAction::DELEGATE).effect,
+        decide_loose(&policy(bare_allow), PermissionAction::SUBAGENT).effect,
         PermissionEffect::Allow
     );
     for effect in [
@@ -532,11 +532,11 @@ fn loose_permission_uses_only_bare_or_wildcard_effect() {
         let decision = decide_loose(
             &policy(vec![rule(
                 "wildcard",
-                PermissionAction::DELEGATE,
+                PermissionAction::SUBAGENT,
                 "*",
                 effect,
             )]),
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
         );
         assert_eq!(decision.effect, effect);
         assert_eq!(decision.evaluations[0].trace.candidates.len(), 1);
@@ -544,11 +544,11 @@ fn loose_permission_uses_only_bare_or_wildcard_effect() {
     let specific_only = decide_loose(
         &policy(vec![rule(
             "specific",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "reviewer",
             PermissionEffect::Allow,
         )]),
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
     );
     // A specific rule never decides a name-only check, so none matches and
     // it asks.
@@ -585,41 +585,41 @@ fn delegate_spawn_matches_agent_pattern_while_session_tools_ignore_it() {
     let delegate_policy = policy(vec![
         rule(
             "reviewer",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "reviewer",
             PermissionEffect::Allow,
         ),
         rule(
             "fallback",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "*",
             PermissionEffect::Deny,
         ),
     ]);
     let spawn = decide(
         &delegate_policy,
-        resource(PermissionAction::DELEGATE, "reviewer", b"reviewer"),
+        resource(PermissionAction::SUBAGENT, "reviewer", b"reviewer"),
     );
     assert_eq!(spawn.effect, PermissionEffect::Allow);
-    let session_tool = decide_loose(&delegate_policy, PermissionAction::DELEGATE);
+    let session_tool = decide_loose(&delegate_policy, PermissionAction::SUBAGENT);
     assert_eq!(session_tool.effect, PermissionEffect::Deny);
 
     let specific_deny_with_wildcard_allow = decide_loose(
         &policy(vec![
             rule(
                 "reviewer",
-                PermissionAction::DELEGATE,
+                PermissionAction::SUBAGENT,
                 "reviewer",
                 PermissionEffect::Deny,
             ),
             rule(
                 "fallback",
-                PermissionAction::DELEGATE,
+                PermissionAction::SUBAGENT,
                 "*",
                 PermissionEffect::Allow,
             ),
         ]),
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
     );
     assert_eq!(
         specific_deny_with_wildcard_allow.effect,
@@ -855,11 +855,11 @@ fn later_declaration_wins_final_specificity_tie() {
 
 #[test]
 fn subagent_operation_matches_owned_child_agent_type_in_delegate_map() {
-    let resource = resource(PermissionAction::DELEGATE, "reviewer", b"reviewer");
+    let resource = resource(PermissionAction::SUBAGENT, "reviewer", b"reviewer");
     let operation = PreparedOperationIdentity::new(
         Sha256Digest::of_bytes(b"delegate args"),
         vec![ApprovalCapability {
-            action: PermissionAction::DELEGATE,
+            action: PermissionAction::SUBAGENT,
             operation: PreparedCapabilityOperation::new("delegate_subagent:spawn")
                 .expect("delegate operation"),
         }],
@@ -870,7 +870,7 @@ fn subagent_operation_matches_owned_child_agent_type_in_delegate_map() {
     let allowed = PermissionPipeline::default().decide_operation(
         &policy(vec![rule(
             "allow-reviewer",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "reviewer",
             PermissionEffect::Allow,
         )]),
@@ -879,8 +879,8 @@ fn subagent_operation_matches_owned_child_agent_type_in_delegate_map() {
         Some(std::path::Path::new("/workspace")),
     );
     assert_eq!(
-        PermissionPipeline::action_for_permission_name("delegate").expect("delegate action"),
-        PermissionAction::DELEGATE
+        PermissionPipeline::action_for_permission_name("subagent").expect("subagent action"),
+        PermissionAction::SUBAGENT
     );
     assert_eq!(allowed.effect, PermissionEffect::Allow);
 
@@ -888,7 +888,7 @@ fn subagent_operation_matches_owned_child_agent_type_in_delegate_map() {
     let other_type = PermissionPipeline::default().decide_operation(
         &policy(vec![rule(
             "allow-explorer",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "explorer",
             PermissionEffect::Allow,
         )]),
@@ -1033,7 +1033,7 @@ fn resource_names_do_not_override_configured_permission_effects() {
         (PermissionAction::WRITE, file_names.as_slice()),
         (PermissionAction::READ, &["tool_result:call_123"][..]),
         (PermissionAction::BASH, &["cat .env", "rm -rf x"][..]),
-        (PermissionAction::DELEGATE, &["reviewer"][..]),
+        (PermissionAction::SUBAGENT, &["reviewer"][..]),
         (PermissionAction::MCP, &["github_delete_repo"][..]),
         (
             PermissionAction::new("issue_read").expect("a plugin's own action"),
@@ -1312,31 +1312,31 @@ fn tool_visibility_needs_a_non_deny_rule_beside_a_star_deny() {
 
     let delegate_hidden = policy(vec![rule(
         "deny-delegate",
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
         "*",
         PermissionEffect::Deny,
     )]);
     assert!(!PermissionPipeline::tool_visible(
         &delegate_hidden,
-        "delegate"
+        "subagent"
     ));
     let delegate_exception = policy(vec![
         rule(
             "deny-delegate",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "*",
             PermissionEffect::Deny,
         ),
         rule(
             "allow-reviewer",
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "reviewer",
             PermissionEffect::Allow,
         ),
     ]);
     assert!(PermissionPipeline::tool_visible(
         &delegate_exception,
-        "delegate"
+        "subagent"
     ));
 
     for permission_name in ["write", "bash"] {
@@ -1362,7 +1362,14 @@ fn tool_visibility_needs_a_non_deny_rule_beside_a_star_deny() {
 fn empty_permissions_offer_every_action_and_ask() {
     let policy = policy(Vec::new());
     for permission_name in [
-        "read", "write", "bash", "delegate", "mcp", "echo", "skill", "webfetch",
+        "read",
+        "write",
+        "bash",
+        "subagent",
+        "mcp",
+        "echo",
+        "skill",
+        "web_fetch",
     ] {
         assert!(
             PermissionPipeline::tool_visible(&policy, permission_name),
@@ -1383,13 +1390,13 @@ fn visibility_uses_any_rule_without_resource_precedence() {
         let rules = vec![
             rule(
                 "opt-in",
-                PermissionAction::WEBFETCH,
+                PermissionAction::WEB_FETCH,
                 "https://*.quantumcookie.xyz/*",
                 effect,
             ),
             rule(
                 "later-deny",
-                PermissionAction::WEBFETCH,
+                PermissionAction::WEB_FETCH,
                 "https://*.quantumcookie.xyz/*",
                 PermissionEffect::Deny,
             ),
@@ -1397,7 +1404,7 @@ fn visibility_uses_any_rule_without_resource_precedence() {
         let deny = SessionPermissionOverlay {
             rules: vec![rule(
                 "deny",
-                PermissionAction::WEBFETCH,
+                PermissionAction::WEB_FETCH,
                 "*",
                 PermissionEffect::Deny,
             )],
@@ -1405,7 +1412,7 @@ fn visibility_uses_any_rule_without_resource_precedence() {
         assert!(super::tool_visible(
             &rules,
             Some(&deny),
-            &PermissionAction::WEBFETCH,
+            &PermissionAction::WEB_FETCH,
             None
         ));
         assert!(super::tool_visible(
@@ -1413,7 +1420,7 @@ fn visibility_uses_any_rule_without_resource_precedence() {
             Some(&SessionPermissionOverlay {
                 rules: rules.clone()
             }),
-            &PermissionAction::WEBFETCH,
+            &PermissionAction::WEB_FETCH,
             None
         ));
         // Webfetch rules do not offer another action a `*` deny hides.
@@ -1436,12 +1443,12 @@ fn visibility_uses_any_rule_without_resource_precedence() {
         assert!(!super::tool_visible(
             &[],
             Some(&deny),
-            &PermissionAction::WEBFETCH,
+            &PermissionAction::WEB_FETCH,
             None
         ));
     }
     assert_eq!(
-        decide_loose(&policy(Vec::new()), PermissionAction::WEBFETCH).effect,
+        decide_loose(&policy(Vec::new()), PermissionAction::WEB_FETCH).effect,
         PermissionEffect::Ask
     );
 }
@@ -1632,13 +1639,13 @@ fn a_path_is_read_as_its_runtimes_platform_reads_it() {
         ),
         rule(
             "all",
-            PermissionAction::ATTACH,
+            PermissionAction::MACHINE,
             "*",
             PermissionEffect::Allow,
         ),
         rule(
             "root",
-            PermissionAction::ATTACH,
+            PermissionAction::MACHINE,
             "/root",
             PermissionEffect::Deny,
         ),
@@ -1653,7 +1660,7 @@ fn a_path_is_read_as_its_runtimes_platform_reads_it() {
         .0
     };
     let write = PermissionAction::WRITE;
-    let attach = PermissionAction::ATTACH;
+    let attach = PermissionAction::MACHINE;
     use PermissionEffect::{Allow, Deny};
     for (action, resource, platform, effect) in [
         // A POSIX path has one root, and its names may hold a `\`.
@@ -1738,7 +1745,7 @@ fn workspace_less_tools_never_match_workspace_dir_or_relative_path_rules() {
         ),
         rule(
             "site",
-            PermissionAction::WEBFETCH,
+            PermissionAction::WEB_FETCH,
             "https://example.com/*",
             PermissionEffect::Allow,
         ),
@@ -1772,7 +1779,7 @@ fn workspace_less_tools_never_match_workspace_dir_or_relative_path_rules() {
     assert_eq!(
         super::effective_permission(
             &policy,
-            &PermissionAction::WEBFETCH,
+            &PermissionAction::WEB_FETCH,
             "https://example.com/page",
             None
         )
@@ -2340,7 +2347,7 @@ fn mode_defaults_follow_the_agent_mode() {
             rule.action != PermissionAction::MEMORY
                 && rule.action != PermissionAction::MEMORY_WRITE
                 && rule.action != PermissionAction::CRON
-                && rule.action != PermissionAction::ATTACH
+                && rule.action != PermissionAction::MACHINE
                 && rule.action != PermissionAction::ASSET
                 && rule.action != PermissionAction::SHARE
                 && rule.action != PermissionAction::WEBHOOK
@@ -2353,13 +2360,12 @@ fn mode_defaults_follow_the_agent_mode() {
         triple("read", "*", allow),
         triple("write", "${workspace_dir}/*", allow),
         triple("write", "*", ask),
-        triple("webfetch", "*", allow),
+        triple("web_fetch", "*", allow),
         triple("mcp", "*", ask),
-        triple("delegate", "*", deny),
+        triple("subagent", "*", deny),
     ];
     for mode in [AgentMode::Primary, AgentMode::All] {
         let mut expected = working.to_vec();
-        expected.push(triple("list_runtimes", "*", allow));
         // A root run that may delegate to nobody messages nobody, in its
         // tree or another.
         expected.push(triple("message", "*", deny));
@@ -2405,7 +2411,7 @@ fn message_follows_delegate_for_a_root_run_and_is_allowed_when_delegated() {
         )
     };
     let with_delegate = |delegate: cookie_agent_config::PermissionValue| {
-        agent_document("worker", AgentMode::All, &[("delegate", delegate)])
+        agent_document("worker", AgentMode::All, &[("subagent", delegate)])
     };
     let (allow, ask, deny) = (
         PermissionEffect::Allow,
@@ -2444,7 +2450,7 @@ fn message_follows_delegate_for_a_root_run_and_is_allowed_when_delegated() {
         "worker",
         AgentMode::All,
         &[
-            ("delegate", effect_value(deny)),
+            ("subagent", effect_value(deny)),
             ("message", resources(&[("child", ask)])),
         ],
     );
@@ -2460,14 +2466,18 @@ fn root_runs_attach_machines_by_default_and_delegated_runs_do_not() {
         rule_triples(
             &rules
                 .into_iter()
-                .filter(|rule| rule.action == PermissionAction::ATTACH)
+                .filter(|rule| rule.action == PermissionAction::MACHINE)
                 .collect::<Vec<_>>(),
         )
     };
     for mode in [AgentMode::Primary, AgentMode::All] {
         assert_eq!(
             attach(root_rules(&agent_document("worker", mode, &[]))),
-            [("attach".to_owned(), "*".to_owned(), PermissionEffect::Allow)]
+            [(
+                "machine".to_owned(),
+                "*".to_owned(),
+                PermissionEffect::Allow
+            )]
         );
     }
     assert!(
@@ -2479,7 +2489,7 @@ fn root_runs_attach_machines_by_default_and_delegated_runs_do_not() {
             "worker",
             AgentMode::Internal,
             &[]
-        ))) == [("attach".to_owned(), "*".to_owned(), PermissionEffect::Deny)],
+        ))) == [("machine".to_owned(), "*".to_owned(), PermissionEffect::Deny)],
         "an internal agent is denied attaching"
     );
 }
@@ -2724,25 +2734,25 @@ fn a_declared_memory_key_replaces_the_root_default_for_its_action() {
 }
 
 #[test]
-fn a_declared_list_runtimes_key_replaces_its_default() {
-    // `list_runtimes` is a subagent's only when its document grants it, and
-    // a primary agent's document can turn it off.
+fn a_declared_machine_key_replaces_its_default() {
+    // `machine` is a subagent's only when its document grants it, and a
+    // primary agent's document can turn it off.
     let granted = agent_document(
         "worker",
         AgentMode::Subagent,
-        &[("list_runtimes", effect_value(PermissionEffect::Allow))],
+        &[("machine", effect_value(PermissionEffect::Allow))],
     );
     assert_eq!(
-        action_rules(&root_rules(&granted), &PermissionAction::LIST_RUNTIMES),
+        action_rules(&root_rules(&granted), &PermissionAction::MACHINE),
         [(None, "*".to_owned(), PermissionEffect::Allow)]
     );
     let denied = agent_document(
         "worker",
         AgentMode::Primary,
-        &[("list_runtimes", effect_value(PermissionEffect::Deny))],
+        &[("machine", effect_value(PermissionEffect::Deny))],
     );
     assert_eq!(
-        action_rules(&root_rules(&denied), &PermissionAction::LIST_RUNTIMES),
+        action_rules(&root_rules(&denied), &PermissionAction::MACHINE),
         [(None, "*".to_owned(), PermissionEffect::Deny)]
     );
 }
@@ -2903,7 +2913,7 @@ fn the_permission_view_reports_mode_defaults_as_defaults() {
         (mcp.effect, mcp.source),
         (PermissionEffect::Ask, PermissionRuleSource::Default)
     );
-    let list = entry(defaulted.clone(), &PermissionAction::LIST_RUNTIMES);
+    let list = entry(defaulted.clone(), &PermissionAction::MACHINE);
     assert_eq!(
         (list.effect, list.source),
         (PermissionEffect::Allow, PermissionRuleSource::Default)

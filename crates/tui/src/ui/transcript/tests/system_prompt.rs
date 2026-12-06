@@ -1265,7 +1265,7 @@ async fn model_tools_block_lists_the_latest_tool_names_under_the_system_prompt()
     let without_tools = rendered_frame(&mut app, 100, 24);
     assert!(!without_tools.contains("tools ·"), "{without_tools}");
 
-    for (seq, names) in [(3, vec!["bash"]), (4, vec!["bash", "read", "webfetch"])] {
+    for (seq, names) in [(3, vec!["bash"]), (4, vec!["bash", "read", "web_fetch"])] {
         let mut published = started.clone();
         published.seq = seq;
         published.payload = EventPayload::ModelToolsPublished {
@@ -1292,7 +1292,7 @@ async fn model_tools_block_lists_the_latest_tool_names_under_the_system_prompt()
         expanded.contains("🧰  ▾ tools · 3 available (last request)"),
         "{expanded}"
     );
-    assert!(expanded.contains("bash, read, webfetch"), "{expanded}");
+    assert!(expanded.contains("bash, read, web_fetch"), "{expanded}");
 }
 
 #[test]

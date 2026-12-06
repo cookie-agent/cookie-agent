@@ -149,7 +149,7 @@ fn a_session_rule_replaces_the_rule_with_its_identity_at_any_level() {
     let overlay = session(vec![
         allow(PermissionAction::BASH, "*"),
         allow(PermissionAction::BASH, "cargo *"),
-        deny(PermissionAction::LIST_RUNTIMES, "*"),
+        deny(PermissionAction::MACHINE, "*"),
     ]);
     let merged = MergedRules::of(&agent, Some(&overlay), None).label_defaults(&agent, false);
     // The document's `*` is replaced; its other pattern stays, before the
@@ -164,8 +164,8 @@ fn a_session_rule_replaces_the_rule_with_its_identity_at_any_level() {
     );
     // A default is replaced the same way.
     assert_eq!(
-        merged_rows(&merged, &PermissionAction::LIST_RUNTIMES),
-        [row("list_runtimes", None, "*", Deny, SessionOverlay)]
+        merged_rows(&merged, &PermissionAction::MACHINE),
+        [row("machine", None, "*", Deny, SessionOverlay)]
     );
     // Untouched defaults keep their source.
     assert_eq!(
@@ -344,7 +344,7 @@ fn a_session_deny_hides_a_tool_a_default_allows() {
         PermissionAction::MEMORY,
         PermissionAction::CRON,
         PermissionAction::MCP,
-        PermissionAction::LIST_RUNTIMES,
+        PermissionAction::MACHINE,
     ] {
         assert!(
             offered(&agent, &none, action.as_str()),
@@ -365,7 +365,7 @@ fn a_narrower_session_deny_leaves_the_tool_offered() {
         (PermissionAction::MEMORY, "user://*"),
         (PermissionAction::CRON, "new"),
         (PermissionAction::MCP, "github_*"),
-        (PermissionAction::LIST_RUNTIMES, "runtimes"),
+        (PermissionAction::MACHINE, "/srv/*"),
     ] {
         let overlay = session(vec![deny(action.clone(), pattern)]);
         assert!(
@@ -500,18 +500,18 @@ fn a_specificity_tie_across_levels_goes_to_the_session() {
 #[test]
 fn a_name_only_check_reads_the_merged_star_rules() {
     let agent = root_policy(&[]);
-    let overlay = session(vec![deny(PermissionAction::LIST_RUNTIMES, "*")]);
+    let overlay = session(vec![deny(PermissionAction::MACHINE, "*")]);
     assert_eq!(
         decide_name_only(
             &agent,
             &session(Vec::new()),
-            PermissionAction::LIST_RUNTIMES,
+            PermissionAction::MACHINE,
             GLOBAL
         ),
         Allow
     );
     assert_eq!(
-        decide_name_only(&agent, &overlay, PermissionAction::LIST_RUNTIMES, GLOBAL),
+        decide_name_only(&agent, &overlay, PermissionAction::MACHINE, GLOBAL),
         Deny
     );
 }

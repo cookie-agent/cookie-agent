@@ -760,7 +760,7 @@ impl AgentRegistry {
         for (id, agent) in &self.agents {
             let Some(PermissionValue::Resources(resources)) =
                 agent.document.frontmatter.permissions.get(
-                    &cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+                    &cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
                 )
             else {
                 continue;
@@ -772,7 +772,7 @@ impl AgentRegistry {
                 let pattern = resource.as_str();
                 if pattern.contains('*') || pattern.contains('?') {
                     let single = IndexMap::from([(
-                        cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+                        cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
                         PermissionValue::Resources(IndexMap::from([(resource.clone(), *effect)])),
                     )]);
                     if delegation_targets(id, &single, &self.agents).is_empty() {
@@ -1246,7 +1246,7 @@ fn built_in_default_permissions()
         (PermissionAction::READ, "*?*", PermissionEffect::Allow),
         (PermissionAction::WRITE, "*", PermissionEffect::Ask),
         (PermissionAction::BASH, "*", PermissionEffect::Ask),
-        (PermissionAction::DELEGATE, "*", PermissionEffect::Ask),
+        (PermissionAction::SUBAGENT, "*", PermissionEffect::Ask),
         (PermissionAction::READ, "/*", PermissionEffect::Ask),
         (PermissionAction::READ, ".env", PermissionEffect::Deny),
         (PermissionAction::READ, "*/.env", PermissionEffect::Deny),
@@ -1342,7 +1342,7 @@ pub(crate) fn delegation_targets(
     };
     let mut targets = Vec::new();
     match permissions.get(&cookie_agent_config::PermissionKey::any(
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
     )) {
         // Scalar effects are documented as equivalent to a `"*"` mapping:
         // expand them over every eligible subagent like any wildcard rule.
@@ -1427,7 +1427,7 @@ mod tests {
             PermissionEffect::Ask,
         );
         let permissions = IndexMap::from([(
-            cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+            cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
             PermissionValue::Resources(resources),
         )]);
         // A named target is one only once an agent has the name.
@@ -1585,7 +1585,7 @@ mod tests {
             PermissionEffect::Allow,
         );
         let permissions = IndexMap::from([(
-            cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+            cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
             PermissionValue::Resources(resources),
         )]);
         // Disabled and non-subagent matches are excluded; concrete and
@@ -1601,7 +1601,7 @@ mod tests {
         // A scalar `delegate: allow` is equivalent to a `"*"` mapping and
         // expands over every eligible subagent.
         let scalar = IndexMap::from([(
-            cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+            cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
             PermissionValue::Effect(PermissionEffect::Allow),
         )]);
         assert_eq!(
@@ -1612,7 +1612,7 @@ mod tests {
             ]
         );
         let scalar_deny = IndexMap::from([(
-            cookie_agent_config::PermissionKey::any(PermissionAction::DELEGATE),
+            cookie_agent_config::PermissionKey::any(PermissionAction::SUBAGENT),
             PermissionValue::Effect(PermissionEffect::Deny),
         )]);
         assert!(delegation_targets(&test_owner(), &scalar_deny, &known).is_empty());

@@ -21,7 +21,7 @@ use crate::{
     runtimes::{RuntimeListingState, StartError, StartedRuntime},
 };
 
-const PRIMARY: &str = "---\ndescription: Orchestrator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    sub-*: allow\n---\nOrchestrator prompt.\n";
+const PRIMARY: &str = "---\ndescription: Orchestrator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    sub-*: allow\n---\nOrchestrator prompt.\n";
 const WORKER: &str = "---\ndescription: Remote worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions: {}\n---\nWorker prompt.\n";
 
 /// A fixture with the real base layer, so `delegate_subagent` is the one the
@@ -531,7 +531,7 @@ async fn capabilities_are_optional_beside_a_workspace_and_absent_without_global(
 
 #[tokio::test]
 async fn delegate_at_runtime_rules_check_each_runtime_a_call_names() {
-    let primary = "---\ndescription: Orchestrator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate: allow\n  delegate@labpc: deny\n---\nOrchestrator prompt.\n";
+    let primary = "---\ndescription: Orchestrator\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent: allow\n  subagent@labpc: deny\n---\nOrchestrator prompt.\n";
     let (endpoint, responses, captured) = scripted_channel_server(3).await;
     let (fixture, selection) = fixture_with(&endpoint, primary);
     let api = fixture._directory.path().join("api");
@@ -610,21 +610,21 @@ fn a_call_on_several_runtimes_takes_the_strictest_decision() {
     );
     agent.permissions = vec![
         cookie_agent_protocol::PermissionRule::new(
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             cookie_agent_protocol::WildcardPattern::new("*").unwrap(),
             PermissionEffect::Allow,
         ),
         cookie_agent_protocol::PermissionRule {
             runtime: Some(RuntimeId::new("labpc").unwrap()),
             ..cookie_agent_protocol::PermissionRule::new(
-                PermissionAction::DELEGATE,
+                PermissionAction::SUBAGENT,
                 cookie_agent_protocol::WildcardPattern::new("*").unwrap(),
                 PermissionEffect::Ask,
             )
         },
     ];
     let resource = cookie_agent_runtime_api::authoring::prepared_resource(
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
         "agent",
         b"worker",
         b"worker",
@@ -635,7 +635,7 @@ fn a_call_on_several_runtimes_takes_the_strictest_decision() {
     let operation = cookie_agent_runtime_api::authoring::prepared_operation(
         "delegate_subagent",
         &serde_json::json!({}),
-        vec![(PermissionAction::DELEGATE, "spawn")],
+        vec![(PermissionAction::SUBAGENT, "spawn")],
         vec![resource],
         b"",
     )

@@ -429,7 +429,7 @@ An MCP tool is exposed as `<server>_<tool>`. Both components replace characters
 outside `[a-zA-Z0-9_-]` with `_`; there is no `mcp_` prefix. For example,
 `github` plus `search/repos` becomes `github_search_repos`. Inside the global
 runtime, a server whose generated name collides with another MCP or plugin
-tool, or with the global `webfetch`, is rejected; inside a coding runtime, one
+tool, or with the global `web_fetch`, is rejected; inside a coding runtime, one
 that collides with another of its MCP servers' tools or its built-in tools is
 rejected the same way, and the built-in tools keep their names. A name that
 collides with a tool of another runtime or of the base layer is published

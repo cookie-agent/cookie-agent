@@ -43,7 +43,7 @@ permissions:
   bash:
     "git diff*": allow
     "*": ask
-  delegate: deny
+  subagent: deny
 ---
 Review the requested change and report concrete findings.
 ```
@@ -91,7 +91,7 @@ defaults, the agent document, and the session overlay; see
 [Session permission overlays](#session-permission-overlays)) hold a `"*"`
 deny for it and no `allow` or `ask` rule — any resource pattern counts, even
 if a competing deny wins at execution time. `edit`
-uses the `write` action. Delegation tools additionally require a `delegate` map
+uses the `write` action. Delegation tools additionally require a `subagent` map
 naming at least one eligible target. See
 [Permissions](#tool-availability-and-delegation).
 
@@ -184,7 +184,7 @@ Azure still send the unconditional session-ID cache key.
 - `primary` — runnable as a root session agent. Must declare at least one model
   fallback.
 - `subagent` — runnable only as a delegation target. Must be enabled to appear in
-  another agent's `delegate` map.
+  another agent's `subagent` map.
 - `all` — runnable both as a root and as a delegation target.
 - `internal` — engine-only (see below). Cannot be selected as a root or a
   delegation target.
@@ -277,7 +277,7 @@ every attached machine, the agent's own included (see
   | `read`, `search` | `read`, by the location's path |
   | `edit`, `delete`, `move` | `write`, by the location's path |
   | `execute` | `bash`, by the command |
-  | `fetch` | `webfetch`, by the URL |
+  | `fetch` | `web_fetch`, by the URL |
   | a tool of an MCP server the agent connects itself (`mcp__<server>__<tool>`) | `mcp`, by `<server>_<tool>`, the name cookie gives the same tool |
   | a tool of cookie's own MCP server (`mcp__cookie__<tool>`) | allowed at once: the call reaches cookie, whose rules decide it |
   | `think` | allowed |
@@ -414,8 +414,8 @@ children of the caller.
 The former `steer_subagent` tool is removed. Agents reach children and other
 same-tree peers with `send_message`, and sessions of other trees by full UUID.
 It is governed by the dedicated `message` permission action (by default a
-delegated run messages its tree, a root run follows its `delegate` rules, and
-mail to another tree follows `delegate` for a root run and asks for a
+delegated run messages its tree, a root run follows its `subagent` rules, and
+mail to another tree follows `subagent` for a root run and asks for a
 delegated one) and can also wake finished sessions. See the [tool reference](../reference/tools.md#agent-messaging) and
 the [messaging migration notes](../specs/agent-messaging.md#migration-notes).
 
@@ -936,7 +936,7 @@ picks up the current documents.
 ## Tool groups and skills
 
 Every tool belongs to a **group**: a built-in group such as `coding`
-(`read`, `write`, `edit`, `bash`), `web` (`webfetch`), `memory`, or `cron`,
+(`read`, `write`, `edit`, `bash`), `web` (`web_fetch`), `memory`, or `cron`,
 a group a runtime declares for its own tools, an MCP server, or a plugin
 (the [groups table](../reference/tools.md#deferred-tools) lists the
 built-in ones). A document's `tool_groups` turns groups `on` (sent up
@@ -999,8 +999,9 @@ preselected.
 ## Permissions
 
 Agent documents define an ordered permission map keyed by permission action.
-The tools Cookie Agent ships use `read`, `write`, `bash`, `delegate`,
-`message`, `mcp`, `webfetch`, `memory`, and `memory_write`; a runtime's or plugin's tools may
+The tools Cookie Agent ships use `read`, `write`, `bash`, `subagent`,
+`message`, `mcp`, `web_fetch`, `memory`, `memory_write`, `cron`, `webhook`,
+`forward`, `asset`, `share`, and `machine`; a runtime's or plugin's tools may
 declare actions of their own, such as `browse`, which rules name the same way.
 An action is a lowercase ASCII letter followed by up to 31 lowercase letters,
 digits, or underscores. A key that
@@ -1017,7 +1018,7 @@ permissions:
   bash:
     "git status": allow
     "*": ask
-  delegate:
+  subagent:
     "reviewer": allow
     "*": deny
   mcp:
@@ -1032,10 +1033,10 @@ later declaration on an exact tie. Whatever no rule matches asks: a resource
 a key's patterns leave out, and every action the document names no key for,
 a plugin's or a runtime's included. `ask` routes a call through the approval
 flow; only an explicit `deny` denies. The only rules the daemon writes for an
-agent are the mode defaults of `read`, `write`, `webfetch`, `mcp`,
-`delegate`, and `list_runtimes` (see
+agent are the mode defaults of `read`, `write`, `web_fetch`, `mcp`, and
+`subagent` (see
 [Permissions](../concepts/permissions.md#permissions) for the table) and the
-run defaults of `memory`, `memory_write`, `cron`, `attach`, and `message`,
+run defaults of `memory`, `memory_write`, `cron`, `machine`, and `message`,
 each only while the document names no key for its action. Internal agents
 are denied every action.
 
@@ -1062,9 +1063,9 @@ rule only outranks an unqualified one at the same resource specificity: with
 `bash: {"git push *": deny}` and `bash@labpc: {"*": allow}`, `git push` on
 `labpc` is still denied. The runtime ID follows `[a-z][a-z0-9_]{0,31}`.
 `message` belongs to the base layer and takes no selector.
-`delegate@<runtime>` checks a root's `delegate_subagent` call that names that
+`subagent@<runtime>` checks a root's `delegate_subagent` call that names that
 runtime in `capabilities`, under each runtime it names; a call without
-`capabilities` sees only plain `delegate` rules (see
+`capabilities` sees only plain `subagent` rules (see
 [Delegating to runtimes](../sessions/delegation.md#limiting-where-the-root-delegates)). A selector also limits visibility: with only `bash@labpc` rules,
 `bash` tools of other runtimes are not published.
 
@@ -1077,21 +1078,23 @@ Tool providers publish a static permission name and an optional resource label:
 | `read` | `read` | Filesystem path |
 | `write`, `edit` | `write` | Workspace-relative path inside the workspace; absolute path outside it |
 | `bash` | `bash` | Complete command string |
-| `delegate_subagent` | `delegate` | Target `agent_type` |
-| `read_subagent_result` | `delegate` | Owned subagent's `agent_type` |
+| `delegate_subagent` | `subagent` | Target `agent_type` |
+| `read_subagent_result` | `subagent` | Owned subagent's `agent_type` |
 | `stop_background` | none | Needs no permission |
 | `send_message` | `message` | Recipient's relationship to the sender: `parent`, `child`, `sibling`, `*`, or `other_tree` |
 | `<server>_<tool>` | `mcp` | The complete generated MCP tool name |
 | `skill` | none | None: skills take no permission; a session's and agent's [skill choices](#tool-groups-and-skills) decide which the model may load |
 | `goal_read`, `goal_create`, `goal_update` | none | None: published to root runs (an ACP agent's only while the session has an active or paused goal), and always allowed |
 | `read_artifact` | none | None: always sent and always allowed, because it reads only the session tree's own retained output |
-| `webfetch` | `webfetch` | Initial URL as given, including its query string |
+| `web_fetch` | `web_fetch` | Initial URL as given, including its query string |
 | `memory_search` | none | None: published with `memory_read`; each result is checked against the `memory` rules instead (see [Memory permissions](#memory-permissions)) |
 | `memory_read` | `memory` | Memory URL, such as `project://cookie-agent/build` |
 | `memory_write`, `memory_edit`, `memory_delete` | `memory_write` | Memory URL |
 | `cron_create`, `cron_update`, `cron_delete`, `cron_run` | `cron` | The target kind of each job the call touches: `session`, `subagent`, or `new`; a `cron_update` that changes the kind is checked for both, the strictest deciding |
 | `cron_list` | none | None: published only beside another cron tool; it lists only the jobs whose kind the `cron` rules allow or ask for |
-| `list_agents` | none | None: published exactly when the run is offered `delegate_subagent` or a cron tool other than `cron_list` |
+| `list_agents` | none | None: published exactly when the run is offered `delegate_subagent`, or a cron or webhook tool other than `cron_list` and `webhook_list` |
+| `attach_machine`, `detach_machine` | `machine` | The workspace, checked on the target runtime (see [Machine permissions](#machine-permissions)) |
+| `list_runtimes` | none | None: published exactly when the run is offered `attach_machine` or `delegate_subagent` (see [Listing runtimes](#listing-runtimes)) |
 
 The `edit` tool uses the `write` permission action. Bash is not parsed into file
 operations: `cat .env` is controlled by `bash`, not `read`, and a pattern such
@@ -1103,7 +1106,7 @@ Path resource labels are normalized lexically from the single path requested by
 the caller: `/` separators on every platform, no Windows `\\?\` prefix, and
 `.` and `..` collapsed, so `/srv/ws/../../etc/hosts` is matched as
 `/etc/hosts`. The daemon reads every `read` and `write` resource, and
-`attach`'s workspace, so before matching, whoever labelled it, an ACP agent's
+`machine`'s workspace, so before matching, whoever labelled it, an ACP agent's
 request included, and reads it as the platform the runtime reported does: on
 Linux or macOS `//etc/passwd` is `/etc/passwd` and a `\` is part of a name; on
 Windows `\` separates names too, and `//server/share` (or `\\server\share`) is a
@@ -1230,7 +1233,7 @@ MCP tools follow the same rule per tool: an MCP tool is offered only when
 the merged rules do not deny `mcp` for its name, which the
 [MCP default](#mcp-default) `"*": ask` covers when the document names no
 `mcp` key; `mcp: deny` hides them all, and `"github_*": allow` offers only
-`github`'s tools (see [MCP tool names](mcp.md#tool-names-and-permissions)). Delegation tools additionally require the `delegate` map to name at least one
+`github`'s tools (see [MCP tool names](mcp.md#tool-names-and-permissions)). Delegation tools additionally require the `subagent` map to name at least one
 eligible target with `allow` or `ask`. There is no separate tool allowlist.
 
 There is also no separate MCP server approval prompt or trust store. Configured,
@@ -1240,11 +1243,11 @@ configuration and project agent documents are version-controlled content
 equivalent to code: a repository can ship both a server definition and an agent
 that permits it. Review them and work only in repositories you trust.
 
-Delegation targets come from the keys in the `delegate` permission map and must
+Delegation targets come from the keys in the `subagent` permission map and must
 resolve to enabled `subagent` or `all` agents. The key `${agent_id}` names the
 agent itself, so a document that several agents share (the [`_acp`
 template](acp-agents.md), say) lets each start another session of its own:
-`delegate: {"${agent_id}": allow}`. It is the whole key, never part of a
+`subagent: {"${agent_id}": allow}`. It is the whole key, never part of a
 pattern, and an agent of mode `primary` that names it fails the configuration
 like any other target of that mode. A named target no agent has
 yet, and a pattern that matches none, do not fail the configuration: the
@@ -1264,19 +1267,20 @@ display still shows the owned `session_id`; display text is independent of the
 permission resource.
 
 This changes existing mapped delegation policies. For example,
-`delegate: {reviewer: allow, "*": deny}` allows `delegate_subagent` targeting
+`subagent: {reviewer: allow, "*": deny}` allows `delegate_subagent` targeting
 `reviewer`, but denies `read_subagent_result` for other agent types. Existing tree grants issued for their
 former identities do not carry over.
 Runtime `delegation.max_depth` defaults to 3 and `max_concurrency` defaults to 4.
 
 `delegate_subagent` replaces the former `delegate` tool name without an alias.
 Old tool calls and prepared-operation grants therefore fail closed. The
-`delegate` spelling above remains the permission action, not a tool alias.
+permission action, formerly `delegate`, is `subagent`; a document that still
+names `delegate` keeps loading, and that key governs nothing.
 
 Agent-to-agent messaging is separate from delegation. The removed
 `steer_subagent` tool is replaced by `send_message`, which uses the `message`
 action with relationship labels (`parent`, `child`, `sibling`, `*`, `other_tree`) rather than
-agent types, so a `delegate` grant no longer authorizes steering. The tool is
+agent types, so a `subagent` grant does not authorize steering. The tool is
 hidden until a `message` rule allows or asks; agents that previously steered
 children need an explicit rule such as `message: { "child": allow }`. The
 recipient argument is `to`; the earlier `recipient_session_id` spelling has no
@@ -1403,26 +1407,26 @@ show, the run gets no memory turn at all, while the tools stay offered. See
 [What the model sees](../sessions/memory.md#what-the-model-sees) and the
 [memory spec](../specs/memory.md#9-permissions).
 
-### Attach permissions
+### Machine permissions
 
 `attach_machine` and `detach_machine`, tools of the `global` runtime, use
-the `attach` action. It is checked on the target runtime, so
-`attach@<runtime>` narrows where, and its resource is the workspace the
+the `machine` action. It is checked on the target runtime, so
+`machine@<runtime>` narrows where, and its resource is the workspace the
 call names (`detach_machine`: the attachment's workspace), labelled as a path
 resource is, with a leading `~` expanded against the runtime's home, so
 `/srv/projects/../../root` is checked as `/root`:
 
 ```yaml
 permissions:
-  attach@labpc:
+  machine@labpc:
     "~/src/*": allow
     "*": ask
-  attach: deny
+  machine: deny
 ```
 
-**Defaults.** When the agent document has no `attach` key, a root run of an
-agent that is not internal gets `attach: allow`, and a delegated run or an
-internal agent gets none, so a subagent's attaching asks; `attach: deny` hides
+**Defaults.** When the agent document has no `machine` key, a root run of an
+agent that is not internal gets `machine: allow`, and a delegated run or an
+internal agent gets none, so a subagent's attaching asks; `machine: deny` hides
 its machine tools. See
 [Attaching from a session](../concepts/runtimes.md#attaching-from-a-session).
 
@@ -1532,16 +1536,17 @@ write such messages into new sessions without asking, as
 `delegate_subagent` lets it write its child's task, so grant it
 deliberately. The events themselves are never user messages: they arrive
 marked as `<webhook_event>`, as external data.
+
 ### Listing runtimes
 
 `list_runtimes`, a tool of the `global` runtime, lists the daemon's machines
-and runtimes for a root that delegates to them (see
-[Delegating to runtimes](../sessions/delegation.md#list_runtimes)). Its
-action, `list_runtimes`, has a default by mode:
-`allow` for `primary` and `all` agents, and none for `subagent` and
-`internal` ones. A declared `list_runtimes` key, with or without a runtime
-selector, replaces the default: `list_runtimes: allow` lets a subagent see
-the list, and `list_runtimes: deny` hides it from a primary agent.
+and runtimes for a run that attaches or delegates to them (see
+[Delegating to runtimes](../sessions/delegation.md#list_runtimes)). It
+declares no permission and never asks: it is offered whenever the run is
+offered `attach_machine` (a `machine` rule allows or asks) or
+`delegate_subagent` (a `subagent` rule allows or asks), and hidden
+otherwise. `machine: deny` with no `subagent` rule that allows or asks hides
+it.
 
 ### MCP default
 
@@ -1568,12 +1573,12 @@ the source `default`. Session overlays apply on top as for any action, so
 
 ### Web fetching
 
-Web access uses the `webfetch` action, matched against the exact initial URL as
+Web access uses the `web_fetch` action, matched against the exact initial URL as
 requested, including its query string:
 
 ```yaml
 permissions:
-  webfetch:
+  web_fetch:
     "*https://*.quantumcookie.xyz/*": allow
     "https://review.example.org/*": ask
 ```
@@ -1583,7 +1588,7 @@ Permission is checked once, against the initial URL; redirect destinations are
 not checked, and there is no SSRF protection, host/IP blocklist, or DNS
 pinning, so scope patterns accordingly, including access to local network
 services. Requests inherit the cookie-agent process's proxy environment and
-have a 30-second timeout. See the [tool reference](../reference/tools.md#webfetch)
+have a 30-second timeout. See the [tool reference](../reference/tools.md#web_fetch)
 for the output format, HTML rendering, the download cap, and result paging.
 
 ### Live permission modes

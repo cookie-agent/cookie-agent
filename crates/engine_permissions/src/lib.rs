@@ -120,9 +120,9 @@ impl<'a> From<Option<&'a Path>> for PermissionScope<'a> {
 }
 
 /// Whether the resources of `action` are paths, labelled before matching:
-/// `read` and `write`, and `attach`'s workspace.
+/// `read` and `write`, and `machine`'s workspace.
 fn path_resource(action: &PermissionAction) -> bool {
-    action.is_path() || *action == PermissionAction::ATTACH
+    action.is_path() || *action == PermissionAction::MACHINE
 }
 
 /// The stricter of two decisions: deny over ask over allow.
@@ -947,10 +947,9 @@ pub fn expand_home_pattern<'p>(pattern: &'p str, home: Option<&str>) -> Cow<'p, 
 /// action its document names no key for. Every agent but an internal one
 /// reads every file, edits files in its workspace and asks for any other
 /// path, fetches the web, calls MCP tools after asking, and
-/// delegates to nobody; `primary` and `all` agents also list runtimes.
-/// Internal agents, which call no tools, are denied every action. Memory's defaults
+/// starts no subagent. Internal agents, which call no tools, are denied every action. Memory's defaults
 /// depend on whether the run is delegated, so they are
-/// separate (`memory_default_rules`), and `message` follows `delegate`
+/// separate (`memory_default_rules`), and `message` follows `subagent`
 /// ([`message_default_rules`]).
 pub fn mode_default_rules(mode: AgentMode) -> Vec<PermissionRule> {
     let working: &[(PermissionAction, &str, PermissionEffect)] = &[
@@ -961,18 +960,10 @@ pub fn mode_default_rules(mode: AgentMode) -> Vec<PermissionRule> {
             PermissionEffect::Allow,
         ),
         (PermissionAction::WRITE, "*", PermissionEffect::Ask),
-        (PermissionAction::WEBFETCH, "*", PermissionEffect::Allow),
+        (PermissionAction::WEB_FETCH, "*", PermissionEffect::Allow),
         (PermissionAction::MCP, "*", PermissionEffect::Ask),
-        (PermissionAction::DELEGATE, "*", PermissionEffect::Deny),
+        (PermissionAction::SUBAGENT, "*", PermissionEffect::Deny),
     ];
-    let listing: &[(PermissionAction, &str, PermissionEffect)] = match mode {
-        AgentMode::Primary | AgentMode::All => &[(
-            PermissionAction::LIST_RUNTIMES,
-            "*",
-            PermissionEffect::Allow,
-        )],
-        AgentMode::Subagent | AgentMode::Internal => &[],
-    };
     if mode == AgentMode::Internal {
         return PermissionAction::BUILT_IN
             .into_iter()
@@ -987,7 +978,6 @@ pub fn mode_default_rules(mode: AgentMode) -> Vec<PermissionRule> {
     }
     working
         .iter()
-        .chain(listing)
         .map(|(action, pattern, effect)| {
             PermissionRule::new(
                 action.clone(),
@@ -999,9 +989,9 @@ pub fn mode_default_rules(mode: AgentMode) -> Vec<PermissionRule> {
 }
 
 /// The `message` rules a run of an agent of `mode` gets when its document
-/// names no `message` key. Both follow the run's `delegate` rules
-/// (`delegate`, the run's own or the default): allowed when one of them
-/// allows, asking when one asks, and denied when it may delegate to nobody.
+/// names no `message` key. Both follow the run's `subagent` rules
+/// (`subagent`, the run's own or the default): allowed when one of them
+/// allows, asking when one asks, and denied when it may start no subagent.
 /// Within its own tree (`*`), a delegated run messages anyone instead, and a
 /// root run takes that effect, as with no subagent it has nobody to message.
 /// A session in another tree ([`MESSAGE_OTHER_TREE`]) takes that effect for
@@ -1016,7 +1006,7 @@ pub fn message_default_rules<'r>(
     }
     let follows_delegate = delegate
         .into_iter()
-        .filter(|rule| rule.action == PermissionAction::DELEGATE)
+        .filter(|rule| rule.action == PermissionAction::SUBAGENT)
         .map(|rule| rule.effect)
         .min_by_key(|effect| effect_rank(*effect))
         .unwrap_or(PermissionEffect::Deny);
@@ -1091,15 +1081,15 @@ pub fn cron_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRul
     )]
 }
 
-/// The `attach` default (`docs/site/specs/machines-on-demand.md` section
+/// The `machine` default (`docs/site/specs/machines-on-demand.md` section
 /// 3.3): a root run may attach and detach machines, and a delegated one,
 /// or an internal agent, has no rule, so the tools are hidden.
-pub fn attach_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
+pub fn machine_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
     if delegated || mode == AgentMode::Internal {
         return Vec::new();
     }
     vec![PermissionRule::new(
-        PermissionAction::ATTACH,
+        PermissionAction::MACHINE,
         WildcardPattern::new("*").expect("static default pattern"),
         PermissionEffect::Allow,
     )]
@@ -1193,7 +1183,7 @@ pub fn run_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule
     rules
 }
 
-/// [`run_default_rules`] for a run whose `delegate` rules are `delegate`:
+/// [`run_default_rules`] for a run whose `subagent` rules are `delegate`:
 /// the `message` default follows them.
 pub fn run_default_rules_with_delegate<'r>(
     mode: AgentMode,
@@ -1210,7 +1200,7 @@ fn run_defaults_but_message(mode: AgentMode, delegated: bool) -> Vec<PermissionR
         .into_iter()
         .chain(memory_default_rules(mode, delegated))
         .chain(cron_default_rules(mode, delegated))
-        .chain(attach_default_rules(mode, delegated))
+        .chain(machine_default_rules(mode, delegated))
         .chain(asset_default_rules(mode, delegated))
         .chain(share_default_rules(mode, delegated))
         .chain(webhook_default_rules(mode, delegated))
@@ -1229,7 +1219,7 @@ pub struct MemoryVariables {
 }
 
 /// `rule` with the variables of its pattern expanded for a run of `agent`:
-/// a `delegate` rule's `${agent_id}`, the agent itself; and a memory rule's
+/// a `subagent` rule's `${agent_id}`, the agent itself; and a memory rule's
 /// memory variables, one rule per session machine for `${session_machine}`,
 /// and none when a variable stands for nothing (no project, or no machine),
 /// since such a pattern matches no memory. Rules of other actions, and
@@ -1240,7 +1230,7 @@ fn expand_memory_variables(
     variables: &MemoryVariables,
 ) -> Vec<PermissionRule> {
     let [agent_id, session_machine, session_project] = WildcardPattern::MEMORY_VARIABLES;
-    if rule.action == PermissionAction::DELEGATE && rule.resource.as_str() == agent_id {
+    if rule.action == PermissionAction::SUBAGENT && rule.resource.as_str() == agent_id {
         return WildcardPattern::new(agent.as_str())
             .map(|resource| PermissionRule { resource, ..rule })
             .into_iter()

@@ -253,13 +253,13 @@ async fn interrupt_stops_a_webfetch_waiting_on_its_server() {
             "user",
             scripted_tool_body(
                 "webfetch-call",
-                "webfetch",
+                "web_fetch",
                 serde_json::json!({"url": format!("http://{address}/slow")}),
             ),
         ))
         .unwrap();
     let (fixture, selection) =
-        custom_fixture_with_endpoint_and_primary_agent(&endpoint, &primary("  webfetch: allow"));
+        custom_fixture_with_endpoint_and_primary_agent(&endpoint, &primary("  web_fetch: allow"));
     let fixture = with_protocol_local_runtime(fixture).await;
     let session = fixture
         .engine

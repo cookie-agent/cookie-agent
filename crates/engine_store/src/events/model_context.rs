@@ -131,18 +131,8 @@ pub fn latest_reviewer_epoch<E: Borrow<StoredEvent>>(events: &[E]) -> Option<u64
 /// project's, in log order. After a checkpoint with `context_fresh` in that
 /// run, those it recorded just before itself.
 pub fn current_agent_md_positions<E: Borrow<StoredEvent>>(events: &[E]) -> Vec<usize> {
-    let latest_run = events.iter().rev().find_map(|event| {
-        let event = event.borrow();
-        matches!(event.payload, EventPayload::RunStarted { .. })
-            .then_some((event.seq, event.run_id))
-    });
-    let run_start = latest_run.map_or(0, |(seq, _)| seq);
-    let floor = match latest_checkpoint(events) {
-        Some((checkpoint, commit)) if commit.context_fresh && checkpoint.seq > run_start => {
-            commit.boundaries.input_through_seq
-        }
-        _ => 0,
-    };
+    let latest_run = latest_run_start(events);
+    let floor = fresh_floor(events, latest_run);
     let mut seen = HashSet::new();
     let mut latest = events
         .iter()
@@ -188,18 +178,50 @@ pub fn latest_composed_prompt<E: Borrow<StoredEvent>>(events: &[E]) -> Option<&E
     None
 }
 
-/// Where in `events` the latest `memory_loaded` before the conversation is,
-/// empty or not.
-pub fn latest_memory_position<E: Borrow<StoredEvent>>(events: &[E]) -> Option<usize> {
-    events.iter().rposition(|event| {
-        matches!(
-            event.borrow().payload,
-            EventPayload::MemoryLoaded {
-                in_place: false,
-                ..
-            }
-        )
+/// The latest `run_started` of `events`: its sequence and run.
+fn latest_run_start<E: Borrow<StoredEvent>>(events: &[E]) -> Option<(u64, Option<RunId>)> {
+    events.iter().rev().find_map(|event| {
+        let event = event.borrow();
+        matches!(event.payload, EventPayload::RunStarted { .. })
+            .then_some((event.seq, event.run_id))
     })
+}
+
+/// The record a checkpoint with `context_fresh` in the latest run composed
+/// the context after: what is loaded before the conversation at or before it
+/// was replaced. 0 without such a checkpoint.
+fn fresh_floor<E: Borrow<StoredEvent>>(
+    events: &[E],
+    latest_run: Option<(u64, Option<RunId>)>,
+) -> u64 {
+    let run_start = latest_run.map_or(0, |(seq, _)| seq);
+    match latest_checkpoint(events) {
+        Some((checkpoint, commit)) if commit.context_fresh && checkpoint.seq > run_start => {
+            commit.boundaries.input_through_seq
+        }
+        _ => 0,
+    }
+}
+
+/// Where in `events` the latest `memory_loaded` before the conversation is,
+/// empty or not. After a checkpoint with `context_fresh` in the latest run,
+/// as for `AGENTS.md` ([`current_agent_md_positions`]), only one recorded
+/// after what it summarized: the checkpoint composed the context afresh, so
+/// an earlier snapshot is no longer before the conversation.
+pub fn latest_memory_position<E: Borrow<StoredEvent>>(events: &[E]) -> Option<usize> {
+    let floor = fresh_floor(events, latest_run_start(events));
+    events
+        .iter()
+        .rposition(|event| {
+            matches!(
+                event.borrow().payload,
+                EventPayload::MemoryLoaded {
+                    in_place: false,
+                    ..
+                }
+            )
+        })
+        .filter(|position| events[*position].borrow().seq > floor)
 }
 
 /// What a native model's context is assembled from, of `held`, a log's

@@ -9,8 +9,8 @@ the capabilities it uses; each attachment brings its tools into the session.
 
 | Runtime | Where it runs | Capability | Offers |
 |---|---|---|---|
-| `global` | inside the daemon, always | `global`, no workspace | top-level MCP servers, plugins, the memory tools, a fallback `webfetch` |
-| `local` | inside the daemon | `coding`, any directory on the daemon's machine | `read`, `write`, `edit`, `bash`, `webfetch`, project skills, `AGENTS.md` |
+| `global` | inside the daemon, always | `global`, no workspace | top-level MCP servers, plugins, the memory tools, a fallback `web_fetch` |
+| `local` | inside the daemon | `coding`, any directory on the daemon's machine | `read`, `write`, `edit`, `bash`, `web_fetch`, project skills, `AGENTS.md` |
 | `[runtimes.<id>]` | a process the daemon starts from a template, typically `ssh host cookie runtime serve --stdio` | whatever it declares; `cookie runtime serve` offers `coding` | the same as `local`, on that machine |
 | dial-in | a process that connects to the daemon's `/runtime` route, such as `cookie runtime serve --daemon` | the same | the same |
 
@@ -56,7 +56,7 @@ session created without `global` on one machine publishes its tools as
 their runtime declares them, without `machine`.
 
 A tool can instead declare that it is only a fallback, like the `global`
-runtime's `webfetch`, which hides whenever an attachment offers one. A
+runtime's `web_fetch`, which hides whenever an attachment offers one. A
 runtime tool never takes the name of a built-in or `global` tool such as
 `delegate_subagent`; one that would is left out with a configuration
 diagnostic, and so is one that declares its own `machine` argument.
@@ -71,10 +71,10 @@ A run attaches a machine to its own session with `attach_machine`, naming a
 runtime capability from `list_runtimes` (`labpc/coding`) and the directory
 to work in, and detaches one with `detach_machine`. Its tools join the
 session at once, and the result says where they run and carries the
-workspace's `AGENTS.md`. Both are checked as the `attach` action on the
-target runtime, with the workspace as resource (`attach@labpc`): root runs
+workspace's `AGENTS.md`. Both are checked as the `machine` action on the
+target runtime, with the workspace as resource (`machine@labpc`): root runs
 are allowed by default and subagents denied, and an agent document's own
-`attach` key replaces that. `detach_machine` is refused while a background
+`machine` key replaces that. `detach_machine` is refused while a background
 call runs on the attachment. Clients attach and detach between runs, as
 before.
 
@@ -128,7 +128,8 @@ as long as it runs. See
 ## Delegating to runtimes
 
 A root session decides where its subagents work. With `global` attached it
-has `list_runtimes`, which lists every machine and runtime, and its
+has `list_runtimes`, which lists every machine and runtime, whenever it is
+offered `attach_machine` or `delegate_subagent`, and its
 `delegate_subagent` takes `capabilities`: the runtime capabilities the
 child works through, such as `labpc/coding` at `~/src/api`. The daemon starts
 those runtimes before it creates the child. Without `capabilities` a child
@@ -136,7 +137,7 @@ inherits its parent's attachments, and only the root can choose (a subagent
 that may attach reaches another machine with `attach_machine`). A root with
 only `global` has no workspace at all until it attaches one, and names one
 for each subagent it delegates, which lets it orchestrate work across
-machines. `delegate@<runtime>` rules
+machines. `subagent@<runtime>` rules
 limit where it may delegate. See
 [Delegating to runtimes](../sessions/delegation.md).
 

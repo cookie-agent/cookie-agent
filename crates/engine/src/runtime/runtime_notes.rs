@@ -144,19 +144,21 @@ impl Engine {
             Some(&projection.permission_overlay),
             None,
         );
-        let lists = merged.offers(
-            &cookie_agent_protocol::PermissionAction::LIST_RUNTIMES,
-            Some(cookie_agent_protocol::RuntimeId::GLOBAL),
-        );
-        // `attach@<runtime>` rules count: some machine may be attached.
-        let attaches = merged.rules().iter().any(|merged| {
-            merged.rule.action == cookie_agent_protocol::PermissionAction::ATTACH
-                && matches!(
-                    merged.rule.effect,
-                    cookie_agent_protocol::PermissionEffect::Allow
-                        | cookie_agent_protocol::PermissionEffect::Ask
-                )
-        });
+        // `machine@<runtime>` and `subagent@<runtime>` rules count: some
+        // machine may be attached, or a subagent started there.
+        let offered = |action: &cookie_agent_protocol::PermissionAction| {
+            merged.rules().iter().any(|merged| {
+                merged.rule.action == *action
+                    && matches!(
+                        merged.rule.effect,
+                        cookie_agent_protocol::PermissionEffect::Allow
+                            | cookie_agent_protocol::PermissionEffect::Ask
+                    )
+            })
+        };
+        let attaches = offered(&cookie_agent_protocol::PermissionAction::MACHINE);
+        // `list_runtimes` comes with the machine or the subagent tools.
+        let lists = attaches || offered(&cookie_agent_protocol::PermissionAction::SUBAGENT);
         let delegates = matches!(
             projection.meta.origin,
             cookie_agent_protocol::SessionOrigin::Root

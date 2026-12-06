@@ -211,13 +211,13 @@ fn defaults_section(root: bool, subagent: bool) -> Vec<String> {
         for mode in modes {
             let rules = crate::permissions::run_default_rules(mode, delegated);
             for (key, mut text) in key_lines(&rules) {
-                // `message` follows the run's `delegate` rules, which the
+                // `message` follows the run's `subagent` rules, which the
                 // agent's document may set.
                 if key == PermissionAction::MESSAGE.as_str() {
                     if delegated {
                         "* allow; other_tree ask"
                     } else {
-                        "as `delegate`: allow when a delegate rule allows, ask when one asks, \
+                        "as `subagent`: allow when a subagent rule allows, ask when one asks, \
                          else deny"
                     }
                     .clone_into(&mut text);
@@ -587,7 +587,7 @@ impl ToolProvider for AgentsTool {
         let engine = self.engine()?;
         let args: ListAgentsArgs = parse_args(LIST_AGENTS, call.arguments)?;
         let resource = prepared_resource(
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "agents",
             b"agents",
             b"agents",
@@ -597,7 +597,7 @@ impl ToolProvider for AgentsTool {
         let operation = prepared_operation(
             LIST_AGENTS,
             &args,
-            vec![(PermissionAction::DELEGATE, "list_agents")],
+            vec![(PermissionAction::SUBAGENT, "list_agents")],
             vec![resource],
             &ctx.context_bytes(),
         )?;

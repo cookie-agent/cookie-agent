@@ -35,7 +35,7 @@ fn id(text: &str) -> AgentId {
     AgentId::new(text).unwrap()
 }
 
-const OFFICIAL_PRIMARY: &str = "---\ndescription: The assistant\nmode: primary\nmodels: [\"custom.test/default\"]\nlimits:\n  max_output_tokens: 1000\npermissions:\n  write:\n    \"${workspace_dir}/*\": allow\n    \"*\": ask\n  bash:\n    \"pwd\": allow\n    \"git status*\": allow\n    \"ls *\": allow\n    \"*\": ask\n  bash@labpc: deny\n  delegate:\n    explore: allow\n---\nBe the assistant.\n";
+const OFFICIAL_PRIMARY: &str = "---\ndescription: The assistant\nmode: primary\nmodels: [\"custom.test/default\"]\nlimits:\n  max_output_tokens: 1000\npermissions:\n  write:\n    \"${workspace_dir}/*\": allow\n    \"*\": ask\n  bash:\n    \"pwd\": allow\n    \"git status*\": allow\n    \"ls *\": allow\n    \"*\": ask\n  bash@labpc: deny\n  subagent:\n    explore: allow\n---\nBe the assistant.\n";
 
 fn permission<'a>(
     document: &'a cookie_agent_config::AgentDocument,
@@ -70,7 +70,7 @@ fn an_inheriting_document_changes_its_keys_and_follows_the_official_agent_in_the
     assert_eq!(primary.frontmatter.description, "The assistant");
     assert_eq!(primary.frontmatter.limits.max_output_tokens, 1000);
     assert_eq!(primary.body, "Be the assistant.\n");
-    assert!(permission(primary, "delegate").is_some());
+    assert!(permission(primary, "subagent").is_some());
     let before = primary.document_fingerprint.clone();
 
     // A refreshed official agent reaches the inheriting one.
@@ -110,7 +110,7 @@ fn permissions_are_replaced_per_action_and_a_body_extends_the_inherited_prompt()
     assert!(permission(primary, "bash@labpc").is_none());
     // The rest stays as inherited; new actions are added.
     assert!(permission(primary, "write").is_some());
-    assert!(permission(primary, "delegate").is_some());
+    assert!(permission(primary, "subagent").is_some());
     assert!(permission(primary, "message").is_some());
     assert_eq!(primary.body, "Be the assistant.\n\nAnswer in French.\n");
 }

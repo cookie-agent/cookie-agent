@@ -666,7 +666,7 @@ impl Engine {
         };
         let grants = self.skill_grants_for_session(session_id, attachment.as_ref());
         let permission_name = tool_spec.permission_name.clone();
-        let delegation_tool = permission_name.as_deref() == Some("delegate");
+        let delegation_tool = permission_name.as_deref() == Some("subagent");
         let enabled = !delegation_tool || delegate_enabled;
         let direct_skill = call.name == "skill" && self.is_direct_skill_call(call.id);
         if !enabled
@@ -1370,7 +1370,7 @@ impl Engine {
             if !exposure.offers(&crate::exposure::GroupKey::of(source, &tool.name)) {
                 return false;
             }
-            let delegation_tool = tool.permission_name.as_deref() == Some("delegate");
+            let delegation_tool = tool.permission_name.as_deref() == Some("subagent");
             let goal_tool = source.attachment.is_none()
                 && matches!(
                     tool.name.as_str(),
@@ -1434,6 +1434,15 @@ impl Engine {
                 .any(|tool| from_global(tool, provider) && tool.spec.permission_name.is_some())
         };
         let offers_forwards = offers(crate::forward_tools::PROVIDER_ID);
+        // `list_runtimes` comes with the machine or the subagent tools.
+        let offers_runtimes = composition.tools.iter().any(|tool| {
+            [
+                cookie_agent_protocol::PermissionAction::MACHINE,
+                cookie_agent_protocol::PermissionAction::SUBAGENT,
+            ]
+            .iter()
+            .any(|action| tool.spec.permission_name.as_deref() == Some(action.as_str()))
+        });
         let offers_assets = offers(crate::asset_tools::PROVIDER_ID);
         let offers_delegate = composition
             .tools
@@ -1444,6 +1453,7 @@ impl Engine {
                 && (offers_webhooks || !from_global(tool, crate::webhook_tools::PROVIDER_ID))
                 && (offers_forwards || !from_global(tool, crate::forward_tools::PROVIDER_ID))
                 && (offers_assets || !from_global(tool, crate::asset_tools::PROVIDER_ID))
+                && (offers_runtimes || !from_global(tool, crate::runtimes_tool::PROVIDER_ID))
                 && (offers_cron
                     || offers_webhooks
                     || offers_delegate
@@ -2310,8 +2320,8 @@ fn fallback_permission_name(tool_name: &str) -> Option<&'static str> {
         "read" => Some("read"),
         "write" | "edit" => Some("write"),
         "bash" => Some("bash"),
-        "delegate_subagent" | "read_subagent_result" => Some("delegate"),
-        "webfetch" => Some("webfetch"),
+        "delegate_subagent" | "read_subagent_result" => Some("subagent"),
+        "web_fetch" => Some("web_fetch"),
         _ => None,
     }
 }
@@ -2591,8 +2601,8 @@ mod tests {
             ("write", "write"),
             ("edit", "write"),
             ("bash", "bash"),
-            ("delegate_subagent", "delegate"),
-            ("read_subagent_result", "delegate"),
+            ("delegate_subagent", "subagent"),
+            ("read_subagent_result", "subagent"),
         ] {
             let call = ToolCall {
                 id: ToolCallId::new_v7(),

@@ -11,17 +11,17 @@ Each tool declares a permission *action* and names the *resource* of each call:
 
 - `read` and `write` (`write` also covers `edit`): the file path;
 - `bash`: the whole command string;
-- `webfetch`: the URL;
-- `delegate`: the subagent's agent ID; `message`: the recipient's relation,
+- `web_fetch`: the URL;
+- `subagent` (`delegate_subagent`, `read_subagent_result`): the subagent's
+  agent ID; `message`: the recipient's relation,
   `parent`, `child`, `sibling`, `*` for another session of the same tree, or
   `other_tree` for a session in another tree;
 - `mcp`: the MCP tool's name;
 - `memory` and `memory_write`: the memory URL;
 - `cron`: the target kind of the cron job a call touches, `session`,
   `subagent`, or `new`;
-- `list_runtimes`: nothing to name; any rule pattern matches;
-- `attach` (`attach_machine`, `detach_machine`): the workspace, checked on
-  the target runtime (`attach@labpc`);
+- `machine` (`attach_machine`, `detach_machine`): the workspace, checked on
+  the target runtime (`machine@labpc`);
 - `asset` (the [asset tools](../sessions/assets.md)): what the call does,
   `read`, `write`, or `delete`;
 - `share` (`share_link`, [share links](../sessions/sharing.md)): `asset`;
@@ -33,7 +33,12 @@ Actions are free-form labels, a lowercase letter then up to 31 lowercase
 letters, digits, or underscores, so a runtime's or a plugin's tools can
 declare actions of their own. A few tools declare none and are always
 allowed, such as `read_artifact`, which reads only the tree's own retained
-output. See [Resource labels](../extend/agents.md#resource-labels).
+output. A family's listing tool (`cron_list`, `webhook_list`, `forward_list`,
+`asset_list`) declares none either: it is offered whenever another tool of
+its family is, and never asks. `list_runtimes` is offered whenever
+`attach_machine` or `delegate_subagent` is, so when a `machine` or `subagent`
+rule allows or asks, and never asks. See
+[Resource labels](../extend/agents.md#resource-labels).
 
 ## Rules
 
@@ -65,11 +70,10 @@ counts). Every agent that is not internal gets:
 |---|---|
 | `read` | `allow` |
 | `write` (and `edit`) | `"${workspace_dir}/*": allow`, `"*": ask`: edits in the workspace, asking for any other path |
-| `webfetch` | `allow` |
+| `web_fetch` | `allow` |
 | `mcp` | `"*": ask` |
-| `delegate` | `deny`: an agent delegates only to the subagents its document names |
-| `list_runtimes` | `allow` for `primary` and `all` agents; a subagent asks |
-| `message` | `*` (its own tree): for a delegated run `allow`, for a root run as its `delegate` rules, `allow` when one allows, `ask` when one asks, else `deny`; `other_tree` (another tree): for a delegated run `ask`, for a root run as its `delegate` rules |
+| `subagent` | `deny`: an agent delegates only to the subagents its document names |
+| `message` | `*` (its own tree): for a delegated run `allow`, for a root run as its `subagent` rules, `allow` when one allows, `ask` when one asks, else `deny`; `other_tree` (another tree): for a delegated run `ask`, for a root run as its `subagent` rules |
 
 `bash` has no default: each command asks. Internal agents, which call no
 tools, are denied every action. So every agent that is not internal is
@@ -100,9 +104,9 @@ the rules say, an agent can target only its own session or one below it, and
 only you, from a client, can set a new-session job's permission mode or pin
 its model. See [Cron permissions](../extend/agents.md#cron-permissions).
 
-The `attach` action defaults the same way: `attach: allow` for a root run of
-any agent but an internal one, and none for a delegated run, so a subagent
-attaches machines only when its document grants `attach`. A run attaches to
+The `machine` action defaults the same way: `machine: allow` for a root run
+of any agent but an internal one, and none for a delegated run, so a subagent
+attaches machines only when its document grants `machine`. A run attaches to
 its own session only. See
 [Attaching from a session](runtimes.md#attaching-from-a-session).
 
@@ -118,8 +122,8 @@ The `share` action (`share_link`, whose resource is `asset`) defaults to
 `share: deny` for a delegated run at any depth: a link publishes an asset,
 so no default allows it. See [Share links](../sessions/sharing.md).
 
-The `webhook` action (`webhook_create`, `webhook_list`, `webhook_update`,
-and `webhook_delete`) defaults to `webhook: ask` for a root run of any agent
+The `webhook` action (`webhook_create`, `webhook_update`, and
+`webhook_delete`, with `webhook_list` offered beside them) defaults to `webhook: ask` for a root run of any agent
 but an internal one, and to none for a delegated run, which then does not
 see the tools: a webhook opens a public URL. A webhook's thread prompt is
 sent into its new sessions as a plain user message, so `webhook: allow`
@@ -155,7 +159,7 @@ rule with its source (`session`, `agent`, or `default`).
 | `mcp: deny` | default `mcp: {"*": ask}` | none: the MCP tools are hidden |
 
 So a session can turn off a tool a default gives (memory, cron, MCP,
-`list_runtimes`, attaching), and a broad session rule does not override a narrower rule
+attaching), and a broad session rule does not override a narrower rule
 of the document: to change that rule for one session, override that exact
 pattern, which is what editing a row in `/permissions` does. See
 [Session permission overlays](../extend/agents.md#session-permission-overlays).
@@ -166,7 +170,7 @@ A rule keyed `action@runtime_id` applies only to that runtime's tools,
 whatever workspace they work in, so `bash: ask` with `bash@labpc: {"git *":
 allow}` lets git run freely on `labpc` and asks for everything else. Of the
 daemon's own tools' actions, `message` takes no selector;
-`delegate@labpc` checks a root's delegation that gives its subagent the
+`subagent@labpc` checks a root's delegation that gives its subagent the
 `labpc` runtime (see [Delegating to runtimes](../sessions/delegation.md#limiting-where-the-root-delegates)).
 See [Runtime selectors](../extend/agents.md#runtime-selectors).
 

@@ -600,7 +600,7 @@ impl ToolProvider for TestDelegateProvider {
                 concurrency: crate::ToolConcurrency::Parallel,
                 result_truncation: Default::default(),
                 name: "delegate_subagent".to_owned(),
-                permission_name: Some("delegate".to_owned()),
+                permission_name: Some("subagent".to_owned()),
                 description: "Delegate scripted work".to_owned(),
                 parameters: serde_json::json!({
                     "type":"object",
@@ -622,7 +622,7 @@ impl ToolProvider for TestDelegateProvider {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            "delegate_subagent" => Ok(Some("delegate")),
+            "delegate_subagent" => Ok(Some("subagent")),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -664,12 +664,12 @@ impl ToolProvider for TestDelegateProvider {
                     .map_err(|error| ToolError::execution(error.to_string()))?,
             ),
             vec![ApprovalCapability {
-                action: PermissionAction::DELEGATE,
+                action: PermissionAction::SUBAGENT,
                 operation: PreparedCapabilityOperation::new("delegate_subagent:spawn")
                     .map_err(|error| ToolError::execution(error.to_string()))?,
             }],
             vec![PreparedApprovalResource {
-                capability: PermissionAction::DELEGATE,
+                capability: PermissionAction::SUBAGENT,
                 canonical: PreparedResourceIdentity::new(format!("agent:{label_digest}"))
                     .map_err(|error| ToolError::execution(error.to_string()))?,
                 binding_digest: PreparedResourceDigest::from_canonical_binding_bytes(
@@ -1396,7 +1396,7 @@ impl ToolProvider for TestToolDefinitionProvider {
             ("write", "write"),
             ("edit", "write"),
             ("bash", "bash"),
-            ("delegate", "delegate"),
+            ("delegate", "subagent"),
             ("fixture_mcp", "mcp"),
         ]
         .into_iter()
@@ -1424,7 +1424,7 @@ impl ToolProvider for TestToolDefinitionProvider {
             "read" => Ok(Some("read")),
             "write" | "edit" => Ok(Some("write")),
             "bash" => Ok(Some("bash")),
-            "delegate" => Ok(Some("delegate")),
+            "delegate" => Ok(Some("subagent")),
             "fixture_mcp" => Ok(Some("mcp")),
             _ => Err(ToolError::execution("unknown test tool definition")),
         }

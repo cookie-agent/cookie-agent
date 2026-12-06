@@ -41,8 +41,8 @@ fn fingerprint(
 
 #[test]
 fn a_declared_call_has_one_identity_whatever_order_its_arguments_arrive_in() {
-    let tool = runtime_tool("local", "webfetch");
-    let action = PermissionAction::WEBFETCH;
+    let tool = runtime_tool("local", "web_fetch");
+    let action = PermissionAction::WEB_FETCH;
     let first = fingerprint(
         &tool,
         Some(&action),
@@ -179,7 +179,7 @@ fn commands_and_paths_bind_to_the_process_and_other_resources_survive_restarts()
         );
     }
     for action in [
-        PermissionAction::WEBFETCH,
+        PermissionAction::WEB_FETCH,
         PermissionAction::MCP,
         PermissionAction::new("browse").unwrap(),
     ] {

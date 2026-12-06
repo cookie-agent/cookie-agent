@@ -239,7 +239,7 @@ pub(crate) fn map_request(
             resources: command_of(&merged).into_iter().collect(),
         },
         "fetch" => MappedRequest::Rules {
-            action: PermissionAction::WEBFETCH,
+            action: PermissionAction::WEB_FETCH,
             resources: input_string(merged.raw_input.as_ref(), &["url", "uri"])
                 .map(str::to_owned)
                 .or_else(|| merged.title.clone())

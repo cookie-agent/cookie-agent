@@ -40,25 +40,28 @@ impl PermissionAction {
     pub const READ: Self = Self(Cow::Borrowed("read"));
     pub const WRITE: Self = Self(Cow::Borrowed("write"));
     pub const BASH: Self = Self(Cow::Borrowed("bash"));
-    pub const DELEGATE: Self = Self(Cow::Borrowed("delegate"));
+    /// Starting, resuming, and reading subagents (`delegate_subagent`,
+    /// `read_subagent_result`); the resource is the agent's ID, and
+    /// `subagent@<runtime>` limits the runtimes a root gives its child.
+    pub const SUBAGENT: Self = Self(Cow::Borrowed("subagent"));
     pub const MESSAGE: Self = Self(Cow::Borrowed("message"));
     pub const MCP: Self = Self(Cow::Borrowed("mcp"));
-    pub const WEBFETCH: Self = Self(Cow::Borrowed("webfetch"));
+    /// Fetching URLs (`web_fetch`).
+    pub const WEB_FETCH: Self = Self(Cow::Borrowed("web_fetch"));
     /// Searching and reading memory (`memory_search`, `memory_read`).
     pub const MEMORY: Self = Self(Cow::Borrowed("memory"));
     /// Writing, editing, and deleting memory (`memory_write`,
     /// `memory_edit`, `memory_delete`).
     pub const MEMORY_WRITE: Self = Self(Cow::Borrowed("memory_write"));
-    /// Listing the daemon's machines and runtimes (`list_runtimes`).
-    pub const LIST_RUNTIMES: Self = Self(Cow::Borrowed("list_runtimes"));
     /// Listing, creating, changing, running, and deleting cron jobs
     /// (`cron_create`, `cron_list`, `cron_update`, `cron_delete`,
     /// `cron_run`); the resource is a job's target kind.
     pub const CRON: Self = Self(Cow::Borrowed("cron"));
     /// Attaching and detaching machines (`attach_machine`,
     /// `detach_machine`); checked on the target runtime, with the workspace
-    /// as resource.
-    pub const ATTACH: Self = Self(Cow::Borrowed("attach"));
+    /// as resource. `list_runtimes` declares no permission and comes with
+    /// this action or [`Self::SUBAGENT`].
+    pub const MACHINE: Self = Self(Cow::Borrowed("machine"));
     /// Reading, showing, writing, and deleting assets (`asset_read`,
     /// `show_asset`, `asset_list`, `asset_write`, `asset_delete`); the
     /// resource is what the call does: `read`, `write`, or `delete`
@@ -80,19 +83,18 @@ impl PermissionAction {
     pub const FORWARD: Self = Self(Cow::Borrowed("forward"));
 
     /// The actions of the tools Cookie Agent ships, in display order.
-    pub const BUILT_IN: [Self; 16] = [
+    pub const BUILT_IN: [Self; 15] = [
         Self::READ,
         Self::WRITE,
         Self::BASH,
-        Self::DELEGATE,
+        Self::SUBAGENT,
         Self::MESSAGE,
         Self::MCP,
-        Self::WEBFETCH,
+        Self::WEB_FETCH,
         Self::MEMORY,
         Self::MEMORY_WRITE,
-        Self::LIST_RUNTIMES,
         Self::CRON,
-        Self::ATTACH,
+        Self::MACHINE,
         Self::ASSET,
         Self::SHARE,
         Self::WEBHOOK,
@@ -144,20 +146,20 @@ impl PermissionAction {
     }
 
     /// Whether the action belongs to the daemon's base-layer tools, which no
-    /// runtime selector reaches, except `delegate@<runtime>`: it checks a
+    /// runtime selector reaches, except `subagent@<runtime>`: it checks a
     /// delegation that gives the child that runtime.
     #[must_use]
     pub fn is_base_layer(&self) -> bool {
-        *self == Self::DELEGATE || *self == Self::MESSAGE
+        *self == Self::SUBAGENT || *self == Self::MESSAGE
     }
 
     /// Whether a rule for the action may carry a runtime selector
     /// (`action@runtime_id`): every action but `message`, which belongs to
-    /// the base layer. `delegate@<runtime>` limits where a root
+    /// the base layer. `subagent@<runtime>` limits where a root
     /// delegates (`docs/site/specs/runtime-delegation.md` section 3).
     #[must_use]
     pub fn takes_runtime_selector(&self) -> bool {
-        !self.is_base_layer() || *self == Self::DELEGATE
+        !self.is_base_layer() || *self == Self::SUBAGENT
     }
 
     /// Refuses `runtime` as a selector of this action when the action takes

@@ -391,9 +391,9 @@ fn tool_errors_and_declarations_survive_the_wire() {
     let spec = ToolSpec {
         background: false,
         background_default: false,
-        name: "webfetch".into(),
+        name: "web_fetch".into(),
         collision: ToolCollision::Fallback,
-        permission_name: Some("webfetch".into()),
+        permission_name: Some("web_fetch".into()),
         description: "Fetch".into(),
         parameters: json!({"type": "object"}),
         concurrency: crate::ToolConcurrency::Parallel,

@@ -339,14 +339,14 @@ mod tests {
     fn plugin_tools_compose_under_the_plugins_name() {
         assert_eq!(
             published(vec![
-                (plugin("audit"), spec("webfetch", ToolCollision::Prefix)),
+                (plugin("audit"), spec("web_fetch", ToolCollision::Prefix)),
                 (plugin("audit"), spec("lint", ToolCollision::Prefix)),
                 (
                     source(Some("local")),
-                    spec("webfetch", ToolCollision::Prefix)
+                    spec("web_fetch", ToolCollision::Prefix)
                 ),
             ]),
-            ["audit_webfetch", "lint", "local_webfetch"]
+            ["audit_web_fetch", "lint", "local_web_fetch"]
         );
     }
 
@@ -474,21 +474,21 @@ mod tests {
             published(vec![
                 (
                     source(Some("global")),
-                    spec("webfetch", ToolCollision::Fallback)
+                    spec("web_fetch", ToolCollision::Fallback)
                 ),
                 (
                     source(Some("local_web")),
-                    spec("webfetch", ToolCollision::Prefix)
+                    spec("web_fetch", ToolCollision::Prefix)
                 ),
             ]),
-            ["webfetch"]
+            ["web_fetch"]
         );
         assert_eq!(
             published(vec![(
                 source(Some("global")),
-                spec("webfetch", ToolCollision::Fallback)
+                spec("web_fetch", ToolCollision::Fallback)
             )]),
-            ["webfetch"]
+            ["web_fetch"]
         );
         assert_eq!(
             published(vec![(
@@ -618,16 +618,16 @@ mod tests {
                 vec![
                     (
                         source(Some("global")),
-                        spec("webfetch", ToolCollision::Fallback)
+                        spec("web_fetch", ToolCollision::Fallback)
                     ),
                     (
                         source(Some("local")),
-                        spec("webfetch", ToolCollision::Prefix)
+                        spec("web_fetch", ToolCollision::Prefix)
                     ),
                 ],
-                &[("global", "webfetch", "webfetch")],
+                &[("global", "web_fetch", "web_fetch")],
             ),
-            ["webfetch", "local_webfetch"]
+            ["web_fetch", "local_web_fetch"]
         );
     }
 }

@@ -191,6 +191,14 @@ The formats:
   sequence, run, and time, and a record that stays keeps only the member it
   stays for. A client folds a converted log to the same transcript as the
   original.
+- **4** renames three permission actions and drops one
+  ([tool naming](../specs/tool-naming.md) section 5.2): in every object
+  with an `action` member and an `effect` or `resource` member (the rules
+  of the agent snapshots in `session_created`, `run_started`, and
+  `delegation_reserved`, session overlays, and approval grants), `webfetch`
+  is `web_fetch`, `delegate` is `subagent`, and `attach` is `machine`, and
+  a rule whose action is `list_runtimes` is gone from its list, since that
+  tool declares no permission. Nothing else changes.
 
 `crates/engine/tests/fixtures/history/<format>/` holds session trees recorded
 from scripted runs against fake model providers, with snapshots of what the

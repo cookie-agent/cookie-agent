@@ -17,7 +17,8 @@ panel can detach `local` before the first message. Such a session:
 
 - has memory, MCP servers, plugins, and the other `global` tools, but no
   `read`, `write`, `edit`, or `bash`;
-- gets `list_runtimes`, which lists the daemon's machines and runtimes;
+- gets `list_runtimes`, which lists the daemon's machines and runtimes,
+  when it may attach a machine or delegate;
 - is told in its system prompt that no machine is attached, and that work
   needing files or commands goes to a subagent
   ([runtimes](../reference/system-prompt.md#runtimes));
@@ -41,15 +42,10 @@ it was last seen with ([Machines](../concepts/machines.md#offline-runtimes)).
 See the [tools reference](../reference/tools.md#list_runtimes) for the
 format.
 
-The `list_runtimes` permission controls it. An agent document without a
-`list_runtimes` key gets `allow` when its mode is `primary` or `all`, and no
-rule when it is `subagent` or `internal`, so subagents do not see the list
-unless their document grants it:
-
-```yaml
-permissions:
-  list_runtimes: allow   # or deny, to hide it from a primary agent
-```
+`list_runtimes` declares no permission and never asks. A run is offered it
+whenever it is offered `attach_machine` or `delegate_subagent`: when a
+`machine` rule or a `subagent` rule allows or asks. A run that can do
+neither does not see it.
 
 ## Naming where a subagent works
 
@@ -95,23 +91,23 @@ prints a `<runtime id=…>` and one of its `<capability id=…>`, with a
 
 ## Limiting where the root delegates
 
-The `delegate` permission accepts a runtime selector, as other actions do
+The `subagent` permission accepts a runtime selector, as other actions do
 (see [Runtime selectors](../extend/agents.md#runtime-selectors)). Each
-runtime a call names in `capabilities` is checked as `delegate@<runtime>`:
+runtime a call names in `capabilities` is checked as `subagent@<runtime>`:
 a runtime that denies refuses the whole call, and one that asks puts the call
 through the usual approval, which lists the runtimes and workspaces. A call
-without `capabilities` is checked as plain `delegate`.
+without `capabilities` is checked as plain `subagent`.
 
 ```yaml
 permissions:
-  delegate: allow
-  delegate@labpc: ask     # confirm before a subagent works on labpc
-  delegate@prod: deny     # never on prod
+  subagent: allow
+  subagent@labpc: ask     # confirm before a subagent works on labpc
+  subagent@prod: deny     # never on prod
 ```
 
-The resource of `delegate` rules is the subagent's agent ID, and the most
-specific rule wins: `delegate: {coder: allow}` outranks `delegate@labpc:
-deny`, which is `"*": deny`. Write `delegate@labpc: {coder: deny}` to deny
+The resource of `subagent` rules is the subagent's agent ID, and the most
+specific rule wins: `subagent: {coder: allow}` outranks `subagent@labpc:
+deny`, which is `"*": deny`. Write `subagent@labpc: {coder: deny}` to deny
 that one. The child's own rules still decide what it can do on the runtime,
 including any `bash@labpc`-style selectors.
 

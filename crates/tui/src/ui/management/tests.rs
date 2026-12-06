@@ -367,10 +367,10 @@ fn a_rule_limited_to_one_runtime_shows_and_keeps_its_runtime() {
         form.editing,
         Some((PermissionAction::BASH, Some(labpc.clone()), "*".into()))
     );
-    form.cycle_action(&[PermissionAction::BASH, PermissionAction::DELEGATE], false);
+    form.cycle_action(&[PermissionAction::BASH, PermissionAction::SUBAGENT], false);
     assert_eq!(form.runtime.as_ref(), Some(&labpc));
     form.cycle_action(
-        &[PermissionAction::DELEGATE, PermissionAction::MESSAGE],
+        &[PermissionAction::SUBAGENT, PermissionAction::MESSAGE],
         false,
     );
     assert_eq!(form.runtime, None);

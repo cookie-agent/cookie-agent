@@ -352,7 +352,7 @@ cookie runtime serve --daemon [<URL>] [--id <RUNTIME_ID>] [--token <TOKEN>] [--r
 ```
 
 Serves this machine's runtime, the `coding` capability (`read`, `write`,
-`edit`, `bash`, `webfetch`), over the runtime protocol. It needs no provider
+`edit`, `bash`, `web_fetch`), over the runtime protocol. It needs no provider
 configuration. One of `--stdio` and `--daemon` is required.
 
 | Option | Meaning |
@@ -1199,13 +1199,13 @@ asks anywhere in the tree is declined, with the reason "a headless `cookie
 run` has no one to answer", and the run goes on.
 
 `--allowed-tools` may be repeated or comma-delimited and accepts any
-permission action, such as `read`, `write`, `bash`, `webfetch`, `delegate`, or
+permission action, such as `read`, `write`, `bash`, `web_fetch`, `subagent`, or
 `mcp` (a lowercase letter, then lowercase letters, digits, or `_`, at most 32
 bytes) — each entry adds an `allow` overlay rule (resource `*`). It does
 not deny omitted actions. The rule
 replaces only the agent's rule with the same pattern: `--allowed-tools bash`
 turns the agent's `bash: ask` into `allow`, but a narrower agent rule such as
-`delegate: {reviewer: ask}` still decides the calls it matches (see
+`subagent: {reviewer: ask}` still decides the calls it matches (see
 [How the levels combine](../concepts/permissions.md#how-the-levels-combine)).
 
 ### Tool groups

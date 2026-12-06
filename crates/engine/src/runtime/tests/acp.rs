@@ -931,7 +931,7 @@ async fn a_lost_session_is_replaced_and_the_session_is_told() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_requests_are_decided_by_the_mapped_rules() {
-    let document = "---\ndescription: Fixture with rules\nmode: all\nacp: {}\npermissions:\n  bash: { \"git *\": allow, \"*\": deny }\n  read: { \"${workspace_dir}/*\": allow, \"*\": deny }\n  webfetch: deny\n  mcp: { \"exa_*\": allow, \"*\": deny }\n---\n";
+    let document = "---\ndescription: Fixture with rules\nmode: all\nacp: {}\npermissions:\n  bash: { \"git *\": allow, \"*\": deny }\n  read: { \"${workspace_dir}/*\": allow, \"*\": deny }\n  web_fetch: deny\n  mcp: { \"exa_*\": allow, \"*\": deny }\n---\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
@@ -1145,9 +1145,9 @@ async fn the_bridge_lists_cookies_tools_without_the_hidden_ones() {
     let listed = final_text(&outcome);
     assert!(listed.starts_with("tools: "), "{listed}");
     let tools = listed["tools: ".len()..].split(',').collect::<Vec<_>>();
-    // By default only `webfetch` is hidden: cookie's coding tools reach
+    // By default only `web_fetch` is hidden: cookie's coding tools reach
     // every machine, the agent's own included.
-    assert!(!tools.contains(&"webfetch"), "{tools:?}");
+    assert!(!tools.contains(&"web_fetch"), "{tools:?}");
     for offered in ["read", "write", "edit", "bash"] {
         assert!(tools.contains(&offered), "{offered} missing from {tools:?}");
     }
@@ -1164,7 +1164,7 @@ async fn the_bridge_lists_cookies_tools_without_the_hidden_ones() {
     let listed = final_text(&outcome);
     let tools = listed["tools: ".len()..].split(',').collect::<Vec<_>>();
     assert!(tools.contains(&"read"), "{tools:?}");
-    assert!(!tools.contains(&"webfetch"), "{tools:?}");
+    assert!(!tools.contains(&"web_fetch"), "{tools:?}");
     assert!(!tools.contains(&"bash"), "denied by the rules: {tools:?}");
     let file = acp.workspace().join("notes.txt");
     std::fs::write(&file, "bridged content\n").unwrap();
@@ -1180,7 +1180,7 @@ async fn the_bridge_lists_cookies_tools_without_the_hidden_ones() {
         engine,
         session,
         "hidden",
-        "mcp call webfetch {\"url\": \"https://example.com\"}",
+        "mcp call web_fetch {\"url\": \"https://example.com\"}",
     )
     .await;
     assert!(final_text(&outcome).ends_with("error: True"));
@@ -1861,19 +1861,19 @@ async fn a_turn_records_the_tools_the_bridge_offers_for_the_clients() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    // Once, as the bridge lists them: the hidden `webfetch` left out.
+    // Once, as the bridge lists them: the hidden `web_fetch` left out.
     assert_eq!(published.len(), 1, "{published:?}");
     assert_eq!(
         published[0].join(","),
         listed["tools: ".len()..],
         "{listed}"
     );
-    assert!(!published[0].iter().any(|tool| tool == "webfetch"));
+    assert!(!published[0].iter().any(|tool| tool == "web_fetch"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_acp_agent_takes_a_delegated_subagent_run() {
-    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  delegate: { fixture: allow }\n---\n";
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
@@ -2047,7 +2047,7 @@ async fn the_bridge_serves_an_agent_that_connects_while_answering_session_new() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegation_target_no_runtime_reported_yet_is_a_diagnostic_until_one_does() {
-    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  delegate: { fixture: allow, codex: allow, \"cod*\": allow, fxture: allow }\n---\n";
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow, codex: allow, \"cod*\": allow, fxture: allow }\n---\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let diagnostics = engine.configuration_status().diagnostics;

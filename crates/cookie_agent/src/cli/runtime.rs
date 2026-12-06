@@ -13,7 +13,7 @@ use super::{DaemonTarget, host_name, runtime_daemon_target};
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub(super) enum RuntimeCommand {
     /// Serve this machine's runtime: the `coding` capability (`read`,
-    /// `write`, `edit`, `bash`, `webfetch`) for every workspace sessions
+    /// `write`, `edit`, `bash`, `web_fetch`) for every workspace sessions
     /// attach.
     #[command(group(clap::ArgGroup::new("transport").required(true).args(["stdio", "daemon"])))]
     Serve {

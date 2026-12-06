@@ -8,8 +8,8 @@ use cookie_agent_protocol::EventsView;
 use super::super::{STATE_FILE, SessionLocation};
 use super::*;
 
-const ACP_ROOT: &str = "01a1b46f-0f55-7ba3-86e8-f8d942e26916";
-const ACP_CHILD: &str = "01a1b46f-1fef-7713-852e-7d1231b0";
+const ACP_ROOT: &str = "01a24d98-c180-7b63-aad8-eb6eded2224e";
+const ACP_CHILD: &str = "01a24d98-fd4a-7f71-abed-1827c113";
 
 fn copy_directory(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("a directory");

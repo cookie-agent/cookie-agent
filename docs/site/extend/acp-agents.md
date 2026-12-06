@@ -234,7 +234,7 @@ permissions:
   read: allow
   write: { "${workspace_dir}/*": allow, "*": ask }
   bash: { "git *": allow, "*": ask }
-  webfetch: allow
+  web_fetch: allow
   mcp: { "exa_*": allow }
   memory: allow
 ---
@@ -348,7 +348,7 @@ permissions:
   write: { "${workspace_dir}/*": allow, "*": ask }
   bash: { "git status*": allow, "git diff*": allow, "*": ask }
   memory: allow
-  delegate: { explore: allow, worker: allow, "${agent_id}": allow }
+  subagent: { explore: allow, worker: allow, "${agent_id}": allow }
 ---
 You are an agent in cookie agent, running in ACP mode: cookie drives you
 over the Agent Client Protocol, and your actual harness is Claude Code. The
@@ -548,7 +548,7 @@ rules by its ACP tool kind:
 | read or search a file | `read`, by the file's path |
 | edit, delete, or move a file | `write`, by the file's path |
 | run a command | `bash`, by the command |
-| fetch a URL | `webfetch`, by the URL |
+| fetch a URL | `web_fetch`, by the URL |
 | call a tool of an MCP server it connects itself (`mcp__exa__search`) | `mcp`, by `exa_search`, the name cookie gives the same tool |
 | call one of cookie's own tools (`mcp__cookie__bash`) | that call's own rules, on the machine it runs on (`bash@labpc`) |
 | think | allowed |
@@ -591,7 +591,7 @@ and a call it runs without asking never reaches cookie: a cookie `deny` on
 must hold there go in the harness's own settings (Claude Code's permission
 rules, Codex's sandbox). Cookie's tools always meet your `deny` rules, so
 write one for what an ACP agent must never do through them, such as
-`attach: deny`, `cron: deny`, `transfer: deny`, or `bash@prod: deny`.
+`machine: deny`, `cron: deny`, `transfer: deny`, or `bash@prod: deny`.
 
 ## Questions from the agent
 
@@ -911,12 +911,12 @@ not in it.
 ## Delegating to an ACP agent
 
 An ACP agent of mode `all` or `subagent` is a delegation target like any
-other: name it in a `delegate` rule, and `delegate_subagent` runs a child
+other: name it in a `subagent` rule, and `delegate_subagent` runs a child
 session whose turns the agent takes.
 
 ```yaml
 permissions:
-  delegate: { reviewer: allow, codex: allow }
+  subagent: { reviewer: allow, codex: allow }
 ```
 
 The name may be one no agent has yet: an agent of a runtime that dials in is
@@ -960,7 +960,7 @@ note.
 - **The run fails with the agent's last stderr lines.** The agent's process
   exited; the next turn starts it again and resumes its ACP session when the
   agent can.
-- **"which is not known yet" in the configuration status.** A `delegate`
+- **"which is not known yet" in the configuration status.** A `subagent`
   rule names an agent no runtime has reported; see
   [Delegating to an ACP agent](#delegating-to-an-acp-agent).
 - **A steered message arrives after the turn.** The agent took it with its

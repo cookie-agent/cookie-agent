@@ -44,7 +44,7 @@ the TUI, so the CLI keeps working even when built without the `tui` feature.
 Tools run in *runtimes* (see the [runtimes specification](specs/runtimes.md)).
 The daemon itself hosts the base layer and the global runtime (MCP servers,
 plugins, and [memory](sessions/memory.md)). The `local` coding runtime, with `read`, `write`, `edit`, `bash`,
-and `webfetch` in the daemon's working directory, runs on a task of the daemon
+and `web_fetch` in the daemon's working directory, runs on a task of the daemon
 process and is reached over the [runtime protocol](reference/runtime-protocol.md)
 through an in-memory frame pair. A configured
 [`[runtimes.<id>]`](runtimes/templates.md) template starts runtimes in child
@@ -113,7 +113,7 @@ The TUI's own tests still drive a real `server` through a dev-dependency.
 | `engine_permissions` | Permission evaluation (`cookie_agent_engine_permissions`): agent and session rules, mode and memory defaults, their merge into one ordered list, runtime selectors, the approval store of tree grants, and prepared-operation identities. Pure rules over protocol types and session projections; the engine's `runtime/permission_api.rs` serves them to clients. Depends on `engine_store`, `runtime_api`, `config`, and `protocol`. |
 | `engine_memory` | The memory folder (`cookie_agent_engine_memory`): its advisory lock and first-start defaults, memory URLs, the file format and revisions, limits, reads, listings and changes, search, the similar-memory check, and the snapshot a session's model sees. The engine's memory tools and runtime glue use it. Depends on `protocol`, `models`, `config`, `identity`, and `runtime_api`. |
 | `engine` | Session actors, run loops, permissions, approvals, delegation, compaction, internal agents, the base layer tools (delegation: `delegate_subagent`, `read_subagent_result`; messaging: `send_message`; `skill`; goals; `read_artifact`; `stop_background`), background calls (`runtime/background_tasks.rs`), subagent reports (`runtime/delegation/reports.rs`), and the runtime registry with the runtime protocol client (`runtimes::remote`), the child-process connector of configured templates (`runtimes::process`), instance reconnects, and the global runtime's `McpRegistry` with the TUI's runtime-layer MCP edits and their write-back (`config_store`). Its `runtime/` module reads by capability: the run loop, tool execution, admission, and compaction at the top, and `acp/`, `approval/`, `artifacts/`, `cron/`, `delegation/`, `machines/`, `memory/`, `messaging/`, `official/`, and `sessions/` beside them. |
-| `coding_runtime` | The coding runtime: its `read`, `write`, `edit`, `bash`, and `webfetch` tools, working in the runtime's workspace, the global runtime's fallback `webfetch`, and the runtime protocol server (`server::serve`) that answers a daemon with them, the workspace's project skills, and its `AGENTS.md`, plus the in-process connector the daemon's `local` runtime uses and `server::serve_stdio`, which `cookie runtime serve --stdio` runs. The server hosts its template's MCP servers with an `McpRegistry` without OAuth. Depends on `runtime_api`, `mcp`, and `config` (the skill parser), never on the engine. |
+| `coding_runtime` | The coding runtime: its `read`, `write`, `edit`, `bash`, and `web_fetch` tools, working in the runtime's workspace, the global runtime's fallback `web_fetch`, and the runtime protocol server (`server::serve`) that answers a daemon with them, the workspace's project skills, and its `AGENTS.md`, plus the in-process connector the daemon's `local` runtime uses and `server::serve_stdio`, which `cookie runtime serve --stdio` runs. The server hosts its template's MCP servers with an `McpRegistry` without OAuth. Depends on `runtime_api`, `mcp`, and `config` (the skill parser), never on the engine. |
 | `server` | The `ServerProtocol` implementation over `Engine`, the axum WebSocket accept path for clients (`/ws`), dial-in runtimes (`/runtime`), and the web page, with TLS (`load_tls`), `Server::connect_in_process`, and token generation and the ready line. Server side only. |
 | `web` | The browser client: a Leptos page rendered client-side, built with Trunk and styled with Tailwind, over `protocol`'s browser transport and `client_state`, with the TUI's features (see [Web](clients/web.md)), and a web app manifest and network-only service worker that make it installable as an app. Compiles natively too, so the workspace builds without the wasm target; its native tests cover the pure logic, and headless-Firefox scenarios (`scripts/test-web-page.sh`) cover the page against a real daemon. Not published. |
 | `web_assets` | The built page (`scripts/build-web.sh` writes `crates/web_assets/bundle/`), embedded at compile time for `server` to serve, with a content type, cache rule, and `ETag` per file; a placeholder page when no bundle was built. |
@@ -354,10 +354,10 @@ session and drive the run loop:
   - *runtime instances*, started from *templates* by a registry that keeps one
     instance per (runtime ID, canonical workspace) and shares it with every
     session attached to it. The built-in templates are `global` (top-level MCP
-    servers, plugins, the memory tools, and a `webfetch` that is only a
+    servers, plugins, the memory tools, and a `web_fetch` that is only a
     fallback; no workspace)
     and `local` (kind `coding`: `read`, `write`, `edit`, `bash`, and
-    `webfetch` in the daemon's working directory, and the
+    `web_fetch` in the daemon's working directory, and the
     `[runtimes.local.mcp]` servers). A coding runtime hosts its template's
     MCP servers itself, on its own machine: it connects them before it
     answers `runtime/initialize`, declares their tools next to its built-in
@@ -411,7 +411,7 @@ session and drive the run loop:
   tools offer one name, or a runtime tool takes a base-layer name, each runtime
   tool is published as `<attachment>_<name>` (the base tool keeps its name); a
   `fallback` tool is hidden whenever a regular tool offers its name, so the
-  global `webfetch` only appears without a coding runtime; and a published name
+  global `web_fetch` only appears without a coding runtime; and a published name
   longer than 64 bytes is dropped with a diagnostic. A call to a published name
   runs on its attachment under the runtime's own name for the tool, and fails
   as `operation_changed` when that attachment, instance, or declaration

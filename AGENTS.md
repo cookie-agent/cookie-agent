@@ -46,9 +46,8 @@ change's spec. `docs/site/specs/tool-naming.md` gives the reasons.
 `built_in_tool_schemas_keep_one_shape` in
 `crates/cookie_agent/tests/integration/tool_reference.rs` enforces the
 schema rules it can; the rest is on the reviewer. Until that spec's
-phases 2 and 3 land, a few existing names still break rules 6 and 13
-(bare cron and webhook IDs; the `webfetch`, `delegate`, `attach`, and
-`list_runtimes` actions); do not copy them.
+phase 3 lands, cron and webhook IDs are bare, which breaks rule 6; do not
+copy that.
 
 Tool names:
 

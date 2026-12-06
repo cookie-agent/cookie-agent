@@ -2618,7 +2618,7 @@ pub(crate) fn builtin_presentation(
         "read" | "read_artifact" => ToolHint::FILE_READ,
         "write" => ToolHint::FILE_WRITE,
         "edit" => ToolHint::FILE_EDIT,
-        "webfetch" => ToolHint::FETCH,
+        "web_fetch" => ToolHint::FETCH,
         "delegate_subagent" | "read_subagent_result" => ToolHint::DELEGATE,
         "send_message" => ToolHint::MESSAGE,
         "skill" => ToolHint::SKILL,

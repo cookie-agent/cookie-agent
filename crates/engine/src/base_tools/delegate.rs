@@ -140,7 +140,7 @@ impl DelegateToolProvider {
             concurrency: cookie_agent_runtime_api::ToolConcurrency::Parallel,
             result_truncation: result_truncation_policy("delegate_subagent"),
             name: "delegate_subagent".into(),
-            permission_name: Some("delegate".into()),
+            permission_name: Some("subagent".into()),
             description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume`, or send it a message.".into(),
             parameters,
         },
@@ -152,7 +152,7 @@ impl DelegateToolProvider {
             concurrency: Default::default(),
             result_truncation: result_truncation_policy("read_subagent_result"),
             name: "read_subagent_result".into(),
-            permission_name: Some("delegate".into()),
+            permission_name: Some("subagent".into()),
             description: "Read the current status and latest result of a subagent you delegated, such as the full output a <subagent_report> cut short. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`. Only your own subagents are visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<GetResultArgs>(),
         },
@@ -185,7 +185,7 @@ impl DelegateToolProvider {
         agent_type: &AgentId,
     ) -> Result<PreparedToolParts, ToolError> {
         let resource = prepared_resource(
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "agent",
             agent_type.as_str().as_bytes(),
             agent_type.as_str().as_bytes(),
@@ -197,7 +197,7 @@ impl DelegateToolProvider {
             operation: prepared_operation(
                 name,
                 args,
-                vec![(PermissionAction::DELEGATE, operation_name)],
+                vec![(PermissionAction::SUBAGENT, operation_name)],
                 vec![resource],
                 &cwd,
             )?,
@@ -318,7 +318,7 @@ impl ToolProvider for DelegateToolProvider {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            "delegate_subagent" | "read_subagent_result" => Ok(Some("delegate")),
+            "delegate_subagent" | "read_subagent_result" => Ok(Some("subagent")),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -439,8 +439,8 @@ impl ToolProvider for DelegateToolProvider {
                     PreparedTool::new(parts.operation, normalized, None, Box::new(executor))?
                         .with_policy_labels(vec![parts.policy_label])?;
                 // Each runtime the child gets is checked as
-                // `delegate@<runtime>`; an inheriting call as plain
-                // `delegate`.
+                // `subagent@<runtime>`; an inheriting call as plain
+                // `subagent`.
                 return Ok(prepared.with_permission_runtimes(runtimes));
             }
             "read_subagent_result" => {
@@ -650,7 +650,7 @@ mod tests {
                 .expect("current agent-scoped operation")
                 .operation;
         let old_resource = crate::base_tools::prepared_resource(
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             old_resource_kind,
             old_binding,
             old_binding,
@@ -662,7 +662,7 @@ mod tests {
         let old = crate::base_tools::prepared_operation(
             name,
             args,
-            vec![(PermissionAction::DELEGATE, operation_name)],
+            vec![(PermissionAction::SUBAGENT, operation_name)],
             vec![old_resource],
             &cwd,
         )
@@ -703,7 +703,7 @@ mod tests {
         for name in ["delegate_subagent", "read_subagent_result"] {
             assert_eq!(
                 DelegateToolProvider::get_permission_name(name).expect("permission name"),
-                Some("delegate")
+                Some("subagent")
             );
         }
         assert_eq!(

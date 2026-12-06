@@ -23,8 +23,8 @@ use crate::session::projection;
 /// latest turn's model, which a run of an ACP agent asks whether another
 /// agent's turns came before it.
 const RECORDED_DIGEST: (u32, &str) = (
-    13,
-    "11b2d7aedcce34f53879c9e7c4b6e8b89bad1aa427624a855420d4c059c8f935",
+    14,
+    "2d181c0f9772d0589c38f0b06600ba219bb938ff2b1a3f8a1297419ea021be03",
 );
 
 fn golden_root() -> PathBuf {
@@ -608,7 +608,7 @@ fn a_native_log_holds_its_context_once_a_checkpoint_commits_and_its_file_the_pin
     let folds = projection(Arc::clone(&owned)).expect("a projection");
     assert!(owned.state_file(&folds).is_none());
 
-    let (_directory, path) = copy_of(&golden("coding"));
+    let (_directory, path) = older_coding_log();
     let session = session_of(&path);
     let owned = EventLog::open(path.clone(), session).expect("an open");
     let window = owned.window_for_test().expect("a native window");
@@ -639,6 +639,31 @@ fn a_native_log_holds_its_context_once_a_checkpoint_commits_and_its_file_the_pin
 }
 
 /// The first golden log of `scenario`.
+/// A copy of format 3's `coding` log converted to this build's format: its
+/// checkpoint, an earlier build's, does not compose the context afresh, so it
+/// pins what precedes its window, which a current build's checkpoint does not.
+fn older_coding_log() -> (tempfile::TempDir, PathBuf) {
+    let older = golden_root().with_file_name("3").join("coding");
+    let root = fs::read_dir(&older)
+        .expect("format 3's coding scenario")
+        .map(|entry| entry.expect("a directory entry").path())
+        .find(|path| path.is_dir())
+        .expect("a root session");
+    let directory = tempdir().expect("a temporary directory");
+    let copied = directory.path().join(root.file_name().expect("a root"));
+    copy_directory(&root, &copied);
+    let path = copied.join("events.jsonl");
+    let converted = crate::events::convert::convert_bytes(
+        3,
+        &fs::read(&path).expect("the older log"),
+        Some(&copied.join("blobs")),
+    )
+    .expect("the older log converts");
+    assert!(converted.moved.is_empty(), "format 4 moves no values");
+    fs::write(&path, converted.log).expect("the converted log");
+    (directory, path)
+}
+
 fn golden(scenario: &str) -> PathBuf {
     golden_logs()
         .into_iter()
@@ -657,7 +682,7 @@ fn a_pass_ending_before_what_a_native_window_holds_gives_only_what_precedes_it()
 
     let view = cookie_agent_protocol::EventsView::Display;
     let budget = 64 * 1024;
-    let (_directory, path) = copy_of(&golden("coding"));
+    let (_directory, path) = older_coding_log();
     let session = session_of(&path);
     let log = EventLog::open(path.clone(), session).expect("an open");
     let window = log.window_for_test().expect("a native window");

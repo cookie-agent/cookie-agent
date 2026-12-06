@@ -147,7 +147,7 @@ async fn a_subagent_takes_no_messages() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cookies_and_the_agents_own_subagents_show_and_stop_side_by_side() {
-    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  delegate: { fixture: allow }\n---\n";
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;

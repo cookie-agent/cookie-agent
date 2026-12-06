@@ -1313,7 +1313,7 @@ async fn agents_target_only_themselves_and_sessions_below_them() {
 #[tokio::test]
 async fn list_agents_shows_declared_rules_and_collapses_the_defaults() {
     let (endpoint, _responses, _captured) = scripted_channel_server(0).await;
-    let primary = "---\ndescription: Primary test agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  write:\n    \"${workspace_dir}/*\": allow\n    \"*\": ask\n  memory_write:\n    \"agent://${agent_id}\": allow\n  delegate:\n    worker: allow\n    helper: allow\n---\nPrimary prompt.\n";
+    let primary = "---\ndescription: Primary test agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  write:\n    \"${workspace_dir}/*\": allow\n    \"*\": ask\n  memory_write:\n    \"agent://${agent_id}\": allow\n  subagent:\n    worker: allow\n    helper: allow\n---\nPrimary prompt.\n";
     let helper = "---\ndescription: Helper test agent\nmode: all\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  bash: ask\n---\nHelper prompt.\n";
     let (fixture, selection) = custom_fixture_with_endpoint_primary_and_internal(
         &endpoint,
@@ -1335,10 +1335,10 @@ helper (all) — Helper test agent
   usable for: delegate, cron, webhook
   permissions as a root run:
     bash: ask
-    defaults: read, write, webfetch, mcp, delegate, list_runtimes, memory, memory_write, cron, attach, asset, share, webhook, forward, message
+    defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, cron, machine, asset, share, webhook, forward, message
   permissions as a subagent:
     bash: ask
-    defaults: read, write, webfetch, mcp, delegate, list_runtimes, memory, memory_write, asset, share, forward, message
+    defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 primary (primary) — Primary test agent
   models: custom.test/group/model
   usable for: cron, webhook
@@ -1346,38 +1346,36 @@ primary (primary) — Primary test agent
     read: allow
     write: ${workspace_dir}/* allow; * ask
     memory_write: agent://primary allow
-    delegate: worker allow; helper allow
-    defaults: webfetch, mcp, list_runtimes, memory, cron, attach, asset, share, webhook, forward, message
+    subagent: worker allow; helper allow
+    defaults: web_fetch, mcp, memory, cron, machine, asset, share, webhook, forward, message
 worker (subagent) — Worker test agent
   models: custom.test/group/model
   usable for: delegate
   permissions:
-    defaults: read, write, webfetch, mcp, delegate, memory, memory_write, asset, share, forward, message
+    defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 
 Defaults (for actions an agent document names no key for):
   as a root run:
     read: allow
     write: ${workspace_dir}/* allow; * ask
-    webfetch: allow
+    web_fetch: allow
     mcp: ask
-    delegate: deny
-    list_runtimes: allow
+    subagent: deny
     memory: allow
     memory_write: user://* allow; agent://<agent id> allow; machine://${session_machine}/* allow; project://${session_project}/* allow
     cron: allow
-    attach: allow
+    machine: allow
     asset: allow
     share: ask
     webhook: ask
     forward: * ask; read allow
-    message: as `delegate`: allow when a delegate rule allows, ask when one asks, else deny
+    message: as `subagent`: allow when a subagent rule allows, ask when one asks, else deny
   as a subagent:
     read: allow
     write: ${workspace_dir}/* allow; * ask
-    webfetch: allow
+    web_fetch: allow
     mcp: ask
-    delegate: deny
-    list_runtimes: allow (only agents of mode all)
+    subagent: deny
     memory: agent://<agent id> allow
     memory_write: agent://<agent id> allow
     asset: deny
@@ -1398,21 +1396,20 @@ helper (all) — Helper test agent
   usable for: delegate
   permissions:
     bash: ask
-    defaults: read, write, webfetch, mcp, delegate, list_runtimes, memory, memory_write, asset, share, forward, message
+    defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 worker (subagent) — Worker test agent
   models: custom.test/group/model
   usable for: delegate
   permissions:
-    defaults: read, write, webfetch, mcp, delegate, memory, memory_write, asset, share, forward, message
+    defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 
 Defaults (for actions an agent document names no key for):
   as a subagent:
     read: allow
     write: ${workspace_dir}/* allow; * ask
-    webfetch: allow
+    web_fetch: allow
     mcp: ask
-    delegate: deny
-    list_runtimes: allow (only agents of mode all)
+    subagent: deny
     memory: agent://<agent id> allow
     memory_write: agent://<agent id> allow
     asset: deny

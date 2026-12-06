@@ -118,7 +118,7 @@ async fn an_invalid_configuration_keeps_the_applied_one_and_reports_why() {
         "agents/primary.md",
         &PRIMARY.replace(
             "permissions: {}",
-            "permissions:\n  delegate:\n    primary: allow",
+            "permissions:\n  subagent:\n    primary: allow",
         ),
     );
     assert!(fixture.engine.reload_configuration().await.is_err());
@@ -128,7 +128,7 @@ async fn an_invalid_configuration_keeps_the_applied_one_and_reports_why() {
         "agents/primary.md",
         &PRIMARY.replace(
             "permissions: {}",
-            "permissions:\n  delegate:\n    ghost: allow",
+            "permissions:\n  subagent:\n    ghost: allow",
         ),
     );
     let status = fixture.engine.reload_configuration().await.expect("reload");
@@ -250,7 +250,7 @@ async fn a_change_set_is_written_validated_and_applied_together() {
                     path: path("agents/primary.md"),
                     text: PRIMARY.replace(
                         "permissions: {}",
-                        "permissions:\n  delegate:\n    reviewer: allow",
+                        "permissions:\n  subagent:\n    reviewer: allow",
                     ),
                     expected_fingerprint: Some(primary.fingerprint.clone()),
                 },

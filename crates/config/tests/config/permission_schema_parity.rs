@@ -279,7 +279,7 @@ fn fixture_agents_preserve_permission_outcomes() {
     "*cat*": deny
     "*rm*": deny
     "*rmdir*": deny
-  delegate:
+  subagent:
     worker: ask
 "#
         };
@@ -373,11 +373,11 @@ Fixture agent body.
                 !document
                     .frontmatter
                     .permissions
-                    .contains_key(&PermissionAction::DELEGATE)
+                    .contains_key(&PermissionAction::SUBAGENT)
             );
         } else {
             assert_eq!(
-                configured_effect(&document.frontmatter, PermissionAction::DELEGATE, "worker"),
+                configured_effect(&document.frontmatter, PermissionAction::SUBAGENT, "worker"),
                 PermissionEffect::Ask
             );
             assert_eq!(
@@ -448,7 +448,7 @@ fn webfetch_rules_preserve_explicit_effects_queries_and_strict_schema() {
     assert_eq!(
         configured_effect(
             &empty,
-            PermissionAction::WEBFETCH,
+            PermissionAction::WEB_FETCH,
             "https://docs.quantumcookie.xyz/"
         ),
         PermissionEffect::Deny
@@ -456,27 +456,27 @@ fn webfetch_rules_preserve_explicit_effects_queries_and_strict_schema() {
     for effect in ["allow", "ask", "deny"] {
         let mut value = base.clone();
         value["permissions"] =
-            serde_json::json!({"webfetch": {"*https://*.quantumcookie.xyz/*": effect}});
+            serde_json::json!({"web_fetch": {"*https://*.quantumcookie.xyz/*": effect}});
         let parsed: AgentFrontmatter = serde_json::from_value(value).unwrap();
         assert_eq!(
-            parsed.permissions[&PermissionAction::WEBFETCH]
-                .rules(PermissionAction::WEBFETCH)
+            parsed.permissions[&PermissionAction::WEB_FETCH]
+                .rules(PermissionAction::WEB_FETCH)
                 .len(),
             1
         );
         assert_eq!(
             configured_effect(
                 &parsed,
-                PermissionAction::WEBFETCH,
+                PermissionAction::WEB_FETCH,
                 "https://docs.quantumcookie.xyz/page?key=value"
             ),
             serde_json::from_value::<PermissionEffect>(effect.into()).unwrap()
         );
     }
     for permissions in [
-        serde_json::json!({"webfetch": true}),
-        serde_json::json!({"webfetch": "invalid"}),
-        serde_json::json!({"webfetch": "allow", "Unknown": "allow"}),
+        serde_json::json!({"web_fetch": true}),
+        serde_json::json!({"web_fetch": "invalid"}),
+        serde_json::json!({"web_fetch": "allow", "Unknown": "allow"}),
     ] {
         let mut value = base.clone();
         value["permissions"] = permissions;
@@ -646,7 +646,7 @@ fn permission_keys_take_a_runtime_selector() {
     ));
 
     // `delegate@<runtime>` limits where a root delegates.
-    let document = "description: Root\nmode: primary\nenabled: true\nmodels: []\npermissions:\n  delegate: allow\n  delegate@labpc: deny\n";
+    let document = "description: Root\nmode: primary\nenabled: true\nmodels: []\npermissions:\n  subagent: allow\n  subagent@labpc: deny\n";
     let frontmatter =
         serde_yaml::from_str::<AgentFrontmatter>(document).expect("delegate@labpc parses");
     let (key, value) = frontmatter
@@ -654,7 +654,7 @@ fn permission_keys_take_a_runtime_selector() {
         .get_index(1)
         .expect("delegate@labpc");
     let rules = value.rules(key);
-    assert_eq!(rules[0].action, PermissionAction::DELEGATE);
+    assert_eq!(rules[0].action, PermissionAction::SUBAGENT);
     assert_eq!(
         rules[0].runtime.as_ref().map(|runtime| runtime.as_str()),
         Some("labpc")

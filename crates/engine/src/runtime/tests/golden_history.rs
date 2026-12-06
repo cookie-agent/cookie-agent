@@ -342,15 +342,19 @@ fn expand_recorded_events(scenario: &Path, recorded: &mut Value) {
     });
 }
 
-/// What the converters change in what a snapshot of an older format shows:
+/// What the converters change in what a snapshot of format `format` shows:
 /// `session_created` names the format it was converted to. Format 2 moves
-/// large values to blobs, which every reader reads back, so nothing else
+/// large values to blobs, which every reader reads back; format 4 renames
+/// the permission actions of the rules a record holds. Nothing else
 /// changes.
-fn as_converted(recorded: &mut Value) {
+fn as_converted(recorded: &mut Value, format: u32) {
     for_each_session(recorded, |session| {
         for event in session["events"].as_array_mut().into_iter().flatten() {
             if event["payload"]["type"] == "session_created" {
                 event["payload"]["history_format"] = json!(HISTORY_FORMAT);
+            }
+            if format < 4 {
+                crate::events::convert::format_4_permission_actions(&mut event["payload"]);
             }
         }
     });
@@ -430,7 +434,7 @@ async fn golden_history_reads_as_recorded() {
         expand_recorded_events(&scenario, &mut recorded);
         without_file_labels(&mut recorded);
         if format < HISTORY_FORMAT {
-            as_converted(&mut recorded);
+            as_converted(&mut recorded, format);
         }
         let name = scenario.strip_prefix(GOLDEN_ROOT).unwrap_or(&scenario);
         for opening in [Opening::ReadOnly, Opening::Owned] {
@@ -1176,7 +1180,7 @@ fn reply_body(reply: &Reply, call_prefix: &str) -> String {
 }
 
 /// A fake OpenAI-compatible model answering every request from `rules`, and
-/// serving `GET /page.md` for `webfetch`.
+/// serving `GET /page.md` for `web_fetch`.
 pub(super) async fn script_server(rules: Rules) -> String {
     script_server_with(rules, Arc::default()).await
 }
@@ -1567,7 +1571,7 @@ async fn record_revert_and_fork(scenario: &Path) {
     keep_scenario(&sessions_of(fixture.root.path()), scenario).await;
 }
 
-const REVIEWED_AGENT: &str = "---\ndescription: Golden reviewed agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  bash: ask\n  write: ask\n  delegate: allow\n---\nWork in the repository.\n";
+const REVIEWED_AGENT: &str = "---\ndescription: Golden reviewed agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  bash: ask\n  write: ask\n  subagent: allow\n---\nWork in the repository.\n";
 
 const REVIEWED_WORKER: &str = "---\ndescription: Golden reviewed worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  bash: ask\n---\nDo what the parent asks.\n";
 
@@ -1749,7 +1753,7 @@ async fn record_native_compaction(scenario: &Path, fail_native: bool) {
 
 /// The scripted agent `fixture` takes a system prompt; `second`, on the same
 /// script, gets its context ahead of its first prompt and declines steers.
-const ACP_DOCUMENT: &str = "---\ndescription: Golden ACP agent\nmode: all\nacp: {}\npermissions:\n  bash: allow\n  switch_mode: ask\n  delegate: { fixture: allow }\n---\nReview what you are given.\n";
+const ACP_DOCUMENT: &str = "---\ndescription: Golden ACP agent\nmode: all\nacp: {}\npermissions:\n  bash: allow\n  switch_mode: ask\n  subagent: { fixture: allow }\n---\nReview what you are given.\n";
 const ACP_ENV: &[(&str, &str)] = &[
     ("ACP_FIXTURE_FORK", "1"),
     ("ACP_FIXTURE_DELETE", "1"),
@@ -1949,7 +1953,7 @@ async fn record_acp(scenario: &Path) {
     quiesce(engine, session).await;
 
     // The agent's own wake, and a producer's message.
-    turn(engine, session, "wake", "wake-later 0.3 the build passed").await;
+    turn(engine, session, "wake", "wake-later 1.5 the build passed").await;
     logged(engine, session, |payload| {
         matches!(
             payload,
@@ -2133,7 +2137,7 @@ async fn record_acp(scenario: &Path) {
 
 const CODING_CAPABILITIES: &str = "input = [\"text\", \"image\", \"video\"]\noutput = [\"text\"]\ncontext_tokens = 200000\noutput_tokens = 1024\ntool_calling = true\nparallel_tool_calls = true\nstructured_output = false\nreasoning = false\ntemperature = true\ntop_p = true\nseed = true\nnative_replay = \"unsupported\"\nmedia = { image = { mime_types = [\"image/png\"], max_bytes = 4194304, max_count = 4 }, video = { mime_types = [\"video/mp4\"], max_bytes = 4194304, max_count = 1 } }";
 
-pub(super) const CODING_AGENT: &str = "---\ndescription: Golden coding agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  bash: allow\n  write: ask\n  webfetch: ask\n  delegate: allow\n  message: allow\n---\nWork in the repository.\n";
+pub(super) const CODING_AGENT: &str = "---\ndescription: Golden coding agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  bash: allow\n  write: ask\n  web_fetch: ask\n  subagent: allow\n  message: allow\n---\nWork in the repository.\n";
 
 /// An engine whose local runtime is the coding runtime over the runtime
 /// protocol, working in the fixture's directory, with `plugin` configured.
@@ -2446,8 +2450,8 @@ fn coding_rules() -> Rules {
                     "write",
                     json!({"path": "notes.md", "content": "# Notes\n\nSubtraction saturates now.\n"}),
                 ),
-                tool("webfetch", json!({"url": "$page"})),
-                tool("webfetch", json!({"url": "$page"})),
+                tool("web_fetch", json!({"url": "$page"})),
+                tool("web_fetch", json!({"url": "$page"})),
                 tool("skill", json!({"name": "release-notes"})),
                 text(
                     "Subtraction saturates; the notes were declined; the release notes are fetched.",
@@ -2469,7 +2473,7 @@ fn coding_rules() -> Rules {
     ])
 }
 
-const DELEGATING_AGENT: &str = "---\ndescription: Golden delegating agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  text_read:\n    \"*.txt\": allow\n  delegate: allow\n  message: allow\n---\nDelegate, then report.\n";
+const DELEGATING_AGENT: &str = "---\ndescription: Golden delegating agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  text_read:\n    \"*.txt\": allow\n  subagent: allow\n  message: allow\n---\nDelegate, then report.\n";
 
 fn delegation_rules() -> Rules {
     let delegate = |description: &str, prompt: &str| json!({"agent_type": "worker", "description": description, "prompt": prompt});
@@ -2508,17 +2512,17 @@ fn delegation_rules() -> Rules {
                 tool("delegate_subagent", {
                     let mut resumed =
                         delegate("Survey again", "#k:child-a2 Look at the tests too.");
-                    resumed["resume_session_id"] = json!("$child:0");
+                    resumed["resume"] = json!("$child:0");
                     resumed
                 }),
-                tool("read_subagent_result", json!({"session_id": "$child:1"})),
+                tool("read_subagent_result", json!({"subagent": "$child:1"})),
                 tool(
                     "send_message",
-                    json!({"to": "$child:0", "body": "#k:child-a3 One more thing: check the docs.", "mode": "queue"}),
+                    json!({"to": "$child:0", "content": "#k:child-a3 One more thing: check the docs.", "mode": "queue"}),
                 ),
                 tool(
                     "send_message",
-                    json!({"to": "$child:1", "body": "#k:child-b2 Add a summary line.", "mode": "steer"}),
+                    json!({"to": "$child:1", "content": "#k:child-b2 Add a summary line.", "mode": "steer"}),
                 ),
                 text("Asked both subagents one more thing."),
                 text("A subagent answered."),

@@ -1172,7 +1172,7 @@ async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
         &endpoint,
         &agent(
-            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny, attach: deny, list_runtimes: deny }",
+            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny, machine: deny }",
         ),
     );
     let session = fixture

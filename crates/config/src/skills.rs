@@ -182,14 +182,18 @@ fn parse_allowed_tools(value: &str) -> Result<Vec<SkillAllowedTool>, String> {
 }
 
 /// The permission action an `allowed-tools` name grants. The names of the
-/// tools Cookie Agent ships map case-insensitively (`Edit` grants `write`);
-/// any other name is the action itself, lowercased, so a skill can grant a
-/// runtime's own action.
+/// tools Cookie Agent ships map case-insensitively (`Edit` grants `write`),
+/// and so does `WebFetch`, as skills written for other agents name the web
+/// fetch tool; any other name is the action itself, lowercased, so a skill
+/// can grant a runtime's own action.
 fn tool_action(
     name: &str,
 ) -> Result<PermissionAction, cookie_agent_protocol::PermissionActionError> {
     if name.eq_ignore_ascii_case("edit") {
         return Ok(PermissionAction::WRITE);
+    }
+    if name.eq_ignore_ascii_case("webfetch") {
+        return Ok(PermissionAction::WEB_FETCH);
     }
     PermissionAction::new(name.to_ascii_lowercase())
 }
@@ -810,9 +814,9 @@ mod tests {
         assert_eq!(parsed[6].pattern.as_str(), "git commit -m *");
         assert_eq!(parsed[7].action, PermissionAction::MCP);
         assert_eq!(parsed[7].pattern.as_str(), "api(call *)");
-        assert_eq!(parsed[8].action, PermissionAction::WEBFETCH);
+        assert_eq!(parsed[8].action, PermissionAction::WEB_FETCH);
         assert_eq!(parsed[8].pattern.as_str(), "https://example.org/*");
-        assert_eq!(parsed[9].action, PermissionAction::WEBFETCH);
+        assert_eq!(parsed[9].action, PermissionAction::WEB_FETCH);
         assert_eq!(parsed[9].pattern.as_str(), "*");
 
         let passthrough =

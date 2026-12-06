@@ -62,7 +62,7 @@ async fn preview_matches_the_session_a_create_with_the_same_rules_produces() {
     let (fixture, selection) = custom_fixture();
     let rules = vec![
         rule(PermissionAction::BASH, "git log*", PermissionEffect::Allow),
-        rule(PermissionAction::WEBFETCH, "*", PermissionEffect::Deny),
+        rule(PermissionAction::WEB_FETCH, "*", PermissionEffect::Deny),
     ];
     let preview = fixture
         .engine
@@ -264,7 +264,7 @@ async fn an_overlay_rule_takes_a_runtime_selector_only_where_agent_documents_do(
     assert!(error.to_string().contains("`message@labpc`"), "{error}");
     for action in [
         PermissionAction::BASH,
-        PermissionAction::DELEGATE,
+        PermissionAction::SUBAGENT,
         PermissionAction::new("deploy").expect("action"),
     ] {
         set(action).await.expect("selector allowed");

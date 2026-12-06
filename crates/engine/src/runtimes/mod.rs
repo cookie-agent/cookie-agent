@@ -15,10 +15,10 @@
 //!    that the [`RuntimeRegistry`] opens from [`RuntimeTemplate`]s, one per
 //!    (runtime ID, capability, canonical workspace), shared by every session
 //!    attached to them. The built-in templates are the **global runtime** (ID `global`):
-//!    top-level MCP servers, plugins, and a `webfetch` declared
+//!    top-level MCP servers, plugins, and a `web_fetch` declared
 //!    `ToolCollision::Fallback`, no workspace, called in-process; and the
 //!    **local coding runtime** (ID `local`): `read`, `write`, `edit`, `bash`,
-//!    and `webfetch` in the daemon's working directory, reached over the
+//!    and `web_fetch` in the daemon's working directory, reached over the
 //!    runtime protocol (`remote`) in production.
 //!
 //! [`compose`] turns the sources' tools into published names, prefixing

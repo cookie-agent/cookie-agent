@@ -214,7 +214,7 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
             cookie_agent_protocol::PermissionEffect::Ask,
         ),
         (
-            PermissionAction::DELEGATE,
+            PermissionAction::SUBAGENT,
             "worker",
             cookie_agent_protocol::PermissionEffect::Ask,
         ),

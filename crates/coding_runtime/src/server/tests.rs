@@ -319,7 +319,7 @@ async fn opening_reports_identity_tools_and_project_skills_then_shuts_down() {
         .iter()
         .map(|tool| tool.name.as_str())
         .collect::<Vec<_>>();
-    assert_eq!(names, ["read", "write", "edit", "bash", "webfetch"]);
+    assert_eq!(names, ["read", "write", "edit", "bash", "web_fetch"]);
     assert_eq!(result.skills.skills.len(), 1);
     let skill = &result.skills.skills[0];
     assert!(skill.document.contains("Collect the changes."));

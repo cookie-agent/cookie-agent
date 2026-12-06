@@ -261,9 +261,9 @@ fn action_icon(action: &PermissionAction) -> &'static str {
         (PermissionAction::READ, ToolHint::FILE_READ),
         (PermissionAction::WRITE, ToolHint::FILE_WRITE),
         (PermissionAction::BASH, ToolHint::SHELL),
-        (PermissionAction::DELEGATE, ToolHint::DELEGATE),
+        (PermissionAction::SUBAGENT, ToolHint::DELEGATE),
         (PermissionAction::MESSAGE, ToolHint::MESSAGE),
-        (PermissionAction::WEBFETCH, ToolHint::FETCH),
+        (PermissionAction::WEB_FETCH, ToolHint::FETCH),
     ]
     .into_iter()
     .find(|(known, _)| known == action)
@@ -277,10 +277,10 @@ fn resource_noun(action: &PermissionAction) -> std::borrow::Cow<'static, str> {
         (PermissionAction::READ, "reads of paths"),
         (PermissionAction::WRITE, "writes to paths"),
         (PermissionAction::BASH, "bash commands"),
-        (PermissionAction::DELEGATE, "delegations to agents"),
+        (PermissionAction::SUBAGENT, "delegations to agents"),
         (PermissionAction::MESSAGE, "messages to sessions"),
         (PermissionAction::MCP, "MCP tools"),
-        (PermissionAction::WEBFETCH, "fetches of URLs"),
+        (PermissionAction::WEB_FETCH, "fetches of URLs"),
     ];
     known
         .into_iter()
@@ -788,9 +788,9 @@ fn render_form(
                     spans.push(Span::styled(
                         if form.action == PermissionAction::BASH {
                             "e.g. git log*"
-                        } else if form.action == PermissionAction::WEBFETCH {
+                        } else if form.action == PermissionAction::WEB_FETCH {
                             "e.g. https://docs.rs/*"
-                        } else if form.action == PermissionAction::DELEGATE
+                        } else if form.action == PermissionAction::SUBAGENT
                             || form.action == PermissionAction::MESSAGE
                         {
                             "e.g. explore"
@@ -874,10 +874,10 @@ pub(in crate::ui) fn sample_permissions() -> SessionPermissionGetResult {
                     rule("rm -rf *", Deny, AgentDocument),
                 ],
             ),
-            action(PermissionAction::DELEGATE, Allow, AgentDocument, vec![]),
+            action(PermissionAction::SUBAGENT, Allow, AgentDocument, vec![]),
             action(PermissionAction::MESSAGE, Deny, Default, vec![]),
             action(PermissionAction::MCP, Ask, AgentDocument, vec![]),
-            action(PermissionAction::WEBFETCH, Ask, SessionOverlay, vec![]),
+            action(PermissionAction::WEB_FETCH, Ask, SessionOverlay, vec![]),
         ],
         current_mode: None,
     }

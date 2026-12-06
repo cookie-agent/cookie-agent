@@ -21,7 +21,7 @@ async fn delegated_child_uses_description_title_without_title_agent() {
         scripted_server_with_delayed_response(bodies, usize::MAX).await;
     let (mut fixture, selection) = custom_fixture_with_endpoint_primary_and_internal(
         &endpoint,
-        "---\ndescription: Titled delegation parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nTest delegated titles.\n",
+        "---\ndescription: Titled delegation parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nTest delegated titles.\n",
         None,
         None,
         true,
@@ -742,7 +742,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
     let (mut fixture, selection) =
         custom_fixture_with_endpoint_primary_internal_concurrency_and_context(
             &endpoint,
-            "---\ndescription: Capped worker parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nDelegate capped work.\n",
+            "---\ndescription: Capped worker parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nDelegate capped work.\n",
             None,
             None,
             false,
@@ -890,7 +890,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
 /// tools (frozen context spec, section 6.2).
 #[tokio::test]
 async fn unchanged_instructions_are_not_announced_on_a_report_wake_or_after_a_restart() {
-    const PARENT: &str = "---\ndescription: Steady parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nDelegate steady work.\n";
+    const PARENT: &str = "---\ndescription: Steady parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nDelegate steady work.\n";
     const WORKER: &str = "---\ndescription: Steady worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions: {}\n---\nWork steadily.\n";
     fn announced(engine: &crate::Engine, session: cookie_agent_protocol::SessionId) -> usize {
         engine
@@ -1037,7 +1037,7 @@ async fn inherited_context_is_event_backed_and_deterministic_after_restart() {
     let (endpoint, responses, server) = scripted_channel_server(5).await;
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
         &endpoint,
-        "---\ndescription: Context delegation parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  write: allow\n  delegate:\n    worker: allow\n---\nTest inherited context.\n",
+        "---\ndescription: Context delegation parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  write: allow\n  subagent:\n    worker: allow\n---\nTest inherited context.\n",
     );
     fixture.engine.register_tool_provider(
         crate::ToolLayer::Base,
@@ -1205,7 +1205,7 @@ async fn background_delegate_permission_approval_gates_child_admission() {
     let (endpoint, captured) = scripted_background_delegation_server().await;
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
         &endpoint,
-        "---\ndescription: Approval-gated delegation agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: ask\n---\nTest approval-gated delegation.\n",
+        "---\ndescription: Approval-gated delegation agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: ask\n---\nTest approval-gated delegation.\n",
     );
     fixture.engine.register_tool_provider(
         crate::ToolLayer::Base,
@@ -1307,7 +1307,7 @@ async fn tree_permission_mode_gates_child_and_survives_child_eviction() {
         ))
         .expect("parent completion response");
 
-    let primary = "---\ndescription: Tree mode parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nDelegate work.\n";
+    let primary = "---\ndescription: Tree mode parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nDelegate work.\n";
     let worker = "---\ndescription: Tree mode worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  write: ask\n---\nWrite work.\n";
     let (fixture, selection) =
         custom_fixture_with_endpoint_primary_internal_concurrency_and_context(

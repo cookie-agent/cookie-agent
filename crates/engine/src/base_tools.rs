@@ -226,7 +226,7 @@ mod tests {
         for name in ["delegate_subagent", "read_subagent_result"] {
             assert_eq!(
                 DelegateToolProvider::get_permission_name(name).unwrap(),
-                Some("delegate")
+                Some("subagent")
             );
         }
     }

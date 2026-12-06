@@ -33,10 +33,10 @@ block under the system prompt in the TUI transcript.
 | [`write`](#write) | `write` |
 | [`edit`](#edit) | `write` |
 | [`bash`](#bash) | `bash` |
-| [`webfetch`](#webfetch) | `webfetch` |
+| [`web_fetch`](#web_fetch) | `web_fetch` |
 | [`skill`](#skill) | *none* |
-| [`delegate_subagent`](#delegate_subagent) | `delegate` |
-| [`read_subagent_result`](#read_subagent_result) | `delegate` |
+| [`delegate_subagent`](#delegate_subagent) | `subagent` |
+| [`read_subagent_result`](#read_subagent_result) | `subagent` |
 | [`send_message`](#send_message) | `message` |
 | [`goal_read`](#goal_read) | *none* |
 | [`goal_create`](#goal_create) | *none* |
@@ -50,10 +50,10 @@ block under the system prompt in the TUI transcript.
 | [`memory_write`](#memory_write) | `memory_write` |
 | [`memory_edit`](#memory_edit) | `memory_write` |
 | [`memory_delete`](#memory_delete) | `memory_write` |
-| [`list_runtimes`](#list_runtimes) | `list_runtimes` |
+| [`list_runtimes`](#list_runtimes) | *none* |
 | [`list_agents`](#list_agents) | *none* |
-| [`attach_machine`](#attach_machine) | `attach` |
-| [`detach_machine`](#detach_machine) | `attach` |
+| [`attach_machine`](#attach_machine) | `machine` |
+| [`detach_machine`](#detach_machine) | `machine` |
 | [`transfer`](#transfer) | `write` |
 | [`cron_create`](#cron_create) | `cron` |
 | [`cron_list`](#cron_list) | *none* |
@@ -84,7 +84,7 @@ declaration.
 
 | Tools | Eligibility | Coordination |
 |---|---|---|
-| `read`, `read_artifact`, `bash`, `webfetch`, `stop_background` | Parallel | Each call owns its execution and streaming state. |
+| `read`, `read_artifact`, `bash`, `web_fetch`, `stop_background` | Parallel | Each call owns its execution and streaming state. |
 | `write`, `edit` | Parallel | Matching prepared serialization keys serialize mutations to the same target. |
 | `delegate_subagent` | Parallel | Delegate admission serializes durable child reservation and session creation internally. |
 | `send_message` | Parallel | Message acceptance serializes guard checks and the durable append inside the recipient actor. |
@@ -109,7 +109,7 @@ A failed tool call terminates with a failure code and a message for the model:
 | `permission_denied` | A permission rule denied the call. |
 | `runtime_unavailable` | The runtime or MCP server that owns the tool is reconnecting or dropped during the call. The call is not retried for the model; the tool stays published while its owner reconnects. |
 | `unsupported_platform` | The tool cannot run on this platform. |
-| `invalid_url`, `redirect_error`, `timeout`, `transport_error`, `unsupported_content_type` | `webfetch` failures (see [Webfetch](#webfetch)). |
+| `invalid_url`, `redirect_error`, `timeout`, `transport_error`, `unsupported_content_type` | `web_fetch` failures (see [Webfetch](#web_fetch)). |
 
 ## Cancelling a run
 
@@ -127,7 +127,7 @@ has in the foreground at once, and each call ends as `cancelled`:
 - **An MCP tool** stops waiting and sends the server
   `notifications/cancelled` for the request, as a call that reaches
   `timeout_ms` does.
-- **`webfetch`** drops its request.
+- **`web_fetch`** drops its request.
 - **A foreground `delegate_subagent`** stops waiting; its subagent keeps
   running and reports its turn (see [Background calls](#background-calls)).
   Its result says so: ``The user interrupted this run. Subagent `<handle>`
@@ -598,12 +598,12 @@ the first declared stream (`stdout`, then `stderr`) that outgrew its preview
 and was kept as an artifact. When neither stream was kept (both fit their
 previews), the model's output holds everything and `full` is absent.
 
-## `webfetch`
+## `web_fetch`
 
-<!-- generated: tool webfetch -->
+<!-- generated: tool web_fetch -->
 
 ```text
-webfetch(raw?: boolean, url: string)
+web_fetch(raw?: boolean, url: string)
 ```
 
 Description sent to the model:
@@ -680,7 +680,7 @@ Errors distinguish `invalid_url`, `redirect_error`, `timeout`,
 
 ### Display
 
-| | `webfetch` |
+| | `web_fetch` |
 |---|---|
 | Hint | `fetch` |
 | Title | `Fetch <url>` |
@@ -1102,7 +1102,7 @@ tools instead of in the system prompt.
 | `messaging` | [`send_message`](#send_message) | no | Messages between agents, in a session tree or across trees. |
 | `runtimes` | [`list_runtimes`](#list_runtimes) | yes | The runtimes this session can work through: the machines and capabilities a subagent can be started on. |
 | `skills` | [`skill`](#skill) | no | Skills: packaged instructions for a kind of task, loaded by name. |
-| `web` | [`webfetch`](#webfetch) | no | Fetching web pages. |
+| `web` | [`web_fetch`](#web_fetch) | no | Fetching web pages. |
 | `webhooks` | [`webhook_create`](#webhook_create), [`webhook_list`](#webhook_list), [`webhook_update`](#webhook_update), [`webhook_delete`](#webhook_delete) | yes | Webhooks: URLs that turn incoming HTTP requests into messages in this session, a subagent's, or new sessions. |
 
 <!-- /generated -->
@@ -1492,7 +1492,7 @@ Description sent to the model:
 Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume`, or send it a message.
 ```
 
-Only when the agent can delegate to at least one subagent at this depth. The `agent_type` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `delegate@<runtime>`.
+Only when the agent can delegate to at least one subagent at this depth. The `agent_type` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `subagent@<runtime>`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1722,7 +1722,7 @@ Calls use the `message` permission action. The resource label is the
 recipient's relationship to the sender — `parent`, `child`, `sibling`, `*`
 for any other same-tree peer, or `other_tree` for a session in another tree —
 derived from stored session-origin metadata. For an agent document without a
-`message` key, `other_tree` follows a root run's `delegate` rules, as its `*`
+`message` key, `other_tree` follows a root run's `subagent` rules, as its `*`
 default does, and asks for a delegated run.
 Messaging is deny-by-default and the tool is hidden until an agent document or
 session overlay declares a `message` `allow` or `ask` rule. Denied calls use
@@ -2125,7 +2125,7 @@ Description sent to the model:
 List the daemon's machines and runtimes, as they are now: each runtime's capabilities, whether it is connected or starts when used, its home directory, the ACP agents it offers (external agents such as Claude Code), and this session's own attachments on it. Name a runtime capability from here, as `<runtime_id>/<capability_id>`, in `attach_machine` to work on it in this session, or in `delegate_subagent`'s `capabilities` to start a subagent there. A runtime that connects later shows up on the next call.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `list_runtimes` hides it. `primary` and `all` agents are allowed it by default; any other agent asks.
+Only when the session has the `global` runtime attached and the run is offered `attach_machine` or `delegate_subagent`. It needs no rule of its own and never asks.
 
 ??? note "Parameters JSON Schema"
 
@@ -2255,7 +2255,7 @@ Description sent to the model:
 Attach a machine to this session: one runtime capability from `list_runtimes`, written `<runtime_id>/<capability_id>` (e.g. `labpc/coding`), at `workspace` when the capability takes one. Its tools join this session at once, and the result says where they run: the machine, its home, the workspace, and the workspace's AGENTS.md. A machine offers each tool once: a second directory on a machine already attached is reached by absolute path, or by detaching the first.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `attach` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `attach@<runtime>`, with the workspace as resource.
+Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -2309,7 +2309,7 @@ Description sent to the model:
 Detach a machine's runtime capability from this session, written `<runtime_id>/<capability_id>` as `attach_machine` took it. Its tools leave the session; refused while one of its background calls still runs.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `attach` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `attach@<runtime>`, with the workspace as resource.
+Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

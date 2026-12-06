@@ -73,7 +73,9 @@ impl RuntimesTool {
             // Its one output is bounded only by the event size limit.
             result_truncation: ToolResultTruncationPolicy::OptOut,
             name: LIST_RUNTIMES.into(),
-            permission_name: Some(PermissionAction::LIST_RUNTIMES.as_str().to_owned()),
+            // It comes with the machine or subagent tools and declares no
+            // permission of its own (tool naming spec, rule 15).
+            permission_name: None,
             description: DESCRIPTION.into(),
             parameters: schema::<ListRuntimesArgs>(),
         }
@@ -120,7 +122,7 @@ impl ToolProvider for RuntimesTool {
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         check_name(tool_name)?;
-        Ok(Some("list_runtimes"))
+        Ok(None)
     }
 
     fn get_permission_resource(
@@ -129,7 +131,7 @@ impl ToolProvider for RuntimesTool {
         _arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
         check_name(name)?;
-        Ok((Some("list_runtimes"), Some(RESOURCE_LABEL.to_owned())))
+        Ok((None, None))
     }
 
     fn get_display_argument(
@@ -162,7 +164,7 @@ impl ToolProvider for RuntimesTool {
         let engine = self.engine()?;
         let args: ListRuntimesArgs = parse_args(LIST_RUNTIMES, call.arguments)?;
         let resource = prepared_resource(
-            PermissionAction::LIST_RUNTIMES,
+            PermissionAction::MACHINE,
             "runtimes",
             RESOURCE_LABEL.as_bytes(),
             RESOURCE_LABEL.as_bytes(),
@@ -172,7 +174,7 @@ impl ToolProvider for RuntimesTool {
         let operation = prepared_operation(
             LIST_RUNTIMES,
             &args,
-            vec![(PermissionAction::LIST_RUNTIMES, "list")],
+            vec![(PermissionAction::MACHINE, "list")],
             vec![resource],
             &ctx.context_bytes(),
         )?;

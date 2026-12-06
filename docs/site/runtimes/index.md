@@ -3,7 +3,7 @@
 A *runtime* is where a session's tools run. It offers one or more
 *capabilities*, and a session attaches each one it uses separately. The
 daemon's built-in `local` runtime offers `coding` (`read`, `write`, `edit`,
-`bash`, `webfetch`) for any directory on the daemon's machine, and the
+`bash`, `web_fetch`) for any directory on the daemon's machine, and the
 `global` runtime offers `global`: top-level MCP servers and plugins. Other
 runtimes run elsewhere, typically on another machine, so a session on your
 laptop can read, edit, and run commands in a repository on that machine. The
@@ -39,8 +39,8 @@ name and tools.
 
 | Runtime | Capability | Workspace | Offers |
 |---|---|---|---|
-| `global` | `global` | none | top-level MCP servers, plugins, the [memory](../sessions/memory.md) tools, the fallback `webfetch` |
-| `local` | `coding` | any directory on the daemon's machine; the daemon's own directory when none is named | `read`, `write`, `edit`, `bash`, `webfetch`, project skills, `AGENTS.md` |
+| `global` | `global` | none | top-level MCP servers, plugins, the [memory](../sessions/memory.md) tools, the fallback `web_fetch` |
+| `local` | `coding` | any directory on the daemon's machine; the daemon's own directory when none is named | `read`, `write`, `edit`, `bash`, `web_fetch`, project skills, `AGENTS.md` |
 | [`cookie runtime serve`](templates.md#cookie-runtime-serve) | `coding` | any directory on its machine, or under its `--root` directories | the same |
 
 ## Instances and workspaces

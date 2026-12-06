@@ -354,7 +354,7 @@ async fn terminal_resume_obeys_the_same_background_slot_and_queue_accounting() {
     let (endpoint, resume_id, queued, release, server) = scripted_queued_resume_server().await;
     let (fixture, selection) = custom_fixture_with_endpoint_primary_internal_and_concurrency(
         &endpoint,
-        "---\ndescription: Queued resume parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nTest queued resume.\n",
+        "---\ndescription: Queued resume parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nTest queued resume.\n",
         None,
         None,
         false,
@@ -514,7 +514,7 @@ async fn queued_terminal_resume_cancel_is_durable() {
     let (endpoint, resume_id, queued, _release, server) = scripted_queued_resume_server().await;
     let (fixture, selection) = custom_fixture_with_endpoint_primary_internal_and_concurrency(
         &endpoint,
-        "---\ndescription: Cancel queued resume parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    worker: allow\n---\nTest queued resume cancellation.\n",
+        "---\ndescription: Cancel queued resume parent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nTest queued resume cancellation.\n",
         None,
         None,
         false,

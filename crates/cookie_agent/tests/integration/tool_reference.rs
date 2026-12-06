@@ -73,7 +73,7 @@ fn availability(name: &str) -> Option<&'static str> {
              `agent_type` enum lists those subagents; this page shows a placeholder. \
              `capabilities` exists only in a root session with the `global` runtime attached: \
              optional, as shown, when the root has other attachments too, and required when it \
-             has only `global`. Each runtime it names is checked as `delegate@<runtime>`."
+             has only `global`. Each runtime it names is checked as `subagent@<runtime>`."
         }
         "read_subagent_result" => {
             "Only when the agent can delegate to at least one subagent at this depth."
@@ -95,9 +95,9 @@ fn availability(name: &str) -> Option<&'static str> {
              memory, `agent://<agent>`, without asking by default."
         }
         "list_runtimes" => {
-            "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
-             `list_runtimes` hides it. `primary` and `all` agents are allowed it by default; \
-             any other agent asks."
+            "Only when the session has the `global` runtime attached and the run is offered \
+             `attach_machine` or `delegate_subagent`. It needs no rule of its own and never \
+             asks."
         }
         "list_agents" => {
             "Only when the session has the `global` runtime attached and the run is offered \
@@ -111,8 +111,8 @@ fn availability(name: &str) -> Option<&'static str> {
         }
         "attach_machine" | "detach_machine" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
-             `attach` hides them. A root run of any agent but an internal one is allowed them \
-             by default; a delegated run asks. Each call is checked as `attach@<runtime>`, with \
+             `machine` hides them. A root run of any agent but an internal one is allowed them \
+             by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with \
              the workspace as resource."
         }
         "transfer" => {

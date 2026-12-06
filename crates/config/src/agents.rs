@@ -845,7 +845,7 @@ fn validate_agent_document(
     if permission_rules > MAX_LIST {
         return Err(ConfigError::AgentLimit(document.id.clone()));
     }
-    let delegate_key = PermissionKey::any(PermissionAction::DELEGATE);
+    let delegate_key = PermissionKey::any(PermissionAction::SUBAGENT);
     if let Some(delegate) = frontmatter.permissions.get(&delegate_key) {
         let rules = delegate.rules(&delegate_key);
         // Expanded targets land in AgentDescriptor and FrozenDelegationPolicy,

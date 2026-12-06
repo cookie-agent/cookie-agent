@@ -259,10 +259,10 @@ user.
 
 ## Web fetching
 
-`webfetch` requests run with the Cookie Agent process's network access and
+`web_fetch` requests run with the Cookie Agent process's network access and
 inherited proxy environment. Permission policy checks only the exact initial
 URL, including its query string; redirect destinations are not re-checked, and
 there is no SSRF protection, host or IP blocklist, or DNS pinning. A broad
 pattern therefore authorizes requests to any reachable host, including local
-network services — scope `webfetch` rules accordingly. See the
-[tool reference](../reference/tools.md#webfetch).
+network services — scope `web_fetch` rules accordingly. See the
+[tool reference](../reference/tools.md#web_fetch).

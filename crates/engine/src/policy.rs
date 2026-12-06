@@ -163,7 +163,7 @@ impl FrozenRunPolicy {
     pub(crate) fn names_unknown_target(&self, target: &protocol::AgentId) -> bool {
         self.registry.get(target).is_none()
             && self.agent.permissions.iter().any(|rule| {
-                rule.action == protocol::PermissionAction::DELEGATE
+                rule.action == protocol::PermissionAction::SUBAGENT
                     && rule.effect != protocol::PermissionEffect::Deny
                     && rule.resource.as_str() == target.as_str()
             })

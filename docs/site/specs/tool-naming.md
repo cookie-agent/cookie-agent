@@ -1,6 +1,6 @@
 # Consistent tool, parameter, and permission names
 
-Status: **approved** (2026-12-06), being implemented (phase 1 done), with
+Status: **approved** (2026-12-06), being implemented (phases 1 and 2 done), with
 the user's decisions of 2026-12-06 in [section 9](#9-decisions). Three
 phases: the tool surface (no protocol change), permission names with
 history format 4, and client protocol 2.0.0 for the cron and webhook wire
@@ -221,6 +221,24 @@ the JSON lines that, in every object with an `action` member and an
 action is `list_runtimes`. Nothing else in a line changes. A golden
 `history/4/` recording joins the older formats.
 
+The ACP scenario's golden recorder had stopped working before format 4,
+on `main` too: the agent's own wake came 0.3 s after a turn, while the
+session's run was still open, which takes the wake in instead of recording
+it. It now wakes after 1.5 s, and `history/4/` holds every scenario.
+
+Recording it surfaced a bug the format-3 ACP tree never reached: after a
+checkpoint with `context_fresh` (an agent switch's handoff, which keeps no
+recent tail), assembly from the whole log still put the earlier
+`memory_loaded` before the conversation, while assembly from the model
+context did not. `latest_memory_position` now skips a snapshot at or before
+what a fresh checkpoint in the latest run summarized, as `AGENTS.md` already
+did; `STATE_VERSION` rises to 14 with the new golden digest. Tests that read
+the newest golden trees by session ID follow format 4's IDs; the two that
+need a checkpoint pinning what precedes its window (a current build's
+checkpoint composes the context afresh and pins none) read format 3's
+`coding` log converted. The format-4 trees keep no session `state.json`,
+as format 3's did not.
+
 `crons.json` and `webhooks.json` hold permission rules in their new-session
 templates. They are not migrated (only session logs are); none on the one
 install holds a rule.
@@ -242,7 +260,12 @@ installed, since a daemon refreshes the official agents within a day and an
 older one would not know the new names (`requires_cookie` removes an agent
 an older daemon cannot use rather than keeping its old version).
 
-### 5.5 Older runtimes
+### 5.5 Skills
+
+A skill's `allowed-tools` names tools as other agents do: `WebFetch` keeps
+granting `web_fetch`, as `Edit` grants `write`.
+
+### 5.6 Older runtimes
 
 A runtime built before phase 1 (a dial-in or template runtime on another
 machine) still offers `webfetch` under the `webfetch` permission. Its tool

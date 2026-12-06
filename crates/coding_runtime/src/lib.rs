@@ -1,5 +1,5 @@
 //! The coding runtime's tools for cookie-agent client protocol 1.37: `read`, `write`,
-//! `edit`, `bash`, and `webfetch`, prepared against the workspace of the
+//! `edit`, `bash`, and `web_fetch`, prepared against the workspace of the
 //! runtime that offers them. They implement the `cookie_agent_runtime_api`
 //! contract and never depend on the engine.
 
@@ -289,7 +289,7 @@ impl BuiltinTools {
     }
 }
 
-/// Runtime options for the daemon: the global runtime's fallback `webfetch`
+/// Runtime options for the daemon: the global runtime's fallback `web_fetch`
 /// and a local coding runtime at `workspace` offering [`BuiltinTools`],
 /// served in this process through the runtime protocol. Open the engine with
 /// `Engine::open_async`.
@@ -321,7 +321,7 @@ impl ToolProvider for BuiltinTools {
     }
 
     fn tool_group(&self, tool: &str) -> Option<cookie_agent_runtime_api::ToolGroup> {
-        Some(if tool == "webfetch" {
+        Some(if tool == "web_fetch" {
             webfetch::WebfetchTool::GROUP
         } else {
             Self::GROUP
@@ -344,7 +344,7 @@ impl ToolProvider for BuiltinTools {
             "write" => write::WriteTool::get_permission_name(tool_name),
             "edit" => edit::EditTool::get_permission_name(tool_name),
             "bash" => bash::BashTool::get_permission_name(tool_name),
-            "webfetch" => webfetch::WebfetchTool::get_permission_name(tool_name),
+            "web_fetch" => webfetch::WebfetchTool::get_permission_name(tool_name),
             _ => Err(tool_error(format!("unknown built-in tool `{tool_name}`"))),
         }
     }
@@ -359,7 +359,7 @@ impl ToolProvider for BuiltinTools {
             "write" => self.write.get_permission_resource(name, arguments),
             "edit" => self.edit.get_permission_resource(name, arguments),
             "bash" => self.bash.get_permission_resource(name, arguments),
-            "webfetch" => self.webfetch.get_permission_resource(name, arguments),
+            "web_fetch" => self.webfetch.get_permission_resource(name, arguments),
             _ => Err(tool_error(format!("unknown built-in tool `{name}`"))),
         }
     }
@@ -374,7 +374,7 @@ impl ToolProvider for BuiltinTools {
             "write" => self.write.get_display_argument(name, arguments),
             "edit" => self.edit.get_display_argument(name, arguments),
             "bash" => self.bash.get_display_argument(name, arguments),
-            "webfetch" => self.webfetch.get_display_argument(name, arguments),
+            "web_fetch" => self.webfetch.get_display_argument(name, arguments),
             _ => Err(tool_error(format!("unknown built-in tool `{name}`"))),
         }
     }
@@ -385,7 +385,7 @@ impl ToolProvider for BuiltinTools {
             "write" => self.write.presentation(call),
             "edit" => self.edit.presentation(call),
             "bash" => self.bash.presentation(call),
-            "webfetch" => self.webfetch.presentation(call),
+            "web_fetch" => self.webfetch.presentation(call),
             _ => cookie_agent_runtime_api::tool_title_only(&call.name),
         }
     }
@@ -400,7 +400,7 @@ impl ToolProvider for BuiltinTools {
             "write" => self.write.prepare(ctx, call).await,
             "edit" => self.edit.prepare(ctx, call).await,
             "bash" => self.bash.prepare(ctx, call).await,
-            "webfetch" => self.webfetch.prepare(ctx, call).await,
+            "web_fetch" => self.webfetch.prepare(ctx, call).await,
             _ => Err(tool_error(format!("unknown built-in tool `{}`", call.name))),
         }
     }

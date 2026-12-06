@@ -221,7 +221,7 @@ async fn an_untitled_acp_session_asks_for_its_title_without_a_pass() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegation_and_a_compaction_read_only_their_own_run() {
     crate::session::skip_reference_fold();
-    let document = "---\ndescription: Fixture\nmode: all\nacp: {}\npermissions:\n  delegate: { fixture: allow }\n---\nReview.\n";
+    let document = "---\ndescription: Fixture\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\nReview.\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
@@ -263,7 +263,7 @@ async fn a_delegation_and_a_compaction_read_only_their_own_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_of_a_run_the_child_let_go_of_is_still_delivered() {
     crate::session::skip_reference_fold();
-    let document = "---\ndescription: Fixture\nmode: all\nacp: {}\npermissions:\n  delegate: { fixture: allow }\n---\nReview.\n";
+    let document = "---\ndescription: Fixture\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\nReview.\n";
     let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
@@ -902,7 +902,7 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
 }
 
 fn golden_acp_session() -> SessionId {
-    "01a1b46f-2d5c-7df2-85cb-827811e29929".parse().unwrap()
+    "01a24d99-29dd-76b0-8a34-775a84be7fe9".parse().unwrap()
 }
 
 fn golden_acp_root() -> std::path::PathBuf {

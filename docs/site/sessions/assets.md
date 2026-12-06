@@ -119,8 +119,10 @@ deleted asset showed, it says it was deleted.
 ## Permissions
 
 The tools check the `asset` action, whose resource is what a call does:
-`read` (`asset_read`, `asset_list`, and an `<attach asset/>` tag), `write`
-(`asset_write`), or `delete` (`asset_delete`). A root run is allowed them
+`read` (`asset_read` and an `<attach asset/>` tag), `write`
+(`asset_write`), or `delete` (`asset_delete`). `asset_list` declares no
+action: it is offered with the other asset tools, never asks, and lists
+assets only when `read` is allowed or asks. A root run is allowed them
 all by default, and a subagent is denied them, so its asset tools are
 hidden unless its agent document grants them:
 

@@ -15,7 +15,7 @@ fn agent(mode: &str, permissions: &str) -> String {
 }
 
 fn delegating_to(target: &str) -> String {
-    agent("primary", &format!("\n  delegate:\n    {target}: allow"))
+    agent("primary", &format!("\n  subagent:\n    {target}: allow"))
 }
 
 fn path(path: &str) -> ConfigPath {

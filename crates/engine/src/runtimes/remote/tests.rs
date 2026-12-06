@@ -377,7 +377,7 @@ async fn streamed_output_crosses_the_protocol() {
         .into_iter()
         .map(|spec| spec.name)
         .collect::<Vec<_>>();
-    assert_eq!(names, ["read", "write", "edit", "bash", "webfetch"]);
+    assert_eq!(names, ["read", "write", "edit", "bash", "web_fetch"]);
     let prepared = prepare(
         &provider,
         &started,
@@ -1057,7 +1057,7 @@ async fn the_local_runtime_runs_behind_the_protocol() {
     assert!(engine.inner.runtimes.local().connection().is_some());
     let session = engine.create_session(selection).unwrap().session_id;
     let composition = engine.compose_session_tools(session, |_, _| true).unwrap();
-    for name in ["read", "write", "edit", "bash", "webfetch"] {
+    for name in ["read", "write", "edit", "bash", "web_fetch"] {
         let tool = composition.get(name).expect(name);
         assert_eq!(
             tool.source.origin.runtime().map(|runtime| runtime.id()),

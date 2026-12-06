@@ -35,7 +35,7 @@ use super::{EventLog, EventLogError, LineReader, blobs, stored_line};
 
 /// The session every synthetic log is: the golden ACP scenario's, whose creation
 /// it starts with.
-pub const SESSION: &str = "01a1b46f-0f55-7ba3-86e8-f8d942e26916";
+pub const SESSION: &str = "01a24d98-c180-7b63-aad8-eb6eded2224e";
 
 /// How long a synthetic log is, and what it holds per run. The defaults of
 /// [`Self::largest_times`] are this store's largest log, 12.5 MB of 7,033 records,
@@ -222,7 +222,7 @@ impl Templates {
         let acp = root.join("acp").join(SESSION).join("events.jsonl");
         let compaction = root
             .join("native-compaction")
-            .join("01a1b355-0fa9-7c93-a8ee-c51cff73938d")
+            .join("01a24d8b-96a2-7b13-89ae-615218ff09ac")
             .join("events.jsonl");
         let order = if native {
             [&compaction, &acp]
@@ -230,12 +230,15 @@ impl Templates {
             [&acp, &compaction]
         };
         for log in order {
-            Self::read_log(log, &mut templates);
+            // An internal agent's records come from the native model's log
+            // whole: the ACP scenario's handoff summary has no usage record.
+            let skip = if log == &acp { "internal_agent_" } else { "\0" };
+            Self::read_log(log, skip, &mut templates);
         }
         Self(templates)
     }
 
-    fn read_log(path: &Path, templates: &mut HashMap<String, Value>) {
+    fn read_log(path: &Path, skip: &str, templates: &mut HashMap<String, Value>) {
         let blob_dir = blobs::tree_blob_dir(path);
         let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
         let bytes = fs::read(path).expect("a golden log");
@@ -253,7 +256,9 @@ impl Templates {
                     .expect("a golden line holds a record");
                 let value = to_stored_value(&record.payload);
                 let kind = value["type"].as_str().expect("a payload's type").to_owned();
-                templates.entry(kind).or_insert(value);
+                if !kind.starts_with(skip) {
+                    templates.entry(kind).or_insert(value);
+                }
             }
         });
     }
@@ -1200,7 +1205,7 @@ mod tests {
         // narrows to its own context once written.
         let latest = *checkpoints.last().expect("a checkpoint");
         let tip = log.physical_tip_seq();
-        let fork_session: SessionId = "01a1b46f-0f55-7ba3-86e8-f8d942e26917"
+        let fork_session: SessionId = "01a24d98-c180-7b63-aad8-eb6eded2224f"
             .parse()
             .expect("a session");
         let fork_path = directory
@@ -1430,7 +1435,7 @@ mod tests {
         let through = window / 3;
         // A fork of the log through there, written whole and opened.
         let authority = WriteAuthority::new();
-        let fork_session: SessionId = "01a1b46f-0f55-7ba3-86e8-f8d942e26917"
+        let fork_session: SessionId = "01a24d98-c180-7b63-aad8-eb6eded2224f"
             .parse()
             .expect("a session");
         let prefix = log

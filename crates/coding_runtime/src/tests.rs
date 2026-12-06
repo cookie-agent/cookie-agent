@@ -23,8 +23,8 @@ fn static_permission_names_cover_every_builtin_tool() {
     );
     assert_eq!(BashTool::get_permission_name("bash").unwrap(), Some("bash"));
     assert_eq!(
-        BuiltinTools::get_permission_name("webfetch").unwrap(),
-        Some("webfetch")
+        BuiltinTools::get_permission_name("web_fetch").unwrap(),
+        Some("web_fetch")
     );
     assert!(BuiltinTools::get_permission_name("read_tool_result").is_err());
     assert!(BuiltinTools::get_permission_name("grep").is_err());
@@ -51,7 +51,7 @@ fn builtin_tools_do_not_expose_grep_or_glob() {
         .into_iter()
         .map(|tool| tool.name)
         .collect::<Vec<_>>();
-    assert_eq!(names, ["read", "write", "edit", "bash", "webfetch"]);
+    assert_eq!(names, ["read", "write", "edit", "bash", "web_fetch"]);
     for name in ["grep", "glob"] {
         let arguments = serde_json::json!({});
         assert!(

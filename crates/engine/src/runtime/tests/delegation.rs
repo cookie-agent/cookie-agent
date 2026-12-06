@@ -37,7 +37,7 @@ async fn wildcard_delegation_pattern_spawns_matching_subagent() {
     // `sub-*` delegation validates statically against known subagents and
     // expands into frozen targets, so the scripted delegate call to
     // `sub-worker` spawns and completes like a concrete rule.
-    let primary = "---\ndescription: Wildcard owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    sub-*: allow\n---\nWildcard owner prompt.\n";
+    let primary = "---\ndescription: Wildcard owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    sub-*: allow\n---\nWildcard owner prompt.\n";
     let worker = "---\ndescription: Wildcard worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions: {}\n---\nWorker prompt.\n";
     let (endpoint, responses, captured) = scripted_channel_server(3).await;
     responses
@@ -834,7 +834,7 @@ async fn missing_child_after_reservation_terminalizes_delegation_and_parent_tool
 
 #[tokio::test]
 async fn delegated_children_inherit_the_root_attachments() {
-    let primary = "---\ndescription: Inheriting owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  delegate:\n    sub-*: allow\n---\nInheriting owner prompt.\n";
+    let primary = "---\ndescription: Inheriting owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    sub-*: allow\n---\nInheriting owner prompt.\n";
     let worker = "---\ndescription: Inheriting worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions: {}\n---\nWorker prompt.\n";
     let (endpoint, responses, captured) = scripted_channel_server(3).await;
     for (trigger, body) in [

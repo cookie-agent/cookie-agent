@@ -31,9 +31,9 @@ fn client() -> Result<&'static reqwest::Client, ToolError> {
     Ok(CLIENT.get_or_init(|| client))
 }
 
-/// The `webfetch` tool. A coding runtime offers it as a regular tool; the
+/// The `web_fetch` tool. A coding runtime offers it as a regular tool; the
 /// global runtime offers it as a fallback that is hidden whenever a coding
-/// runtime's `webfetch` is published. Both declare the same parameters, so
+/// runtime's `web_fetch` is published. Both declare the same parameters, so
 /// which one the model sees makes no difference to it.
 #[derive(Debug)]
 pub struct WebfetchTool {
@@ -41,7 +41,7 @@ pub struct WebfetchTool {
 }
 
 impl WebfetchTool {
-    /// The coding runtime's `webfetch`.
+    /// The coding runtime's `web_fetch`.
     #[must_use]
     pub const fn coding() -> Self {
         Self {
@@ -49,7 +49,7 @@ impl WebfetchTool {
         }
     }
 
-    /// The global runtime's fallback `webfetch`.
+    /// The global runtime's fallback `web_fetch`.
     #[must_use]
     pub const fn global_fallback() -> Self {
         Self {
@@ -80,7 +80,7 @@ impl WebfetchArgs {
 }
 
 impl WebfetchTool {
-    /// The group of `webfetch`, apart from `coding` so a session can keep
+    /// The group of `web_fetch`, apart from `coding` so a session can keep
     /// one without the other.
     pub const GROUP: cookie_agent_runtime_api::ToolGroup =
         cookie_agent_runtime_api::ToolGroup::new("web", "Fetching web pages.");
@@ -105,8 +105,8 @@ impl ToolProvider for WebfetchTool {
             background_default: false,
             collision: self.collision,
             output: Default::default(),
-            name: "webfetch".into(),
-            permission_name: Some("webfetch".into()),
+            name: "web_fetch".into(),
+            permission_name: Some("web_fetch".into()),
             description: "Fetch an HTTP or HTTPS URL. Output has final_url, status_code, content_type, and truncated header lines, a blank line, then the text body. Returns HTML as plaintext unless raw is true; other text passes through. Use `read_artifact` with the artifact a truncation hint names to page retained output, including the body.".into(),
             parameters: schema::<WebfetchArgs>(),
             concurrency: cookie_agent_runtime_api::ToolConcurrency::Parallel,
@@ -115,10 +115,10 @@ impl ToolProvider for WebfetchTool {
     }
 
     fn get_permission_name(name: &str) -> Result<Option<&'static str>, ToolError> {
-        if name != "webfetch" {
-            return Err(tool_error("webfetch provider received another tool"));
+        if name != "web_fetch" {
+            return Err(tool_error("web_fetch provider received another tool"));
         }
-        Ok(Some("webfetch"))
+        Ok(Some("web_fetch"))
     }
 
     fn get_permission_resource(
@@ -138,7 +138,7 @@ impl ToolProvider for WebfetchTool {
         arguments: &serde_json::Value,
     ) -> Result<String, ToolError> {
         let (_, resource) = self.get_permission_resource(name, arguments)?;
-        Ok(resource.expect("webfetch has a URL resource"))
+        Ok(resource.expect("web_fetch has a URL resource"))
     }
 
     fn presentation(&self, call: &ToolCall) -> PreparedPresentation {
@@ -306,7 +306,7 @@ impl PreparedExecutor for WebfetchArgs {
         let result = tokio::select! {
             result = self.fetch() => result,
             () = context.cancellation.cancelled() => {
-                Err(ToolError::execution("webfetch cancelled"))
+                Err(ToolError::execution("web_fetch cancelled"))
             }
         };
         result.map(cookie_agent_runtime_api::ToolCompletion::single)
@@ -577,7 +577,7 @@ mod tests {
     fn the_call_shows_its_link() {
         let presentation = WebfetchTool::coding().presentation(&ToolCall {
             id: ToolCallId::new_v7(),
-            name: "webfetch".into(),
+            name: "web_fetch".into(),
             arguments: serde_json::json!({"url": "https://example.com/a", "raw": true}),
         });
         assert_eq!(presentation.title.as_str(), "Fetch https://example.com/a");
@@ -624,7 +624,7 @@ mod tests {
                 },
                 ToolCall {
                     id: ToolCallId::new_v7(),
-                    name: "webfetch".into(),
+                    name: "web_fetch".into(),
                     arguments,
                 },
             )
@@ -670,7 +670,7 @@ mod tests {
         let prepared = prepare(serde_json::json!({"url":url})).await.unwrap();
         let prepared = crate::identified(
             &WebfetchTool::coding(),
-            "webfetch",
+            "web_fetch",
             &std::env::temp_dir(),
             prepared,
         );
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(prepared.policy_labels(), [Some(url.clone())]);
         assert_eq!(
             WebfetchTool::coding()
-                .get_display_argument("webfetch", prepared.normalized_arguments())
+                .get_display_argument("web_fetch", prepared.normalized_arguments())
                 .unwrap(),
             url
         );
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!(decide(&policy).effect, PermissionEffect::Ask);
         policy.permissions.push(PermissionRule {
             runtime: None,
-            action: PermissionAction::WEBFETCH,
+            action: PermissionAction::WEB_FETCH,
             resource: WildcardPattern::new(url.split('?').next().unwrap()).unwrap(),
             effect: PermissionEffect::Allow,
         });
