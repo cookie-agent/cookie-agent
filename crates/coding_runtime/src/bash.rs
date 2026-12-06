@@ -227,17 +227,27 @@ impl OutputSinks {
             Vec::new()
         };
         let name = self.stream.name();
-        self.progress
-            .send(ToolProgress {
-                tool_call_id: self.tool_call_id,
-                message: String::new(),
-                display: None,
-                output: vec![cookie_agent_protocol::ToolOutputChunk {
-                    stream: Some(name.into()),
-                    text,
-                }],
-            })
-            .await?;
+        // A read lands on top of what is pending, and replacement characters
+        // grow invalid bytes, so one flush can exceed a delta's bound.
+        let mut rest = text.as_str();
+        while !rest.is_empty() {
+            let mut end = rest.len().min(cookie_agent_protocol::MAX_TOOL_DELTA_BYTES);
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.progress
+                .send(ToolProgress {
+                    tool_call_id: self.tool_call_id,
+                    message: String::new(),
+                    display: None,
+                    output: vec![cookie_agent_protocol::ToolOutputChunk {
+                        stream: Some(name.into()),
+                        text: rest[..end].to_owned(),
+                    }],
+                })
+                .await?;
+            rest = &rest[end..];
+        }
         for chunk in previews {
             self.progress
                 .send(ToolProgress {
