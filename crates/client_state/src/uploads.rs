@@ -262,6 +262,8 @@ impl RefusedLimits {
 pub struct UploadFailure {
     pub message: String,
     pub too_large: Option<RefusedLimits>,
+    /// The user cancelled it: nothing to say.
+    pub cancelled: bool,
 }
 
 impl UploadFailure {
@@ -269,14 +271,35 @@ impl UploadFailure {
         Self {
             message: upload_refusal(name, error),
             too_large: RefusedLimits::of(error),
+            cancelled: false,
+        }
+    }
+
+    fn cancelled(name: &str) -> Self {
+        Self {
+            message: format!("cancelled the upload of {name}"),
+            too_large: None,
+            cancelled: true,
         }
     }
 }
 
+/// Follows an upload for its chip: told the bytes sent after each chunk,
+/// and asked before each request whether the user cancelled it. `()`
+/// follows nothing.
+pub trait UploadWatch {
+    fn sent(&self, _bytes: u64) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+impl UploadWatch for () {}
+
 /// Uploads `bytes` into `session_id`'s store in chunks sent one after
 /// another, as `filename` when given and as an upload of `kind`, returning
 /// the reference a `file` part names. A refusal says why in terms of `name`; a failed chunk cancels the
-/// upload.
+/// upload, and so does `watch` saying the user cancelled it.
 pub async fn upload(
     client: &Client,
     session_id: SessionId,
@@ -284,7 +307,11 @@ pub async fn upload(
     filename: Option<String>,
     bytes: &[u8],
     kind: cookie_agent_protocol::UploadKind,
+    watch: &impl UploadWatch,
 ) -> Result<ArtifactRef, UploadFailure> {
+    if watch.cancelled() {
+        return Err(UploadFailure::cancelled(name));
+    }
     let begun = client
         .begin_upload(cookie_agent_protocol::ArtifactUploadBeginParams {
             session_id,
@@ -301,8 +328,19 @@ pub async fn upload(
     )
     .unwrap_or(usize::MAX);
     let mut offset = 0;
+    let cancel = || async {
+        let _ = client
+            .cancel_upload(cookie_agent_protocol::ArtifactUploadCancelParams {
+                upload_id: begun.upload_id.clone(),
+            })
+            .await;
+    };
     for piece in bytes.chunks(chunk) {
         use base64::Engine as _;
+        if watch.cancelled() {
+            cancel().await;
+            return Err(UploadFailure::cancelled(name));
+        }
         let sent = client
             .upload_chunk(cookie_agent_protocol::ArtifactUploadChunkParams {
                 upload_id: begun.upload_id.clone(),
@@ -311,14 +349,15 @@ pub async fn upload(
             })
             .await;
         if let Err(error) = sent {
-            let _ = client
-                .cancel_upload(cookie_agent_protocol::ArtifactUploadCancelParams {
-                    upload_id: begun.upload_id.clone(),
-                })
-                .await;
+            cancel().await;
             return Err(UploadFailure::of(name, &error));
         }
         offset += piece.len();
+        watch.sent(offset as u64);
+    }
+    if watch.cancelled() {
+        cancel().await;
+        return Err(UploadFailure::cancelled(name));
     }
     client
         .finish_upload(cookie_agent_protocol::ArtifactUploadFinishParams {

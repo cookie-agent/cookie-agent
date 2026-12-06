@@ -807,8 +807,12 @@ buttons.
   conversation who may send can dictate too.
 - **Files.** Attach files with the paperclip (the file picker), by dropping them on the page, or by pasting them; on a phone,
   the camera button takes a photo. They upload at once and wait on the
-  draft as chips; the × on a chip removes it. A new session's files wait
-  in the page and upload once the first message has created the session.
+  draft as chips; the × on a chip removes it. While a file goes up, its
+  chip says **uploading** with how much is sent and a bar along its foot,
+  and its × cancels the upload; Send waits until every upload has
+  finished. A new session's files wait in the page and upload once the
+  first message has created the session, their chips showing the upload
+  in that session's composer; cancelling one sends the message without it.
   - Every file is offered once a model is selected; the camera only for a
     model that takes images.
   - The page reads each file's type from its content, as the daemon does.

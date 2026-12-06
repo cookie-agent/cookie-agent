@@ -112,7 +112,10 @@ impl App {
             }
             // At the start of the draft, Backspace takes back the newest
             // attachment, the chip just before the text.
-            KeyCode::Backspace if self.input.cursor_byte() == 0 && !self.attachments.is_empty() => {
+            KeyCode::Backspace
+                if self.input.cursor_byte() == 0
+                    && (!self.attachments.is_empty() || self.draft_uploads() > 0) =>
+            {
                 self.remove_last_attachment();
             }
             KeyCode::Backspace => {
@@ -350,6 +353,14 @@ impl App {
             .and_then(|state| state.acp.refusal())
         {
             self.status = refusal;
+            return;
+        }
+        let uploading = self.draft_uploads();
+        if uploading > 0 {
+            self.status = match uploading {
+                1 => "waiting for 1 upload".into(),
+                n => format!("waiting for {n} uploads"),
+            };
             return;
         }
         if self.input.as_str().trim().is_empty() && self.attachments.is_empty() {

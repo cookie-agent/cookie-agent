@@ -4002,6 +4002,8 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
         event.prevent_default();
     };
     let disabled = move || !workspace.writable();
+    // The buttons that send the draft, which wait for its uploads.
+    let sends = |id: &str| matches!(id, "send" | "steer" | "queue-send");
     let button = move |id: &'static str,
                        label: &'static str,
                        key: &'static str,
@@ -4015,9 +4017,16 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                 class=format!("{COMPOSER_BUTTON} {}", if primary { COMPOSER_PRIMARY } else { COMPOSER_SECONDARY })
                 data-composer-button=id
                 aria-label=label
-                title=format!("{label} · {key}")
+                title=move || match workspace.draft_uploads() {
+                    // A message waits for its files to go up.
+                    0 => format!("{label} · {key}"),
+                    uploads if sends(id) => crate::workspace::waiting_for_uploads(uploads),
+                    _ => format!("{label} · {key}"),
+                }
                 disabled=move || {
-                    disabled() || buttons.get() == ComposerButtons::Send { enabled: false }
+                    disabled()
+                        || buttons.get() == ComposerButtons::Send { enabled: false }
+                        || (sends(id) && workspace.draft_uploads() > 0)
                 }
                 on:click=move |_| action(workspace)
             >

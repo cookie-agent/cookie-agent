@@ -587,10 +587,12 @@ impl App {
                 }
             }
             RpcUpdate::AttachmentUploaded {
+                id,
                 session_id,
                 name,
                 result,
-            } => self.finish_attachment(session_id, name, result),
+            } => self.finish_attachment(id, session_id, name, result),
+            RpcUpdate::AttachmentProgress { id, sent } => self.upload_progress(id, sent),
             RpcUpdate::AttachmentDelivery { request, result } => {
                 self.install_deliveries(request, result);
             }

@@ -72,7 +72,7 @@ mod webhook;
 use drafts::ComposerSlot;
 
 pub use agent_documents::{AgentOpen, AgentTab};
-pub use attachments::{AttachOffer, draft_thumbnail};
+pub use attachments::{AttachOffer, PendingUpload, draft_thumbnail, waiting_for_uploads};
 pub use cards::CardSet;
 pub use cron::CronForm;
 pub use files::{FilesSort, FilesState, names as files_names, recent_folders};
@@ -404,6 +404,9 @@ pub struct Workspace {
     permission_request: StoredValue<u64>,
     /// The files the next message attaches.
     pub attachments: RwSignal<Vec<cookie_agent_protocol::ArtifactRef>>,
+    /// Files going up, each a chip in its session's composer.
+    pub uploads: RwSignal<Vec<PendingUpload>>,
+    next_upload: StoredValue<u64>,
     /// The bytes of a new session's files, uploaded once its first message
     /// created it.
     draft_files: StoredValue<Vec<attachments::DraftFile>>,
@@ -833,6 +836,8 @@ impl Workspace {
             draft_agent_options: RwSignal::new(Default::default()),
             permission_request: StoredValue::new(0),
             attachments: RwSignal::new(Vec::new()),
+            uploads: RwSignal::new(Vec::new()),
+            next_upload: StoredValue::new(0),
             draft_files: StoredValue::new(Vec::new()),
             composer_drafts: StoredValue::new(drafts::ComposerDrafts::default()),
             next_draft_file: StoredValue::new(0),
@@ -2379,6 +2384,11 @@ impl Workspace {
     pub fn submit(self, delivery: InputDelivery) {
         let text = self.composer.get_untracked();
         let files = self.attachments.get_untracked();
+        let uploading = untrack(|| self.draft_uploads());
+        if uploading > 0 {
+            self.status.set(attachments::waiting_for_uploads(uploading));
+            return;
+        }
         if text.trim().is_empty() && files.is_empty() {
             return;
         }
@@ -2475,8 +2485,11 @@ impl Workspace {
                                 files: files.clone(),
                             }
                             .content();
-                            if let Some(rebuilt) = rebuilt {
-                                content = rebuilt;
+                            match rebuilt {
+                                Some(rebuilt) => content = rebuilt,
+                                // Its files all cancelled, with no text:
+                                // nothing is left to send.
+                                None => return,
                             }
                         }
                         Err(uploaded) => {

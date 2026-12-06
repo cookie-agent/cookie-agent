@@ -22,7 +22,7 @@ use crate::{
     attach::{accept_attribute, accepts_images, camera_accept_attribute},
     files::{CAMERA_INPUT, FILE_INPUT, files_of, pick_files},
     icons::Glyph,
-    workspace::{RuleRef, Workspace},
+    workspace::{PendingUpload, RuleRef, Workspace},
 };
 
 /// The attach and camera buttons, round inside the composer's box: 36 px
@@ -90,7 +90,7 @@ pub fn DraftFiles(workspace: Workspace) -> impl IntoView {
                     }
                 })
         }}
-        <Show when=move || !workspace.attachments.with(Vec::is_empty)>
+        <Show when=move || { !workspace.attachments.with(Vec::is_empty) || workspace.draft_uploads() != 0 }>
             <div id="draft-files" class="flex flex-wrap gap-1 border-t border-line px-3 py-1">
                 {move || {
                     let attached = workspace.attachments.get();
@@ -155,8 +155,72 @@ pub fn DraftFiles(workspace: Workspace) -> impl IntoView {
                         })
                         .collect_view()
                 }}
+                <UploadChips workspace=workspace />
             </div>
         </Show>
+    }
+}
+
+/// The chips of the files still going up for the shown draft: each says how
+/// much of it is sent, with a bar along its foot, and its × cancels it.
+#[component]
+fn UploadChips(workspace: Workspace) -> impl IntoView {
+    let shown = move || {
+        let session_id = workspace
+            .selected
+            .get()
+            .filter(|_| !workspace.new_session.get());
+        workspace.uploads.with(|uploads| {
+            uploads
+                .iter()
+                .filter(|upload| Some(upload.session_id) == session_id)
+                .map(|upload| upload.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    view! {
+        <For each=shown key=|id| *id let:id>
+            {
+                let upload = Memo::new(move |_| {
+                    workspace
+                        .uploads
+                        .with(|uploads| uploads.iter().find(|upload| upload.id == id).cloned())
+                });
+                let percent = move || upload.with(|upload| upload.as_ref().map_or(0, PendingUpload::percent));
+                let label = upload.get_untracked().map_or_else(String::new, |upload| {
+                    format!(
+                        "{} · {}",
+                        upload.name,
+                        cookie_agent_protocol::human_bytes(upload.byte_length)
+                    )
+                });
+                view! {
+                    <span
+                        class="attachment-chip relative flex items-center gap-1.5 overflow-hidden rounded-full bg-sunken pl-3 font-mono text-xs"
+                        data-attach-state="uploading"
+                    >
+                        <Glyph icon=icondata::LuLoaderCircle class="animate-spin opacity-70" />
+                        <span class="min-w-0 truncate">{label}</span>
+                        <span class="shrink-0 text-muted" data-upload-progress>
+                            {move || format!("uploading {}%", percent())}
+                        </span>
+                        <button
+                            type="button"
+                            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-press active:bg-press"
+                            aria-label="Cancel upload"
+                            title="Cancel upload"
+                            on:click=move |_| workspace.cancel_upload(id)
+                        >
+                            <Glyph icon=icondata::LuX />
+                        </button>
+                        <span
+                            class="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-accent transition-[width] duration-200"
+                            style=move || format!("width: {}%", percent())
+                        ></span>
+                    </span>
+                }
+            }
+        </For>
     }
 }
 

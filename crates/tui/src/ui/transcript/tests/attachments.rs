@@ -88,12 +88,20 @@ async fn attach_app(
 }
 
 /// Waits for the next RPC update and applies it.
+/// Applies updates up to the next one that is not an upload's progress.
 async fn apply_next_update(app: &mut App) {
-    let update = tokio::time::timeout(std::time::Duration::from_secs(5), app.rpc_updates_rx.recv())
-        .await
-        .expect("rpc update timeout")
-        .expect("rpc update");
-    app.handle_rpc_update(update);
+    loop {
+        let update =
+            tokio::time::timeout(std::time::Duration::from_secs(5), app.rpc_updates_rx.recv())
+                .await
+                .expect("rpc update timeout")
+                .expect("rpc update");
+        let progress = matches!(update, RpcUpdate::AttachmentProgress { .. });
+        app.handle_rpc_update(update);
+        if !progress {
+            return;
+        }
+    }
 }
 
 fn write_file(dir: &Path, name: &str, bytes: &[u8]) -> String {
@@ -128,7 +136,7 @@ async fn an_accepted_file_uploads_in_chunks_shows_a_chip_and_is_sent_as_a_file_p
     .await;
 
     app.attach_file(&path).await;
-    assert!(app.status.contains("attaching shot.png"), "{}", app.status);
+    assert_eq!(app.uploads.len(), 1, "a chip shows the upload");
     apply_next_update(&mut app).await;
 
     let begin = requests(&recorded, "artifact.upload.begin");

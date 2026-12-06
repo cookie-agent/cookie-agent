@@ -11,7 +11,7 @@
 //! canvas; video never is.
 
 use cookie_agent_client_state::uploads::{
-    AcceptedMedia, UploadFailure, attached_as_file, attached_by_name, upload,
+    AcceptedMedia, UploadFailure, UploadWatch, attached_as_file, attached_by_name, upload,
 };
 use cookie_agent_protocol::{ArtifactRef, SessionId, UploadKind, media_sniff::validate_upload};
 use cookie_agent_protocol_transport::Client;
@@ -74,6 +74,47 @@ pub(super) struct DraftFile {
     name: String,
     bytes: Vec<u8>,
     kind: UploadKind,
+}
+
+/// A file going up for a session's draft, or with a new session's first
+/// message: a chip showing how much of it is sent, whose × cancels it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingUpload {
+    pub id: u64,
+    pub session_id: SessionId,
+    pub name: String,
+    pub byte_length: u64,
+    pub sent: u64,
+}
+
+impl PendingUpload {
+    /// How much of it is sent, in whole percent.
+    pub fn percent(&self) -> u64 {
+        (self.sent.saturating_mul(100) / self.byte_length.max(1)).min(100)
+    }
+}
+
+/// What an upload tells its chip; taking the chip away cancels it.
+struct ChipWatch {
+    workspace: Workspace,
+    id: u64,
+}
+
+impl UploadWatch for ChipWatch {
+    fn sent(&self, bytes: u64) {
+        self.workspace.uploads.update(|uploads| {
+            if let Some(upload) = uploads.iter_mut().find(|upload| upload.id == self.id) {
+                upload.sent = bytes;
+            }
+        });
+    }
+
+    fn cancelled(&self) -> bool {
+        !self
+            .workspace
+            .uploads
+            .with_untracked(|uploads| uploads.iter().any(|upload| upload.id == self.id))
+    }
 }
 
 /// A file the page cannot attach as it is, and what it offers instead.
@@ -330,9 +371,22 @@ impl Workspace {
         let Some(session_id) = self.selected.get_untracked() else {
             return;
         };
-        self.status.set(format!("attaching {name}…"));
+        let watch = self.begin_upload(session_id, &name, bytes.len());
         spawn_local(async move {
-            match upload(&client, session_id, &name, Some(name.clone()), &bytes, kind).await {
+            let uploaded = upload(
+                &client,
+                session_id,
+                &name,
+                Some(name.clone()),
+                &bytes,
+                kind,
+                &watch,
+            )
+            .await;
+            if !self.end_upload(watch.id) {
+                return;
+            }
+            match uploaded {
                 // It joins its session's draft, shown or put aside.
                 Ok(artifact) => {
                     keep_thumbnail(&artifact.sha256, &bytes);
@@ -347,6 +401,71 @@ impl Workspace {
                 Err(failure) => self.refuse_upload(name, bytes, failure),
             }
         });
+    }
+
+    /// Shows a chip for `name`, `byte_length` bytes going up for
+    /// `session_id`, and returns what its upload tells it.
+    fn begin_upload(self, session_id: SessionId, name: &str, byte_length: usize) -> ChipWatch {
+        self.next_upload.update_value(|next| *next += 1);
+        let id = self.next_upload.get_value();
+        self.uploads.update(|uploads| {
+            uploads.push(PendingUpload {
+                id,
+                session_id,
+                name: name.to_owned(),
+                byte_length: byte_length as u64,
+                sent: 0,
+            });
+        });
+        ChipWatch {
+            workspace: self,
+            id,
+        }
+    }
+
+    /// Takes upload `id`'s chip away once it ended; `false` when its ×
+    /// already cancelled it.
+    fn end_upload(self, id: u64) -> bool {
+        let mut shown = false;
+        self.uploads.update(|uploads| {
+            let before = uploads.len();
+            uploads.retain(|upload| upload.id != id);
+            shown = uploads.len() != before;
+        });
+        shown
+    }
+
+    /// Cancels upload `id`: its chip goes, and the upload stops before its
+    /// next chunk.
+    pub fn cancel_upload(self, id: u64) {
+        if let Some(name) = self.uploads.with_untracked(|uploads| {
+            uploads
+                .iter()
+                .find(|upload| upload.id == id)
+                .map(|upload| upload.name.clone())
+        }) {
+            self.end_upload(id);
+            self.status.set(format!("cancelled the upload of {name}"));
+        }
+    }
+
+    /// How many files are still going up for `session_id`: its message is
+    /// not sent until they joined its draft.
+    pub fn uploads_for(self, session_id: Option<SessionId>) -> usize {
+        self.uploads.with(|uploads| {
+            uploads
+                .iter()
+                .filter(|upload| Some(upload.session_id) == session_id)
+                .count()
+        })
+    }
+
+    /// The files going up for the draft the composer shows.
+    pub fn draft_uploads(self) -> usize {
+        if self.new_session.get() {
+            return 0;
+        }
+        self.uploads_for(self.selected.get())
     }
 
     fn add_attachment(self, artifact: ArtifactRef) {
@@ -427,9 +546,10 @@ impl Workspace {
     }
 
     /// Uploads the draft's files among `files` into `session_id`, which the
-    /// first message just created: `files` with each one's own reference,
-    /// or, when one was not uploaded (which the status line says), the
-    /// ones that were.
+    /// first message just created, each with its chip in that session's
+    /// composer: `files` with each one's own reference, less those whose
+    /// upload was cancelled, or, when one was not uploaded (which the status
+    /// line says), the ones that were.
     pub(super) async fn upload_draft_files(
         self,
         client: &Client,
@@ -444,17 +564,23 @@ impl Workspace {
                 uploaded.push(file);
                 continue;
             };
-            match upload(
+            let watch = self.begin_upload(session_id, &draft.name, draft.bytes.len());
+            let result = upload(
                 client,
                 session_id,
                 &draft.name,
                 Some(draft.name.clone()),
                 &draft.bytes,
                 draft.kind,
+                &watch,
             )
-            .await
-            {
+            .await;
+            if !self.end_upload(watch.id) {
+                continue;
+            }
+            match result {
                 Ok(artifact) => uploaded.push(artifact),
+                Err(failure) if failure.cancelled => {}
                 Err(failure) => {
                     refused = true;
                     self.refuse_upload(draft.name.clone(), draft.bytes.clone(), failure);
@@ -551,6 +677,14 @@ impl Workspace {
             .update(|attachments| attachments.retain(|artifact| artifact.sha256 != sha256));
         self.draft_files
             .update_value(|held| held.retain(|draft| draft.artifact.sha256 != sha256));
+    }
+}
+
+/// What the composer says while `uploads` files still go up for its draft.
+pub fn waiting_for_uploads(uploads: usize) -> String {
+    match uploads {
+        1 => "waiting for 1 upload".into(),
+        uploads => format!("waiting for {uploads} uploads"),
     }
 }
 

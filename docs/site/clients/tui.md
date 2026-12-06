@@ -113,7 +113,11 @@ bottom border as `📎 name · type · size`, followed by ` · linked` when the
 model sees only its label but `read_artifact` or `transfer` can get at it,
 or ` · can't read` when nothing the model has can; the daemon says which
 (`attachment.delivery`), and the status line gives the reason when the file
-is attached. Backspace at the start of the draft removes the newest one. A message may be attachments alone. A message taken
+is attached. While a file goes up its chip reads
+`⇡ name · uploading ▰▰▱▱▱ 42%`, and Enter waits until every upload has
+finished. Backspace at the start of the draft removes the newest chip, or
+cancels its upload. A file that finishes going up while you look at another
+session joins its own session's draft. A message may be attachments alone. A message taken
 back from the pending strip, or handed back after it failed to send, returns
 its attachments with its text.
 

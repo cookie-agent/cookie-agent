@@ -1113,6 +1113,10 @@ pub struct App {
     composer_drafts: composer_drafts::ComposerDrafts,
     /// Files attached to the draft, sent with it as file parts.
     pub(super) attachments: Vec<cookie_agent_protocol::ArtifactRef>,
+    /// Files going up for a session's draft, shown as chips until they
+    /// join it.
+    pub(super) uploads: Vec<attachments::PendingUpload>,
+    next_upload: u64,
     /// A pasted path waiting for the user to attach it or paste it as text.
     pub(super) attach_offer: Option<attachments::AttachOffer>,
     /// What the next message would give its model of each draft file
@@ -1296,9 +1300,15 @@ pub(in crate::ui) enum RpcUpdate {
     /// A file `/attach` or a pasted path started uploading was stored, or
     /// could not be.
     AttachmentUploaded {
+        id: u64,
         session_id: SessionId,
         name: String,
         result: Result<attachments::Uploaded, attachments::AttachError>,
+    },
+    /// Upload `id` of the draft has sent `sent` bytes.
+    AttachmentProgress {
+        id: u64,
+        sent: u64,
     },
     /// `attachment.delivery` answered request `request`, or failed.
     AttachmentDelivery {
@@ -2011,6 +2021,8 @@ impl App {
             input: InputState::default(),
             composer_drafts: composer_drafts::ComposerDrafts::default(),
             attachments: Vec::new(),
+            uploads: Vec::new(),
+            next_upload: 0,
             attach_offer: None,
             file_deliveries: attachments::Deliveries::default(),
             modal: Modal::None,

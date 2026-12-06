@@ -81,6 +81,25 @@ impl App {
             .remove(&ComposerSlot::NewSession);
     }
 
+    /// Adds `file` to the end of `session_id`'s draft put aside.
+    pub(super) fn attach_to_parked_draft(&mut self, session_id: SessionId, file: ArtifactRef) {
+        let draft = self
+            .composer_drafts
+            .parked
+            .entry(ComposerSlot::Session(session_id))
+            .or_insert_with(|| ParkedDraft {
+                input: InputState::default(),
+                attachments: Vec::new(),
+            });
+        if !draft
+            .attachments
+            .iter()
+            .any(|attached| attached.sha256 == file.sha256)
+        {
+            draft.attachments.push(file);
+        }
+    }
+
     /// Forgets the draft of a session that is gone.
     pub(super) fn forget_composer_draft(&mut self, session_id: SessionId) {
         self.composer_drafts

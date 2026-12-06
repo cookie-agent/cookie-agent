@@ -6,6 +6,8 @@
 use super::*;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use cookie_agent_protocol::{ArtifactRef, UploadKind};
 use cookie_agent_runtime_api::media::{
@@ -32,6 +34,39 @@ pub(in crate::ui) enum AttachError {
     /// The file at `path` starts like media but does not parse: the user is
     /// asked before it goes up as a file.
     Unreadable { path: PathBuf, reason: String },
+    /// The user cancelled it.
+    Cancelled,
+}
+
+/// A file going up for a session's draft: a chip showing how much of it is
+/// sent until it joins the draft, or until Backspace cancels it.
+pub(in crate::ui) struct PendingUpload {
+    id: u64,
+    session_id: SessionId,
+    name: String,
+    byte_length: u64,
+    sent: u64,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// What an upload tells its chip, through the app's update channel.
+struct ChipWatch {
+    id: u64,
+    cancelled: Arc<AtomicBool>,
+    updates: tokio::sync::mpsc::UnboundedSender<RpcUpdate>,
+}
+
+impl cookie_agent_client_state::uploads::UploadWatch for ChipWatch {
+    fn sent(&self, bytes: u64) {
+        let _ = self.updates.send(RpcUpdate::AttachmentProgress {
+            id: self.id,
+            sent: bytes,
+        });
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
 }
 
 impl From<String> for AttachError {
@@ -121,6 +156,7 @@ async fn upload_file(
     path: PathBuf,
     accepted: AcceptedMedia,
     force_file: bool,
+    watch: ChipWatch,
 ) -> Result<Uploaded, AttachError> {
     let shown = path.display().to_string();
     let name = upload_name(&path).unwrap_or_else(|| shown.clone());
@@ -186,9 +222,16 @@ async fn upload_file(
         upload_name(&path),
         &bytes,
         kind,
+        &watch,
     )
     .await
-    .map_err(|failure| AttachError::Failed(failure.message))?;
+    .map_err(|failure| {
+        if failure.cancelled {
+            AttachError::Cancelled
+        } else {
+            AttachError::Failed(failure.message)
+        }
+    })?;
     Ok(Uploaded {
         artifact,
         note: as_file
@@ -315,12 +358,28 @@ impl App {
             self.status = "create or select a session first".into();
             return;
         };
-        self.status = format!("attaching {name}…");
+        self.next_upload += 1;
+        let id = self.next_upload;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.uploads.push(PendingUpload {
+            id,
+            session_id,
+            name: name.clone(),
+            byte_length: metadata.len(),
+            sent: 0,
+            cancelled: cancelled.clone(),
+        });
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
+        let watch = ChipWatch {
+            id,
+            cancelled,
+            updates: updates.clone(),
+        };
         self.spawn_rpc(async move {
-            let result = upload_file(client, session_id, path, accepted, force_file).await;
+            let result = upload_file(client, session_id, path, accepted, force_file, watch).await;
             let _ = updates.send(RpcUpdate::AttachmentUploaded {
+                id,
                 session_id,
                 name,
                 result,
@@ -328,17 +387,49 @@ impl App {
         });
     }
 
-    /// An upload finished: its file joins the draft, unless the composer
-    /// moved to another session meanwhile (the file lives in the first
-    /// session's tree, so it could not be sent from this one).
+    /// Whether the composer shows `session_id`'s draft.
+    fn shows_draft_of(&self, session_id: SessionId) -> bool {
+        self.new_session_draft.is_none() && self.selected == Some(session_id)
+    }
+
+    /// The uploads going up for the shown session's draft, oldest first.
+    fn shown_uploads(&self) -> impl Iterator<Item = &PendingUpload> {
+        self.uploads
+            .iter()
+            .filter(|upload| self.shows_draft_of(upload.session_id))
+    }
+
+    /// How many files are still going up for the shown session's draft:
+    /// the draft is not sent until they joined it.
+    pub(super) fn draft_uploads(&self) -> usize {
+        self.shown_uploads().count()
+    }
+
+    /// Upload `id` sent `sent` bytes.
+    pub(super) fn upload_progress(&mut self, id: u64, sent: u64) {
+        if let Some(upload) = self.uploads.iter_mut().find(|upload| upload.id == id) {
+            upload.sent = sent;
+        }
+    }
+
+    /// An upload finished: its file joins its session's draft, shown or put
+    /// aside (the file lives in that session's tree, so it could not be
+    /// sent from another).
     pub(super) fn finish_attachment(
         &mut self,
+        id: u64,
         session_id: SessionId,
         name: String,
         result: Result<Uploaded, AttachError>,
     ) {
+        // A chip Backspace took away was cancelled: whatever came of it is
+        // dropped.
+        let Some(index) = self.uploads.iter().position(|upload| upload.id == id) else {
+            return;
+        };
+        self.uploads.remove(index);
         match result {
-            Ok(Uploaded { artifact, note }) if self.selected == Some(session_id) => {
+            Ok(Uploaded { artifact, note }) if self.shows_draft_of(session_id) => {
                 self.status = note.unwrap_or_else(|| {
                     format!("attached {}", crate::state::attachment_chip(&artifact))
                 });
@@ -351,9 +442,12 @@ impl App {
                     self.attachments.push(artifact);
                 }
             }
-            Ok(_) => {
-                self.status = format!("{name} was uploaded for another session; attach it again");
+            // Its session's draft is put aside: the file waits there.
+            Ok(Uploaded { artifact, .. }) => {
+                self.attach_to_parked_draft(session_id, artifact);
+                self.status = format!("{name} joined its session's draft");
             }
+            Err(AttachError::Cancelled) => {}
             Err(AttachError::Unreadable { path, reason }) => {
                 if self.selected == Some(session_id) {
                     self.attach_offer = Some(AttachOffer {
@@ -457,6 +551,17 @@ impl App {
     /// Remove the draft's newest attachment (Backspace at the start of the
     /// composer). Returns whether there was one.
     pub(super) fn remove_last_attachment(&mut self) -> bool {
+        // The newest chip is a file still going up: cancel it.
+        if let Some(index) = self
+            .uploads
+            .iter()
+            .rposition(|upload| self.shows_draft_of(upload.session_id))
+        {
+            let upload = self.uploads.remove(index);
+            upload.cancelled.store(true, Ordering::Relaxed);
+            self.status = format!("cancelled the upload of {}", upload.name);
+            return true;
+        }
         let Some(artifact) = self.attachments.pop() else {
             return false;
         };
@@ -561,18 +666,18 @@ impl App {
     /// Draws the attachment chips into the composer's bottom border, and
     /// returns how many columns they take.
     pub(super) fn render_attachment_chips(&self, frame: &mut ratatui::Frame, area: Rect) -> u16 {
-        if self.attachments.is_empty() || area.height < 2 || area.width < 8 {
+        if (self.attachments.is_empty() && self.draft_uploads() == 0)
+            || area.height < 2
+            || area.width < 8
+        {
             return 0;
         }
         let room = usize::from(area.width - 4);
-        let style = self.theme.user();
-        let mut spans = Vec::new();
-        let mut used = 0;
         let accepted = self.accepted_media();
-        for (index, artifact) in self.attachments.iter().enumerate() {
-            // A file the model sees by its label alone says so, and one
-            // nothing the model has can read warns.
-            use cookie_agent_client_state::uploads::{ChipBadge, chip_badge};
+        // A file the model sees by its label alone says so, and one
+        // nothing the model has can read warns.
+        use cookie_agent_client_state::uploads::{ChipBadge, chip_badge};
+        let attached = self.attachments.iter().map(|artifact| {
             let name_only = match chip_badge(
                 artifact,
                 self.file_deliveries.files.get(&artifact.sha256),
@@ -588,7 +693,21 @@ impl App {
                 cookie_agent_client_state::media_type_word(&artifact.media_type),
                 cookie_agent_protocol::human_bytes(artifact.byte_length),
             );
-            let rest = self.attachments.len() - index - 1;
+            (chip, self.theme.user())
+        });
+        // A file still going up shows how much of it is sent.
+        let uploading = self.shown_uploads().map(|upload| {
+            let (bar, percent) = upload_bar(upload.sent, upload.byte_length);
+            (
+                format!(" ⇡ {} · uploading {bar} {percent}% ", upload.name),
+                self.theme.muted(),
+            )
+        });
+        let chips = attached.chain(uploading).collect::<Vec<_>>();
+        let mut spans = Vec::new();
+        let mut used = 0;
+        for (index, (chip, style)) in chips.iter().enumerate() {
+            let rest = chips.len() - index - 1;
             let more = if rest > 0 {
                 format!(" +{rest} ")
             } else {
@@ -596,16 +715,16 @@ impl App {
             };
             let width = UnicodeWidthStr::width(chip.as_str());
             if used + width + UnicodeWidthStr::width(more.as_str()) > room {
-                let shown = format!(" +{} ", self.attachments.len() - index);
+                let shown = format!(" +{} ", chips.len() - index);
                 if used + UnicodeWidthStr::width(shown.as_str()) <= room {
-                    spans.push(Span::styled(shown, style));
+                    spans.push(Span::styled(shown, self.theme.user()));
                 } else if spans.is_empty() {
-                    spans.push(Span::styled(truncate_with_ellipsis(&chip, room), style));
+                    spans.push(Span::styled(truncate_with_ellipsis(chip, room), *style));
                 }
                 break;
             }
             used += width;
-            spans.push(Span::styled(chip, style));
+            spans.push(Span::styled(chip.clone(), *style));
         }
         let line = Line::from(spans);
         let taken = u16::try_from(line.width()).unwrap_or(u16::MAX);
@@ -613,6 +732,15 @@ impl App {
         frame.render_widget(Paragraph::new(line), row);
         taken
     }
+}
+
+/// A five-cell bar of `sent` of `total` bytes, and the whole percent.
+fn upload_bar(sent: u64, total: u64) -> (String, u64) {
+    const CELLS: u64 = 5;
+    let percent = (sent.saturating_mul(100) / total.max(1)).min(100);
+    let full = (percent * CELLS / 100) as usize;
+    let bar = "▰".repeat(full) + &"▱".repeat(CELLS as usize - full);
+    (bar, percent)
 }
 
 /// [`pasted_file_path`], for tests outside this module.
