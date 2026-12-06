@@ -2647,12 +2647,19 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         draw_pin();
         mirror();
     };
-    // A session opens at its end.
+    // A session opens at its end (the new session's cards at their top),
+    // put there before its rows draw. Left where the last session's view
+    // was, the browser would clamp that position to the new rows, at their
+    // top when they are shorter, and the scroll this reports would read as
+    // the user scrolling away from the end, which stops following.
     Effect::new(move |_| {
         workspace.selected.track();
         workspace.new_session.track();
         follow.set_value(Follow::default());
         history.set_value(HistoryScroll::default());
+        if let Some(element) = container.try_get_untracked().flatten() {
+            element.set_scroll_top(0);
+        }
         shown();
     });
     // A message the user sends shows at the end, followed again however far
