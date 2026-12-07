@@ -26,12 +26,12 @@ fn template(selection: &RunSelection, key: &str) -> CronTemplate {
 
 fn params(target: CronTarget) -> CronCreateParams {
     CronCreateParams {
-        name: Some("Log".into()),
+        title: Some("Log".into()),
         prompt: PROMPT.into(),
         schedule: CronSchedule::Cron("0 3 * * *".into()),
         max_runs: Some(CronMaxRuns::Unlimited),
         target,
-        delivery: None,
+        mode: None,
         permission_mode: None,
         max_consecutive_failures: None,
         enabled: None,
@@ -126,7 +126,7 @@ async fn fires_with_one_key_share_a_session_which_gets_the_thread_prompt_once() 
         .create_cron(params(CronTarget::New(template(&selection, "%Y-%m-%d"))))
         .await
         .expect("created");
-    assert_eq!(job.delivery, Some(ProducerDeliveryMode::Queue));
+    assert_eq!(job.mode, Some(ProducerDeliveryMode::Queue));
 
     answer_fire(&responses);
     let first = fire_at(engine, &job.id, at("2099-01-10T03:00:00Z"), 1).await;
@@ -267,13 +267,13 @@ async fn thread_fields_and_delivery_are_checked() {
     let mut plain = params(CronTarget::New(CronTemplate::for_agent(
         selection.agent.clone(),
     )));
-    plain.delivery = Some(ProducerDeliveryMode::Steer);
+    plain.mode = Some(ProducerDeliveryMode::Steer);
     assert!(engine.create_cron(plain).await.is_err());
 
     let mut threaded = params(CronTarget::New(template(&selection, "%G-W%V")));
-    threaded.delivery = Some(ProducerDeliveryMode::Steer);
+    threaded.mode = Some(ProducerDeliveryMode::Steer);
     let job = engine.create_cron(threaded).await.expect("created");
-    assert_eq!(job.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(job.mode, Some(ProducerDeliveryMode::Steer));
 
     for refused in [
         CronTemplate {
@@ -314,5 +314,5 @@ async fn thread_fields_and_delivery_are_checked() {
     update.target = Some(CronTarget::New(template(&selection, "%Y-%m")));
     let updated = engine.update_cron(update).await.expect("updated");
     assert!(updated.threads.is_empty());
-    assert_eq!(updated.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(updated.mode, Some(ProducerDeliveryMode::Steer));
 }

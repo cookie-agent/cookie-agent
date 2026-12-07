@@ -11,8 +11,8 @@ fn webhook(value: serde_json::Value) -> Webhook {
         "id": "w7k2m9qa",
         "url_token": "Xq3vT9aLk2M",
         "path": "/hooks/Xq3vT9aLk2M",
-        "target": {"session": "0190a5b2-0000-7000-8000-000000000001"},
-        "delivery": "queue",
+        "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
+        "mode": "queue",
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-11-12T18:00:00Z"
@@ -154,7 +154,7 @@ fn what_happens_follows_the_target() {
     assert_eq!(into.len(), 2);
     assert!(into[0].heading.contains("Deploy"));
     let new = webhook(serde_json::json!({
-        "name": "Shop",
+        "title": "Shop",
         "target": {"new": {
             "agent": "builder",
             "thread_key": {"json": "/issue/number"},

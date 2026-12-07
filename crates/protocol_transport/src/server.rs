@@ -2600,7 +2600,7 @@ async fn dispatch<S: ServerProtocol>(
             if !cookie_agent_protocol::is_asset_title(&params.title) {
                 return Err(ServerFault::invalid_params(format!(
                     "title must be 1 to {} characters on one line",
-                    cookie_agent_protocol::ASSET_TITLE_MAX_CHARS
+                    cookie_agent_protocol::TITLE_MAX_CHARS
                 )));
             }
             value(server.rename_asset(params).await?)
@@ -2629,7 +2629,7 @@ async fn dispatch<S: ServerProtocol>(
             {
                 return Err(ServerFault::invalid_params(format!(
                     "title must be 1 to {} characters on one line",
-                    cookie_agent_protocol::ASSET_TITLE_MAX_CHARS
+                    cookie_agent_protocol::TITLE_MAX_CHARS
                 )));
             }
             value(server.update_share(params).await?)

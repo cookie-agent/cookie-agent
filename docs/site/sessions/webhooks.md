@@ -316,7 +316,7 @@ and it cannot read or rotate a secret after the call that created it.
 ### Permissions
 
 The `webhook` action covers every webhook tool; its resource is the target
-kind, `session`, `subagent`, or `new`. A root run asks by default
+kind, `root`, `subagent`, or `new`. A root run asks by default
 (`webhook: ask`), since a webhook opens a public URL; delegated runs do not
 see the tools unless their rules grant them. A thread prompt is sent as your
 message, so `webhook: allow` lets an agent write messages that read as yours

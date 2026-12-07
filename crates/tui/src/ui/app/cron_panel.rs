@@ -614,7 +614,7 @@ impl App {
         let target = if session.1 {
             cookie_agent_protocol::CronTarget::Subagent(session.0)
         } else {
-            cookie_agent_protocol::CronTarget::Session(session.0)
+            cookie_agent_protocol::CronTarget::Root(session.0)
         };
         target_label(&target, &self.projects, |id| self.cron_session_title(id))
     }
@@ -1156,12 +1156,12 @@ pub(in crate::ui) fn sample_crons() -> CronsListResult {
         "jobs": [
             {
                 "id": "k3v9q2xa",
-                "name": "Nightly check",
+                "title": "Nightly check",
                 "prompt": "Check for outdated dependencies.",
                 "schedule": {"cron": "0 3 * * *"},
                 "max_runs": "unlimited",
-                "target": {"session": "0190a5b2-0000-7000-8000-000000000001"},
-                "delivery": "queue",
+                "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
+                "mode": "queue",
                 "enabled": true,
                 "created_by": "user",
                 "created_at": "2026-10-22T18:00:00Z",

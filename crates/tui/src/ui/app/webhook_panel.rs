@@ -1337,12 +1337,12 @@ pub(in crate::ui) fn sample_webhooks() -> WebhooksListResult {
         "webhooks": [
             {
                 "id": "w7k2m9qa",
-                "name": "CI failures",
+                "title": "CI failures",
                 "url_token": "Xq3vT9aLk2M",
                 "path": "/hooks/Xq3vT9aLk2M",
                 "prompt": "Look at the failed build.",
-                "target": {"session": "0190a5b2-0000-7000-8000-000000000001"},
-                "delivery": "queue",
+                "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
+                "mode": "queue",
                 "enabled": true,
                 "created_by": "user",
                 "created_at": "2026-11-12T18:00:00Z",

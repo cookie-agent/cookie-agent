@@ -47,7 +47,7 @@ fn job(id: &str, value: serde_json::Value) -> CronJob {
         "prompt": "Summarize the day.",
         "schedule": {"cron": "0 9 * * *"},
         "max_runs": "unlimited",
-        "target": {"session": HERE},
+        "target": {"root": HERE},
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-10-22T18:00:00Z",
@@ -64,7 +64,7 @@ fn webhook(id: &str, value: serde_json::Value) -> Webhook {
         "id": id,
         "url_token": "Xq3vT9aLk2M",
         "path": "/hooks/Xq3vT9aLk2M",
-        "target": {"session": HERE},
+        "target": {"root": HERE},
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-11-12T18:00:00Z"
@@ -102,7 +102,7 @@ fn jobs_fall_into_the_first_group_they_fit() {
         ),
         job(
             "unrelate",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
     ];
     let session = meta(serde_json::json!({
@@ -137,7 +137,7 @@ fn webhooks_fall_into_the_same_groups() {
         ),
         webhook(
             "unrelate",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
     ];
     let session = meta(serde_json::json!({
@@ -163,7 +163,7 @@ fn the_clock_takes_the_soonest_fire_and_says_queued() {
         ),
         job(
             "elsewher",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
     ];
     assert_eq!(next_fire(here, &quiet), None);
@@ -215,12 +215,12 @@ fn a_sessions_own_come_first_in_their_order() {
     let jobs = vec![
         job(
             "otheraaa",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
         job("ownaaaaa", serde_json::json!({})),
         job(
             "otherbbb",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
         job(
             "ownbbbbb",
@@ -233,7 +233,7 @@ fn a_sessions_own_come_first_in_their_order() {
     let hooks = vec![
         webhook(
             "otheraaa",
-            serde_json::json!({"target": {"session": ELSEWHERE}}),
+            serde_json::json!({"target": {"root": ELSEWHERE}}),
         ),
         webhook("ownaaaaa", serde_json::json!({})),
     ];

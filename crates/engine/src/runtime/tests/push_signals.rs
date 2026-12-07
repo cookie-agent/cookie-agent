@@ -20,12 +20,12 @@ fn job(
     target: CronTarget,
 ) -> CronCreateParams {
     CronCreateParams {
-        name: None,
+        title: None,
         prompt: "Wake up.".into(),
         schedule,
         max_runs,
         target,
-        delivery: None,
+        mode: None,
         permission_mode: None,
         max_consecutive_failures: None,
         enabled: None,
@@ -143,12 +143,12 @@ async fn a_one_time_job_keeps_the_turn_from_a_push_and_a_recurring_one_does_not(
         .create_cron(job(
             CronSchedule::In("1h".into()),
             None,
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();
     let once = engine
-        .create_cron(job(daily(), None, CronTarget::Session(session)))
+        .create_cron(job(daily(), None, CronTarget::Root(session)))
         .await
         .unwrap();
     // Recurring, also with only a few runs: they count for nothing.
@@ -156,7 +156,7 @@ async fn a_one_time_job_keeps_the_turn_from_a_push_and_a_recurring_one_does_not(
         .create_cron(job(
             daily(),
             Some(CronMaxRuns::Unlimited),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();
@@ -164,7 +164,7 @@ async fn a_one_time_job_keeps_the_turn_from_a_push_and_a_recurring_one_does_not(
         .create_cron(job(
             daily(),
             Some(CronMaxRuns::Count(3)),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();

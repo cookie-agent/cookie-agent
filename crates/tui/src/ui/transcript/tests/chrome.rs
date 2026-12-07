@@ -204,7 +204,7 @@ async fn bottom_bar_shows_the_next_fire_into_the_session_and_drops_it_first() {
         "prompt": "Summarize the day.",
         "schedule": {"cron": "0 9 * * *"},
         "max_runs": "unlimited",
-        "target": {"session": session.to_string()},
+        "target": {"root": session.to_string()},
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-10-22T18:00:00Z",

@@ -19,7 +19,7 @@ pub const TITLE_PROMPT_CHARS: usize = 48;
 /// What lists show for a job: its name, else the start of its prompt's first
 /// line.
 pub fn job_title(job: &CronJob) -> String {
-    match job.name.as_deref().map(str::trim) {
+    match job.title.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => name.to_owned(),
         _ => prompt_start(&job.prompt),
     }
@@ -319,7 +319,7 @@ pub fn target_label(
 ) -> String {
     let name = |session: SessionId| title(session).unwrap_or_else(|| short_session(session));
     match target {
-        CronTarget::Session(id) => name(*id),
+        CronTarget::Root(id) => name(*id),
         CronTarget::Subagent(id) => format!("subagent {}", name(*id)),
         CronTarget::New(template) if template.project.is_some() => format!(
             "new session · {} · {}",
@@ -504,7 +504,7 @@ pub fn detail_lines(
         };
         lines.push(CronDetail::new("runs", runs));
     }
-    if let Some(delivery) = job.delivery {
+    if let Some(delivery) = job.mode {
         lines.push(CronDetail::new(
             "delivery",
             delivery_label(delivery).to_owned(),
@@ -662,14 +662,14 @@ pub fn parse_max_runs(text: &str) -> Result<Option<CronMaxRuns>, String> {
 /// A form's session title for a new-session job or webhook
 /// (`docs/site/specs/webhooks-view.md` section 6): `None` when blank, else
 /// the trimmed text, refused past
-/// [`cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS`] characters or
+/// [`cookie_agent_protocol::TITLE_MAX_CHARS`] characters or
 /// with a control character, as the daemon refuses it.
 pub fn parse_session_title(text: &str) -> Result<Option<String>, String> {
     let title = text.trim();
     if title.is_empty() {
         return Ok(None);
     }
-    let max = cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS;
+    let max = cookie_agent_protocol::TITLE_MAX_CHARS;
     if title.chars().count() > max {
         return Err(format!("a session title is at most {max} characters"));
     }
@@ -736,7 +736,7 @@ impl CronDraftTarget {
             Self::Session {
                 session,
                 subagent: false,
-            } => CronTarget::Session(*session),
+            } => CronTarget::Root(*session),
             Self::Session {
                 session,
                 subagent: true,
@@ -843,7 +843,7 @@ impl CronDraft {
     /// The form filled from `job`, to edit it.
     pub fn of_job(job: &CronJob, zone: &TimeZone) -> Self {
         let target = match &job.target {
-            CronTarget::Session(session) => CronDraftTarget::Session {
+            CronTarget::Root(session) => CronDraftTarget::Session {
                 session: *session,
                 subagent: false,
             },
@@ -880,7 +880,7 @@ impl CronDraft {
             _ => None,
         };
         Self {
-            name: job.name.clone().unwrap_or_default(),
+            name: job.title.clone().unwrap_or_default(),
             prompt: job.prompt.clone(),
             schedule: match &job.schedule {
                 CronSchedule::At(at) => format!("at {at}"),
@@ -891,7 +891,7 @@ impl CronDraft {
                 _ => String::new(),
             },
             target,
-            delivery: job.delivery.unwrap_or(ProducerDeliveryMode::Queue),
+            delivery: job.mode.unwrap_or(ProducerDeliveryMode::Queue),
             permission_mode: job.permission_mode,
             model,
             agent,
@@ -984,12 +984,12 @@ impl CronDraft {
         };
         let new = self.target.is_new();
         Ok(CronCreateParams {
-            name: self.checked_name(),
+            title: self.checked_name(),
             prompt: self.checked_prompt()?,
             schedule,
             max_runs,
             target: self.resolved_target()?,
-            delivery: self.takes_delivery().then_some(self.delivery),
+            mode: self.takes_delivery().then_some(self.delivery),
             permission_mode: if new { self.permission_mode } else { None },
             max_consecutive_failures: None,
             enabled: None,
@@ -1006,7 +1006,7 @@ impl CronDraft {
         let before = Self::of_job(job, zone);
         let mut params = CronUpdateParams::new(job.id.clone());
         if self.name.trim() != before.name.trim() {
-            params.name = Some(self.checked_name());
+            params.title = Some(self.checked_name());
         }
         let prompt = self.checked_prompt()?;
         if prompt != job.prompt {
@@ -1029,8 +1029,8 @@ impl CronDraft {
         if target != job.target {
             params.target = Some(target);
         }
-        if self.takes_delivery() && Some(self.delivery) != job.delivery {
-            params.delivery = Some(self.delivery);
+        if self.takes_delivery() && Some(self.delivery) != job.mode {
+            params.mode = Some(self.delivery);
         }
         if self.target.is_new() && self.permission_mode != job.permission_mode {
             params.permission_mode = Some(self.permission_mode);

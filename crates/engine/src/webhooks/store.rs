@@ -106,11 +106,11 @@ pub(crate) enum StoredWebhookTarget {
 }
 
 impl StoredWebhookTarget {
-    pub(crate) const fn kind(&self) -> cookie_agent_protocol::CronTargetKind {
+    pub(crate) const fn kind(&self) -> cookie_agent_protocol::TargetKind {
         match self {
-            Self::Session(_) => cookie_agent_protocol::CronTargetKind::Session,
-            Self::Subagent(_) => cookie_agent_protocol::CronTargetKind::Subagent,
-            Self::New(_) => cookie_agent_protocol::CronTargetKind::New,
+            Self::Session(_) => cookie_agent_protocol::TargetKind::Root,
+            Self::Subagent(_) => cookie_agent_protocol::TargetKind::Subagent,
+            Self::New(_) => cookie_agent_protocol::TargetKind::New,
         }
     }
 
@@ -130,7 +130,7 @@ impl StoredWebhookTarget {
 
     pub(crate) fn wire(&self) -> WebhookTarget {
         match self {
-            Self::Session(session) => WebhookTarget::Session(*session),
+            Self::Session(session) => WebhookTarget::Root(*session),
             Self::Subagent(session) => WebhookTarget::Subagent(*session),
             Self::New(target) => {
                 let template = &target.template;
@@ -157,7 +157,7 @@ impl StoredWebhookTarget {
 impl From<WebhookTarget> for StoredWebhookTarget {
     fn from(target: WebhookTarget) -> Self {
         match target {
-            WebhookTarget::Session(session) => Self::Session(session),
+            WebhookTarget::Root(session) => Self::Session(session),
             WebhookTarget::Subagent(session) => Self::Subagent(session),
             WebhookTarget::New(template) => Self::New(StoredNewTarget {
                 thread_key: template.thread_key.clone(),
@@ -449,7 +449,7 @@ impl StoredWebhook {
         }
         Webhook {
             id: self.id.clone(),
-            name: self.name.clone(),
+            title: self.name.clone(),
             url_token: self.url_token.clone(),
             path: format!(
                 "{}{}",
@@ -458,7 +458,7 @@ impl StoredWebhook {
             ),
             prompt: self.prompt.clone(),
             target: self.target.wire(),
-            delivery: self.delivery,
+            mode: self.delivery,
             verify: self.verify.as_ref().map(StoredVerify::wire),
             filter: self.filter.clone(),
             headers: self.headers.clone(),

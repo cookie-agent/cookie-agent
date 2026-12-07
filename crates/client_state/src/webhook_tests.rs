@@ -17,8 +17,8 @@ fn webhook(value: serde_json::Value) -> Webhook {
         "id": "w7k2m9qa",
         "url_token": "Xq3vT9aLk2M",
         "path": "/hooks/Xq3vT9aLk2M",
-        "target": {"session": "0190a5b2-0000-7000-8000-000000000001"},
-        "delivery": "queue",
+        "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
+        "mode": "queue",
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-11-12T18:00:00Z"
@@ -31,7 +31,7 @@ fn webhook(value: serde_json::Value) -> Webhook {
 
 fn new_session_webhook() -> Webhook {
     webhook(serde_json::json!({
-        "name": "GitHub issues",
+        "title": "GitHub issues",
         "prompt": "A new event on the issue.",
         "target": {"new": {
             "agent": "builder",
@@ -84,7 +84,7 @@ fn a_url_is_the_path_below_the_public_base_else_the_page() {
 #[test]
 fn a_title_is_the_name_else_the_id() {
     assert!(webhook_title(&new_session_webhook()).contains("GitHub issues"));
-    let unnamed = webhook(serde_json::json!({"name": "  "}));
+    let unnamed = webhook(serde_json::json!({"title": "  "}));
     assert!(webhook_title(&unnamed).contains("w7k2m9qa"));
 }
 
@@ -306,7 +306,7 @@ fn an_update_sends_only_what_changed() {
     draft.max_per_hour.clear();
     draft.thread_key = "header:X-Thread".to_owned();
     let update = draft.update_params(&hook).unwrap();
-    assert_eq!(update.name, Some(Some("Issues".to_owned())));
+    assert_eq!(update.title, Some(Some("Issues".to_owned())));
     assert_eq!(update.filter.as_ref().map(Vec::len), Some(3));
     assert_eq!(update.max_per_hour, Some(None));
     let Some(WebhookTarget::New(template)) = &update.target else {
@@ -325,7 +325,7 @@ fn an_update_sends_only_what_changed() {
     assert_eq!(update.headers, None);
     assert_eq!(update.max_concurrent, None);
     assert_eq!(update.permission_mode, None);
-    assert_eq!(update.delivery, None);
+    assert_eq!(update.mode, None);
 
     // A secret typed in is sent with the check, which is otherwise unchanged.
     let mut draft = WebhookDraft::of_webhook(&hook);
@@ -353,7 +353,7 @@ fn a_create_takes_the_forms_fields_by_target() {
     let params = draft.create_params().unwrap();
     assert_eq!(params.target, WebhookTarget::Subagent(session(2)));
     assert_eq!(params.prompt.as_deref(), Some("Check the build."));
-    assert_eq!(params.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(params.mode, Some(ProducerDeliveryMode::Steer));
     assert_eq!(params.filter.len(), 1);
     assert_eq!(params.headers, ["X-Event", "X-Build"]);
     // A mode is only for new sessions.
@@ -380,11 +380,11 @@ fn a_create_takes_the_forms_fields_by_target() {
     assert_eq!(template.agent.as_str(), "reviewer");
     assert!(template.model.is_some());
     // Without a thread key, events start sessions and take no delivery.
-    assert_eq!(params.delivery, None);
+    assert_eq!(params.mode, None);
     assert_eq!(params.permission_mode, Some(PermissionMode::Ask));
     draft.thread_key = "json:/issue/number".to_owned();
     assert_eq!(
-        draft.create_params().unwrap().delivery,
+        draft.create_params().unwrap().mode,
         Some(ProducerDeliveryMode::Queue)
     );
 }

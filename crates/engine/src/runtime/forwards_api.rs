@@ -147,11 +147,11 @@ impl Engine {
             return Err(invalid("the target's port is 0".into()));
         }
         if let Some(title) = &params.title
-            && title.chars().count() > cookie_agent_protocol::FORWARD_TITLE_MAX_CHARS
+            && title.chars().count() > cookie_agent_protocol::TITLE_MAX_CHARS
         {
             return Err(invalid(format!(
                 "a title has at most {} characters",
-                cookie_agent_protocol::FORWARD_TITLE_MAX_CHARS
+                cookie_agent_protocol::TITLE_MAX_CHARS
             )));
         }
         let known = self

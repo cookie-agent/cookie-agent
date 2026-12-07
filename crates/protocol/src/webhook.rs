@@ -13,9 +13,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
-    AgentId, CronActor, CronRunEnd, CronTargetKind, CronThread, ModelSelection, Open,
-    PermissionMode, PermissionRule, ProducerDeliveryMode, ProjectId, ProjectRuntime, RunId,
-    SessionId, WebhookId,
+    AgentId, CronActor, CronRunEnd, CronThread, ModelSelection, Open, PermissionMode,
+    PermissionRule, ProducerDeliveryMode, ProjectId, ProjectRuntime, RunId, SessionId, TargetKind,
+    WebhookId,
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
@@ -29,8 +29,6 @@ pub const WEBHOOKS_EVENT_METHOD: &str = "webhooks.event";
 pub const WEBHOOKS_TEST_METHOD: &str = "webhooks.test";
 pub const WEBHOOKS_CHANGED_METHOD: &str = "webhooks.changed";
 
-/// The most characters a webhook's name may have.
-pub const WEBHOOK_NAME_MAX_CHARS: usize = 80;
 /// The most bytes a webhook's prompt may have.
 pub const WEBHOOK_PROMPT_MAX_BYTES: usize = 32 * 1024;
 /// The most extra headers a webhook shows the model.
@@ -115,7 +113,7 @@ pub struct WebhookCondition {
 #[allow(clippy::large_enum_variant)]
 pub enum WebhookTarget {
     /// A root session.
-    Session(SessionId),
+    Root(SessionId),
     /// A delegated session.
     Subagent(SessionId),
     /// A new root session per event, or per thread key, from this
@@ -126,11 +124,11 @@ pub enum WebhookTarget {
 impl WebhookTarget {
     /// The target kind, which is the resource of the `webhook` permission.
     #[must_use]
-    pub const fn kind(&self) -> CronTargetKind {
+    pub const fn kind(&self) -> TargetKind {
         match self {
-            Self::Session(_) => CronTargetKind::Session,
-            Self::Subagent(_) => CronTargetKind::Subagent,
-            Self::New(_) => CronTargetKind::New,
+            Self::Root(_) => TargetKind::Root,
+            Self::Subagent(_) => TargetKind::Subagent,
+            Self::New(_) => TargetKind::New,
         }
     }
 
@@ -138,7 +136,7 @@ impl WebhookTarget {
     #[must_use]
     pub const fn session(&self) -> Option<SessionId> {
         match self {
-            Self::Session(session) | Self::Subagent(session) => Some(*session),
+            Self::Root(session) | Self::Subagent(session) => Some(*session),
             Self::New(_) => None,
         }
     }
@@ -197,10 +195,10 @@ pub struct WebhookTemplate {
     pub thread_prompt: Option<String>,
     /// What the sessions it creates are called (client protocol 1.97.0;
     /// `docs/site/specs/webhooks-view.md` section 6): plain text, given when
-    /// the webhook is made, in place of its name in their titles, which the
-    /// thread key or the time still follows. Its name when omitted.
+    /// the webhook is made, in place of its title in their titles, which the
+    /// thread key or the time still follows. Its title when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 384))]
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
     pub title: Option<String>,
     /// Whether each session it creates is left untitled for the automatic
     /// title to name after its first turn, as a session the user starts is
@@ -413,8 +411,10 @@ pub struct WebhookCounts {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct Webhook {
     pub id: WebhookId,
+    /// A display label; titles of up to [`crate::TITLE_MAX_CHARS`]
+    /// characters are written, and longer stored ones still read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub title: Option<String>,
     /// The token in the webhook's URL, which rotating changes.
     pub url_token: String,
     /// The URL's path, `/hooks/<url_token>`, which clients put after the
@@ -426,7 +426,7 @@ pub struct Webhook {
     /// For an existing-session webhook, and a new-session one with a
     /// thread key, whose events into an existing thread use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     /// The signature check, without its secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<WebhookVerify>,
@@ -493,9 +493,10 @@ pub struct WebhooksListResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookCreateParams {
+    /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 320))]
-    pub name: Option<String>,
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
+    pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32768))]
     pub prompt: Option<String>,
@@ -503,7 +504,7 @@ pub struct WebhookCreateParams {
     /// Existing-session webhooks and new-session ones with a thread key;
     /// `queue` when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify: Option<WebhookVerify>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -532,10 +533,10 @@ impl WebhookCreateParams {
     #[must_use]
     pub const fn new(target: WebhookTarget) -> Self {
         Self {
-            name: None,
+            title: None,
             prompt: None,
             target,
-            delivery: None,
+            mode: None,
             verify: None,
             filter: Vec::new(),
             headers: Vec::new(),
@@ -556,12 +557,14 @@ impl WebhookCreateParams {
 #[serde(deny_unknown_fields)]
 pub struct WebhookUpdateParams {
     pub id: WebhookId,
+    /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(
         default,
         deserialize_with = "deserialize_present",
         skip_serializing_if = "Option::is_none"
     )]
-    pub name: Option<Option<String>>,
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
+    pub title: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "deserialize_present",
@@ -571,7 +574,7 @@ pub struct WebhookUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<WebhookTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     #[serde(
         default,
         deserialize_with = "deserialize_present",
@@ -616,10 +619,10 @@ impl WebhookUpdateParams {
     pub const fn new(id: WebhookId) -> Self {
         Self {
             id,
-            name: None,
+            title: None,
             prompt: None,
             target: None,
-            delivery: None,
+            mode: None,
             verify: None,
             filter: None,
             headers: None,

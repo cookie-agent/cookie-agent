@@ -51,20 +51,20 @@ fn check_name(name: Option<String>) -> Result<Option<String>, WebhookError> {
     };
     let name = name.trim().to_owned();
     if name.is_empty() {
-        return Err(WebhookError::invalid("name", "must not be blank"));
+        return Err(WebhookError::invalid("title", "must not be blank"));
     }
-    if name.chars().count() > cookie_agent_protocol::WEBHOOK_NAME_MAX_CHARS {
+    if name.chars().count() > cookie_agent_protocol::TITLE_MAX_CHARS {
         return Err(WebhookError::invalid(
-            "name",
+            "title",
             format!(
                 "must be at most {} characters",
-                cookie_agent_protocol::WEBHOOK_NAME_MAX_CHARS
+                cookie_agent_protocol::TITLE_MAX_CHARS
             ),
         ));
     }
     if name.chars().any(char::is_control) {
         return Err(WebhookError::invalid(
-            "name",
+            "title",
             "must not contain control characters",
         ));
     }
@@ -272,9 +272,9 @@ impl Engine {
                     Some(definition.delivery.unwrap_or(ProducerDeliveryMode::Queue))
                 } else if definition.delivery.is_some() {
                     return Err(WebhookError::invalid(
-                        "delivery",
+                        "mode",
                         "a new-session webhook without a thread key starts a session for every \
-                         event; delivery applies to existing sessions and thread keys",
+                         event; mode applies to existing sessions and thread keys",
                     ));
                 } else {
                     None
@@ -555,10 +555,10 @@ impl Engine {
         let (webhook, secret) = self
             .webhooks_blocking(move |engine, webhooks| {
                 let definition = engine.check_webhook_definition(Definition {
-                    name: params.name,
+                    name: params.title,
                     prompt: params.prompt,
                     target: params.target.into(),
-                    delivery: params.delivery,
+                    delivery: params.mode,
                     filter: params.filter,
                     headers: params.headers,
                     max_per_hour: params.max_per_hour,
@@ -645,7 +645,7 @@ impl Engine {
                 let threads_kept = !kind_changed
                     && target.new_target().map(|target| &target.thread_key)
                         == webhook.target.new_target().map(|target| &target.thread_key);
-                let delivery = params.delivery.or(
+                let delivery = params.mode.or(
                     if (in_session || threaded) && !kind_changed && webhook.delivery.is_some() {
                         webhook.delivery
                     } else {
@@ -663,7 +663,7 @@ impl Engine {
                     None => None,
                 };
                 let definition = engine.check_webhook_definition(Definition {
-                    name: match params.name.clone() {
+                    name: match params.title.clone() {
                         Some(name) => name,
                         None => webhook.name.clone(),
                     },

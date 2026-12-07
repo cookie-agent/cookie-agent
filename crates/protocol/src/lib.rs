@@ -175,6 +175,11 @@ macro_rules! snake_label {
 }
 pub(crate) use snake_label;
 
+/// The most characters a title has (a display label: a cron job's, a
+/// webhook's, a new session's, an asset's, a forward's, an `<attach>`
+/// tag's). Writers hold to it; a longer title already stored still reads.
+pub const TITLE_MAX_CHARS: usize = 96;
+
 mod acp;
 mod agent;
 mod approval;

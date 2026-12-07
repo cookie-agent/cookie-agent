@@ -265,7 +265,7 @@ async fn cookie_webhook_manages_the_daemon_webhooks() {
         .await
         .unwrap();
     let hook = client.list_webhooks().await.unwrap().webhooks.remove(0);
-    assert_eq!(hook.name.as_deref(), Some("GitHub issues"));
+    assert_eq!(hook.title.as_deref(), Some("GitHub issues"));
     assert!(hook.filter.is_empty());
     assert_eq!(
         hook.permission_mode,

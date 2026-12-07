@@ -136,12 +136,12 @@ async fn an_event_reaches_its_session_marked_as_a_webhook_event() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = WebhookCreateParams::new(WebhookTarget::Session(session));
-    create.name = Some("CI".into());
+    let mut create = WebhookCreateParams::new(WebhookTarget::Root(session));
+    create.title = Some("CI".into());
     create.prompt = Some(PROMPT.into());
     let created = engine.create_webhook(create).await.expect("created");
     let webhook = created.webhook;
-    assert_eq!(webhook.delivery, Some(ProducerDeliveryMode::Queue));
+    assert_eq!(webhook.mode, Some(ProducerDeliveryMode::Queue));
     assert!(webhook.path.ends_with(&webhook.url_token));
 
     for (index, build) in ["red", "green"].iter().enumerate() {
@@ -196,7 +196,7 @@ async fn each_check_answers_in_its_order() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = WebhookCreateParams::new(WebhookTarget::Session(session));
+    let mut create = WebhookCreateParams::new(WebhookTarget::Root(session));
     create.verify = Some(WebhookVerify {
         secret: Some("s3cret".into()),
         ..WebhookVerify::of_kind(WebhookVerifyKind::Github)
@@ -305,14 +305,14 @@ async fn threads_share_a_session_and_the_backlog_waits_for_a_free_slot() {
     // Without generated titles, `title_auto` gives way to the title.
     titled.title_auto = true;
     let mut create = WebhookCreateParams::new(WebhookTarget::New(titled));
-    create.name = Some("Issues".into());
+    create.title = Some("Issues".into());
     create.max_concurrent = Some(1);
     let webhook = engine
         .create_webhook(create)
         .await
         .expect("created")
         .webhook;
-    assert_eq!(webhook.delivery, Some(ProducerDeliveryMode::Queue));
+    assert_eq!(webhook.mode, Some(ProducerDeliveryMode::Queue));
     let token = webhook.url_token.clone();
 
     // The first event of issue 1 starts its thread, whose run waits for a
@@ -426,7 +426,7 @@ async fn an_event_recorded_before_a_restart_is_delivered_exactly_once() {
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
     let webhook = engine
-        .create_webhook(WebhookCreateParams::new(WebhookTarget::Session(session)))
+        .create_webhook(WebhookCreateParams::new(WebhookTarget::Root(session)))
         .await
         .expect("created")
         .webhook;
@@ -486,7 +486,7 @@ async fn a_test_event_skips_the_checks_and_a_large_body_becomes_an_artifact() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = WebhookCreateParams::new(WebhookTarget::Session(session));
+    let mut create = WebhookCreateParams::new(WebhookTarget::Root(session));
     create.verify = Some(WebhookVerify::of_kind(WebhookVerifyKind::Bearer));
     create.max_per_hour = Some(1);
     let created = engine.create_webhook(create).await.expect("created");
@@ -529,7 +529,7 @@ async fn failed_deliveries_disable_the_webhook_and_test_events_count_for_nothing
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = WebhookCreateParams::new(WebhookTarget::Session(session));
+    let mut create = WebhookCreateParams::new(WebhookTarget::Root(session));
     create.max_consecutive_failures = Some(1);
     let webhook = engine
         .create_webhook(create)
@@ -574,13 +574,13 @@ async fn definitions_are_checked_and_secrets_rotate() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection.clone()).unwrap().session_id;
-    let mut in_session = WebhookCreateParams::new(WebhookTarget::Session(session));
+    let mut in_session = WebhookCreateParams::new(WebhookTarget::Root(session));
     in_session.max_concurrent = Some(2);
     assert!(engine.create_webhook(in_session).await.is_err());
     let mut unkeyed = WebhookCreateParams::new(WebhookTarget::New(WebhookTemplate::for_agent(
         selection.agent.clone(),
     )));
-    unkeyed.delivery = Some(ProducerDeliveryMode::Steer);
+    unkeyed.mode = Some(ProducerDeliveryMode::Steer);
     assert!(engine.create_webhook(unkeyed).await.is_err());
     for bad in ["  ", "two\nlines", &"x".repeat(97)] {
         let mut titled = template(&selection);
@@ -609,7 +609,7 @@ async fn definitions_are_checked_and_secrets_rotate() {
             .is_err()
     );
 
-    let mut create = WebhookCreateParams::new(WebhookTarget::Session(session));
+    let mut create = WebhookCreateParams::new(WebhookTarget::Root(session));
     create.verify = Some(WebhookVerify::of_kind(WebhookVerifyKind::Standard));
     let created = engine.create_webhook(create).await.unwrap();
     let first = created.secret.unwrap();
@@ -653,12 +653,12 @@ async fn deleting_a_session_or_a_project_deletes_its_webhooks() {
     let root = engine.create_session(selection.clone()).unwrap().session_id;
     let other = engine.create_session(selection.clone()).unwrap().session_id;
     let rooted = engine
-        .create_webhook(WebhookCreateParams::new(WebhookTarget::Session(root)))
+        .create_webhook(WebhookCreateParams::new(WebhookTarget::Root(root)))
         .await
         .unwrap()
         .webhook;
     let kept = engine
-        .create_webhook(WebhookCreateParams::new(WebhookTarget::Session(other)))
+        .create_webhook(WebhookCreateParams::new(WebhookTarget::Root(other)))
         .await
         .unwrap()
         .webhook;
@@ -811,7 +811,7 @@ async fn agents_cannot_set_a_mode_or_a_model_and_target_only_their_tree() {
         engine
             .webhook_target_for_test(root, serde_json::json!("self"))
             .unwrap(),
-        WebhookTarget::Session(root)
+        WebhookTarget::Root(root)
     );
     assert_eq!(
         engine

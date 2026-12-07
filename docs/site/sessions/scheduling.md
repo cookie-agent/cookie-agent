@@ -14,7 +14,7 @@ cron views from an older one, and `cookie cron` refuses it with a message.
 ## A job
 
 A job has an ID (eight lowercase letters and digits, which the daemon
-assigns), an optional name of at most 80 characters, a prompt of up to 32 KiB,
+assigns), an optional name (its title) of at most 96 characters, a prompt of up to 32 KiB,
 a schedule, and a target. Lists show the name, or the start of the prompt
 when the job has none.
 
@@ -306,7 +306,7 @@ Their arguments and descriptions are in the
 ### Permissions
 
 The tools are checked under the `cron` action, whose resource is the target
-kind of the job a call touches: `session`, `subagent`, or `new`. One action
+kind of the job a call touches: `root`, `subagent`, or `new`. One action
 covers listing, creating, editing, enabling and disabling, deleting, and
 running:
 

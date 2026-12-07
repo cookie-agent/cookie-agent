@@ -69,7 +69,7 @@
       "$ref": "#/$defs/AssetStore"
     },
     "title": {
-      "maxLength": 200,
+      "maxLength": 96,
       "minLength": 1,
       "type": "string"
     }

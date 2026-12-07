@@ -26,8 +26,6 @@ pub const CRONS_DELETE_METHOD: &str = "crons.delete";
 pub const CRONS_RUN_METHOD: &str = "crons.run";
 pub const CRONS_CHANGED_METHOD: &str = "crons.changed";
 
-/// The most characters a job's name may have.
-pub const CRON_NAME_MAX_CHARS: usize = 80;
 /// The most bytes a job's prompt may have.
 pub const CRON_PROMPT_MAX_BYTES: usize = 32 * 1024;
 /// The most characters a new-session job's `thread_key` format may have
@@ -37,9 +35,6 @@ pub const CRON_THREAD_KEY_MAX_CHARS: usize = 64;
 pub const THREAD_KEY_MAX_CHARS: usize = 200;
 /// The most bytes a `thread_prompt` may have.
 pub const THREAD_PROMPT_MAX_BYTES: usize = 32 * 1024;
-/// The most characters a new-session template's `title` may have (client
-/// protocol 1.97.0).
-pub const SESSION_TITLE_TEMPLATE_MAX_CHARS: usize = 96;
 
 const fn attach_global() -> bool {
     true
@@ -217,7 +212,7 @@ impl JsonSchema for CronMaxRunsInput {
 #[allow(clippy::large_enum_variant)]
 pub enum CronTarget {
     /// A root session.
-    Session(SessionId),
+    Root(SessionId),
     /// A delegated session.
     Subagent(SessionId),
     /// A new root session per fire, from this template.
@@ -227,11 +222,11 @@ pub enum CronTarget {
 impl CronTarget {
     /// The target kind, which is the resource of the `cron` permission.
     #[must_use]
-    pub const fn kind(&self) -> CronTargetKind {
+    pub const fn kind(&self) -> TargetKind {
         match self {
-            Self::Session(_) => CronTargetKind::Session,
-            Self::Subagent(_) => CronTargetKind::Subagent,
-            Self::New(_) => CronTargetKind::New,
+            Self::Root(_) => TargetKind::Root,
+            Self::Subagent(_) => TargetKind::Subagent,
+            Self::New(_) => TargetKind::New,
         }
     }
 
@@ -239,33 +234,35 @@ impl CronTarget {
     #[must_use]
     pub const fn session(&self) -> Option<SessionId> {
         match self {
-            Self::Session(session) | Self::Subagent(session) => Some(*session),
+            Self::Root(session) | Self::Subagent(session) => Some(*session),
             Self::New(_) => None,
         }
     }
 }
 
-/// A job's target kind: the resource of the `cron` permission.
+/// A cron job's or a webhook's target kind, the resource of the `cron` and
+/// `webhook` permissions: a root session, a subagent's session, or a new
+/// root session per fire or event.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CronTargetKind {
-    Session,
+pub enum TargetKind {
+    Root,
     Subagent,
     New,
 }
 
-impl CronTargetKind {
+impl TargetKind {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Session => "session",
+            Self::Root => "root",
             Self::Subagent => "subagent",
             Self::New => "new",
         }
     }
 }
 
-impl fmt::Display for CronTargetKind {
+impl fmt::Display for TargetKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.as_str())
     }
@@ -331,10 +328,10 @@ pub struct CronTemplate {
     pub thread_prompt: Option<String>,
     /// What the sessions it creates are called (client protocol 1.97.0;
     /// `docs/site/specs/webhooks-view.md` section 6): plain text, given when
-    /// the job is made, in place of its name in their titles, which the
-    /// thread key or the time still follows. Its name when omitted.
+    /// the job is made, in place of its title in their titles, which the
+    /// thread key or the time still follows. Its title when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 384))]
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
     pub title: Option<String>,
     /// Whether each session it creates is left untitled for the automatic
     /// title to name after its first turn, as a session the user starts is
@@ -504,8 +501,10 @@ pub struct CronFire {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct CronJob {
     pub id: CronJobId,
+    /// A display label; titles of up to [`crate::TITLE_MAX_CHARS`]
+    /// characters are written, and longer stored ones still read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub title: Option<String>,
     pub prompt: String,
     pub schedule: CronSchedule,
     /// Meaningful for a cron schedule; a one-shot fires once.
@@ -514,7 +513,7 @@ pub struct CronJob {
     /// For an in-session job, and a new-session job with a thread key,
     /// whose fires into an existing thread use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     /// For a new-session job: the run sessions' permission mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
@@ -562,9 +561,10 @@ pub struct CronsListResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CronCreateParams {
+    /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = 320))]
-    pub name: Option<String>,
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
+    pub title: Option<String>,
     #[schemars(length(min = 1, max = 32768))]
     pub prompt: String,
     pub schedule: CronSchedule,
@@ -576,7 +576,7 @@ pub struct CronCreateParams {
     /// In-session jobs and new-session jobs with a thread key; `queue` when
     /// omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     /// New-session jobs only; `auto_approve_n` when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
@@ -595,12 +595,14 @@ pub struct CronCreateParams {
 #[serde(deny_unknown_fields)]
 pub struct CronUpdateParams {
     pub id: CronJobId,
+    /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(
         default,
         deserialize_with = "deserialize_present",
         skip_serializing_if = "Option::is_none"
     )]
-    pub name: Option<Option<String>>,
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
+    pub title: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -611,7 +613,7 @@ pub struct CronUpdateParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<CronTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delivery: Option<ProducerDeliveryMode>,
+    pub mode: Option<ProducerDeliveryMode>,
     #[serde(
         default,
         deserialize_with = "deserialize_present",
@@ -634,12 +636,12 @@ impl CronUpdateParams {
     pub const fn new(id: CronJobId) -> Self {
         Self {
             id,
-            name: None,
+            title: None,
             prompt: None,
             schedule: None,
             max_runs: None,
             target: None,
-            delivery: None,
+            mode: None,
             permission_mode: None,
             max_consecutive_failures: None,
             enabled: None,

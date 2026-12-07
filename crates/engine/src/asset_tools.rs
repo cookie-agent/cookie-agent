@@ -22,9 +22,9 @@ use std::{
 
 use async_trait::async_trait;
 use cookie_agent_protocol::{
-    ASSET_MAX_BYTES, ASSET_TITLE_MAX_CHARS, ApprovalResourceSource, Asset, AssetHandle, AssetId,
-    AssetScope, AssetStamp, DisplayBlock, Open, PermissionAction,
-    PersistedToolResult as ToolResult, PreparedBindingLifetime, RuntimeId, ToolHint, human_bytes,
+    ASSET_MAX_BYTES, ApprovalResourceSource, Asset, AssetHandle, AssetId, AssetScope, AssetStamp,
+    DisplayBlock, Open, PermissionAction, PersistedToolResult as ToolResult,
+    PreparedBindingLifetime, RuntimeId, TITLE_MAX_CHARS, ToolHint, human_bytes,
     runtime_protocol::{FsDirection, FsKind, FsPrepareResult, MAX_FS_CHUNK_BYTES},
 };
 use cookie_agent_runtime_api::{
@@ -82,7 +82,7 @@ struct WriteArgs {
     /// Shown with the asset. Defaults to the file name for a new asset, and
     /// to the current title when replacing
     #[serde(default)]
-    #[schemars(length(max = ASSET_TITLE_MAX_CHARS))]
+    #[schemars(length(max = TITLE_MAX_CHARS))]
     title: Option<String>,
     /// `session` (default): this conversation's, deleted with it.
     /// `project`: kept in the project's assets. Only for a new asset
@@ -586,7 +586,7 @@ impl ToolProvider for AssetTools {
             WRITE => {
                 let args: WriteArgs = parse_args(WRITE, call.arguments.clone())?;
                 if let Some(title) = &args.title {
-                    check_line(title, "title", ASSET_TITLE_MAX_CHARS)?;
+                    check_line(title, "title", TITLE_MAX_CHARS)?;
                 }
                 if args.asset.is_some() && args.scope.is_some() {
                     return Err(refused(

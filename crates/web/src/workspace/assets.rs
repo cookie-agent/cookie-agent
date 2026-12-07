@@ -169,7 +169,7 @@ impl Workspace {
         if !cookie_agent_protocol::is_asset_title(&title) {
             self.status.set(format!(
                 "a title is 1 to {} characters on one line",
-                cookie_agent_protocol::ASSET_TITLE_MAX_CHARS
+                cookie_agent_protocol::TITLE_MAX_CHARS
             ));
             return;
         }

@@ -308,12 +308,12 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `project.update` | `project` ID, `revision`, optional `name`, `emoji` (`null` clears), `defaults` (`null` clears), `agents_md` (`""` removes) | The `project` afterwards |
 | `project.delete` | `project` ID, `revision` | `deleted_sessions` and `deleted_memories` |
 | `crons.list` | Empty object | Every cron job with its state and history, in creation order, and whether the daemon is `firing` (see [Cron jobs](#cron-jobs)) |
-| `crons.create` | `prompt`, `schedule`, `target`, optional `name`, `max_runs`, `delivery`, `permission_mode`, `max_consecutive_failures`, `enabled` | The new `job` |
-| `crons.update` | Job `id`, any member of `crons.create` (`null` clears `name`, `permission_mode`, `max_consecutive_failures`) | The `job` afterwards |
+| `crons.create` | `prompt`, `schedule`, `target`, optional `title`, `max_runs`, `mode`, `permission_mode`, `max_consecutive_failures`, `enabled` | The new `job` |
+| `crons.update` | Job `id`, any member of `crons.create` (`null` clears `title`, `permission_mode`, `max_consecutive_failures`) | The `job` afterwards |
 | `crons.delete` | Job `id` | Empty object; the sessions its fires started stay |
 | `crons.run` | Job `id` | The `job` afterwards and the `session_id` the fire went to, absent when it was skipped |
 | `webhooks.list` | Empty object | Every webhook with its state and history, in creation order, whether the daemon is `receiving`, and the `public_base` (see [Webhooks](#webhooks)) |
-| `webhooks.create` | `target`, optional `name`, `prompt`, `delivery`, `verify`, `filter`, `headers`, `max_per_hour`, `max_concurrent`, `permission_mode`, `max_consecutive_failures`, `enabled` | The new `webhook` and its signing `secret`, once |
+| `webhooks.create` | `target`, optional `title`, `prompt`, `mode`, `verify`, `filter`, `headers`, `max_per_hour`, `max_concurrent`, `permission_mode`, `max_consecutive_failures`, `enabled` | The new `webhook` and its signing `secret`, once |
 | `webhooks.update` | Webhook `id`, any member of `webhooks.create` (`null` clears the optional ones) | The `webhook` afterwards, and the `secret` when the update made one |
 | `webhooks.delete` | Webhook `id` | Empty object; its sessions stay |
 | `webhooks.rotate` | Webhook `id`, `what` (`url` or `secret`) | The `webhook` afterwards, and the new `secret` for `secret` |
@@ -388,7 +388,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `asset.read` | `store`, `asset` ID, optional `path` (since 1.104.0; see [Folders](#folders)), `offset`, `length` (at most 1 MiB) | Base64 `data`, `total_bytes`, `media_type`, and the `sha256` of the content read |
 | `asset.manifest` | `store`, `asset` ID of a folder asset (since 1.104.0; see [Folders](#folders)) | The folder's `sha256`, `main`, and `entries` |
 | `asset.thumbnail` | `store`, `asset` ID (since 1.93.0; see [Assets](#assets)) | The `sha256` of the current content and its `thumbnail?`: `media_type`, base64 `data`, `width`, `height`; without one, `retry_later` (since 1.94.0) |
-| `asset.rename` | `store`, `asset` ID, `title` (1 to 200 characters on one line) | The renamed `asset` |
+| `asset.rename` | `store`, `asset` ID, `title` (1 to 96 characters on one line) | The renamed `asset` |
 | `asset.delete` | `store`, `asset` ID | Empty object |
 | `star.status` | None (since 1.106.0; see [The star card](#the-star-card)) | `show`, and `login?`: the GitHub account the daemon stars as |
 | `star.answer` | `answer`: `star`, `opened`, `later`, or `dismiss` (since 1.106.0; see [The star card](#the-star-card)) | `starred`: GitHub accepted the star |
@@ -1225,8 +1225,9 @@ digits>`. A client shows the label on the guest's messages (`guest_label` in
 Since 1.15.0 the daemon keeps cron jobs: prompts it fires on a schedule, into
 an existing session or into a new session per fire (see the
 [cron spec](../specs/cron.md)). A `CronJob` is its daemon-assigned `id`
-(eight lowercase letters and digits), an optional `name`, the `prompt`, the
-`schedule`, `max_runs`, the `target`, `delivery` for an in-session job,
+(eight lowercase letters and digits), an optional `title` (at most 96
+characters; since 2.0.0, before which it was `name`), the `prompt`, the
+`schedule`, `max_runs`, the `target`, `mode` for an in-session job,
 `permission_mode` for a new-session job, an optional
 `max_consecutive_failures`, `enabled` with a `disabled_reason` (`finished`,
 `failed` with `failures`, or `disabled` `by` the user or an agent),
@@ -1244,18 +1245,19 @@ its state: `next_fire`, `runs`, `consecutive_failures`, `last_fire`, and the
   `"unlimited"` (1.42.0), which jobs report as `"unlimited"`. A job that reaches
   it is kept disabled as `finished` when you created it, and deleted when an
   agent did.
-- **Target.** `{ session: <root session ID> }`, `{ subagent: <delegated
-  session ID> }`, or `{ new: <template> }`. A template is `{ agent, preset?,
+- **Target.** `{ root: <root session ID> }`, `{ subagent: <delegated
+  session ID> }`, or `{ new: <template> }`; its kind (`TargetKind`:
+  `root`, `subagent`, or `new`) is the resource of the `cron` permission. A template is `{ agent, preset?,
   model?, permission_rules?, runtimes?, global?, cwd?, project?,
   acp_runtime?, thread_key?, thread_prompt? }`, checked as `session.create`
-  would check it; its agent must be able to run as a root. `delivery` is
+  would check it; its agent must be able to run as a root. `mode` is
   `queue` (default) or `steer`; `permission_mode` defaults to
   `auto_approve_n`.
 - **Threads** (since 1.95.0; [webhooks spec](../specs/webhooks.md) section
   8). A template's `thread_key` is a time format (`strftime`, at most 64
   characters) of each fire's scheduled time in the host's local time:
   fires whose keys match go into one session, which the first creates,
-  with the job's `delivery`, which such a job takes; a format without `%`
+  with the job's `mode`, which such a job takes; a format without `%`
   is one session for every fire. `thread_prompt` (at most 32 KiB) is sent
   to each session the job creates as a plain user message before its first
   fire, and again before the first fire after each compaction (an ACP
@@ -1289,19 +1291,19 @@ write `crons.json` `cron_store_failed`.
 Since 1.96.0 the daemon serves webhooks: URLs whose requests become
 messages in an existing session or start new sessions ([webhooks
 spec](../specs/webhooks.md)). A `Webhook` is its daemon-assigned `id`,
-optional `name`, the `url_token` and `path` (`/hooks/<url_token>`, which a
+optional `title` (at most 96 characters), the `url_token` and `path` (`/hooks/<url_token>`, which a
 client puts after `webhooks.list`'s `public_base`, else after the address it
-reached the daemon at), the optional `prompt`, `target`, `delivery`,
+reached the daemon at), the optional `prompt`, `target`, `mode`,
 `verify`, `filter`, `headers`, `max_per_hour`, `max_concurrent`,
 `permission_mode`, and `max_consecutive_failures`, `enabled` with a
 `disabled_reason` (`failed` with `failures`, or `disabled` with `by`, an open
 set), `created_by`, `created_at`, `counts`, `consecutive_failures`, the
 number `waiting` in its backlog, the `history`, and its `threads`.
 
-- **Target.** `{ session }`, `{ subagent }`, or `{ new: <template> }`, as a
+- **Target.** `{ root }`, `{ subagent }`, or `{ new: <template> }`, as a
   cron job's, but a template's `thread_key` is a `WebhookValueSource`,
   `{ header }` or `{ json: <JSON Pointer> }`, read from each request. Events
-  whose keys match go into one session, with the webhook's `delivery`;
+  whose keys match go into one session, with the webhook's `mode`;
   `thread_prompt` works as a cron job's, with the origin
   `engine:webhook-<webhook id>`.
 - **Checks.** `verify` is `{ kind, secret?, header?, encoding?, prefix? }`

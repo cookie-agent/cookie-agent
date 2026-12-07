@@ -100,7 +100,7 @@ async fn webhook_path(harness: &crate::tests::Harness) -> String {
         .session_id;
     harness
         .engine
-        .create_webhook(WebhookCreateParams::new(WebhookTarget::Session(session)))
+        .create_webhook(WebhookCreateParams::new(WebhookTarget::Root(session)))
         .await
         .expect("created")
         .webhook

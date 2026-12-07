@@ -15,8 +15,8 @@ fn job(value: serde_json::Value) -> CronJob {
         "prompt": "Check for outdated dependencies and open a summary.",
         "schedule": {"cron": "0 3 * * *"},
         "max_runs": "unlimited",
-        "target": {"session": "0190a5b2-0000-7000-8000-000000000001"},
-        "delivery": "queue",
+        "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
+        "mode": "queue",
         "enabled": true,
         "created_by": "user",
         "created_at": "2026-10-22T18:00:00Z"
@@ -105,7 +105,7 @@ fn schedule_readings_add_the_run_limit_and_one_shot_times() {
 #[test]
 fn a_job_without_a_name_shows_its_prompt_start() {
     assert_eq!(
-        job_title(&job(serde_json::json!({"name": "Nightly"}))),
+        job_title(&job(serde_json::json!({"title": "Nightly"}))),
         "Nightly"
     );
     assert_eq!(
@@ -127,7 +127,7 @@ fn a_job_without_a_name_shows_its_prompt_start() {
 
 #[test]
 fn targets_name_their_session_by_title() {
-    let target = CronTarget::Session(session(1));
+    let target = CronTarget::Root(session(1));
     assert_eq!(target_label(&target, &[], |_| None), "0190a5b2");
     assert_eq!(
         target_label(&target, &[], |_| Some("Build fixes".into())),
@@ -329,9 +329,9 @@ fn a_session_form_creates_an_in_session_job() {
     assert_eq!(params.target, CronTarget::Subagent(session(1)));
     assert_eq!(params.schedule, CronSchedule::In("2h".into()));
     assert_eq!(params.max_runs, None, "a one-shot sends no run limit");
-    assert_eq!(params.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(params.mode, Some(ProducerDeliveryMode::Steer));
     assert_eq!(params.permission_mode, None);
-    assert_eq!(params.name, None);
+    assert_eq!(params.title, None);
 
     draft.prompt = "   ".into();
     assert_eq!(
@@ -360,9 +360,9 @@ fn a_new_session_form_sends_its_mode_agent_and_pin() {
         template.model.as_ref().map(ToString::to_string).as_deref(),
         Some("deepseek/deepseek-flash[base]")
     );
-    assert_eq!(params.name.as_deref(), Some("Nightly"));
+    assert_eq!(params.title.as_deref(), Some("Nightly"));
     assert_eq!(params.max_runs, Some(CronMaxRuns::Unlimited));
-    assert_eq!(params.delivery, None);
+    assert_eq!(params.mode, None);
     assert_eq!(
         params.permission_mode,
         Some(cookie_agent_protocol::PermissionMode::Ask)
@@ -372,7 +372,7 @@ fn a_new_session_form_sends_its_mode_agent_and_pin() {
 #[test]
 fn an_edit_sends_only_what_changed() {
     let utc = TimeZone::UTC;
-    let existing = job(serde_json::json!({"name": "Nightly"}));
+    let existing = job(serde_json::json!({"title": "Nightly"}));
     let mut draft = CronDraft::of_job(&existing, &utc);
     assert_eq!(draft.schedule, "0 3 * * *");
     assert_eq!(draft.max_runs, "0");
@@ -383,9 +383,9 @@ fn an_edit_sends_only_what_changed() {
     draft.max_runs = "2".into();
     draft.delivery = ProducerDeliveryMode::Steer;
     let update = draft.update_params(&existing, &utc).expect("params");
-    assert_eq!(update.name, Some(None), "a cleared name is sent as null");
+    assert_eq!(update.title, Some(None), "a cleared name is sent as null");
     assert_eq!(update.max_runs, Some(CronMaxRuns::Count(2)));
-    assert_eq!(update.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(update.mode, Some(ProducerDeliveryMode::Steer));
     assert_eq!(update.schedule, None);
     assert_eq!(update.prompt, None);
     assert_eq!(update.target, None);
@@ -408,12 +408,12 @@ fn a_thread_key_gives_a_new_session_form_a_delivery_and_a_thread_prompt() {
     draft.schedule = "0 * * * *".into();
     draft.delivery = ProducerDeliveryMode::Steer;
     // Without a thread key the delivery is not sent.
-    assert_eq!(draft.create_params().expect("params").delivery, None);
+    assert_eq!(draft.create_params().expect("params").mode, None);
 
     draft.thread_key = " %Y-%m-%d ".into();
     draft.thread_prompt = "Keep one log a day.\n\n".into();
     let params = draft.create_params().expect("params");
-    assert_eq!(params.delivery, Some(ProducerDeliveryMode::Steer));
+    assert_eq!(params.mode, Some(ProducerDeliveryMode::Steer));
     let CronTarget::New(template) = &params.target else {
         panic!("a new-session target");
     };

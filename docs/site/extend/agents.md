@@ -1083,7 +1083,7 @@ Tool providers publish a static permission name and an optional resource label:
 | `memory_search` | none | None: published with `memory_read`; each result is checked against the `memory` rules instead (see [Memory permissions](#memory-permissions)) |
 | `memory_read` | `memory` | Memory URL, such as `project://cookie-agent/build` |
 | `memory_write`, `memory_edit`, `memory_delete` | `memory_write` | Memory URL |
-| `cron_create`, `cron_update`, `cron_delete`, `cron_run` | `cron` | The target kind of each job the call touches: `session`, `subagent`, or `new`; a `cron_update` that changes the kind is checked for both, the strictest deciding |
+| `cron_create`, `cron_update`, `cron_delete`, `cron_run` | `cron` | The target kind of each job the call touches: `root`, `subagent`, or `new`; a `cron_update` that changes the kind is checked for both, the strictest deciding |
 | `cron_list` | none | None: published only beside another cron tool; it lists only the jobs whose kind the `cron` rules allow or ask for |
 | `list_agents` | none | None: published exactly when the run is offered `delegate_subagent`, or a cron or webhook tool other than `cron_list` and `webhook_list` |
 | `attach_machine`, `detach_machine` | `machine` | The workspace, checked on the target runtime (see [Machine permissions](#machine-permissions)) |

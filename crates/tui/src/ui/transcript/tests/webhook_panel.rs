@@ -218,8 +218,8 @@ async fn webhooks_new_delivers_into_the_session_on_screen() {
     app.finish_webhook_edit(again, Ok(form));
     updates_until(&mut app, |app| app.webhook_panel.secret.is_some()).await;
     let params = last_request_params(&recorded, "webhooks.create");
-    assert_eq!(params["target"], json!({"session": viewed.to_string()}));
-    assert_eq!(params["name"], json!("CI"));
+    assert_eq!(params["target"], json!({"root": viewed.to_string()}));
+    assert_eq!(params["title"], json!("CI"));
     assert_eq!(params["prompt"], json!("Look at the build."));
     assert_eq!(params["verify"]["kind"], json!("github"));
     assert!(app.webhook_panel.pending.is_none());

@@ -234,7 +234,7 @@ mod tests {
         }))
         .expect("cron");
         let job: cookie_agent_protocol::CronJob = serde_json::from_value(serde_json::json!({
-            "id": "k3v9q2xa", "name": "Nightly", "prompt": "Check",
+            "id": "k3v9q2xa", "title": "Nightly", "prompt": "Check",
             "schedule": {"cron": "0 3 * * *"}, "max_runs": "unlimited",
             "target": {"new": {"agent": "builder"}}, "enabled": true,
             "created_by": "user", "created_at": "2026-10-22T18:00:00Z"

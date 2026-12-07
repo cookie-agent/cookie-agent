@@ -2436,7 +2436,7 @@ runtimes need runtime protocol 1.13.0 (see
 The cron tools manage the daemon's scheduled prompts
 ([cron spec](../specs/cron.md)). Every one but `cron_list` is checked under
 `cron`, with the target kind of each job it touches as a resource:
-`session`, `subagent`, or `new`; `cron_update` that changes a job's kind is
+`root`, `subagent`, or `new`; `cron_update` that changes a job's kind is
 checked for both. `cron_list` shows only the jobs whose kind the rules allow
 or ask for. A target an agent names is `"self"`, a session below its own,
 or a new-session template; anything else is refused whatever the rules say.
@@ -2465,7 +2465,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 | `prompt` | `string` | yes | What to do at each fire |
 | `schedule` | `object \| object` | yes | {"cron": "<minute hour day-of-month month day-of-week>"} in host local time, or {"in": "<n>s\|m\|h\|d"} to fire once after a delay (1s to 365d) |
 | `target` | `string \| object` | no | "self" (the default), a subagent's session ID, or {"new": {...}} Default: `"self"`. |
-| `title` | `string` | no | A short title, at most 80 characters |
+| `title` | `string` | no | A short title, at most 96 characters |
 
 ??? note "Parameters JSON Schema"
 
@@ -2656,7 +2656,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "description": "\"self\" (the default), a subagent's session ID, or {\"new\": {...}}"
         },
         "title": {
-          "description": "A short title, at most 80 characters",
+          "description": "A short title, at most 96 characters",
           "type": "string"
         }
       },
@@ -2695,7 +2695,7 @@ Only next to the other cron tools. It needs no rule of its own: it lists the job
     ```json
     {
       "$defs": {
-        "TargetKindArg": {
+        "TargetKind": {
           "enum": [
             "root",
             "subagent",
@@ -2707,7 +2707,7 @@ Only next to the other cron tools. It needs no rule of its own: it lists the job
       "additionalProperties": false,
       "properties": {
         "target": {
-          "$ref": "#/$defs/TargetKindArg",
+          "$ref": "#/$defs/TargetKind",
           "description": "Only this kind: \"root\" for jobs that fire into a root session (such as those a root created with target \"self\"), \"subagent\", or \"new\""
         }
       },
@@ -2742,7 +2742,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 | `prompt` | `string` | no | What to do at each fire |
 | `schedule` | `object \| object` | no | {"cron": "<minute hour day-of-month month day-of-week>"} in host local time, or {"in": "<n>s\|m\|h\|d"} to fire once after a delay (1s to 365d) |
 | `target` | `string \| object` | no | "self", a subagent's session ID, or {"new": {...}}; unchanged when omitted |
-| `title` | `string` | no | A short title, at most 80 characters |
+| `title` | `string` | no | A short title, at most 96 characters |
 
 ??? note "Parameters JSON Schema"
 
@@ -2943,7 +2943,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "description": "\"self\", a subagent's session ID, or {\"new\": {...}}; unchanged when omitted"
         },
         "title": {
-          "description": "A short title, at most 80 characters",
+          "description": "A short title, at most 96 characters",
           "type": "string"
         }
       },
@@ -3049,7 +3049,7 @@ The webhook tools manage the daemon's webhooks
 as `<webhook_event>` messages. They are the `webhooks` group of the
 `global` runtime, deferred by default. Every one but `webhook_list` is
 checked under `webhook`, with the target kind of each webhook it touches as
-a resource: `session`, `subagent`, or `new`. A root run asks by default,
+a resource: `root`, `subagent`, or `new`. A root run asks by default,
 since a webhook opens a public URL. `webhook_list` shows only the webhooks
 whose kind the rules allow or ask for. Targets resolve as the cron tools'
 do. Agents never set a webhook's permission mode or pin its model, and see
@@ -3080,7 +3080,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 | `mode` | `"steer" \| "queue"` | no | Existing sessions and thread keys: "queue" (the default) waits for the current turn, "steer" joins it |
 | `prompt` | `string` | no | What to do with each event |
 | `target` | `string \| object` | no | "self" (the default), a subagent's session ID, or {"new": {...}} Default: `"self"`. |
-| `title` | `string` | no | A short title, at most 80 characters |
+| `title` | `string` | no | A short title, at most 96 characters |
 | `verify` | `object` | no | A signature check: {"kind": "github" \| "standard" \| "bearer" \| "hmac_sha256", "secret"?, "header"?, "encoding"?, "prefix"?} |
 
 ??? note "Parameters JSON Schema"
@@ -3357,7 +3357,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "description": "\"self\" (the default), a subagent's session ID, or {\"new\": {...}}"
         },
         "title": {
-          "description": "A short title, at most 80 characters",
+          "description": "A short title, at most 96 characters",
           "type": "string"
         },
         "verify": {
@@ -3396,7 +3396,7 @@ Only next to the other webhook tools. It needs no rule of its own: it lists the 
     ```json
     {
       "$defs": {
-        "TargetKindArg": {
+        "TargetKind": {
           "enum": [
             "root",
             "subagent",
@@ -3408,7 +3408,7 @@ Only next to the other webhook tools. It needs no rule of its own: it lists the 
       "additionalProperties": false,
       "properties": {
         "target": {
-          "$ref": "#/$defs/TargetKindArg",
+          "$ref": "#/$defs/TargetKind",
           "description": "Only this kind: \"root\", \"subagent\", or \"new\""
         }
       },
@@ -3444,7 +3444,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 | `mode` | `"steer" \| "queue"` | no | Existing sessions and thread keys: "queue" waits for the current turn, "steer" joins it |
 | `prompt` | `string` | no | What to do with each event |
 | `target` | `string \| object` | no | "self", a subagent's session ID, or {"new": {...}}; unchanged when omitted |
-| `title` | `string` | no | A short title, at most 80 characters |
+| `title` | `string` | no | A short title, at most 96 characters |
 | `verify` | `object` | no | A signature check; one of the same kind without a secret keeps the secret |
 | `webhook` | `string` | yes | The webhook, by its ID, e.g. "w7k2m9qa" |
 
@@ -3725,7 +3725,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "description": "\"self\", a subagent's session ID, or {\"new\": {...}}; unchanged when omitted"
         },
         "title": {
-          "description": "A short title, at most 80 characters",
+          "description": "A short title, at most 96 characters",
           "type": "string"
         },
         "verify": {
@@ -4072,7 +4072,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
         },
         "title": {
           "description": "Shown with the asset. Defaults to the file name for a new asset, and to the current title when replacing",
-          "maxLength": 200,
+          "maxLength": 96,
           "type": "string"
         }
       },

@@ -193,16 +193,16 @@ pub(crate) fn check_thread_prompt(prompt: &str) -> Result<(), String> {
 
 /// Checks a new-session template's `title`
 /// (`docs/site/specs/webhooks-view.md` section 6): not blank, at most
-/// [`cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS`] characters,
+/// [`cookie_agent_protocol::TITLE_MAX_CHARS`] characters,
 /// and no control characters, as a rename's title.
 pub(crate) fn check_session_title(title: &str) -> Result<(), String> {
     if title.trim().is_empty() {
         return Err("must not be blank".into());
     }
-    if title.chars().count() > cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS {
+    if title.chars().count() > cookie_agent_protocol::TITLE_MAX_CHARS {
         return Err(format!(
             "must be at most {} characters",
-            cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS
+            cookie_agent_protocol::TITLE_MAX_CHARS
         ));
     }
     if title.chars().any(char::is_control) {
@@ -297,7 +297,7 @@ mod tests {
         assert!(check_session_title("Shop issues").is_ok());
         assert!(check_session_title("  ").is_err());
         assert!(check_session_title("line\nbreak").is_err());
-        let limit = cookie_agent_protocol::SESSION_TITLE_TEMPLATE_MAX_CHARS;
+        let limit = cookie_agent_protocol::TITLE_MAX_CHARS;
         assert!(check_session_title(&"é".repeat(limit)).is_ok());
         assert!(check_session_title(&"é".repeat(limit + 1)).is_err());
     }

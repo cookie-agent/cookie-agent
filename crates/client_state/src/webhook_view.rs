@@ -32,12 +32,12 @@ pub fn target_words(
     let name = |session: SessionId| {
         title(session).unwrap_or_else(|| session.to_string().chars().take(8).collect())
     };
-    let delivery = match webhook.delivery.unwrap_or(ProducerDeliveryMode::Queue) {
+    let delivery = match webhook.mode.unwrap_or(ProducerDeliveryMode::Queue) {
         ProducerDeliveryMode::Steer => "into the running turn",
         _ => "queued after the current turn",
     };
     match &webhook.target {
-        WebhookTarget::Session(session) => TargetWords {
+        WebhookTarget::Root(session) => TargetWords {
             session: Some((*session, name(*session))),
             rest: delivery.to_owned(),
         },
@@ -321,9 +321,9 @@ pub fn what_happens(
         None => "as many at once as the daemon allows".to_owned(),
     };
     match &webhook.target {
-        WebhookTarget::Session(session) | WebhookTarget::Subagent(session) => {
+        WebhookTarget::Root(session) | WebhookTarget::Subagent(session) => {
             let name = title(*session).unwrap_or_else(|| "its session".to_owned());
-            let when = match webhook.delivery.unwrap_or(ProducerDeliveryMode::Queue) {
+            let when = match webhook.mode.unwrap_or(ProducerDeliveryMode::Queue) {
                 ProducerDeliveryMode::Steer => "into the turn running then",
                 _ => "after the turn running then",
             };

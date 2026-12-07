@@ -60,7 +60,7 @@ pub fn session_jobs(session: &SessionMeta, jobs: &[CronJob]) -> SessionGroups<Cr
 
 /// Whether `job` fires into session `id`.
 pub fn job_fires_into(job: &CronJob, id: SessionId) -> bool {
-    matches!(job.target, CronTarget::Session(target) | CronTarget::Subagent(target) if target == id)
+    matches!(job.target, CronTarget::Root(target) | CronTarget::Subagent(target) if target == id)
 }
 
 /// `session`'s webhooks. A webhook falls in the first group it fits.
@@ -75,7 +75,7 @@ pub fn session_webhooks(session: &SessionMeta, webhooks: &[Webhook]) -> SessionG
     for webhook in webhooks {
         let into = matches!(
             webhook.target,
-            WebhookTarget::Session(target) | WebhookTarget::Subagent(target) if target == id
+            WebhookTarget::Root(target) | WebhookTarget::Subagent(target) if target == id
         );
         if into {
             groups.into.push(webhook.clone());

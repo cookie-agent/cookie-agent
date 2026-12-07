@@ -9,7 +9,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentId, AssetHandle, AssetId, ProjectId, SessionId, SessionTitle, human_bytes};
+use crate::{
+    AgentId, AssetHandle, AssetId, ProjectId, SessionId, SessionTitle, TITLE_MAX_CHARS, human_bytes,
+};
 
 pub const ASSETS_LIST_METHOD: &str = "assets.list";
 pub const ASSETS_SEARCH_METHOD: &str = "assets.search";
@@ -22,8 +24,6 @@ pub const ASSETS_CHANGED_METHOD: &str = "assets.changed";
 
 /// The most bytes one asset holds.
 pub const ASSET_MAX_BYTES: u64 = 25 * 1024 * 1024;
-/// The most characters an asset's title has.
-pub const ASSET_TITLE_MAX_CHARS: usize = 200;
 /// The most characters a figure's caption has.
 pub const ASSET_CAPTION_MAX_CHARS: usize = 300;
 /// The most assets one `show_asset` call shows.
@@ -345,7 +345,7 @@ pub struct AssetThumbnail {
 pub struct AssetRenameParams {
     pub store: AssetStore,
     pub asset: AssetId,
-    #[schemars(length(min = 1, max = ASSET_TITLE_MAX_CHARS))]
+    #[schemars(length(min = 1, max = TITLE_MAX_CHARS))]
     pub title: String,
 }
 
@@ -371,12 +371,12 @@ pub struct AssetDeleteResult {}
 pub struct AssetsChangedNotification {}
 
 /// Whether `title` is a title an asset may have: 1 to
-/// [`ASSET_TITLE_MAX_CHARS`] characters, on one line, with no control
+/// [`TITLE_MAX_CHARS`] characters, on one line, with no control
 /// characters.
 #[must_use]
 pub fn is_asset_title(title: &str) -> bool {
     let count = title.chars().count();
-    (1..=ASSET_TITLE_MAX_CHARS).contains(&count)
+    (1..=TITLE_MAX_CHARS).contains(&count)
         && !title.chars().any(char::is_control)
         && !title.trim().is_empty()
 }
@@ -422,8 +422,8 @@ mod tests {
     #[test]
     fn titles_are_one_short_line() {
         assert!(is_asset_title("Loss curves"));
-        assert!(is_asset_title(&"t".repeat(ASSET_TITLE_MAX_CHARS)));
-        assert!(!is_asset_title(&"t".repeat(ASSET_TITLE_MAX_CHARS + 1)));
+        assert!(is_asset_title(&"t".repeat(TITLE_MAX_CHARS)));
+        assert!(!is_asset_title(&"t".repeat(TITLE_MAX_CHARS + 1)));
         assert!(!is_asset_title(""));
         assert!(!is_asset_title("   "));
         assert!(!is_asset_title("two\nlines"));

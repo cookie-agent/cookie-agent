@@ -20,10 +20,10 @@ use std::sync::{Arc, OnceLock, Weak};
 use async_trait::async_trait;
 use cookie_agent_protocol::{
     AgentId, ApprovalResourceSource, CronAgentActor, CronCreateParams, CronJob, CronJobId,
-    CronMaxRuns, CronSchedule, CronTarget, CronTargetKind, CronTemplate, CronUpdateParams,
-    PermissionAction, PermissionEffect, PermissionRule, PersistedToolResult as ToolResult,
-    PreparedBindingLifetime, ProducerDeliveryMode, ProjectId, ProjectRuntime, RuntimeId, SessionId,
-    SessionOrigin,
+    CronMaxRuns, CronSchedule, CronTarget, CronTemplate, CronUpdateParams, PermissionAction,
+    PermissionEffect, PermissionRule, PersistedToolResult as ToolResult, PreparedBindingLifetime,
+    ProducerDeliveryMode, ProjectId, ProjectRuntime, RuntimeId, SessionId, SessionOrigin,
+    TargetKind,
 };
 use cookie_agent_runtime_api::{
     PreparedExecutor, PreparedTool, SessionToolContext, ToolCall, ToolCompletion, ToolConcurrency,
@@ -191,7 +191,7 @@ struct CreateArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 4_294_967_295_i64))]
     max_runs: Option<i64>,
-    /// A short title, at most 80 characters
+    /// A short title, at most 96 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     /// "self" (the default), a subagent's session ID, or {"new": {...}}
@@ -221,7 +221,7 @@ struct UpdateArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 4_294_967_295_i64))]
     max_runs: Option<i64>,
-    /// A short title, at most 80 characters
+    /// A short title, at most 96 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     /// "self", a subagent's session ID, or {"new": {...}}; unchanged when
@@ -250,27 +250,7 @@ struct ListArgs {
     /// Only this kind: "root" for jobs that fire into a root session (such
     /// as those a root created with target "self"), "subagent", or "new"
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    target: Option<TargetKindArg>,
-}
-
-/// A target kind as the listing tools take it: the kinds of
-/// [`CronTargetKind`], a root session's called `root`.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum TargetKindArg {
-    Root,
-    Subagent,
-    New,
-}
-
-impl From<TargetKindArg> for CronTargetKind {
-    fn from(kind: TargetKindArg) -> Self {
-        match kind {
-            TargetKindArg::Root => Self::Session,
-            TargetKindArg::Subagent => Self::Subagent,
-            TargetKindArg::New => Self::New,
-        }
-    }
+    target: Option<TargetKind>,
 }
 
 /// A tool's `max_runs`: 0 or less is no limit.
@@ -378,7 +358,7 @@ fn refused(message: impl Into<String>) -> ToolError {
 #[derive(Clone, Debug)]
 enum CronCall {
     Create(CronCreateParams),
-    List(Option<CronTargetKind>),
+    List(Option<TargetKind>),
     Update(CronUpdateParams),
     Delete(CronJobId),
     Run(CronJobId),
@@ -449,7 +429,7 @@ impl Engine {
         match target {
             TargetArg::Session(reference) if reference == "self" => {
                 Ok(match projection.meta.origin {
-                    SessionOrigin::Root => CronTarget::Session(caller.session),
+                    SessionOrigin::Root => CronTarget::Root(caller.session),
                     SessionOrigin::Delegated { .. } => CronTarget::Subagent(caller.session),
                 })
             }
@@ -528,7 +508,7 @@ impl Engine {
         &self,
         session: SessionId,
         run: cookie_agent_protocol::RunId,
-        kind: CronTargetKind,
+        kind: TargetKind,
     ) -> bool {
         let Some(policy) = self.active_run_policy(run) else {
             return false;
@@ -575,7 +555,7 @@ impl Engine {
                 .unwrap_or_else(|| session.to_string())
         };
         match target {
-            CronTarget::Session(session) => format!("session {}", handle(*session)),
+            CronTarget::Root(session) => format!("session {}", handle(*session)),
             CronTarget::Subagent(session) => format!("subagent {}", handle(*session)),
             CronTarget::New(template) => {
                 let mut text = format!("new session (agent {}", template.agent);
@@ -619,7 +599,7 @@ impl Engine {
 fn kind_visible(
     agent: &cookie_agent_protocol::AgentSnapshot,
     overlay: &cookie_agent_protocol::SessionPermissionOverlay,
-    kind: CronTargetKind,
+    kind: TargetKind,
 ) -> bool {
     action_visible(agent, overlay, &PermissionAction::CRON, kind.as_str())
 }
@@ -733,7 +713,7 @@ fn enabled_text(job: &CronJob) -> String {
 
 /// One job as a tool result shows it.
 fn job_text(engine: &Engine, job: &CronJob) -> String {
-    let label = job.name.clone().unwrap_or_else(|| {
+    let label = job.title.clone().unwrap_or_else(|| {
         let line = job.prompt.lines().next().unwrap_or_default();
         line.chars().take(40).collect()
     });
@@ -868,12 +848,12 @@ impl ToolProvider for CronTools {
                 let kind = target.kind();
                 (
                     CronCall::Create(CronCreateParams {
-                        name: args.title,
+                        title: args.title,
                         prompt: args.prompt,
                         schedule: args.schedule.into(),
                         max_runs: max_runs_arg(args.max_runs)?,
                         target,
-                        delivery: args.mode,
+                        mode: args.mode,
                         permission_mode: None,
                         max_consecutive_failures: None,
                         enabled: None,
@@ -883,7 +863,7 @@ impl ToolProvider for CronTools {
             }
             LIST => {
                 let args: ListArgs = parse_args(LIST, call.arguments.clone())?;
-                (CronCall::List(args.target.map(Into::into)), Vec::new())
+                (CronCall::List(args.target), Vec::new())
             }
             UPDATE => {
                 let args: UpdateArgs = parse_args_strict(UPDATE, call.arguments.clone())?;
@@ -904,12 +884,12 @@ impl ToolProvider for CronTools {
                     None => None,
                 };
                 let mut params = CronUpdateParams::new(args.cron);
-                params.name = args.title.map(Some);
+                params.title = args.title.map(Some);
                 params.prompt = args.prompt;
                 params.schedule = args.schedule.map(Into::into);
                 params.max_runs = max_runs_arg(args.max_runs)?;
                 params.target = target;
-                params.delivery = args.mode;
+                params.mode = args.mode;
                 params.enabled = args.enabled;
                 (CronCall::Update(params), kinds)
             }
@@ -1095,7 +1075,7 @@ impl Engine {
         &self,
         policy: &crate::policy::FrozenRunPolicy,
         session: SessionId,
-        kind: CronTargetKind,
+        kind: TargetKind,
     ) -> bool {
         let overlay = self
             .inner

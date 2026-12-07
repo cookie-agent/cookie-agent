@@ -71,20 +71,20 @@ fn check_name(name: Option<String>) -> Result<Option<String>, CronError> {
     };
     let name = name.trim().to_owned();
     if name.is_empty() {
-        return Err(CronError::invalid("name", "must not be blank"));
+        return Err(CronError::invalid("title", "must not be blank"));
     }
-    if name.chars().count() > cookie_agent_protocol::CRON_NAME_MAX_CHARS {
+    if name.chars().count() > cookie_agent_protocol::TITLE_MAX_CHARS {
         return Err(CronError::invalid(
-            "name",
+            "title",
             format!(
                 "must be at most {} characters",
-                cookie_agent_protocol::CRON_NAME_MAX_CHARS
+                cookie_agent_protocol::TITLE_MAX_CHARS
             ),
         ));
     }
     if name.chars().any(char::is_control) {
         return Err(CronError::invalid(
-            "name",
+            "title",
             "must not contain control characters",
         ));
     }
@@ -287,9 +287,9 @@ impl Engine {
                     Some(delivery.unwrap_or(ProducerDeliveryMode::Queue))
                 } else if delivery.is_some() {
                     return Err(CronError::invalid(
-                        "delivery",
+                        "mode",
                         "a new-session job without a thread key starts a session at every fire; \
-                         delivery applies to in-session jobs and thread keys",
+                         mode applies to in-session jobs and thread keys",
                     ));
                 } else {
                     None
@@ -444,12 +444,12 @@ impl Engine {
         }
         self.crons_blocking(move |engine, jobs| {
             let definition = engine.check_definition(
-                params.name,
+                params.title,
                 params.prompt,
                 schedule,
                 params.max_runs,
                 params.target.into(),
-                params.delivery,
+                params.mode,
                 params.permission_mode,
                 params.max_consecutive_failures,
             )?;
@@ -532,7 +532,7 @@ impl Engine {
                 !kind_changed && thread_format(&target) == thread_format(&job.target);
             // A delivery or mode the new kind has no use for goes with the
             // old kind, unless the update names one.
-            let delivery = params.delivery.or(
+            let delivery = params.mode.or(
                 if (in_session || threaded) && !kind_changed && job.delivery.is_some() {
                     job.delivery
                 } else {
@@ -552,7 +552,7 @@ impl Engine {
                 None => Some(job.max_runs),
             };
             let definition = engine.check_definition(
-                match params.name.clone() {
+                match params.title.clone() {
                     Some(name) => name,
                     None => job.name.clone(),
                 },

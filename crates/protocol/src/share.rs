@@ -330,7 +330,7 @@ pub struct ShareCreateResult {
 pub struct ShareUpdateParams {
     pub id: ShareId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = crate::ASSET_TITLE_MAX_CHARS))]
+    #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry: Option<ShareExpiry>,

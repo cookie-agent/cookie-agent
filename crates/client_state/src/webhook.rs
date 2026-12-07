@@ -34,7 +34,7 @@ pub fn url_looks_private(public_base: Option<&str>, page_base: &str) -> bool {
 
 /// What lists show for a webhook: its name, else `Webhook <id>`.
 pub fn webhook_title(webhook: &Webhook) -> String {
-    match webhook.name.as_deref().map(str::trim) {
+    match webhook.title.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => name.to_owned(),
         _ => format!("Webhook {}", webhook.id),
     }
@@ -53,7 +53,7 @@ pub fn target_label(
 ) -> String {
     let name = |session: SessionId| title(session).unwrap_or_else(|| short_session(session));
     match target {
-        WebhookTarget::Session(id) => name(*id),
+        WebhookTarget::Root(id) => name(*id),
         WebhookTarget::Subagent(id) => format!("subagent {}", name(*id)),
         WebhookTarget::New(template) => {
             let mut label = format!("new session · {}", template.agent);
@@ -416,7 +416,7 @@ pub fn detail_lines(
         detail("state", state_label(webhook)),
         detail("check", check_label(webhook.verify.as_ref()).to_owned()),
     ];
-    if let Some(delivery) = webhook.delivery {
+    if let Some(delivery) = webhook.mode {
         lines.push(detail("delivery", delivery_label(delivery).to_owned()));
     }
     if let WebhookTarget::New(template) = &webhook.target {
@@ -536,7 +536,7 @@ impl WebhookDraftTarget {
             Self::Session {
                 session,
                 subagent: false,
-            } => WebhookTarget::Session(*session),
+            } => WebhookTarget::Root(*session),
             Self::Session {
                 session,
                 subagent: true,
@@ -658,7 +658,7 @@ impl WebhookDraft {
     /// The form filled from `webhook`, to edit it.
     pub fn of_webhook(webhook: &Webhook) -> Self {
         let target = match &webhook.target {
-            WebhookTarget::Session(session) => WebhookDraftTarget::Session {
+            WebhookTarget::Root(session) => WebhookDraftTarget::Session {
                 session: *session,
                 subagent: false,
             },
@@ -674,9 +674,9 @@ impl WebhookDraft {
         if let WebhookTarget::New(template) = &webhook.target {
             draft.fill_template(template);
         }
-        draft.name = webhook.name.clone().unwrap_or_default();
+        draft.name = webhook.title.clone().unwrap_or_default();
         draft.prompt = webhook.prompt.clone().unwrap_or_default();
-        draft.delivery = webhook.delivery.unwrap_or(ProducerDeliveryMode::Queue);
+        draft.delivery = webhook.mode.unwrap_or(ProducerDeliveryMode::Queue);
         draft.permission_mode = webhook.permission_mode;
         draft.verify = verify_text(webhook.verify.as_ref());
         draft.filter = webhook
@@ -794,9 +794,9 @@ impl WebhookDraft {
     pub fn create_params(&self) -> Result<WebhookCreateParams, String> {
         let new = self.target.is_new();
         let mut params = WebhookCreateParams::new(self.resolved_target()?);
-        params.name = self.checked_name();
+        params.title = self.checked_name();
         params.prompt = self.checked_prompt();
-        params.delivery = self.takes_delivery().then_some(self.delivery);
+        params.mode = self.takes_delivery().then_some(self.delivery);
         params.verify = self.checked_verify()?;
         params.filter = self.checked_filter()?;
         params.headers = self.checked_headers();
@@ -815,7 +815,7 @@ impl WebhookDraft {
         let before = Self::of_webhook(webhook);
         let mut params = WebhookUpdateParams::new(webhook.id.clone());
         if self.name.trim() != before.name.trim() {
-            params.name = Some(self.checked_name());
+            params.title = Some(self.checked_name());
         }
         let prompt = self.checked_prompt();
         if prompt != webhook.prompt {
@@ -825,8 +825,8 @@ impl WebhookDraft {
         if target != webhook.target {
             params.target = Some(target);
         }
-        if self.takes_delivery() && Some(self.delivery) != webhook.delivery {
-            params.delivery = Some(self.delivery);
+        if self.takes_delivery() && Some(self.delivery) != webhook.mode {
+            params.mode = Some(self.delivery);
         }
         let verify = self.checked_verify()?;
         if verify_text(verify.as_ref()) != verify_text(webhook.verify.as_ref())

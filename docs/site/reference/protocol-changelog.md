@@ -29,6 +29,17 @@ gates.
   `header`, and `session_created` keeps its history format on the wire.
 - Every display block kind belongs to the first minor: no block reaches a
   2.x client downgraded to text.
+- Cron jobs and webhooks take the tools' vocabulary
+  ([tool naming spec](../specs/tool-naming.md) section 6.1): `CronJob`,
+  `Webhook`, and the `crons.*` and `webhooks.*` create and update params
+  name their display label `title` (was `name`) and their delivery `mode`
+  (was `delivery`); a `CronTarget` or `WebhookTarget` into a root session
+  is `{ root }` (was `{ session }`), and the target kind, the resource of
+  the `cron` and `webhook` permissions, is `root` (was `session`).
+- One title cap, `TITLE_MAX_CHARS`, of 96 characters: cron job and webhook
+  titles (were 80), new-session template titles, asset titles and forward
+  titles (were 200), and `<attach title>` (was 200). Writers hold to it;
+  longer titles already stored still read.
 
 ## 1.119.0
 

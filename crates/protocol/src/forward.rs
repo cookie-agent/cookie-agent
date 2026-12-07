@@ -18,8 +18,6 @@ pub const FORWARDS_CHANGED_METHOD: &str = "forwards.changed";
 
 /// How long a forward lives when its maker names nothing (decision 3).
 pub const FORWARD_DEFAULT_HOURS: i64 = 24;
-/// The most characters a forward's title has.
-pub const FORWARD_TITLE_MAX_CHARS: usize = 200;
 /// How many recent connections a forward reports.
 pub const FORWARD_RECENT_MAX: usize = 50;
 

@@ -93,10 +93,10 @@ async fn crons_client(
                 job["schedule"] = params["schedule"].clone();
                 job["target"] = params["target"].clone();
                 job["history"] = json!([]);
-                match params.get("name") {
-                    Some(name) => job["name"] = name.clone(),
+                match params.get("title") {
+                    Some(name) => job["title"] = name.clone(),
                     None => {
-                        job.as_object_mut().unwrap().remove("name");
+                        job.as_object_mut().unwrap().remove("title");
                     }
                 }
                 Ok(json!({ "job": job }))
@@ -284,11 +284,11 @@ async fn cron_new_schedules_a_prompt_in_the_session_on_screen() {
     assert_eq!(
         params,
         json!({
-            "name": "Check the build",
+            "title": "Check the build",
             "prompt": "Is the build green?",
             "schedule": {"in": "20m"},
-            "target": {"session": viewed.to_string()},
-            "delivery": "steer"
+            "target": {"root": viewed.to_string()},
+            "mode": "steer"
         })
     );
     assert_eq!(app.cron_panel.pending, None);
@@ -346,7 +346,7 @@ async fn a_new_session_job_takes_its_agent_model_pin_and_mode_from_the_form() {
     );
     assert_eq!(params["permission_mode"], "ask");
     assert_eq!(params["max_runs"], "unlimited");
-    assert_eq!(params.get("delivery"), None);
+    assert_eq!(params.get("mode"), None);
     assert_eq!(
         params["prompt"],
         "Check for outdated dependencies.\nOpen a summary."

@@ -1985,12 +1985,12 @@ async fn a_cron_fire_reaches_an_acp_session_as_its_prompt() {
     turn(engine, session, "first", "say ready").await;
     let job = engine
         .create_cron(cookie_agent_protocol::CronCreateParams {
-            name: Some("Nightly".into()),
+            title: Some("Nightly".into()),
             prompt: "echo".into(),
             schedule: cookie_agent_protocol::CronSchedule::In("1h".into()),
             max_runs: None,
-            target: cookie_agent_protocol::CronTarget::Session(session),
-            delivery: None,
+            target: cookie_agent_protocol::CronTarget::Root(session),
+            mode: None,
             permission_mode: None,
             max_consecutive_failures: None,
             enabled: None,

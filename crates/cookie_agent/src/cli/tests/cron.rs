@@ -281,10 +281,10 @@ async fn cookie_cron_manages_the_daemon_jobs() {
     let second = jobs[1].id.clone();
     assert_eq!(
         jobs[1].target,
-        cookie_agent_protocol::CronTarget::Session(session)
+        cookie_agent_protocol::CronTarget::Root(session)
     );
     assert_eq!(
-        jobs[1].delivery,
+        jobs[1].mode,
         Some(cookie_agent_protocol::ProducerDeliveryMode::Steer)
     );
     let second_text = second.to_string();

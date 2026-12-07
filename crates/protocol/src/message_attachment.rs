@@ -10,15 +10,13 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{AssetBlock, AssetScope, PersistedFilePart, SessionId};
+use crate::{AssetBlock, AssetScope, PersistedFilePart, SessionId, TITLE_MAX_CHARS};
 
 pub const ATTACHMENT_DECIDE_METHOD: &str = "attachment.decide";
 pub const ATTACHMENT_SAVE_ASSET_METHOD: &str = "attachment.save_asset";
 
 /// The most attachments one message holds; later tags fail.
 pub const ATTACH_MAX_PER_MESSAGE: usize = 12;
-/// The most characters a tag's title has.
-pub const ATTACH_TITLE_MAX_CHARS: usize = 200;
 
 /// The options every reader of a reply's Markdown parses it with, so that
 /// all of them see the same HTML events and so the same tags.
@@ -236,7 +234,7 @@ fn parse_tag(text: &str) -> Option<(AttachTag, usize)> {
             };
             let title = title
                 .filter(|title: &String| !title.trim().is_empty())
-                .map(|title: String| title.chars().take(ATTACH_TITLE_MAX_CHARS).collect());
+                .map(|title: String| title.chars().take(TITLE_MAX_CHARS).collect());
             return Some((AttachTag { source, title }, length));
         }
         let name_end = rest.find(|char: char| !(char.is_ascii_alphanumeric() || char == '-'))?;

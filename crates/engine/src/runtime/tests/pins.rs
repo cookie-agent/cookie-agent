@@ -140,12 +140,12 @@ async fn pinned_and_cron_woken_roots_are_listed_whatever_the_window() {
         pinned: true,
     });
     let job = |target, enabled| CronCreateParams {
-        name: None,
+        title: None,
         prompt: "Wake up.".into(),
         schedule: CronSchedule::Cron("0 3 * * *".into()),
         max_runs: None,
-        target: CronTarget::Session(target),
-        delivery: None,
+        target: CronTarget::Root(target),
+        mode: None,
         permission_mode: None,
         max_consecutive_failures: None,
         enabled: Some(enabled),

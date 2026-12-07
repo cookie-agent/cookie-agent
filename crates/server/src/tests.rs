@@ -2529,7 +2529,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         &mut client,
         4,
         "crons.create",
-        json!({ "prompt": "Check.", "schedule": { "cron": "0 0 30 2 *" }, "target": { "session": session } }),
+        json!({ "prompt": "Check.", "schedule": { "cron": "0 0 30 2 *" }, "target": {"root": session } }),
     )
     .await;
     assert_eq!(code(&refused), "cron_invalid", "{refused}");
@@ -2539,17 +2539,17 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         5,
         "crons.create",
         json!({
-            "name": "Nightly",
+            "title": "Nightly",
             "prompt": "Check the build.",
             "schedule": { "cron": "0 3 * * *" },
             "max_runs": "unlimited",
-            "target": { "session": session }
+            "target": {"root": session }
         }),
     )
     .await;
     let job = job["result"]["job"].clone();
-    assert_eq!(job["name"], "Nightly", "{job}");
-    assert_eq!(job["delivery"], "queue");
+    assert_eq!(job["title"], "Nightly", "{job}");
+    assert_eq!(job["mode"], "queue");
     assert_eq!(job["max_runs"], "unlimited");
     assert_eq!(job["created_by"], "user");
     assert!(job["next_fire"].is_string());
@@ -2578,11 +2578,11 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         &mut client,
         6,
         "crons.update",
-        json!({ "id": id, "name": null, "enabled": false }),
+        json!({ "id": id, "title": null, "enabled": false }),
     )
     .await;
     let updated = &updated["result"]["job"];
-    assert!(updated.get("name").is_none(), "{updated}");
+    assert!(updated.get("title").is_none(), "{updated}");
     assert_eq!(updated["enabled"], false);
     assert_eq!(
         updated["disabled_reason"],

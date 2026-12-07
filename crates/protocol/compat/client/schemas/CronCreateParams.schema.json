@@ -48,13 +48,13 @@
         {
           "description": "A root session.",
           "properties": {
-            "session": {
+            "root": {
               "format": "uuid",
               "type": "string"
             }
           },
           "required": [
-            "session"
+            "root"
           ],
           "type": "object"
         },
@@ -185,8 +185,8 @@
           ]
         },
         "title": {
-          "description": "What the sessions it creates are called (client protocol 1.97.0;\n`docs/site/specs/webhooks-view.md` section 6): plain text, given when\nthe job is made, in place of its name in their titles, which the\nthread key or the time still follows. Its name when omitted.",
-          "maxLength": 384,
+          "description": "What the sessions it creates are called (client protocol 1.97.0;\n`docs/site/specs/webhooks-view.md` section 6): plain text, given when\nthe job is made, in place of its title in their titles, which the\nthread key or the time still follows. Its title when omitted.",
+          "maxLength": 96,
           "minLength": 1,
           "type": [
             "string",
@@ -331,17 +331,6 @@
   "additionalProperties": false,
   "description": "Create a job.",
   "properties": {
-    "delivery": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ProducerDeliveryMode"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "In-session jobs and new-session jobs with a thread key; `queue` when\nomitted."
-    },
     "enabled": {
       "description": "`true` when omitted.",
       "type": [
@@ -377,13 +366,16 @@
       ],
       "description": "Cron schedules only; 1 when omitted."
     },
-    "name": {
-      "maxLength": 320,
-      "minLength": 1,
-      "type": [
-        "string",
-        "null"
-      ]
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProducerDeliveryMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "In-session jobs and new-session jobs with a thread key; `queue` when\nomitted."
     },
     "permission_mode": {
       "anyOf": [
@@ -406,6 +398,15 @@
     },
     "target": {
       "$ref": "#/$defs/CronTarget"
+    },
+    "title": {
+      "description": "At most [`crate::TITLE_MAX_CHARS`] characters.",
+      "maxLength": 96,
+      "minLength": 1,
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

@@ -5,7 +5,7 @@
 //!
 //! Every tool but `webhook_list` is checked under the `webhook` action
 //! with the target kind of each webhook it touches as a resource
-//! (`session`, `subagent`, or `new`), as the cron tools are under `cron`;
+//! (`root`, `subagent`, or `new`), as the cron tools are under `cron`;
 //! root runs ask by default, since a webhook opens a public endpoint.
 //! `webhook_list` shows only the webhooks whose kind the rules allow or ask
 //! for. Targets resolve as the cron tools' do. An agent never names a
@@ -16,9 +16,9 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
 use cookie_agent_protocol::{
-    AgentId, ApprovalResourceSource, CronTarget, CronTargetKind, PermissionAction,
-    PermissionEffect, PermissionRule, PreparedBindingLifetime, ProducerDeliveryMode, RuntimeId,
-    SessionId, Webhook, WebhookCondition, WebhookCreateParams, WebhookEventOutcome, WebhookId,
+    AgentId, ApprovalResourceSource, CronTarget, PermissionAction, PermissionEffect,
+    PermissionRule, PreparedBindingLifetime, ProducerDeliveryMode, RuntimeId, SessionId,
+    TargetKind, Webhook, WebhookCondition, WebhookCreateParams, WebhookEventOutcome, WebhookId,
     WebhookTarget, WebhookTemplate, WebhookUpdateParams, WebhookValueSource, WebhookVerify,
 };
 use cookie_agent_runtime_api::{
@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Engine,
-    cron_tools::{NewArg, RuleArg, TargetArg, TargetKindArg, status_name, text_result, when},
+    cron_tools::{NewArg, RuleArg, TargetArg, status_name, text_result, when},
     runtime::{Inner, cron::api::CronRequester, delegation::runtimes::CapabilityArg},
 };
 
@@ -121,7 +121,7 @@ struct WebhookNewArg {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CreateArgs {
-    /// A short title, at most 80 characters
+    /// A short title, at most 96 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     /// What to do with each event
@@ -158,7 +158,7 @@ struct CreateArgs {
 struct UpdateArgs {
     /// The webhook, by its ID, e.g. "w7k2m9qa"
     webhook: WebhookId,
-    /// A short title, at most 80 characters
+    /// A short title, at most 96 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     /// What to do with each event
@@ -206,7 +206,7 @@ struct IdArgs {
 struct ListArgs {
     /// Only this kind: "root", "subagent", or "new"
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    target: Option<TargetKindArg>,
+    target: Option<TargetKind>,
 }
 
 fn spec(
@@ -293,7 +293,7 @@ fn refused(message: impl Into<String>) -> ToolError {
 #[derive(Clone, Debug)]
 enum WebhookCall {
     Create(WebhookCreateParams),
-    List(Option<CronTargetKind>),
+    List(Option<TargetKind>),
     Update(WebhookUpdateParams),
     Delete(WebhookId),
 }
@@ -356,7 +356,7 @@ impl Engine {
             ),
         };
         Ok(match self.resolve_tool_target(caller, arg)? {
-            CronTarget::Session(session) => WebhookTarget::Session(session),
+            CronTarget::Root(session) => WebhookTarget::Root(session),
             CronTarget::Subagent(session) => WebhookTarget::Subagent(session),
             CronTarget::New(template) => WebhookTarget::New(WebhookTemplate {
                 agent: template.agent,
@@ -382,7 +382,7 @@ impl Engine {
         &self,
         session: SessionId,
         run: cookie_agent_protocol::RunId,
-        kind: CronTargetKind,
+        kind: TargetKind,
     ) -> bool {
         let Some(policy) = self.active_run_policy(run) else {
             return false;
@@ -406,7 +406,7 @@ impl Engine {
     /// One webhook as a tool result shows it.
     fn webhook_text(&self, webhook: &Webhook) -> String {
         let target = match &webhook.target {
-            WebhookTarget::Session(session) => self.target_text(&CronTarget::Session(*session)),
+            WebhookTarget::Root(session) => self.target_text(&CronTarget::Root(*session)),
             WebhookTarget::Subagent(session) => self.target_text(&CronTarget::Subagent(*session)),
             WebhookTarget::New(template) => {
                 let mut text = format!("new session (agent {}", template.agent);
@@ -446,7 +446,7 @@ impl Engine {
         format!(
             "{} \"{}\"\n  url: {}\n  target: {target}\n  check: {check}\n  enabled: {}\n  waiting: {}\n  last event: {last}",
             webhook.id,
-            webhook.name.clone().unwrap_or_default(),
+            webhook.title.clone().unwrap_or_default(),
             self.webhook_url(&webhook.path),
             if webhook.enabled { "yes" } else { "no" },
             webhook.waiting,
@@ -563,9 +563,9 @@ impl ToolProvider for WebhookTools {
                 let target = engine.resolve_webhook_target(&caller, args.target)?;
                 let kind = target.kind();
                 let mut params = WebhookCreateParams::new(target);
-                params.name = args.title;
+                params.title = args.title;
                 params.prompt = args.prompt;
-                params.delivery = args.mode;
+                params.mode = args.mode;
                 params.verify = args.verify;
                 params.filter = args.filter.unwrap_or_default();
                 params.headers = args.headers.unwrap_or_default();
@@ -575,7 +575,7 @@ impl ToolProvider for WebhookTools {
             }
             LIST => {
                 let args: ListArgs = parse_args(LIST, call.arguments.clone())?;
-                (WebhookCall::List(args.target.map(Into::into)), Vec::new())
+                (WebhookCall::List(args.target), Vec::new())
             }
             UPDATE => {
                 let args: UpdateArgs = parse_args_strict(UPDATE, call.arguments.clone())?;
@@ -597,10 +597,10 @@ impl ToolProvider for WebhookTools {
                     None => None,
                 };
                 let mut params = WebhookUpdateParams::new(args.webhook);
-                params.name = args.title.map(Some);
+                params.title = args.title.map(Some);
                 params.prompt = args.prompt.map(Some);
                 params.target = target;
-                params.delivery = args.mode;
+                params.mode = args.mode;
                 params.verify = args.verify.map(Some);
                 params.filter = args.filter;
                 params.headers = args.headers;

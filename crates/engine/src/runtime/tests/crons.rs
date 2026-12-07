@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use cookie_agent_protocol::{
     CronActor, CronAgentActor, CronCreateParams, CronJobId, CronMaxRuns, CronSchedule, CronTarget,
-    CronTargetKind, CronTemplate, CronUpdateParams, EventPayload, PermissionAction,
-    PermissionEffect, PermissionMode, PermissionRule, ProducerDeliveryMode, ProjectCreateParams,
-    ProjectDeleteParams, SessionId, SessionStatus, WaitingOn, WildcardPattern,
+    CronTemplate, CronUpdateParams, EventPayload, PermissionAction, PermissionEffect,
+    PermissionMode, PermissionRule, ProducerDeliveryMode, ProjectCreateParams, ProjectDeleteParams,
+    SessionId, SessionStatus, TargetKind, WaitingOn, WildcardPattern,
 };
 use jiff::Timestamp;
 
@@ -30,12 +30,12 @@ fn listed_waiting(engine: &Engine, session: SessionId) -> Vec<WaitingOn> {
 
 fn params(prompt: &str, schedule: CronSchedule, target: CronTarget) -> CronCreateParams {
     CronCreateParams {
-        name: None,
+        title: None,
         prompt: prompt.into(),
         schedule,
         max_runs: None,
         target,
-        delivery: None,
+        mode: None,
         permission_mode: None,
         max_consecutive_failures: None,
         enabled: None,
@@ -114,11 +114,11 @@ async fn an_in_session_fire_starts_a_run_marked_as_a_scheduled_job() {
     let mut create = params(
         "Check the dependencies.",
         CronSchedule::In("1h".into()),
-        CronTarget::Session(session),
+        CronTarget::Root(session),
     );
-    create.name = Some("Nightly check".into());
+    create.title = Some("Nightly check".into());
     let job = engine.create_cron(create).await.expect("created");
-    assert_eq!(job.delivery, Some(ProducerDeliveryMode::Queue));
+    assert_eq!(job.mode, Some(ProducerDeliveryMode::Queue));
     assert_eq!(job.max_runs, CronMaxRuns::Count(1));
     assert!(matches!(job.schedule, CronSchedule::At(_)));
     assert!(listed_waiting(engine, session).contains(&WaitingOn::ScheduledJob));
@@ -165,9 +165,9 @@ async fn a_fire_is_skipped_while_the_previous_one_still_waits() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = params("Poll the queue.", daily(), CronTarget::Session(session));
+    let mut create = params("Poll the queue.", daily(), CronTarget::Root(session));
     create.max_runs = Some(CronMaxRuns::Unlimited);
-    create.delivery = Some(ProducerDeliveryMode::Steer);
+    create.mode = Some(ProducerDeliveryMode::Steer);
     let job = engine.create_cron(create).await.expect("created");
 
     // The first fire's run waits for the model, so its prompt is not
@@ -219,7 +219,7 @@ async fn a_run_that_ends_before_its_fire_is_recorded_delivered_is_counted() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
-    let mut create = params("Tidy the notes.", daily(), CronTarget::Session(session));
+    let mut create = params("Tidy the notes.", daily(), CronTarget::Root(session));
     create.max_runs = Some(CronMaxRuns::Unlimited);
     let job = engine.create_cron(create).await.expect("created");
     responses
@@ -283,11 +283,7 @@ async fn a_failing_store_backs_the_scheduler_off() {
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
     let job = engine
-        .create_cron(params(
-            "Never fires.",
-            daily(),
-            CronTarget::Session(session),
-        ))
+        .create_cron(params("Never fires.", daily(), CronTarget::Root(session)))
         .await
         .expect("created");
     let target = job.id.clone();
@@ -351,7 +347,7 @@ async fn a_fire_into_a_held_session_is_skipped() {
         .await
         .unwrap();
     let job = engine
-        .create_cron(params("Poll.", daily(), CronTarget::Session(session)))
+        .create_cron(params("Poll.", daily(), CronTarget::Root(session)))
         .await
         .expect("created");
     fire_now(engine, &job.id).await;
@@ -378,7 +374,7 @@ async fn fires_run_while_a_restart_waits_and_wait_for_the_daemon_once_it_is_due(
     let session = engine.create_session(selection).unwrap().session_id;
     let job = engine
         .create_cron({
-            let mut create = params("Poll.", daily(), CronTarget::Session(session));
+            let mut create = params("Poll.", daily(), CronTarget::Root(session));
             create.max_runs = Some(CronMaxRuns::Unlimited);
             create
         })
@@ -449,12 +445,12 @@ async fn a_fire_recorded_before_a_restart_is_delivered_exactly_once() {
         .create_cron(params(
             "Delivered before.",
             daily(),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();
     let lost = engine
-        .create_cron(params("Never sent.", daily(), CronTarget::Session(session)))
+        .create_cron(params("Never sent.", daily(), CronTarget::Root(session)))
         .await
         .unwrap();
     // Both fires are written as pending; only the first one's prompt
@@ -527,7 +523,7 @@ async fn reconciling_at_start_leaves_a_fire_of_this_daemon_alone() {
     let engine = &fixture.engine;
     let session = engine.create_session(selection).unwrap().session_id;
     let job = engine
-        .create_cron(params("Going out.", daily(), CronTarget::Session(session)))
+        .create_cron(params("Going out.", daily(), CronTarget::Root(session)))
         .await
         .unwrap();
     let left_pending = engine.pending_cron_fires();
@@ -693,7 +689,7 @@ async fn the_latest_fire_missed_within_the_grace_fires_at_start() {
             let mut create = params(
                 "Every minute.",
                 CronSchedule::Cron("* * * * *".into()),
-                CronTarget::Session(session),
+                CronTarget::Root(session),
             );
             create.max_runs = Some(CronMaxRuns::Unlimited);
             create
@@ -704,7 +700,7 @@ async fn the_latest_fire_missed_within_the_grace_fires_at_start() {
         .create_cron(params(
             "Recent.",
             CronSchedule::In("1h".into()),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();
@@ -712,7 +708,7 @@ async fn the_latest_fire_missed_within_the_grace_fires_at_start() {
         .create_cron(params(
             "Old.",
             CronSchedule::In("1h".into()),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();
@@ -833,11 +829,11 @@ async fn a_new_session_fire_creates_a_run_session_that_records_its_job() {
         daily(),
         CronTarget::New(template.clone()),
     );
-    create.name = Some("Daily summary".into());
+    create.title = Some("Daily summary".into());
     create.max_runs = Some(CronMaxRuns::Count(5));
     let job = engine.create_cron(create).await.expect("created");
     assert_eq!(job.permission_mode, Some(PermissionMode::AutoApproveN));
-    assert_eq!(job.delivery, None);
+    assert_eq!(job.mode, None);
 
     fire_now(engine, &job.id).await;
     let fired = await_job(engine, &job.id, "the new session", |job| {
@@ -994,22 +990,22 @@ async fn schedules_and_targets_are_checked_when_saved() {
     for (schedule, target, member) in [
         (
             CronSchedule::Cron("0 0 30 2 *".into()),
-            CronTarget::Session(root),
+            CronTarget::Root(root),
             "schedule",
         ),
         (
             CronSchedule::In("366d".into()),
-            CronTarget::Session(root),
+            CronTarget::Root(root),
             "schedule",
         ),
         (
             CronSchedule::At("2020-01-01T00:00:00Z".parse().unwrap()),
-            CronTarget::Session(root),
+            CronTarget::Root(root),
             "schedule",
         ),
-        (daily(), CronTarget::Session(child), "target"),
+        (daily(), CronTarget::Root(child), "target"),
         (daily(), CronTarget::Subagent(root), "target"),
-        (daily(), CronTarget::Session(SessionId::new_v7()), "target"),
+        (daily(), CronTarget::Root(SessionId::new_v7()), "target"),
     ] {
         let refused = engine
             .create_cron(params("Run.", schedule.clone(), target))
@@ -1023,11 +1019,11 @@ async fn schedules_and_targets_are_checked_when_saved() {
     let mut once = params(
         "Run.",
         CronSchedule::In("5m".into()),
-        CronTarget::Session(root),
+        CronTarget::Root(root),
     );
     once.max_runs = Some(CronMaxRuns::Count(2));
     assert!(engine.create_cron(once).await.is_err());
-    let mut delivered = params("Run.", daily(), CronTarget::Session(root));
+    let mut delivered = params("Run.", daily(), CronTarget::Root(root));
     delivered.permission_mode = Some(PermissionMode::Ask);
     assert!(engine.create_cron(delivered).await.is_err());
 }
@@ -1094,7 +1090,7 @@ async fn deleting_a_session_or_a_project_deletes_its_jobs() {
         .await
         .unwrap();
     let other_job = engine
-        .create_cron(params("Other.", daily(), CronTarget::Session(other)))
+        .create_cron(params("Other.", daily(), CronTarget::Root(other)))
         .await
         .unwrap();
     let project_job = engine
@@ -1214,12 +1210,12 @@ async fn root_runs_get_the_cron_tools_and_list_agents_by_default() {
     sessions_only.agent.permissions.push(deny_cron());
     sessions_only.agent.permissions.push(PermissionRule::new(
         PermissionAction::CRON,
-        WildcardPattern::new("session").unwrap(),
+        WildcardPattern::new("root").unwrap(),
         PermissionEffect::Ask,
     ));
-    assert!(engine.cron_kind_visible_for_test(&sessions_only, session, CronTargetKind::Session));
-    assert!(!engine.cron_kind_visible_for_test(&sessions_only, session, CronTargetKind::New));
-    assert!(!engine.cron_kind_visible_for_test(&no_cron, session, CronTargetKind::Session));
+    assert!(engine.cron_kind_visible_for_test(&sessions_only, session, TargetKind::Root));
+    assert!(!engine.cron_kind_visible_for_test(&sessions_only, session, TargetKind::New));
+    assert!(!engine.cron_kind_visible_for_test(&no_cron, session, TargetKind::Root));
 }
 
 #[tokio::test]
@@ -1233,7 +1229,7 @@ async fn agents_target_only_themselves_and_sessions_below_them() {
         engine
             .cron_target_for_test(root, serde_json::json!("self"))
             .unwrap(),
-        CronTarget::Session(root)
+        CronTarget::Root(root)
     );
     assert_eq!(
         engine
@@ -1633,7 +1629,7 @@ async fn a_job_does_not_keep_its_session_in_memory_and_its_fire_reloads_it() {
     let mut create = params(
         "Wake the paged-out session.",
         daily(),
-        CronTarget::Session(session),
+        CronTarget::Root(session),
     );
     create.max_runs = Some(CronMaxRuns::Unlimited);
     let job = engine.create_cron(create).await.unwrap();
@@ -1697,7 +1693,7 @@ async fn a_queued_fire_waits_for_the_running_turn_and_starts_the_next_run() {
     let mut create = params(
         "Queued behind the turn.",
         daily(),
-        CronTarget::Session(session),
+        CronTarget::Root(session),
     );
     create.max_runs = Some(CronMaxRuns::Unlimited);
     let job = engine.create_cron(create).await.unwrap();
@@ -1760,13 +1756,9 @@ async fn a_steered_fire_joins_the_running_turn_and_follows_its_outcome() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
     let session = engine.create_session(selection.clone()).unwrap().session_id;
-    let mut create = params(
-        "Steered into the turn.",
-        daily(),
-        CronTarget::Session(session),
-    );
+    let mut create = params("Steered into the turn.", daily(), CronTarget::Root(session));
     create.max_runs = Some(CronMaxRuns::Unlimited);
-    create.delivery = Some(ProducerDeliveryMode::Steer);
+    create.mode = Some(ProducerDeliveryMode::Steer);
     let job = engine.create_cron(create).await.unwrap();
 
     let busy = start(engine, session, &selection, "busy", "the busy turn").await;
@@ -1824,10 +1816,10 @@ async fn a_fire_settling_with_many_later_messages_records_its_run_end() {
     let mut create = params(
         "Steered in before the reports.",
         daily(),
-        CronTarget::Session(session),
+        CronTarget::Root(session),
     );
     create.max_runs = Some(CronMaxRuns::Unlimited);
-    create.delivery = Some(ProducerDeliveryMode::Steer);
+    create.mode = Some(ProducerDeliveryMode::Steer);
     let job = engine.create_cron(create).await.unwrap();
     let target = job.id.clone();
     engine
@@ -1936,7 +1928,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
     let session = engine.create_session(selection.clone()).unwrap().session_id;
     let policy = frozen_root_policy(&fixture, &selection);
     let job = engine
-        .create_cron(params("Labelled.", daily(), CronTarget::Session(session)))
+        .create_cron(params("Labelled.", daily(), CronTarget::Root(session)))
         .await
         .unwrap();
     let labels = |name: &'static str, arguments: serde_json::Value| {
@@ -1972,7 +1964,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
             serde_json::json!({ "cron": id, "target": { "new": {} } })
         )
         .await,
-        ["session", "new"]
+        ["root", "new"]
     );
     assert_eq!(
         labels(
@@ -1980,7 +1972,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
             serde_json::json!({ "cron": id, "target": "self" })
         )
         .await,
-        ["session"]
+        ["root"]
     );
     assert_eq!(
         labels(
@@ -1988,7 +1980,7 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
             serde_json::json!({ "cron": id, "title": "Renamed" })
         )
         .await,
-        ["session"]
+        ["root"]
     );
     assert_eq!(
         labels(
@@ -2002,11 +1994,11 @@ async fn cron_tools_check_each_target_kind_a_call_touches() {
     );
     assert_eq!(
         labels("cron_delete", serde_json::json!({ "cron": id })).await,
-        ["session"]
+        ["root"]
     );
     assert_eq!(
         labels("cron_run", serde_json::json!({ "cron": id })).await,
-        ["session"]
+        ["root"]
     );
 }
 
@@ -2023,7 +2015,7 @@ async fn a_rule_that_denies_the_new_kind_refuses_the_change_of_kind() {
         .create_cron(params(
             "Stay in the session.",
             daily(),
-            CronTarget::Session(session),
+            CronTarget::Root(session),
         ))
         .await
         .unwrap();

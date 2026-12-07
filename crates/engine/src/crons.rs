@@ -21,9 +21,9 @@ use std::{
 
 use cookie_agent_protocol::{
     AgentId, CronActor, CronDisabledReason, CronFire, CronFireOutcome, CronJob, CronJobId,
-    CronMaxRuns, CronRunEnd, CronSchedule, CronSkipReason, CronTarget, CronTargetKind,
-    CronTemplate, ModelSelection, PermissionMode, PermissionRule, ProducerDeliveryMode,
-    ProducerMessageId, ProjectId, ProjectRuntime, RunId, SessionId, SessionStatus,
+    CronMaxRuns, CronRunEnd, CronSchedule, CronSkipReason, CronTarget, CronTemplate,
+    ModelSelection, PermissionMode, PermissionRule, ProducerDeliveryMode, ProducerMessageId,
+    ProjectId, ProjectRuntime, RunId, SessionId, SessionStatus, TargetKind,
 };
 use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
@@ -255,11 +255,11 @@ pub(crate) enum StoredTarget {
 }
 
 impl StoredTarget {
-    pub(crate) const fn kind(&self) -> CronTargetKind {
+    pub(crate) const fn kind(&self) -> TargetKind {
         match self {
-            Self::Session(_) => CronTargetKind::Session,
-            Self::Subagent(_) => CronTargetKind::Subagent,
-            Self::New(_) => CronTargetKind::New,
+            Self::Session(_) => TargetKind::Root,
+            Self::Subagent(_) => TargetKind::Subagent,
+            Self::New(_) => TargetKind::New,
         }
     }
 
@@ -280,7 +280,7 @@ impl StoredTarget {
 
     fn wire(&self) -> CronTarget {
         match self {
-            Self::Session(session) => CronTarget::Session(*session),
+            Self::Session(session) => CronTarget::Root(*session),
             Self::Subagent(session) => CronTarget::Subagent(*session),
             Self::New(template) => CronTarget::New(template.wire()),
         }
@@ -290,7 +290,7 @@ impl StoredTarget {
 impl From<CronTarget> for StoredTarget {
     fn from(target: CronTarget) -> Self {
         match target {
-            CronTarget::Session(session) => Self::Session(session),
+            CronTarget::Root(session) => Self::Session(session),
             CronTarget::Subagent(session) => Self::Subagent(session),
             CronTarget::New(template) => Self::New(template.into()),
         }
@@ -512,12 +512,12 @@ impl StoredJob {
     pub(crate) fn wire(&self) -> CronJob {
         CronJob {
             id: self.id.clone(),
-            name: self.name.clone(),
+            title: self.name.clone(),
             prompt: self.prompt.clone(),
             schedule: self.schedule.wire(),
             max_runs: self.max_runs,
             target: self.target.wire(),
-            delivery: self.delivery,
+            mode: self.delivery,
             permission_mode: self.permission_mode,
             max_consecutive_failures: self.max_consecutive_failures,
             enabled: self.enabled,

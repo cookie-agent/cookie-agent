@@ -169,13 +169,13 @@
         {
           "description": "A root session.",
           "properties": {
-            "session": {
+            "root": {
               "format": "uuid",
               "type": "string"
             }
           },
           "required": [
-            "session"
+            "root"
           ],
           "type": "object"
         },
@@ -308,8 +308,8 @@
           ]
         },
         "title": {
-          "description": "What the sessions it creates are called (client protocol 1.97.0;\n`docs/site/specs/webhooks-view.md` section 6): plain text, given when\nthe webhook is made, in place of its name in their titles, which the\nthread key or the time still follows. Its name when omitted.",
-          "maxLength": 384,
+          "description": "What the sessions it creates are called (client protocol 1.97.0;\n`docs/site/specs/webhooks-view.md` section 6): plain text, given when\nthe webhook is made, in place of its title in their titles, which the\nthread key or the time still follows. Its title when omitted.",
+          "maxLength": 96,
           "minLength": 1,
           "type": [
             "string",
@@ -422,16 +422,6 @@
   "additionalProperties": false,
   "description": "Change a webhook. Only the members present change; `null` clears an\noptional one. A `verify` of another kind, or with a `secret`, replaces\nthe secret; one of the same kind without a secret keeps it. Enabling the\nwebhook resets its failure count.",
   "properties": {
-    "delivery": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ProducerDeliveryMode"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "enabled": {
       "type": [
         "boolean",
@@ -484,10 +474,14 @@
         "null"
       ]
     },
-    "name": {
-      "type": [
-        "string",
-        "null"
+    "mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProducerDeliveryMode"
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "permission_mode": {
@@ -514,6 +508,15 @@
         {
           "type": "null"
         }
+      ]
+    },
+    "title": {
+      "description": "At most [`crate::TITLE_MAX_CHARS`] characters.",
+      "maxLength": 96,
+      "minLength": 1,
+      "type": [
+        "string",
+        "null"
       ]
     },
     "verify": {
