@@ -359,6 +359,9 @@ Enter or click a row to open one.
   projects, then each project oldest first, then the sessions in no
   project, then all again. The picker's title names the project shown.
   Each row names its project, with its emoji, before its agent.
+- A session with subagents says how many after its handle, and how many
+  of them run (`3 subagents, 1 running`), with a daemon of client
+  protocol 1.119 or later.
 - After its title a row shows `✋` while an approval or a question waits
   for you in the session or one of its subagents, else `⏳` while a run
   goes, `⏸` while it is held, and `⏰` while something will start its next

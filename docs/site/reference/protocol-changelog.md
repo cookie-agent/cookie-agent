@@ -5,6 +5,13 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 1.119.0
+
+- [Subagent counts](protocol.md#subagent-counts): a root session's
+  `SessionMeta` gains `subagents` and `running_subagents`, how many
+  subagents its tree holds and how many of them run, so a session list can
+  offer and show any root's tree without reading it first.
+
 ## 1.118.0
 
 - [Silent replies](../specs/silent-replies.md): `run_finished`'s

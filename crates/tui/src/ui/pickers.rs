@@ -236,6 +236,17 @@ pub(crate) fn session_search_rows<'a>(
         } else {
             String::new()
         };
+        // How many subagents its tree holds, and how many run (client
+        // protocol 1.119.0).
+        let subagents = match (session.subagents, session.running_subagents) {
+            (0, _) => String::new(),
+            (1, 0) => " · 1 subagent".to_owned(),
+            (all, 0) => format!(" · {all} subagents"),
+            (all, running) => format!(
+                " · {all} subagent{}, {running} running",
+                if all == 1 { "" } else { "s" }
+            ),
+        };
         let unread = if session.unread { "● " } else { "" };
         let pin = if session.pinned {
             format!("{PIN_MARK} ")
@@ -245,7 +256,7 @@ pub(crate) fn session_search_rows<'a>(
         rows.push(SessionSearchRow::Session {
             session_id: session.session_id,
             label: format!(
-                "{unread}{pin}{cron}{title}{degraded}{}  ({project}{} · {}{directory})",
+                "{unread}{pin}{cron}{title}{degraded}{}  ({project}{} · {}{subagents}{directory})",
                 activity_marker(session),
                 session.creation_selection.agent,
                 short_id(session)

@@ -314,6 +314,8 @@ mod tests {
         SessionMeta {
             cache_compaction: None,
             needs_you: Vec::new(),
+            subagents: 0,
+            running_subagents: 0,
             cron: None,
             webhook: None,
             project: None,

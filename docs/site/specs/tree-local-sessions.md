@@ -70,7 +70,9 @@ pass. Nothing else counts as use.
 - **B2.** `session.list` parses each root's `metadata` once and returns the
   same `SessionMeta` as today. It never folds a log, including for roots first
   discovered after startup, and does no usage, delegation, approval, or
-  producer work.
+  producer work. Since client protocol 1.119.0 it also lists the entries
+  of each root's `subagents/` directory whose tree is not loaded, opening
+  no file there, to count the root's subagents (`SessionMeta::subagents`).
 - **B3.** `metadata` handling is unchanged: a root without `metadata` is
   skipped silently and retried on the next listing; a corrupt file or an ID
   that disagrees with its directory reports a diagnostic and is skipped.

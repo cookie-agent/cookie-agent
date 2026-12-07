@@ -1226,6 +1226,28 @@ fn session_row(
     // chevron that folds and unfolds the tree.
     let tree_root =
         move || workspace.tree_root.get() == Some(session_id) && workspace.tree_has_subagents();
+    // Any other root with subagents keeps a chevron too, which expands its
+    // tree under it; collapsed, its running subagents show there. Its tree
+    // is read only while the row shows it.
+    let has_subagents = session.subagents > 0;
+    let row_tree = move || has_subagents && workspace.tree_root.get() != Some(session_id);
+    let row_expanded = move || workspace.row_tree_expanded(session_id);
+    {
+        let session = session.clone();
+        Effect::new(move |_| {
+            let expanded = row_expanded();
+            workspace.tree_root.track();
+            workspace.want_row_tree(&session, expanded);
+        });
+    }
+    let row_rows = {
+        let session = session.clone();
+        Memo::new(move |_| workspace.row_subagent_rows(&session, row_expanded()))
+    };
+    let row_loading = {
+        let session = session.clone();
+        Signal::derive(move || workspace.row_tree_loading(&session, row_expanded()))
+    };
     let mark = icons::session_status(session.status);
     let activity = cookie_agent_client_state::activity::session_activity(&session);
     let status_mark = icons::row_status(&activity);
@@ -1613,27 +1635,40 @@ fn session_row(
                 </span>
                 <span
                     class=format!("w-full min-w-0 items-center gap-1.5 pl-[1.375rem] {NOTE}")
-                    class:flex=move || second_line.get() || tree_root()
-                    class:hidden=move || !(second_line.get() || tree_root())
+                    class:flex=move || second_line.get() || tree_root() || row_tree()
+                    class:hidden=move || !(second_line.get() || tree_root() || row_tree())
                 >
                     // The open session's row folds and unfolds its subagent
                     // tree: its chevron, before the badges, turns with it.
                     // With a subagent open, the row's click opens the root
                     // again, so the chevron folds and unfolds on its own.
-                    <Show when=tree_root>
+                    // Another root's row opens its session on a click, so
+                    // only its chevron expands and collapses its tree.
+                    <Show when=move || tree_root() || row_tree()>
+                        // The chevron turns inside its touch target, which
+                        // stays where it is.
                         <span
-                            class="hit-area relative inline-flex shrink-0 opacity-70 transition-transform hover:opacity-100"
-                            class:rotate-90=move || workspace.tree_expanded.get()
+                            class="hit-area relative inline-flex shrink-0 opacity-70 hover:opacity-100"
+                            class:hit-area-near=move || !tree_root()
                             data-tree-chevron
                             title="Show every subagent, or only the running ones"
                             // Its own tap always: on a phone, the open
                             // session's row goes back to it instead.
                             on:click=move |event: ev::MouseEvent| {
                                 event.stop_propagation();
-                                workspace.toggle_tree();
+                                if tree_root() {
+                                    workspace.toggle_tree();
+                                } else {
+                                    workspace.toggle_row_tree(session_id);
+                                }
                             }
                         >
-                            <Glyph icon=icondata::LuChevronRight class="text-[0.625rem]" />
+                            <span
+                                class="inline-flex transition-transform"
+                                class:rotate-90=move || if tree_root() { workspace.tree_expanded.get() } else { row_expanded() }
+                            >
+                                <Glyph icon=icondata::LuChevronRight class="text-[0.625rem]" />
+                            </span>
                         </span>
                     </Show>
                     <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" node_ref=badge_line data-session-badges>
@@ -1740,8 +1775,25 @@ fn session_row(
                 .filter(|(failed, _)| *failed == session_id)
                 .map(|(_, message)| view! { <p class=format!("{ERROR} mx-2 mb-1") data-rename-error>{message}</p> })
         }}
-        <Show when=move || workspace.tree_root.get() == Some(session_id)>
-            <Subagents workspace=workspace />
+        <Show
+            when=move || workspace.tree_root.get() == Some(session_id)
+            fallback=move || has_subagents.then(|| view! {
+                <Subagents
+                    workspace=workspace
+                    open=false
+                    rows=row_rows
+                    expanded=Signal::derive(row_expanded)
+                    loading=row_loading
+                />
+            })
+        >
+            <Subagents
+                workspace=workspace
+                open=true
+                rows=Memo::new(move |_| workspace.subagent_rows())
+                expanded=workspace.tree_expanded.into()
+                loading=Signal::stored(false)
+            />
         </Show>
     }
 }
@@ -1862,25 +1914,38 @@ fn rename_row<B: IntoView + 'static>(
     }
 }
 
-/// The open session's subagents, nested under its row: each with its
-/// status, agent, handle, and task; a click opens one. Collapsed, only the
-/// running ones show, under their dimmed ancestors; expanded, all of them,
-/// and a chevron folds a subagent's own.
+/// A root's subagents, nested under its row: each with its status, agent,
+/// handle, and task; a click opens one. Collapsed, only the running ones
+/// show, under their dimmed ancestors; expanded, all of them, and a chevron
+/// folds a subagent's own. `rows` are the open session's
+/// ([`Workspace::subagent_rows`]) or another root's
+/// ([`Workspace::row_subagent_rows`]), which says while its tree is read;
+/// the open session's group is `data-subagents`, another's
+/// `data-row-subagents`.
 #[component]
-fn Subagents(workspace: Workspace) -> impl IntoView {
-    let rows = Memo::new(move |_| workspace.subagent_rows());
+fn Subagents(
+    workspace: Workspace,
+    open: bool,
+    rows: Memo<Vec<crate::tree::TreeRow>>,
+    expanded: Signal<bool>,
+    loading: Signal<bool>,
+) -> impl IntoView {
     view! {
+        <Show when=move || loading.get()>
+            <p class=format!("pl-[1.375rem] pb-1 {NOTE}") data-subagents-loading>"Reading its subagents…"</p>
+        </Show>
         // With no rows it takes no room, nor the list's gap: else opening
         // a row lower down would lift it by that room as the tree moves.
         <div
             role="group"
             aria-label="Subagents"
-            data-subagents
-            data-tree=move || if workspace.tree_expanded.get() { "expanded" } else { "collapsed" }
+            data-subagents=open.then_some("")
+            data-row-subagents=(!open).then_some("")
+            data-tree=move || if expanded.get() { "expanded" } else { "collapsed" }
             class=move || if rows.with(Vec::is_empty) { "hidden" } else { "flex flex-col gap-0.5 pb-1" }
         >
             {move || {
-                let expanded = workspace.tree_expanded.get();
+                let expanded = expanded.get();
                 rows.get()
                     .into_iter()
                     .map(|row| {

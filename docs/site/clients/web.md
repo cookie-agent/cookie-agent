@@ -286,7 +286,7 @@ buttons.
     A session a scheduled prompt started has a filled clock before its
     title, which names the job; click it to open the job in
     [Schedules](#schedules).
-    The open session's row has a chevron before its badges, which turns
+    A session with subagents has a chevron before its badges, which turns
     with its subagent tree. Hover over a row for its status and every
     workspace with its machine, runtime, and path, and over its title for
     the whole title when the row cuts it.
@@ -517,17 +517,22 @@ buttons.
     selected cards bring (each card's project skills, then the user's and
     the official ones), each with a switch. Both are in the **Tools &
     skills** panel. The session is created with these choices.
-- **Subagents.** Only the open session's row has its subagents nested
-  under it, each with its status (a turning circle while it runs, a check,
-  failed, or cancelled), its agent, its short handle, and its task. Click
-  one to open it. Under each session its subagents come in the session
+- **Subagents.** Every session's row has its subagents nested under it,
+  each with its status (a turning circle while it runs, a check, failed,
+  or cancelled), its agent, its short handle, and its task. Click one to
+  open it. The page reads a session's tree only while its row shows
+  subagents, and reads it again as they change; until the first read
+  answers, the row says it is reading them. A daemon older than client
+  protocol 1.119 does not count a session's subagents, so there only the
+  open session's row shows them. Under each session its subagents come in the session
   list's order: those that run, are held, or wait first, then the others,
   each group newest by the last message or delegation in it. Subagents
   have no trash: they go with
   their root. The
-  tree has two states; click the open session's own row, whose chevron
-  turns with it, to switch between them (clicking another session still
-  opens it), and the browser remembers the choice for each session. A
+  tree has two states; click a session's chevron, which turns with it, or
+  the open session's own row, to switch between them (clicking another
+  session's row still opens it), and the browser remembers the choice for
+  each session. A
   subagent's handle gives way before its agent's name when the row is
   narrow:
   - **Collapsed** (the default): only the subagents that run, at any

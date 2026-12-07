@@ -22,7 +22,7 @@ use cookie_agent_protocol::{
     AgentDescriptor, AgentMode, ApprovalListParams, ApprovalRespondParams, ApprovalStatus,
     ApprovalUserDecision, ArtifactReadParams, AvailableModelDescriptor, ClientResponseId,
     ClientRunId, EventPayload, InputDelivery, ModelSelection, PermissionMode, RunCancelParams,
-    RunSelection, SessionCreateParams, SessionId, SessionListParams, SessionMeta,
+    RunSelection, SessionCreateParams, SessionId, SessionListParams, SessionMeta, SessionOrigin,
     SessionPermissionGetParams, SessionRecallInputParams, SessionRecallInputResult,
     SessionSelectModelParams, SessionSetPermissionModeParams, SessionSubmitInputParams,
     SessionSubmitInputResult, SessionUsageParams, SessionsChangedNotification, ToolCallId,
@@ -283,6 +283,15 @@ pub struct Workspace {
     /// the running ones.
     pub tree_expanded: RwSignal<bool>,
     pub collapsed: RwSignal<HashSet<SessionId>>,
+    /// The trees of the listed roots that are not open, read for their rows
+    /// while they show them: expanded, or with subagents running.
+    pub row_trees: RwSignal<HashMap<SessionId, cookie_agent_protocol::SessionTree>>,
+    /// Those trees' reads: one at a time per root, and what each was read
+    /// for.
+    row_tree_reads: StoredValue<HashMap<SessionId, tree::RowTreeRead>>,
+    /// Notified when a root that is not open is expanded or collapsed,
+    /// which the browser remembers.
+    pub row_tree_toggled: Trigger,
     /// The tree read in flight, and whether the tree changed since it was
     /// sent: one read at a time, and one more after it when it did.
     tree_refresh: StoredValue<tree::TreeRefresh>,
@@ -777,6 +786,9 @@ impl Workspace {
             tree_root: RwSignal::new(None),
             tree_expanded: RwSignal::new(false),
             collapsed: RwSignal::new(HashSet::new()),
+            row_trees: RwSignal::new(HashMap::new()),
+            row_tree_reads: StoredValue::new(HashMap::new()),
+            row_tree_toggled: Trigger::new(),
             tree_refresh: StoredValue::new(tree::TreeRefresh::default()),
             reads: StoredValue::new(reads::Reads::default()),
             session_list: StoredValue::new(Default::default()),
@@ -1270,6 +1282,8 @@ impl Workspace {
                     {
                         self.sessions.set(sessions);
                     }
+                    // Subagents may have changed while nobody listened.
+                    self.refresh_row_trees();
                 }
                 Err(error) => {
                     self.session_list.update_value(|list| list.fail(read));
@@ -1519,6 +1533,15 @@ impl Workspace {
         {
             self.refresh_tree();
         }
+        // A subagent of a root whose row shows its tree changed: the row
+        // reads the tree again.
+        if let SessionsChangedNotification::Upserted { session } = &change
+            && let SessionOrigin::Delegated {
+                root_session_id, ..
+            } = session.origin
+        {
+            self.refresh_row_tree(root_session_id);
+        }
         match change {
             SessionsChangedNotification::Upserted { .. } => {
                 // A project's session count follows its sessions, which
@@ -1591,6 +1614,7 @@ impl Workspace {
         }
         self.forget_composer_draft(session_id);
         self.forget_session_state(session_id);
+        self.forget_row_tree(session_id);
         self.unpick(session_id);
         // The daemon dropped its subscription already: nothing to send.
         self.subscriptions.update_value(|subscriptions| {

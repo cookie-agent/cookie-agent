@@ -386,6 +386,12 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "type": "string"
         },
+        "running_subagents": {
+          "description": "For a root session, how many of its subagents run now, at any depth\n(client protocol 1.119.0). Live state: never stored; 0 for a\ndelegated session and from an older daemon.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "runtime_revision": {
           "maxLength": 71,
           "minLength": 71,
@@ -411,6 +417,12 @@
         },
         "status": {
           "$ref": "#/$defs/SessionStatus"
+        },
+        "subagents": {
+          "description": "For a root session, how many subagents its tree holds, at any depth\n(client protocol 1.119.0): counted from what the daemon keeps of a\nloaded tree, else from the tree's directory, never from a log.\nLive state: never stored; 0 for a delegated session and from an\nolder daemon.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "title": {
           "description": "Nonblank control-free UTF-8 session title.",

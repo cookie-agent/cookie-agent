@@ -3693,16 +3693,24 @@ def hover(browser, selector):
 
 def click_row(browser, selector):
     """Clicks a session row near its left end, by its title: over a
-    hovered row, its three buttons cover the middle. The list can redraw
+    hovered row, its three buttons cover the middle, and under the title
+    the chevron of a row with subagents folds its tree. The list can redraw
     the row between finding it and clicking it; it is found again then."""
     for attempt in range(5):
-        width = browser.script("return document.querySelector(arguments[0]).getBoundingClientRect().width", selector)
+        width, dy = browser.script(
+            "const row = document.querySelector(arguments[0]), r = row.getBoundingClientRect();"
+            "const title = row.querySelector('[data-session-title]');"
+            "if (!title) return [r.width, 0];"
+            "const t = title.getBoundingClientRect();"
+            "return [r.width, (t.top + t.height / 2) - (r.top + r.height / 2)]",
+            selector,
+        )
         origin = {ELEMENT: browser.find(selector)}
         try:
             perform(browser, [{
                 "type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"},
                 "actions": [
-                    {"type": "pointerMove", "duration": 0, "origin": origin, "x": int(-width / 2 + 40), "y": 0},
+                    {"type": "pointerMove", "duration": 0, "origin": origin, "x": int(-width / 2 + 40), "y": int(dy)},
                     {"type": "pointerDown", "button": 0},
                     {"type": "pointerUp", "button": 0},
                 ],

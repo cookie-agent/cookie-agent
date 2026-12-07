@@ -422,6 +422,23 @@ pub struct SessionMeta {
     /// never stored; empty from an older daemon.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs_you: Vec<NeedsYou>,
+    /// For a root session, how many subagents its tree holds, at any depth
+    /// (client protocol 1.119.0): counted from what the daemon keeps of a
+    /// loaded tree, else from the tree's directory, never from a log.
+    /// Live state: never stored; 0 for a delegated session and from an
+    /// older daemon.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub subagents: u32,
+    /// For a root session, how many of its subagents run now, at any depth
+    /// (client protocol 1.119.0). Live state: never stored; 0 for a
+    /// delegated session and from an older daemon.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub running_subagents: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero_u32(count: &u32) -> bool {
+    *count == 0
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -489,6 +506,10 @@ impl<'de> Deserialize<'de> for SessionMeta {
             cache_compaction: Option<PlannedCacheCompaction>,
             #[serde(default)]
             needs_you: Vec<NeedsYou>,
+            #[serde(default)]
+            subagents: u32,
+            #[serde(default)]
+            running_subagents: u32,
         }
         let w = Wire::deserialize(d)?;
         let value = Self {
@@ -522,6 +543,8 @@ impl<'de> Deserialize<'de> for SessionMeta {
             pinned: w.pinned,
             cache_compaction: w.cache_compaction,
             needs_you: w.needs_you,
+            subagents: w.subagents,
+            running_subagents: w.running_subagents,
         };
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)

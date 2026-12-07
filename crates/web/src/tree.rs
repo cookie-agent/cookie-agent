@@ -3,12 +3,12 @@
 //! bar's path to a viewed subagent, and the subagent a delegate call
 //! started.
 //!
-//! Only the open session's row has a tree. Collapsed (the default), it
-//! shows the subagents that run, at any depth, with their finished
-//! ancestors dimmed so each sits in its place, and the subagent the page
-//! shows; with nothing running it shows nothing. Expanded, it shows the
-//! whole hierarchy. A click on the open session's row switches between the
-//! two, and the browser remembers the choice per session.
+//! Every root's row has its tree. Collapsed (the default), it shows the
+//! subagents that run, at any depth, with their finished ancestors dimmed
+//! so each sits in its place, and the subagent the page shows; with nothing
+//! running it shows nothing. Expanded, it shows the whole hierarchy. A
+//! click on the open session's row, or on any row's chevron, switches
+//! between the two, and the browser remembers the choice per session.
 
 use std::collections::HashSet;
 

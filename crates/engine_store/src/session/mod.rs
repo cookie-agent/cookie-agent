@@ -313,6 +313,18 @@ struct IndexedChild {
     terminal_runs: BTreeMap<String, SessionStatus>,
 }
 
+/// A root's subagent counts as clients see them
+/// (`SessionMeta::subagents`, `SessionMeta::running_subagents`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SubagentCounts {
+    total: u32,
+    running: u32,
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
 /// Persisted child-summary cache (`subagents/index.json`, §3.4). A missing or
 /// corrupt file only means "children unknown until tree load".
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -514,6 +526,9 @@ pub struct SessionStore {
     /// The compaction the engine plans before each session's prompt cache
     /// expires, see [`Self::record_cache_compaction`]. Never persisted.
     cache_compactions: Mutex<HashMap<SessionId, cookie_agent_protocol::PlannedCacheCompaction>>,
+    /// The subagent counts last reported for each root, see
+    /// [`Self::announce_subagent_counts`]. Never persisted.
+    reported_subagents: Mutex<HashMap<SessionId, SubagentCounts>>,
     /// Sessions whose appends are not activity: a compaction before the
     /// prompt cache expires (`docs/site/specs/cache-aware-idle.md` section
     /// 10), see [`Self::set_quiet`].
@@ -719,12 +734,62 @@ impl SessionStore {
                 session: Box::new(self.for_clients(meta.clone())),
             },
         );
+        if let SessionOrigin::Delegated {
+            root_session_id, ..
+        } = meta.origin
+        {
+            self.announce_subagent_counts(root_session_id);
+        }
+    }
+
+    /// How many subagents `root`'s tree holds and how many of them run,
+    /// from what the store keeps of the tree (a running subagent is always
+    /// in memory) and, while the tree is not loaded, from the directory its
+    /// subagents are filed in. Never opens a log.
+    fn subagent_counts(&self, root: SessionId) -> SubagentCounts {
+        let members = self.tree_members(root);
+        let running = members
+            .iter()
+            .filter(|id| {
+                self.cached_summary(**id)
+                    .is_some_and(|summary| summary.meta.status == SessionStatus::Running)
+            })
+            .count();
+        let total = if self.tree_is_loaded(root) {
+            members.len()
+        } else {
+            members.len().max(self.child_dir_ids(root).len())
+        };
+        SubagentCounts {
+            total: count(total),
+            running: count(running),
+        }
+    }
+
+    /// Announces `root` when a change in its tree moved its subagent counts
+    /// from those last reported. Announced from memory, never reloaded for
+    /// it.
+    fn announce_subagent_counts(&self, root: SessionId) {
+        let counts = self.subagent_counts(root);
+        let reported = self
+            .reported_subagents
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&root)
+            .copied();
+        if reported == Some(counts) {
+            return;
+        }
+        if let Some(summary) = self.cached_summary(root) {
+            self.notify_upserted(&summary.meta);
+        }
     }
 
     /// `meta` as clients see it: its `waiting_on`, the fold's active goal,
     /// with what the engine's live producers make the session wait on, in
     /// `WaitingOn` order; what waits for the user's answer in it or below
-    /// it; and for a root, whether it is unread and whether it is pinned.
+    /// it; and for a root, whether it is unread, whether it is pinned, and
+    /// its subagent counts.
     #[must_use]
     pub fn for_clients(&self, mut meta: SessionMeta) -> SessionMeta {
         let root = matches!(meta.origin, SessionOrigin::Root);
@@ -742,6 +807,15 @@ impl SessionStore {
             meta.waiting_on.dedup();
         }
         meta.needs_you = self.needs_you_below(meta.session_id);
+        if root {
+            let counts = self.subagent_counts(meta.session_id);
+            self.reported_subagents
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(meta.session_id, counts);
+            meta.subagents = counts.total;
+            meta.running_subagents = counts.running;
+        }
         meta.cache_compaction = self
             .cache_compactions
             .lock()
@@ -912,6 +986,10 @@ impl SessionStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|id, _| !deleted.contains(id));
+        self.reported_subagents
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|id, _| !deleted.contains(id));
     }
 
     /// Opens the store under `data_root`, first bringing it to this build's
@@ -961,6 +1039,7 @@ impl SessionStore {
             live_waiting: Mutex::default(),
             needs_you: needs_you::NeedsYouSessions::default(),
             cache_compactions: Mutex::default(),
+            reported_subagents: Mutex::default(),
             quiet: Mutex::default(),
             unread: marks::MarkedSessions::open(data_root, marks::UNREAD_FILE, "unread sessions"),
             pinned: marks::MarkedSessions::open(data_root, marks::PINNED_FILE, "pinned sessions"),
@@ -2721,6 +2800,7 @@ impl SessionStore {
         }
         for root in roots {
             self.persist_subagent_index(root)?;
+            self.announce_subagent_counts(root);
         }
         Ok(())
     }

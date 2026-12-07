@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `1.118.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `1.119.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -1867,6 +1867,20 @@ session list shows a root whose subagent asks. It is reported whatever
 it each time the kinds change. The daemon folds it from the records as they
 are appended and never stores it: a restart ends the runs that asked. A
 1.100 daemon sends no `needs_you`.
+
+### Subagent counts
+
+Since 1.119.0 a root session's `SessionMeta` carries `subagents`, how many
+subagents its tree holds at any depth, and `running_subagents`, how many of
+them run now; each is left out when 0, and both are always 0 on a delegated
+session. They let a session list offer a root's tree, and show its running
+subagents, without reading every tree: a client reads a root's tree with
+`session.tree` only when it shows it. The daemon counts from what it keeps
+of a loaded tree, and for a tree it has not loaded from the directory its
+subagents are filed in (where nothing runs), never from a log, and never
+stores the counts. `sessions.changed` `upserted` announces the root each
+time a change in its tree moves them: a subagent created, deleted, or
+starting or ending a run. A 1.118 daemon sends neither.
 
 ### Unread sessions
 

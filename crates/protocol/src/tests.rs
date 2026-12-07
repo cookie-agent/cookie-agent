@@ -2313,6 +2313,8 @@ fn session_meta_serde_round_trip_preserves_last_activity() {
     let meta = SessionMeta {
         cache_compaction: None,
         needs_you: Vec::new(),
+        subagents: 0,
+        running_subagents: 0,
         cron: None,
         webhook: None,
         held: None,
@@ -3918,6 +3920,8 @@ fn meta_fixture() -> SessionMeta {
     SessionMeta {
         cache_compaction: None,
         needs_you: Vec::new(),
+        subagents: 0,
+        running_subagents: 0,
         cron: None,
         webhook: None,
         held: None,

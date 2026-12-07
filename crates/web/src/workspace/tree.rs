@@ -1,10 +1,14 @@
 //! The subagent tree: which tree the viewed session belongs to, reading it
 //! (`session.tree`) when delegations change it, and following its live
-//! sessions so their status stays current, as the TUI does.
+//! sessions so their status stays current, as the TUI does. The trees of
+//! the other listed roots are read only while their rows show them:
+//! expanded, or with subagents running (`SessionMeta::subagents`,
+//! `SessionMeta::running_subagents`).
 
 use cookie_agent_client_state::subscriptions::SubscribeIntent;
 use cookie_agent_protocol::{
-    SessionGetParams, SessionId, SessionOrigin, SessionStatus, SessionTree, SessionTreeParams,
+    SessionGetParams, SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree,
+    SessionTreeParams,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -23,6 +27,26 @@ pub(super) struct TreeRefresh {
     again: bool,
 }
 
+/// A listed root's subagent counts: a row's tree read for them is read
+/// again only when they change, or when one of its subagents does.
+type RowTreeCounts = (u32, u32);
+
+fn row_tree_counts(session: &SessionMeta) -> RowTreeCounts {
+    (session.subagents, session.running_subagents)
+}
+
+/// The reads of the tree of a root whose row is not open
+/// ([`Workspace::read_row_tree`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct RowTreeRead {
+    in_flight: bool,
+    /// Whether the tree changed since the read in flight was sent.
+    again: bool,
+    /// The counts the tree shown was read for; `None` when it may be out
+    /// of date.
+    read_for: Option<RowTreeCounts>,
+}
+
 impl Workspace {
     /// Whether `session_id` is in the tree of the viewed session.
     pub(super) fn in_viewed_tree(self, session_id: SessionId) -> bool {
@@ -32,52 +56,89 @@ impl Workspace {
                 .with_untracked(|tree| tree.as_ref().is_some_and(|tree| contains(tree, session_id)))
     }
 
+    /// The root of the tree a row that is not open shows, when it holds
+    /// `session_id`.
+    fn row_tree_holding(self, session_id: SessionId) -> Option<SessionId> {
+        self.row_trees.with_untracked(|trees| {
+            trees
+                .iter()
+                .find(|(_, tree)| contains(tree, session_id))
+                .map(|(root, _)| *root)
+        })
+    }
+
     /// The root of `session_id`'s tree: the shown tree's root when it holds
-    /// the session, else the root its origin in the session list names,
-    /// else the session itself.
+    /// the session, else that of a row's tree that holds it, else the root
+    /// its origin in the session list names, else the session itself.
     pub(crate) fn root_of(self, session_id: SessionId) -> SessionId {
         let shown = self.tree.with_untracked(|tree| {
             tree.as_ref()
                 .filter(|tree| contains(tree, session_id))
                 .map(|tree| tree.session.session_id)
         });
-        shown.unwrap_or_else(|| {
-            self.sessions.with_untracked(|sessions| {
-                match sessions
-                    .iter()
-                    .find(|session| session.session_id == session_id)
-                    .map(|session| &session.origin)
-                {
-                    Some(SessionOrigin::Delegated {
-                        root_session_id, ..
-                    }) => *root_session_id,
-                    _ => session_id,
-                }
+        shown
+            .or_else(|| self.row_tree_holding(session_id))
+            .unwrap_or_else(|| {
+                self.sessions.with_untracked(|sessions| {
+                    match sessions
+                        .iter()
+                        .find(|session| session.session_id == session_id)
+                        .map(|session| &session.origin)
+                    {
+                        Some(SessionOrigin::Delegated {
+                            root_session_id, ..
+                        }) => *root_session_id,
+                        _ => session_id,
+                    }
+                })
             })
-        })
     }
 
-    /// Makes `session_id` the root of the tree the page shows.
+    /// Makes `session_id` the root of the tree the page shows. The tree
+    /// its row showed already shows until the daemon answers, and the tree
+    /// shown so far goes to its root's row.
     pub(super) fn reroot_tree(self, session_id: SessionId) {
-        if self.tree_root.get_untracked() != Some(session_id) {
+        let previous = self.tree_root.get_untracked();
+        if previous != Some(session_id) {
             self.tree_expanded.set(expanded_from_storage(
                 browser::load(&expanded_key(session_id)).as_deref(),
             ));
             self.collapsed.set(Default::default());
         }
+        let shown = self.tree.get_untracked();
+        let from_row = self
+            .row_trees
+            .with_untracked(|trees| trees.get(&session_id).cloned());
+        if let (Some(previous), Some(tree)) = (previous, shown)
+            && previous != session_id
+            && tree.session.session_id == previous
+        {
+            let counts = self.listed(previous).as_ref().map(row_tree_counts);
+            self.row_tree_reads.update_value(|reads| {
+                reads.entry(previous).or_default().read_for = counts;
+            });
+            self.row_trees.update(|trees| {
+                trees.insert(previous, tree);
+            });
+        }
         self.tree_root.set(Some(session_id));
-        self.tree.set(None);
+        self.tree.set(from_row);
         self.refresh_tree();
     }
 
-    /// Finds the tree `session_id` belongs to: the one shown, a root of the
-    /// session list, or the root its origin names. Returns that root, or
+    /// Finds the tree `session_id` belongs to: the one shown, one a row
+    /// shows, a root of the session list, or the root its origin names.
+    /// Returns that root, or
     /// `None` while the daemon is asked for it, which records the tree as
     /// viewed once it answers.
     pub(super) fn locate_tree(self, session_id: SessionId) -> Option<SessionId> {
         if self.in_viewed_tree(session_id) {
             self.refresh_tree();
             return self.tree_root.get_untracked();
+        }
+        if let Some(root) = self.row_tree_holding(session_id) {
+            self.reroot_tree(root);
+            return Some(root);
         }
         let known = self.sessions.with_untracked(|sessions| {
             sessions
@@ -234,6 +295,222 @@ impl Workspace {
             browser::forget(&expanded_key(root));
         }
         self.tree_expanded.set(expanded);
+    }
+
+    /// The listed session `session_id`, if the list holds it.
+    fn listed(self, session_id: SessionId) -> Option<SessionMeta> {
+        self.sessions.with_untracked(|sessions| {
+            sessions
+                .iter()
+                .find(|session| session.session_id == session_id)
+                .cloned()
+        })
+    }
+
+    /// Whether the row of `root`, when it is not open, shows its whole
+    /// tree, not only the running subagents; the browser remembers it.
+    pub fn row_tree_expanded(self, root: SessionId) -> bool {
+        self.row_tree_toggled.track();
+        expanded_from_storage(browser::load(&expanded_key(root)).as_deref())
+    }
+
+    /// Expands or collapses the tree of `root`'s row, when it is not open.
+    pub fn toggle_row_tree(self, root: SessionId) {
+        if expanded_from_storage(browser::load(&expanded_key(root)).as_deref()) {
+            browser::forget(&expanded_key(root));
+        } else {
+            browser::store(&expanded_key(root), "expanded");
+        }
+        self.row_tree_toggled.notify();
+    }
+
+    /// Whether `session`'s row, which is not open, shows subagents:
+    /// expanded with any, or with some running.
+    fn row_shows_tree(self, session: &SessionMeta, expanded: bool) -> bool {
+        self.tree_root.get_untracked() != Some(session.session_id)
+            && if expanded {
+                session.subagents > 0
+            } else {
+                session.running_subagents > 0
+            }
+    }
+
+    /// The subagent rows under `session`'s row when it is not open, its own
+    /// row excluded: all of them when it is expanded, else the running ones
+    /// under their dimmed ancestors; none before its tree is read.
+    pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeRow> {
+        if !self.row_shows_tree(session, expanded) {
+            return Vec::new();
+        }
+        let collapsed = self.collapsed.get();
+        self.row_trees
+            .with(|trees| {
+                trees.get(&session.session_id).map(|tree| {
+                    if expanded {
+                        tree_rows(tree, &collapsed)
+                    } else {
+                        running_rows(tree, None)
+                    }
+                })
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|row| row.depth > 0)
+            .collect()
+    }
+
+    /// Whether `session`'s row shows subagents whose tree is not read yet.
+    pub fn row_tree_loading(self, session: &SessionMeta, expanded: bool) -> bool {
+        self.row_shows_tree(session, expanded)
+            && !self
+                .row_trees
+                .with(|trees| trees.contains_key(&session.session_id))
+    }
+
+    /// Reads the tree of `session`'s row when the row shows it and the
+    /// tree read last was read for other counts.
+    pub fn want_row_tree(self, session: &SessionMeta, expanded: bool) {
+        if !self.row_shows_tree(session, expanded) {
+            return;
+        }
+        let root = session.session_id;
+        let current = self.row_tree_reads.with_value(|reads| {
+            reads
+                .get(&root)
+                .is_some_and(|read| read.read_for == Some(row_tree_counts(session)))
+        }) && self
+            .row_trees
+            .with_untracked(|trees| trees.contains_key(&root));
+        if !current {
+            self.read_row_tree(root);
+        }
+    }
+
+    /// A subagent of `root` changed: its row reads its tree again when it
+    /// shows it, else the tree it holds is out of date.
+    pub(super) fn refresh_row_tree(self, root: SessionId) {
+        if self.tree_root.get_untracked() == Some(root) {
+            return;
+        }
+        let shows = self.listed(root).is_some_and(|session| {
+            self.row_shows_tree(
+                &session,
+                expanded_from_storage(browser::load(&expanded_key(root)).as_deref()),
+            )
+        });
+        if shows {
+            self.read_row_tree(root);
+        } else {
+            self.row_tree_reads.update_value(|reads| {
+                if let Some(read) = reads.get_mut(&root) {
+                    read.read_for = None;
+                }
+            });
+        }
+    }
+
+    /// [`Self::refresh_row_tree`] for every row tree read so far.
+    pub(super) fn refresh_row_trees(self) {
+        let roots = self
+            .row_tree_reads
+            .with_value(|reads| reads.keys().copied().collect::<Vec<_>>());
+        for root in roots {
+            self.refresh_row_tree(root);
+        }
+    }
+
+    /// Forgets the tree read for a deleted root's row.
+    pub(super) fn forget_row_tree(self, root: SessionId) {
+        self.row_tree_reads.update_value(|reads| {
+            reads.remove(&root);
+        });
+        if self
+            .row_trees
+            .with_untracked(|trees| trees.contains_key(&root))
+        {
+            self.row_trees.update(|trees| {
+                trees.remove(&root);
+            });
+        }
+    }
+
+    /// Reads `root`'s tree for its row. One read is in flight per root: a
+    /// change meanwhile asks for one more once it answers.
+    fn read_row_tree(self, root: SessionId) {
+        let Some(client) = self.client() else {
+            return;
+        };
+        let in_flight = self
+            .row_tree_reads
+            .try_update_value(|reads| {
+                let read = reads.entry(root).or_default();
+                if read.in_flight {
+                    read.again = true;
+                    true
+                } else {
+                    read.in_flight = true;
+                    read.again = false;
+                    false
+                }
+            })
+            .unwrap_or(true);
+        if in_flight {
+            return;
+        }
+        // The counts the read answers for: those listed as it is sent.
+        let counts = self.listed(root).as_ref().map(row_tree_counts);
+        spawn_local(async move {
+            let result = client
+                .session_tree(SessionTreeParams { session_id: root })
+                .await;
+            let again = self
+                .row_tree_reads
+                .try_update_value(|reads| {
+                    reads.get_mut(&root).map(|read| {
+                        read.in_flight = false;
+                        if result.is_ok() {
+                            read.read_for = counts;
+                        }
+                        std::mem::take(&mut read.again)
+                    })
+                })
+                .flatten();
+            // Forgotten meanwhile: the root was deleted.
+            let Some(again) = again else {
+                return;
+            };
+            match result {
+                Ok(result) => {
+                    let mut tree = result.tree;
+                    cookie_agent_client_state::rows::order_tree(&mut tree);
+                    self.row_trees.update(|trees| {
+                        trees.insert(root, tree);
+                    });
+                }
+                // A tree that cannot be read shows no subagents, rather than
+                // loading for ever; the next change reads it again.
+                Err(_) => {
+                    if let Some(session) = self.listed(root)
+                        && self
+                            .row_trees
+                            .with_untracked(|trees| !trees.contains_key(&root))
+                    {
+                        self.row_trees.update(|trees| {
+                            trees.insert(
+                                root,
+                                SessionTree {
+                                    session,
+                                    children: Vec::new(),
+                                },
+                            );
+                        });
+                    }
+                }
+            }
+            if again {
+                self.read_row_tree(root);
+            }
+        });
     }
 
     /// Whether the open session's tree has any subagent: only then does its

@@ -109,6 +109,16 @@ html.dark {
   right: min(0px, calc((100% - 2.75rem) / 2));
 }
 
+/* The chevron of a row that opens its session on a click (a listed
+   session that is not open) reaches only a little past its edges, and
+   not up toward the title above it, which still opens the session. */
+.hit-area.hit-area-near::before {
+  top: 0;
+  bottom: -0.25rem;
+  left: -0.5rem;
+  right: -0.5rem;
+}
+
 /* The copy, revert, and fork icons under a user message or a reply show
    while a mouse or pen is over its row (the page marks it `pointer-over`)
    or the keyboard is in it, and always under the newest message and reply;
