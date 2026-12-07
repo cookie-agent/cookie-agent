@@ -1124,11 +1124,9 @@ const FIELD: &str = "min-h-11 rounded-lg bg-surface px-3 py-2 font-mono text-fg 
 
 #[component]
 fn ConnectScreen(connection: Connection, phase: Phase) -> impl IntoView {
+    // The daemon's status comes after the screen shows, so it is read
+    // where it is drawn, not once here.
     let busy = matches!(phase, Phase::Connecting | Phase::Reconnecting { .. });
-    let starting = connection
-        .daemon
-        .get_untracked()
-        .filter(|status| busy && daemon_status::is_starting(status));
     let notice = match phase {
         Phase::Failed { message, hint } => Some((message, hint)),
         Phase::Reconnecting { reason } => {
@@ -1185,7 +1183,7 @@ fn ConnectScreen(connection: Connection, phase: Phase) -> impl IntoView {
                     connection
                         .daemon
                         .get()
-                        .filter(|status| starting.is_some() && daemon_status::is_starting(status))
+                        .filter(|status| busy && daemon_status::is_starting(status))
                         .map(|status| {
                             view! {
                                 <div id="daemon-starting" role="status" class="flex flex-col gap-2 rounded-xl p-3 text-sm bg-raised shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-soft)]">
