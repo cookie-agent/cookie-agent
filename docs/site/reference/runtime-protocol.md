@@ -817,7 +817,9 @@ them; the daemon speaks ACP to them.
   launcher on `PATH`) in the runtime's home directory, in its own process group (a job
   object on Windows), with the runtime's environment and the agent's `env`;
   it answers `{}` once the process runs, and at once when it runs already.
-  `agent/stop` (`agent`) kills it. The runtime answers `agent_failed` for an
+  `agent/stop` (`agent`) kills it, and answers once the process is gone
+  and its `agent/exited` sent, so a daemon that starts the agent again
+  hears the old process's exit first. The runtime answers `agent_failed` for an
   agent it does not host, a disabled one, or one it cannot start.
 - **Relay.** Each line the agent writes to its standard output is one
   `agent/message` (`agent`, `message`, the line's JSON) to the daemon,

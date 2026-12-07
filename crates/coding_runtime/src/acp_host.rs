@@ -93,6 +93,9 @@ struct AgentProcess {
     kill: CancellationToken,
     /// Cancelled once it has ended and been reaped, killed or not.
     ended: CancellationToken,
+    /// Cancelled once its `agent/exited` has gone to the daemon, or will
+    /// not because the connection ended.
+    reported: CancellationToken,
     /// The bridges opened for it, closed with it.
     bridges: Mutex<Vec<String>>,
 }
@@ -298,10 +301,12 @@ impl AcpHost {
         let (input, input_rx) = mpsc::unbounded_channel();
         let kill = self.stop.child_token();
         let ended = CancellationToken::new();
+        let reported = CancellationToken::new();
         let process = Arc::new(AgentProcess {
             input,
             kill: kill.clone(),
             ended: ended.clone(),
+            reported: reported.clone(),
             bridges: Mutex::default(),
         });
         processes.insert(agent.to_owned(), Arc::clone(&process));
@@ -320,6 +325,7 @@ impl AcpHost {
                 tokio::time::timeout(std::time::Duration::from_secs(2), stderr_done.cancelled())
                     .await;
             host.exited(&name, &process, status, message, &tail).await;
+            reported.cancel();
         });
         Ok(())
     }
@@ -412,15 +418,17 @@ impl AcpHost {
             .await;
     }
 
-    /// Kills the agent's process group and answers once it is gone, so a
-    /// daemon that stops its agents and then exits leaves none behind.
+    /// Kills the agent's process group and answers once it is gone and its
+    /// `agent/exited` sent, so a daemon that stops its agents and then exits
+    /// leaves none behind, and one that starts the agent again does not take
+    /// the old process's exit for the new one's.
     async fn stop_agent(&self, agent: &str) {
-        let ended = lock(&self.processes).get(agent).map(|process| {
+        let reported = lock(&self.processes).get(agent).map(|process| {
             process.kill.cancel();
-            process.ended.clone()
+            process.reported.clone()
         });
-        if let Some(ended) = ended {
-            let _ = tokio::time::timeout(STOP_WAIT, ended.cancelled()).await;
+        if let Some(reported) = reported {
+            let _ = tokio::time::timeout(STOP_WAIT, reported.cancelled()).await;
         }
     }
 
