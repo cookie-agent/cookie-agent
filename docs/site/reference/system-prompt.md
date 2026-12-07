@@ -214,8 +214,8 @@ runtime and machine, and the agent's working directory.
 
 ## Attachments
 
-After the runtimes block, every session's prompt says how to give the user
-a file in a reply with an `<attach …/>` tag (see
+After the runtimes block, every root session's prompt says how to give the
+user a file in a reply with an `<attach …/>` tag (see
 [Attachments in a reply](../sessions/assets.md#attachments-in-a-reply)):
 
 ```text
@@ -225,15 +225,17 @@ To give the user a file in your reply, write a tag where it should show: `<attac
 A session with no runtime besides `global` has no machine to read a file
 from: its block leaves out the `src` form and names only artifacts and
 assets. Attaching a machine changes the block for the next run. An ACP agent
-gets the block in its first prompt, after the machines block.
+gets the block in its first prompt, after the machines block. A subagent
+gets neither this block nor the next: its turns go to its parent, not the
+user.
 
 ## Silent replies
 
-After the attachments block, every session's prompt says how to end a turn
-with nothing for the user ([silent replies](../specs/silent-replies.md)):
+After the attachments block, every root session's prompt says how to end a
+turn with nothing for the user ([silent replies](../specs/silent-replies.md)):
 
 ```text
-To end a turn with nothing for the user, make your whole final message `<no_reply/>`, or `<no_reply>a short note</no_reply>`; a message whose last line is `<no_reply/>` counts too, the text before it becoming the note. The user is not notified, and the turn shows folded, with the note's first line. If you are a subagent, your parent is not told either.
+To end a turn with nothing for the user, make your whole final message `<no_reply/>`, or `<no_reply>a short note</no_reply>`; a message whose last line is `<no_reply/>` counts too, the text before it becoming the note. The user is not notified, and the turn shows folded, with the note's first line.
 ```
 
 A silent run sends no push, marks nothing unread, and a subagent's sends no
@@ -607,7 +609,7 @@ cached prefix rather than using an isolated cache namespace. See the
 | Agent type | System prompt | Additional context |
 |---|---|---|
 | Root | Selected authored agent body, or the concise built-in default coding prompt; runtimes block, attachments block, optional tool-provider sections, skill listing, and plugin composition | Root-only AGENTS.md context turn, the memory turn, then session history with loaded skill bodies where they were loaded |
-| Delegated | Frozen delegated agent body; runtimes block, attachments block, optional tool-provider sections, skill listing, and plugin composition | No filesystem AGENTS.md context load. A memory turn of the agent's own memory only (by default; its document's `memory` rules apply). Explicit inherited user/assistant text and ordinary child history remain separate turns. |
+| Delegated | Frozen delegated agent body; runtimes block, optional tool-provider sections, skill listing, and plugin composition (no attachments or silent-reply block: its turns go to its parent) | No filesystem AGENTS.md context load. A memory turn of the agent's own memory only (by default; its document's `memory` rules apply). Explicit inherited user/assistant text and ordinary child history remain separate turns. |
 | Internal | Authored reserved internal agent body when available, otherwise its built-in prompt | No AGENTS.md discovery, memory, skill listing, or plugin prompt interception. Invocation-specific input is supplied separately. |
 
 The built-in `approval`, `compaction`, and `title` prompts are each roughly 100

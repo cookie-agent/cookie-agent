@@ -3739,8 +3739,8 @@ impl Engine {
     /// context it was given lacks the no-reply block: the block, once, as
     /// a `<no_reply_available>` note, after which the block joins its
     /// recorded context, so a resume carries it and the user sees it.
-    /// `None` when it was told, and for an agent's own subagent, which
-    /// takes no prompt.
+    /// `None` when it was told, for an agent's own subagent, which takes no
+    /// prompt, and for a subagent, whose turns go to its parent.
     async fn acp_no_reply_note(
         &self,
         session: SessionId,
@@ -3750,7 +3750,7 @@ impl Engine {
     ) -> Result<Option<String>, EngineError> {
         let block = crate::runtime::prompt_blocks::NO_REPLY_PROMPT;
         let log = self.inner.store.log(session)?;
-        if log.is_acp_subagent() {
+        if log.is_acp_subagent() || self.is_delegated_session(session) {
             return Ok(None);
         }
         let mut context = log.state().acp_prompt_context(&live.agent.id).to_vec();
@@ -3886,8 +3886,11 @@ impl Engine {
             context.push(document.body.clone());
         }
         context.extend(self.acp_runtimes_block(session, policy, runtime, cwd));
-        context.push(self.session_attachments_block(session));
-        context.push(crate::runtime::prompt_blocks::NO_REPLY_PROMPT.to_owned());
+        // A subagent's turns go to its parent, not the user.
+        if !self.is_delegated_session(session) {
+            context.push(self.session_attachments_block(session));
+            context.push(crate::runtime::prompt_blocks::NO_REPLY_PROMPT.to_owned());
+        }
         // The sections of providers whose tools are all on demand come with
         // the first `tool_search` that describes one.
         let on_demand = self.deferred_prompt_providers(session, policy, None)?;

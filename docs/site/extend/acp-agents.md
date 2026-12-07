@@ -400,10 +400,12 @@ out when it is empty:
    and, when it may attach machines, how it reaches one it attaches. A
    session in a [project](../concepts/projects.md) also names the project
    here;
-3. how to give the user a file in a reply with an `<attach …/>` tag (see
+3. in a root session, how to give the user a file in a reply with an
+   `<attach …/>` tag (see
    [System prompt](../reference/system-prompt.md#attachments)), then how to
    end a turn with no reply, `<no_reply/>` (see
-   [Silent replies](../reference/system-prompt.md#silent-replies));
+   [Silent replies](../reference/system-prompt.md#silent-replies)); a
+   subagent's turns go to its parent, so it gets neither;
 4. the tool instructions cookie would give a model for the tools the agent
    is offered over the [bridge](#cookies-tools-for-the-agent-the-mcp-bridge),
    after the tool groups and the rules (`<tool_instructions provider=...>`

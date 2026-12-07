@@ -59,16 +59,20 @@ pub(crate) fn attachments_block(machine: bool) -> String {
 
 /// How to end a turn with nothing for the user
 /// (`docs/site/specs/silent-replies.md` section 7), composed after the
-/// attachments block, the same for every turn and agent.
+/// attachments block, the same for every root session's turn and agent. A
+/// subagent's turns go to its parent, not the user, so it gets neither this
+/// block nor the attachments one.
 pub(crate) const NO_REPLY_PROMPT: &str = "To end a turn with nothing for the user, make your \
      whole final message `<no_reply/>`, or `<no_reply>a short note</no_reply>`; a message whose \
      last line is `<no_reply/>` counts too, the text before it becoming the note. The user is \
-     not notified, and the turn shows folded, with the note's first line. If you are a \
-     subagent, your parent is not told either.";
+     not notified, and the turn shows folded, with the note's first line.";
 
 /// Appends the no-reply block to `policy`'s composed prompt, skipped
-/// rather than truncated at the prompt's byte limit.
-pub(crate) fn compose_no_reply_prompt(policy: &mut FrozenRunPolicy) {
+/// rather than truncated at the prompt's byte limit, and for a subagent.
+pub(crate) fn compose_no_reply_prompt(policy: &mut FrozenRunPolicy, delegated: bool) {
+    if delegated {
+        return;
+    }
     if !prompt_block_fits(policy, NO_REPLY_PROMPT) {
         eprintln!(
             "cookie-agent: skipping the no_reply prompt: the composed prompt would exceed {} bytes",
@@ -80,6 +84,18 @@ pub(crate) fn compose_no_reply_prompt(policy: &mut FrozenRunPolicy) {
 }
 
 impl Engine {
+    /// Whether `session` is a subagent: its turns go to its parent, not the
+    /// user, so it is told neither how to attach files for the user nor how
+    /// to stay silent.
+    pub(crate) fn is_delegated_session(&self, session: SessionId) -> bool {
+        self.inner.store.get(session).is_ok_and(|projection| {
+            matches!(
+                projection.meta.origin,
+                cookie_agent_protocol::SessionOrigin::Delegated { .. }
+            )
+        })
+    }
+
     /// [`attachments_block`] for `session`: with the file form when it has
     /// a runtime besides `global`.
     pub(crate) fn session_attachments_block(&self, session: SessionId) -> String {
@@ -93,6 +109,9 @@ impl Engine {
         policy: &mut FrozenRunPolicy,
         session: SessionId,
     ) {
+        if self.is_delegated_session(session) {
+            return;
+        }
         let block = self.session_attachments_block(session);
         if !prompt_block_fits(policy, &block) {
             eprintln!(
@@ -153,11 +172,14 @@ impl Engine {
         if let Some(block) = self.runtimes_block_with(session, None, Some(policy), composition) {
             blocks.push((RUNTIMES_BLOCK.to_owned(), block));
         }
-        blocks.push((
-            ATTACHMENTS_BLOCK.to_owned(),
-            self.session_attachments_block(session),
-        ));
-        blocks.push((NO_REPLY_BLOCK.to_owned(), NO_REPLY_PROMPT.to_owned()));
+        // A subagent's turns go to its parent, not the user.
+        if !self.is_delegated_session(session) {
+            blocks.push((
+                ATTACHMENTS_BLOCK.to_owned(),
+                self.session_attachments_block(session),
+            ));
+            blocks.push((NO_REPLY_BLOCK.to_owned(), NO_REPLY_PROMPT.to_owned()));
+        }
         if let Some(block) = self.live_tool_instructions_block_with(policy, session, composition)? {
             blocks.push((TOOL_INSTRUCTIONS_BLOCK.to_owned(), block));
         }
