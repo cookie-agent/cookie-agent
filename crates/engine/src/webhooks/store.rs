@@ -675,6 +675,17 @@ fn add_counts(counts: &mut WebhookCounts, more: &WebhookCounts) {
     }
 }
 
+/// Takes `written` out of `counts`, which held it when it was written. The
+/// times stay: the written ones are the same or older, and [`add_counts`]
+/// keeps the later.
+fn subtract_counts(counts: &mut WebhookCounts, written: &WebhookCounts) {
+    counts.rejected = counts.rejected.saturating_sub(written.rejected);
+    counts.filtered = counts.filtered.saturating_sub(written.filtered);
+    counts.duplicate = counts.duplicate.saturating_sub(written.duplicate);
+    counts.rate_limited = counts.rate_limited.saturating_sub(written.rate_limited);
+    counts.backlog_full = counts.backlog_full.saturating_sub(written.backlog_full);
+}
+
 /// The daemon's webhook store.
 pub(crate) struct WebhookStore {
     path: PathBuf,
@@ -737,7 +748,9 @@ impl WebhookStore {
 
     /// Every webhook as clients read it.
     pub(crate) fn wire(&self) -> Vec<Webhook> {
-        let noise = lock(&self.noise).clone();
+        // Under the counts' lock, which `mutate` holds while it moves them
+        // into the webhooks: every count shows once.
+        let noise = lock(&self.noise);
         lock(&self.webhooks)
             .iter()
             .map(|webhook| webhook.wire(noise.get(&webhook.id)))
@@ -851,8 +864,12 @@ impl WebhookStore {
         let mut webhooks = current.clone();
         let value = change(&mut webhooks)?;
         let changed = webhooks != current;
+        // The counts written, which leave memory only once the cache holds
+        // them: a reader between the two would miss them. A failed write
+        // leaves them for the next one.
+        let mut written = None;
         if changed {
-            let noise = std::mem::take(&mut *lock(&self.noise));
+            let noise = lock(&self.noise).clone();
             for webhook in &mut webhooks {
                 if let Some(more) = noise.get(&webhook.id) {
                     add_counts(&mut webhook.counts, more);
@@ -862,21 +879,24 @@ impl WebhookStore {
                 version: WEBHOOKS_VERSION,
                 webhooks: webhooks.clone(),
             };
-            if let Err(error) = write(&self.path, &file) {
-                // The counts stay for the next write.
-                let mut held = lock(&self.noise);
-                for (id, more) in noise {
-                    add_counts(held.entry(id).or_default(), &more);
-                }
-                return Err(error);
-            }
+            write(&self.path, &file)?;
             self.remove_left_bodies(&current, &webhooks);
+            written = Some(noise);
         }
         drop(memory_lock);
+        let mut held = lock(&self.noise);
+        if let Some(written) = written {
+            for (id, counts) in &written {
+                if let Some(held) = held.get_mut(id) {
+                    subtract_counts(held, counts);
+                }
+            }
+        }
         let mut cached = lock(&self.webhooks);
         if *cached != webhooks {
             *cached = webhooks;
             drop(cached);
+            drop(held);
             self.changes.send_modify(|revision| *revision += 1);
         }
         Ok((value, changed))
