@@ -24,6 +24,13 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
+# Every `cookie` here, the daemons the scenarios restart included, keeps off
+# the network: the bundled model catalog, which a daemon does not refresh. A
+# refresh recompiles every model under the lock that creating a session and
+# submitting wait for, which on a busy CI runner held a page's first message
+# past its waits.
+export COOKIE_AGENT_TEST_BUNDLED_CATALOG=1
+
 # shellcheck source=web-e2e/chrome.sh
 source scripts/web-e2e/chrome.sh
 find_chrome

@@ -49,12 +49,21 @@ impl CatalogTransport for RunCatalogTransport {
     }
 }
 
+/// Whether this is a debug build under the binary's test switch
+/// (`COOKIE_AGENT_TEST_BUNDLED_CATALOG=1`), which keeps it off the network:
+/// the bundled catalog for models.dev (a daemon does not refresh it at
+/// all), and no official skills or agents unless a test serves them.
+fn test_bundled_catalog() -> bool {
+    cfg!(debug_assertions)
+        && matches!(
+            std::env::var("COOKIE_AGENT_TEST_BUNDLED_CATALOG").as_deref(),
+            Ok("1")
+        )
+}
+
 pub(super) fn run_catalog_transport() -> anyhow::Result<RunCatalogTransport> {
     #[cfg(debug_assertions)]
-    if matches!(
-        std::env::var("COOKIE_AGENT_TEST_BUNDLED_CATALOG").as_deref(),
-        Ok("1")
-    ) {
+    if test_bundled_catalog() {
         return Ok(RunCatalogTransport::Bundled);
     }
     HttpCatalogTransport::new()
@@ -97,10 +106,7 @@ impl Runtime {
         {
             if let Ok(url) = std::env::var("COOKIE_AGENT_TEST_OFFICIAL_AGENTS_URL") {
                 self.engine.set_official_agents_url(url);
-            } else if matches!(
-                std::env::var("COOKIE_AGENT_TEST_BUNDLED_CATALOG").as_deref(),
-                Ok("1")
-            ) {
+            } else if test_bundled_catalog() {
                 return;
             }
         }
@@ -136,10 +142,7 @@ impl Runtime {
         {
             if let Ok(url) = std::env::var("COOKIE_AGENT_TEST_OFFICIAL_SKILLS_URL") {
                 self.engine.set_official_skills_url(url);
-            } else if matches!(
-                std::env::var("COOKIE_AGENT_TEST_BUNDLED_CATALOG").as_deref(),
-                Ok("1")
-            ) {
+            } else if test_bundled_catalog() {
                 return;
             }
         }
@@ -319,12 +322,17 @@ pub(super) async fn compose_with_configuration<T: CatalogTransport + 'static>(
         |listener| listener.server(engine.clone()),
     ));
     let catalog_refresh_shutdown = CancellationToken::new();
-    let catalog_refresh_task = tokio::spawn(run_catalog_refresh_loop(
-        catalog_manager,
-        engine.clone(),
-        catalog_refresh_shutdown.clone(),
-        CATALOG_REFRESH_INTERVAL,
-    ));
+    // A daemon under the test switch keeps the catalog startup served: a
+    // refresh would recompile every model, seconds of CPU in a debug build,
+    // under the lock that creating a session and submitting wait for.
+    let catalog_refresh_task = (!(listener.is_some() && test_bundled_catalog())).then(|| {
+        tokio::spawn(run_catalog_refresh_loop(
+            catalog_manager,
+            engine.clone(),
+            catalog_refresh_shutdown.clone(),
+            CATALOG_REFRESH_INTERVAL,
+        ))
+    });
     tokio::spawn(engine.clone().run_chatgpt_maintenance(
         catalog_refresh_shutdown.clone(),
         cookie_agent_engine::CHATGPT_MAINTENANCE_INTERVAL,
@@ -333,7 +341,7 @@ pub(super) async fn compose_with_configuration<T: CatalogTransport + 'static>(
         engine,
         server,
         catalog_refresh_shutdown,
-        catalog_refresh_task: Some(catalog_refresh_task),
+        catalog_refresh_task,
         official_skills_task: None,
         official_agents_task: None,
     })
