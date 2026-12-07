@@ -6854,7 +6854,9 @@ def onboarding(browser):
     browser.type("#onboarding [data-acp-field=command]", "gemini --experimental-acp")
     browser.click("#onboarding-acp-add")
     browser.wait("the linked agent", lambda: count(browser, "#onboarding [data-acp-agent=gemini]") == 1)
-    assert "Added `gemini`" in browser.text("#onboarding-acp-note")
+    # The agent can list from the daemon's status before the reply that
+    # says it was added.
+    browser.wait("the added note", lambda: "Added `gemini`" in browser.text("#onboarding-acp-note"))
     assert browser.script(
         "return document.querySelector('#onboarding [data-acp-field=id]').value"
     ) == "gemini", "the fields keep what was typed as the status changes"
