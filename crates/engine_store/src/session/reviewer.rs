@@ -167,7 +167,7 @@ fn starts_epoch(payload: &EventPayload) -> bool {
 }
 
 /// The session a log's first line names, read without the rest of the file.
-fn first_record_session(path: &Path) -> Option<SessionId> {
+pub(super) fn first_record_session(path: &Path) -> Option<SessionId> {
     let file = fs::File::open(path).ok()?;
     let mut line = Vec::new();
     std::io::BufReader::new(file)

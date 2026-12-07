@@ -33,7 +33,9 @@ struct Staged {
     dir: PathBuf,
     format: u32,
     log: PathBuf,
-    metadata: PathBuf,
+    /// The `metadata` cache folded from it; none for a reviewer log, which
+    /// keeps none.
+    metadata: Option<PathBuf>,
     /// The blobs the log stopped naming.
     obsolete: BTreeSet<String>,
 }
@@ -45,10 +47,10 @@ pub(super) const OBSOLETE_BLOBS_FILE: &str = "blobs.obsolete";
 
 const STAGED_SUFFIX: &str = "convert.tmp";
 
-/// Converts every log of the tree rooted at `root_dir` (the root's, and
-/// each child's under `subagents/`) whose history format is older than
-/// this build's, together with each one's `metadata` cache. The caller holds
-/// the tree's lock.
+/// Converts every log of the tree rooted at `root_dir` (the root's, each
+/// child's under `subagents/`, and the approval reviewer's log of each under
+/// `reviewer/`) whose history format is older than this build's, together
+/// with each session's `metadata` cache. The caller holds the tree's lock.
 ///
 /// The tree's artifacts move from `artifacts/`, where trees kept them
 /// before history format 2, to `blobs/` first. Then the blobs the
@@ -77,13 +79,25 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
             }
         }
     }
+    // A session's reviewer log converts with it, or would start over at its
+    // next review: an owned open refuses an older format.
+    let sessions = members.len();
+    let reviewers = members
+        .iter()
+        .filter_map(|(_, dir)| {
+            let dir = dir.join(super::REVIEWER_DIR);
+            let id = super::reviewer::first_record_session(&dir.join(EVENTS_FILE))?;
+            Some((id, dir))
+        })
+        .collect::<Vec<_>>();
+    members.extend(reviewers);
     let mut staged = Vec::new();
     let mut conversion = TreeConversion {
         artifacts_moved,
         ..TreeConversion::default()
     };
-    for (id, dir) in &members {
-        match stage(*id, dir) {
+    for (index, (id, dir)) in members.iter().enumerate() {
+        match stage(*id, dir, index < sessions) {
             Ok(Stage::Staged(log)) => {
                 conversion.converted.push((*id, log.format));
                 staged.push(log);
@@ -93,7 +107,9 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
             Err(error) => {
                 for log in &staged {
                     let _ = fs::remove_file(&log.log);
-                    let _ = fs::remove_file(&log.metadata);
+                    if let Some(metadata) = &log.metadata {
+                        let _ = fs::remove_file(metadata);
+                    }
                 }
                 return Err(error);
             }
@@ -315,7 +331,7 @@ pub(super) fn log_format(path: &Path) -> Result<Option<Option<u32>>, SessionErro
 }
 
 /// Converts one member's log beside the original, when it needs it.
-fn stage(id: SessionId, dir: &Path) -> Result<Stage, SessionError> {
+fn stage(id: SessionId, dir: &Path, with_metadata: bool) -> Result<Stage, SessionError> {
     let path = dir.join(EVENTS_FILE);
     let format = match log_format(&path)? {
         None => return Ok(Stage::Current),
@@ -353,7 +369,7 @@ fn stage(id: SessionId, dir: &Path) -> Result<Stage, SessionError> {
         source,
     })?;
     let log = dir.join(format!("{EVENTS_FILE}.{STAGED_SUFFIX}"));
-    let metadata = dir.join(format!("{SESSION_META_FILE}.{STAGED_SUFFIX}"));
+    let metadata = with_metadata.then(|| dir.join(format!("{SESSION_META_FILE}.{STAGED_SUFFIX}")));
     let staged = Staged {
         dir: dir.to_owned(),
         format,
@@ -363,20 +379,25 @@ fn stage(id: SessionId, dir: &Path) -> Result<Stage, SessionError> {
     };
     let result = (|| {
         write_staged(&staged.log, &converted)?;
+        let Some(metadata) = &staged.metadata else {
+            return Ok(());
+        };
         let meta = projection(EventLog::open_read_only(staged.log.clone(), id)?)?
             .meta
             .clone();
         let meta = serde_json::to_vec_pretty(&meta).map_err(|source| SessionError::Json {
-            path: staged.metadata.clone(),
+            path: metadata.clone(),
             source,
         })?;
-        write_staged(&staged.metadata, &meta)
+        write_staged(metadata, &meta)
     })();
     match result {
         Ok(()) => Ok(Stage::Staged(staged)),
         Err(error) => {
             let _ = fs::remove_file(&staged.log);
-            let _ = fs::remove_file(&staged.metadata);
+            if let Some(metadata) = &staged.metadata {
+                let _ = fs::remove_file(metadata);
+            }
             Err(error)
         }
     }
@@ -439,7 +460,9 @@ fn commit(staged: &Staged) -> Result<(), SessionError> {
     let _ = fs::remove_file(staged.dir.join(super::VIEW_FILE));
     let _ = fs::remove_file(staged.dir.join(super::STATE_FILE));
     replace(&staged.log, &log)?;
-    replace(&staged.metadata, &meta_path(&staged.dir))?;
+    if let Some(metadata) = &staged.metadata {
+        replace(metadata, &meta_path(&staged.dir))?;
+    }
     fsync_directory(&staged.dir)?;
     Ok(())
 }
