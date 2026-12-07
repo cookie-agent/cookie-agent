@@ -71,6 +71,9 @@ pub(crate) struct InternalAgentHistoryInput {
     pub(crate) summary_source: String,
     pub(crate) tools: Vec<ToolDefinition>,
     pub(crate) reject_non_text: bool,
+    /// Whether a reply is usable. One it refuses fails like a model error:
+    /// the next model is tried, and the failure records the reply.
+    pub(crate) accept: Option<fn(&str) -> bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -289,6 +292,19 @@ impl Engine {
                         last_failure = InternalAgentFailure {
                             code: safe_code("output_too_large"),
                             message: safe_error("internal agent output exceeded its hard bound"),
+                            retryable: false,
+                            model_error: None,
+                        };
+                        previous_backend = Some(backend);
+                        continue;
+                    }
+                    if input.accept.is_some_and(|accept| !accept(&output)) {
+                        only_context_failures = false;
+                        last_failure = InternalAgentFailure {
+                            code: safe_code("unreadable_output"),
+                            message: safe_error(&format!(
+                                "internal agent reply could not be read: {output}"
+                            )),
                             retryable: false,
                             model_error: None,
                         };

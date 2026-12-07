@@ -132,6 +132,7 @@ impl Engine {
                     summary_source: prompt,
                     tools: Vec::new(),
                     reject_non_text: false,
+                    accept: None,
                 },
                 InternalAgentExecution {
                     cancellation,

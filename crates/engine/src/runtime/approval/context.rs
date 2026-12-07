@@ -183,17 +183,24 @@ impl Verdict {
 }
 
 /// Reads a reviewer's reply: `{"decision":…}` with an optional `reason`,
-/// cut to [`MAX_REASON_CHARS`]; any other member fails it (section 7).
+/// cut to [`MAX_REASON_CHARS`] (section 7). It forgives what small models
+/// add around the verdict: a code fence or text around the object, other
+/// members, and the decision's case.
 pub(crate) fn parse_verdict(value: &str) -> Option<Verdict> {
     #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
     struct Reply {
         decision: String,
         #[serde(default)]
         reason: Option<String>,
     }
-    let reply = serde_json::from_str::<Reply>(value.trim()).ok()?;
-    let decision = match reply.decision.as_str() {
+    let value = value.trim();
+    let reply = serde_json::from_str::<Reply>(value).ok().or_else(|| {
+        // The outermost object, whatever surrounds it.
+        let start = value.find('{')?;
+        let end = value.rfind('}')?;
+        serde_json::from_str::<Reply>(value.get(start..=end)?).ok()
+    })?;
+    let decision = match reply.decision.trim().to_ascii_lowercase().as_str() {
         "allow" => ApprovalInternalDecisionKind::Allow,
         "deny" => ApprovalInternalDecisionKind::Deny,
         "ask" => ApprovalInternalDecisionKind::Ask,

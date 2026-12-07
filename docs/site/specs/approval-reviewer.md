@@ -404,7 +404,15 @@ engine's estimates.
 
 The reviewer answers `{"decision":"allow"|"deny"|"ask","reason":"…"}`.
 - **`reason`** is optional and cut to 300 characters. A missing reason is
-  allowed; any other unknown field fails parsing, as today.
+  allowed.
+- **Forgiving parse** (the user, 2026-12-06): a code fence or text around
+  the object, other members, and the decision's case are ignored. The
+  strict parse escalated two subagent calls to the user in a tree set to
+  `auto_approve_y`, on deepseek-flash replies the log kept only a digest of.
+- **An unreadable reply** fails like a model error: the reviewer's next
+  model is tried, and the failure (`unreadable_output`) records the reply.
+  Only when every model fails is the review `internal_agent_failed`
+  (section 10, a).
 - **Recording:** the reason is recorded on the evaluation as a new optional
   `ApprovalInternalDecision.rationale`.
 - **Shown to the user:**

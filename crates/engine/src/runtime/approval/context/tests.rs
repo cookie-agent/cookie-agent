@@ -822,7 +822,6 @@ fn verdicts_parse_with_an_optional_bounded_reason() {
         None
     );
     for refused in [
-        r#"{"decision":"allow","confidence":0.9}"#,
         r#"{"decision":"maybe"}"#,
         r#"{"reason":"no decision"}"#,
         "allow",

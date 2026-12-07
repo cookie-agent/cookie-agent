@@ -62,9 +62,11 @@ Each decision of the approval reviewer carries a one-sentence reason:
 When a decision looks wrong, check what the reviewer could see:
 
 - **"The reviewer failed, so the call is yours to decide."** The review
-  itself failed: no model, a timeout, an error, or a reply that was not
-  the verdict JSON. The evaluated step's reason is `internal_agent_failed`
-  and the approval's `internal_agent_finished` says why. Set
+  itself failed on every reviewer model: no model, a timeout, an error,
+  or a reply with no verdict JSON in it (`unreadable_output`, which quotes
+  the reply). A model that fails hands the review to the next one. The
+  evaluated step's reason is `internal_agent_failed` and the approval's
+  `internal_agent_finished` says why. Set
   [`utility_model`](configuration.md#default-models), or check its provider;
   without the official agents (or an `approval.md` of your own) there is no
   reviewer at all.

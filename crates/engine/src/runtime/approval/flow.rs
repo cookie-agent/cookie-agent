@@ -562,6 +562,7 @@ impl Engine {
                     summary_source,
                     tools: Vec::new(),
                     reject_non_text: true,
+                    accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
                 },
                 InternalAgentExecution {
                     cancellation: &active.cancellation,

@@ -758,6 +758,7 @@ impl Engine {
                         // reject_non_text and counted as a compaction failure.
                         tools: input.tools.to_vec(),
                         reject_non_text: true,
+                        accept: None,
                     },
                     InternalAgentExecution {
                         cancellation: input.cancellation,
@@ -787,6 +788,7 @@ impl Engine {
                             summary_source: instruction.clone(),
                             tools: input.tools.to_vec(),
                             reject_non_text: true,
+                            accept: None,
                         },
                         InternalAgentExecution {
                             cancellation: input.cancellation,
@@ -821,6 +823,7 @@ impl Engine {
                             // lost either way, and fewer tools means less to send.
                             tools: Vec::new(),
                             reject_non_text: true,
+                            accept: None,
                         },
                         InternalAgentExecution {
                             cancellation: input.cancellation,
