@@ -371,43 +371,44 @@ fn push_assistant_child(
             } else {
                 let previous = context.assistant_part_cache.remove(&child.id());
                 let cached = match child {
-                    AssistantChild::Text { id, markdown, .. }
-                        if let Some(note) = transcript_mode::no_reply_note(
-                            state,
-                            item_id,
-                            *id,
-                            markdown.as_str(),
-                        ) =>
-                    {
-                        let part_layout =
-                            no_reply_layout(*id, note, key.expanded, context.width, context.theme);
-                        let mut lines = LineChunks::default();
-                        lines.push_lines(part_layout.lines);
-                        CachedAssistantPartLayout {
-                            key,
-                            lines,
-                            regions: part_layout.regions,
-                            blocks: Vec::new(),
-                            thinking_rows: ThinkingRows::default(),
-                            deferred: Vec::new(),
-                        }
-                    }
-                    AssistantChild::Text { markdown, .. } => {
-                        let (lines, blocks, deferred) = text_part_lines(
-                            markdown,
-                            previous.as_ref().map_or(&[], |previous| &previous.blocks),
-                            context.width,
-                            context.theme,
-                            context.highlighter,
-                            defer,
-                        );
-                        CachedAssistantPartLayout {
-                            key,
-                            lines,
-                            regions: Vec::new(),
-                            blocks,
-                            thinking_rows: ThinkingRows::default(),
-                            deferred,
+                    AssistantChild::Text { id, markdown, .. } => {
+                        if let Some(note) =
+                            transcript_mode::no_reply_note(state, item_id, *id, markdown.as_str())
+                        {
+                            let part_layout = no_reply_layout(
+                                *id,
+                                note,
+                                key.expanded,
+                                context.width,
+                                context.theme,
+                            );
+                            let mut lines = LineChunks::default();
+                            lines.push_lines(part_layout.lines);
+                            CachedAssistantPartLayout {
+                                key,
+                                lines,
+                                regions: part_layout.regions,
+                                blocks: Vec::new(),
+                                thinking_rows: ThinkingRows::default(),
+                                deferred: Vec::new(),
+                            }
+                        } else {
+                            let (lines, blocks, deferred) = text_part_lines(
+                                markdown,
+                                previous.as_ref().map_or(&[], |previous| &previous.blocks),
+                                context.width,
+                                context.theme,
+                                context.highlighter,
+                                defer,
+                            );
+                            CachedAssistantPartLayout {
+                                key,
+                                lines,
+                                regions: Vec::new(),
+                                blocks,
+                                thinking_rows: ThinkingRows::default(),
+                                deferred,
+                            }
                         }
                     }
                     _ => {

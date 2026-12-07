@@ -5387,10 +5387,7 @@ fn agent_runtime_options(
                         .map_or("another runtime".into(), ToString::to_string)
                 ))
             } else if !available {
-                Some(format!(
-                    "{} is away, or the agent is disabled there",
-                    runtime
-                ))
+                Some(format!("{runtime} is away, or the agent is disabled there"))
             } else {
                 None
             };
@@ -6600,7 +6597,7 @@ fn commands_sheet(workspace: Workspace) -> impl IntoView {
             .filter(|entry| !in_panel(entry))
             .map(|entry| row(entry))
             .collect_view();
-        let panel: Vec<_> = offered.iter().filter(|entry| in_panel(entry)).collect();
+        let panel: Vec<_> = offered.iter().filter(in_panel).collect();
         view! {
             <div class="flex flex-col">{actions}</div>
             {(!panel.is_empty()).then(|| view! {

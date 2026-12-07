@@ -24,7 +24,7 @@ fn select(id: &str, category: &str, current: &str, values: &[&str]) -> AcpConfig
             .iter()
             .map(|value| AcpConfigValue {
                 value: (*value).into(),
-                name: format!("{}!", value),
+                name: format!("{value}!"),
                 description: None,
             })
             .collect(),

@@ -368,8 +368,10 @@ pub(crate) fn plan_reusing(
             // A round after a checkpoint declares the tools it folded; where
             // nothing loads, one declares what an earlier model loaded.
             for candidate in candidates.iter_mut() {
-                candidate.deferred &= !fold.folded.contains(&candidate.definition.name)
-                    && !(via_call && fold.loaded.contains(&candidate.definition.name));
+                let name = &candidate.definition.name;
+                let declared =
+                    fold.folded.contains(name) || (via_call && fold.loaded.contains(name));
+                candidate.deferred &= !declared;
             }
             let mut tools = candidates
                 .iter()

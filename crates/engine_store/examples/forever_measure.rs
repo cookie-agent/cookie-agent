@@ -214,7 +214,7 @@ fn main() {
             if arguments.get(2).is_some_and(|flag| flag == "parts") {
                 for (name, size) in parts(&bytes) {
                     if size >= 2_000 {
-                        println!("  {:>12} {name}", size);
+                        println!("  {size:>12} {name}");
                     }
                 }
             }

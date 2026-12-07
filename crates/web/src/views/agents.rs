@@ -270,7 +270,7 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                                             <button
                                                 type="button"
                                                 class=format!("{PANEL_BUTTON} text-bad")
-                                                data-agent-action=format!("{:?}", action).to_lowercase()
+                                                data-agent-action=format!("{action:?}").to_lowercase()
                                                 on:click=move |_| {
                                                     pending.set(None);
                                                     workspace.agent_document_action(action, id.clone(), preset.clone(), path.clone());

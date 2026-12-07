@@ -1426,20 +1426,22 @@ fn reply_parts(
                 let html = match used.get(&key).or_else(|| cache.parts.get(&key)) {
                     Some(html) => html.clone(),
                     None => match child {
-                        // A silent reply is one folded row.
-                        AssistantChild::Text { id, markdown, .. }
+                        AssistantChild::Text { id, markdown, .. } => {
+                            // A silent reply is one folded row.
                             if let Some(note) = transcript_mode::no_reply_note(
                                 pass.view.state,
                                 item_id,
                                 *id,
                                 markdown.as_str(),
-                            ) =>
-                        {
-                            cache.drawn += 1;
-                            PartHtml::Html(Arc::from(no_reply_html(pass.view, *id, note)))
+                            ) {
+                                cache.drawn += 1;
+                                PartHtml::Html(Arc::from(no_reply_html(pass.view, *id, note)))
+                            } else {
+                                // Each block is drawn once, and kept with its
+                                // block.
+                                pass.text_html(*id, markdown)
+                            }
                         }
-                        // Each block is drawn once, and kept with its block.
-                        AssistantChild::Text { id, markdown, .. } => pass.text_html(*id, markdown),
                         _ => {
                             cache.drawn += 1;
                             PartHtml::Html(Arc::from(child_html(pass.view, item_id, child)))
@@ -2291,14 +2293,14 @@ fn event_run_html(view: &TranscriptView<'_>, run: EventRun, row: &str) -> String
 
 fn child_html(view: &TranscriptView<'_>, item_id: u64, child: &AssistantChild) -> String {
     match child {
-        AssistantChild::Text { id, markdown, .. }
+        AssistantChild::Text { id, markdown, .. } => {
             if let Some(note) =
-                transcript_mode::no_reply_note(view.state, item_id, *id, markdown.as_str()) =>
-        {
-            no_reply_html(view, *id, note)
-        }
-        AssistantChild::Text { markdown, .. } => {
-            format!("<div class=\"markdown\">{}</div>", document_html(markdown))
+                transcript_mode::no_reply_note(view.state, item_id, *id, markdown.as_str())
+            {
+                no_reply_html(view, *id, note)
+            } else {
+                format!("<div class=\"markdown\">{}</div>", document_html(markdown))
+            }
         }
         // Open or folded like any other block, in the page's expanded set:
         // a native <details> forgot it whenever the item drew again.

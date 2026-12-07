@@ -110,7 +110,7 @@ impl ReviewerLog {
 
     /// Writes `state.json` when the log should have one and is behind it.
     fn write_state(&self) {
-        if !self.log.state_behind().is_some_and(|behind| behind > 0) {
+        if self.log.state_behind().is_none_or(|behind| behind == 0) {
             return;
         }
         let (state, cuts) = {

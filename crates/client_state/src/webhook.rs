@@ -1006,11 +1006,11 @@ impl WebhookDraft {
                     | "title_auto"
                     | "max_concurrent"
             );
-            if new_only
-                && !self.target.is_new()
-                && !value.is_empty()
-                && !(key == "title_auto" && matches!(value, "no" | "false"))
-            {
+            // An empty value, or turning automatic titles off, asks for
+            // what a webhook that wakes a session has anyway.
+            let as_default =
+                value.is_empty() || (key == "title_auto" && matches!(value, "no" | "false"));
+            if new_only && !self.target.is_new() && !as_default {
                 return Err(format!("`{key}` is for a webhook that starts new sessions"));
             }
             match key {

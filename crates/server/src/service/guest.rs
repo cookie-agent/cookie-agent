@@ -165,9 +165,9 @@ impl GuestGuard {
             return true;
         };
         params.get("selection").is_none_or(Value::is_null)
-            && !params
+            && params
                 .get("reset_fallback")
-                .is_some_and(|reset| reset.as_bool() != Some(false))
+                .is_none_or(|reset| reset.as_bool() == Some(false))
     }
 
     fn in_tree(&self, session: SessionId) -> bool {

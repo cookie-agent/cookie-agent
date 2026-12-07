@@ -100,7 +100,7 @@ pub fn jobs_own_first(session: &SessionMeta, jobs: Vec<CronJob>) -> Vec<CronJob>
                 .as_ref()
                 .is_some_and(|kept| kept.id == job.id)
     };
-    let (mut first, rest): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|job| own(job));
+    let (mut first, rest): (Vec<_>, Vec<_>) = jobs.into_iter().partition(own);
     first.extend(rest);
     first
 }
@@ -116,8 +116,7 @@ pub fn webhooks_own_first(session: &SessionMeta, webhooks: Vec<Webhook>) -> Vec<
                 .as_ref()
                 .is_some_and(|kept| kept.id == webhook.id)
     };
-    let (mut first, rest): (Vec<_>, Vec<_>) =
-        webhooks.into_iter().partition(|webhook| own(webhook));
+    let (mut first, rest): (Vec<_>, Vec<_>) = webhooks.into_iter().partition(own);
     first.extend(rest);
     first
 }
