@@ -2130,6 +2130,9 @@ def session_depth(browser):
     browser.wait("back at the root", lambda: browser.text("#session-title") == root_title)
     # The browser remembers the expanded tree, and the click that collapses it.
     def reopen():
+        # A load of its own: going to the address the page already shows can
+        # return before the old page is gone, and the checks below read it.
+        browser.go("about:blank")
         browser.go(LINK.split("#")[0])
         browser.wait("the connection", lambda: browser.text("#connected") != "")
         browser.wait("the session row", lambda: count(browser, 'aside [data-session="%s"]' % root) == 1)
