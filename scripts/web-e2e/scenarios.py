@@ -7485,7 +7485,7 @@ def runtime_mcp(browser):
     browser.click(here + " [data-acp-remove]")
     browser.wait("offered again", lambda: count(browser, here + "[data-acp-shared]") == 1, timeout=40)
     view(browser, "agents")
-    assert count(browser, top + "[data-acp-enabled]") == 1, "the shared one did not stay on"
+    browser.wait("the shared one still on", lambda: count(browser, top + "[data-acp-enabled]") == 1, timeout=40)
     browser.click(top + " [data-acp-remove]")
     browser.wait("the shared agent removed", lambda: count(browser, top) == 0, timeout=40)
     view(browser, "machines")
