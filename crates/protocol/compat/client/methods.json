@@ -338,14 +338,6 @@
       "result": "DaemonRestartResult"
     },
     {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "daemon.restarting",
-      "params": "DaemonRestartingNotification",
-      "params_role": "information",
-      "result": null
-    },
-    {
       "direction": "to_daemon",
       "kind": "request",
       "method": "daemon.status",
@@ -876,14 +868,6 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "onboarding.preview",
-      "params": "OnboardingPreviewParams",
-      "params_role": "command",
-      "result": "OnboardingPreviewResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
       "method": "onboarding.run",
       "params": "OnboardingRunParams",
       "params_role": "command",
@@ -1044,14 +1028,6 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "run.steer",
-      "params": "RunSteerParams",
-      "params_role": "command",
-      "result": "RunSteerResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
       "method": "run.tool_background",
       "params": "RunToolBackgroundParams",
       "params_role": "command",
@@ -1188,14 +1164,6 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "session.children",
-      "params": "SessionChildrenParams",
-      "params_role": "command",
-      "result": "SessionChildrenResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
       "method": "session.compact",
       "params": "SessionCompactParams",
       "params_role": "command",
@@ -1320,14 +1288,6 @@
       "params": "SessionPinSetParams",
       "params_role": "command",
       "result": "SessionPinSetResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "session.producers",
-      "params": "SessionProducersParams",
-      "params_role": "command",
-      "result": "SessionProducersResult"
     },
     {
       "direction": "to_daemon",

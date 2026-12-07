@@ -2,10 +2,8 @@
 //! section 11): the banner while configuration waits for a restart, `/restart`
 //! and its confirmation, and the waiting state until the connection closes.
 
-use cookie_agent_client_state::restart::{
-    self as shared, RESTART_WHEN_IDLE, RestartOutcome, daemon_can_restart,
-};
-use cookie_agent_protocol::{ConfigStatus, DaemonRestartingNotification, RestartWhen};
+use cookie_agent_client_state::restart::{self as shared, RESTART_WHEN_IDLE, RestartOutcome};
+use cookie_agent_protocol::{ConfigStatus, RestartWhen};
 
 use super::*;
 
@@ -22,9 +20,7 @@ pub(in crate::ui) enum RestartChoice {
 pub(in crate::ui) struct RestartState {
     /// The daemon's configuration status, for the banner.
     pub(in crate::ui) config_status: Option<ConfigStatus>,
-    /// A restart the daemon announced, until the connection closes.
-    pub(in crate::ui) restarting: Option<DaemonRestartingNotification>,
-    /// The daemon's status (client protocol 1.65.0): what it is busy with,
+    /// The daemon's status: what it is busy with,
     /// and, while a redial waits for it, how its start goes.
     pub(in crate::ui) status: Option<cookie_agent_protocol::DaemonStatus>,
     /// The running turns the open confirmation counted.
@@ -38,17 +34,8 @@ pub(in crate::ui) struct RestartState {
 const RESTART_BUTTON: &str = " Restart daemon ";
 
 impl App {
-    /// Whether the daemon said in its handshake that it predates
-    /// `daemon.restart`. Before a handshake the TUI offers it anyway, and an
-    /// older daemon refuses the method.
-    fn daemon_too_old_to_restart(&self) -> bool {
-        self.client
-            .daemon_version()
-            .is_some_and(|version| !daemon_can_restart(Some(version)))
-    }
-
-    /// The banner's text: the waiting state once the daemon announced a
-    /// restart, else what the configuration waits for.
+    /// The banner's text: what the daemon is busy with, such as a restart's
+    /// wait, else what the configuration waits for.
     pub(super) fn restart_banner_text(&self) -> Option<String> {
         if let Some(notice) = self
             .restart
@@ -57,12 +44,6 @@ impl App {
             .and_then(cookie_agent_client_state::daemon_status::notice_text)
         {
             return Some(notice);
-        }
-        if let Some(restarting) = &self.restart.restarting {
-            return Some(shared::restarting_text(restarting));
-        }
-        if self.daemon_too_old_to_restart() {
-            return None;
         }
         self.restart
             .config_status
@@ -74,7 +55,7 @@ impl App {
     /// change announced while it is on its way fetches it again once it
     /// lands.
     pub(in crate::ui) fn poll_config_status(&mut self) {
-        if self.daemon_too_old_to_restart() || !self.restart.status_refresh.start() {
+        if !self.restart.status_refresh.start() {
             return;
         }
         let client = self.client.clone();
@@ -95,25 +76,14 @@ impl App {
         }
     }
 
-    /// The daemon announced or updated a restart.
-    pub(super) fn note_daemon_restarting(&mut self, restarting: DaemonRestartingNotification) {
-        self.status = shared::restarting_text(&restarting);
-        self.restart.restarting = Some(restarting);
-    }
-
     /// A new connection: the restart, if any, is over.
     pub(super) fn reset_restart_after_reconnect(&mut self) {
-        self.restart.restarting = None;
         self.restart.status = None;
         self.restart.config_status = None;
     }
 
     /// `/restart` or the banner's button: asks how to restart.
     pub(in crate::ui) fn open_restart_confirm(&mut self) {
-        if self.daemon_too_old_to_restart() {
-            self.status = shared::DAEMON_TOO_OLD_TO_RESTART.into();
-            return;
-        }
         self.restart.running = shared::running_turns(&self.sessions);
         self.restart.return_to = (self.modal != Modal::None).then_some(self.modal);
         self.modal = Modal::RestartConfirm;
@@ -164,9 +134,7 @@ impl App {
             return;
         };
         let width = usize::from(area.width);
-        let button = if self.restart.restarting.is_none()
-            && width >= UnicodeWidthStr::width(RESTART_BUTTON) + 12
-        {
+        let button = if width >= UnicodeWidthStr::width(RESTART_BUTTON) + 12 {
             RESTART_BUTTON
         } else {
             ""

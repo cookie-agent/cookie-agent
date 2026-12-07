@@ -84,7 +84,6 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::TitleSegment(_) => "title segment",
         PointerTarget::ComposerText => "composer text",
         PointerTarget::QueueEntry(_) => "queue entry",
-        PointerTarget::PassiveQueueEntry(_) => "passive queue entry",
         PointerTarget::Scrollbar(ScrollbarTarget::Conversation) => "conversation scrollbar",
         PointerTarget::Scrollbar(ScrollbarTarget::Input) => "composer scrollbar",
         PointerTarget::UserMessage(_) => "user message",
@@ -132,8 +131,7 @@ fn every_theme() -> impl Iterator<Item = Theme> {
 }
 
 /// Sweep every cell of the frame. Wherever the pointer resolves a target,
-/// hover resolves the same one unless it is a text field or a passive queue
-/// row; and in every theme, hovering each hoverable target restyles at
+/// hover resolves the same one unless it is a text field; and in every theme, hovering each hoverable target restyles at
 /// least one of the cells that resolve to it, and a transcript target's
 /// hover never leaves the conversation viewport. Returns the kinds of
 /// target seen.
@@ -157,11 +155,9 @@ fn sweep(app: &mut App, surface: &str) -> BTreeSet<&'static str> {
                 assert!(
                     matches!(
                         target,
-                        PointerTarget::PickerInput
-                            | PointerTarget::ComposerText
-                            | PointerTarget::PassiveQueueEntry(_)
+                        PointerTarget::PickerInput | PointerTarget::ComposerText
                     ),
-                    "{surface}: only text fields and passive queue rows stay quiet, not {target:?}"
+                    "{surface}: only text fields stay quiet, not {target:?}"
                 );
                 assert_eq!(app.hover_target_at(x, y), None, "{surface} at {x},{y}");
             }
@@ -679,7 +675,6 @@ async fn every_clickable_element_hovers_visibly() {
         "title segment",
         "composer text",
         "queue entry",
-        "passive queue entry",
         "conversation scrollbar",
         "composer scrollbar",
         "user message",

@@ -201,10 +201,6 @@ pub enum EngineError {
     /// written.
     #[error("onboarding is incomplete: {}", official::onboarding::describe_missing(.0))]
     OnboardingIncomplete(Vec<official::onboarding::OnboardingRequirement>),
-    /// `onboarding.preview` since client protocol 1.56.0: there is no
-    /// starter kit; the agents are official ones the daemon keeps.
-    #[error("there is no starter kit: the daemon keeps the official agents itself")]
-    NoStarterKit,
     #[error("agent `{0}` is not eligible in this session origin")]
     IneligibleAgent(AgentId),
     #[error(

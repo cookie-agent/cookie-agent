@@ -246,9 +246,12 @@ async fn bottom_bar_leads_with_where_the_daemon_runs_and_its_notices_stay_shown(
         notices: Vec::new(),
         page_url: None,
     });
+    // The project leads, then where the daemon runs.
     let standalone = rendered_row(&mut app, 100, 24, 23);
     assert!(
-        standalone.trim_start().starts_with("standalone · "),
+        standalone
+            .trim_start()
+            .starts_with("no project · standalone · "),
         "{standalone}"
     );
     assert!(standalone.contains("/workspace"), "{standalone}");
@@ -262,7 +265,9 @@ async fn bottom_bar_leads_with_where_the_daemon_runs_and_its_notices_stay_shown(
     });
     let attached = rendered_row(&mut app, 100, 24, 23);
     assert!(
-        attached.trim_start().starts_with("127.0.0.1:7419 · "),
+        attached
+            .trim_start()
+            .starts_with("no project · 127.0.0.1:7419 · "),
         "{attached}"
     );
     let frame = rendered_frame(&mut app, 100, 24);
@@ -295,7 +300,10 @@ async fn bottom_bar_working_indicator_tracks_running_queued_and_idle_states() {
     }
     app.store.sessions.get_mut(&session).unwrap().active_run = None;
     let idle = rendered_row(&mut app, 100, 24, 23);
-    assert!(idle.starts_with("local · /workspace"), "{idle}");
+    assert!(
+        idle.starts_with("no project · local · /workspace"),
+        "{idle}"
+    );
     assert!(!idle.contains("working"));
     assert!(
         app.store
@@ -469,6 +477,7 @@ async fn tree_usage_corruption_has_a_distinct_panel_state_from_missing_session()
 async fn stale_usage_load_cannot_clobber_reopen_for_a_different_session() {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let first = SessionId::new_v7();
     let second = SessionId::new_v7();
     app.sessions = vec![session_meta(first), session_meta(second)];
@@ -511,6 +520,7 @@ async fn stale_usage_load_cannot_clobber_reopen_for_a_different_session() {
 async fn stale_usage_load_cannot_clobber_reopen_for_the_same_session() {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let session = SessionId::new_v7();
     app.selected = Some(session);
     app.sessions = vec![session_meta(session)];
@@ -546,6 +556,7 @@ async fn stale_usage_load_cannot_clobber_reopen_for_the_same_session() {
 async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     let session = SessionId::new_v7();
@@ -686,6 +697,7 @@ async fn usage_modal_owns_keyboard_and_wheel_scrolling() {
 async fn usage_events_refresh_session_cost_single_flight() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     let session = SessionId::new_v7();
@@ -766,6 +778,7 @@ async fn usage_events_refresh_session_cost_single_flight() {
 async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_root() {
     let (client, _startup_requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let (client, requests, _incoming) = live_recording_client();
     app.client = client;
     let root = SessionId::new_v7();
@@ -858,6 +871,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
 async fn selecting_a_child_loads_the_tree_permission_mode_from_the_root() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     let root = SessionId::new_v7();
@@ -905,6 +919,7 @@ async fn selecting_a_child_loads_the_tree_permission_mode_from_the_root() {
 async fn failed_mode_click_reloads_authoritative_state_after_stale_hydration() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     let session = SessionId::new_v7();

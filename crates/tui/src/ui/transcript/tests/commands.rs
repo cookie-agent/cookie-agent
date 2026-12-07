@@ -671,11 +671,6 @@ async fn every_immediate_command_dispatches_from_key_events_without_starting_a_r
             0,
             "{command}"
         );
-        assert_eq!(
-            recorded_method_count(&recorded, "run.steer"),
-            0,
-            "{command}"
-        );
         drop(incoming_guard);
     }
 }
@@ -700,7 +695,6 @@ async fn command_palette_mouse_activation_uses_the_same_local_dispatch() {
     assert!(rendered.contains("No root-runnable agents are available."));
     settle_recording().await;
     assert_eq!(recorded_method_count(&recorded, "run.start"), 0);
-    assert_eq!(recorded_method_count(&recorded, "run.steer"), 0);
     drop(incoming_guard);
 }
 
@@ -716,7 +710,6 @@ async fn rpc_slash_commands_issue_only_their_intended_methods() {
     wait_for_method(&recorded, "run.cancel", 1).await;
     assert_eq!(recorded_method_count(&recorded, "run.cancel"), 1);
     assert_eq!(recorded_method_count(&recorded, "run.start"), 0);
-    assert_eq!(recorded_method_count(&recorded, "run.steer"), 0);
     drop(incoming_guard);
 
     for (hotkey, decision) in [
@@ -750,7 +743,6 @@ async fn rpc_slash_commands_issue_only_their_intended_methods() {
             decision
         );
         assert_eq!(recorded_method_count(&recorded, "run.start"), 0);
-        assert_eq!(recorded_method_count(&recorded, "run.steer"), 0);
         drop(incoming_guard);
     }
 }

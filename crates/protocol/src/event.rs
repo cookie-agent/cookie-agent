@@ -5885,18 +5885,6 @@ impl crate::DisplayAudience {
     #[must_use]
     pub fn payload(&self, payload: &EventPayload) -> Option<EventPayload> {
         match payload {
-            // A client before 1.63.0 refuses a `session_created` of any
-            // format but the first; what it receives is whole values, as
-            // history format 1 stores them, so that is the format it gets.
-            EventPayload::SessionCreated { history_format, .. }
-                if *history_format != FIRST_HISTORY_FORMAT && !self.reads_any_history_format() =>
-            {
-                let mut payload = payload.clone();
-                if let EventPayload::SessionCreated { history_format, .. } = &mut payload {
-                    *history_format = FIRST_HISTORY_FORMAT;
-                }
-                Some(payload)
-            }
             EventPayload::ToolCallStarted { start } => {
                 let arguments = self.blocks(&start.presentation.arguments);
                 let preview = self.blocks(&start.presentation.preview);

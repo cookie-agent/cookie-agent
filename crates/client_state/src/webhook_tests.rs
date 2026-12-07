@@ -1,15 +1,15 @@
 use cookie_agent_protocol::{
-    EventOrigin, PermissionMode, ProducerDeliveryMode, SemVer, SessionId, ThreadOwnerRef, Webhook,
+    EventOrigin, PermissionMode, ProducerDeliveryMode, SessionId, ThreadOwnerRef, Webhook,
     WebhookCounts, WebhookSignatureEncoding, WebhookTarget, WebhookTemplate, WebhookValueSource,
     WebhookVerifyKind, thread_prompt_origin,
 };
 use jiff::tz::TimeZone;
 
 use super::{
-    OutcomeKind, WebhookDraft, condition_text, counts, daemon_has_webhooks, detail_lines,
-    last_outcome, outcome_kind, parse_condition, parse_limit, parse_value_source, parse_verify,
-    thread_prompt_label, update_changes_anything, url_looks_private, value_source_text,
-    verify_text, webhook_title, webhook_url,
+    OutcomeKind, WebhookDraft, condition_text, counts, detail_lines, last_outcome, outcome_kind,
+    parse_condition, parse_limit, parse_value_source, parse_verify, thread_prompt_label,
+    update_changes_anything, url_looks_private, value_source_text, verify_text, webhook_title,
+    webhook_url,
 };
 
 fn webhook(value: serde_json::Value) -> Webhook {
@@ -54,13 +54,6 @@ fn session(n: u8) -> SessionId {
     format!("0190a5b2-0000-7000-8000-00000000000{n}")
         .parse()
         .expect("session id")
-}
-
-#[test]
-fn only_a_daemon_of_minor_ninety_six_keeps_webhooks() {
-    assert!(!daemon_has_webhooks(None));
-    assert!(!daemon_has_webhooks(Some(SemVer::new(1, 95, 0))));
-    assert!(daemon_has_webhooks(Some(SemVer::new(1, 96, 0))));
 }
 
 #[test]

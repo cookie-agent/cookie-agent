@@ -134,7 +134,6 @@ decoders!(
     ProviderDisconnectResult,
     RunCancelResult,
     RunStartResult,
-    RunSteerResult,
     RunToolBackgroundResult,
     RuntimeSnapshotResult,
     RuntimesListResult,
@@ -142,7 +141,6 @@ decoders!(
     ServerHello,
     SessionBackgroundListResult,
     SessionBackgroundStopResult,
-    SessionChildrenResult,
     SessionCompactCancelResult,
     SessionCompactResult,
     SessionCreateResult,
@@ -155,7 +153,6 @@ decoders!(
     SessionPermissionGetResult,
     SessionPermissionMutationResult,
     SessionPermissionPreviewResult,
-    SessionProducersResult,
     SessionProjectSetResult,
     SessionRecallInputResult,
     SessionRenameResult,
@@ -182,9 +179,12 @@ decoders!(
     RuntimesChangedNotification,
 );
 
-/// Every recorded client corpus.
+/// Every recorded client corpus of this build's major.
 fn client_corpora() -> Vec<CorpusFile> {
-    let versions = corpus::frozen_versions("client");
+    let versions = corpus::frozen_versions_of_major(
+        "client",
+        cookie_agent_protocol::CLIENT_PROTOCOL_VERSION.major(),
+    );
     assert!(!versions.is_empty(), "no frozen client corpus");
     versions
         .into_iter()
@@ -494,7 +494,6 @@ fn delivery_kind(delivery: &ClientDelivery) -> Option<&'static str> {
         ClientDelivery::ForwardsChanged(_) => "forwards_changed",
         ClientDelivery::FilesOpChanged(_) => "files_op_changed",
         ClientDelivery::NotificationsChanged(_) => "notifications_changed",
-        ClientDelivery::DaemonRestarting(_) => "daemon_restarting",
         ClientDelivery::DaemonStatus(_) => "daemon_status",
         ClientDelivery::OnboardingChanged(_) => "onboarding_changed",
         ClientDelivery::Diagnostic { .. } => "diagnostic",

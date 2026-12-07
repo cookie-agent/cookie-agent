@@ -1,27 +1,15 @@
 //! Forwards as every client shows them (`docs/site/specs/forwards.md`
-//! section 8): whether the daemon keeps them, a forward's title, status,
+//! section 8): a forward's title, status,
 //! expiry, and traffic in words, the expiries the form offers, and the
 //! forwards of a session's tree.
 
 use cookie_agent_protocol::{
-    Forward, ForwardCreateParams, ForwardKind, ForwardListen, ForwardStatus, ForwardTarget, SemVer,
+    Forward, ForwardCreateParams, ForwardKind, ForwardListen, ForwardStatus, ForwardTarget,
     SessionId, human_bytes,
 };
 use jiff::Timestamp;
 
 use crate::format::relative_time;
-
-/// The client protocol minor from which the daemon keeps forwards.
-pub const FORWARDS_MINOR: u32 = 109;
-
-/// Whether a daemon speaking `version` keeps forwards.
-pub fn daemon_has_forwards(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= FORWARDS_MINOR)
-    })
-}
 
 /// Its title, else its route.
 pub fn forward_title(forward: &Forward) -> String {

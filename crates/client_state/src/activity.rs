@@ -2,24 +2,7 @@
 //! user's answer, running, waiting on a producer, a problem with its last
 //! run, or nothing.
 
-use cookie_agent_protocol::{
-    HeldReason, NeedsYou, Open, SemVer, SessionMeta, SessionStatus, WaitingOn,
-};
-
-/// The client protocol minor from which `SessionMeta` reports `waiting_on`.
-pub const WAITING_ON_MINOR: u32 = 9;
-
-/// Whether a daemon whose handshake reported `version` reports what sessions
-/// wait on. Before the handshake nothing is known; from an older daemon a
-/// session never appears to wait.
-#[must_use]
-pub fn daemon_reports_waiting(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= WAITING_ON_MINOR)
-    })
-}
+use cookie_agent_protocol::{HeldReason, NeedsYou, Open, SessionMeta, SessionStatus, WaitingOn};
 
 /// A session's activity as a session row shows it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,11 +113,9 @@ pub fn waiting_label(kinds: &[WaitingOn]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use cookie_agent_protocol::{HeldReason, Open, SemVer, SessionMeta, SessionStatus, WaitingOn};
+    use cookie_agent_protocol::{HeldReason, Open, SessionMeta, SessionStatus, WaitingOn};
 
-    use super::{
-        SessionActivity, daemon_reports_waiting, session_activity, session_at_work, waiting_label,
-    };
+    use super::{SessionActivity, session_activity, session_at_work, waiting_label};
 
     fn meta(status: SessionStatus, waiting_on: &[WaitingOn]) -> SessionMeta {
         let revision = format!("sha256:{}", "a".repeat(64));
@@ -248,16 +229,6 @@ mod tests {
                 "{status:?}"
             );
         }
-    }
-
-    #[test]
-    fn waiting_comes_from_a_daemon_of_minor_nine() {
-        let reports = |version| daemon_reports_waiting(Some(version));
-        assert!(!daemon_reports_waiting(None));
-        assert!(!reports(SemVer::new(1, 8, 0)));
-        assert!(reports(SemVer::new(1, 9, 0)));
-        assert!(reports(SemVer::new(1, 12, 3)));
-        assert!(!reports(SemVer::new(2, 9, 0)));
     }
 
     #[test]

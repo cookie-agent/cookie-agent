@@ -79,6 +79,7 @@ async fn app_with_replies(
     )
     .await
     .expect("app");
+    app.settle_lists().await;
     install_draft_catalog(&mut app);
     recorded.lock().expect("requests").clear();
     (app, recorded)
@@ -194,21 +195,23 @@ async fn dispatch(app: &mut App, input: &str) {
     };
     // Synchronous: the RPC runs in the background and reports back below.
     app.run_goal_command(command);
-    let update = tokio::time::timeout(Duration::from_secs(2), app.rpc_updates_rx.recv())
-        .await
-        .expect("goal response")
-        .expect("update");
-    assert!(matches!(update, RpcUpdate::GoalFinished { .. }));
-    app.handle_rpc_update(update);
+    finish_rpc(app).await;
 }
 
+/// Handles updates until the goal call's own lands; the lists the app read
+/// at its start land meanwhile.
 async fn finish_rpc(app: &mut App) {
-    let update = tokio::time::timeout(Duration::from_secs(2), app.rpc_updates_rx.recv())
-        .await
-        .expect("goal response")
-        .expect("update");
-    assert!(matches!(update, RpcUpdate::GoalFinished { .. }));
-    app.handle_rpc_update(update);
+    loop {
+        let update = tokio::time::timeout(Duration::from_secs(2), app.rpc_updates_rx.recv())
+            .await
+            .expect("goal response")
+            .expect("update");
+        let finished = matches!(update, RpcUpdate::GoalFinished { .. });
+        app.handle_rpc_update(update);
+        if finished {
+            return;
+        }
+    }
 }
 
 fn mount_goal(app: &mut App, session_id: SessionId, goal: GoalState) {
@@ -508,9 +511,11 @@ async fn activation_and_resume_send_current_draft_without_changing_running_attri
             requests.last().unwrap()["params"]["selection"],
             json!(selected)
         );
-        assert!(requests.iter().all(
-                |request| request["method"] != "run.start" && request["method"] != "run.steer"
-            ));
+        assert!(
+            requests
+                .iter()
+                .all(|request| request["method"] != "run.start")
+        );
         assert_eq!(app.draft.as_ref(), Some(&selected));
         assert_eq!(app.message_title_spans(), title_before);
         assert_eq!(app.sessions[0].creation_selection, previous);

@@ -57,7 +57,6 @@ async fn connect_submission_renders_the_provider_panel_with_an_empty_catalog() {
     assert!(app.hit_map.picker_rows.is_empty());
     tokio::task::yield_now().await;
     assert_eq!(recorded_method_count(&recorded, "run.start"), 0);
-    assert_eq!(recorded_method_count(&recorded, "run.steer"), 0);
     drop(incoming_guard);
 
     app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
@@ -669,7 +668,7 @@ async fn empty_runtime_uses_exact_message_buffer_has_no_title_hits_and_blocks_rp
     assert_eq!(app.input.as_str(), "ordinary text");
     app.input.set_buffer(String::new());
     settle_recording().await;
-    for method in ["session.create", "run.start", "run.steer"] {
+    for method in ["session.create", "run.start"] {
         assert_eq!(recorded_method_count(&recorded, method), 0, "{method}");
     }
 

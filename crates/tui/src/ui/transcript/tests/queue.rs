@@ -777,6 +777,7 @@ async fn consumed_and_discarded_producers_leave_the_queue_and_producer_only_stri
 async fn producer_queue_rows_are_passive_with_a_real_user_entry_present() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, _incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(
@@ -819,7 +820,7 @@ async fn producer_queue_rows_are_passive_with_a_real_user_entry_present() {
         .hit_map
         .queue_entries
         .iter()
-        .find(|hit| hit.kind == QueueEntryKind::Producer(producer_id))
+        .find(|hit| hit.recall_seq.is_none())
         .copied()
         .expect("producer hit row");
     assert!(
@@ -1060,6 +1061,7 @@ async fn clicking_a_strip_entry_recalls_and_restores_the_returned_text() {
     // swaps in afterwards so the recall RPC can be answered.
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(
@@ -1122,6 +1124,7 @@ async fn clicking_a_strip_entry_recalls_and_restores_the_returned_text() {
 async fn recall_reports_when_the_engine_lane_is_already_empty() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(
@@ -1212,6 +1215,7 @@ async fn press_same_frame_as_overlay_arrival_hits_nothing_underneath() {
 async fn up_in_an_empty_composer_recalls_instead_of_moving_the_cursor() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, _incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(
@@ -1276,7 +1280,7 @@ fn queued(session: SessionId, seq: u64, input: &str) -> cookie_agent_protocol::S
 }
 
 #[tokio::test]
-async fn another_clients_inputs_show_their_author_and_never_recall_or_restore_here() {
+async fn another_clients_inputs_show_their_author_recall_here_and_restore_only_there() {
     let (mut app, session, run) = app_with_active_run().await;
     let other = "client:tui-0192f3a45b6c7d8e9f00112233445566";
     assert!(app.store.apply_event(admitted(session, 1, run, "mine")));
@@ -1286,12 +1290,10 @@ async fn another_clients_inputs_show_their_author_and_never_recall_or_restore_he
     );
     let rendered = rendered_frame(&mut app, 80, 24);
     assert!(rendered.contains("theirs · tui-0192f3"), "{rendered}");
-    // The foreign row is passive; Up skips it for this client's own input.
-    assert_eq!(app.hit_map.queue_entries[1].recall_seq, None);
+    // A click recalls the foreign row too; Up skips it for this client's
+    // own input.
+    assert_eq!(app.hit_map.queue_entries[1].recall_seq, Some(2));
     assert_eq!(app.newest_own_input_seq(), Some(1));
-    let foreign = app.hit_map.queue_entries[1].rect;
-    app.handle_click(foreign.x, foreign.y).await;
-    assert!(app.status.contains("only the client that sent"));
     // At run end each client gets back only what it wrote.
     app.handle_delivery(live_event(event(
         session,
@@ -1346,6 +1348,7 @@ async fn queued_inputs_show_after_steers_and_a_failed_run_restores_only_its_auth
 async fn alt_enter_queues_while_enter_steers_and_ctrl_enter_adds_a_line() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, _incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(

@@ -1391,6 +1391,9 @@ pub(crate) fn rect_text(rows: &[String], rect: Rect) -> String {
 pub(crate) async fn test_app() -> App {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    // The lists `App::new` reads fail on this client, whose transport is
+    // closed.
+    app.settle_lists().await;
     app.install_initial_runtime(runtime_snapshot(
         "1",
         Vec::new(),

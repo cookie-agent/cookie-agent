@@ -863,16 +863,6 @@ async fn goal_and_producer_inspection_are_reachable_through_rpc() {
     .await;
     assert_eq!(goal["result"]["goal"], paused["result"]["goal"]);
 
-    let (producers, _) = request(
-        &mut client,
-        7,
-        cookie_agent_protocol::SESSION_PRODUCERS_METHOD,
-        json!({"session_id":session_id}),
-    )
-    .await;
-    assert_eq!(producers["result"]["producers"], json!([]));
-    assert_eq!(producers["result"]["sources"], json!([]));
-
     harness.server.shutdown();
     harness.engine.shutdown().await;
 }
@@ -2610,19 +2600,9 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
 
 /// An embedded engine has no restart hook, so `daemon.restart` is refused;
 /// with one, every connection hears the restart and, once the daemon shuts
-/// down to restart, why its connection closed. A client of this version
-/// hears it in the daemon's status, an older one in `daemon.restarting`.
+/// down to restart, why its connection closed: in the daemon's status.
 #[tokio::test]
 async fn daemon_restart_needs_a_hook_and_tells_every_connection() {
-    restart_tells_the_connection(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION).await;
-}
-
-#[tokio::test]
-async fn daemon_restart_tells_an_older_client_with_daemon_restarting() {
-    restart_tells_the_connection(cookie_agent_protocol::SemVer::new(1, 64, 0)).await;
-}
-
-async fn restart_tells_the_connection(version: cookie_agent_protocol::SemVer) {
     let harness = harness();
     let token = crate::generate_token().expect("token");
     let running = Arc::clone(&harness.server)
@@ -2639,11 +2619,10 @@ async fn restart_tells_the_connection(version: cookie_agent_protocol::SemVer) {
             .await
             .expect("connect");
     let mut deliveries = client.subscribe_deliveries().expect("delivery stream");
-    let mut hello =
+    let hello =
         cookie_agent_protocol::ClientHello::new(cookie_agent_protocol::ClientIdentity::generate(
             cookie_agent_protocol::ClientKind::new("test").expect("kind"),
         ));
-    hello.protocol_version = version;
     client.handshake_with(hello).await.expect("handshake");
 
     let refused = client
@@ -2670,45 +2649,18 @@ async fn restart_tells_the_connection(version: cookie_agent_protocol::SemVer) {
         .await
         .expect("due in time")
         .expect("the hook ran");
-    if cookie_agent_protocol::reads_daemon_status(version) {
-        let stopping = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                match deliveries.recv().await {
-                    Some(ClientDelivery::DaemonStatus(status))
-                        if status.phase == cookie_agent_protocol::DaemonPhase::Stopping =>
-                    {
-                        break status;
-                    }
-                    Some(ClientDelivery::DaemonRestarting(restarting)) => {
-                        panic!(
-                            "daemon.restarting to a client that reads the status: {restarting:?}"
-                        )
-                    }
-                    _ => {}
-                }
+    let stopping = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(ClientDelivery::DaemonStatus(status)) = deliveries.recv().await
+                && status.phase == cookie_agent_protocol::DaemonPhase::Stopping
+            {
+                break status;
             }
-        })
-        .await
-        .expect("the stopping status in time");
-        assert!(stopping.restart, "{stopping:?}");
-    } else {
-        let restarting = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                match deliveries.recv().await {
-                    Some(ClientDelivery::DaemonRestarting(restarting)) => break restarting,
-                    Some(ClientDelivery::DaemonStatus(status)) => {
-                        panic!("the status to a client that predates it: {status:?}")
-                    }
-                    _ => {}
-                }
-            }
-        })
-        .await
-        .expect("daemon.restarting in time");
-        assert_eq!(restarting.when, cookie_agent_protocol::RestartWhen::Idle);
-        assert_eq!(restarting.active_runs, 0);
-        assert_eq!(restarting.reason.as_deref(), Some("restarting now"));
-    }
+        }
+    })
+    .await
+    .expect("the stopping status in time");
+    assert!(stopping.restart, "{stopping:?}");
 
     harness.engine.shutdown().await;
     harness.server.shutdown_for_restart();

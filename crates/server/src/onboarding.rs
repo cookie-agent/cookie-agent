@@ -1,7 +1,5 @@
 //! Onboarding as clients see it: the engine's state on the wire, and the
-//! wire's run request for the engine. There is no starter kit since client
-//! protocol 1.56.0: `onboarding.preview` refuses, and `onboarding.run`
-//! ignores `install_kit` and `source` and writes no files.
+//! wire's run request for the engine.
 
 use cookie_agent_config::{ConfiguredModel, ConfiguredModelRef, ModelField};
 use cookie_agent_engine::{
@@ -237,9 +235,6 @@ pub(crate) fn request_from_wire(params: OnboardingRunParams) -> Result<Onboardin
 
 pub(crate) fn outcome_to_wire(outcome: OnboardingOutcome) -> OnboardingRunResult {
     OnboardingRunResult {
-        written: Vec::new(),
-        skipped: Vec::new(),
-        written_new: Vec::new(),
         settings: outcome.settings,
         status: status_to_wire(outcome.state),
     }

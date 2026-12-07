@@ -73,8 +73,6 @@ fn task(label: &str) -> DaemonTask {
     }
 }
 
-const OLDER: cookie_agent_protocol::SemVer = cookie_agent_protocol::SemVer::new(1, 64, 0);
-
 #[tokio::test]
 async fn a_client_connects_while_the_daemon_starts_and_keeps_its_connection() {
     let starting = Starting::new();
@@ -115,37 +113,12 @@ async fn a_client_connects_while_the_daemon_starts_and_keeps_its_connection() {
 }
 
 #[tokio::test]
-async fn an_older_client_is_answered_once_the_daemon_is_ready() {
-    let starting = Starting::new();
-    let mut connection = starting.connect(OLDER).await;
-    assert!(
-        tokio::time::timeout(Duration::from_millis(100), connection.frames.recv())
-            .await
-            .is_err(),
-        "the handshake waits for the daemon"
-    );
-    starting.ready();
-    let hello = connection.next().await;
-    assert_eq!(hello["id"], 0);
-    assert!(
-        hello["result"].get("status").is_none(),
-        "an older client is not sent the status: {hello}"
-    );
-    connection.send(1, "session.list", json!({}));
-    let listed = connection.next().await;
-    assert_eq!(listed["id"], 1);
-    assert!(listed.get("result").is_some(), "served: {listed}");
-}
-
-#[tokio::test]
-async fn a_failed_startup_reaches_every_waiting_client_and_closes_them() {
+async fn a_failed_startup_reaches_every_client_and_closes_it() {
     let starting = Starting::new();
     let mut current = starting
         .connect(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
         .await;
     assert_eq!(current.next().await["id"], 0);
-    let mut older = starting.connect(OLDER).await;
-    tokio::task::yield_now().await;
     let error = cookie_agent_protocol::errors::DAEMON_START_FAILED
         .error()
         .detail("the store is newer")
@@ -162,10 +135,6 @@ async fn a_failed_startup_reaches_every_waiting_client_and_closes_them() {
         "the store is newer"
     );
     assert!(current.closed().await);
-    let refused = older.next().await;
-    assert_eq!(refused["id"], 0);
-    assert_eq!(refused["error"]["data"]["code"], "daemon_start_failed");
-    assert!(older.closed().await);
 }
 
 #[tokio::test(start_paused = true)]

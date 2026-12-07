@@ -5,6 +5,31 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 2.0.0
+
+The first major since the freeze: clients of 1.x no longer connect, and
+every 2.x peer has everything 1.x added, so clients drop their 1.x version
+gates.
+
+- Removed `run.steer`; `session.submit_input` with `delivery: "steer"`
+  steers a running run.
+- Removed `session.children` (`session.tree` lists a session's tree) and
+  `session.producers`.
+- `session.recall_input` no longer answers `not_owner`: any client recalls
+  any waiting input.
+- Removed `onboarding.preview` and its types, `onboarding.run`'s
+  `install_kit` and `source`, its result's `written`, `skipped`, and
+  `written_new`, the `onboarding_kit_unavailable` error, and the
+  `small_model` onboarding requirement.
+- Removed the `daemon.restarting` notification: a restart's wait is in the
+  daemon's status (`daemon.status`), which every client reads. A starting
+  daemon answers every handshake at once, with its status.
+- History answers in the display view always send a tool result's display
+  text that repeats its output as `spans`, `events.page` always takes
+  `header`, and `session_created` keeps its history format on the wire.
+- Every display block kind belongs to the first minor: no block reaches a
+  2.x client downgraded to text.
+
 ## 1.119.0
 
 - [Subagent counts](protocol.md#subagent-counts): a root session's

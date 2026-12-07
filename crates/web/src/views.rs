@@ -3905,7 +3905,6 @@ fn waiting_row(workspace: Workspace, waiting: crate::workspace::Waiting) -> impl
         steer,
         text,
         own,
-        recallable,
     } = waiting;
     let full = text.clone();
     let (icon, icon_class, tag, tag_class) = if steer {
@@ -3923,8 +3922,7 @@ fn waiting_row(workspace: Workspace, waiting: crate::workspace::Waiting) -> impl
             "text-muted bg-sunken shadow-[inset_0_0_0_1px_var(--color-line-2)]",
         )
     };
-    let take_back = if recallable {
-        view! {
+    let take_back = view! {
             <button
                 type="button"
                 class="hit-area inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted opacity-0 transition-opacity hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover/waiting:opacity-100 [@media(hover:none)]:opacity-100"
@@ -3939,16 +3937,6 @@ fn waiting_row(workspace: Workspace, waiting: crate::workspace::Waiting) -> impl
                 <Glyph icon=icondata::LuUndo2 />
                 "Edit"
             </button>
-        }
-        .into_any()
-    } else {
-        view! {
-            <span class="inline-flex shrink-0 items-center gap-1 pr-2 text-xs text-faint" title="Another client sent it">
-                <Glyph icon=icondata::LuMonitorSmartphone />
-                <span class="hidden sm:inline">"other client"</span>
-            </span>
-        }
-        .into_any()
     };
     view! {
         <div

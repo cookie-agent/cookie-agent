@@ -1150,23 +1150,14 @@ impl App {
             PaletteAction::Goal => !self.agent_replaces("goal"),
             // Attaching is offered only when the model takes some file.
             PaletteAction::Attach => self.attachments_offered(),
-            // Projects are offered by a daemon that keeps them.
-            PaletteAction::Run(SlashCommand::Project) => self.daemon_has_projects(),
-            // A job for this session needs one on screen and a daemon that
-            // keeps jobs.
             // The session's agent options need an ACP agent that offers
             // some.
             PaletteAction::Run(SlashCommand::Options) => {
                 self.viewed_acp().is_some_and(|acp| !acp.options.is_empty())
             }
-            PaletteAction::Run(SlashCommand::CronNew) => {
-                self.daemon_has_crons() && self.viewed_session().is_some()
-            }
-            PaletteAction::Run(SlashCommand::Webhooks) => self.daemon_has_webhooks(),
-            PaletteAction::Run(SlashCommand::Forwards) => self.daemon_has_forwards(),
-            PaletteAction::Files => self.daemon_has_files(),
-            PaletteAction::Run(SlashCommand::WebhooksNew) => {
-                self.daemon_has_webhooks() && self.viewed_session().is_some()
+            // A job or a webhook for this session needs one on screen.
+            PaletteAction::Run(SlashCommand::CronNew | SlashCommand::WebhooksNew) => {
+                self.viewed_session().is_some()
             }
             _ => true,
         }

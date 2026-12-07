@@ -128,21 +128,6 @@ pub fn name_only_reason(
         .map(|reason| format!("{reason}: the model sees its name and size"))
 }
 
-/// The client protocol minor from which a daemon answers
-/// `attachment.delivery` and `artifact.thumbnail`.
-pub const ATTACHMENT_DELIVERY_MINOR: u32 = 105;
-
-/// Whether a daemon of `version` answers `attachment.delivery` and
-/// `artifact.thumbnail`.
-#[must_use]
-pub fn daemon_answers_delivery(version: Option<cookie_agent_protocol::SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= ATTACHMENT_DELIVERY_MINOR)
-    })
-}
-
 /// What a draft chip says of a file its message would not carry
 /// (`docs/site/specs/attachment-handling.md` section 10, decision of
 /// 2026-11-26), with the tooltip that says why.
@@ -167,8 +152,8 @@ impl ChipBadge {
 }
 
 /// The badge of `artifact`'s draft chip: as `delivery`, the daemon's
-/// `attachment.delivery` answer, says; without one (a new session, or a
-/// daemon before it), as [`name_only_reason`] judges from `accepted`.
+/// `attachment.delivery` answer, says; without one (a new session), as
+/// [`name_only_reason`] judges from `accepted`.
 #[must_use]
 pub fn chip_badge(
     artifact: &ArtifactRef,

@@ -85,11 +85,11 @@ impl App {
             return Some(PointerTarget::ComposerText);
         }
         if let Some(hit) = hits.queue_entries.iter().find(|hit| over(hit.rect)) {
-            return Some(if hit.recall_seq.is_some() {
-                PointerTarget::QueueEntry(hit.index)
-            } else {
-                PointerTarget::PassiveQueueEntry(hit.index)
-            });
+            // A producer's message or the overflow line recalls nothing.
+            return hit
+                .recall_seq
+                .is_some()
+                .then_some(PointerTarget::QueueEntry(hit.index));
         }
         // The scrollbar column is reserved from content and block hit
         // regions; it is a target only while there is a thumb to move.
@@ -583,20 +583,15 @@ impl App {
                         .min(hit.text_rect.width),
                 );
             }
-            PointerTarget::QueueEntry(index) | PointerTarget::PassiveQueueEntry(index) => {
-                let Some((kind, recall_seq)) = self
+            PointerTarget::QueueEntry(index) => {
+                if let Some(seq) = self
                     .hit_map
                     .queue_entries
                     .iter()
                     .find(|hit| hit.index == index)
-                    .map(|hit| (hit.kind, hit.recall_seq))
-                else {
-                    return;
-                };
-                if let Some(seq) = recall_seq {
+                    .and_then(|hit| hit.recall_seq)
+                {
                     self.recall_input(seq);
-                } else if matches!(kind, QueueEntryKind::User | QueueEntryKind::Queued) {
-                    self.status = "only the client that sent a message can recall it".into();
                 }
             }
             // Both scrollbars behave alike: a press on the thumb captures a
@@ -1047,9 +1042,7 @@ impl App {
                     .map(TreeRowHit::hover_rect)),
                 text_style,
             ),
-            PointerTarget::PickerInput
-            | PointerTarget::ComposerText
-            | PointerTarget::PassiveQueueEntry(_) => return,
+            PointerTarget::PickerInput | PointerTarget::ComposerText => return,
         };
         for rect in rects {
             patch(frame, rect, style);

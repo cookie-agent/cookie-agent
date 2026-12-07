@@ -7,7 +7,7 @@
 //! default attachments, agent, and preset.
 
 use cookie_agent_client_state::projects::{
-    self, ProjectChoice, defaults_attach, find_project, project_choices, project_label,
+    ProjectChoice, defaults_attach, find_project, project_choices, project_label,
 };
 use cookie_agent_protocol::{ProjectCreateParams, ProjectFilter, ProjectInfo, ProjectName};
 
@@ -18,16 +18,11 @@ use crate::ui::input::InputState;
 const PROJECT_NAME_HINT: &str = "enter: create · esc: back";
 
 impl App {
-    /// Whether the daemon keeps projects (client protocol 1.8).
-    pub(in crate::ui) fn daemon_has_projects(&self) -> bool {
-        projects::daemon_has_projects(self.client.daemon_version())
-    }
-
     /// Reads `projects.list` in the background, from a daemon that keeps
     /// projects; a change announced while it is on its way reads it again
     /// once it lands.
     pub(in crate::ui) fn poll_projects(&mut self) {
-        if !self.daemon_has_projects() || !self.projects_refresh.start() {
+        if !self.projects_refresh.start() {
             return;
         }
         let client = self.client.clone();
@@ -79,7 +74,7 @@ impl App {
     /// The bottom bar's project, while no run is active and the daemon
     /// keeps projects: its emoji and name, or "no project".
     pub(in crate::ui) fn bar_project_label(&self) -> Option<String> {
-        if !self.daemon_has_projects() || self.working_state().is_some() {
+        if self.working_state().is_some() {
             return None;
         }
         if self.new_session_draft.is_none() && self.selected.is_none() {
@@ -116,13 +111,9 @@ impl App {
     }
 
     /// The bottom bar's project, or `/project`: the picker, on the current
-    /// project. Nothing to pick from an older daemon, nor for a delegated
-    /// session, which belongs to its root's project.
+    /// project. Nothing to pick for a delegated session, which belongs to
+    /// its root's project.
     pub(in crate::ui) fn open_project_picker(&mut self) {
-        if !self.daemon_has_projects() {
-            self.status = "This daemon keeps no projects; it needs client protocol 1.8.".into();
-            return;
-        }
         if self.new_session_draft.is_none() {
             if self.selected.is_none() {
                 self.status =
@@ -353,10 +344,6 @@ impl App {
     /// Ctrl+P in the session picker: all sessions, each project's, then
     /// those in no project.
     pub(in crate::ui) fn cycle_session_project_filter(&mut self) {
-        if !self.daemon_has_projects() {
-            self.status = "This daemon keeps no projects.".into();
-            return;
-        }
         let ids = self
             .projects
             .iter()

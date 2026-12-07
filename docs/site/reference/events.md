@@ -42,8 +42,7 @@ The first record is always `session_created`. It carries `history_format`
 (currently `2`, the `HISTORY_FORMAT` constant of `cookie_agent_protocol`),
 and the optional `short_id`, the tree-unique model-facing handle. Events on
 the wire carry whole values whatever the log's format, so a client reads a
-`session_created` of any format (client protocol 1.63.0); a client before
-1.63.0, which refuses any format but 1, receives `history_format: 1`.
+`session_created` of any format.
 
 ## Reading a log
 
@@ -63,9 +62,9 @@ build may have written the log. Each line is read on its own:
   record says `skippable`. Without `skippable` it is a state event from a
   newer build: the record is skipped with a diagnostic naming its type, and
   the session is **render-only**. It opens and can be viewed and subscribed,
-  but nothing appends to it: `run.start`, `run.steer`, `session.submit_input`,
-  revert, fork, compaction (manual or automatic), title generation, and every
-  other change fail with error code `session_requires_newer_engine`, and
+  but nothing appends to it: `run.start`, `session.submit_input`, revert,
+  fork, compaction (manual or automatic), title generation, and every other
+  change fail with error code `session_requires_newer_engine`, and
   adopting it repairs nothing.
 - Sequence numbers must increase strictly. Gaps are retained and reported,
   one bounded diagnostic per contiguous missing range. **A sequence that does
@@ -1000,7 +999,7 @@ list of parts tagged by `type`: `text { text }` or
 as files read from the session tree's artifact store, the way tool-emitted user
 messages carry theirs; a missing or damaged artifact becomes a short note. A
 part of a kind this build does not know is kept and never sent to a model.
-The content is what the client submitted (`run.start`, `run.steer`,
+The content is what the client submitted (`run.start`,
 `session.submit_input`), after any `user_before_input` transform. A writer
 rejects a file part whose artifact reference is malformed. The artifact a file
 part names stays in the tree's store for as long as an event references it,
@@ -1194,7 +1193,7 @@ newer header is the same in the older one. A new header comes whole when
 the page starts at the log's beginning (`older_cursor` `null`): it is
 empty.
 
-To a client of 1.64.0 or newer, the display view sends a tool result's
+The display view sends a tool result's
 display text that repeats its `output` once: the text of a `text`,
 `markdown`, or `code` block or of a `terminal` segment, or the `lines` of a
 `file_excerpt`, is empty in the event, and the answer's `spans` lists

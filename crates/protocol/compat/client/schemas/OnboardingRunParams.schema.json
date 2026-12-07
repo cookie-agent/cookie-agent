@@ -107,46 +107,6 @@
       ],
       "type": "object"
     },
-    "OnboardingKitSource": {
-      "description": "Where the starter kit comes from.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "The release of the daemon's version, else the newest release of that\nversion in the release list (a nightly's), else the latest release.",
-          "properties": {
-            "type": {
-              "const": "release",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A downloaded `cookie-agent-defaults.tar.gz`, sent whole.",
-          "properties": {
-            "data": {
-              "description": "The archive's bytes in standard base64, at most\n[`MAX_ONBOARDING_ARCHIVE_BYTES`] decoded.",
-              "maxLength": 1398104,
-              "minLength": 1,
-              "type": "string"
-            },
-            "type": {
-              "const": "archive",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "data"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "OnboardingMcpServerInput": {
       "additionalProperties": false,
       "description": "An MCP server `onboarding.run` adds (client protocol 1.74.0).",
@@ -265,7 +225,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`onboarding.run`: sets the model fields given and installs the kit when\nasked, as one change. Refused with `onboarding_incomplete`, writing\nnothing, when the daemon would not be set up afterwards.",
+  "description": "`onboarding.run`: sets the model fields given, as one change. Refused with `onboarding_incomplete`, writing\nnothing, when the daemon would not be set up afterwards.",
   "properties": {
     "acp_agents": {
       "description": "ACP agents to declare (client protocol 1.74.0); a declaration of the\nsame ID at the same place is replaced.",
@@ -310,9 +270,6 @@
         "null"
       ]
     },
-    "install_kit": {
-      "type": "boolean"
-    },
     "mcp_servers": {
       "description": "MCP servers to add (client protocol 1.74.0); a name already taken\nat that place is refused.",
       "items": {
@@ -346,17 +303,6 @@
         "null"
       ]
     },
-    "source": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingKitSource"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "`release` when absent; ignored without `install_kit`."
-    },
     "utility_model": {
       "anyOf": [
         {
@@ -381,9 +327,6 @@
       ]
     }
   },
-  "required": [
-    "install_kit"
-  ],
   "title": "OnboardingRunParams",
   "type": "object"
 }

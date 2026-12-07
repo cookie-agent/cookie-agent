@@ -131,7 +131,7 @@ fn button(app: &App, wanted: WebhookAction) -> ratatui::layout::Rect {
 
 #[tokio::test]
 async fn the_panel_lists_webhooks_and_their_urls() {
-    let (mut app, viewed, recorded) = webhook_app("1.96.0").await;
+    let (mut app, viewed, recorded) = webhook_app("2.0.0").await;
     app.run_command(SlashCommand::Webhooks).await;
     assert_eq!(app.modal, Modal::Webhooks);
     listed(&mut app).await;
@@ -175,21 +175,8 @@ async fn the_panel_lists_webhooks_and_their_urls() {
 }
 
 #[tokio::test]
-async fn a_daemon_before_minor_ninety_six_is_never_asked_for_webhooks() {
-    let (mut app, _, recorded) = webhook_app("1.95.0").await;
-    let new = crate::ui::slash::COMMANDS
-        .iter()
-        .find(|spec| spec.name == "webhooks new")
-        .expect("/webhooks new");
-    assert!(!app.command_is_available(new));
-    app.run_command(SlashCommand::Webhooks).await;
-    assert_eq!(app.modal, Modal::None);
-    assert_eq!(recorded_method_count(&recorded, "webhooks.list"), 0);
-}
-
-#[tokio::test]
 async fn webhooks_new_delivers_into_the_session_on_screen() {
-    let (mut app, viewed, recorded) = webhook_app("1.96.0").await;
+    let (mut app, viewed, recorded) = webhook_app("2.0.0").await;
     let new = crate::ui::slash::COMMANDS
         .iter()
         .find(|spec| spec.name == "webhooks new")
@@ -253,7 +240,7 @@ async fn webhooks_new_delivers_into_the_session_on_screen() {
 
 #[tokio::test]
 async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
-    let (mut app, viewed, _) = webhook_app("1.96.0").await;
+    let (mut app, viewed, _) = webhook_app("2.0.0").await;
     let root = SessionId::new_v7();
     app.sessions[0].origin = SessionOrigin::Delegated {
         root_session_id: root,
@@ -274,7 +261,7 @@ async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
 
 #[tokio::test]
 async fn a_new_session_webhook_takes_its_thread_key_and_thread_prompt() {
-    let (mut app, _, recorded) = webhook_app("1.96.0").await;
+    let (mut app, _, recorded) = webhook_app("2.0.0").await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     app.handle_key(key(KeyCode::Char('s'))).await;
@@ -299,7 +286,7 @@ async fn a_new_session_webhook_takes_its_thread_key_and_thread_prompt() {
 
 #[tokio::test]
 async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
-    let (mut app, _, recorded) = webhook_app("1.96.0").await;
+    let (mut app, _, recorded) = webhook_app("2.0.0").await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
 
@@ -400,7 +387,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
 
 #[tokio::test]
 async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
-    let (mut app, _, recorded) = webhook_app("1.96.0").await;
+    let (mut app, _, recorded) = webhook_app("2.0.0").await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     app.handle_key(key(KeyCode::Down)).await;
@@ -434,7 +421,7 @@ async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
 
 #[tokio::test]
 async fn an_event_opens_to_its_request_and_esc_goes_back() {
-    let (mut app, _, recorded) = webhook_app("1.96.0").await;
+    let (mut app, _, recorded) = webhook_app("2.0.0").await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     rendered_frame(&mut app, 160, 50);
@@ -467,7 +454,7 @@ async fn an_event_opens_to_its_request_and_esc_goes_back() {
 
 #[tokio::test]
 async fn a_change_announced_while_open_lists_again() {
-    let (mut app, _, recorded) = webhook_app("1.96.0").await;
+    let (mut app, _, recorded) = webhook_app("2.0.0").await;
     assert!(
         !app.handle_delivery(ClientDelivery::WebhooksChanged(
             cookie_agent_protocol::WebhooksChangedNotification {},
@@ -541,7 +528,7 @@ async fn webhook_panel_preview() {
     use ratatui::{Terminal, backend::TestBackend};
 
     let out = std::env::var("PREVIEW_OUT").expect("PREVIEW_OUT");
-    let (mut app, _, _) = webhook_app("1.96.0").await;
+    let (mut app, _, _) = webhook_app("2.0.0").await;
     app.theme = Theme::new(
         if std::env::var("PREVIEW_DARK").is_ok() {
             ThemeKind::Dark

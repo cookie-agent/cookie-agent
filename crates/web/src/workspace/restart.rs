@@ -3,10 +3,8 @@
 //! and the wait until the connection closes. The views are
 //! `crate::views::restart`.
 
-use cookie_agent_client_state::restart::{RestartOutcome, restart_banner, restarting_text};
-use cookie_agent_protocol::{
-    ConfigStatus, DaemonRestartingNotification, RestartWhen, RuntimeChangeReason,
-};
+use cookie_agent_client_state::restart::{RestartOutcome, restart_banner};
+use cookie_agent_protocol::{ConfigStatus, RestartWhen, RuntimeChangeReason};
 use leptos::{prelude::*, task::spawn_local};
 
 use super::Workspace;
@@ -87,10 +85,5 @@ impl Workspace {
             }
             self.status.set(status);
         });
-    }
-
-    /// `daemon.restarting`: the wait goes on until the connection closes.
-    pub(super) fn note_restarting(self, restarting: &DaemonRestartingNotification) {
-        self.restarting.set(Some(restarting_text(restarting)));
     }
 }

@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use cookie_agent_client_state::presence::{daemon_has_push, shown};
+use cookie_agent_client_state::presence::shown;
 use cookie_agent_protocol::SessionId;
 
 use super::App;
@@ -71,9 +71,6 @@ impl App {
 
     /// Tells the daemon what the TUI shows now, when that changed.
     pub(in crate::ui) fn report_presence(&mut self) {
-        if !daemon_has_push(self.client.daemon_version()) {
-            return;
-        }
         let Some(now) = self.presence.next(self.viewed_session(), Instant::now()) else {
             return;
         };

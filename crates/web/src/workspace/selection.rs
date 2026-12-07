@@ -5,8 +5,7 @@
 use std::collections::HashSet;
 
 use cookie_agent_client_state::session_delete::{
-    DAEMON_TOO_OLD_TO_DELETE, SessionDeleteOutcome, batch_delete_message, delete_session,
-    skip_reason,
+    SessionDeleteOutcome, batch_delete_message, delete_session, skip_reason,
 };
 use cookie_agent_protocol::SessionId;
 use leptos::{prelude::*, task::spawn_local};
@@ -298,11 +297,6 @@ impl Workspace {
                     SessionDeleteOutcome::Deleted(_) => {
                         deleted += 1;
                         self.unpick(session.session_id);
-                    }
-                    SessionDeleteOutcome::DaemonTooOld => {
-                        self.status.set(DAEMON_TOO_OLD_TO_DELETE.to_owned());
-                        self.picking.deleting.set(false);
-                        return;
                     }
                     SessionDeleteOutcome::Failed(error) => {
                         skipped.push((title, skip_reason(&error)));

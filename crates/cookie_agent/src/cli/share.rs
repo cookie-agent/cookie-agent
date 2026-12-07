@@ -4,7 +4,7 @@
 
 use anyhow::Context as _;
 use clap::Subcommand;
-use cookie_agent_client_state::shares::{ShareLifetime, daemon_has_shares, share_address};
+use cookie_agent_client_state::shares::{ShareLifetime, share_address};
 use cookie_agent_protocol::{
     Asset, AssetStore, AssetsSearchParams, ProjectId, SessionId, SessionShare,
     SessionShareCreateParams, Share, ShareCreateParams, ShareId, SharesListParams,
@@ -170,10 +170,6 @@ pub(crate) async fn run_share_with<I: MemoryIo>(
     command: ShareCommand,
     io: &mut I,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        daemon_has_shares(client.daemon_version()),
-        "this daemon has no share links: it needs client protocol 1.86 or later"
-    );
     let zone = TimeZone::system();
     match command {
         ShareCommand::List => {

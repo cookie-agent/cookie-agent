@@ -38,7 +38,7 @@ message:
    media by its content (the name never decides its type), checks it, and
    returns the reference to send; a `file` upload is stored as
    `application/octet-stream` without checks.
-4. `run.start`, `run.steer`, or `session.submit_input` with `content` holding
+4. `run.start` or `session.submit_input` with `content` holding
    the text and a `file` part with that reference.
 
 The [protocol reference](../reference/protocol.md#media) lists every rule and

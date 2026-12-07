@@ -164,8 +164,8 @@ is released; consumed messages cannot be discarded.
 
 When it starts, and after every restart, a producing plugin restores its
 pending work from its own storage and then reports itself ready or failed.
-`session.producers` shows each plugin's readiness as `starting`, `ready`,
-`failed`, or `disabled`. A goal waits while a plugin it hears from is
+The daemon tracks each plugin's readiness as `starting`, `ready`, `failed`,
+or `disabled`. A goal waits while a plugin it hears from is
 starting, and work a failed or disabled plugin owned is unknown, never
 complete. The daemon cannot tell a plugin with no pending work from one
 that lost its state, so recovery is only as complete as the plugin's own

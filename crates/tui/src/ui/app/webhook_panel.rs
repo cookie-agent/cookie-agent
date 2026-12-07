@@ -10,8 +10,8 @@ use cookie_agent_client_state::{
     cron::CronDetail,
     memory::message_of,
     webhook::{
-        OutcomeKind, WebhookDraft, check_label, counts_summary, daemon_has_webhooks, detail_lines,
-        event_outcome, event_time, events_newest_first, last_outcome, state_label, target_label,
+        OutcomeKind, WebhookDraft, check_label, counts_summary, detail_lines, event_outcome,
+        event_time, events_newest_first, last_outcome, state_label, target_label,
         update_changes_anything, url_looks_private, webhook_title, webhook_url,
     },
 };
@@ -487,17 +487,7 @@ fn pretty_body(text: &str) -> String {
 }
 
 impl App {
-    /// Whether the daemon keeps webhooks (client protocol 1.96).
-    pub(in crate::ui) fn daemon_has_webhooks(&self) -> bool {
-        daemon_has_webhooks(self.client.daemon_version())
-    }
-
     pub(in crate::ui) fn open_webhook_panel(&mut self) {
-        if !self.daemon_has_webhooks() {
-            self.status =
-                "This daemon does not keep webhooks; it needs client protocol 1.96.".into();
-            return;
-        }
         self.webhook_panel = WebhookPanelState::default();
         self.modal = Modal::Webhooks;
         self.poll_webhooks();

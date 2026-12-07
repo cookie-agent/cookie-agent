@@ -1,7 +1,7 @@
 //! User content and media references, as specified in
 //! `docs/site/specs/compatibility-v1.md` section 11.
 //!
-//! The params of `run.start`, `run.steer`, and `session.submit_input`, the
+//! The params of `run.start` and `session.submit_input`, the
 //! input-lane events, `message_injected`, and producer message bodies carry
 //! [`UserContent`].
 

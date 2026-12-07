@@ -90,12 +90,6 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::SessionGoalLifecycleResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
-    async fn session_producers(
-        &self,
-        _: cookie_agent_protocol::SessionProducersParams,
-    ) -> Result<cookie_agent_protocol::SessionProducersResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
     async fn session_usage(
         &self,
         _: cookie_agent_protocol::SessionUsageParams,
@@ -106,12 +100,6 @@ impl ServerProtocol for StubServer {
         &self,
         _: cookie_agent_protocol::SessionUsageParams,
     ) -> Result<cookie_agent_protocol::SessionTreeUsageResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn session_children(
-        &self,
-        _: cookie_agent_protocol::SessionChildrenParams,
-    ) -> Result<cookie_agent_protocol::SessionChildrenResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
     async fn session_tree(
@@ -273,13 +261,6 @@ impl ServerProtocol for StubServer {
         _: cookie_agent_protocol::RunStartParams,
         _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::RunStartResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn steer_run(
-        &self,
-        _: cookie_agent_protocol::RunSteerParams,
-        _context: &ServerContext,
-    ) -> Result<cookie_agent_protocol::RunSteerResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
     async fn select_model(
@@ -791,12 +772,6 @@ impl ServerProtocol for StubServer {
         &self,
         _: cookie_agent_protocol::OnboardingGetParams,
     ) -> Result<cookie_agent_protocol::OnboardingStatus, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn preview_onboarding(
-        &self,
-        _: cookie_agent_protocol::OnboardingPreviewParams,
-    ) -> Result<cookie_agent_protocol::OnboardingPreviewResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
     async fn run_onboarding(
@@ -1571,23 +1546,6 @@ async fn shutting_down_sends_what_is_queued_then_closes() {
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(connection.next().await["id"], 1);
     assert!(connection.closed().await);
-}
-
-#[test]
-fn output_spans_go_to_display_view_clients_from_1_64_0_only() {
-    use cookie_agent_protocol::{EventsView, SemVer};
-    assert!(!super::output_spans_for(
-        SemVer::new(1, 63, 0),
-        EventsView::Display
-    ));
-    assert!(super::output_spans_for(
-        SemVer::new(1, 64, 0),
-        EventsView::Display
-    ));
-    assert!(!super::output_spans_for(
-        SemVer::new(1, 64, 0),
-        EventsView::Full
-    ));
 }
 
 mod startup;

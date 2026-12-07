@@ -13,8 +13,7 @@ use std::{
 };
 
 use cookie_agent_protocol::{
-    ClientRunId, EventSubscriptionMessage, RunStartParams, RunSteerParams, SessionCreateParams,
-    SessionId,
+    ClientRunId, EventSubscriptionMessage, RunStartParams, SessionCreateParams, SessionId,
 };
 use cookie_agent_protocol_transport::ClientDelivery;
 use tokio::{
@@ -593,7 +592,7 @@ async fn recovery_replay_mid_reply_streams_each_delta_once() {
 async fn durable_input_mid_reply_keeps_each_delta_once() {
     let model = GatedModel::start().await;
     let (_directory, server) = streaming_app(&model).await;
-    let (runner, session, run) = start_reply_elsewhere(&server, "hello").await;
+    let (runner, session, _run) = start_reply_elsewhere(&server, "hello").await;
     model.wait_for_call(1).await;
     let (mut app, mut deliveries, _subscribes) = attached_app(&server).await;
     settle(&mut app, &mut deliveries).await;
@@ -610,13 +609,24 @@ async fn durable_input_mid_reply_keeps_each_delta_once() {
     // two live deltas, so the output after it follows a newer sequence.
     let tip = app.store.sessions[&session].last_seq;
     let steer = runner
-        .steer_run(RunSteerParams {
-            run_id: run,
+        .submit_input(cookie_agent_protocol::SessionSubmitInputParams {
+            session_id: session,
             content: "also this".into(),
+            delivery: cookie_agent_protocol::InputDelivery::Steer,
+            selection: None,
+            client_run_id: ClientRunId::new(format!("live-steer-{}", uuid::Uuid::now_v7()))
+                .expect("client run id"),
+            reset_fallback: false,
         })
         .await
         .expect("steer");
-    assert!(steer.accepted, "{:?}", steer.handled_reason);
+    assert!(
+        matches!(
+            steer,
+            cookie_agent_protocol::SessionSubmitInputResult::Steered { .. }
+        ),
+        "{steer:?}"
+    );
     settle(&mut app, &mut deliveries).await;
     assert!(app.store.sessions[&session].last_seq > tip);
     stream_step(

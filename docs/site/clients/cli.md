@@ -668,8 +668,7 @@ cookie webhook <COMMAND> [--url <URL>] [--token <TOKEN>]
 
 Manages the daemon's webhooks: URLs that turn each HTTP request they
 accept into a message in a session, or into new sessions. See
-[Webhooks](../sessions/webhooks.md). The daemon needs client protocol 1.96
-or later; an older one is refused with a message saying so. A webhook's URL
+[Webhooks](../sessions/webhooks.md). A webhook's URL
 is its path below the daemon's public address (`[public] url`, else
 `[server] page_url`), else below the address this command reached the
 daemon at; a line after it warns when that address is probably reachable

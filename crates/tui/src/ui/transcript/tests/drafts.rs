@@ -23,6 +23,7 @@ use super::support::*;
 async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let model_a = model_descriptor();
     let model_b = catalog_model("other/model-b", &["low", "high"], Some("low"));
     let mut review_primary = preset_descriptor("review", "primary");
@@ -889,6 +890,7 @@ async fn delegated_variant_cycle_is_immune_to_live_provider_refresh() {
 async fn model_command_continues_to_a_variant_step_that_applies_both_together() {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let model_a = model_descriptor();
     let model_b = catalog_model("other/model-b", &["low", "high"], Some("low"));
     app.install_initial_runtime(runtime_snapshot(
@@ -989,6 +991,7 @@ async fn model_command_continues_to_a_variant_step_that_applies_both_together() 
 async fn ctrl_t_cycles_the_draft_variant_and_explains_a_variantless_model() {
     let (client, _requests) = recording_client();
     let mut app = App::new(client).await.expect("test app");
+    app.settle_lists().await;
     let with_variants = model_descriptor();
     let plain = catalog_model("other/plain", &[], None);
     app.install_initial_runtime(runtime_snapshot(
@@ -1044,6 +1047,7 @@ async fn ctrl_t_cycles_the_draft_variant_and_explains_a_variantless_model() {
 async fn another_clients_model_pick_moves_this_draft_and_rapid_picks_publish_once() {
     let (startup_client, _startup) = recording_client();
     let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
     let (client, recorded, _incoming) = live_recording_client();
     app.client = client;
     app.install_initial_runtime(runtime_snapshot(

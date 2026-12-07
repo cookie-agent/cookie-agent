@@ -188,23 +188,6 @@ async fn the_config_panel_restarts_the_daemon_and_returns_to_the_panel() {
     assert_eq!(app.modal, Modal::RestartConfirm);
     app.handle_key(key(KeyCode::Esc)).await;
     assert_eq!(app.modal, Modal::None);
-
-    app.handle_delivery(
-        cookie_agent_protocol_transport::ClientDelivery::DaemonRestarting(
-            cookie_agent_protocol::DaemonRestartingNotification {
-                when: cookie_agent_protocol::RestartWhen::Idle,
-                active_runs: 2,
-                background_calls: 0,
-                reason: None,
-            },
-        ),
-    )
-    .await;
-    let frame = rendered_frame(&mut app, 120, 40);
-    assert!(
-        frame.contains("Restarting when idle… (2 running turns)"),
-        "{frame}"
-    );
 }
 
 /// What the daemon is busy with shows in the banner, whatever it is, and

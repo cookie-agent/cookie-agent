@@ -467,18 +467,12 @@ impl App {
 
     /// Asks `attachment.delivery` about the draft's files when they, the
     /// draft's model or agent, or the session's runtimes changed since it
-    /// was last asked. A new session's draft, and a daemon before client
-    /// protocol 1.105.0, leave the chips to judge from the model's accepted
-    /// media.
+    /// was last asked. A new session's draft leaves the chips to judge from
+    /// the model's accepted media.
     pub(super) fn follow_deliveries(&mut self) {
         let question = self
             .selected
             .filter(|_| self.new_session_draft.is_none() && !self.attachments.is_empty())
-            .filter(|_| {
-                cookie_agent_client_state::uploads::daemon_answers_delivery(
-                    self.client.daemon_version(),
-                )
-            })
             .zip(self.draft.clone())
             .map(|(session_id, selection)| {
                 (

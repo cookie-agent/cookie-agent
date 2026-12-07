@@ -1,6 +1,4 @@
-use cookie_agent_protocol::{
-    AgentId, AgentRuntime, CapabilityName, ProjectName, SemVer, SessionStatus,
-};
+use cookie_agent_protocol::{AgentId, AgentRuntime, CapabilityName, ProjectName, SessionStatus};
 
 use super::*;
 
@@ -52,16 +50,6 @@ fn names(sessions: &[SessionMeta]) -> Vec<&str> {
         .iter()
         .map(|session| session.short_id.as_deref().unwrap_or_default())
         .collect()
-}
-
-#[test]
-fn projects_need_client_protocol_1_8() {
-    let version = |minor| Some(SemVer::new(1, minor, 0));
-    assert!(!daemon_has_projects(None));
-    assert!(!daemon_has_projects(version(7)));
-    assert!(daemon_has_projects(version(8)));
-    assert!(daemon_has_projects(version(9)));
-    assert!(!daemon_has_projects(Some(SemVer::new(2, 8, 0))));
 }
 
 #[test]

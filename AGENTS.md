@@ -124,8 +124,7 @@ Mouse targets resolve in one place, `App::pointer_target_at`
 (`crates/tui/src/ui/app/pointer.rs`): clicks act on its result and hover
 highlights it. A new click target is a new `PointerTarget` variant and must
 paint a visible hover in `apply_hover`; only text fields, whose caret is their
-affordance, and queue rows that can only say why they cannot be recalled stay
-hover-quiet (`PointerTarget::is_hoverable`). The sweep in
+affordance, stay hover-quiet (`PointerTarget::is_hoverable`). The sweep in
 `crates/tui/src/ui/transcript/tests/pointer.rs` checks every target hovers
 visibly, so reach the new target from one of its surfaces.
 

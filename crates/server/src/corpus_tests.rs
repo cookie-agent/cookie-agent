@@ -391,7 +391,7 @@ async fn drive(client: &Client) {
         ))
         .await
         .expect("artifact.upload.finish");
-    let run = client
+    client
         .start_run(params(json!({
             "session_id": session,
             "client_run_id": "corpus-run",
@@ -418,14 +418,15 @@ async fn drive(client: &Client) {
         })))
         .await
         .expect("session.submit_input");
-    let steered = client
-        .steer_run(params(json!({
-            "run_id": run.run_id,
+    client
+        .submit_input(params(json!({
+            "session_id": session,
             "content": [{"type": "text", "text": "One sentence."}],
+            "delivery": "steer",
+            "client_run_id": "corpus-steer-again",
         })))
         .await
-        .expect("run.steer");
-    assert!(steered.accepted, "{steered:?}");
+        .expect("session.submit_input");
     let approvals = client
         .list_approvals(params(
             json!({"root_session_id": session, "status": "escalated"}),
@@ -783,12 +784,15 @@ async fn replay(file: &CorpusFile) {
     daemon.shutdown().await;
 }
 
-/// Every frozen client corpus replays against this daemon: each request it
-/// recorded is accepted as it was.
+/// Every frozen client corpus of this build's major replays against this
+/// daemon: each request it recorded is accepted as it was.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn recorded_client_requests_are_accepted_by_this_daemon() {
-    let versions = corpus::frozen_versions("client");
+    let versions = corpus::frozen_versions_of_major(
+        "client",
+        cookie_agent_protocol::CLIENT_PROTOCOL_VERSION.major(),
+    );
     assert!(!versions.is_empty(), "no frozen client corpus");
     for version in versions {
         for file in corpus::frozen("client", version) {

@@ -96,14 +96,30 @@ impl App {
         self.poll_forwards();
     }
 
-    /// Fetches the runtimes' homes in the background, from a daemon that
-    /// reports them (client protocol 1.7.0). A failure keeps the homes
-    /// known so far: paths then show as they did.
-    pub(in crate::ui) fn poll_runtime_homes(&mut self) {
-        if !cookie_agent_client_state::paths::daemon_reports_runtime_homes(
-            self.client.daemon_version(),
-        ) || !self.runtime_homes_refresh.start()
+    /// Handles RPC updates until the lists [`Self::refresh_lists`] reads in
+    /// the background have landed, so a test starts with none in flight.
+    #[cfg(test)]
+    pub(in crate::ui) async fn settle_lists(&mut self) {
+        while self.runtime_homes_refresh.in_flight()
+            || self.projects_refresh.in_flight()
+            || self.cron_panel.refresh.in_flight()
+            || self.forward_panel.refresh.in_flight()
         {
+            let update = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                self.rpc_updates_rx.recv(),
+            )
+            .await
+            .expect("the lists land in time")
+            .expect("rpc update");
+            self.handle_rpc_update(update);
+        }
+    }
+
+    /// Fetches the runtimes' homes in the background. A failure keeps the
+    /// homes known so far: paths then show as they did.
+    pub(in crate::ui) fn poll_runtime_homes(&mut self) {
+        if !self.runtime_homes_refresh.start() {
             return;
         }
         let client = self.client.clone();
@@ -152,11 +168,9 @@ impl App {
     /// Lists the root sessions of the picker's scope as far back as its
     /// window reaches, with the unread and busy ones whatever their age.
     pub(in crate::ui) async fn refresh_session_list(&mut self) {
-        let params = self.session_window.read_params(
-            self.session_list_filter(),
-            self.client.daemon_version(),
-            jiff::Timestamp::now(),
-        );
+        let params = self
+            .session_window
+            .read_params(self.session_list_filter(), jiff::Timestamp::now());
         match self.client.list_sessions(params).await {
             Ok(result) => {
                 self.session_window.read(result.older);
@@ -1384,10 +1398,6 @@ impl App {
         }
         if matches!(delivery, ClientDelivery::ProjectsChanged(_)) {
             self.poll_projects();
-        }
-        if let ClientDelivery::DaemonRestarting(restarting) = &delivery {
-            self.note_daemon_restarting(restarting.clone());
-            return true;
         }
         if let ClientDelivery::DaemonStatus(status) = &delivery {
             self.restart.status = Some(status.clone());

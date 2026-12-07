@@ -26,6 +26,10 @@
 //!     `session.create` with `project`). The recorder writes the runtime's
 //!     host name, the machine name derived from it, and its home directory
 //!     as placeholders too.
+//!   - `client/2.0.0/session.jsonl`: the same session recorded by client
+//!     protocol 2.0.0, the first of its major. A build replays only the
+//!     client corpora of its own major ([`frozen_versions_of_major`]): a
+//!     peer of another major never connects.
 //!   - `plugin/1.0.0/reference.jsonl`: the scripted conversation of
 //!     `examples/plugins/python/check_reference_plugin.py` with the reference
 //!     plugin: the handshake, producer recovery, a tool call with its hook
@@ -48,7 +52,7 @@
 //!   `COOKIE_UPDATE_*` switch applies to it: what an old peer sent stays
 //!   what it sent. A later minor records its own `<surface>/<version>/`
 //!   directory beside the earlier ones and pins it; the replays then read
-//!   every pinned version.
+//!   every pinned version of their major.
 //! - **Recorders refuse to overwrite.** They write `<root>/<surface>/<version>/`
 //!   for this build's version and refuse when it exists
 //!   ([`Recording::write_new`]):
@@ -134,6 +138,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "client",
         "1.8.0",
         "1d433b6e170bf86e1009b90e7f855a2f8a3247e8733bb22ce3dec2410a1fca75",
+    ),
+    (
+        "client",
+        "2.0.0",
+        "f478c13b83011b3a0b1c1170dba09c9ad5e075eebf148efc018dbc8ecd9e4cd1",
     ),
     (
         "plugin",
@@ -246,6 +255,21 @@ pub fn directory_digest(directory: &Path) -> std::io::Result<String> {
         digest.update(&contents);
     }
     Ok(format!("{:x}", digest.finalize()))
+}
+
+/// The versions of `surface` with a frozen corpus whose major is `major`,
+/// oldest first: the corpora a build speaking that major replays, since
+/// peers of another major never connect.
+#[must_use]
+pub fn frozen_versions_of_major(surface: &str, major: u32) -> Vec<&'static str> {
+    frozen_versions(surface)
+        .into_iter()
+        .filter(|version| {
+            version
+                .parse::<crate::SemVer>()
+                .is_ok_and(|version| version.major() == major)
+        })
+        .collect()
 }
 
 /// The versions of `surface` with a frozen corpus, oldest first.

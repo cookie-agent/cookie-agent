@@ -21,7 +21,7 @@ pub(crate) fn notifications_section(workspace: Workspace, connection: Connection
     let body = move || {
         if !workspace.has_push.get() {
             return view! {
-                <p class=NOTE>"This daemon is older than push notifications; update it to use them."</p>
+                <p class=NOTE>"Push notifications are not offered here."</p>
             }
             .into_any();
         }

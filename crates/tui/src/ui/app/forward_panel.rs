@@ -6,8 +6,8 @@
 
 use cookie_agent_client_state::{
     forward::{
-        ForwardLifetime, active_count, daemon_has_forwards, expiry_text, form_text, forward_title,
-        parse_form, status_text, traffic_text,
+        ForwardLifetime, active_count, expiry_text, form_text, forward_title, parse_form,
+        status_text, traffic_text,
     },
     memory::message_of,
     shares::{ShareLifetime, link_address},
@@ -42,22 +42,12 @@ pub(in crate::ui) struct ForwardPanelState {
 }
 
 impl App {
-    /// Whether the daemon keeps forwards (client protocol 1.109).
-    pub(in crate::ui) fn daemon_has_forwards(&self) -> bool {
-        daemon_has_forwards(self.client.daemon_version())
-    }
-
     /// How many forwards are active, for the bottom bar.
     pub(in crate::ui) fn active_forwards(&self) -> usize {
         active_count(&self.forward_panel.forwards)
     }
 
     pub(in crate::ui) fn open_forward_panel(&mut self) {
-        if !self.daemon_has_forwards() {
-            self.status =
-                "This daemon does not keep forwards; it needs client protocol 1.109.".into();
-            return;
-        }
         self.forward_panel.selected = 0;
         self.forward_panel.confirm_delete = None;
         self.modal = Modal::Forwards;
@@ -66,7 +56,7 @@ impl App {
 
     /// Fetches `forwards.list`.
     pub(in crate::ui) fn poll_forwards(&mut self) {
-        if !self.daemon_has_forwards() || !self.forward_panel.refresh.start() {
+        if !self.forward_panel.refresh.start() {
             return;
         }
         let client = self.client.clone();

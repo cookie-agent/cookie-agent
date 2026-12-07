@@ -1,13 +1,12 @@
 use cookie_agent_protocol::{
-    CronJob, CronMaxRuns, CronSchedule, CronTarget, ProducerDeliveryMode, ProjectInfo, SemVer,
-    SessionId,
+    CronJob, CronMaxRuns, CronSchedule, CronTarget, ProducerDeliveryMode, ProjectInfo, SessionId,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
 use super::{
-    CronDraft, cron_reading, daemon_has_crons, detail_lines, fire_outcome, job_title, last_outcome,
-    parse_max_runs, parse_model_pin, parse_schedule, schedule_reading, state_label, target_label,
-    until, update_changes_anything,
+    CronDraft, cron_reading, detail_lines, fire_outcome, job_title, last_outcome, parse_max_runs,
+    parse_model_pin, parse_schedule, schedule_reading, state_label, target_label, until,
+    update_changes_anything,
 };
 
 fn job(value: serde_json::Value) -> CronJob {
@@ -32,15 +31,6 @@ fn session(n: u8) -> SessionId {
     format!("0190a5b2-0000-7000-8000-00000000000{n}")
         .parse()
         .expect("session id")
-}
-
-#[test]
-fn only_a_daemon_of_minor_fifteen_keeps_jobs() {
-    assert!(!daemon_has_crons(None));
-    assert!(!daemon_has_crons(Some(SemVer::new(1, 14, 0))));
-    assert!(daemon_has_crons(Some(SemVer::new(1, 15, 0))));
-    assert!(daemon_has_crons(Some(SemVer::new(1, 16, 2))));
-    assert!(!daemon_has_crons(Some(SemVer::new(2, 15, 0))));
 }
 
 #[test]

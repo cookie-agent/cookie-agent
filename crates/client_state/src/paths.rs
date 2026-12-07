@@ -24,23 +24,8 @@ pub fn display_path(path: &str, home: Option<&str>) -> String {
     }
 }
 
-/// The client protocol minor from which `runtimes.list` reports each
-/// runtime's `home` and `SessionMeta` lists its `attachments`.
-pub const RUNTIME_HOMES_MINOR: u32 = 7;
-
-/// Whether a daemon whose handshake reported `version` reports runtime homes
-/// and session attachments. Before the handshake nothing is known.
-#[must_use]
-pub fn daemon_reports_runtime_homes(version: Option<cookie_agent_protocol::SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= RUNTIME_HOMES_MINOR)
-    })
-}
-
 /// The home directory each runtime reported, by runtime ID, from
-/// `runtimes.list` (client protocol 1.7.0; empty from an older daemon).
+/// `runtimes.list`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RuntimeHomes(BTreeMap<RuntimeId, String>);
 
@@ -229,16 +214,6 @@ mod tests {
             r"C:\home\ada"
         );
         assert_eq!(display_path("/home/ada", home), "/home/ada");
-    }
-
-    #[test]
-    fn homes_come_from_a_daemon_of_minor_seven() {
-        use cookie_agent_protocol::SemVer;
-        let reports = |version| super::daemon_reports_runtime_homes(Some(version));
-        assert!(!super::daemon_reports_runtime_homes(None));
-        assert!(!reports(SemVer::new(1, 6, 0)));
-        assert!(reports(SemVer::new(1, 7, 0)));
-        assert!(!reports(SemVer::new(2, 7, 0)));
     }
 
     #[test]

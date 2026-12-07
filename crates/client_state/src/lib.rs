@@ -63,7 +63,6 @@ pub mod session_window;
 pub mod shares;
 pub mod skills;
 pub mod speech;
-pub mod star;
 pub mod subscriptions;
 pub mod tool_header;
 pub mod transcript_mode;
@@ -2392,7 +2391,6 @@ impl StateStore {
             | ClientDelivery::ForwardsChanged(_)
             | ClientDelivery::FilesOpChanged(_)
             | ClientDelivery::NotificationsChanged(_)
-            | ClientDelivery::DaemonRestarting(_)
             | ClientDelivery::DaemonStatus(_) => DeliveryOutcome::Applied,
             ClientDelivery::OnboardingChanged(_) => DeliveryOutcome::Applied,
         }

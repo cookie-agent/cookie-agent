@@ -12,8 +12,8 @@ pub(in crate::ui) use cookie_agent_client_state::memory::{
     MemoryRow, MemoryWriteOutcome, NEW_MEMORY,
 };
 use cookie_agent_client_state::memory::{
-    MemoryStamps, OVER_LIMIT, OVER_LIMIT_NOTE, delete_refusal, editor_text, layer_title,
-    memory_name, memory_rows, message_of, new_memory_refusal, saved_status,
+    MemoryStamps, OVER_LIMIT, OVER_LIMIT_NOTE, delete_refusal, layer_title, memory_name,
+    memory_rows, message_of, new_memory_refusal, saved_status,
 };
 #[cfg(test)]
 use cookie_agent_protocol::MemoryIgnoredEntry;
@@ -323,7 +323,7 @@ impl App {
                     Some(read) => {
                         // The daemon owns the stamp lines and writes its own
                         // on every save: the editor leaves them out.
-                        let text = editor_text(&read.text, self.client.daemon_version());
+                        let text = cookie_agent_client_state::memory::without_stamps(&read.text);
                         MemoryEditRequest {
                             url: read.url,
                             text: text.clone(),

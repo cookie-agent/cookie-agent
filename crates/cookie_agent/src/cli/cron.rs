@@ -6,8 +6,7 @@ use anyhow::Context as _;
 use clap::{Args, Subcommand, ValueEnum};
 use cookie_agent::run::PermissionModeArg;
 use cookie_agent_client_state::cron::{
-    self as cron, CronDraft, CronDraftTarget, bare_template, daemon_has_crons,
-    update_changes_anything,
+    self as cron, CronDraft, CronDraftTarget, bare_template, update_changes_anything,
 };
 use cookie_agent_protocol::{
     CronActor, CronJob, CronJobId, CronTarget, CronUpdateParams, ProducerDeliveryMode, ProjectInfo,
@@ -215,10 +214,6 @@ pub(crate) async fn run_cron_with<I: MemoryIo>(
     command: CronCommand,
     io: &mut I,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        daemon_has_crons(client.daemon_version()),
-        "this daemon does not keep cron jobs: it needs client protocol 1.15 or later"
-    );
     let zone = TimeZone::system();
     match command {
         CronCommand::List => {

@@ -7,7 +7,7 @@
 
 use cookie_agent_protocol::{
     MemoryIgnoredEntry, MemoryInfo, MemoryLayer, MemoryListResult, MemoryReadResult,
-    MemoryWriteResult, SemVer, errors, memory_age, memory_size,
+    MemoryWriteResult, errors, memory_age, memory_size,
 };
 use cookie_agent_protocol_transport::ClientError;
 use jiff::Timestamp;
@@ -297,25 +297,6 @@ impl MemoryParts {
     }
 }
 
-/// The client protocol minor from which a daemon stamps every memory with
-/// `created` and `modified`, reports them with `last_read` and the size
-/// limits in `memory.list` and `memory.read`, and owns the stamp lines of
-/// a memory's frontmatter, rewriting them on every save.
-pub const MEMORY_STAMPS_MINOR: u32 = 14;
-
-/// Whether a daemon whose handshake reported `version` owns the stamp lines
-/// of a memory's frontmatter, so an editor leaves them out. An older
-/// daemon's files have none of its own, and whatever a user wrote there is
-/// theirs to edit.
-#[must_use]
-pub fn daemon_stamps_memory(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= MEMORY_STAMPS_MINOR)
-    })
-}
-
 /// The frontmatter keys the daemon owns on every memory.
 const STAMP_KEYS: [&str; 2] = ["created", "modified"];
 
@@ -351,16 +332,6 @@ pub fn without_stamps(text: &str) -> String {
         kept.push_str(line);
     }
     kept
-}
-
-/// The text an editor opens for a memory read from a daemon of `version`:
-/// without the stamp lines when the daemon owns them.
-pub fn editor_text(text: &str, version: Option<SemVer>) -> String {
-    if daemon_stamps_memory(version) {
-        without_stamps(text)
-    } else {
-        text.to_owned()
-    }
 }
 
 /// What a memory's note says when it is over its limit.
@@ -545,8 +516,8 @@ mod tests {
     use cookie_agent_protocol::MemoryListResult;
 
     use super::{
-        MemoryParts, MemoryRow, MemoryStamps, daemon_stamps_memory, editor_text, memory_parts,
-        memory_rows, new_memory_parts, new_memory_refusal, saved_status, without_stamps,
+        MemoryParts, MemoryRow, MemoryStamps, memory_parts, memory_rows, new_memory_parts,
+        new_memory_refusal, saved_status, without_stamps,
     };
 
     fn listing() -> MemoryListResult {
@@ -679,21 +650,6 @@ mod tests {
             without_stamps("created: no frontmatter\n"),
             "created: no frontmatter\n"
         );
-    }
-
-    #[test]
-    fn only_a_daemon_of_minor_fourteen_owns_the_stamp_lines() {
-        use cookie_agent_protocol::SemVer;
-        let text = "---\ndescription: x\ncreated: 2026-10-01T09:12:44Z\n---\n";
-        assert!(!daemon_stamps_memory(None));
-        assert!(!daemon_stamps_memory(Some(SemVer::new(1, 13, 0))));
-        assert!(daemon_stamps_memory(Some(SemVer::new(1, 14, 0))));
-        assert!(!daemon_stamps_memory(Some(SemVer::new(2, 14, 0))));
-        assert_eq!(
-            editor_text(text, Some(SemVer::new(1, 14, 2))),
-            "---\ndescription: x\n---\n"
-        );
-        assert_eq!(editor_text(text, Some(SemVer::new(1, 13, 0))), text);
     }
 
     fn at(text: &str) -> jiff::Timestamp {

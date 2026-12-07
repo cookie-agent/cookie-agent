@@ -21,20 +21,19 @@ use cookie_agent_protocol::{
     McpAuthCompleteParams, McpAuthCompleteResult, McpServerAddParams, McpServerEditParams,
     McpServerListParams, McpServerListResult, McpServerMutationResult, McpServerNameParams,
     McpServerPersistParams, McpServerReconnectParams, McpServerSetEnabledParams, MessageFrame,
-    RunCancelParams, RunCancelResult, RunStartParams, RunStartResult, RunSteerParams,
-    RunSteerResult, ServerHello, SessionChildrenParams, SessionChildrenResult,
+    RunCancelParams, RunCancelResult, RunStartParams, RunStartResult, ServerHello,
     SessionCompactParams, SessionCompactResult, SessionCreateParams, SessionCreateResult,
     SessionForkParams, SessionForkResult, SessionGetParams, SessionGetResult, SessionGoalGetParams,
     SessionGoalGetResult, SessionGoalLifecycleParams, SessionGoalLifecycleResult,
     SessionGoalSetParams, SessionGoalSetResult, SessionId, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionProducersParams,
-    SessionProducersResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
-    SessionResumeResult, SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
-    SessionSetPermissionModeResult, SessionTreeParams, SessionTreeResult, SessionTreeUsageResult,
-    SessionUsageParams, SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams,
-    SkillsListResult, Transport, TransportError,
+    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRenameParams,
+    SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionRevertParams,
+    SessionRevertResult, SessionSetPermissionModeParams, SessionSetPermissionModeResult,
+    SessionTreeParams, SessionTreeResult, SessionTreeUsageResult, SessionUsageParams,
+    SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult,
+    Transport, TransportError,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
@@ -62,11 +61,6 @@ const REPLAY_QUEUE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Events per replay page. Pages keep each response small enough to answer
 /// well inside [`REPLAY_RESPONSE_TIMEOUT`] however long the session is.
 const REPLAY_PAGE_EVENTS: std::num::NonZeroU32 = std::num::NonZeroU32::new(2_000).unwrap();
-
-/// The first client protocol whose daemons answer the display view, a
-/// newest-first `events.subscribe`, `events.page`, and `event.read`.
-pub const DISPLAY_VIEW_SINCE: cookie_agent_protocol::SemVer =
-    cookie_agent_protocol::SemVer::new(1, 59, 0);
 
 /// How a client's replays read a session's history.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -132,9 +126,7 @@ pub struct EventsPage {
     pub events: Vec<ClientEvent>,
     /// What [`Self::header_kind`] says of the page's header.
     pub header: Vec<cookie_agent_protocol::StoredEvent>,
-    /// What the daemon was asked for of the header: the request's `header`,
-    /// or `full` from a daemon older than
-    /// [`cookie_agent_protocol::HISTORY_DELTA_SINCE`], which sends it whole.
+    /// What the daemon was asked for of the header: the request's `header`.
     pub header_kind: cookie_agent_protocol::PageHeader,
     pub older_cursor: Option<u64>,
     pub cut: Vec<cookie_agent_protocol::CutOutput>,
@@ -233,13 +225,7 @@ pub enum ClientDelivery {
     FilesOpChanged(Box<cookie_agent_protocol::FilesOp>),
     /// The push subscriptions changed; refetch `notifications.get`.
     NotificationsChanged(cookie_agent_protocol::NotificationsChangedNotification),
-    /// The daemon will restart: when, and how many runs it still waits
-    /// for. The connection then closes and the client reconnects. Only a
-    /// daemon before client protocol 1.65.0 sends it; later ones say the
-    /// same in [`Self::DaemonStatus`].
-    DaemonRestarting(cookie_agent_protocol::DaemonRestartingNotification),
-    /// The daemon's status changed (client protocol 1.65.0): its phase and
-    /// what it is busy with.
+    /// The daemon's status changed: its phase and what it is busy with.
     DaemonStatus(cookie_agent_protocol::DaemonStatus),
     /// Whether the daemon is set up changed: the new `onboarding.get`
     /// answer.
@@ -278,9 +264,6 @@ pub enum ClientError {
     /// The daemon answered with an outcome this build does not know.
     #[error("the daemon answered {method} with `{outcome}`, which this client does not know")]
     UnknownOutcome { method: String, outcome: String },
-    /// The daemon does not know a method this client expected it to have.
-    #[error("the daemon is too old for {method}")]
-    DaemonTooOld { method: String },
 }
 
 fn refused_before_handshake(code: u16, reason: &str) -> String {
@@ -673,26 +656,15 @@ impl Client {
         *self.daemon_version.lock().expect("daemon version lock")
     }
 
-    /// How sessions subscribed from now on read their history. The display
-    /// view, newest first or whole, needs a daemon of [`DISPLAY_VIEW_SINCE`]
-    /// or later; with an older one, replays read every event.
+    /// How sessions subscribed from now on read their history.
     pub fn use_history(&self, reading: HistoryReading) {
         self.history.store(reading.code(), Ordering::Relaxed);
     }
 
-    /// How replays read history now: as asked, when the daemon can.
+    /// How replays read history now.
     #[must_use]
     pub fn history_reading(&self) -> HistoryReading {
-        let reading = HistoryReading::of_code(self.history.load(Ordering::Relaxed));
-        if reading == HistoryReading::Full
-            || self
-                .daemon_version()
-                .is_some_and(|version| version >= DISPLAY_VIEW_SINCE)
-        {
-            reading
-        } else {
-            HistoryReading::Full
-        }
+        HistoryReading::of_code(self.history.load(Ordering::Relaxed))
     }
 
     /// The origin the daemon stamps on events this connection causes, once
@@ -765,14 +737,6 @@ impl Client {
         .await
     }
 
-    pub async fn session_producers(
-        &self,
-        params: SessionProducersParams,
-    ) -> Result<SessionProducersResult, ClientError> {
-        self.call(cookie_agent_protocol::SESSION_PRODUCERS_METHOD, &params)
-            .await
-    }
-
     pub async fn session_usage(
         &self,
         params: SessionUsageParams,
@@ -785,13 +749,6 @@ impl Client {
         params: SessionUsageParams,
     ) -> Result<SessionTreeUsageResult, ClientError> {
         self.call("session.tree_usage", &params).await
-    }
-
-    pub async fn session_children(
-        &self,
-        params: SessionChildrenParams,
-    ) -> Result<SessionChildrenResult, ClientError> {
-        self.call("session.children", &params).await
     }
 
     pub async fn session_tree(
@@ -979,8 +936,7 @@ impl Client {
         self.call("session.revert", &params).await
     }
 
-    /// Deletes a root session's whole tree (client protocol 1.5). A daemon
-    /// older than 1.5 answers [`ClientError::DaemonTooOld`].
+    /// Deletes a root session's whole tree.
     pub async fn delete_session(
         &self,
         params: cookie_agent_protocol::SessionDeleteParams,
@@ -998,10 +954,6 @@ impl Client {
 
     pub async fn start_run(&self, params: RunStartParams) -> Result<RunStartResult, ClientError> {
         self.call("run.start", &params).await
-    }
-
-    pub async fn steer_run(&self, params: RunSteerParams) -> Result<RunSteerResult, ClientError> {
-        self.call("run.steer", &params).await
     }
 
     /// Set the session's model selection for every client
@@ -1560,15 +1512,10 @@ impl Client {
             .await
     }
 
-    /// Older history of a session, newest first (`events.page`, client
-    /// protocol 1.59.0).
-    ///
-    /// The request's `header` goes only to a daemon of
-    /// [`cookie_agent_protocol::HISTORY_DELTA_SINCE`] or later; an older one
-    /// is asked for the whole header, as the answer's `header_kind` says.
+    /// Older history of a session, newest first (`events.page`).
     pub async fn events_page(
         &self,
-        mut params: cookie_agent_protocol::EventsPageParams,
+        params: cookie_agent_protocol::EventsPageParams,
     ) -> Result<EventsPage, ClientError> {
         #[derive(Deserialize)]
         struct Wire {
@@ -1581,11 +1528,9 @@ impl Client {
             #[serde(default)]
             spans: Vec<cookie_agent_protocol::OutputSpan>,
         }
-        params.header = page_header_for(self.daemon_version(), params.header);
         let wire: Wire = self
             .call(cookie_agent_protocol::EVENTS_PAGE_METHOD, &params)
-            .await
-            .map_err(|error| too_old(cookie_agent_protocol::EVENTS_PAGE_METHOD, error))?;
+            .await?;
         Ok(EventsPage {
             events: wire
                 .events
@@ -1612,8 +1557,7 @@ impl Client {
         }
         let wire: Wire = self
             .call(cookie_agent_protocol::EVENT_READ_METHOD, &params)
-            .await
-            .map_err(|error| too_old(cookie_agent_protocol::EVENT_READ_METHOD, error))?;
+            .await?;
         Ok(wire.event.and_then(|event| read_known(&[event]).pop()))
     }
 
@@ -2541,19 +2485,6 @@ impl Client {
         .await
     }
 
-    /// What installing the starter kit from `source` would do; writes
-    /// nothing.
-    pub async fn preview_onboarding(
-        &self,
-        source: Option<cookie_agent_protocol::OnboardingKitSource>,
-    ) -> Result<cookie_agent_protocol::OnboardingPreviewResult, ClientError> {
-        self.call(
-            cookie_agent_protocol::ONBOARDING_PREVIEW_METHOD,
-            &cookie_agent_protocol::OnboardingPreviewParams { source },
-        )
-        .await
-    }
-
     /// Sets the models and installs the starter kit; see
     /// [`cookie_agent_protocol::OnboardingRunParams`].
     pub async fn run_onboarding(
@@ -2734,8 +2665,7 @@ impl Client {
         }
     }
 
-    /// Calls `method`. A daemon that does not know the method fails the call
-    /// with [`ClientError::DaemonTooOld`].
+    /// Calls `method`.
     pub async fn call<P, R>(&self, method: &str, params: &P) -> Result<R, ClientError>
     where
         P: Serialize + ?Sized,
@@ -2745,9 +2675,7 @@ impl Client {
         // every method rather than one per parameter type: a client of many
         // methods (the browser's) would otherwise carry a copy of it each.
         let params = serde_json::to_value(params)?;
-        let result = send_command(&self.commands, method, params, None, false)
-            .await
-            .map_err(|error| too_old(method, error))?;
+        let result = send_command(&self.commands, method, params, None, false).await?;
         Ok(serde_json::from_str(result.get())?)
     }
 
@@ -2762,28 +2690,13 @@ impl Client {
     {
         let value = SensitiveJson(serde_json::to_value(&params)?);
         drop(params);
-        let result = send_sensitive_command(&self.commands, method, value)
-            .await
-            .map_err(|error| too_old(method, error))?;
+        let result = send_sensitive_command(&self.commands, method, value).await?;
         Ok(serde_json::from_str(result.get())?)
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]
     fn pending_command_count(&self) -> usize {
         self.pending_command_count.load(Ordering::Relaxed)
-    }
-}
-
-/// `-32601` for a method this client calls: the daemon is older than the
-/// version that added it.
-fn too_old(method: &str, error: ClientError) -> ClientError {
-    match error {
-        ClientError::Rpc(rpc) if rpc.code == cookie_agent_protocol::errors::METHOD_NOT_FOUND => {
-            ClientError::DaemonTooOld {
-                method: method.to_owned(),
-            }
-        }
-        error => error,
     }
 }
 
@@ -3558,11 +3471,6 @@ async fn route_notification(
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::NotificationsChanged(changed));
         }
-        cookie_agent_protocol::DAEMON_RESTARTING_METHOD => {
-            let restarting: cookie_agent_protocol::DaemonRestartingNotification =
-                serde_json::from_str(params)?;
-            let _ = deliveries.send(ClientDelivery::DaemonRestarting(restarting));
-        }
         cookie_agent_protocol::DAEMON_STATUS_METHOD => {
             let status: cookie_agent_protocol::DaemonStatus = serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::DaemonStatus(status));
@@ -3668,20 +3576,6 @@ impl ReplayPageWire {
                 gap: window.gap,
             }),
         }
-    }
-}
-
-/// The `header` an `events.page` request sends to a daemon of `daemon`:
-/// `asked` from [`cookie_agent_protocol::HISTORY_DELTA_SINCE`] on, else
-/// none, which an older daemon answers with the whole header.
-fn page_header_for(
-    daemon: Option<cookie_agent_protocol::SemVer>,
-    asked: cookie_agent_protocol::PageHeader,
-) -> cookie_agent_protocol::PageHeader {
-    if daemon.is_some_and(|version| version >= cookie_agent_protocol::HISTORY_DELTA_SINCE) {
-        asked
-    } else {
-        cookie_agent_protocol::PageHeader::Full
     }
 }
 

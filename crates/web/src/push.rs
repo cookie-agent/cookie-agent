@@ -117,8 +117,6 @@ pub fn device_label(agent: &str, touch_points: i32) -> String {
     format!("{device} · {browser}")
 }
 
-pub use cookie_agent_client_state::presence::daemon_has_push;
-
 /// The fragment left after taking `#session=` out: the other parameters,
 /// in their order, or nothing.
 pub fn fragment_without_session(fragment: &str) -> String {

@@ -20,8 +20,8 @@ pub struct Place {
 }
 
 /// The places `session` works in, in attach order. `listed` says whether
-/// the daemon lists attachments (client protocol 1.7), so that none means
-/// none.
+/// the session list carries attachments (not for a guest), so that none
+/// means none.
 pub fn places(session: &SessionMeta, listed: bool) -> Vec<Place> {
     if session.attachments.is_empty() && !listed {
         return vec![Place {

@@ -169,8 +169,6 @@ pub struct Waiting {
     pub text: String,
     /// This client sent it.
     pub own: bool,
-    /// This client may take it back into its composer.
-    pub recallable: bool,
 }
 
 /// The plugin whose settings are open: its name, and its form and values
@@ -213,8 +211,8 @@ pub struct Workspace {
     /// Composing a session that does not exist yet: the first message
     /// creates it.
     pub new_session: RwSignal<bool>,
-    /// The daemon lists sessions' attachments (client protocol 1.7), so a
-    /// session listing none has none.
+    /// Sessions' attachments are listed, so a session listing none has none
+    /// (not to a guest).
     pub lists_attachments: RwSignal<bool>,
     /// The runtime cards the new session is created with, shown above
     /// its composer: `global` alone, or its project's defaults, until the
@@ -371,12 +369,12 @@ pub struct Workspace {
     /// waits for its confirmation, each in a dialog.
     pub asset_renaming: RwSignal<Option<(cookie_agent_protocol::Asset, String)>>,
     pub asset_deleting: RwSignal<Option<cookie_agent_protocol::Asset>>,
-    /// Whether the daemon keeps share links (client protocol 1.86.0), the
-    /// base its handshake gave links, and the address of its page, which
+    /// Whether share links are offered (not to a guest), the base the
+    /// daemon's handshake gave links, and the address of its page, which
     /// a link without a URL of its own is put after.
     pub has_shares: RwSignal<bool>,
-    /// Whether the daemon answers `star.status` (client protocol 1.106.0),
-    /// and where the GitHub star card is.
+    /// Whether the GitHub star card is offered (not to a guest), and where it
+    /// is.
     pub has_star: RwSignal<bool>,
     pub star: RwSignal<StarPhase>,
     /// This connection is a guest's (`docs/site/specs/conversation-shares.md`
@@ -439,11 +437,10 @@ pub struct Workspace {
     pub connecting: RwSignal<std::collections::BTreeSet<cookie_agent_protocol::RuntimeId>>,
     pub machines: RwSignal<Option<Result<cookie_agent_protocol::MachinesListResult, String>>>,
     pub mcp_servers: RwSignal<Option<Result<Vec<cookie_agent_protocol::McpServerInfo>, String>>>,
-    /// The daemon takes the page's own address as the OAuth redirect
-    /// (client protocol 1.11), so the MCP servers offer sign-in.
+    /// The MCP servers offer sign-in through the page's own address as the
+    /// OAuth redirect (not to a guest).
     pub can_sign_in: RwSignal<bool>,
-    /// The daemon declares ACP agents for every runtime (client protocol
-    /// 1.43.0).
+    /// ACP agents may be declared for every runtime, once connected.
     pub shares_acp_agents: RwSignal<bool>,
     /// `agents.documents`, for the Agents view's panel
     /// (`docs/site/specs/acp-onboarding.md` section 7); `None` before it.
@@ -487,11 +484,11 @@ pub struct Workspace {
     /// The memory a transcript line opened the view at: shown, and marked.
     pub memory_focus: RwSignal<Option<String>>,
     pub plugins: RwSignal<Option<Result<Vec<cookie_agent_protocol::PluginInfo>, String>>>,
-    /// Whether the daemon keeps cron jobs (client protocol 1.15).
+    /// Whether cron jobs are offered (not to a guest).
     pub has_crons: RwSignal<bool>,
     /// `crons.list`: read on connect and on every `crons.changed`.
     pub crons: RwSignal<Option<Result<cookie_agent_protocol::CronsListResult, String>>>,
-    /// Whether the daemon keeps webhooks (client protocol 1.96.0).
+    /// Whether webhooks are offered (not to a guest).
     pub has_webhooks: RwSignal<bool>,
     /// `webhooks.list`: read on connect and on every `webhooks.changed`.
     pub webhooks: RwSignal<Option<Result<cookie_agent_protocol::WebhooksListResult, String>>>,
@@ -512,15 +509,14 @@ pub struct Workspace {
     /// The event open in the Webhooks view: the webhook, the event, and
     /// `webhooks.event` once read.
     pub webhook_event: RwSignal<Option<WebhookEventOpen>>,
-    /// Whether the daemon lets the user browse files (client protocol
-    /// 1.112.0).
+    /// Whether browsing files is offered (not to a guest).
     pub has_files: RwSignal<bool>,
     /// The Files view's place, folder, listing, and preview.
     pub files: files::FilesState,
     /// The session panel's Files tab's.
     pub session_files: files::FilesState,
-    /// Whether the daemon changes files and runs copies, moves, and
-    /// uploads (client protocol 1.115.0).
+    /// Whether changing files, copies, moves, and uploads are offered (not
+    /// to a guest).
     pub files_change: RwSignal<bool>,
     /// The page's clipboard of files.
     pub files_clipboard: RwSignal<Option<files_manage::FilesClip>>,
@@ -530,7 +526,7 @@ pub struct Workspace {
     pub files_tray: RwSignal<bool>,
     /// The rows a drag carries, while one is under way.
     pub files_drag: RwSignal<Option<files_manage::FilesClip>>,
-    /// Whether the daemon keeps forwards (client protocol 1.109.0).
+    /// Whether forwards are offered, once connected.
     pub has_forwards: RwSignal<bool>,
     /// `forwards.list`: read on connect and on every `forwards.changed`;
     /// a guest's are its session's.
@@ -545,14 +541,14 @@ pub struct Workspace {
     pub forward_form: RwSignal<bool>,
     /// Why the form was not sent, or a forward's action failed.
     pub forward_error: RwSignal<Option<String>>,
-    /// The daemon has push notifications (client protocol 1.30).
+    /// Push notifications are offered (not to a guest).
     pub has_push: RwSignal<bool>,
-    /// Whether the daemon keeps unread sessions (client protocol 1.51.0).
+    /// Whether sessions are marked unread (not for a guest).
     pub keeps_unread: RwSignal<bool>,
-    /// Whether the daemon keeps pinned sessions (client protocol 1.66.0).
+    /// Whether sessions are pinned (not for a guest).
     pub keeps_pins: RwSignal<bool>,
-    /// The daemon answers `attachment.delivery` and `artifact.thumbnail`
-    /// (client protocol 1.105.0).
+    /// `attachment.delivery` and `artifact.thumbnail` are asked, once
+    /// connected.
     pub answers_delivery: RwSignal<bool>,
     /// What the next message would give its model of each draft file, by
     /// digest, as the daemon last answered for the draft's selection.
@@ -584,7 +580,7 @@ pub struct Workspace {
     pub cron_form: RwSignal<Option<CronForm>>,
     /// Why the form was not sent, or a job action failed.
     pub cron_error: RwSignal<Option<String>>,
-    /// The daemon's client protocol has `session.delete`.
+    /// Deleting sessions is offered (not to a guest).
     pub can_delete: RwSignal<bool>,
     /// A delete the daemon refused: the root session and its message.
     pub delete_error: RwSignal<Option<(SessionId, String)>>,
@@ -606,7 +602,7 @@ pub struct Workspace {
     pub narrow: RwSignal<bool>,
     /// The window is a desktop's: the sidebar can stand beside the view.
     pub desktop: RwSignal<bool>,
-    /// Whether the daemon keeps projects (client protocol 1.8).
+    /// Whether projects are offered (not to a guest).
     pub has_projects: RwSignal<bool>,
     /// `projects.list`, in name order.
     pub projects: RwSignal<Vec<cookie_agent_protocol::ProjectInfo>>,
@@ -636,7 +632,7 @@ pub struct Workspace {
     /// Bumped by every connection the page adopts, so work for an older one
     /// stops.
     connection: StoredValue<u64>,
-    /// The daemon restarts from a client (client protocol 1.19).
+    /// Restarting the daemon is offered (not to a guest).
     pub can_restart: RwSignal<bool>,
     /// The daemon's configuration status, for the restart banner.
     pub config_status: RwSignal<Option<cookie_agent_protocol::ConfigStatus>>,
@@ -1030,87 +1026,29 @@ impl Workspace {
         if reconnected && self.status.with_untracked(|status| !status.is_empty()) {
             self.status.set(String::new());
         }
-        self.can_delete.set(
-            cookie_agent_client_state::session_delete::daemon_can_delete_sessions(
-                client.daemon_version(),
-            ),
-        );
-        self.lists_attachments.set(
-            cookie_agent_client_state::paths::daemon_reports_runtime_homes(client.daemon_version()),
-        );
-        self.has_projects
-            .set(cookie_agent_client_state::projects::daemon_has_projects(
-                client.daemon_version(),
-            ));
-        self.can_sign_in.set(
-            cookie_agent_client_state::mcp::daemon_accepts_page_redirects(client.daemon_version()),
-        );
-        self.shares_acp_agents.set(
-            cookie_agent_client_state::runtimes::daemon_shares_acp_agents(client.daemon_version()),
-        );
-        self.has_crons
-            .set(cookie_agent_client_state::cron::daemon_has_crons(
-                client.daemon_version(),
-            ));
-        self.has_webhooks
-            .set(cookie_agent_client_state::webhook::daemon_has_webhooks(
-                client.daemon_version(),
-            ));
-        self.has_forwards
-            .set(cookie_agent_client_state::forward::daemon_has_forwards(
-                client.daemon_version(),
-            ));
-        self.has_files
-            .set(cookie_agent_client_state::files::daemon_has_files(
-                client.daemon_version(),
-            ));
-        self.files_change
-            .set(cookie_agent_client_state::files::daemon_changes_files(
-                client.daemon_version(),
-            ));
-        self.can_restart
-            .set(cookie_agent_client_state::restart::daemon_can_restart(
-                client.daemon_version(),
-            ));
-        self.has_push
-            .set(crate::push::daemon_has_push(client.daemon_version()));
-        self.keeps_unread
-            .set(cookie_agent_client_state::unread::daemon_keeps_unread(
-                client.daemon_version(),
-            ));
-        self.keeps_pins
-            .set(cookie_agent_client_state::pins::daemon_keeps_pins(
-                client.daemon_version(),
-            ));
-        self.has_shares
-            .set(cookie_agent_client_state::shares::daemon_has_shares(
-                client.daemon_version(),
-            ));
-        self.has_star
-            .set(cookie_agent_client_state::star::daemon_has_star(
-                client.daemon_version(),
-            ));
-        self.answers_delivery
-            .set(cookie_agent_client_state::uploads::daemon_answers_delivery(
-                client.daemon_version(),
-            ));
         // A guest reaches its one session, so nothing daemon-wide is offered.
-        if self.guest.get_untracked().is_some() {
-            self.can_delete.set(false);
-            self.lists_attachments.set(false);
-            self.has_projects.set(false);
-            self.can_sign_in.set(false);
-            self.has_crons.set(false);
-            self.has_webhooks.set(false);
-            self.has_files.set(false);
-            self.files_change.set(false);
-            self.can_restart.set(false);
-            self.has_push.set(false);
-            self.keeps_unread.set(false);
-            self.keeps_pins.set(false);
-            self.has_shares.set(false);
-            self.has_star.set(false);
+        let full = self.guest.get_untracked().is_none();
+        for offered in [
+            self.can_delete,
+            self.lists_attachments,
+            self.has_projects,
+            self.can_sign_in,
+            self.has_crons,
+            self.has_webhooks,
+            self.has_files,
+            self.files_change,
+            self.can_restart,
+            self.has_push,
+            self.keeps_unread,
+            self.keeps_pins,
+            self.has_shares,
+            self.has_star,
+        ] {
+            offered.set(full);
         }
+        self.shares_acp_agents.set(true);
+        self.has_forwards.set(true);
+        self.answers_delivery.set(true);
         self.share_list.set(None);
         // A new connection has heard nothing of what the page shows.
         self.presence_sent.set_value(None);
@@ -1239,11 +1177,7 @@ impl Workspace {
         }
         let read = self.session_list.try_update_value(|list| list.begin());
         let read_params = |window: SessionWindow| {
-            window.read_params(
-                SessionListParams::default(),
-                client.daemon_version(),
-                jiff::Timestamp::now(),
-            )
+            window.read_params(SessionListParams::default(), jiff::Timestamp::now())
         };
         let params = self
             .session_window
@@ -1345,10 +1279,6 @@ impl Workspace {
                 if self.notifications.with_untracked(Option::is_some) {
                     self.poll_notifications();
                 }
-                return;
-            }
-            ClientDelivery::DaemonRestarting(restarting) => {
-                self.note_restarting(restarting);
                 return;
             }
             ClientDelivery::OnboardingChanged(status) => {
@@ -1670,9 +1600,7 @@ impl Workspace {
     /// daemon says `sessions.changed` `removed`; a refusal shows the
     /// daemon's message.
     pub fn delete_session(self, session_id: SessionId) {
-        use cookie_agent_client_state::session_delete::{
-            DAEMON_TOO_OLD_TO_DELETE, SessionDeleteOutcome, delete_session,
-        };
+        use cookie_agent_client_state::session_delete::{SessionDeleteOutcome, delete_session};
         let Some(session) = self.sessions.with_untracked(|sessions| {
             sessions
                 .iter()
@@ -1696,7 +1624,6 @@ impl Workspace {
                     });
                     return;
                 }
-                SessionDeleteOutcome::DaemonTooOld => DAEMON_TOO_OLD_TO_DELETE.to_owned(),
                 SessionDeleteOutcome::Failed(error) => crate::errors::describe(&error),
             };
             self.delete_error.set(Some((session_id, message)));
@@ -2782,10 +2709,6 @@ impl Workspace {
         };
         let client = self.client();
         let own = client.as_ref().and_then(Client::origin);
-        // Another client's input too, where the daemon allows it.
-        let any = cookie_agent_client_state::session_actions::daemon_recalls_any_input(
-            client.as_ref().and_then(Client::daemon_version),
-        );
         self.with_store(|store| {
             let Some(state) = store.sessions.get(&session_id) else {
                 return Vec::new();
@@ -2793,25 +2716,17 @@ impl Workspace {
             state
                 .pending_inputs
                 .iter()
-                .map(|input| {
-                    let mine = input.origin.as_ref() == own.as_ref();
-                    Waiting {
-                        seq: input.admission_seq,
-                        steer: true,
-                        text: input.text.clone(),
-                        own: mine,
-                        recallable: mine || any,
-                    }
+                .map(|input| Waiting {
+                    seq: input.admission_seq,
+                    steer: true,
+                    text: input.text.clone(),
+                    own: input.origin.as_ref() == own.as_ref(),
                 })
-                .chain(state.queued_inputs.entries().iter().map(|input| {
-                    let mine = input.origin.as_ref() == own.as_ref();
-                    Waiting {
-                        seq: input.queued_seq,
-                        steer: false,
-                        text: cookie_agent_client_state::user_content_text(&input.content),
-                        own: mine,
-                        recallable: mine || any,
-                    }
+                .chain(state.queued_inputs.entries().iter().map(|input| Waiting {
+                    seq: input.queued_seq,
+                    steer: false,
+                    text: cookie_agent_client_state::user_content_text(&input.content),
+                    own: input.origin.as_ref() == own.as_ref(),
                 }))
                 .collect()
         })
@@ -2860,9 +2775,6 @@ impl Workspace {
                 Ok(SessionRecallInputResult::Gone) => {
                     self.status.set("that message is no longer pending".into());
                 }
-                Ok(SessionRecallInputResult::NotOwner) => self
-                    .status
-                    .set("only the client that sent a message can recall it".into()),
                 Err(error) => self.status.set(crate::errors::describe(&error)),
             }
         });
@@ -3564,8 +3476,8 @@ impl Workspace {
     }
 
     /// The thumbnail the daemon makes of the viewed session's artifact
-    /// `sha256` (`artifact.thumbnail`, client protocol 1.105.0); `None` from
-    /// a daemon before it, or for an artifact the tree no longer has.
+    /// `sha256` (`artifact.thumbnail`); `None` for an artifact the tree no
+    /// longer has.
     pub async fn artifact_thumbnail(
         self,
         sha256: String,
@@ -3574,9 +3486,6 @@ impl Workspace {
         else {
             return Err("not connected".into());
         };
-        if !self.answers_delivery.get_untracked() {
-            return Ok(None);
-        }
         match client
             .artifact_thumbnail(cookie_agent_protocol::ArtifactThumbnailParams {
                 session_id,

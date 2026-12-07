@@ -5,26 +5,12 @@
 //! them the same way.
 
 use cookie_agent_protocol::{
-    ConfigRestartPart, ConfigStatus, DaemonRestartResult, DaemonRestartingNotification,
-    RestartWhen, SemVer, SessionMeta, SessionStatus,
+    ConfigRestartPart, ConfigStatus, DaemonRestartResult, RestartWhen, SessionMeta, SessionStatus,
 };
 use cookie_agent_protocol_transport::ClientError;
 
-/// The first client protocol whose daemons answer `daemon.restart`.
-pub const DAEMON_RESTART_SINCE: SemVer = SemVer::new(1, 19, 0);
-
 /// The confirmation's default choice.
 pub const RESTART_WHEN_IDLE: &str = "Restart when idle";
-
-/// What a daemon too old for `daemon.restart` is told.
-pub const DAEMON_TOO_OLD_TO_RESTART: &str =
-    "This daemon is too old to restart from a client; restart it where it runs.";
-
-/// Whether the daemon, speaking `version`, answers `daemon.restart`.
-#[must_use]
-pub fn daemon_can_restart(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| version >= DAEMON_RESTART_SINCE)
-}
 
 /// The parts waiting for a restart, as a list: `plugins, runtimes`.
 #[must_use]
@@ -112,18 +98,6 @@ pub fn restart_explanation(running: usize) -> String {
         "The daemon relaunches itself with the same arguments, applying the configuration \
          that needs a restart and any new cookie binary. {wait} Clients reconnect on their own."
     )
-}
-
-/// The waiting state: `Restarting when idle… (1 running turn)`, then
-/// `Restarting…` once it is due.
-#[must_use]
-pub fn restarting_text(restarting: &DaemonRestartingNotification) -> String {
-    let waiting = waiting_for(restarting.active_runs, restarting.background_calls);
-    if restarting.when == RestartWhen::Idle && !waiting.is_empty() {
-        format!("Restarting when idle… ({waiting})")
-    } else {
-        "Restarting…".to_owned()
-    }
 }
 
 /// What `daemon.restart` answered.
@@ -215,40 +189,6 @@ mod tests {
             restart_now_label(3),
             "Restart now (interrupts 3 running turns)"
         );
-        let waiting = |when, active_runs, background_calls| DaemonRestartingNotification {
-            when,
-            active_runs,
-            background_calls,
-            reason: None,
-        };
-        assert_eq!(
-            restarting_text(&waiting(RestartWhen::Idle, 2, 0)),
-            "Restarting when idle… (2 running turns)"
-        );
-        assert_eq!(
-            restarting_text(&waiting(RestartWhen::Idle, 0, 1)),
-            "Restarting when idle… (1 background call)"
-        );
-        assert_eq!(
-            restarting_text(&waiting(RestartWhen::Idle, 1, 3)),
-            "Restarting when idle… (1 running turn, 3 background calls)"
-        );
-        assert_eq!(
-            restarting_text(&waiting(RestartWhen::Idle, 0, 0)),
-            "Restarting…"
-        );
-        assert_eq!(
-            restarting_text(&waiting(RestartWhen::Now, 2, 1)),
-            "Restarting…"
-        );
-    }
-
-    #[test]
-    fn only_daemons_of_1_19_restart_from_a_client() {
-        assert!(!daemon_can_restart(None));
-        assert!(!daemon_can_restart(Some(SemVer::new(1, 18, 0))));
-        assert!(daemon_can_restart(Some(SemVer::new(1, 19, 0))));
-        assert!(daemon_can_restart(Some(SemVer::new(1, 20, 3))));
     }
 
     #[test]

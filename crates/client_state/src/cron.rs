@@ -1,5 +1,5 @@
 //! The cron jobs every client shows the same way (`docs/site/specs/cron.md`
-//! section 12): whether the daemon keeps jobs, a job's title, its schedule
+//! section 12): a job's title, its schedule
 //! and a plain reading of it, its target, its state, what each fire did,
 //! and the job form's fields as `crons.create` and `crons.update` take
 //! them.
@@ -7,24 +7,11 @@
 use cookie_agent_protocol::{
     AgentId, CronCreateParams, CronDisabledReason, CronFire, CronFireOutcome, CronJob, CronMaxRuns,
     CronSchedule, CronSkipReason, CronTarget, CronTemplate, CronUpdateParams, ModelSelection, Open,
-    PermissionMode, ProducerDeliveryMode, ProjectId, ProjectInfo, SemVer, SessionId, SessionStatus,
+    PermissionMode, ProducerDeliveryMode, ProjectId, ProjectInfo, SessionId, SessionStatus,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::session_actions::permission_mode_label;
-
-/// The client protocol minor from which the daemon keeps cron jobs
-/// (`crons.*`, `SessionMeta::cron`).
-pub const CRONS_MINOR: u32 = 15;
-
-/// Whether a daemon speaking `version` keeps cron jobs.
-pub fn daemon_has_crons(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= CRONS_MINOR)
-    })
-}
 
 /// The most characters of a prompt a job without a name shows as its title.
 pub const TITLE_PROMPT_CHARS: usize = 48;

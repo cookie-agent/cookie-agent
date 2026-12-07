@@ -122,8 +122,6 @@ async fn a_plain_client_onboards_through_the_daemon() {
     // Without a default agent the daemon would not be set up: refused, and
     // nothing is written.
     let models = OnboardingRunParams {
-        install_kit: false,
-        source: None,
         default_model: Some(OnboardingModelInput::Key(
             "custom.test/a-model".parse().unwrap(),
         )),
@@ -160,7 +158,6 @@ async fn a_plain_client_onboards_through_the_daemon() {
     );
     let result = client.run_onboarding(models).await.expect("onboarding.run");
     assert!(result.status.ready);
-    assert!(result.written.is_empty() && result.written_new.is_empty());
     assert_eq!(result.settings, ["default_model", "small_model"]);
 
     let changed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -204,8 +201,6 @@ async fn onboarding_sets_and_reports_fallback_lists() {
         variant: Some(serde_json::from_value(serde_json::json!("low")).unwrap()),
     };
     let params = OnboardingRunParams {
-        install_kit: false,
-        source: None,
         default_model: None,
         small_model: None,
         utility_model: None,
@@ -270,15 +265,5 @@ async fn onboarding_sets_and_reports_fallback_lists() {
         config.contains("${default_model}"),
         "the reference is written as the field's variable: {config}"
     );
-    fixture.engine.shutdown().await;
-}
-
-#[tokio::test]
-async fn there_is_no_starter_kit_to_preview() {
-    let fixture = fixture();
-    let client = Arc::clone(&fixture.server).connect_in_process();
-    client.handshake().await.expect("handshake");
-    let error = client.preview_onboarding(None).await.expect_err("refused");
-    assert!(error.is(&cookie_agent_protocol::errors::ONBOARDING_KIT_UNAVAILABLE));
     fixture.engine.shutdown().await;
 }

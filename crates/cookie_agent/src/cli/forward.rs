@@ -5,9 +5,7 @@
 use anyhow::Context as _;
 use clap::Subcommand;
 use cookie_agent_client_state::{
-    forward::{
-        ForwardLifetime, daemon_has_forwards, expiry_text, forward_title, status_text, traffic_text,
-    },
+    forward::{ForwardLifetime, expiry_text, forward_title, status_text, traffic_text},
     shares::{ShareLifetime, link_address},
 };
 use cookie_agent_protocol::{
@@ -151,10 +149,6 @@ pub(crate) async fn run_forward_with<I: MemoryIo>(
     command: ForwardCommand,
     io: &mut I,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        daemon_has_forwards(client.daemon_version()),
-        "this daemon has no forwards: it needs client protocol 1.109 or later"
-    );
     let now = Timestamp::now();
     let create = |kind, to, from, title, expires: ForwardLifetime| ForwardCreateParams {
         kind,

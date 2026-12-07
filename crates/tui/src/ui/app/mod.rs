@@ -435,7 +435,6 @@ pub(super) enum QueueEntryKind {
     /// An input queued for a new run once the current one completes.
     Queued,
     Producer(cookie_agent_protocol::ProducerMessageId),
-    Overflow,
 }
 
 pub(super) struct PendingQueueEntry {
@@ -445,16 +444,13 @@ pub(super) struct PendingQueueEntry {
     pub(super) preview: String,
     /// Another client's input: shown with its author.
     pub(super) author: Option<String>,
-    /// The daemon lets this client take back another client's input.
-    pub(super) any_client: bool,
 }
 
 impl PendingQueueEntry {
     /// Whether clicking the row takes this input back into the composer:
-    /// this client's, or another's where the daemon allows it.
+    /// any client's waiting input.
     pub(super) fn recallable(&self) -> bool {
         matches!(self.kind, QueueEntryKind::User | QueueEntryKind::Queued)
-            && (self.author.is_none() || self.any_client)
     }
 
     /// Whether this client sent the input and can take it back: what Up in
@@ -515,9 +511,9 @@ pub(in crate::ui) struct WallClockView {
 pub(super) struct QueueEntryHit {
     pub(super) rect: Rect,
     pub(super) index: usize,
-    pub(super) kind: QueueEntryKind,
-    /// The input a click recalls: this client's own entry, or for the
-    /// overflow row its newest own entry. `None` when the row recalls nothing.
+    /// The input a click recalls: any client's waiting input, or for the
+    /// overflow row this client's newest own entry. `None` when the row
+    /// recalls nothing, as a producer's message does.
     pub(super) recall_seq: Option<u64>,
 }
 
@@ -637,8 +633,6 @@ pub(super) enum PointerTarget {
     ComposerText,
     /// A queue-strip row that recalls the newest pending input.
     QueueEntry(usize),
-    /// A queue-strip row this client cannot recall; a click only says why.
-    PassiveQueueEntry(usize),
     /// A pane's scrollbar column: the thumb captures a drag, the track pages.
     Scrollbar(ScrollbarTarget),
     /// A past user message, by input seq: opens its copy/revert/fork menu.
@@ -669,10 +663,7 @@ pub(super) enum PointerTarget {
 impl PointerTarget {
     /// Whether the target highlights under the pointer.
     pub(super) fn is_hoverable(self) -> bool {
-        !matches!(
-            self,
-            Self::PickerInput | Self::ComposerText | Self::PassiveQueueEntry(_)
-        )
+        !matches!(self, Self::PickerInput | Self::ComposerText)
     }
 }
 
@@ -861,8 +852,7 @@ pub struct App {
     /// Where the daemon's web page is, which figures link to.
     pub(in crate::ui) page_url: Option<String>,
     /// The home directory each runtime reported, which its paths show
-    /// under as `~/…`; empty before `runtimes.list` answers, and from a
-    /// daemon before client protocol 1.7.0.
+    /// under as `~/…`; empty before `runtimes.list` answers.
     pub(in crate::ui) runtime_homes: cookie_agent_client_state::paths::RuntimeHomes,
     /// Each runtime's machine, which labels tool calls; `None` before a
     /// listing answers.

@@ -293,10 +293,8 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(SESSION_GOAL_GET_METHOD, ToDaemon, SessionGoalGetParams => SessionGoalGetResult),
         request!(SESSION_GOAL_SET_METHOD, ToDaemon, SessionGoalSetParams => SessionGoalSetResult),
         request!(SESSION_GOAL_LIFECYCLE_METHOD, ToDaemon, SessionGoalLifecycleParams => SessionGoalLifecycleResult),
-        request!(SESSION_PRODUCERS_METHOD, ToDaemon, SessionProducersParams => SessionProducersResult),
         request!("session.usage", ToDaemon, SessionUsageParams => SessionUsageResult),
         request!("session.tree_usage", ToDaemon, SessionUsageParams => SessionTreeUsageResult),
-        request!("session.children", ToDaemon, SessionChildrenParams => SessionChildrenResult),
         request!("session.tree", ToDaemon, SessionTreeParams => SessionTreeResult),
         request!("session.resume", ToDaemon, SessionResumeParams => SessionResumeResult),
         request!("session.rename", ToDaemon, SessionRenameParams => SessionRenameResult),
@@ -325,7 +323,6 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(SESSION_HELD_RESUME_METHOD, ToDaemon, SessionHeldResumeParams => SessionHeldResumeResult),
         request!("session.fork", ToDaemon, SessionForkParams => SessionForkResult),
         request!("run.start", ToDaemon, RunStartParams => RunStartResult),
-        request!("run.steer", ToDaemon, RunSteerParams => RunSteerResult),
         request!(SESSION_SELECT_MODEL_METHOD, ToDaemon, SessionSelectModelParams => SessionSelectModelResult),
         request!(EVENTS_UNSUBSCRIBE_METHOD, ToDaemon, EventsUnsubscribeParams => EventsUnsubscribeResult),
         request!(SESSION_SUBMIT_INPUT_METHOD, ToDaemon, SessionSubmitInputParams => SessionSubmitInputResult),
@@ -424,7 +421,6 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(DAEMON_RESTART_METHOD, ToDaemon, DaemonRestartParams => DaemonRestartResult),
         request!(DAEMON_STATUS_METHOD, ToDaemon, DaemonStatusParams => DaemonStatus),
         request!(ONBOARDING_GET_METHOD, ToDaemon, OnboardingGetParams => OnboardingStatus),
-        request!(ONBOARDING_PREVIEW_METHOD, ToDaemon, OnboardingPreviewParams => OnboardingPreviewResult),
         request!(ONBOARDING_RUN_METHOD, ToDaemon, OnboardingRunParams => OnboardingRunResult),
         request!(ACP_CHECK_METHOD, ToDaemon, AcpCheckParams => AcpCheckResult),
         request!(RUN_TOOL_BACKGROUND_METHOD, ToDaemon, RunToolBackgroundParams => RunToolBackgroundResult),
@@ -537,11 +533,6 @@ fn client_methods() -> Vec<MethodSpec> {
             NOTIFICATIONS_CHANGED_METHOD,
             FromDaemon,
             NotificationsChangedNotification
-        ),
-        notification!(
-            DAEMON_RESTARTING_METHOD,
-            FromDaemon,
-            DaemonRestartingNotification
         ),
         notification!(DAEMON_STATUS_METHOD, FromDaemon, DaemonStatus),
         notification!(ONBOARDING_CHANGED_METHOD, FromDaemon, OnboardingStatus),

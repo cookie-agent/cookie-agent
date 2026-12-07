@@ -240,8 +240,8 @@ impl App {
         self.reconnect_error = None;
         self.reset_subscriptions();
         // A daemon that went down to restart listens again in moments.
-        let for_restart = self.restart.restarting.is_some()
-            || cookie_agent_client_state::subscriptions::restarting(self.restart.status.as_ref());
+        let for_restart =
+            cookie_agent_client_state::subscriptions::restarting(self.restart.status.as_ref());
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let mut delays =

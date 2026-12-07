@@ -9,7 +9,7 @@ use anyhow::Context as _;
 use clap::{Args, Subcommand};
 use cookie_agent::run::PermissionModeArg;
 use cookie_agent_client_state::webhook::{
-    self as webhook, WebhookDraft, WebhookDraftTarget, daemon_has_webhooks, update_changes_anything,
+    self as webhook, WebhookDraft, WebhookDraftTarget, update_changes_anything,
 };
 use cookie_agent_protocol::{
     CronActor, ProjectInfo, ProjectName, SessionGetParams, SessionId, SessionOrigin, Webhook,
@@ -297,10 +297,6 @@ pub(crate) async fn run_webhook_with<I: MemoryIo>(
     command: WebhookCommand,
     io: &mut I,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        daemon_has_webhooks(client.daemon_version()),
-        "this daemon does not keep webhooks: it needs client protocol 1.96 or later"
-    );
     let zone = TimeZone::system();
     let listed = client
         .list_webhooks()

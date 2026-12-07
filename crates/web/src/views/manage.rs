@@ -678,7 +678,7 @@ fn sign_in_offer(workspace: Workspace, server: &cookie_agent_protocol::McpServer
         return view! {
             <span class="mcp-auth text-sm">
                 {format!(
-                    "This server needs authorization. The daemon is too old to sign in from the page (that needs client protocol 1.11): run `cookie mcp auth {name}` on a machine with a browser, or authorize it from the TUI."
+                    "This server needs authorization: run `cookie mcp auth {name}` on a machine with a browser, or authorize it from the TUI."
                 )}
             </span>
         }

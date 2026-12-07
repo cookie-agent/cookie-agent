@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use cookie_agent_client_state::{
-    files::{FilesPlace, daemon_changes_files, join},
+    files::{FilesPlace, join},
     memory::message_of,
 };
 use cookie_agent_protocol::{
@@ -146,11 +146,6 @@ fn local_files(local: &Path) -> Result<Vec<(PathBuf, String, u64)>, String> {
 }
 
 impl App {
-    /// Whether the daemon changes files (client protocol 1.115).
-    pub(in crate::ui) fn daemon_changes_files(&self) -> bool {
-        daemon_changes_files(self.client.daemon_version())
-    }
-
     /// A `files.op.changed`: kept for the last line, and the folder shown
     /// read again once an operation that wrote into it ends.
     pub(in crate::ui) fn install_files_op(&mut self, op: FilesOp) {
@@ -204,7 +199,7 @@ impl App {
     /// The keys that change files, in the browsing panel; whether one was
     /// taken.
     pub(super) fn handle_files_change_key(&mut self, key: KeyEvent) -> bool {
-        if !self.daemon_changes_files() || self.files_panel.pick.is_some() {
+        if self.files_panel.pick.is_some() {
             return false;
         }
         // A delete waits on its confirm: `y` deletes, anything else keeps.

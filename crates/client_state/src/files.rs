@@ -1,38 +1,11 @@
 //! Browsing a machine's files as every client shows it
-//! (`docs/site/specs/file-browsing.md` sections 5, 7, and 8): whether the
-//! daemon offers it, the places to browse, a folder's breadcrumbs, and how
+//! (`docs/site/specs/file-browsing.md` sections 5, 7, and 8): the places to
+//! browse, a folder's breadcrumbs, and how
 //! a file is previewed.
 
 use cookie_agent_protocol::{
-    MachineName, MachinesListResult, RuntimeId, RuntimeLifetime, RuntimeListing, SemVer, SessionId,
+    MachineName, MachinesListResult, RuntimeId, RuntimeLifetime, RuntimeListing, SessionId,
 };
-
-/// The client protocol minor from which the daemon serves `files.*`.
-pub const FILES_MINOR: u32 = 112;
-
-/// Whether a daemon speaking `version` lets the user browse files.
-#[must_use]
-pub fn daemon_has_files(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= FILES_MINOR)
-    })
-}
-
-/// The client protocol minor from which the daemon changes files and runs
-/// copies, moves, and uploads.
-pub const FILES_CHANGE_MINOR: u32 = 115;
-
-/// Whether a daemon speaking `version` lets the user change files.
-#[must_use]
-pub fn daemon_changes_files(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= FILES_CHANGE_MINOR)
-    })
-}
 
 /// A place to browse: one machine whose runtimes see the same files, or one
 /// runtime of a machine whose runtimes do not.

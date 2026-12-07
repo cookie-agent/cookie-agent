@@ -289,37 +289,6 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
             .revision,
         8
     );
-
-    let producers = tokio::spawn({
-        let client = client.clone();
-        async move {
-            client
-                .session_producers(SessionProducersParams { session_id })
-                .await
-        }
-    });
-    let request = request_json(sent_rx.recv().await.expect("session producers request"));
-    assert_eq!(
-        request["method"],
-        cookie_agent_protocol::SESSION_PRODUCERS_METHOD
-    );
-    assert_eq!(
-        request["params"],
-        serde_json::json!({ "session_id": session_id })
-    );
-    incoming
-        .send(MessageFrame::Value(serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": request["id"],
-            "result": { "producers": [], "sources": [] },
-        })))
-        .expect("session producers response");
-    let result = producers
-        .await
-        .expect("session producers task")
-        .expect("session producers");
-    assert!(result.producers.is_empty());
-    assert!(result.sources.is_empty());
 }
 
 #[tokio::test]
@@ -1770,7 +1739,7 @@ async fn unknown_outcomes_and_methods_fail_only_their_call() {
         })))
         .expect("response");
     let error = list.await.expect("task").expect_err("unknown method");
-    assert_eq!(error.to_string(), "the daemon is too old for plugins.list");
+    assert_eq!(error.error_code(), Some("method_not_found"), "{error:?}");
 }
 
 #[test]
@@ -1815,7 +1784,6 @@ async fn a_display_view_replay_asks_for_the_newest_events_and_delivers_its_windo
         incoming: incoming_rx,
         sent,
     });
-    *client.daemon_version.lock().unwrap() = Some(DISPLAY_VIEW_SINCE);
     client.use_history(HistoryReading::Newest);
     let mut deliveries = client.subscribe_deliveries().expect("delivery receiver");
     let subscribe = tokio::spawn({
@@ -1887,51 +1855,4 @@ async fn a_display_view_replay_asks_for_the_newest_events_and_delivers_its_windo
         deliveries.recv().await,
         Some(ClientDelivery::ReplayEnd { final_seq: 9, .. })
     ));
-}
-
-#[tokio::test]
-async fn an_older_daemon_replays_the_whole_history_from_the_start() {
-    let session_id = SessionId::new_v7();
-    let (incoming, incoming_rx) = mpsc::unbounded_channel();
-    let (sent, mut sent_rx) = mpsc::unbounded_channel();
-    let client = Client::connect_stream(ScriptedStream {
-        incoming: incoming_rx,
-        sent,
-    });
-    *client.daemon_version.lock().unwrap() = Some(cookie_agent_protocol::SemVer::new(1, 56, 0));
-    client.use_history(HistoryReading::Newest);
-    assert_eq!(client.history_reading(), HistoryReading::Full);
-    let mut deliveries = client.subscribe_deliveries().expect("delivery receiver");
-    let subscribe = tokio::spawn({
-        let client = client.clone();
-        async move { client.subscribe_events(session_id, None).await }
-    });
-    let request = next_request(&mut sent_rx).await;
-    assert_eq!(request["params"]["cursor"], 0);
-    assert!(request["params"].get("from").is_none());
-    assert!(request["params"].get("view").is_none());
-    incoming
-        .send(replay_page(&request, session_id, 1..=2, false))
-        .expect("answer");
-    subscribe
-        .await
-        .expect("subscribe task")
-        .expect("subscribe result");
-    assert!(matches!(
-        deliveries.recv().await,
-        Some(ClientDelivery::ReplayStart { history: None, .. })
-    ));
-}
-
-#[test]
-fn a_page_header_is_asked_for_only_from_a_daemon_of_1_64_0() {
-    use cookie_agent_protocol::{PageHeader, SemVer};
-    for asked in [PageHeader::Delta, PageHeader::None] {
-        assert_eq!(
-            page_header_for(Some(SemVer::new(1, 63, 0)), asked),
-            PageHeader::Full
-        );
-        assert_eq!(page_header_for(None, asked), PageHeader::Full);
-        assert_eq!(page_header_for(Some(SemVer::new(1, 64, 0)), asked), asked);
-    }
 }

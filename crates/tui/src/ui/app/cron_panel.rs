@@ -8,9 +8,9 @@
 
 use cookie_agent_client_state::{
     cron::{
-        CronDetail, CronDraft, CronDraftTarget, bare_template, daemon_has_crons, delivery_label,
-        detail_lines, fire_outcome, job_title, last_outcome, local_minute, schedule_reading,
-        state_label, target_label, until, update_changes_anything,
+        CronDetail, CronDraft, CronDraftTarget, bare_template, delivery_label, detail_lines,
+        fire_outcome, job_title, last_outcome, local_minute, schedule_reading, state_label,
+        target_label, until, update_changes_anything,
     },
     memory::message_of,
 };
@@ -512,17 +512,7 @@ fn history_text(panel: &CronPanelState) -> String {
 }
 
 impl App {
-    /// Whether the daemon keeps cron jobs (client protocol 1.15).
-    pub(in crate::ui) fn daemon_has_crons(&self) -> bool {
-        daemon_has_crons(self.client.daemon_version())
-    }
-
     pub(in crate::ui) fn open_cron_panel(&mut self) {
-        if !self.daemon_has_crons() {
-            self.status =
-                "This daemon does not keep cron jobs; it needs client protocol 1.15.".into();
-            return;
-        }
         self.cron_panel = CronPanelState::default();
         self.modal = Modal::Cron;
         self.poll_crons();
@@ -541,7 +531,7 @@ impl App {
     /// bottom bar's clock reads it (docs/site/specs/session-schedules.md,
     /// D4).
     pub(in crate::ui) fn poll_crons(&mut self) {
-        if !self.daemon_has_crons() || !self.cron_panel.refresh.start() {
+        if !self.cron_panel.refresh.start() {
             return;
         }
         let client = self.client.clone();

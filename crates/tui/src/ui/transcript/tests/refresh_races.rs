@@ -11,7 +11,7 @@ use crate::ui::app::*;
 
 use super::support::*;
 
-/// A daemon of client protocol 1.22 that answers `method` with `result`
+/// A daemon that answers `method` with `result`
 /// and refuses anything else.
 async fn daemon_answering(
     method: &'static str,
@@ -22,7 +22,7 @@ async fn daemon_answering(
 ) {
     let (client, recorded) = answering_client(move |asked, _| match asked {
         "handshake" => Ok(json!({
-            "protocol_version": "1.22.0",
+            "protocol_version": "2.0.0",
             "engine_version": "0.4.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []
@@ -84,7 +84,7 @@ async fn a_configuration_change_during_the_status_read_reads_it_again() {
     .await;
 }
 
-/// A test app on a daemon of client protocol 1.22 that holds every request
+/// A test app on a daemon that holds every request
 /// until the test answers it.
 async fn held_app() -> (
     App,
@@ -102,7 +102,7 @@ async fn held_app() -> (
         &incoming,
         id,
         json!({
-            "protocol_version": "1.22.0",
+            "protocol_version": "2.0.0",
             "engine_version": "0.4.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []
@@ -333,7 +333,7 @@ async fn an_onboarding_answer_older_than_its_change_is_dropped() {
     answer(
         &incoming,
         asked,
-        sample_status(&[OnboardingRequirement::SmallModel]),
+        sample_status(&[OnboardingRequirement::DefaultModel]),
     );
     updates_until(&mut app, |app| app.onboarding_notice_visible()).await;
 }

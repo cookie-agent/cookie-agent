@@ -48,7 +48,7 @@ fn requests(recorded: &Arc<Mutex<Vec<Value>>>, method: &str) -> Vec<Value> {
 }
 
 /// An idle viewed session in project `web` (🍪), another in none, and a
-/// daemon of client protocol 1.8 that moves sessions and creates projects.
+/// daemon that moves sessions and creates projects.
 pub(super) async fn project_app() -> (App, SessionId, SessionId, Arc<Mutex<Vec<Value>>>) {
     let mut app = test_app().await;
     let viewed = SessionId::new_v7();
@@ -68,7 +68,7 @@ pub(super) async fn project_app() -> (App, SessionId, SessionId, Arc<Mutex<Vec<V
     (app, viewed, other, recorded)
 }
 
-/// A daemon of client protocol 1.8 that moves sessions and creates
+/// A daemon that moves sessions and creates
 /// projects, handshaken.
 pub(super) async fn projects_client() -> (
     cookie_agent_protocol_transport::Client,
@@ -76,7 +76,7 @@ pub(super) async fn projects_client() -> (
 ) {
     let (client, recorded) = answering_client(move |method, params| match method {
         "handshake" => Ok(json!({
-            "protocol_version": "1.8.0",
+            "protocol_version": "2.0.0",
             "engine_version": "0.3.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []
@@ -159,13 +159,6 @@ async fn the_bar_starts_with_the_project_while_no_run_is_active() {
     app.new_session_draft = app.default_draft_selection();
     let line = bar(&mut app);
     assert!(line.starts_with("no project · "), "{line:?}");
-
-    // An older daemon has no projects, so the bar names none.
-    let (client, _) = answering_client(|_, _| Err(json!({"code": -32601, "message": "no"})));
-    app.client = client;
-    let line = bar(&mut app);
-    assert!(!line.contains("project"), "{line:?}");
-    assert!(app.hit_map.project_label.is_none());
 }
 
 #[tokio::test]
@@ -353,7 +346,7 @@ async fn the_session_picker_shows_and_filters_by_project() {
     assert_eq!(app.session_project_filter_label(), "api");
     app.handle_key(ctrl('p')).await;
     assert_eq!(app.session_search_ids(), [viewed]);
-    let frame = rendered_frame(&mut app, 160, 30);
+    let frame = rendered_frame(&mut app, 220, 30);
     assert!(frame.contains("Sessions — this directory · 🍪"), "{frame}");
     assert!(frame.contains("web (ctrl+p)"), "{frame}");
     app.handle_key(ctrl('p')).await;

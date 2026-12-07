@@ -1,14 +1,13 @@
 //! The webhooks every client shows the same way
-//! (`docs/site/specs/webhooks.md` section 14): whether the daemon keeps
-//! webhooks, a webhook's URL and whether it is likely reachable only
+//! (`docs/site/specs/webhooks.md` section 14): a webhook's URL and whether it is likely reachable only
 //! privately, its title, target, check, state, counts, and what each event
 //! did, the label of a thread prompt's message, and the webhook form as
 //! `webhooks.create` and `webhooks.update` take it, with the `key: value`
 //! text both clients edit.
 
 use cookie_agent_protocol::{
-    AgentId, EventOrigin, Open, PermissionMode, ProducerDeliveryMode, ProjectInfo, SemVer,
-    SessionId, ThreadOwnerRef, Webhook, WebhookCondition, WebhookCounts, WebhookCreateParams,
+    AgentId, EventOrigin, Open, PermissionMode, ProducerDeliveryMode, ProjectInfo, SessionId,
+    ThreadOwnerRef, Webhook, WebhookCondition, WebhookCounts, WebhookCreateParams,
     WebhookDisabledReason, WebhookEvent, WebhookEventOutcome, WebhookSignatureEncoding,
     WebhookTarget, WebhookTemplate, WebhookUpdateParams, WebhookValueSource, WebhookVerify,
     WebhookVerifyKind, thread_prompt_owner,
@@ -17,19 +16,6 @@ use jiff::{Timestamp, tz::TimeZone};
 
 use crate::cron::{CronDetail, actor_label, delivery_label, local_minute, run_status_label};
 use crate::session_actions::permission_mode_label;
-
-/// The client protocol minor from which the daemon keeps webhooks
-/// (`webhooks.*`, `SessionMeta::webhook`, thread prompts' origins).
-pub const WEBHOOKS_MINOR: u32 = 96;
-
-/// Whether a daemon speaking `version` keeps webhooks.
-pub fn daemon_has_webhooks(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= WEBHOOKS_MINOR)
-    })
-}
 
 /// A webhook's URL: `path` (`/hooks/<token>`) below the daemon's public
 /// base (`webhooks.list`'s `public_base`), else below `page_base`, the

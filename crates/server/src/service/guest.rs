@@ -63,7 +63,6 @@ fn access(method: &str) -> Access {
         "session.get"
         | "session.usage"
         | "session.tree_usage"
-        | "session.children"
         | "session.tree"
         | "session.resume"
         | "session.permission.get"
@@ -71,7 +70,6 @@ fn access(method: &str) -> Access {
         | "skills.get"
         | "events.subscribe"
         | protocol::SESSION_GOAL_GET_METHOD
-        | protocol::SESSION_PRODUCERS_METHOD
         | protocol::SESSION_TOOLS_GET_METHOD
         | protocol::EVENTS_PAGE_METHOD
         | protocol::EVENT_READ_METHOD
@@ -102,7 +100,7 @@ fn access(method: &str) -> Access {
         | protocol::ATTACHMENT_DECIDE_METHOD
         | protocol::SESSION_BACKGROUND_STOP_METHOD
         | protocol::SESSION_BACKGROUND_FORGET_METHOD => Access::ActInTree("session_id"),
-        "run.steer" | "run.cancel" | protocol::RUN_TOOL_BACKGROUND_METHOD => Access::ActOnRun,
+        "run.cancel" | protocol::RUN_TOOL_BACKGROUND_METHOD => Access::ActOnRun,
         protocol::ARTIFACT_UPLOAD_CHUNK_METHOD
         | protocol::ARTIFACT_UPLOAD_FINISH_METHOD
         | protocol::ARTIFACT_UPLOAD_CANCEL_METHOD
@@ -280,7 +278,6 @@ impl ConnectionGuard for GuestGuard {
             // Only sessions this connection was let subscribe to.
             "events.subscription"
             | protocol::DAEMON_STATUS_METHOD
-            | protocol::DAEMON_RESTARTING_METHOD
             | protocol::RUNTIME_CHANGED_METHOD
             | protocol::ASSETS_CHANGED_METHOD => true,
             protocol::BACKGROUND_CHANGED_METHOD => {
@@ -568,7 +565,6 @@ mod tests {
         "config.apply",
         "daemon.restart",
         "onboarding.get",
-        "onboarding.preview",
         "onboarding.run",
         "acp.check",
         "mcp.server.list",

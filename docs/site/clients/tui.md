@@ -314,8 +314,7 @@ rows are queued ones. It shows up to three rows and folds additional entries
 into `+N more`. Several clients can share one daemon (see
 [Architecture](../architecture.md)); a message another client sent is labelled
 with that client, such as `· tui-0192f3`. Click a row to take that message
-back into your composer for editing, another client's too (a daemon before
-client protocol 1.31.0 lets only the client that sent it), or press Up in an
+back into your composer for editing, another client's too, or press Up in an
 empty composer to take back your newest one.
 
 Queued messages run only after the current run completes normally. If the run

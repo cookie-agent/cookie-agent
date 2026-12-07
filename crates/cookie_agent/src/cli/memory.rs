@@ -6,7 +6,7 @@
 
 use anyhow::Context as _;
 use clap::Subcommand;
-use cookie_agent_client_state::memory::{MemoryStamps, OVER_LIMIT_NOTE, editor_text};
+use cookie_agent_client_state::memory::{MemoryStamps, OVER_LIMIT_NOTE, without_stamps};
 use cookie_agent_protocol::{MemoryInfo, MemoryLayer, MemoryListParams, MemoryListResult, errors};
 use cookie_agent_protocol_transport::{Client, ClientError};
 use jiff::Timestamp;
@@ -152,7 +152,7 @@ pub(crate) async fn run_memory_with<I: MemoryIo>(
             }
             io.write_line(&format!("revision: {}", read.revision))?;
             io.write_line("")?;
-            let text = editor_text(&read.text, client.daemon_version());
+            let text = without_stamps(&read.text);
             io.write_line(text.strip_suffix('\n').unwrap_or(&text))
         }
         MemoryCommand::Edit { url } => edit(client, &url, io).await,
@@ -190,13 +190,12 @@ fn message_of(error: &ClientError) -> String {
 /// a daemon that owns them writes on every save. Invalid text can be edited
 /// again; a memory that changed meanwhile can be reloaded and edited again.
 async fn edit<I: MemoryIo>(client: &Client, url: &str, io: &mut I) -> anyhow::Result<()> {
-    let version = client.daemon_version();
     let (mut original, mut revision) = match client.read_memory(url).await {
         Ok(read) => {
             if let Some(reason) = &read.invalid {
                 io.write_line(&format!("{} is not a valid memory: {reason}", read.url))?;
             }
-            (editor_text(&read.text, version), Some(read.revision))
+            (without_stamps(&read.text), Some(read.revision))
         }
         Err(error) if error.is(&errors::MEMORY_NOT_FOUND) => (NEW_MEMORY.to_owned(), None),
         Err(error) => return Err(daemon_error(error)),
@@ -247,7 +246,7 @@ async fn edit<I: MemoryIo>(client: &Client, url: &str, io: &mut I) -> anyhow::Re
                     anyhow::bail!("{url} was not changed");
                 }
                 (original, revision) = match client.read_memory(url).await {
-                    Ok(read) => (editor_text(&read.text, version), Some(read.revision)),
+                    Ok(read) => (without_stamps(&read.text), Some(read.revision)),
                     Err(error) if error.is(&errors::MEMORY_NOT_FOUND) => {
                         (NEW_MEMORY.to_owned(), None)
                     }

@@ -1,6 +1,6 @@
 {
  "about": "What a newer daemon may send a client of this build. Each result reads as its method's result (its Debug form holding every `reads` string); each notification, sent to a client subscribed as the client corpus subscribed, produces exactly the `expect` deliveries and no diagnostic.",
- "corpus": "client/1.0.0/session.jsonl",
+ "corpus": "client/2.0.0/session.jsonl",
  "notifications": [
   {
    "about": "an event of a type this build does not know",

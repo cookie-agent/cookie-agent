@@ -14,8 +14,8 @@ use cookie_agent_client_state::{
         sort_servers, toggle_tool,
     },
     memory::{
-        MemoryParts, MemoryStamps, MemoryWriteOutcome, NEW_MEMORY, delete_refusal, editor_text,
-        memory_parts, new_memory_parts, new_memory_refusal, saved_status,
+        MemoryParts, MemoryStamps, MemoryWriteOutcome, NEW_MEMORY, delete_refusal, memory_parts,
+        new_memory_parts, new_memory_refusal, saved_status, without_stamps,
     },
     providers::{
         ProviderAction, ProviderOperation, action_name, retry_store_contention_once,
@@ -1300,7 +1300,6 @@ impl Workspace {
         self.memory_pending.set(None);
         self.status.set(format!("reading {url}…"));
         spawn_local(async move {
-            let version = client.daemon_version();
             match client.read_memory(url.clone()).await {
                 Ok(read) => {
                     self.status.set(match read.invalid.as_deref() {
@@ -1321,7 +1320,7 @@ impl Workspace {
                     });
                     // The daemon owns the stamp lines and writes its own on
                     // every save: the editor leaves them out.
-                    let text = editor_text(&read.text, version);
+                    let text = without_stamps(&read.text);
                     let parts = self
                         .listed_parts(&client, &read.url, &read.revision, &text)
                         .await;

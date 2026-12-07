@@ -7,21 +7,12 @@
 //! of recent days that finds none of the rest may roll back to the days up
 //! to the newest session's last activity ([`SessionWindow::rolled_back`]).
 
-use cookie_agent_protocol::{SemVer, SessionListParams, SessionMeta};
+use cookie_agent_protocol::{SessionListParams, SessionMeta};
 use jiff::{SignedDuration, Timestamp};
-
-/// The first client protocol whose daemons list sessions by activity.
-pub const LIST_WINDOW_SINCE: SemVer = SemVer::new(1, 57, 0);
 
 /// How many days a session list shows before the user asks for more,
 /// unless the client says otherwise ([`SessionWindow::recent`]).
 pub const RECENT_DAYS: i64 = 30;
-
-/// Whether the daemon, speaking `version`, takes `session.list`'s window.
-#[must_use]
-pub fn daemon_lists_by_activity(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| version >= LIST_WINDOW_SINCE)
-}
 
 /// How far back the list reaches.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -116,33 +107,24 @@ impl SessionWindow {
         self.days
     }
     /// `params` with the window a full read of the list asks for at `now`.
-    /// A daemon older than [`LIST_WINDOW_SINCE`] gets none, and lists
-    /// everything.
     #[must_use]
-    pub fn read_params(
-        &self,
-        mut params: SessionListParams,
-        version: Option<SemVer>,
-        now: Timestamp,
-    ) -> SessionListParams {
-        if daemon_lists_by_activity(version) {
-            params.active_since = match self.reach {
-                Reach::Recent => self
-                    .days
-                    .and_then(|days| now.checked_sub(SignedDuration::from_hours(24 * days)).ok()),
-                Reach::Since(since) => Some(since),
-                Reach::All => None,
-                Reach::Between(low, high) => {
-                    params.before = Some(high);
-                    Some(low)
-                }
-                Reach::RolledBack(newest) => self.days.and_then(|days| {
-                    newest
-                        .checked_sub(SignedDuration::from_hours(24 * days))
-                        .ok()
-                }),
-            };
-        }
+    pub fn read_params(&self, mut params: SessionListParams, now: Timestamp) -> SessionListParams {
+        params.active_since = match self.reach {
+            Reach::Recent => self
+                .days
+                .and_then(|days| now.checked_sub(SignedDuration::from_hours(24 * days)).ok()),
+            Reach::Since(since) => Some(since),
+            Reach::All => None,
+            Reach::Between(low, high) => {
+                params.before = Some(high);
+                Some(low)
+            }
+            Reach::RolledBack(newest) => self.days.and_then(|days| {
+                newest
+                    .checked_sub(SignedDuration::from_hours(24 * days))
+                    .ok()
+            }),
+        };
         params
     }
 
@@ -231,27 +213,13 @@ mod tests {
         text.parse().expect("test time")
     }
 
-    const WINDOWED: Option<SemVer> = Some(LIST_WINDOW_SINCE);
-
-    #[test]
-    fn a_daemon_before_the_window_lists_everything() {
-        let window = SessionWindow::default();
-        let params = window.read_params(
-            SessionListParams::default(),
-            Some(SemVer::new(1, 56, 0)),
-            at("2026-10-31T00:00:00Z"),
-        );
-        assert_eq!(params, SessionListParams::default());
-        assert!(!daemon_lists_by_activity(None));
-    }
-
     #[test]
     fn the_list_reaches_back_a_page_at_a_time_and_then_to_everything() {
         let now = at("2026-10-31T12:00:00Z");
         let mut window = SessionWindow::default();
         assert_eq!(
             window
-                .read_params(SessionListParams::default(), WINDOWED, now)
+                .read_params(SessionListParams::default(), now)
                 .active_since,
             Some(at("2026-10-01T12:00:00Z")),
             "thirty days of twenty-four hours"
@@ -271,7 +239,7 @@ mod tests {
         window.paged(Some(at("2026-09-01T00:00:00Z")));
         assert_eq!(
             window
-                .read_params(SessionListParams::default(), WINDOWED, now)
+                .read_params(SessionListParams::default(), now)
                 .active_since,
             Some(at("2026-09-01T00:00:00Z"))
         );
@@ -279,7 +247,7 @@ mod tests {
         // Nothing is older: every later read lists everything.
         window.paged(None);
         assert!(!window.has_older());
-        let params = window.read_params(SessionListParams::default(), WINDOWED, now);
+        let params = window.read_params(SessionListParams::default(), now);
         assert_eq!(params.active_since, None);
         assert_eq!(params.before, None);
 
@@ -294,7 +262,7 @@ mod tests {
         let mut window = SessionWindow::rolled_back(newest, 7);
         assert_eq!(window.rolled_back_to(), Some(newest));
         assert!(!window.is_recent());
-        let params = window.read_params(SessionListParams::default(), WINDOWED, now);
+        let params = window.read_params(SessionListParams::default(), now);
         assert_eq!(params.active_since, Some(at("2026-09-13T15:00:00Z")));
         assert_eq!(params.before, None, "on to now");
         window.reset();
@@ -337,11 +305,7 @@ mod tests {
     fn a_range_asks_for_its_two_ends_and_offers_nothing_older() {
         let (low, high) = (at("2026-09-03T00:00:00Z"), at("2026-09-11T00:00:00Z"));
         let mut range = SessionWindow::between(low, high);
-        let params = range.read_params(
-            SessionListParams::default(),
-            WINDOWED,
-            at("2026-10-31T12:00:00Z"),
-        );
+        let params = range.read_params(SessionListParams::default(), at("2026-10-31T12:00:00Z"));
         assert_eq!(
             (params.active_since, params.before),
             (Some(low), Some(high))
@@ -352,15 +316,6 @@ mod tests {
         assert_eq!(range.older_params(SessionListParams::default()), None);
         range.reset();
         assert_eq!(range, SessionWindow::between(low, high));
-        // A daemon before windows lists everything, a range too.
-        assert_eq!(
-            range.read_params(
-                SessionListParams::default(),
-                Some(SemVer::new(1, 56, 0)),
-                low
-            ),
-            SessionListParams::default()
-        );
     }
 
     #[test]
@@ -368,7 +323,7 @@ mod tests {
         let now = at("2026-10-31T12:00:00Z");
         let mut week = SessionWindow::recent(Some(7));
         assert_eq!(
-            week.read_params(SessionListParams::default(), WINDOWED, now)
+            week.read_params(SessionListParams::default(), now)
                 .active_since,
             Some(at("2026-10-24T12:00:00Z"))
         );
@@ -378,7 +333,7 @@ mod tests {
         assert_eq!(week, SessionWindow::recent(Some(7)));
 
         let every = SessionWindow::recent(None);
-        let params = every.read_params(SessionListParams::default(), WINDOWED, now);
+        let params = every.read_params(SessionListParams::default(), now);
         assert_eq!(params.active_since, None);
         assert_eq!(params.before, None);
         assert_eq!(every.days(), None);

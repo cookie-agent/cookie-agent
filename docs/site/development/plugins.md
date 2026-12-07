@@ -447,7 +447,7 @@ decides what happens next:
 |---|---|
 | `tool_before_call` | fails the call before it runs; the model reads "Tool call blocked: plugin `<name>` could not check this: …" |
 | `tool_after_result` | fails the call after it ran, withholding its result; the model reads "Tool result withheld: …" |
-| `agent_before_start`, `user_before_input`, `model_before_select` (a run's model) | refuses `run.start`, `run.steer`, or `session.submit_input`; at a checkpoint inside a run, keeps the system prompt the run's requests carry |
+| `agent_before_start`, `user_before_input`, `model_before_select` (a run's model) | refuses `run.start` or `session.submit_input`; at a checkpoint inside a run, keeps the system prompt the run's requests carry |
 | `model_before_select` (a fallback) | ends the run without falling back |
 | `model_before_request`, `message_end` | abandons the model attempt, without a model error, and fails the run |
 | `session_before_compact` | refuses `session.compact`; an automatic compaction is skipped, as when the plugin cancels it |

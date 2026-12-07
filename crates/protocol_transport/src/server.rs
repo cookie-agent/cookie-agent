@@ -23,22 +23,20 @@ use cookie_agent_protocol::{
     McpServerNameParams, McpServerPersistParams, McpServerReconnectParams,
     McpServerSetEnabledParams, MessageFrame, Notification, NotificationRef, ProviderConnectParams,
     ProviderConnectResult, ProviderDisconnectParams, ProviderDisconnectResult, Request, Response,
-    RunCancelParams, RunCancelResult, RunStartParams, RunStartResult, RunSteerParams,
-    RunSteerResult, RuntimeSnapshotGetParams, RuntimeSnapshotResult, ServerHello,
-    SessionChildrenParams, SessionChildrenResult, SessionCompactParams, SessionCompactResult,
+    RunCancelParams, RunCancelResult, RunStartParams, RunStartResult, RuntimeSnapshotGetParams,
+    RuntimeSnapshotResult, ServerHello, SessionCompactParams, SessionCompactResult,
     SessionCreateParams, SessionCreateResult, SessionForkParams, SessionForkResult,
     SessionGetParams, SessionGetResult, SessionGoalGetParams, SessionGoalGetResult,
     SessionGoalLifecycleParams, SessionGoalLifecycleResult, SessionGoalSetParams,
     SessionGoalSetResult, SessionId, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionProducersParams,
-    SessionProducersResult, SessionRenameChange, SessionRenameParams, SessionRenameResult,
-    SessionResumeParams, SessionResumeResult, SessionRevertParams, SessionRevertResult,
-    SessionSetPermissionModeParams, SessionSetPermissionModeResult, SessionTitle,
-    SessionTreeParams, SessionTreeResult, SessionTreeUsageResult, SessionUsageParams,
-    SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult,
-    Transport, TransportError,
+    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRenameChange,
+    SessionRenameParams, SessionRenameResult, SessionResumeParams, SessionResumeResult,
+    SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
+    SessionSetPermissionModeResult, SessionTitle, SessionTreeParams, SessionTreeResult,
+    SessionTreeUsageResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
+    SkillsGetResult, SkillsListParams, SkillsListResult, Transport, TransportError,
 };
 
 const OUTBOUND_QUEUE_CAPACITY: usize = 512;
@@ -188,8 +186,7 @@ impl ServerContext {
             origin,
             machine_id: cookie_agent_protocol::paths::machine_id(),
             features: Vec::new(),
-            status: status
-                .filter(|_| cookie_agent_protocol::reads_daemon_status(hello.protocol_version)),
+            status,
             page_url: about.page_url.clone(),
             page_ticket: about.page_ticket.clone(),
             share_url: about.share_url.clone(),
@@ -515,11 +512,6 @@ pub trait ServerProtocol: Send + Sync + 'static {
         params: SessionGoalLifecycleParams,
         context: &ServerContext,
     ) -> Result<SessionGoalLifecycleResult, ServerFault>;
-    /// Returns the runtime-only producer registry for the requested session.
-    async fn session_producers(
-        &self,
-        params: SessionProducersParams,
-    ) -> Result<SessionProducersResult, ServerFault>;
     async fn session_usage(
         &self,
         params: SessionUsageParams,
@@ -528,10 +520,6 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: SessionUsageParams,
     ) -> Result<SessionTreeUsageResult, ServerFault>;
-    async fn session_children(
-        &self,
-        params: SessionChildrenParams,
-    ) -> Result<SessionChildrenResult, ServerFault>;
     async fn session_tree(
         &self,
         params: SessionTreeParams,
@@ -673,11 +661,6 @@ pub trait ServerProtocol: Send + Sync + 'static {
         params: RunStartParams,
         context: &ServerContext,
     ) -> Result<RunStartResult, ServerFault>;
-    async fn steer_run(
-        &self,
-        params: RunSteerParams,
-        context: &ServerContext,
-    ) -> Result<RunSteerResult, ServerFault>;
     async fn select_model(
         &self,
         params: cookie_agent_protocol::SessionSelectModelParams,
@@ -1101,11 +1084,6 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::OnboardingGetParams,
     ) -> Result<cookie_agent_protocol::OnboardingStatus, ServerFault>;
-    /// What installing the starter kit would do.
-    async fn preview_onboarding(
-        &self,
-        params: cookie_agent_protocol::OnboardingPreviewParams,
-    ) -> Result<cookie_agent_protocol::OnboardingPreviewResult, ServerFault>;
     /// Sets the models and installs the starter kit.
     async fn run_onboarding(
         &self,
@@ -1665,9 +1643,8 @@ pub struct About {
 }
 
 /// [`serve`] for a daemon that may still be starting. Until its server is
-/// set, the connection answers `handshake` (with the status, for a client
-/// that reads it), `daemon.status`, and refuses anything else with
-/// `daemon_starting`; an older client's handshake waits for the server.
+/// set, the connection answers `handshake` (with the status) and
+/// `daemon.status`, and refuses anything else with `daemon_starting`.
 /// Once the status changes with the server set, the same connection is
 /// served as [`serve`] serves one. A daemon whose startup fails tells the
 /// connection and closes it.
@@ -1739,15 +1716,6 @@ fn daemon_starting(status: &DaemonStatus) -> ServerFault {
     )
 }
 
-/// The error a failed status carries, or `daemon_start_failed` without one.
-fn start_failed(status: &DaemonStatus) -> ServerFault {
-    ServerFault::from_error(status.error.clone().unwrap_or_else(|| {
-        cookie_agent_protocol::errors::DAEMON_START_FAILED
-            .error()
-            .build()
-    }))
-}
-
 #[allow(clippy::too_many_lines)]
 async fn serve_within<T, S>(
     gate: Gate<S>,
@@ -1773,10 +1741,6 @@ where
     let in_flight = Arc::new(Semaphore::new(MAX_IN_FLIGHT_REQUESTS));
     let mut permit = None;
     let mut handshaken = false;
-    // An older client's handshake, answered once the daemon is ready.
-    let mut held: Option<(JsonRpcId, ClientHello)> = None;
-    // The client reads `daemon.status`.
-    let mut reads_status = false;
     // The phase last sent, when the status may go next, and whether a
     // change waits for that.
     let mut sent_phase: Option<DaemonPhase> = None;
@@ -1804,26 +1768,18 @@ where
                     && let Some(ready) = pending.as_ref().and_then(|pending| pending.get().cloned())
                 {
                     server = Some(Arc::clone(&ready));
-                    if let Some((id, hello)) = held.take() {
-                        handshaken = true;
-                        let hello = server_hello(&context, &hello, &ready.about(), None);
-                        transport.send(MessageFrame::Text(success_response(&id, &hello)?)).await?;
-                    }
                     if handshaken {
                         ready.connected(context.clone()).await;
                     }
                 }
                 if current.phase == DaemonPhase::Failed && server.is_none() {
-                    if let Some((id, _)) = held.take() {
-                        let response = error_response(Some(id), start_failed(&current))?;
-                        transport.send(MessageFrame::Text(response)).await?;
-                    } else if handshaken && reads_status {
+                    if handshaken {
                         transport.send(MessageFrame::Text(status_notification(&current)?)).await?;
                     }
                     finish_and_close(&mut transport, &mut outbound_rx, guard.as_deref()).await;
                     return Ok(());
                 }
-                if !(handshaken && reads_status) {
+                if !handshaken {
                     continue;
                 }
                 let now = tokio::time::Instant::now();
@@ -1871,9 +1827,7 @@ where
                     };
                     let current = status.as_ref().map(|status| status.borrow().clone());
                     let (response, close) = if method != "handshake" {
-                        let fault = if held.is_some() {
-                            daemon_starting(&current.clone().unwrap_or_default())
-                        } else if authenticated {
+                        let fault = if authenticated {
                             handshake_required()
                         } else {
                             unauthenticated()
@@ -1884,29 +1838,13 @@ where
                             Ok(hello) => match authenticate(&authentication, &hello) {
                                 Ok(()) => {
                                     authentication = Authentication::Authenticated;
-                                    reads_status = status.is_some()
-                                        && cookie_agent_protocol::reads_daemon_status(
-                                            hello.protocol_version,
-                                        );
-                                    if server.is_none() && !reads_status {
-                                        // An older client cannot tell a
-                                        // starting daemon: it is answered
-                                        // once the daemon is ready.
-                                        held = Some((id, hello));
-                                        (None, false)
-                                    } else {
-                                        handshaken = true;
-                                        if let Some(current) = &current {
-                                            sent_phase = Some(current.phase);
-                                        }
-                                        let hello = server_hello(
-                                            &context,
-                                            &hello,
-                                            &about,
-                                            current,
-                                        );
-                                        (Some(success_response(&id, &hello)?), false)
+                                    handshaken = true;
+                                    if let Some(current) = &current {
+                                        sent_phase = Some(current.phase);
                                     }
+                                    let hello =
+                                        server_hello(&context, &hello, &about, current);
+                                    (Some(success_response(&id, &hello)?), false)
                                 }
                                 Err(fault) => (Some(error_response(Some(id), fault)?), true),
                             },
@@ -2144,12 +2082,8 @@ async fn dispatch<S: ServerProtocol>(
                 .change_session_goal_lifecycle(decode(params)?, context)
                 .await?,
         ),
-        cookie_agent_protocol::SESSION_PRODUCERS_METHOD => {
-            value(server.session_producers(decode(params)?).await?)
-        }
         "session.usage" => value(server.session_usage(decode(params)?).await?),
         "session.tree_usage" => value(server.session_tree_usage(decode(params)?).await?),
-        "session.children" => value(server.session_children(decode(params)?).await?),
         "session.tree" => value(server.session_tree(decode(params)?).await?),
         "session.resume" => value(server.resume_session(decode(params)?).await?),
         "session.rename" => value(
@@ -2222,7 +2156,6 @@ async fn dispatch<S: ServerProtocol>(
         }
         "session.fork" => value(server.fork_session(decode(params)?, context).await?),
         "run.start" => value(server.start_run(decode(params)?, context).await?),
-        "run.steer" => value(server.steer_run(decode(params)?, context).await?),
         cookie_agent_protocol::SESSION_SELECT_MODEL_METHOD => {
             value(server.select_model(decode(params)?, context).await?)
         }
@@ -2249,7 +2182,7 @@ async fn dispatch<S: ServerProtocol>(
                     *event = audience.stored(event);
                 }
             }
-            if sends_output_spans(context, view) {
+            if sends_output_spans(view) {
                 page.spans = take_output_spans(&mut page.events);
             }
             value(page)
@@ -2262,7 +2195,7 @@ async fn dispatch<S: ServerProtocol>(
             for event in page.events.iter_mut().chain(&mut page.header) {
                 *event = audience.stored(event);
             }
-            if sends_output_spans(context, view) {
+            if sends_output_spans(view) {
                 page.spans = take_output_spans(&mut page.events);
             }
             value(page)
@@ -2499,9 +2432,6 @@ async fn dispatch<S: ServerProtocol>(
         ),
         cookie_agent_protocol::ONBOARDING_GET_METHOD => {
             value(server.get_onboarding(decode_default(params)?).await?)
-        }
-        cookie_agent_protocol::ONBOARDING_PREVIEW_METHOD => {
-            value(server.preview_onboarding(decode_default(params)?).await?)
         }
         cookie_agent_protocol::ONBOARDING_RUN_METHOD => {
             value(server.run_onboarding(decode(params)?).await?)
@@ -2822,17 +2752,9 @@ fn rename_invalid_title(raw: &RawSessionRenameParams) -> ServerFault {
 }
 
 /// Whether a history answer in `view` sends the display texts that repeat
-/// their tool result's output as ranges of it: in the display view, to a
-/// client of [`cookie_agent_protocol::HISTORY_DELTA_SINCE`] or newer.
-fn sends_output_spans(context: &ServerContext, view: cookie_agent_protocol::EventsView) -> bool {
-    output_spans_for(context.client_version(), view)
-}
-
-fn output_spans_for(
-    client: cookie_agent_protocol::SemVer,
-    view: cookie_agent_protocol::EventsView,
-) -> bool {
-    !view.is_full() && client.minor() >= cookie_agent_protocol::HISTORY_DELTA_SINCE.minor()
+/// their tool result's output as ranges of it: in the display view.
+fn sends_output_spans(view: cookie_agent_protocol::EventsView) -> bool {
+    !view.is_full()
 }
 
 /// Leaves the display texts of `events` that repeat their tool result's

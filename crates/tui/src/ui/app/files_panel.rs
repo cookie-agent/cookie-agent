@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use cookie_agent_client_state::{
     files::{
-        FilesPlace, Preview, TUI_TEXT_PREVIEW_BYTES, daemon_has_files, files_fragment, join,
-        place_reaching, places, resolve_path, session_places, split_path,
+        FilesPlace, Preview, TUI_TEXT_PREVIEW_BYTES, files_fragment, join, place_reaching, places,
+        resolve_path, session_places, split_path,
     },
     memory::message_of,
     paths::display_path,
@@ -229,17 +229,10 @@ fn size_text(size: u64) -> String {
 }
 
 impl App {
-    /// Whether the daemon lets the user browse files (client protocol
-    /// 1.112).
-    pub(in crate::ui) fn daemon_has_files(&self) -> bool {
-        daemon_has_files(self.client.daemon_version())
-    }
-
     /// Whether `runtime` is connected and lists its folders, by the
     /// `/runtime` panel's machines.
     pub(in crate::ui) fn runtime_browses(&self, runtime: &RuntimeId) -> bool {
-        self.daemon_has_files()
-            && matches!(&self.runtime_panel.machines, Some(Ok(machines)) if machines
+        matches!(&self.runtime_panel.machines, Some(Ok(machines)) if machines
                 .machines
                 .iter()
                 .any(|machine| machine
@@ -270,10 +263,6 @@ impl App {
 
     /// Opens the panel fresh, on the session's places.
     fn begin_files_panel(&mut self, pick: Option<FilesPick>) -> bool {
-        if !self.daemon_has_files() {
-            self.status = "This daemon cannot browse files; it needs client protocol 1.112.".into();
-            return false;
-        }
         let machines = self.files_panel.machines.take();
         let runtimes = std::mem::take(&mut self.files_panel.runtimes);
         let clipboard = self.files_panel.clipboard.take();
@@ -1344,10 +1333,7 @@ impl App {
             return "↑↓ scroll · Esc back to the list · y copy path · i insert · o open in web"
                 .into();
         }
-        if self.daemon_changes_files() {
-            return "Enter open · ⌫ up · Space mark · e edit · R rename · n/N new · D delete · c/x/p · U upload · / filter · m place · y copy · o web · Esc".into();
-        }
-        "Enter open · ⌫ up · / filter · . hidden · m place · g path · y copy · i insert · o web · r refresh · Esc".into()
+        "Enter open · ⌫ up · Space mark · e edit · R rename · n/N new · D delete · c/x/p · U upload · / filter · m place · y copy · o web · Esc".into()
     }
 
     fn render_files_places(&mut self, frame: &mut ratatui::Frame, area: Rect, selected: usize) {

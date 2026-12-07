@@ -1,21 +1,8 @@
 //! Share links for clients (`docs/site/specs/share-links.md` section 7.1):
-//! whether a daemon has them, the expiries the user picks from, a link's
+//! the expiries the user picks from, a link's
 //! address, and whether that address looks reachable only privately.
 
-use cookie_agent_protocol::{SemVer, Share, ShareExpiry};
-
-/// The client protocol minor that brought share links.
-const SHARES_MINOR: u32 = 86;
-
-/// Whether a daemon of `version` keeps share links.
-#[must_use]
-pub fn daemon_has_shares(version: Option<SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= SHARES_MINOR)
-    })
-}
+use cookie_agent_protocol::{Share, ShareExpiry};
 
 /// How long a link the user makes lasts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -161,13 +148,6 @@ pub fn looks_private(base: &str, configured: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shares_came_with_minor_86() {
-        assert!(!daemon_has_shares(Some(SemVer::new(1, 85, 0))));
-        assert!(daemon_has_shares(Some(SemVer::new(1, 86, 0))));
-        assert!(!daemon_has_shares(None));
-    }
 
     #[test]
     fn lifetimes_are_days_from_now_or_never() {

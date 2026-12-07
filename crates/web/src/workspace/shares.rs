@@ -283,8 +283,7 @@ impl Workspace {
         saved_as: Option<String>,
     ) {
         if !self.has_shares.get_untracked() {
-            self.status
-                .set("this daemon has no share links: it needs client protocol 1.86".into());
+            self.status.set("share links are not offered here".into());
             return;
         }
         let share = self.share_list.with_untracked(|list| {

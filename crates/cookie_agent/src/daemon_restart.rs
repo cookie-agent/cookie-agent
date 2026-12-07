@@ -306,9 +306,8 @@ pub(crate) async fn run_restart(url: &str, token: &str, now: bool) -> anyhow::Re
         .await
         .context("restart the daemon")?;
     println!("{}", scheduled_line(when, &result));
-    let mut waiting_for_now = (result.active_runs, result.background_calls);
     let mut notice = None;
-    if waiting_for_now != (0, 0) && when == RestartWhen::Idle {
+    if (result.active_runs, result.background_calls) != (0, 0) && when == RestartWhen::Idle {
         println!(
             "Waiting; Ctrl-C stops waiting, and the restart stays scheduled \
              (`cookie daemon restart --now` restarts at once)."
@@ -316,13 +315,6 @@ pub(crate) async fn run_restart(url: &str, token: &str, now: bool) -> anyhow::Re
     }
     while let Some(delivery) = deliveries.recv().await {
         match delivery {
-            ClientDelivery::DaemonRestarting(restarting) => {
-                let now = (restarting.active_runs, restarting.background_calls);
-                if now != waiting_for_now && now != (0, 0) {
-                    waiting_for_now = now;
-                    println!("Waiting for {}.", waiting_for(now.0, now.1));
-                }
-            }
             ClientDelivery::DaemonStatus(status) => {
                 let now = cookie_agent_client_state::daemon_status::notice_text(&status);
                 if now.is_some() && now != notice {

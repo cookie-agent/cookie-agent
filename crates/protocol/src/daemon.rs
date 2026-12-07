@@ -1,8 +1,8 @@
 //! Restarting the daemon from a client (`docs/site/specs/engine-configuration.md`
 //! section 11). Client protocol 1.19.0.
 //!
-//! A client asks with `daemon.restart`; the daemon tells every client with
-//! `daemon.restarting` while the restart waits and then closes their
+//! A client asks with `daemon.restart`; the daemon tells every client in its
+//! [`DaemonStatus`] while the restart waits and then closes their
 //! connections with WebSocket close code [`RESTART_CLOSE_CODE`], and they
 //! reconnect as after any dropped connection.
 
@@ -10,7 +10,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub const DAEMON_RESTART_METHOD: &str = "daemon.restart";
-pub const DAEMON_RESTARTING_METHOD: &str = "daemon.restarting";
 
 /// The WebSocket close code a restarting daemon closes client connections
 /// with: 1012, Service Restart.
@@ -58,21 +57,6 @@ pub struct DaemonRestartResult {
     pub background_calls: u32,
 }
 
-/// A restart is scheduled, sent to every client when it is and again as the
-/// wait progresses.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-pub struct DaemonRestartingNotification {
-    pub when: RestartWhen,
-    /// The runs still active.
-    pub active_runs: u32,
-    /// The background calls still running (client protocol 1.35.0).
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub background_calls: u32,
-    /// What the restart waits for or is doing, for people to read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
 #[allow(clippy::trivially_copy_pass_by_ref)]
 const fn is_zero(count: &u32) -> bool {
     *count == 0
@@ -82,17 +66,6 @@ const fn is_zero(count: &u32) -> bool {
 // protocol 1.65.0.
 
 pub const DAEMON_STATUS_METHOD: &str = "daemon.status";
-
-/// The first client protocol that reads [`DaemonStatus`]: the daemon answers
-/// its handshake while it starts, sends it `daemon.status`, and no longer
-/// `daemon.restarting`.
-pub const DAEMON_STATUS_SINCE: crate::SemVer = crate::SemVer::new(1, 65, 0);
-
-/// Whether a client of protocol `version` reads [`DaemonStatus`].
-#[must_use]
-pub fn reads_daemon_status(version: crate::SemVer) -> bool {
-    version >= DAEMON_STATUS_SINCE
-}
 
 crate::open_enum! {
     /// What the daemon accepts now.

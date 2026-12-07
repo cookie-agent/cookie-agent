@@ -499,42 +499,6 @@ impl Server {
         });
     }
 
-    /// Tells this connection about a scheduled restart: at once when one is
-    /// already scheduled, then whenever its `when` or the active runs
-    /// change. Only a client from before the daemon's status, which says
-    /// the same, gets this.
-    pub(super) fn start_restart_notifications(&self, context: ServerContext) {
-        if cookie_agent_protocol::reads_daemon_status(context.client_version()) {
-            return;
-        }
-        let mut receiver = self.engine.subscribe_restart();
-        receiver.mark_changed();
-        tokio::spawn(async move {
-            let shutdown = context.shutdown();
-            loop {
-                tokio::select! {
-                    _ = shutdown.cancelled() => return,
-                    changed = receiver.changed() => if changed.is_err() {
-                        return;
-                    },
-                }
-                let Some(status) = *receiver.borrow_and_update() else {
-                    continue;
-                };
-                if context
-                    .notify(
-                        cookie_agent_protocol::DAEMON_RESTARTING_METHOD,
-                        &restarting_notification(status),
-                    )
-                    .await
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        });
-    }
-
     /// Signals memory files this daemon changed to this connection;
     /// bursts coalesce.
     pub(super) fn start_memory_notifications(&self, context: ServerContext) {
@@ -865,36 +829,4 @@ fn runtime_failure(
         reason: failure.reason,
         session_ids,
     })
-}
-
-/// A restart's status as clients are told it, with what it waits for.
-fn restarting_notification(
-    status: cookie_agent_engine::RestartStatus,
-) -> cookie_agent_protocol::DaemonRestartingNotification {
-    let reason = if status.due {
-        "restarting now".to_owned()
-    } else {
-        let count = |count: u32, one: &str, many: &str| {
-            (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { many }))
-        };
-        let waiting = [
-            count(status.active_runs, "running turn", "running turns"),
-            count(
-                status.background_calls,
-                "background call",
-                "background calls",
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" and ");
-        format!("waiting for {waiting} to finish")
-    };
-    cookie_agent_protocol::DaemonRestartingNotification {
-        when: status.when,
-        active_runs: status.active_runs,
-        background_calls: status.background_calls,
-        reason: Some(reason),
-    }
 }

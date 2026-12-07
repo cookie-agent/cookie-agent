@@ -20,8 +20,8 @@ use crate::{
 /// The serialized size all display blocks of one result share.
 pub const DISPLAY_BUDGET_BYTES: usize = 64 * 1024;
 
-/// The first client protocol minor of the frozen 1.x line, which every
-/// block kind of this build is part of.
+/// The first client protocol minor of the current major, which every block
+/// kind of this build is part of.
 pub const FIRST_STABLE_MINOR: u32 = 0;
 
 /// The client protocol minor that introduced each block kind. The daemon
@@ -40,8 +40,8 @@ pub const DISPLAY_BLOCK_SINCE: &[(&str, u32)] = &[
     ("media", FIRST_STABLE_MINOR),
     ("link", FIRST_STABLE_MINOR),
     ("session_ref", FIRST_STABLE_MINOR),
-    ("plan", 17),
-    ("asset", 67),
+    ("plan", FIRST_STABLE_MINOR),
+    ("asset", FIRST_STABLE_MINOR),
 ];
 
 /// One typed unit of tool presentation.
@@ -1070,12 +1070,6 @@ impl DisplayAudience {
             client_minor,
             since,
         }
-    }
-
-    /// Whether the client reads a `session_created` of any history format
-    /// (client protocol 1.63.0).
-    pub(crate) fn reads_any_history_format(&self) -> bool {
-        self.client_minor >= 63
     }
 
     fn newer(&self, block: &DisplayBlock) -> bool {

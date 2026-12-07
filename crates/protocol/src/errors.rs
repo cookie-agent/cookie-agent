@@ -923,18 +923,10 @@ error_codes! {
     ONBOARDING_INCOMPLETE {
         code: "onboarding_incomplete",
         rpc: APPLICATION_ERROR,
-        fields: [required("missing", "What the daemon would still need: `provider`, `default_model`, `default_agent` (and `small_model` from a daemon older than 1.56.0).")],
+        fields: [required("missing", "What the daemon would still need: `provider`, `default_model`, `default_agent`.")],
         message: "Onboarding would leave the daemon not set up; nothing was written.",
         hint: Some("Connect a provider, choose a default model a connected provider offers, and let the daemon fetch its official agents (`cookie agents update`) or write the default agent's document."),
         description: "`onboarding.run` refused: after its own fields, and after fetching the official agents when the default agent was missing, a provider, `default_model`, or the default agent would still be missing.",
-    }
-    ONBOARDING_KIT_UNAVAILABLE {
-        code: "onboarding_kit_unavailable",
-        rpc: APPLICATION_ERROR,
-        fields: [],
-        message: "There is no starter kit.",
-        hint: Some("The daemon keeps the official agents itself; `onboarding.run` sets the models."),
-        description: "`onboarding.preview` since 1.56.0: there is no starter kit to preview. A daemon older than 1.56.0 sends it when it could not download the starter kit, or refused it.",
     }
 
     // --- approvals ----------------------------------------------------------

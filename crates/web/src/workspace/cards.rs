@@ -43,8 +43,8 @@ impl Workspace {
         }
     }
 
-    /// Every runtime's home, from `runtimes.list` (none before it answered,
-    /// or from a daemon older than client protocol 1.7).
+    /// Every runtime's home, from `runtimes.list` (none before it
+    /// answered).
     pub fn homes(self) -> RuntimeHomes {
         self.runtime_homes.get()
     }

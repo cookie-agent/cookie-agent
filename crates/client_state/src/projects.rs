@@ -12,22 +12,6 @@ use cookie_agent_protocol_transport::ClientError;
 
 use crate::rows::order_sessions;
 
-/// The client protocol minor from which the daemon keeps projects:
-/// `projects.list`, the `project.*` methods, `SessionMeta.project`, and
-/// `session.create.project`.
-pub const PROJECTS_MINOR: u32 = 8;
-
-/// Whether a daemon whose handshake reported `version` keeps projects.
-/// Before the handshake nothing is known.
-#[must_use]
-pub fn daemon_has_projects(version: Option<cookie_agent_protocol::SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= PROJECTS_MINOR)
-    })
-}
-
 /// What a client calls a session outside every project.
 pub const NO_PROJECT: &str = "no project";
 

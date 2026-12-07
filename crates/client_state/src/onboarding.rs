@@ -186,7 +186,6 @@ pub fn requirement_label(requirement: OnboardingRequirement) -> &'static str {
     match requirement {
         OnboardingRequirement::Provider => "connect a provider",
         OnboardingRequirement::DefaultModel => "choose a default model",
-        OnboardingRequirement::SmallModel => "choose a small model",
         OnboardingRequirement::DefaultAgent => "fetch the official agents",
         OnboardingRequirement::Unknown => "finish what the daemon still needs",
     }
@@ -214,9 +213,7 @@ pub fn finish_refusal(
         .filter(|requirement| match requirement {
             OnboardingRequirement::Provider => !adding_acp,
             OnboardingRequirement::DefaultModel => !chosen_default && !adding_acp,
-            // Not required since client protocol 1.56.0; an older daemon
-            // that misses it is told by the run.
-            OnboardingRequirement::SmallModel | OnboardingRequirement::DefaultAgent => false,
+            OnboardingRequirement::DefaultAgent => false,
             _ => true,
         })
         .map(requirement_label)
@@ -953,14 +950,9 @@ mod tests {
             finish_refusal(&status(&[DefaultModel]), false, false).as_deref(),
             Some("Choose a default model first.")
         );
-        // The run fetches the official agents; an older daemon's small
-        // model is never required here.
+        // The run fetches the official agents.
         assert_eq!(
-            finish_refusal(
-                &status(&[DefaultModel, DefaultAgent, SmallModel]),
-                true,
-                false
-            ),
+            finish_refusal(&status(&[DefaultModel, DefaultAgent]), true, false),
             None
         );
         // An ACP agent the run adds completes the other path.
@@ -1011,9 +1003,6 @@ mod tests {
     #[test]
     fn a_run_summary_names_agents_servers_and_the_default_agent() {
         let result = cookie_agent_protocol::OnboardingRunResult {
-            written: Vec::new(),
-            skipped: Vec::new(),
-            written_new: Vec::new(),
             settings: vec![
                 "acp.agents.claude".into(),
                 "runtimes.lab.mcp.servers.playwright".into(),

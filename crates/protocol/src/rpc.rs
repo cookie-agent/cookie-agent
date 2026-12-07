@@ -9,7 +9,6 @@ use crate::*;
 pub const SESSION_GOAL_GET_METHOD: &str = "session.goal.get";
 pub const SESSION_GOAL_SET_METHOD: &str = "session.goal.set";
 pub const SESSION_GOAL_LIFECYCLE_METHOD: &str = "session.goal.lifecycle";
-pub const SESSION_PRODUCERS_METHOD: &str = "session.producers";
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct JsonRpcVersion(());
@@ -1540,15 +1539,6 @@ pub struct SessionTree {
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct SessionChildrenParams {
-    pub session_id: SessionId,
-}
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
-pub struct SessionChildrenResult {
-    pub children: Vec<ChildSummary>,
-}
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SessionTreeParams {
     pub session_id: SessionId,
 }
@@ -2216,13 +2206,7 @@ fn is_false(value: &bool) -> bool {
 pub struct RunStartResult {
     pub run_id: RunId,
 }
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RunSteerParams {
-    pub run_id: RunId,
-    /// As in `run.start`.
-    pub content: UserContent,
-}
+/// What steering a run's input into it did.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RunSteerResult {
     pub accepted: bool,
@@ -2402,14 +2386,9 @@ pub enum SessionRecallInputResult {
     /// The input is no longer pending or queued: the model already saw it,
     /// a run started with it, or it was voided.
     Gone,
-    /// Another client submitted the input; only its author can recall it.
-    /// A daemon before client protocol 1.31.0 answers it; later ones let
-    /// any client recall any waiting input.
-    NotOwner,
 }
 crate::open_enum!(tagged SessionRecallInputResult, tag = "outcome", tags = [
     "gone",
-    "not_owner",
     "recalled",
 ]);
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2651,11 +2630,6 @@ pub struct CutOutput {
     /// The whole result's length in bytes as JSON: what reading it costs.
     pub bytes: u64,
 }
-
-/// The client protocol from which a display-view answer sends a tool
-/// result's display text that repeats its output as an [`OutputSpan`], and
-/// `events.page` takes `header`.
-pub const HISTORY_DELTA_SINCE: crate::SemVer = crate::SemVer::new(1, 64, 0);
 
 /// A display text a display-view answer sent as a range of its tool
 /// result's `output` (client protocol 1.64.0, to a client of 1.64.0 or

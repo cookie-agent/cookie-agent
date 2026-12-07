@@ -249,20 +249,6 @@ pub fn sort_servers(servers: &mut [McpServerInfo]) {
     });
 }
 
-/// The client protocol minor from which `mcp.auth.begin` takes an `https`
-/// redirect, such as a web page's own address.
-pub const PAGE_REDIRECT_MINOR: u32 = 11;
-
-/// Whether a daemon whose handshake reported `version` accepts a web
-/// page's own address as the OAuth redirect, so the page can offer sign-in.
-pub fn daemon_accepts_page_redirects(version: Option<cookie_agent_protocol::SemVer>) -> bool {
-    version.is_some_and(|version| {
-        version
-            .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-            .is_some_and(|minor| minor >= PAGE_REDIRECT_MINOR)
-    })
-}
-
 pub fn is_global(server: &McpServerInfo) -> bool {
     server.runtime_id.as_str() == RuntimeId::GLOBAL
 }
@@ -673,14 +659,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        McpFields, McpTransport, StateTone, daemon_accepts_page_redirects, edit_refusal,
-        instance_servers, new_definition, runtime_label, runtime_servers,
-        server_definition_display, server_message, server_summary, server_tone, servers_badge,
-        servers_overview, state_tone, waits_for_workspace,
+        McpFields, McpTransport, StateTone, edit_refusal, instance_servers, new_definition,
+        runtime_label, runtime_servers, server_definition_display, server_message, server_summary,
+        server_tone, servers_badge, servers_overview, state_tone, waits_for_workspace,
     };
     use cookie_agent_protocol::{
         McpConfigSource, McpServerDefinition, McpServerInfo, McpServerScope, McpServerState,
-        RuntimeId, SemVer,
+        RuntimeId,
     };
 
     fn server(
@@ -947,15 +932,6 @@ mod tests {
         let refused = toggle_tool(&patterned, "browser_tab_close", false).expect_err("pattern");
         assert!(refused.contains("`browser_tab*`"), "{refused}");
         assert_eq!(patterned.exclude_tools, ["browser_tab*"]);
-    }
-
-    #[test]
-    fn only_a_1_11_daemon_takes_a_page_redirect() {
-        assert!(!daemon_accepts_page_redirects(None));
-        assert!(!daemon_accepts_page_redirects(Some(SemVer::new(1, 10, 0))));
-        assert!(daemon_accepts_page_redirects(Some(SemVer::new(1, 11, 0))));
-        assert!(daemon_accepts_page_redirects(Some(SemVer::new(1, 14, 2))));
-        assert!(!daemon_accepts_page_redirects(Some(SemVer::new(2, 11, 0))));
     }
 
     #[test]

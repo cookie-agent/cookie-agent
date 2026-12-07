@@ -434,11 +434,6 @@
           "type": "string"
         },
         {
-          "const": "small_model",
-          "description": "`small_model` is unset or names no model a connected provider offers.\nNot sent since 1.56.0: `small_model` is optional.",
-          "type": "string"
-        },
-        {
           "const": "default_agent",
           "description": "`[agents] default` names no agent that can run as a root, such as\nbefore the first refresh of the official agents (client protocol\n1.56.0).",
           "type": "string"
@@ -602,38 +597,11 @@
       "maxItems": 8,
       "type": "array"
     },
-    "skipped": {
-      "description": "Kit files identical to the kit's.",
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 256,
-      "type": "array"
-    },
     "status": {
       "$ref": "#/$defs/OnboardingStatus"
-    },
-    "written": {
-      "description": "Kit files written.",
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 256,
-      "type": "array"
-    },
-    "written_new": {
-      "description": "Kit files that differ, whose kit version was written beside them as\n`<path>.new`.",
-      "items": {
-        "type": "string"
-      },
-      "maxItems": 256,
-      "type": "array"
     }
   },
   "required": [
-    "written",
-    "skipped",
-    "written_new",
     "settings",
     "status"
   ],

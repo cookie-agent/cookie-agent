@@ -577,10 +577,6 @@ fn pending_input_events_and_recall_rpc_round_trip() {
             json!({"outcome": "recalled", "content": [{"type": "text", "text": "pending"}]}),
         ),
         (SessionRecallInputResult::Gone, json!({"outcome": "gone"})),
-        (
-            SessionRecallInputResult::NotOwner,
-            json!({"outcome": "not_owner"}),
-        ),
     ] {
         assert_eq!(serde_json::to_value(&result).unwrap(), wire);
         assert_eq!(
@@ -3480,9 +3476,8 @@ fn display_blocks_newer_than_the_client_reach_it_as_text_and_unknown_ones_not_at
         "only the unknown block goes"
     );
     assert_eq!(current.blocks(&blocks[..2]), None, "nothing to change");
-    // Every kind but `plan` (1.17.0) and `asset` (1.67.0) exists from the first minor, and this
-    // build speaks every minor, so no client of this build receives a
-    // downgraded block.
+    // Every kind exists from the first minor of this major, so no client of
+    // this build receives a downgraded block.
     let this_build = DisplayAudience::new(CLIENT_PROTOCOL_VERSION);
     assert_eq!(this_build.blocks(&blocks[..2]), None);
     let plan = DisplayBlock::Plan {
@@ -3493,17 +3488,12 @@ fn display_blocks_newer_than_the_client_reach_it_as_text_and_unknown_ones_not_at
         }],
     };
     assert_eq!(this_build.blocks(&[Open::Known(plan.clone())]), None);
-    assert_eq!(
-        DisplayAudience::new(crate::SemVer::new(1, 16, 0)).blocks(&[Open::Known(plan.clone())]),
-        Some(vec![Open::Known(DisplayBlock::text(plan.to_text()))])
-    );
     for kind in DISPLAY_BLOCK_SINCE.iter().map(|(kind, _)| *kind) {
-        let expected = match kind {
-            "plan" => 17,
-            "asset" => 67,
-            _ => FIRST_STABLE_MINOR,
-        };
-        assert_eq!(DisplayBlock::since(kind), Some(expected), "{kind}");
+        assert_eq!(
+            DisplayBlock::since(kind),
+            Some(FIRST_STABLE_MINOR),
+            "{kind}"
+        );
     }
     let asset = DisplayBlock::Asset(crate::AssetBlock {
         store: crate::AssetStore::Shared,
@@ -3517,10 +3507,6 @@ fn display_blocks_newer_than_the_client_reach_it_as_text_and_unknown_ones_not_at
         folder: None,
     });
     assert_eq!(this_build.blocks(&[Open::Known(asset.clone())]), None);
-    assert_eq!(
-        DisplayAudience::new(crate::SemVer::new(1, 66, 0)).blocks(&[Open::Known(asset.clone())]),
-        Some(vec![Open::Known(DisplayBlock::text(asset.to_text()))])
-    );
     assert!(
         asset.to_text().contains("asset_3f9a1c2e"),
         "{}",

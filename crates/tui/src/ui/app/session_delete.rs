@@ -2,9 +2,7 @@
 //! delete, mark read or unread, pin or unpin), and its choice between this
 //! directory's sessions and every directory's.
 
-use cookie_agent_client_state::session_delete::{
-    self, DAEMON_TOO_OLD_TO_DELETE, SessionDeleteOutcome,
-};
+use cookie_agent_client_state::session_delete::{self, SessionDeleteOutcome};
 
 use super::*;
 
@@ -99,10 +97,6 @@ impl App {
     /// Ctrl+K or the button: marks the highlighted session read, or unread
     /// when it is read. The daemon announces the change to every client.
     pub(in crate::ui) fn toggle_session_read(&mut self) {
-        if !cookie_agent_client_state::unread::daemon_keeps_unread(self.client.daemon_version()) {
-            self.status = "This daemon keeps no unread sessions; update it.".into();
-            return;
-        }
         let Some(session) = self.highlighted_session() else {
             self.status = "There is no session to mark.".into();
             return;
@@ -125,10 +119,6 @@ impl App {
     /// Ctrl+T or the button: pins the highlighted session, or unpins it
     /// when pinned. The daemon announces the change to every client.
     pub(in crate::ui) fn toggle_session_pin(&mut self) {
-        if !cookie_agent_client_state::pins::daemon_keeps_pins(self.client.daemon_version()) {
-            self.status = "This daemon keeps no pinned sessions; update it.".into();
-            return;
-        }
         let Some(session) = self.highlighted_session() else {
             self.status = "There is no session to pin.".into();
             return;
@@ -154,10 +144,6 @@ impl App {
             self.status = "There is no session to delete.".into();
             return;
         };
-        if !session_delete::daemon_can_delete_sessions(self.client.daemon_version()) {
-            self.status = DAEMON_TOO_OLD_TO_DELETE.into();
-            return;
-        }
         let Some(session) = self
             .sessions
             .iter()
@@ -223,7 +209,6 @@ impl App {
                 }
                 self.status = format!("Deleted {title}.");
             }
-            SessionDeleteOutcome::DaemonTooOld => self.status = DAEMON_TOO_OLD_TO_DELETE.into(),
             SessionDeleteOutcome::Failed(error) => {
                 self.handle_rpc_update(RpcUpdate::failure(&error));
             }
@@ -298,11 +283,6 @@ impl App {
         let marks = self
             .highlighted_session()
             .map_or((false, false), |session| (session.unread, session.pinned));
-        let keeps_unread =
-            cookie_agent_client_state::unread::daemon_keeps_unread(self.client.daemon_version());
-        let keeps_pins =
-            cookie_agent_client_state::pins::daemon_keeps_pins(self.client.daemon_version());
-        let has_projects = self.daemon_has_projects();
         // Older sessions lead while there are any: the row is cut at the
         // picker's width, and they are what the list is missing.
         let shown = [
@@ -316,9 +296,6 @@ impl App {
         ]
         .into_iter()
         .filter(|action| match action {
-            SessionPickerAction::ToggleRead => keeps_unread,
-            SessionPickerAction::TogglePin => keeps_pins,
-            SessionPickerAction::CycleProject => has_projects,
             SessionPickerAction::ShowOlder => self.session_window.has_older(),
             _ => true,
         });

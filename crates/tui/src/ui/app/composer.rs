@@ -536,9 +536,6 @@ impl App {
         let Some(state) = self.selected.and_then(|id| self.store.sessions.get(&id)) else {
             return Vec::new();
         };
-        let any_client = cookie_agent_client_state::session_actions::daemon_recalls_any_input(
-            self.client.daemon_version(),
-        );
         let mut entries = state
             .pending_inputs
             .iter()
@@ -548,7 +545,6 @@ impl App {
                 accepted_at: input.admitted_at,
                 preview: input.text.clone(),
                 author: self.input_author(input.origin.as_ref()),
-                any_client,
             })
             .collect::<Vec<_>>();
         entries.extend(
@@ -562,7 +558,6 @@ impl App {
                     accepted_at: queued.queued_at,
                     preview: crate::state::user_content_text(&queued.content),
                     author: self.input_author(queued.origin.as_ref()),
-                    any_client,
                 }),
         );
         for item in &state.transcript {
@@ -595,7 +590,6 @@ impl App {
                     summary.as_deref(),
                 ),
                 author: None,
-                any_client,
             });
         }
         // Steered inputs reach the model before any queued run starts, so
@@ -722,9 +716,9 @@ impl App {
             .max();
         self.hit_map.queue_entries = (0..line_count)
             .map(|index| {
-                let (kind, recall_seq) = match pending.get(index).filter(|_| index < shown) {
-                    Some(entry) => (entry.kind, entry.recallable().then_some(entry.seq)),
-                    None => (QueueEntryKind::Overflow, newest_own),
+                let recall_seq = match pending.get(index).filter(|_| index < shown) {
+                    Some(entry) => entry.recallable().then_some(entry.seq),
+                    None => newest_own,
                 };
                 QueueEntryHit {
                     rect: Rect::new(
@@ -734,7 +728,6 @@ impl App {
                         1,
                     ),
                     index,
-                    kind,
                     recall_seq,
                 }
             })
@@ -844,9 +837,6 @@ impl App {
                 Ok(SessionRecallInputResult::Gone) => {
                     RpcUpdate::Notice("that message is no longer pending".to_owned())
                 }
-                Ok(SessionRecallInputResult::NotOwner) => RpcUpdate::Notice(
-                    "only the client that sent a message can recall it".to_owned(),
-                ),
                 Err(error) => RpcUpdate::failure(&error),
             };
             let _ = updates.send(update);

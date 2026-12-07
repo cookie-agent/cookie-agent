@@ -1691,9 +1691,7 @@ starts it, and one that wants OAuth then asks for the sign-in. The page is its o
 server sends the browser back to the page's address with `?oauth=callback`,
 for example `https://<host>.<tailnet>.ts.net/?oauth=callback`. The daemon
 keeps the PKCE verifier and exchanges the code; the tokens never reach the
-page. Only the daemon's own (global) servers can sign in, and only with a
-daemon of client protocol 1.11 or later; an older daemon's servers say to
-run `cookie mcp auth <server>` instead.
+page. Only the daemon's own (global) servers can sign in.
 
 - **Sign in** opens the authorization page in a new tab. If the browser
   blocks the tab, the page goes there itself.

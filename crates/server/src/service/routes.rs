@@ -9,18 +9,16 @@ use cookie_agent_protocol::{
     McpServerMutationResult, McpServerNameParams, McpServerPersistParams, McpServerReconnectParams,
     McpServerSetEnabledParams, ProviderConnectParams, ProviderConnectResult,
     ProviderDisconnectParams, ProviderDisconnectResult, RunCancelParams, RunCancelResult,
-    RunStartParams, RunStartResult, RunSteerParams, RunSteerResult, RuntimeSnapshotGetParams,
-    RuntimeSnapshotResult, SessionChildrenParams, SessionChildrenResult, SessionCompactParams,
-    SessionCompactResult, SessionCreateParams, SessionCreateResult, SessionForkParams,
-    SessionForkResult, SessionGetParams, SessionGetResult, SessionGoalGetParams,
+    RunStartParams, RunStartResult, RuntimeSnapshotGetParams, RuntimeSnapshotResult,
+    SessionCompactParams, SessionCompactResult, SessionCreateParams, SessionCreateResult,
+    SessionForkParams, SessionForkResult, SessionGetParams, SessionGetResult, SessionGoalGetParams,
     SessionGoalGetResult, SessionGoalLifecycleParams, SessionGoalLifecycleResult,
     SessionGoalSetParams, SessionGoalSetResult, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionProducersParams,
-    SessionProducersResult, SessionRecallInputParams, SessionRecallInputResult,
-    SessionRenameParams, SessionRenameResult, SessionResumeParams, SessionResumeResult,
-    SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
+    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRecallInputParams,
+    SessionRecallInputResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
+    SessionResumeResult, SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
     SessionSetPermissionModeResult, SessionSubmitInputParams, SessionSubmitInputResult,
     SessionTreeParams, SessionTreeResult, SessionTreeUsageResult, SessionUsageParams,
     SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult,
@@ -53,7 +51,6 @@ impl ServerProtocol for Server {
         self.start_forward_notifications(context.clone());
         self.start_files_op_notifications(context.clone());
         self.start_push_notifications(context.clone());
-        self.start_restart_notifications(context.clone());
         self.start_background_notifications(context.clone());
         self.start_upload_cleanup(&context);
         self.start_engine_event_notifications(context);
@@ -185,16 +182,6 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
-    async fn session_producers(
-        &self,
-        params: SessionProducersParams,
-    ) -> Result<SessionProducersResult> {
-        self.engine
-            .session_producers(params)
-            .await
-            .map_err(protocol_fault)
-    }
-
     async fn session_usage(&self, params: SessionUsageParams) -> Result<SessionUsageResult> {
         self.engine
             .session_usage(params.session_id)
@@ -208,18 +195,6 @@ impl ServerProtocol for Server {
         self.engine
             .session_tree_usage(params.session_id)
             .map_err(|error| RpcFault::session_tree_usage(error).into())
-    }
-
-    async fn session_children(
-        &self,
-        params: SessionChildrenParams,
-    ) -> Result<SessionChildrenResult> {
-        Ok(SessionChildrenResult {
-            children: self
-                .engine
-                .children(params.session_id)
-                .map_err(protocol_fault)?,
-        })
     }
 
     async fn session_tree(&self, params: SessionTreeParams) -> Result<SessionTreeResult> {
@@ -618,17 +593,6 @@ impl ServerProtocol for Server {
             }
             Err(error) => Err(engine_fault(error).into()),
         }
-    }
-
-    async fn steer_run(
-        &self,
-        params: RunSteerParams,
-        context: &ServerContext,
-    ) -> Result<RunSteerResult> {
-        self.engine
-            .steer(params.run_id, params.content, context.client_origin())
-            .await
-            .map_err(protocol_fault)
     }
 
     async fn submit_input(
@@ -1662,17 +1626,6 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::OnboardingStatus> {
         Ok(crate::onboarding::status_to_wire(
             self.engine.onboarding_state(),
-        ))
-    }
-
-    async fn preview_onboarding(
-        &self,
-        params: cookie_agent_protocol::OnboardingPreviewParams,
-    ) -> Result<cookie_agent_protocol::OnboardingPreviewResult> {
-        // There is no starter kit since client protocol 1.56.0.
-        let _ = params;
-        Err(protocol_fault(
-            cookie_agent_engine::EngineError::NoStarterKit,
         ))
     }
 
