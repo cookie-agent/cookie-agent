@@ -41,7 +41,7 @@ use cookie_agent_protocol::{
     ApprovalReasonCode, ApprovalRequest, AssistantToolCallRef, InternalAgentKind, Open,
     ReviewerAgentsMd, ReviewerAttachment, ReviewerCursor, ReviewerEntry, ReviewerEpoch,
     ReviewerInherited, ReviewerMessage, ReviewerOmitted, ReviewerOpenCall, ReviewerRun,
-    ReviewerTurn, ReviewerVerdict, RunId, StoredEvent, ToolCallId,
+    ReviewerTurn, ReviewerVerdict, RunId, SessionId, StoredEvent, ToolCallId,
 };
 use serde_json::Value;
 
@@ -103,6 +103,8 @@ pub(in crate::runtime) struct Gatherer<'a> {
     turns: Option<TurnLookup<'a>>,
     reviews: Option<Reviews>,
     current: Option<ApprovalId>,
+    /// The reviewed session's parent, whose messages are its instructions.
+    parent: Option<SessionId>,
 }
 
 impl<'a> Gatherer<'a> {
@@ -125,6 +127,7 @@ impl<'a> Gatherer<'a> {
             turns,
             reviews: Some(Reviews::default()),
             current,
+            parent: None,
         }
     }
 
@@ -140,7 +143,15 @@ impl<'a> Gatherer<'a> {
             turns,
             reviews: None,
             current: None,
+            parent: None,
         }
+    }
+
+    /// The pass with `parent` as the reviewed session's parent.
+    #[must_use]
+    pub(in crate::runtime) fn with_parent(mut self, parent: Option<SessionId>) -> Self {
+        self.parent = parent;
+        self
     }
 
     /// The label `, starts run N` or `, during run N` of an input in `run`.
@@ -267,7 +278,7 @@ impl<'a> Gatherer<'a> {
                 self.cursor
                     .messages
                     .retain(|message| message.message_id != *message_id);
-                if let Some(label) = producer_label(producer_owner) {
+                if let Some(label) = producer_label(producer_owner, self.parent) {
                     self.cursor.messages.push(ReviewerMessage {
                         message_id: *message_id,
                         label,
@@ -491,6 +502,18 @@ impl Prepared {
         self.turn.epoch.is_some().then_some(self.turn)
     }
 
+    /// Whether the turn starts an epoch, a fresh conversation.
+    #[must_use]
+    pub(in crate::runtime) fn starts_epoch(&self) -> bool {
+        self.turn.epoch.is_some()
+    }
+
+    /// Where the next review reads on from.
+    #[must_use]
+    pub(in crate::runtime) fn cut_seq(&self) -> u64 {
+        self.turn.cut_seq
+    }
+
     /// The turn the reviewer's log records for `verdict`, which the session's
     /// log evaluated at `evaluated_seq`.
     #[must_use]
@@ -526,6 +549,15 @@ pub(in crate::runtime) struct Review<'a> {
     pub(in crate::runtime) call: Option<&'a CallFacts>,
     pub(in crate::runtime) turns: Option<TurnLookup<'a>>,
     pub(in crate::runtime) bounds: Bounds,
+    /// The reviewed session's parent, for a delegated session.
+    pub(in crate::runtime) parent: Option<SessionId>,
+    /// The input tokens the provider reported for the thread's last turn,
+    /// which held everything but that turn's verdict: when known, the window
+    /// check counts from it rather than from the estimate alone.
+    pub(in crate::runtime) measured: Option<usize>,
+    /// Start an epoch whatever the estimate says: the provider refused the
+    /// thread as over its context.
+    pub(in crate::runtime) force_epoch: bool,
 }
 
 impl Review<'_> {
@@ -552,7 +584,7 @@ impl Review<'_> {
             }
             .prepare(events);
         }
-        let mut gatherer = Gatherer::from_cursor(&last.cursor, self.turns);
+        let mut gatherer = Gatherer::from_cursor(&last.cursor, self.turns).with_parent(self.parent);
         for event in events {
             if event.seq > last.cut_seq && event.seq <= self.cut {
                 gatherer.observe(&event);
@@ -581,13 +613,16 @@ impl Review<'_> {
             &attachments,
             Since::Delta(messages),
         ));
-        let used = self.bounds.system_tokens
+        let estimated = self.bounds.system_tokens
             + self
                 .thread
                 .iter()
                 .map(|turn| estimate_tokens(&turn.request) + estimate_tokens(&turn.verdict))
                 .sum::<usize>();
-        if used + estimate_tokens(&text) <= self.bounds.window {
+        let used = self.measured.map_or(estimated, |measured| {
+            estimated.max(measured + estimate_tokens(&last.verdict))
+        });
+        if !self.force_epoch && used + estimate_tokens(&text) <= self.bounds.window {
             return Prepared {
                 conversation: Conversation {
                     reviews: self
@@ -648,7 +683,8 @@ impl Review<'_> {
         unrecorded: &ReviewerTurn,
         events: impl IntoIterator<Item = Arc<StoredEvent>>,
     ) -> Prepared {
-        let mut gatherer = Gatherer::from_cursor(&unrecorded.cursor, self.turns);
+        let mut gatherer =
+            Gatherer::from_cursor(&unrecorded.cursor, self.turns).with_parent(self.parent);
         for event in events {
             if event.seq > unrecorded.cut_seq && event.seq <= self.cut {
                 gatherer.observe(&event);
@@ -682,7 +718,8 @@ impl Review<'_> {
     /// session's log, carrying the last verdicts it records.
     fn first(&self, events: impl IntoIterator<Item = Arc<StoredEvent>>) -> Prepared {
         let mut gatherer =
-            Gatherer::from_start(self.inherited, Some(self.request.approval_id()), self.turns);
+            Gatherer::from_start(self.inherited, Some(self.request.approval_id()), self.turns)
+                .with_parent(self.parent);
         for event in events {
             if event.seq <= self.cut {
                 gatherer.observe(&event);

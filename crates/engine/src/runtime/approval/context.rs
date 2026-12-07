@@ -39,7 +39,7 @@ pub(in crate::runtime) use reference::render;
 
 use cookie_agent_protocol::{
     ApprovalInternalDecisionKind, ApprovalRequest, PermissionAction, ProducerOwner, RunId,
-    StoredEvent, ToolSource, ToolTerminationOutcome,
+    SessionId, StoredEvent, ToolSource, ToolTerminationOutcome,
 };
 use serde_json::Value;
 
@@ -355,9 +355,18 @@ enum Since {
     Delta(usize),
 }
 
+/// The label of the parent agent's word to a subagent: its delegation
+/// instructions and the messages it sends later. It carries the user's
+/// authority (the user, 2026-12-07).
+const PARENT_LABEL: &str = "[instructions from the parent agent]";
+
 /// Whether a rendered message carries the user's authority.
 fn has_authority(text: &str) -> bool {
-    text.starts_with("[user] ") || text.starts_with("[scheduled prompt ")
+    text.starts_with("[user] ")
+        || text.starts_with("[scheduled prompt ")
+        || text
+            .strip_prefix(PARENT_LABEL)
+            .is_some_and(|rest| rest.starts_with(' '))
 }
 
 /// Where each attachment of the log runs: its runtime, its kind, and its
@@ -637,7 +646,7 @@ pub(in crate::runtime) fn delegation_prompt(event: &StoredEvent) -> Option<Strin
                 .is_some_and(|origin| origin.as_str() == DELEGATION_ORIGIN) =>
         {
             Some(format!(
-                "[instructions from the parent agent] {}\n{}",
+                "{PARENT_LABEL} {}\n{}",
                 timestamp_label(event.timestamp),
                 escape_untrusted(&cap_tokens(&content.as_plain_text(), MESSAGE_TOKEN_CAP))
             ))
@@ -656,7 +665,7 @@ fn timestamp_label(timestamp: jiff::Timestamp) -> String {
 fn input_label(origin: Option<&str>) -> String {
     match origin {
         Some(origin) if origin == "user" || origin.starts_with("client:") => "[user]".to_owned(),
-        Some(DELEGATION_ORIGIN) => "[instructions from the parent agent]".to_owned(),
+        Some(DELEGATION_ORIGIN) => PARENT_LABEL.to_owned(),
         Some(origin) => format!("[{origin}]"),
         None => "[input of unknown origin]".to_owned(),
     }
@@ -664,8 +673,9 @@ fn input_label(origin: Option<&str>) -> String {
 
 /// The label of a producer message the agent received, or `None` for one
 /// the conversation leaves out: a background tool's or a delegation's
-/// result is output, and a goal reminder is the engine's.
-fn producer_label(owner: &ProducerOwner) -> Option<String> {
+/// result is output, and a goal reminder is the engine's. A message from
+/// `parent`, the reviewed session's parent, is the parent's instructions.
+fn producer_label(owner: &ProducerOwner, parent: Option<SessionId>) -> Option<String> {
     match owner {
         ProducerOwner::External { source, name } => {
             Some(match (source.cron_job(), source.webhook_id()) {
@@ -673,6 +683,9 @@ fn producer_label(owner: &ProducerOwner) -> Option<String> {
                 (None, Some(webhook)) => format!("[webhook event {webhook}]"),
                 (None, None) => format!("[message from {} {}]", source.as_str(), name.as_str()),
             })
+        }
+        ProducerOwner::Agent { session_id } if parent == Some(*session_id) => {
+            Some(PARENT_LABEL.to_owned())
         }
         ProducerOwner::Agent { session_id } => Some(format!("[message from agent {session_id}]")),
         ProducerOwner::Subagent { session_id } => {

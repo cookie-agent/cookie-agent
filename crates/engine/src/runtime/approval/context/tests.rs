@@ -868,16 +868,17 @@ fn the_message_budget_keeps_the_task_and_the_newest_messages() {
         system_tokens: 0,
     };
     let request = render(&log.events, None, approval, bounds).unwrap().request;
+    // The parent's instructions carry the user's authority, so they are the
+    // first of the three kept.
     for kept in [
         "parent instructions",
         "message 00 ",
         "message 01 ",
-        "message 02 ",
         "message 39 ",
     ] {
         assert!(request.contains(kept), "{kept}");
     }
-    assert!(!request.contains("message 03 "));
+    assert!(!request.contains("message 02 "));
     let omitted = request
         .split("[… ")
         .nth(1)
@@ -891,7 +892,7 @@ fn the_message_budget_keeps_the_task_and_the_newest_messages() {
     // Down to half the 6,000-token budget, each message taking ~208.
     assert!(kept * 208 <= 3_000 + 208, "{kept}");
     assert!(
-        request.find("message 02 ").unwrap() < request.find("earlier messages omitted").unwrap()
+        request.find("message 01 ").unwrap() < request.find("earlier messages omitted").unwrap()
     );
     assert!(
         request.find("earlier messages omitted").unwrap() < request.find("message 39 ").unwrap()
@@ -1158,6 +1159,9 @@ fn a_session_with_no_reviewer_log_starts_one_with_a_fresh_turn_carrying_its_verd
         call: None,
         turns: Some(&turns),
         bounds: ROOMY,
+        parent: None,
+        measured: None,
+        force_epoch: false,
     }
     .prepare(log.events.clone());
     assert!(prepared.conversation.reviews.is_empty());
@@ -1300,6 +1304,9 @@ fn a_review_that_waited_for_a_later_cut_does_not_move_the_position_back() {
                 call: None,
                 turns: Some(&turns),
                 bounds: ROOMY,
+                parent: None,
+                measured: None,
+                force_epoch: false,
             }
             .prepare(
                 log.events

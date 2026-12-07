@@ -133,6 +133,7 @@ impl Engine {
                     tools: Vec::new(),
                     reject_non_text: false,
                     accept: None,
+                    stop_on_context_length: false,
                 },
                 InternalAgentExecution {
                     cancellation,

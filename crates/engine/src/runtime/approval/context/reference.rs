@@ -434,7 +434,7 @@ fn gather(events: &[Arc<StoredEvent>], current: ApprovalId) -> LogFacts {
             }
             Event::ProducerMessageConsumed { message_id, run_id } => {
                 if let Some((owner, body)) = producer_bodies.get(message_id)
-                    && let Some(label) = producer_label(owner)
+                    && let Some(label) = producer_label(owner, None)
                 {
                     let when = run_label(Some(*run_id), &run_ordinals, &mut runs_with_input);
                     facts.entries.push(Positioned {

@@ -94,6 +94,9 @@ fn measure_a_review() {
             call: call.as_ref(),
             turns: Some(&lookup),
             bounds,
+            parent: None,
+            measured: None,
+            force_epoch: false,
         }
         .prepare(events)
     };
@@ -164,6 +167,9 @@ fn measure_a_review() {
         call: call.as_ref(),
         turns: Some(&lookup),
         bounds,
+        parent: None,
+        measured: None,
+        force_epoch: false,
     }
     .prepare(delta);
     let ours = read + started.elapsed();

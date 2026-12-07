@@ -692,7 +692,7 @@ What the reviewer sees, in log order:
 | A message from a person in a client | `[user]` | yes |
 | A cron job's prompt | `[scheduled prompt <job>]` | yes |
 | The project's `AGENTS.md` | `[project instructions]` | yes |
-| A parent agent's instructions to a subagent | `[instructions from the parent agent]` | no |
+| A parent agent's instructions to a subagent: its delegation prompt and its later `send_message`s | `[instructions from the parent agent]` | yes |
 | Another agent's `send_message`, a subagent's report | `[message from agent <session>]`, `[report from subagent <session>]` | no |
 | A tool call that finished, with its outcome (`completed`, `failed`, `denied`, `cancelled`) and summarised arguments | `[tool call]` | no |
 | Your answer to a call the reviewer passed to you | `[user decision]` | — |

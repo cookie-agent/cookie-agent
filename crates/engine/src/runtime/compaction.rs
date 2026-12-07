@@ -759,6 +759,7 @@ impl Engine {
                         tools: input.tools.to_vec(),
                         reject_non_text: true,
                         accept: None,
+                        stop_on_context_length: false,
                     },
                     InternalAgentExecution {
                         cancellation: input.cancellation,
@@ -789,6 +790,7 @@ impl Engine {
                             tools: input.tools.to_vec(),
                             reject_non_text: true,
                             accept: None,
+                            stop_on_context_length: false,
                         },
                         InternalAgentExecution {
                             cancellation: input.cancellation,
@@ -824,6 +826,7 @@ impl Engine {
                             tools: Vec::new(),
                             reject_non_text: true,
                             accept: None,
+                            stop_on_context_length: false,
                         },
                         InternalAgentExecution {
                             cancellation: input.cancellation,

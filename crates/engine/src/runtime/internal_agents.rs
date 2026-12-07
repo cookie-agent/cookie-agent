@@ -64,6 +64,8 @@ pub(crate) struct InternalAgentTextResult {
     pub(crate) invocation_id: InternalAgentInvocationId,
     pub(crate) internal_run_id: InternalAgentRunId,
     pub(crate) text: String,
+    /// The input tokens the provider reported for the request that answered.
+    pub(crate) input_tokens: Option<u64>,
 }
 
 pub(crate) struct InternalAgentHistoryInput {
@@ -74,6 +76,10 @@ pub(crate) struct InternalAgentHistoryInput {
     /// Whether a reply is usable. One it refuses fails like a model error:
     /// the next model is tried, and the failure records the reply.
     pub(crate) accept: Option<fn(&str) -> bool>,
+    /// A model that finds the input over its context ends the run with a
+    /// `ContextLength` error instead of falling back, so the caller can shrink
+    /// the input and try again.
+    pub(crate) stop_on_context_length: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -123,6 +129,7 @@ impl Engine {
             input_digest: Sha256Digest::of_bytes(input.summary_source.as_bytes()),
         };
         let mut previous_backend = None;
+        let mut stopped_on_context = false;
         let mut last_failure = InternalAgentFailure {
             code: safe_code("agent_unavailable"),
             message: safe_error("no frozen internal model is available"),
@@ -238,6 +245,7 @@ impl Engine {
                         completed.finish.usage.clone(),
                         &completed.message.content,
                     );
+                    let input_tokens = usage.input_tokens;
                     let resolved_model = wire_model(binding);
                     let estimated_cost_pico_usd = crate::usage::estimated_cost_pico_usd(
                         &resolved_model,
@@ -335,10 +343,12 @@ impl Engine {
                         invocation_id,
                         internal_run_id,
                         text: output,
+                        input_tokens,
                     });
                 }
                 Err(error) => {
-                    only_context_failures &= error.kind == oven_sdk::ModelErrorKind::ContextLength;
+                    let context_length = error.kind == oven_sdk::ModelErrorKind::ContextLength;
+                    only_context_failures &= context_length;
                     if super::model_loop::is_thinking_binding_mismatch(&error) {
                         binding_failure = Some(error.clone());
                     } else {
@@ -351,6 +361,10 @@ impl Engine {
                         model_error: Some(model_error_summary(&error)),
                     };
                     previous_backend = Some(backend);
+                    if context_length && input.stop_on_context_length {
+                        stopped_on_context = true;
+                        break;
+                    }
                 }
             }
         }
@@ -392,7 +406,9 @@ impl Engine {
         {
             return Err(error.into());
         }
-        if kind == InternalAgentKind::ContextCompaction && only_context_failures {
+        if stopped_on_context
+            || (kind == InternalAgentKind::ContextCompaction && only_context_failures)
+        {
             return Err(ModelError::new(
                 oven_sdk::ModelErrorKind::ContextLength,
                 "internal agent input exceeds the available model context",

@@ -133,6 +133,10 @@ pub(crate) struct ApprovalRuntimeState {
     /// memory or being deleted, forgets the turn ([`Engine::forget_reviews`]):
     /// a log opened again counts its cuts from zero.
     pub(crate) unrecorded: Mutex<HashMap<SessionId, (u64, cookie_agent_protocol::ReviewerTurn)>>,
+    /// The input tokens the provider reported for a session's last recorded
+    /// reviewer turn, by that turn's cut: the next review's window check
+    /// counts from it. Kept in memory only; a restart estimates again.
+    pub(crate) measured: Mutex<HashMap<SessionId, (u64, u64)>>,
 }
 
 /// A review's turn, to record in the reviewer's log once the session's log
@@ -145,6 +149,8 @@ pub(crate) struct PendingReviewTurn {
     /// How many cuts the session's log had when the review read it: a revert
     /// since leaves the turn out.
     cuts: u64,
+    /// The input tokens the provider reported for the review.
+    input_tokens: Option<u64>,
 }
 
 impl Engine {
@@ -541,50 +547,67 @@ impl Engine {
                 .or_default(),
         );
         let guard = gate.lock_owned().await;
-        let Ok(prepared) = self.prepare_review(session, policy, request) else {
-            return (ReviewOutcome::Failed, None);
-        };
-        let Some((prepared, create, cuts, system)) = prepared else {
-            return (ReviewOutcome::Failed, None);
-        };
-        let history = prepared.conversation.history(system);
-        let summary_source = prepared.conversation.request.clone();
-        let result = self
-            .run_internal_history_agent(
-                active.session,
-                Some(run),
-                InternalAgentKind::Approval,
-                policy,
-                InternalAgentHistoryInput {
-                    history,
-                    summary_source,
-                    tools: Vec::new(),
-                    reject_non_text: true,
-                    accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
-                },
-                InternalAgentExecution {
-                    cancellation: &active.cancellation,
-                    actor_direct: false,
-                },
-            )
-            .await;
-        let pending = PendingReviewTurn {
-            _review: guard,
-            prepared,
-            create,
-            cuts,
-        };
-        let outcome = match result {
-            Ok(result) => approval_context::parse_verdict(&result.text).map_or(
-                ReviewOutcome::Failed,
-                |verdict| ReviewOutcome::Verdict {
-                    decision: verdict.decision,
-                    reason: verdict.reason,
-                },
-            ),
-            Err(_) => ReviewOutcome::Failed,
-        };
-        (outcome, Some(pending))
+        // A delta the provider refuses as over its context starts an epoch
+        // and goes to the same model again, as a model turn compacts and
+        // retries (approval reviewer spec section 6).
+        let mut force_epoch = false;
+        loop {
+            let Ok(prepared) = self.prepare_review(session, policy, request, force_epoch) else {
+                return (ReviewOutcome::Failed, None);
+            };
+            let Some((prepared, create, cuts, system)) = prepared else {
+                return (ReviewOutcome::Failed, None);
+            };
+            let retry_on_context = !prepared.starts_epoch();
+            let history = prepared.conversation.history(system);
+            let summary_source = prepared.conversation.request.clone();
+            let result = self
+                .run_internal_history_agent(
+                    active.session,
+                    Some(run),
+                    InternalAgentKind::Approval,
+                    policy,
+                    InternalAgentHistoryInput {
+                        history,
+                        summary_source,
+                        tools: Vec::new(),
+                        reject_non_text: true,
+                        accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
+                        stop_on_context_length: retry_on_context,
+                    },
+                    InternalAgentExecution {
+                        cancellation: &active.cancellation,
+                        actor_direct: false,
+                    },
+                )
+                .await;
+            if retry_on_context
+                && matches!(&result, Err(EngineError::Model(error))
+                    if error.kind == oven_sdk::ModelErrorKind::ContextLength)
+            {
+                force_epoch = true;
+                continue;
+            }
+            let input_tokens = result.as_ref().ok().and_then(|result| result.input_tokens);
+            let pending = PendingReviewTurn {
+                _review: guard,
+                prepared,
+                create,
+                cuts,
+                input_tokens,
+            };
+            let outcome = match result {
+                Ok(result) => approval_context::parse_verdict(&result.text).map_or(
+                    ReviewOutcome::Failed,
+                    |verdict| ReviewOutcome::Verdict {
+                        decision: verdict.decision,
+                        reason: verdict.reason,
+                    },
+                ),
+                Err(_) => ReviewOutcome::Failed,
+            };
+            return (outcome, Some(pending));
+        }
     }
 
     /// What the review of `request` sends, from the reviewer's log and the
@@ -597,6 +620,7 @@ impl Engine {
         session: &crate::session::SessionProjection,
         policy: &FrozenInternalAgentPolicy,
         request: &ApprovalRequest,
+        force_epoch: bool,
     ) -> Result<Option<(approval_context::thread::Prepared, bool, u64, String)>, EngineError> {
         let session_id = session.meta.session_id;
         let log = self.inner.store.log(session_id)?;
@@ -630,6 +654,18 @@ impl Engine {
             }
             None => Vec::new(),
         };
+        // What the provider counted for the thread's last turn, while the
+        // thread still ends with the turn it was counted for.
+        let measured = thread.last().and_then(|last| {
+            self.inner
+                .approvals
+                .measured
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&session_id)
+                .filter(|(cut, _)| *cut == last.cut_seq)
+                .and_then(|(_, tokens)| usize::try_from(*tokens).ok())
+        });
         // A first turn sent and not recorded since, of this log as it stands.
         let unrecorded = thread
             .is_empty()
@@ -687,6 +723,14 @@ impl Engine {
             call: call.as_ref(),
             turns: Some(&turns),
             bounds,
+            parent: match &session.meta.origin {
+                SessionOrigin::Delegated {
+                    parent_session_id, ..
+                } => Some(*parent_session_id),
+                _ => None,
+            },
+            measured,
+            force_epoch,
         };
         // The delta after the last turn's cut, from the nearest point the log
         // can read from; a log's first turn passes over the whole log once.
@@ -717,6 +761,7 @@ impl Engine {
             prepared,
             create,
             cuts,
+            input_tokens: _,
         } = pending;
         if !create
             || self
@@ -753,6 +798,12 @@ impl Engine {
             .retain(|session, _| !sessions.contains(session));
         self.inner
             .approvals
+            .measured
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|session, _| !sessions.contains(session));
+        self.inner
+            .approvals
             .reviews
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -775,6 +826,7 @@ impl Engine {
             prepared,
             create,
             cuts,
+            input_tokens,
         } = pending;
         if self
             .inner
@@ -790,6 +842,7 @@ impl Engine {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&session);
+        let cut_seq = prepared.cut_seq();
         let payload = Event::ReviewerTurnRecorded {
             turn: Box::new(prepared.record(verdict, evaluated_seq)),
         };
@@ -801,10 +854,25 @@ impl Engine {
         } else {
             self.inner.store.append_reviewer(session, payload).map(drop)
         };
-        if let Err(error) = recorded {
-            eprintln!(
-                "cookie-agent: session {session}: the reviewer's turn was not recorded: {error}"
-            );
+        let mut measured = self
+            .inner
+            .approvals
+            .measured
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match (recorded, input_tokens) {
+            (Ok(()), Some(tokens)) => {
+                measured.insert(session, (cut_seq, tokens));
+            }
+            (Ok(()), None) => {
+                measured.remove(&session);
+            }
+            (Err(error), _) => {
+                measured.remove(&session);
+                eprintln!(
+                    "cookie-agent: session {session}: the reviewer's turn was not recorded: {error}"
+                );
+            }
         }
     }
 
