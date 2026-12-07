@@ -731,6 +731,13 @@ impl Engine {
             },
             measured,
             force_epoch,
+            kept_reviews: self
+                .inner
+                .config
+                .load()
+                .runtime
+                .approval
+                .kept_review_count(),
         };
         // The delta after the last turn's cut, from the nearest point the log
         // can read from; a log's first turn passes over the whole log once.
@@ -843,16 +850,22 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&session);
         let cut_seq = prepared.cut_seq();
-        let payload = Event::ReviewerTurnRecorded {
-            turn: Box::new(prepared.record(verdict, evaluated_seq)),
-        };
+        let payloads = prepared
+            .record_all(verdict, evaluated_seq)
+            .into_iter()
+            .map(|turn| Event::ReviewerTurnRecorded {
+                turn: Box::new(turn),
+            })
+            .collect::<Vec<_>>();
         let recorded = if create {
             self.inner
                 .store
-                .create_reviewer_log(session, vec![payload])
+                .create_reviewer_log(session, payloads)
                 .map(drop)
         } else {
-            self.inner.store.append_reviewer(session, payload).map(drop)
+            payloads.into_iter().try_for_each(|payload| {
+                self.inner.store.append_reviewer(session, payload).map(drop)
+            })
         };
         let mut measured = self
             .inner

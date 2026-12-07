@@ -97,6 +97,7 @@ fn measure_a_review() {
             parent: None,
             measured: None,
             force_epoch: false,
+            kept_reviews: 0,
         }
         .prepare(events)
     };
@@ -170,6 +171,7 @@ fn measure_a_review() {
         parent: None,
         measured: None,
         force_epoch: false,
+        kept_reviews: 0,
     }
     .prepare(delta);
     let ours = read + started.elapsed();

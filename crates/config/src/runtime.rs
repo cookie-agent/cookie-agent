@@ -1212,6 +1212,11 @@ pub struct ApprovalConfig {
     /// when the next review would not fit. At most zero: the model's window.
     #[serde(default = "default_reviewer_context_tokens")]
     pub max_context_tokens: i64,
+    /// How many of its last reviews the approval reviewer keeps as sent
+    /// when its conversation starts over, within half its window. At most
+    /// zero: none, and the whole conversation is rendered afresh.
+    #[serde(default = "default_kept_reviews")]
+    pub kept_reviews: i64,
 }
 
 impl Default for ApprovalConfig {
@@ -1221,12 +1226,17 @@ impl Default for ApprovalConfig {
             cache_ttl: ApprovalCacheTtl::default(),
             default_mode: DefaultPermissionMode::default(),
             max_context_tokens: default_reviewer_context_tokens(),
+            kept_reviews: default_kept_reviews(),
         }
     }
 }
 
 const fn default_reviewer_context_tokens() -> i64 {
-    64_000
+    32_000
+}
+
+const fn default_kept_reviews() -> i64 {
+    5
 }
 
 impl ApprovalConfig {
@@ -1236,6 +1246,12 @@ impl ApprovalConfig {
         u64::try_from(self.max_context_tokens)
             .ok()
             .filter(|tokens| *tokens > 0)
+    }
+
+    /// `kept_reviews` as a count, zero when at most zero.
+    #[must_use]
+    pub fn kept_review_count(&self) -> usize {
+        usize::try_from(self.kept_reviews).unwrap_or(0)
     }
 }
 

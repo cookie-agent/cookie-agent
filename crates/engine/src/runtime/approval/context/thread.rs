@@ -491,6 +491,9 @@ impl<'a> Gatherer<'a> {
 #[derive(Debug)]
 pub(in crate::runtime) struct Prepared {
     pub(in crate::runtime) conversation: Conversation,
+    /// An epoch's kept reviews, copied into the new epoch as sent before,
+    /// the first with the epoch's opening before its request.
+    retained: Vec<ReviewerTurn>,
     turn: ReviewerTurn,
 }
 
@@ -505,7 +508,7 @@ impl Prepared {
     /// Whether the turn starts an epoch, a fresh conversation.
     #[must_use]
     pub(in crate::runtime) fn starts_epoch(&self) -> bool {
-        self.turn.epoch.is_some()
+        self.turn.epoch.is_some() || !self.retained.is_empty()
     }
 
     /// Where the next review reads on from.
@@ -523,6 +526,19 @@ impl Prepared {
             verdict: verdict.render(),
             ..self.turn
         }
+    }
+
+    /// The turns the reviewer's log records for `verdict`, in order: an
+    /// epoch's kept reviews, then the review's own turn ([`Self::record`]).
+    #[must_use]
+    pub(in crate::runtime) fn record_all(
+        mut self,
+        verdict: &Verdict,
+        evaluated_seq: u64,
+    ) -> Vec<ReviewerTurn> {
+        let mut turns = std::mem::take(&mut self.retained);
+        turns.push(self.record(verdict, evaluated_seq));
+        turns
     }
 }
 
@@ -558,6 +574,9 @@ pub(in crate::runtime) struct Review<'a> {
     /// Start an epoch whatever the estimate says: the provider refused the
     /// thread as over its context.
     pub(in crate::runtime) force_epoch: bool,
+    /// How many of the thread's last reviews an epoch keeps as sent
+    /// (`[approval] kept_reviews`), within half the window.
+    pub(in crate::runtime) kept_reviews: usize,
 }
 
 impl Review<'_> {
@@ -632,6 +651,71 @@ impl Review<'_> {
                         .collect(),
                     request: text.clone(),
                 },
+                retained: Vec::new(),
+                turn: self.turn(text, gatherer.entries, None, gatherer.cursor),
+            };
+        }
+        // An epoch that keeps the last reviews as they were sent: an opening
+        // from what came before them, then those reviews, then this delta.
+        let retained = self.retained_reviews(estimate_tokens(&text));
+        if retained > 0 {
+            let (older, kept_turns) = self.thread.split_at(self.thread.len() - retained);
+            let epoch = self
+                .thread
+                .first()
+                .and_then(|first| first.epoch.clone())
+                .unwrap_or_default();
+            let mut messages = epoch.messages;
+            let mut trajectory = epoch.trajectory;
+            for entry in older.iter().flat_map(|turn| turn.entries.iter().cloned()) {
+                if entry.message {
+                    messages.push(entry);
+                } else {
+                    trajectory.push(entry);
+                }
+            }
+            let verdicts = epoch
+                .verdicts
+                .into_iter()
+                .chain(older.iter().map(|turn| ReviewerVerdict {
+                    cut_seq: turn.cut_seq,
+                    tool: turn.tool.clone(),
+                    verdict: turn.verdict.clone(),
+                }))
+                .collect::<Vec<_>>();
+            let kept = Kept {
+                messages,
+                messages_omitted: epoch.messages_omitted,
+                trajectory,
+                trajectory_omitted: epoch.trajectory_omitted,
+            };
+            let retained_tokens = kept_turns
+                .iter()
+                .map(|turn| estimate_tokens(&turn.request) + estimate_tokens(&turn.verdict))
+                .sum::<usize>();
+            let bounds = Bounds {
+                window: self
+                    .bounds
+                    .window
+                    .saturating_sub(retained_tokens + estimate_tokens(&text)),
+                system_tokens: self.bounds.system_tokens,
+            };
+            let (mut opening, epoch) = self.opening(kept, &verdicts, &gatherer.cursor, bounds);
+            opening.push_str(
+                "This conversation started over: the context above is the session before the reviews that follow, within its budgets.\n\n",
+            );
+            let mut copies = kept_turns.to_vec();
+            copies[0].request = format!("{opening}{}", copies[0].request);
+            copies[0].epoch = Some(epoch);
+            return Prepared {
+                conversation: Conversation {
+                    reviews: copies
+                        .iter()
+                        .map(|turn| (turn.request.clone(), turn.verdict.clone()))
+                        .collect(),
+                    request: text.clone(),
+                },
+                retained: copies,
                 turn: self.turn(text, gatherer.entries, None, gatherer.cursor),
             };
         }
@@ -792,6 +876,28 @@ impl Review<'_> {
         }
     }
 
+    /// How many of the thread's last reviews an epoch keeps as sent: at most
+    /// `kept_reviews`, never the epoch's own first turn (which holds the
+    /// earlier opening), and only while they and `delta_tokens` fit half the
+    /// window, leaving the rest to the opening.
+    fn retained_reviews(&self, delta_tokens: usize) -> usize {
+        let room = self
+            .bounds
+            .window
+            .saturating_sub(self.bounds.system_tokens + delta_tokens)
+            / 2;
+        let mut used = 0;
+        let mut count = 0;
+        for turn in self.thread.iter().skip(1).rev().take(self.kept_reviews) {
+            used += estimate_tokens(&turn.request) + estimate_tokens(&turn.verdict);
+            if used > room {
+                break;
+            }
+            count += 1;
+        }
+        count
+    }
+
     /// A fresh turn from `kept`, within the budgets, carrying the last of
     /// `verdicts`: the first turn of an epoch.
     fn fresh(
@@ -801,6 +907,33 @@ impl Review<'_> {
         cursor: ReviewerCursor,
         since: Since,
     ) -> Prepared {
+        let (mut text, epoch) = self.opening(kept, verdicts, &cursor, self.bounds);
+        let attachments = attachments_of(&cursor);
+        text.push_str(&request_block(
+            Some(self.request),
+            self.call,
+            &attachments,
+            since,
+        ));
+        Prepared {
+            conversation: Conversation {
+                reviews: Vec::new(),
+                request: text.clone(),
+            },
+            retained: Vec::new(),
+            turn: self.turn(text, Vec::new(), Some(epoch), cursor),
+        }
+    }
+
+    /// An epoch's opening from `kept` within `bounds`, carrying the last of
+    /// `verdicts`, and what the epoch keeps for later ones.
+    fn opening(
+        &self,
+        kept: Kept,
+        verdicts: &[ReviewerVerdict],
+        cursor: &ReviewerCursor,
+        bounds: Bounds,
+    ) -> (String, ReviewerEpoch) {
         let carried = &verdicts[verdicts.len().saturating_sub(CARRIED_VERDICTS)..];
         let carried_entries = carried
             .iter()
@@ -818,11 +951,8 @@ impl Review<'_> {
                 )
             })
             .collect::<Vec<_>>();
-        let (messages, messages_marker, messages_omitted) = budget_messages(
-            &kept.messages,
-            kept.messages_omitted,
-            self.bounds.messages(),
-        );
+        let (messages, messages_marker, messages_omitted) =
+            budget_messages(&kept.messages, kept.messages_omitted, bounds.messages());
         let mut trajectory = kept
             .trajectory
             .iter()
@@ -841,7 +971,7 @@ impl Review<'_> {
             &trajectory,
             usize::try_from(kept.trajectory_omitted).unwrap_or(usize::MAX),
             unknown_before,
-            self.bounds.trajectory(),
+            bounds.trajectory(),
         );
 
         let agents_md = match &cursor.inherited {
@@ -893,17 +1023,10 @@ impl Review<'_> {
             text.push_str("[nothing new]\n");
         }
         text.push_str("</context>\n\n");
-        let attachments = attachments_of(&cursor);
-        text.push_str(&request_block(
-            Some(self.request),
-            self.call,
-            &attachments,
-            since,
-        ));
         let (trajectory, trajectory_omitted) = hold_trajectory(
             kept.trajectory,
             kept.trajectory_omitted,
-            self.bounds.trajectory(),
+            bounds.trajectory(),
         );
         let epoch = ReviewerEpoch {
             messages,
@@ -912,13 +1035,7 @@ impl Review<'_> {
             trajectory_omitted,
             verdicts: carried.to_vec(),
         };
-        Prepared {
-            conversation: Conversation {
-                reviews: Vec::new(),
-                request: text.clone(),
-            },
-            turn: self.turn(text, Vec::new(), Some(epoch), cursor),
-        }
+        (text, epoch)
     }
 }
 

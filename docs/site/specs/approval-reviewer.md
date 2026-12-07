@@ -374,7 +374,8 @@ strings. The current flow does not escape the user message (section 10, d).
 
 The reviewer's **window** is the reviewer model's context window from the
 catalog (128,000 tokens when unknown), at most `[approval]
-max_context_tokens` (64,000 by default; at most zero for no cap), minus its
+max_context_tokens` (32,000 by default since 2026-12-07, 64,000 before; at
+most zero for no cap), minus its
 output reserve (the agent's `max_output_tokens`, or 4,000) and a 2,000-token
 margin. Token counts are the engine's estimates.
 
@@ -397,6 +398,14 @@ compaction does:
   starts an epoch and sends it to the same model again, then falls back as
   usual if that fails too. A turn that already starts an epoch falls back
   directly.
+- **An epoch keeps the last reviews as sent** (`[approval] kept_reviews`, 5).
+  Instead of rendering everything afresh, the epoch keeps the thread's last
+  reviews, never its own first turn, as many as fit half the window: the
+  opening, rendered from what came before them within the budgets left after
+  them, goes before the first kept review's request, and the delta of the
+  review that started the epoch follows them. The log records copies of the
+  kept turns, the first marking the epoch, then the new turn, so the
+  conversation reads back as sent. At most zero keeps none, as before.
 
 | Part | Budget |
 |---|---|

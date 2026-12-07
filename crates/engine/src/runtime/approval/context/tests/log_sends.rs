@@ -144,6 +144,7 @@ pub(in crate::runtime) fn sent_all(
             parent: None,
             measured: None,
             force_epoch: false,
+            kept_reviews: 0,
         };
         let from = thread
             .last()

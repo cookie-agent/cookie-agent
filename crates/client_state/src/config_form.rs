@@ -604,7 +604,14 @@ pub const SECTIONS: &[ConfigSection] = &[
                 "Reviewer context",
                 "The most context the approval reviewer's conversation uses, in tokens; it starts over when the next review would not fit. 0 or less uses the reviewer model's whole window.",
                 FieldKind::Integer,
-                FieldDefault::Value("64000"),
+                FieldDefault::Value("32000"),
+            ),
+            field(
+                &["approval", "kept_reviews"],
+                "Reviews kept",
+                "How many of its last reviews the approval reviewer keeps word for word when its conversation starts over; 0 or less keeps none.",
+                FieldKind::Integer,
+                FieldDefault::Value("5"),
             ),
             field(
                 &["approval", "default_mode"],

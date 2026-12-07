@@ -10,7 +10,8 @@ and a pending approval waits until you answer it. Complete `config.toml`:
 default_mode = "auto_approve"
 timeout_ms = 600000
 cache_ttl = "1h"
-max_context_tokens = 64000
+max_context_tokens = 32000
+kept_reviews = 5
 ```
 
 This grants no tools; rules belong to
@@ -27,7 +28,8 @@ fields fail; see [config.toml](configuration.md).
 | `default_mode` | string | `"auto_approve"` | The [permission mode](../extend/agents.md#live-permission-modes) a new session tree starts in when its client picks none: `"auto_approve"`, `"auto_approve_n"`, `"auto_approve_y"`, `"ask"`, or `"yolo"`; any other value is an error. A session keeps the mode it started in when this changes. `cookie run` uses it when `--permission-mode` is omitted; cron jobs and webhooks keep their own default, `auto_approve_n`. Clients show it in a new-session draft, as of their last handshake. |
 | `timeout_ms` | integer | none | How long a user approval stays pending before it expires unattended, counted from when the call reaches you. Absent, `0`, or negative: it never expires, and waits until it is answered, the run is cancelled, or the daemon stops. |
 | `cache_ttl` | string | `"1h"` | The reviewer's prompt-cache lifetime: `"1h"`, `"30m"`, `"12h"`, `"5m"`, `"provider"` (the reviewer model's provider's own `cache` configuration), or `"off"` (no cache writes). See [The reviewer's cache](#the-reviewers-cache). |
-| `max_context_tokens` | integer | `64000` | The most context the reviewer's conversation uses, in tokens, or its model's window when that is smaller. The reviewer keeps one conversation per session and starts it over (an epoch, without a summarising call) when the next review would not fit. `0` or negative: the model's whole window. |
+| `max_context_tokens` | integer | `32000` | The most context the reviewer's conversation uses, in tokens, or its model's window when that is smaller. The reviewer keeps one conversation per session and starts it over (an epoch, without a summarising call) when the next review would not fit, counting from the input tokens the provider reported for the previous review. A review the provider refuses as too long starts over and goes to the same model again. `0` or negative: the model's whole window. |
+| `kept_reviews` | integer | `5` | How many of its last reviews the reviewer keeps word for word, with their verdicts, when its conversation starts over, as long as they fit half the window. Everything before them is rendered afresh within the budgets. `0` or negative: none. |
 
 ## The reviewer's cache
 

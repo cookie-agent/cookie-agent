@@ -1162,6 +1162,7 @@ fn a_session_with_no_reviewer_log_starts_one_with_a_fresh_turn_carrying_its_verd
         parent: None,
         measured: None,
         force_epoch: false,
+        kept_reviews: 0,
     }
     .prepare(log.events.clone());
     assert!(prepared.conversation.reviews.is_empty());
@@ -1307,6 +1308,7 @@ fn a_review_that_waited_for_a_later_cut_does_not_move_the_position_back() {
                 parent: None,
                 measured: None,
                 force_epoch: false,
+                kept_reviews: 0,
             }
             .prepare(
                 log.events
