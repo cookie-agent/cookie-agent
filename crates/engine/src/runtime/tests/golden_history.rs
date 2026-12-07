@@ -521,7 +521,7 @@ fn golden_logs_send_from_the_reviewer_log_what_the_render_gives() {
                 };
                 reviews += 1;
                 for bounds in [
-                    Bounds::new(None, None, "Evaluate approval requests."),
+                    Bounds::new(None, None, None, "Evaluate approval requests."),
                     Bounds {
                         window: 1_500,
                         system_tokens: 20,
@@ -594,7 +594,7 @@ fn the_golden_reviewer_logs_hold_what_the_render_gives() {
                 focus: None,
             },
         );
-        let bounds = Bounds::new(Some(7_000), Some(1_024), &system);
+        let bounds = Bounds::new(Some(7_000), None, Some(1_024), &system);
         // A delegated child's opening, from its root's log up to its creation.
         let inherited = (session_dir.parent().and_then(Path::file_name)
             == Some(crate::session::SUBAGENTS_DIR.as_ref()))

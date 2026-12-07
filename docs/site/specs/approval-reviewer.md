@@ -368,9 +368,17 @@ strings. The current flow does not escape the user message (section 10, d).
 ## 6. Budgets and epochs
 
 The reviewer's **window** is the reviewer model's context window from the
-catalog (128,000 tokens when unknown), minus its output reserve (the agent's
-`max_output_tokens`, or 4,000) and a 2,000-token margin. Token counts are the
-engine's estimates.
+catalog (128,000 tokens when unknown), at most `[approval]
+max_context_tokens` (64,000 by default; at most zero for no cap), minus its
+output reserve (the agent's `max_output_tokens`, or 4,000) and a 2,000-token
+margin. Token counts are the engine's estimates.
+
+The cap was added on 2026-12-06 (the user): a subagent's reviewer on
+deepseek-flash had grown one epoch to 655K tokens over 495 reviews. Its
+reserve was the model's 384K output limit rather than the agent's cap, and
+the bytes/4 estimate ran about 20% under the provider's count, so the next
+review overflowed the 1M window and fell back on every review after it. A
+review needs the task and recent actions, not hours of verdicts.
 
 | Part | Budget |
 |---|---|

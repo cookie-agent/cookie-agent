@@ -600,6 +600,13 @@ pub const SECTIONS: &[ConfigSection] = &[
                 FieldDefault::Value("1h"),
             ),
             field(
+                &["approval", "max_context_tokens"],
+                "Reviewer context",
+                "The most context the approval reviewer's conversation uses, in tokens; it starts over when the next review would not fit. 0 or less uses the reviewer model's whole window.",
+                FieldKind::Integer,
+                FieldDefault::Value("64000"),
+            ),
+            field(
                 &["approval", "default_mode"],
                 "New sessions start in",
                 "The permission mode of a new session whose client picks none.",

@@ -312,11 +312,20 @@ const KEPT_FIRST_MESSAGES: usize = 3;
 
 impl Bounds {
     /// The bounds of a reviewer model with `context` tokens (unknown:
-    /// [`UNKNOWN_CONTEXT_TOKENS`]) and an output cap of `output` (none:
+    /// [`UNKNOWN_CONTEXT_TOKENS`]), at most `cap` (`[approval]
+    /// max_context_tokens`), and an output cap of `output` (none:
     /// [`DEFAULT_OUTPUT_RESERVE`]), whose system prompt is `system`.
-    pub(in crate::runtime) fn new(context: Option<u64>, output: Option<u64>, system: &str) -> Self {
+    pub(in crate::runtime) fn new(
+        context: Option<u64>,
+        cap: Option<u64>,
+        output: Option<u64>,
+        system: &str,
+    ) -> Self {
         let context = context.map_or(UNKNOWN_CONTEXT_TOKENS, |context| {
             usize::try_from(context).unwrap_or(usize::MAX)
+        });
+        let context = cap.map_or(context, |cap| {
+            context.min(usize::try_from(cap).unwrap_or(usize::MAX))
         });
         let output = output.map_or(DEFAULT_OUTPUT_RESERVE, |output| {
             usize::try_from(output).unwrap_or(usize::MAX)

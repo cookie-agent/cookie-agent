@@ -16,10 +16,8 @@ use crate::permissions::ApprovalStore;
 use crate::permissions::UNSCOPED_PERMISSION_RESOURCE_DISPLAY;
 use crate::runtime::{
     ActiveRun, Engine, EngineError, Event, FrozenInternalAgentPolicy, InternalAgentExecution,
-    InternalAgentHistoryInput,
-    approval::context as approval_context,
-    helpers::root_id,
-    internal_agents::{expand_internal_prompt, internal_agent_output_limit},
+    InternalAgentHistoryInput, approval::context as approval_context, helpers::root_id,
+    internal_agents::expand_internal_prompt,
 };
 use cookie_agent_protocol::InternalAgentKind;
 use cookie_agent_runtime_api::PreparedExecutorCell;
@@ -651,16 +649,26 @@ impl Engine {
         // (`approval_context::REQUEST_CONTRACT`).
         let system = expand_internal_prompt(policy, "");
         // The window of the reviewer's first model, the one a review runs
-        // on unless it falls back (approval reviewer spec section 6).
+        // on unless it falls back, at most `[approval] max_context_tokens`,
+        // less the agent's own output cap: a model's output limit (384K on
+        // some) would leave no window (approval reviewer spec section 6).
+        let first = policy.models.first();
         let bounds = approval_context::Bounds::new(
-            policy
-                .models
-                .first()
-                .and_then(|binding| binding.descriptor.capabilities.limits.context),
-            policy
-                .models
-                .first()
-                .and_then(|binding| internal_agent_output_limit(binding, policy)),
+            first.and_then(|binding| binding.descriptor.capabilities.limits.context),
+            self.inner
+                .config
+                .load()
+                .runtime
+                .approval
+                .reviewer_context_cap(),
+            first
+                .zip(
+                    (policy.limits.max_output_tokens > 0)
+                        .then_some(policy.limits.max_output_tokens),
+                )
+                .and_then(|(binding, cap)| {
+                    crate::policy::effective_max_output_tokens(binding, cap)
+                }),
             &system,
         );
         // A log's first turn opens with what a delegated session inherits,

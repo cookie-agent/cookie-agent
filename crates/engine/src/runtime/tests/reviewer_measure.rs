@@ -55,7 +55,7 @@ fn measure_a_review() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    let bounds = Bounds::new(None, None, &"policy ".repeat(500));
+    let bounds = Bounds::new(None, None, None, &"policy ".repeat(500));
     let verdict = Verdict {
         decision: cookie_agent_protocol::ApprovalInternalDecisionKind::Allow,
         reason: Some("Routine.".into()),

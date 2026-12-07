@@ -815,7 +815,7 @@ async fn repeated_approvals_build_one_append_only_reviewer_conversation() {
         &restarted,
         None,
         turns[2].approval_id,
-        crate::runtime::approval::context::Bounds::new(None, None, ""),
+        crate::runtime::approval::context::Bounds::new(None, None, None, ""),
     )
     .expect("render");
     assert_eq!(conversation.reviews.len(), 2);
@@ -926,7 +926,7 @@ async fn a_failed_first_review_is_read_on_from_rather_than_passed_over_again() {
             &log,
             None,
             turns[0].approval_id,
-            crate::runtime::approval::context::Bounds::new(None, None, ""),
+            crate::runtime::approval::context::Bounds::new(None, None, None, ""),
         )
         .expect("render")
         .request,

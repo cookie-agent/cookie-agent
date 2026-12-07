@@ -1193,7 +1193,7 @@ const fn default_subagent_output_bytes() -> usize {
     10 * 1024
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalConfig {
     /// How long an escalated approval waits for the user, in milliseconds.
@@ -1207,6 +1207,36 @@ pub struct ApprovalConfig {
     /// The permission mode of a new session tree whose client names none.
     #[serde(default)]
     pub default_mode: DefaultPermissionMode,
+    /// The most context the approval reviewer's conversation uses, in
+    /// tokens: its model's window when that is smaller. A new epoch starts
+    /// when the next review would not fit. At most zero: the model's window.
+    #[serde(default = "default_reviewer_context_tokens")]
+    pub max_context_tokens: i64,
+}
+
+impl Default for ApprovalConfig {
+    fn default() -> Self {
+        Self {
+            timeout_ms: None,
+            cache_ttl: ApprovalCacheTtl::default(),
+            default_mode: DefaultPermissionMode::default(),
+            max_context_tokens: default_reviewer_context_tokens(),
+        }
+    }
+}
+
+const fn default_reviewer_context_tokens() -> i64 {
+    64_000
+}
+
+impl ApprovalConfig {
+    /// `max_context_tokens` as a cap, or `None` when at most zero.
+    #[must_use]
+    pub fn reviewer_context_cap(&self) -> Option<u64> {
+        u64::try_from(self.max_context_tokens)
+            .ok()
+            .filter(|tokens| *tokens > 0)
+    }
 }
 
 /// `[approval] default_mode`: the permission mode a new session tree starts
