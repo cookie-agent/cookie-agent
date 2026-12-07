@@ -1430,7 +1430,7 @@ fn failures_count_across_skips_reset_on_completion_and_not_on_cancel() {
     use crate::crons::{StoredRunEnd, StoredTarget};
     let session = SessionId::new_v7();
     let mut job = StoredJob {
-        id: CronJobId::new("aaaabbbb").unwrap(),
+        id: CronJobId::new("cron_aaaabbbb").unwrap(),
         name: None,
         prompt: "Run.".into(),
         schedule: StoredSchedule::Cron("0 3 * * *".into()),

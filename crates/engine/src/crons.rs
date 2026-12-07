@@ -33,8 +33,11 @@ use crate::threads::{ThreadMap, ThreadOwner};
 
 /// The store's file in the data root.
 pub(crate) const CRONS_FILE: &str = "crons.json";
-/// The format this build writes.
-const CRONS_VERSION: u32 = 1;
+/// The format this build writes. Version 2 stores job IDs with their
+/// `cron_` prefix (`docs/site/specs/tool-naming.md` section 6.1.1); a
+/// version-1 file is read with its bare IDs prefixed, and written as
+/// version 2 at its next change.
+const CRONS_VERSION: u32 = 2;
 
 /// Why a cron request was refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -795,7 +798,7 @@ pub(crate) fn new_job_id(jobs: &[StoredJob]) -> CronJobId {
                 char::from(character)
             })
             .collect::<String>();
-        let id = CronJobId::new(id).expect("eight base-36 characters");
+        let id = CronJobId::from_suffix(&id).expect("eight base-36 characters");
         if jobs.iter().all(|job| job.id != id) {
             return id;
         }
@@ -814,16 +817,24 @@ fn read(path: &Path) -> Result<CronFile, CronError> {
         }
         Err(error) => return Err(CronError::Store(format!("{}: {error}", path.display()))),
     };
-    let file: CronFile = serde_json::from_slice(&bytes)
-        .map_err(|error| CronError::Store(format!("{}: {error}", path.display())))?;
-    if file.version != CRONS_VERSION {
-        return Err(CronError::Store(format!(
-            "{}: version {} is not {CRONS_VERSION}",
-            path.display(),
-            file.version
-        )));
+    let failed =
+        |error: serde_json::Error| CronError::Store(format!("{}: {error}", path.display()));
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
+    match value.get("version").and_then(serde_json::Value::as_u64) {
+        Some(1) => {
+            crate::webhooks::store::prefix_stored_ids(&mut value, "jobs", CronJobId::PREFIX);
+            value["version"] = serde_json::Value::from(CRONS_VERSION);
+        }
+        Some(version) if version == u64::from(CRONS_VERSION) => {}
+        version => {
+            return Err(CronError::Store(format!(
+                "{}: version {} is not {CRONS_VERSION}",
+                path.display(),
+                version.map_or_else(|| "(none)".to_owned(), |version| version.to_string())
+            )));
+        }
     }
-    Ok(file)
+    serde_json::from_value(value).map_err(failed)
 }
 
 /// Writes `file` to `path` through a flushed temporary file in the same

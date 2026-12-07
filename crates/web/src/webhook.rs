@@ -67,11 +67,11 @@ mod tests {
     #[test]
     fn the_mark_finds_its_webhook_or_knows_it_is_gone() {
         let session: SessionWebhook = serde_json::from_value(serde_json::json!({
-            "webhook_id": "w7k2m9qa", "event_id": "e3j8x0pq", "thread_key": "1234"
+            "webhook_id": "wh_w7k2m9qa", "event_id": "e3j8x0pq", "thread_key": "1234"
         }))
         .expect("session webhook");
         let gone = mark_title(&session, &[]);
-        assert!(gone.contains("w7k2m9qa"));
+        assert!(gone.contains("wh_w7k2m9qa"));
         assert!(gone.contains("1234"));
         let unthreaded = SessionWebhook {
             thread_key: None,

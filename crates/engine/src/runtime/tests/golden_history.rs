@@ -347,8 +347,8 @@ fn expand_recorded_events(scenario: &Path, recorded: &mut Value) {
 /// What the converters change in what a snapshot of format `format` shows:
 /// `session_created` names the format it was converted to. Format 2 moves
 /// large values to blobs, which every reader reads back; format 4 renames
-/// the permission actions of the rules a record holds. Nothing else
-/// changes.
+/// the permission actions of the rules a record holds; format 5 prefixes
+/// cron and webhook IDs. Nothing else changes.
 fn as_converted(recorded: &mut Value, format: u32) {
     for_each_session(recorded, |session| {
         for event in session["events"].as_array_mut().into_iter().flatten() {
@@ -357,6 +357,9 @@ fn as_converted(recorded: &mut Value, format: u32) {
             }
             if format < 4 {
                 crate::events::convert::format_4_permission_actions(&mut event["payload"]);
+            }
+            if format < 5 {
+                crate::events::convert::format_5_prefixed_ids(event);
             }
         }
     });
@@ -596,7 +599,7 @@ fn the_golden_reviewer_logs_hold_what_the_render_gives() {
                 focus: None,
             },
         );
-        let bounds = Bounds::new(Some(7_000), None, Some(1_024), &system);
+        let bounds = Bounds::new(Some(REVIEWER_CONTEXT_TOKENS), None, None, &system);
         // A delegated child's opening, from its root's log up to its creation.
         let inherited = (session_dir.parent().and_then(Path::file_name)
             == Some(crate::session::SUBAGENTS_DIR.as_ref()))
@@ -1578,9 +1581,16 @@ const REVIEWED_AGENT: &str = "---\ndescription: Golden reviewed agent\nmode: pri
 const REVIEWED_WORKER: &str = "---\ndescription: Golden reviewed worker\nmode: subagent\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  bash: ask\n---\nDo what the parent asks.\n";
 
 /// The coding model with a window small enough that the reviewer's
-/// conversation starts over within the scenario.
+/// conversation starts over within the scenario: 3,976 tokens once the
+/// reviewer reserves its default output (the approval agent sets no output
+/// cap) and the margin.
+const REVIEWER_CONTEXT_TOKENS: u64 = 9_976;
+
 fn reviewer_capabilities() -> String {
-    CODING_CAPABILITIES.replace("context_tokens = 200000", "context_tokens = 7000")
+    CODING_CAPABILITIES.replace(
+        "context_tokens = 200000",
+        &format!("context_tokens = {REVIEWER_CONTEXT_TOKENS}"),
+    )
 }
 
 fn reviewer_rules() -> Rules {
@@ -2190,6 +2200,9 @@ async fn coding_fixture_with(
     // A summary keeps a short recent tail, so a manual compaction of a short
     // conversation still has something to summarize.
     config.runtime.context_compaction.keep_recent_tokens = 300;
+    // A reviewer epoch starts afresh, keeping no earlier reviews, as the
+    // reference render the reviewer scenario is checked against does.
+    config.runtime.approval.kept_reviews = 0;
     let directory = root.path();
     write_workspace(directory);
     let engine = crate::Engine::open_async(crate::EngineOptions {
@@ -2965,7 +2978,7 @@ async fn fork_view(engine: &Engine, id: SessionId) -> (Vec<Value>, Value) {
 }
 
 /// A fork of the golden `delegation` root, which delegated in the
-/// foreground and in the background, resumed a child, and received its
+/// foreground and in the background, messaged its children, and received its
 /// children's reports and messages as producer messages, leaves the
 /// subagents behind: each of the source's delegation records becomes a
 /// `record_omitted` at its sequence, everything else is copied as it was,
@@ -2988,7 +3001,7 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
         let source_events = engine.inner.store.log(root).unwrap().event_snapshot();
         let tip = source_events.last().unwrap().seq;
         let delegations = engine.inner.delegation_events.entries().len();
-        assert_eq!(delegations, 3);
+        assert_eq!(delegations, 2);
 
         let fork = engine
             .fork_session(root, tip, origin(), None)
@@ -3033,7 +3046,7 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
                 .iter()
                 .filter(|event| matches!(event.payload, EventPayload::RecordOmitted { .. }))
                 .count(),
-            12
+            8
         );
         // The links to the children, and the producer messages that brought
         // their reports, are conversation and stay.
@@ -3115,7 +3128,7 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
                 "{line}"
             );
         }
-        assert_eq!(replaced, 12);
+        assert_eq!(replaced, 8);
 
         for reopening in [Opening::ReadOnly, Opening::Owned] {
             let opened = open_scenario(&scenario, opening).await;

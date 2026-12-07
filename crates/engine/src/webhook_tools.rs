@@ -156,7 +156,7 @@ struct CreateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The webhook, by its ID, e.g. "w7k2m9qa"
+    /// The webhook, by its ID, e.g. "wh_w7k2m9qa"
     webhook: WebhookId,
     /// A short title, at most 96 characters
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,7 +197,7 @@ struct UpdateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdArgs {
-    /// The webhook, by its ID, e.g. "w7k2m9qa"
+    /// The webhook, by its ID, e.g. "wh_w7k2m9qa"
     webhook: WebhookId,
 }
 

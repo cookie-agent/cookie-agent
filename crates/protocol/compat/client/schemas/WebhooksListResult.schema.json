@@ -282,10 +282,10 @@
           "type": "array"
         },
         "id": {
-          "description": "A webhook's ID: eight lowercase ASCII letters and digits.",
-          "maxLength": 8,
+          "description": "A webhook's ID: `wh_` and eight lowercase ASCII letters and digits.",
+          "maxLength": 11,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^wh_[a-z0-9]{8}$",
           "type": "string"
         },
         "max_concurrent": {

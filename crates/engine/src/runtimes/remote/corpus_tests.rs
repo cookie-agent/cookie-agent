@@ -308,7 +308,10 @@ async fn runtime_handshake(
 #[tokio::test]
 async fn recorded_plugin_messages_read_as_the_daemon_reads_them() {
     let methods = corpus::methods("plugin");
-    let versions = corpus::frozen_versions("plugin");
+    let versions = corpus::frozen_versions_of_major(
+        "plugin",
+        cookie_agent_protocol::PLUGIN_PROTOCOL_VERSION.major(),
+    );
     assert!(!versions.is_empty(), "no frozen plugin corpus");
     for version in versions {
         for file in corpus::frozen("plugin", version) {

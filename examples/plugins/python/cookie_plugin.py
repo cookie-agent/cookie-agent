@@ -24,13 +24,7 @@ import threading
 
 # The plugin protocol version this module speaks. A daemon is compatible when
 # its major is the same; the two use what the lower minor includes.
-PROTOCOL_VERSION = "1.41.0"
-
-# The first plugin protocol version with pages (`ui` in the initialize
-# result, `ui_base_url` in its params).
-PAGES_VERSION = (1, 40, 0)
-# The first with a settings form the daemon shows (`settings`).
-SETTINGS_VERSION = (1, 41, 0)
+PROTOCOL_VERSION = "2.0.0"
 
 # JSON-RPC error codes the protocol uses (docs/site/specs/compatibility-v1.md
 # section 6).
@@ -383,11 +377,9 @@ class Plugin:
                 "prompt_sections": [],
             },
         }
-        # Only what the daemon's version includes is sent.
-        version = _version(daemon_version) or (0,)
-        if self._pages is not None and version >= PAGES_VERSION:
+        if self._pages is not None:
             result["ui"] = self._pages
-        if self._settings_form is not None and version >= SETTINGS_VERSION:
+        if self._settings_form is not None:
             result["settings"] = self._settings_form
             if self._on_settings is not None:
                 result["features"] = ["settings_live"]

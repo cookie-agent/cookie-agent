@@ -511,7 +511,7 @@ fn one_shot_schedules_fire_only_after_their_time() {
 
 #[test]
 fn the_history_keeps_the_latest_fires() {
-    let mut job = job("aaaaaaa1", StoredSchedule::Cron("0 3 * * *".into()));
+    let mut job = job("cron_aaaaaaa1", StoredSchedule::Cron("0 3 * * *".into()));
     for day in 1..=5 {
         job.record(
             StoredFire::skipped(
@@ -539,7 +539,7 @@ fn the_history_keeps_the_latest_fires() {
 
 #[test]
 fn failures_disable_a_job_at_its_limit() {
-    let mut job = job("aaaaaaa2", StoredSchedule::Cron("0 3 * * *".into()));
+    let mut job = job("cron_aaaaaaa2", StoredSchedule::Cron("0 3 * * *".into()));
     job.count_failure(3);
     job.count_failure(3);
     assert!(job.enabled);
@@ -562,14 +562,14 @@ fn failures_disable_a_job_at_its_limit() {
 }
 
 fn job_with_limit(limit: u32) -> StoredJob {
-    let mut job = job("aaaaaaa3", StoredSchedule::Cron("0 3 * * *".into()));
+    let mut job = job("cron_aaaaaaa3", StoredSchedule::Cron("0 3 * * *".into()));
     job.max_consecutive_failures = Some(limit);
     job
 }
 
 #[test]
 fn only_an_enabled_job_with_a_next_fire_keeps_its_session_waiting() {
-    let mut job = job("aaaaaaa4", StoredSchedule::Cron("0 3 * * *".into()));
+    let mut job = job("cron_aaaaaaa4", StoredSchedule::Cron("0 3 * * *".into()));
     let session = job.target.session().expect("in-session job");
     assert!(job.waits_on(session));
     assert!(!job.waits_on(SessionId::new_v7()));
@@ -587,7 +587,7 @@ fn the_store_round_trips_and_refuses_unknown_fields() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let store = CronStore::open(directory.path()).expect("no file yet");
     assert!(store.jobs().is_empty());
-    let saved = job("aaaaaaa5", StoredSchedule::Cron("0 3 * * *".into()));
+    let saved = job("cron_aaaaaaa5", StoredSchedule::Cron("0 3 * * *".into()));
     let session = saved.target.session().expect("in-session job");
     let ((), changed) = store
         .mutate(|jobs| {
@@ -612,7 +612,7 @@ fn the_store_round_trips_and_refuses_unknown_fields() {
         .as_object_mut()
         .expect("job")
         .remove("colour");
-    value["version"] = serde_json::json!(2);
+    value["version"] = serde_json::json!(3);
     std::fs::write(&path, serde_json::to_vec(&value).expect("json")).expect("rewritten");
     assert!(CronStore::open(directory.path()).is_err());
 }

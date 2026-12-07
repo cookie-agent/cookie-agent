@@ -1,0 +1,50 @@
+{
+  "agent_revision": "sha256:4fc9ce168292a70147f14ad872407c34a8e8287f67b5fb3aabf47086639fd125",
+  "attachments": [
+    {
+      "capability": "global",
+      "kind": "global",
+      "name": "global",
+      "runtime_id": "global"
+    },
+    {
+      "capability": "coding",
+      "kind": "coding",
+      "name": "local_tmpano8tt",
+      "runtime_id": "local",
+      "workspace": "/dev/shm/t.hyI7GY/.tmpaNo8tT"
+    }
+  ],
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "creation_selection": {
+    "agent": "worker",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "cwd_identity": "/dev/shm/t.hyI7GY/.tmpaNo8tT",
+  "last_activity": "2026-12-07T10:10:42.063902277Z",
+  "last_agent_activity": "2026-12-07T10:10:41.856785086Z",
+  "last_event_seq": 32,
+  "manifest_revision": "sha256:161aa80948b0eb52016482adeb9f1147f14e70000aa45ba8c1b7d0dd16340ca7",
+  "model_revision": "sha256:d6aa5f0d9c0e55e507432d48cb966903c81fa0dac4d1446fbaf41e2f431973d1",
+  "origin": {
+    "depth": 1,
+    "invocation_id": "913593d9-d20d-5735-5c21-1c80bd4da0b7",
+    "parent_run_id": "01a24ffb-f3b3-7831-9def-8a1a54af0f8c",
+    "parent_session_id": "01a24ffb-d8ea-7ab0-99d6-a7552ae975e6",
+    "parent_tool_call_id": "01a24ffb-f416-77b3-9222-8d6c23c5a5d8",
+    "root_session_id": "01a24ffb-d8ea-7ab0-99d6-a7552ae975e6",
+    "type": "delegated"
+  },
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "runtime_revision": "sha256:41ea150bead8d64b0430b78939b31c5b38f504aeacb2ce864522ad01faf2a9a3",
+  "session_id": "01a24ffb-f423-7a13-b9d5-b09b88c85f57",
+  "short_id": "worker_5f51d785",
+  "skipped_events": [],
+  "status": "completed",
+  "title": "Check the child",
+  "title_updated_seq": 4
+}

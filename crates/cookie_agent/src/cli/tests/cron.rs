@@ -9,21 +9,28 @@ fn cron_commands_take_ids_targets_and_options() {
         Some(Command::Cron { command, .. }) => command,
         other => panic!("not a cron command: {other:?}"),
     };
-    let id = parse_job_id("k3v9q2xa").unwrap();
+    let id = parse_job_id("cron_k3v9q2xa").unwrap();
     assert_eq!(parsed(&["cookie", "cron", "list"]), CronCommand::List);
     assert_eq!(
-        parsed(&["cookie", "cron", "show", "k3v9q2xa"]),
+        parsed(&["cookie", "cron", "show", "cron_k3v9q2xa"]),
         CronCommand::Show { id: id.clone() }
     );
     assert_eq!(
-        parsed(&["cookie", "cron", "rm", "k3v9q2xa", "-y"]),
+        parsed(&["cookie", "cron", "rm", "cron_k3v9q2xa", "-y"]),
         CronCommand::Rm {
             id: id.clone(),
             yes: true
         }
     );
     assert_eq!(
-        parsed(&["cookie", "cron", "run", "k3v9q2xa", "--url", "ws://h:1/ws"]),
+        parsed(&[
+            "cookie",
+            "cron",
+            "run",
+            "cron_k3v9q2xa",
+            "--url",
+            "ws://h:1/ws"
+        ]),
         CronCommand::Run { id: id.clone() }
     );
     assert!(matches!(
@@ -45,7 +52,7 @@ fn cron_commands_take_ids_targets_and_options() {
         CronCommand::Create(_)
     ));
     assert!(matches!(
-        parsed(&["cookie", "cron", "edit", "k3v9q2xa", "--name", ""]),
+        parsed(&["cookie", "cron", "edit", "cron_k3v9q2xa", "--name", ""]),
         CronCommand::Edit { .. }
     ));
     assert!(matches!(
@@ -85,7 +92,7 @@ fn cron_commands_take_ids_targets_and_options() {
         .is_err()
     );
     for arguments in [
-        // A job id is eight lowercase letters and digits.
+        // A job id is `cron_` and eight lowercase letters and digits.
         &["cookie", "cron", "show", "K3V9Q2XA"][..],
         // A target is required, and only one.
         &[

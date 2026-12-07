@@ -11,7 +11,7 @@ use super::{
 
 fn job(value: serde_json::Value) -> CronJob {
     let mut base = serde_json::json!({
-        "id": "k3v9q2xa",
+        "id": "cron_k3v9q2xa",
         "prompt": "Check for outdated dependencies and open a summary.",
         "schedule": {"cron": "0 3 * * *"},
         "max_runs": "unlimited",

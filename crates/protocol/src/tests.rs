@@ -642,7 +642,7 @@ fn event_origin_grammar_accepts_only_documented_values() {
         "engine:",
         "engine:-bad",
         "engine:Bad",
-        "engine:bad_slug",
+        "engine:_bad",
         "engine:bad:slug",
     ] {
         assert_eq!(

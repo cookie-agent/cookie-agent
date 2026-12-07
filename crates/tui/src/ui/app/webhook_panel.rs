@@ -1336,7 +1336,7 @@ pub(in crate::ui) fn sample_webhooks() -> WebhooksListResult {
     serde_json::from_value(serde_json::json!({
         "webhooks": [
             {
-                "id": "w7k2m9qa",
+                "id": "wh_w7k2m9qa",
                 "title": "CI failures",
                 "url_token": "Xq3vT9aLk2M",
                 "path": "/hooks/Xq3vT9aLk2M",
@@ -1357,7 +1357,7 @@ pub(in crate::ui) fn sample_webhooks() -> WebhooksListResult {
                 }]
             },
             {
-                "id": "m7p2r4st",
+                "id": "wh_m7p2r4st",
                 "url_token": "Ab3vT9aLk2M",
                 "path": "/hooks/Ab3vT9aLk2M",
                 "target": {"new": {

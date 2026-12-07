@@ -60,10 +60,15 @@ mod v0_to_v1;
 mod v1_to_v2;
 mod v2_to_v3;
 mod v3_to_v4;
+mod v4_to_v5;
 
 /// Format 4's change to a record of an older format: its permission rules
 /// under their new action names, for readers of recorded snapshots.
 pub use v3_to_v4::rename_actions as format_4_permission_actions;
+
+/// Format 5's change to a line of an older format: its bare cron and
+/// webhook IDs prefixed, for readers of recorded snapshots.
+pub use v4_to_v5::prefix_line as format_5_prefixed_ids;
 
 /// One conversion step, from format `from` to `from + 1`.
 pub struct Converter {
@@ -145,6 +150,10 @@ const CONVERTERS: &[Converter] = &[
     Converter {
         from: 3,
         convert: v3_to_v4::convert,
+    },
+    Converter {
+        from: 4,
+        convert: v4_to_v5::convert,
     },
 ];
 

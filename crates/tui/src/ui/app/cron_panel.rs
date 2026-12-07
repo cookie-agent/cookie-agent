@@ -1155,7 +1155,7 @@ pub(in crate::ui) fn sample_crons() -> CronsListResult {
     serde_json::from_value(serde_json::json!({
         "jobs": [
             {
-                "id": "k3v9q2xa",
+                "id": "cron_k3v9q2xa",
                 "title": "Nightly check",
                 "prompt": "Check for outdated dependencies.",
                 "schedule": {"cron": "0 3 * * *"},
@@ -1176,7 +1176,7 @@ pub(in crate::ui) fn sample_crons() -> CronsListResult {
                 }]
             },
             {
-                "id": "m7p2r4st",
+                "id": "cron_m7p2r4st",
                 "prompt": "Summarize yesterday's commits.",
                 "schedule": {"cron": "30 9 * * 1-5"},
                 "max_runs": 1,

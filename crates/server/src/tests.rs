@@ -2580,7 +2580,13 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         updated["disabled_reason"],
         json!({ "kind": "disabled", "by": "user" })
     );
-    let (missing, _) = request(&mut client, 7, "cron.delete", json!({ "cron": "zzzzzzzz" })).await;
+    let (missing, _) = request(
+        &mut client,
+        7,
+        "cron.delete",
+        json!({ "cron": "cron_zzzzzzzz" }),
+    )
+    .await;
     assert_eq!(code(&missing), "cron_not_found", "{missing}");
     let (deleted, _) = request(&mut client, 8, "cron.delete", json!({ "cron": id })).await;
     assert_eq!(deleted["result"], json!({}), "{deleted}");

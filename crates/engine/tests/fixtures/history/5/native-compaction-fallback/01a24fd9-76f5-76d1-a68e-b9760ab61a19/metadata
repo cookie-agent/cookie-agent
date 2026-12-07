@@ -1,0 +1,44 @@
+{
+  "agent_revision": "sha256:d09781f1391b49cd92916e1b8b46a2275e4383d34702214414e7d59da24fd0d9",
+  "attachments": [
+    {
+      "capability": "global",
+      "kind": "global",
+      "name": "global",
+      "runtime_id": "global"
+    },
+    {
+      "capability": "coding",
+      "kind": "coding",
+      "name": "local_tmpxnoldx",
+      "runtime_id": "local",
+      "workspace": "/dev/shm/t.hyI7GY/.tmpXnOLDx"
+    }
+  ],
+  "catalog_revision": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "openai/gpt-test",
+      "variant": null
+    }
+  },
+  "cwd_identity": "/dev/shm/t.hyI7GY/.tmpXnOLDx",
+  "last_activity": "2026-12-07T09:33:02.693345039Z",
+  "last_agent_activity": "2026-12-07T09:33:01.572808405Z",
+  "last_event_seq": 20,
+  "manifest_revision": "sha256:530f37eb9da1e814a7ab842ba84b1c4b51f1763b3b7a1148ddf2b71c2ff2d9fd",
+  "model_revision": "sha256:1aab3ddc7a1960e973b75bbc58f9982541b22f10065b23407cd0fb085ea0f054",
+  "origin": {
+    "type": "root"
+  },
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "runtime_revision": "sha256:ce1ed1aebcbb711f3c53415df8fa6b646a3ac7387a8c7432b5e126c4aa6fa3ce",
+  "session_id": "01a24fd9-76f5-76d1-a68e-b9760ab61a19",
+  "short_id": "primary_ceec9987",
+  "skipped_events": [],
+  "status": "completed",
+  "title": null,
+  "title_updated_seq": 0
+}

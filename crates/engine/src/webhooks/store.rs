@@ -42,8 +42,12 @@ use crate::webhooks::{
 pub(crate) const WEBHOOKS_FILE: &str = "webhooks.json";
 /// The folder of event bodies in the data root.
 pub(crate) const EVENTS_DIR: &str = "webhook-events";
-/// The format this build writes.
-const WEBHOOKS_VERSION: u32 = 1;
+/// The format this build writes. Version 2 stores webhook IDs with their
+/// `wh_` prefix (`docs/site/specs/tool-naming.md` section 6.1.1), and the
+/// folders of event bodies are named after them; a version-1 file is read
+/// with its bare IDs prefixed, its folders renamed, and written as version
+/// 2 at its next change.
+const WEBHOOKS_VERSION: u32 = 2;
 /// The most delivery IDs a webhook remembers (section 5.3).
 pub(crate) const DELIVERY_IDS_KEPT: usize = 1024;
 
@@ -917,16 +921,83 @@ fn read(path: &Path) -> Result<WebhooksFile, WebhookError> {
         }
         Err(error) => return Err(WebhookError::Store(format!("{}: {error}", path.display()))),
     };
-    let file: WebhooksFile = serde_json::from_slice(&bytes)
-        .map_err(|error| WebhookError::Store(format!("{}: {error}", path.display())))?;
-    if file.version != WEBHOOKS_VERSION {
-        return Err(WebhookError::Store(format!(
-            "{}: version {} is not {WEBHOOKS_VERSION}",
-            path.display(),
-            file.version
-        )));
+    let failed =
+        |error: serde_json::Error| WebhookError::Store(format!("{}: {error}", path.display()));
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
+    match value.get("version").and_then(serde_json::Value::as_u64) {
+        Some(1) => {
+            prefix_stored_ids(&mut value, "webhooks", WebhookId::PREFIX);
+            value["version"] = serde_json::Value::from(WEBHOOKS_VERSION);
+            if let Some(data_dir) = path.parent() {
+                rename_event_folders(&data_dir.join(EVENTS_DIR))?;
+            }
+        }
+        Some(version) if version == u64::from(WEBHOOKS_VERSION) => {}
+        version => {
+            return Err(WebhookError::Store(format!(
+                "{}: version {} is not {WEBHOOKS_VERSION}",
+                path.display(),
+                version.map_or_else(|| "(none)".to_owned(), |version| version.to_string())
+            )));
+        }
     }
-    Ok(file)
+    serde_json::from_value(value).map_err(failed)
+}
+
+/// Prefixes the bare `id` of every entry in `value[list]` with `prefix`:
+/// version 1 of `crons.json` and `webhooks.json` stored IDs without their
+/// kind. An ID that already has the prefix, or is not a bare ID, is left
+/// for the store's types to judge.
+pub(crate) fn prefix_stored_ids(value: &mut serde_json::Value, list: &str, prefix: &str) {
+    let Some(entries) = value
+        .get_mut(list)
+        .and_then(serde_json::Value::as_array_mut)
+    else {
+        return;
+    };
+    for entry in entries {
+        let Some(id) = entry.get_mut("id") else {
+            continue;
+        };
+        if let Some(bare) = id
+            .as_str()
+            .filter(|id| cookie_agent_protocol::is_bare_id_suffix(id))
+        {
+            *id = serde_json::Value::String(format!("{prefix}{bare}"));
+        }
+    }
+}
+
+/// Renames the folders of event bodies a version-1 store named after bare
+/// webhook IDs to the prefixed IDs. A folder whose new name exists is left.
+fn rename_event_folders(events_dir: &Path) -> Result<(), WebhookError> {
+    let entries = match fs::read_dir(events_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(WebhookError::Store(format!(
+                "{}: {error}",
+                events_dir.display()
+            )));
+        }
+    };
+    for entry in entries.flatten() {
+        let Some(name) = entry
+            .file_name()
+            .to_str()
+            .filter(|name| cookie_agent_protocol::is_bare_id_suffix(name))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let renamed = events_dir.join(format!("{}{name}", WebhookId::PREFIX));
+        if renamed.exists() {
+            continue;
+        }
+        fs::rename(entry.path(), &renamed)
+            .map_err(|error| WebhookError::Store(format!("{}: {error}", entry.path().display())))?;
+    }
+    Ok(())
 }
 
 fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -1037,7 +1108,7 @@ mod tests {
 
     #[test]
     fn pruning_keeps_open_events_and_the_last_finished_ones() {
-        let mut hook = webhook("w7k2m9qa");
+        let mut hook = webhook("wh_w7k2m9qa");
         hook.push_event(event("a", StoredEventOutcome::Delivered), 2);
         hook.push_event(event("b", StoredEventOutcome::Waiting), 2);
         hook.push_event(event("c", StoredEventOutcome::Delivered), 2);
@@ -1052,7 +1123,7 @@ mod tests {
 
     #[test]
     fn delivery_ids_and_the_rate_window_are_bounded() {
-        let mut hook = webhook("w7k2m9qa");
+        let mut hook = webhook("wh_w7k2m9qa");
         let start = at("2026-11-12T10:00:00Z");
         for index in 0..=DELIVERY_IDS_KEPT {
             hook.note_accepted(Some(&format!("d{index}")), start, true);
@@ -1070,24 +1141,24 @@ mod tests {
 
     #[test]
     fn failures_disable_at_the_webhook_limit_or_the_configured_one() {
-        let mut hook = webhook("w7k2m9qa");
+        let mut hook = webhook("wh_w7k2m9qa");
         hook.max_consecutive_failures = Some(2);
         hook.count_failure(Some(10));
         assert!(hook.enabled);
         hook.count_failure(Some(10));
         assert!(!hook.enabled);
 
-        let mut never = webhook("w7k2m9qb");
+        let mut never = webhook("wh_w7k2m9qb");
         never.max_consecutive_failures = Some(0);
         for _ in 0..5 {
             never.count_failure(Some(1));
         }
         assert!(never.enabled);
 
-        let mut configured = webhook("w7k2m9qc");
+        let mut configured = webhook("wh_w7k2m9qc");
         configured.count_failure(Some(1));
         assert!(!configured.enabled);
-        let mut unlimited = webhook("w7k2m9qd");
+        let mut unlimited = webhook("wh_w7k2m9qd");
         unlimited.count_failure(None);
         assert!(unlimited.enabled);
     }
@@ -1098,7 +1169,7 @@ mod tests {
         let store = WebhookStore::open(dir.path()).unwrap();
         store
             .mutate(|webhooks| {
-                webhooks.push(webhook("w7k2m9qa"));
+                webhooks.push(webhook("wh_w7k2m9qa"));
                 Ok(())
             })
             .unwrap();
@@ -1111,7 +1182,7 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o077, 0);
         }
-        let id = WebhookId::new("w7k2m9qa".to_owned()).unwrap();
+        let id = WebhookId::new("wh_w7k2m9qa".to_owned()).unwrap();
         store.note_noise(&id, Noise::Rejected, at("2026-11-12T11:00:00Z"));
         assert_eq!(store.wire()[0].counts.rejected, 1);
         assert_eq!(
@@ -1139,10 +1210,10 @@ mod tests {
     fn bodies_leave_with_their_events_and_webhooks() {
         let dir = tempfile::tempdir().unwrap();
         let store = WebhookStore::open(dir.path()).unwrap();
-        let id = WebhookId::new("w7k2m9qa".to_owned()).unwrap();
+        let id = WebhookId::new("wh_w7k2m9qa".to_owned()).unwrap();
         store
             .mutate(|webhooks| {
-                let mut hook = webhook("w7k2m9qa");
+                let mut hook = webhook("wh_w7k2m9qa");
                 hook.events.push(event("a", StoredEventOutcome::Delivered));
                 hook.events.push(event("b", StoredEventOutcome::Delivered));
                 webhooks.push(hook);
@@ -1168,7 +1239,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert!(!dir.path().join(EVENTS_DIR).join("w7k2m9qa").exists());
+        assert!(!dir.path().join(EVENTS_DIR).join("wh_w7k2m9qa").exists());
     }
 
     #[test]
@@ -1178,7 +1249,7 @@ mod tests {
         };
         assert_eq!(verify.wire().secret, None);
         assert!(!format!("{verify:?}").contains("s3cret"));
-        let mut hook = webhook("w7k2m9qa");
+        let mut hook = webhook("wh_w7k2m9qa");
         hook.verify = Some(verify);
         assert!(
             !serde_json::to_string(&hook.wire(None))

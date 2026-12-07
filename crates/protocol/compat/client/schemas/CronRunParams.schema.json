@@ -4,10 +4,10 @@
   "description": "Fire a job now, as a scheduled fire would. It is recorded as a run now,\ncounts toward neither `max_runs` nor the failure count, and moves\nnothing else.",
   "properties": {
     "cron": {
-      "description": "A cron job's ID: eight lowercase ASCII letters and digits.",
-      "maxLength": 8,
+      "description": "A cron job's ID: `cron_` and eight lowercase ASCII letters and digits.",
+      "maxLength": 13,
       "minLength": 1,
-      "pattern": "^[a-z0-9]{8}$",
+      "pattern": "^cron_[a-z0-9]{8}$",
       "type": "string"
     }
   },

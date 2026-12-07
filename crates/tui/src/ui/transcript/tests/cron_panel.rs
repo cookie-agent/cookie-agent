@@ -88,7 +88,7 @@ async fn crons_client(
             "cron.list" => Ok(sample),
             "cron.create" => {
                 let mut job = first;
-                job["id"] = json!("n3wj0b00");
+                job["id"] = json!("cron_n3wj0b00");
                 job["prompt"] = params["prompt"].clone();
                 job["schedule"] = params["schedule"].clone();
                 job["target"] = params["target"].clone();
@@ -444,7 +444,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     updates_until(&mut app, |app| app.status.starts_with("Saved")).await;
     assert_eq!(
         last_request_params(&recorded, "cron.update"),
-        json!({"cron": "k3v9q2xa", "max_runs": 5})
+        json!({"cron": "cron_k3v9q2xa", "max_runs": 5})
     );
     // A form whose text changed but whose job did not saves nothing.
     let reordered = request.text.replace("# A cron job.", "# A cron job!");
@@ -458,7 +458,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Disabled Nightly check.");
     assert_eq!(
         last_request_params(&recorded, "cron.update"),
-        json!({"cron": "k3v9q2xa", "enabled": false})
+        json!({"cron": "cron_k3v9q2xa", "enabled": false})
     );
 
     // The run-now button fires it.
@@ -481,7 +481,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Ran Nightly check now: run now · delivered.");
     assert_eq!(
         last_request_params(&recorded, "cron.run"),
-        json!({"cron": "k3v9q2xa"})
+        json!({"cron": "cron_k3v9q2xa"})
     );
 
     // `d` asks first; Esc keeps the job, and the button deletes it.
@@ -510,7 +510,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Deleted Nightly check.");
     assert_eq!(
         last_request_params(&recorded, "cron.delete"),
-        json!({"cron": "k3v9q2xa"})
+        json!({"cron": "cron_k3v9q2xa"})
     );
 }
 
@@ -522,7 +522,7 @@ async fn a_cron_run_session_shows_a_clock_in_the_session_list() {
     let mut run = titled_meta(SessionId::new_v7(), "Nightly check · 03:00", 1);
     run.last_activity = now;
     run.cron = Some(cookie_agent_protocol::SessionCron {
-        job_id: cookie_agent_protocol::CronJobId::new("k3v9q2xa").unwrap(),
+        job_id: cookie_agent_protocol::CronJobId::new("cron_k3v9q2xa").unwrap(),
         fired_at: now,
         thread_key: None,
     });
@@ -659,7 +659,7 @@ async fn the_selection_follows_its_job_through_another_clients_changes() {
     // A job added ahead of it.
     let mut added = listing.clone();
     let mut new = added.jobs[0].clone();
-    new.id = serde_json::from_value(json!("n3wj0b00")).unwrap();
+    new.id = serde_json::from_value(json!("cron_n3wj0b00")).unwrap();
     added.jobs.insert(0, new);
     app.install_cron_listing(Ok(added.clone()));
     assert_eq!(selected(&app), Some(second.clone()));

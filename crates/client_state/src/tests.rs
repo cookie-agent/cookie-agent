@@ -4635,7 +4635,7 @@ fn user_file_parts_render_as_attachment_chips() {
 #[test]
 fn a_thread_prompt_records_the_cron_job_or_webhook_that_sent_it() {
     let webhook = cookie_agent_protocol::ThreadOwnerRef::Webhook(
-        cookie_agent_protocol::WebhookId::new("w7k2m9qa".to_owned()).expect("webhook id"),
+        cookie_agent_protocol::WebhookId::new("wh_w7k2m9qa".to_owned()).expect("webhook id"),
     );
     let origin = cookie_agent_protocol::thread_prompt_origin(&webhook);
     let mut state = SessionState::default();

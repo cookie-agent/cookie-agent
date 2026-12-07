@@ -3033,7 +3033,7 @@ mod tests {
             })
             .expect("a user message");
         let owner = cookie_agent_protocol::ThreadOwnerRef::Webhook(
-            cookie_agent_protocol::WebhookId::new("w7k2m9qa".to_owned()).expect("webhook id"),
+            cookie_agent_protocol::WebhookId::new("wh_w7k2m9qa".to_owned()).expect("webhook id"),
         );
         state
             .thread_prompt_origins

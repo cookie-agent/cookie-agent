@@ -64,7 +64,7 @@ async fn webhooks_client(
             "webhook.list" => Ok(sample),
             "webhook.create" => {
                 let mut webhook = first;
-                webhook["id"] = json!("n3wh00k0");
+                webhook["id"] = json!("wh_n3wh00k0");
                 webhook["target"] = params["target"].clone();
                 webhook["history"] = json!([]);
                 let secret = params.get("verify").map(|_| json!("whsec_made"));
@@ -301,7 +301,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.update"),
-        json!({"webhook": "w7k2m9qa", "max_per_hour": 5})
+        json!({"webhook": "wh_w7k2m9qa", "max_per_hour": 5})
     );
 
     // `t` disables the enabled webhook.
@@ -313,7 +313,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.update"),
-        json!({"webhook": "w7k2m9qa", "enabled": false})
+        json!({"webhook": "wh_w7k2m9qa", "enabled": false})
     );
 
     // The test button sends a test event.
@@ -331,7 +331,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.test"),
-        json!({"webhook": "w7k2m9qa"})
+        json!({"webhook": "wh_w7k2m9qa"})
     );
 
     // A new URL asks first; Esc keeps the old one, `y` rotates it.
@@ -356,7 +356,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.rotate"),
-        json!({"webhook": "w7k2m9qa", "what": "url"})
+        json!({"webhook": "wh_w7k2m9qa", "what": "url"})
     );
     updates_until(&mut app, |app| app.status.contains("/hooks/NewT0ken0000")).await;
 
@@ -381,7 +381,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.delete"),
-        json!({"webhook": "w7k2m9qa"})
+        json!({"webhook": "wh_w7k2m9qa"})
     );
 }
 
@@ -408,7 +408,7 @@ async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
     updates_until(&mut app, |app| app.webhook_panel.secret.is_some()).await;
     assert_eq!(
         last_request_params(&recorded, "webhook.rotate"),
-        json!({"webhook": "m7p2r4st", "what": "secret"})
+        json!({"webhook": "wh_m7p2r4st", "what": "secret"})
     );
     assert_eq!(
         app.webhook_panel
@@ -440,7 +440,7 @@ async fn an_event_opens_to_its_request_and_esc_goes_back() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhook.event"),
-        json!({"webhook": "w7k2m9qa", "event": "e3j8x0pq"})
+        json!({"webhook": "wh_w7k2m9qa", "event": "e3j8x0pq"})
     );
     let rows = frame_rows(&mut app, 160, 50).join("\n");
     // The JSON body is pretty-printed.
@@ -480,7 +480,7 @@ async fn a_webhook_session_has_its_own_mark_in_the_session_list() {
     let mut started = titled_meta(SessionId::new_v7(), "GitHub issues · 1234", 1);
     started.last_activity = now;
     started.webhook = Some(cookie_agent_protocol::SessionWebhook {
-        webhook_id: cookie_agent_protocol::WebhookId::new("w7k2m9qa").unwrap(),
+        webhook_id: cookie_agent_protocol::WebhookId::new("wh_w7k2m9qa").unwrap(),
         event_id: "e3j8x0pq".into(),
         thread_key: Some("1234".into()),
     });
@@ -592,7 +592,7 @@ async fn a_thread_prompt_is_labelled_with_its_sender_not_as_the_user() {
     app.store
         .sessions
         .insert(session, crate::state::SessionState::default());
-    let owner = ThreadOwnerRef::Webhook(WebhookId::new("w7k2m9qa").unwrap());
+    let owner = ThreadOwnerRef::Webhook(WebhookId::new("wh_w7k2m9qa").unwrap());
     let mut prompt = user_input(session, 1, run, "You look after one GitHub issue.");
     prompt.origin = Some(thread_prompt_origin(&owner));
     assert!(app.store.apply_event(prompt));
@@ -614,10 +614,12 @@ async fn a_thread_prompt_is_labelled_with_its_sender_not_as_the_user() {
     let rows = frame_rows(&mut app, 100, 30);
     let named = rows
         .iter()
-        .position(|row| row.contains("w7k2m9qa"))
+        .position(|row| row.contains("wh_w7k2m9qa"))
         .expect("the sender");
     assert_eq!(
-        rows.iter().filter(|row| row.contains("w7k2m9qa")).count(),
+        rows.iter()
+            .filter(|row| row.contains("wh_w7k2m9qa"))
+            .count(),
         1
     );
     let prompt_row = rows

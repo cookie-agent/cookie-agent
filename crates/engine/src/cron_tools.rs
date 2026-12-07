@@ -206,7 +206,7 @@ struct CreateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The job, by its ID, e.g. "k3v9q2xa"
+    /// The job, by its ID, e.g. "cron_k3v9q2xa"
     cron: CronJobId,
     /// What to do at each fire
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -240,7 +240,7 @@ struct UpdateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdArgs {
-    /// The job, by its ID, e.g. "k3v9q2xa"
+    /// The job, by its ID, e.g. "cron_k3v9q2xa"
     cron: CronJobId,
 }
 
@@ -1114,7 +1114,7 @@ mod tests {
             parse_args_strict::<CreateArgs>(CREATE, create.clone())
                 .expect_err(&format!("{rule} refused by cron_create"));
             let mut update = create;
-            update["id"] = serde_json::json!("k3v9q2xa");
+            update["id"] = serde_json::json!("cron_k3v9q2xa");
             update.as_object_mut().unwrap().remove("schedule");
             parse_args_strict::<UpdateArgs>("cron_update", update)
                 .expect_err(&format!("{rule} refused by cron_update"));

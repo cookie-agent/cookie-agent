@@ -573,13 +573,15 @@ impl Engine {
                 let secret = verify
                     .as_ref()
                     .map(|(verify, _)| verify.secret().to_owned());
-                let id = crate::webhooks::ids::new_webhook_id(|id| {
-                    webhooks.iter().any(|webhook| webhook.id.as_str() == id)
+                let id = crate::webhooks::ids::new_webhook_id(|suffix| {
+                    webhooks.iter().any(|webhook| {
+                        webhook.id.as_str().strip_prefix(WebhookId::PREFIX) == Some(suffix)
+                    })
                 })
                 .map_err(|error| WebhookError::Store(error.to_string()))?;
                 let enabled = params.enabled.unwrap_or(true);
                 let webhook = StoredWebhook {
-                    id: WebhookId::new(id).expect("eight base-36 characters"),
+                    id: WebhookId::from_suffix(&id).expect("eight base-36 characters"),
                     name: definition.name,
                     url_token: new_token(webhooks)?,
                     prompt: definition.prompt,

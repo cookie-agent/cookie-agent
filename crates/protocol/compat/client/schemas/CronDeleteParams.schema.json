@@ -4,10 +4,10 @@
   "description": "Delete a job. Its run sessions stay.",
   "properties": {
     "cron": {
-      "description": "A cron job's ID: eight lowercase ASCII letters and digits.",
-      "maxLength": 8,
+      "description": "A cron job's ID: `cron_` and eight lowercase ASCII letters and digits.",
+      "maxLength": 13,
       "minLength": 1,
-      "pattern": "^[a-z0-9]{8}$",
+      "pattern": "^cron_[a-z0-9]{8}$",
       "type": "string"
     }
   },

@@ -14,21 +14,21 @@ fn parsed(arguments: &[&str]) -> crate::cli::webhook::WebhookCommand {
 #[test]
 fn webhook_commands_take_ids_targets_and_options() {
     use crate::cli::webhook::{RotateArg, WebhookCommand, parse_webhook_id};
-    let id = parse_webhook_id("w7k2m9qa").unwrap();
+    let id = parse_webhook_id("wh_w7k2m9qa").unwrap();
     assert_eq!(parsed(&["list"]), WebhookCommand::List);
     assert_eq!(
-        parsed(&["show", "w7k2m9qa", "--url", "ws://h:1/ws"]),
+        parsed(&["show", "wh_w7k2m9qa", "--url", "ws://h:1/ws"]),
         WebhookCommand::Show { id: id.clone() }
     );
     assert_eq!(
-        parsed(&["rm", "w7k2m9qa", "-y"]),
+        parsed(&["rm", "wh_w7k2m9qa", "-y"]),
         WebhookCommand::Rm {
             id: id.clone(),
             yes: true
         }
     );
     assert_eq!(
-        parsed(&["rotate", "w7k2m9qa", "secret", "--url", "ws://h:1/ws"]),
+        parsed(&["rotate", "wh_w7k2m9qa", "secret", "--url", "ws://h:1/ws"]),
         WebhookCommand::Rotate {
             id: id.clone(),
             what: RotateArg::Secret,
@@ -36,7 +36,7 @@ fn webhook_commands_take_ids_targets_and_options() {
     );
     let WebhookCommand::Test { headers, body, .. } = parsed(&[
         "test",
-        "w7k2m9qa",
+        "wh_w7k2m9qa",
         "--body",
         "-",
         "--header",
@@ -83,12 +83,12 @@ fn webhook_commands_take_ids_targets_and_options() {
         WebhookCommand::Create(_)
     ));
     assert!(matches!(
-        parsed(&["edit", "w7k2m9qa", "--no-filter", "--name", ""]),
+        parsed(&["edit", "wh_w7k2m9qa", "--no-filter", "--name", ""]),
         WebhookCommand::Edit { .. }
     ));
     let session = "0190a5b2-0000-7000-8000-000000000001";
     for arguments in [
-        // An id is eight lowercase letters and digits.
+        // An id is `wh_` and eight lowercase letters and digits.
         &["cookie", "webhook", "show", "W7K2M9QA"][..],
         // A target is required, and only one.
         &["cookie", "webhook", "create"][..],
@@ -135,18 +135,30 @@ fn webhook_commands_take_ids_targets_and_options() {
             "cookie", "webhook", "create", "--agent", "a", "--secret", "x",
         ][..],
         // Rotate one thing.
-        &["cookie", "webhook", "rotate", "w7k2m9qa"][..],
-        &["cookie", "webhook", "rotate", "w7k2m9qa", "token"][..],
-        &["cookie", "webhook", "rotate", "w7k2m9qa", "url", "secret"][..],
+        &["cookie", "webhook", "rotate", "wh_w7k2m9qa"][..],
+        &["cookie", "webhook", "rotate", "wh_w7k2m9qa", "token"][..],
+        &[
+            "cookie",
+            "webhook",
+            "rotate",
+            "wh_w7k2m9qa",
+            "url",
+            "secret",
+        ][..],
         // A header is `Name: value`.
         &[
-            "cookie", "webhook", "test", "w7k2m9qa", "--header", "nocolon",
+            "cookie",
+            "webhook",
+            "test",
+            "wh_w7k2m9qa",
+            "--header",
+            "nocolon",
         ][..],
         &[
             "cookie",
             "webhook",
             "edit",
-            "w7k2m9qa",
+            "wh_w7k2m9qa",
             "--filter",
             "json:/a=b",
             "--no-filter",

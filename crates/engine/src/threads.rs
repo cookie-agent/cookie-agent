@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn a_cron_owner_is_found_from_its_origin_and_its_producer() {
-        let job = CronJobId::new("k3v9q2xa".to_owned()).unwrap();
+        let job = CronJobId::new("cron_k3v9q2xa".to_owned()).unwrap();
         let owner = ThreadOwner::Cron(job.clone());
         assert_eq!(
             ThreadOwner::from_origin(&owner.origin()),

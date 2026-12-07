@@ -221,7 +221,7 @@ fn request(ttl_secs: u64) -> LatestRequest {
 }
 
 fn job(after: i64) -> Option<(Timestamp, CronJobId)> {
-    Some((at(after), CronJobId::new("k3v9q2xa").unwrap()))
+    Some((at(after), CronJobId::new("cron_k3v9q2xa").unwrap()))
 }
 
 #[test]

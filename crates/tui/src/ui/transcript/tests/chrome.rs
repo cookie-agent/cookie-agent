@@ -200,7 +200,7 @@ async fn bottom_bar_shows_the_next_fire_into_the_session_and_drops_it_first() {
         .checked_add(jiff::SignedDuration::from_mins(210))
         .expect("a time");
     let job: cookie_agent_protocol::CronJob = serde_json::from_value(serde_json::json!({
-        "id": "k3v9q2xa",
+        "id": "cron_k3v9q2xa",
         "prompt": "Summarize the day.",
         "schedule": {"cron": "0 9 * * *"},
         "max_runs": "unlimited",

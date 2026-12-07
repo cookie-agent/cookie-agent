@@ -14,7 +14,7 @@ use super::{
 
 fn webhook(value: serde_json::Value) -> Webhook {
     let mut base = serde_json::json!({
-        "id": "w7k2m9qa",
+        "id": "wh_w7k2m9qa",
         "url_token": "Xq3vT9aLk2M",
         "path": "/hooks/Xq3vT9aLk2M",
         "target": {"root": "0190a5b2-0000-7000-8000-000000000001"},
@@ -85,7 +85,7 @@ fn a_url_is_the_path_below_the_public_base_else_the_page() {
 fn a_title_is_the_name_else_the_id() {
     assert!(webhook_title(&new_session_webhook()).contains("GitHub issues"));
     let unnamed = webhook(serde_json::json!({"title": "  "}));
-    assert!(webhook_title(&unnamed).contains("w7k2m9qa"));
+    assert!(webhook_title(&unnamed).contains("wh_w7k2m9qa"));
 }
 
 #[test]
@@ -222,15 +222,15 @@ fn outcomes_follow_the_event_and_its_run() {
 #[test]
 fn a_thread_prompt_label_names_its_owner_or_its_id() {
     let owner = ThreadOwnerRef::Webhook(
-        cookie_agent_protocol::WebhookId::new("w7k2m9qa".to_owned()).unwrap(),
+        cookie_agent_protocol::WebhookId::new("wh_w7k2m9qa".to_owned()).unwrap(),
     );
     let origin = thread_prompt_origin(&owner);
     let named = thread_prompt_label(&origin, |_| Some("GitHub issues".to_owned())).unwrap();
     assert!(named.contains("GitHub issues"));
     let unnamed = thread_prompt_label(&origin, |_| None).unwrap();
-    assert!(unnamed.contains("w7k2m9qa"));
+    assert!(unnamed.contains("wh_w7k2m9qa"));
     let cron = thread_prompt_origin(&ThreadOwnerRef::Cron(
-        cookie_agent_protocol::CronJobId::new("k3v9q2xa".to_owned()).unwrap(),
+        cookie_agent_protocol::CronJobId::new("cron_k3v9q2xa".to_owned()).unwrap(),
     ));
     let asked = std::cell::RefCell::new(None);
     thread_prompt_label(&cron, |owner| {

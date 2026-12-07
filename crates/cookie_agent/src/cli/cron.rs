@@ -192,8 +192,7 @@ pub(crate) struct CronEditArgs {
 }
 
 pub(crate) fn parse_job_id(value: &str) -> Result<CronJobId, String> {
-    CronJobId::new(value)
-        .map_err(|_| format!("`{value}` is not a job id: eight lowercase letters and digits"))
+    CronJobId::new(value).map_err(|error| format!("`{value}` is not a job id: {error}"))
 }
 
 pub(crate) async fn run_cron(url: &str, token: &str, command: CronCommand) -> anyhow::Result<()> {

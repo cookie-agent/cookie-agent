@@ -21,10 +21,11 @@ use crate::session::projection;
 /// keeps how deferred tools were last announced and which providers'
 /// instructions `tool_search` results carried. Version 13: the index keeps the
 /// latest turn's model, which a run of an ACP agent asks whether another
-/// agent's turns came before it.
+/// agent's turns came before it. Version 15: the golden logs of history
+/// format 5, whose cron and webhook IDs carry their prefixes.
 const RECORDED_DIGEST: (u32, &str) = (
-    14,
-    "2d181c0f9772d0589c38f0b06600ba219bb938ff2b1a3f8a1297419ea021be03",
+    15,
+    "9038858345449f170ce65b479991f59533f2e53a6a7be5e01e62be458aedfc7c",
 );
 
 fn golden_root() -> PathBuf {

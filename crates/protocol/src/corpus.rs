@@ -34,6 +34,9 @@
 //!     `examples/plugins/python/check_reference_plugin.py` with the reference
 //!     plugin: the handshake, producer recovery, a tool call with its hook
 //!     and progress, events, a producer message, and shutdown.
+//!   - `plugin/2.0.0/reference.jsonl`: the same conversation under plugin
+//!     protocol 2.0.0, the first of its major; plugin corpora are replayed
+//!     by builds of their own major only, as client ones are.
 //! - **`future/*.json`**: what a newer peer may send: unknown members,
 //!   enum values, event tags, display block kinds, methods, and
 //!   notifications, one file per reader: `client.json` (results and
@@ -142,12 +145,17 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
     (
         "client",
         "2.0.0",
-        "4168743a1419ebf2d44ef265f449a197bfdf4326edcbbbc1dfe2f06a8aa69c48",
+        "5c63f676062ed2f0fec43e9119d93ffe53e09670668ae6e953c821a0b1eaa156",
     ),
     (
         "plugin",
         "1.0.0",
         "faf1d3e6fdb93b10ace75fe609801c36ab863399f1188d2da5b6ae0ade79610f",
+    ),
+    (
+        "plugin",
+        "2.0.0",
+        "0d56806e4b4e4339f26769697ae871d484d2d8f8c2d8c3ddd19ae5c317b208a4",
     ),
     (
         "runtime",

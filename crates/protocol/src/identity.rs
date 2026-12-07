@@ -160,44 +160,95 @@ bounded_control_free_type!(
 );
 bounded_control_free_type!(ProviderItemId, 512, "Bounded provider item identity.");
 bounded_control_free_type!(CwdIdentity, 4096, "Opaque canonical workspace identity.");
-/// A cron job's ID (`docs/site/specs/cron.md` section 3): eight lowercase
-/// ASCII letters and digits, assigned by the daemon.
+/// A cron job's ID (`docs/site/specs/cron.md` section 3): `cron_` and
+/// eight lowercase ASCII letters and digits, assigned by the daemon. The
+/// prefix names the kind (`docs/site/specs/tool-naming.md` section 6.1);
+/// nothing accepts the bare eight characters (client protocol 2.0.0,
+/// history format 5).
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct CronJobId(String);
 string_wire_impl!(
     CronJobId,
-    8,
-    "^[a-z0-9]{8}$",
-    "A cron job's ID: eight lowercase ASCII letters and digits.",
+    13,
+    "^cron_[a-z0-9]{8}$",
+    "A cron job's ID: `cron_` and eight lowercase ASCII letters and digits.",
     validate_cron_job_id
 );
 
-fn validate_cron_job_id(value: &str) -> Result<(), WireStringError> {
-    if value.len() == CronJobId::MAX_BYTES
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-    {
-        Ok(())
-    } else {
-        Err(WireStringError::Invalid(
-            "must be eight lowercase ASCII letters and digits",
-        ))
+impl CronJobId {
+    /// The ID's prefix.
+    pub const PREFIX: &'static str = "cron_";
+
+    /// The ID whose eight letters and digits are `suffix`.
+    pub fn from_suffix(suffix: &str) -> Result<Self, WireStringError> {
+        Self::new(format!("{}{suffix}", Self::PREFIX))
     }
 }
 
-/// A webhook's ID (`docs/site/specs/webhooks.md` section 4): eight
-/// lowercase ASCII letters and digits, assigned by the daemon (client
-/// protocol 1.96.0). It never changes; the URL token does.
+fn validate_cron_job_id(value: &str) -> Result<(), WireStringError> {
+    validate_prefixed_id(
+        value,
+        CronJobId::PREFIX,
+        "must be `cron_` and eight lowercase ASCII letters and digits, such as `cron_k3v9q2xa`",
+        "must be `cron_` and eight lowercase ASCII letters and digits: a bare eight-character ID takes the `cron_` prefix, such as `cron_k3v9q2xa`",
+    )
+}
+
+/// Whether `value` is eight lowercase ASCII letters and digits: the part of
+/// a cron job's or a webhook's ID after its prefix.
+#[must_use]
+pub fn is_bare_id_suffix(value: &str) -> bool {
+    value.len() == 8
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+}
+
+fn validate_prefixed_id(
+    value: &str,
+    prefix: &str,
+    requirement: &'static str,
+    bare: &'static str,
+) -> Result<(), WireStringError> {
+    match value.strip_prefix(prefix) {
+        Some(suffix) if is_bare_id_suffix(suffix) => Ok(()),
+        _ if is_bare_id_suffix(value) => Err(WireStringError::Invalid(bare)),
+        _ => Err(WireStringError::Invalid(requirement)),
+    }
+}
+
+/// A webhook's ID (`docs/site/specs/webhooks.md` section 4): `wh_` and
+/// eight lowercase ASCII letters and digits, assigned by the daemon. It
+/// never changes; the URL token does. Nothing accepts the bare eight
+/// characters (client protocol 2.0.0, history format 5).
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct WebhookId(String);
 string_wire_impl!(
     WebhookId,
-    8,
-    "^[a-z0-9]{8}$",
-    "A webhook's ID: eight lowercase ASCII letters and digits.",
-    validate_cron_job_id
+    11,
+    "^wh_[a-z0-9]{8}$",
+    "A webhook's ID: `wh_` and eight lowercase ASCII letters and digits.",
+    validate_webhook_id
 );
+
+impl WebhookId {
+    /// The ID's prefix.
+    pub const PREFIX: &'static str = "wh_";
+
+    /// The ID whose eight letters and digits are `suffix`.
+    pub fn from_suffix(suffix: &str) -> Result<Self, WireStringError> {
+        Self::new(format!("{}{suffix}", Self::PREFIX))
+    }
+}
+
+fn validate_webhook_id(value: &str) -> Result<(), WireStringError> {
+    validate_prefixed_id(
+        value,
+        WebhookId::PREFIX,
+        "must be `wh_` and eight lowercase ASCII letters and digits, such as `wh_w7k2m9qa`",
+        "must be `wh_` and eight lowercase ASCII letters and digits: a bare eight-character ID takes the `wh_` prefix, such as `wh_w7k2m9qa`",
+    )
+}
 
 /// An asset's handle (`docs/site/specs/assets.md` section 3.1): `asset_`
 /// and eight lowercase hexadecimal digits, assigned by the daemon. It is

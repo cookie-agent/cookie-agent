@@ -254,7 +254,7 @@ pub(crate) struct WebhookEditArgs {
 
 pub(crate) fn parse_webhook_id(value: &str) -> Result<WebhookId, String> {
     WebhookId::new(value.to_owned())
-        .map_err(|_| format!("`{value}` is not a webhook id: eight lowercase letters and digits"))
+        .map_err(|error| format!("`{value}` is not a webhook id: {error}"))
 }
 
 fn parse_header(value: &str) -> Result<WebhookHeader, String> {

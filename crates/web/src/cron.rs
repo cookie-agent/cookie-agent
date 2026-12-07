@@ -230,11 +230,11 @@ mod tests {
     #[test]
     fn the_clock_names_its_job_or_says_it_is_gone() {
         let cron: SessionCron = serde_json::from_value(serde_json::json!({
-            "job_id": "k3v9q2xa", "fired_at": "2026-10-23T03:00:00Z"
+            "job_id": "cron_k3v9q2xa", "fired_at": "2026-10-23T03:00:00Z"
         }))
         .expect("cron");
         let job: cookie_agent_protocol::CronJob = serde_json::from_value(serde_json::json!({
-            "id": "k3v9q2xa", "title": "Nightly", "prompt": "Check",
+            "id": "cron_k3v9q2xa", "title": "Nightly", "prompt": "Check",
             "schedule": {"cron": "0 3 * * *"}, "max_runs": "unlimited",
             "target": {"new": {"agent": "builder"}}, "enabled": true,
             "created_by": "user", "created_at": "2026-10-22T18:00:00Z"
@@ -246,7 +246,7 @@ mod tests {
         );
         assert_eq!(
             clock_title(&cron, &[]),
-            "Started by the scheduled prompt k3v9q2xa, since deleted"
+            "Started by the scheduled prompt cron_k3v9q2xa, since deleted"
         );
     }
 }

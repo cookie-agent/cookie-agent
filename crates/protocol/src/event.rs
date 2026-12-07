@@ -86,7 +86,9 @@ impl EventOrigin {
             || slug.is_empty()
             || slug.len() > 64
             || !slug.bytes().enumerate().all(|(index, byte)| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || (index > 0 && byte == b'-')
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || (index > 0 && matches!(byte, b'-' | b'_'))
             })
         {
             return Err(EventSchemaError::InvalidOrigin);
@@ -135,7 +137,7 @@ impl JsonSchema for EventOrigin {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
             "type":"string",
-            "pattern":"^(user|(engine|plugin|client):[a-z0-9][a-z0-9-]{0,63})$",
+            "pattern":"^(user|(engine|plugin|client):[a-z0-9][a-z0-9_-]{0,63})$",
             "description":"Validated event author origin."
         })
     }
@@ -3013,7 +3015,7 @@ impl ApprovalFinalization {
 /// The history format this build writes and reads: the major version of the
 /// session log layout, stamped on `session_created`. It bumps only for a
 /// change that cannot follow the additive rules of session history.
-pub const HISTORY_FORMAT: u32 = 4;
+pub const HISTORY_FORMAT: u32 = 5;
 
 /// The history format the protocols froze with, the only one a client
 /// before client protocol 1.63.0 reads.

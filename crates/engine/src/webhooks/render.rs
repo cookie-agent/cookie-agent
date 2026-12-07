@@ -312,7 +312,7 @@ mod tests {
         let body = shown_body(request, &parsed, inline);
         let text = render_event(&EventMessage {
             attributes: EventAttributes {
-                webhook_id: "w7k2m9qa",
+                webhook_id: "wh_w7k2m9qa",
                 name: Some("GitHub \"issues\""),
                 event_id: "e3j8x0pq",
                 received_at: &received_at,
@@ -334,7 +334,7 @@ mod tests {
         let (_, text) = render(&github_request("{\"action\":\"opened\"}"), &[], 1024, None);
         assert!(
             text.starts_with(
-                "<webhook_event webhook=\"w7k2m9qa\" name=\"GitHub &quot;issues&quot;\" event=\"e3j8x0pq\" \
+                "<webhook_event webhook=\"wh_w7k2m9qa\" name=\"GitHub &quot;issues&quot;\" event=\"e3j8x0pq\" \
                  received_at=\"2025-11-12T18:04:11+01:00\" delivery=\"7c1e\" thread=\"1234\">\n\
                  <instructions>\nAct on it.\n</instructions>\n"
             ),

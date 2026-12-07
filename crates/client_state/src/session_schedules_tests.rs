@@ -43,7 +43,7 @@ fn meta(value: serde_json::Value) -> SessionMeta {
 
 fn job(id: &str, value: serde_json::Value) -> CronJob {
     let mut base = serde_json::json!({
-        "id": id,
+        "id": format!("cron_{id}"),
         "prompt": "Summarize the day.",
         "schedule": {"cron": "0 9 * * *"},
         "max_runs": "unlimited",
@@ -61,7 +61,7 @@ fn job(id: &str, value: serde_json::Value) -> CronJob {
 
 fn webhook(id: &str, value: serde_json::Value) -> Webhook {
     let mut base = serde_json::json!({
-        "id": id,
+        "id": format!("wh_{id}"),
         "url_token": "Xq3vT9aLk2M",
         "path": "/hooks/Xq3vT9aLk2M",
         "target": {"root": HERE},
@@ -106,7 +106,7 @@ fn jobs_fall_into_the_first_group_they_fit() {
         ),
     ];
     let session = meta(serde_json::json!({
-        "cron": {"job_id": "started1", "fired_at": "2026-11-13T09:00:00Z"}
+        "cron": {"job_id": "cron_started1", "fired_at": "2026-11-13T09:00:00Z"}
     }));
     let groups = session_jobs(&session, &jobs);
     let ids = |list: &[CronJob]| {
@@ -114,9 +114,12 @@ fn jobs_fall_into_the_first_group_they_fit() {
             .map(|job| job.id.to_string())
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(&groups.into), ["intoaaaa", "subagent", "bothhere"]);
-    assert_eq!(ids(&groups.made_here), ["madehere"]);
-    assert_eq!(groups.started_by.unwrap().id.to_string(), "started1");
+    assert_eq!(
+        ids(&groups.into),
+        ["cron_intoaaaa", "cron_subagent", "cron_bothhere"]
+    );
+    assert_eq!(ids(&groups.made_here), ["cron_madehere"]);
+    assert_eq!(groups.started_by.unwrap().id.to_string(), "cron_started1");
     assert!(session_jobs(&meta(serde_json::json!({})), &[]).is_empty());
 }
 
@@ -141,13 +144,13 @@ fn webhooks_fall_into_the_same_groups() {
         ),
     ];
     let session = meta(serde_json::json!({
-        "webhook": {"webhook_id": "started1", "event_id": "e1"}
+        "webhook": {"webhook_id": "wh_started1", "event_id": "e1"}
     }));
     let groups = session_webhooks(&session, &hooks);
     assert_eq!(groups.into.len(), 1);
-    assert_eq!(groups.made_here[0].id.to_string(), "madehere");
+    assert_eq!(groups.made_here[0].id.to_string(), "wh_madehere");
     assert_eq!(groups.len(), 3);
-    assert_eq!(groups.started_by.unwrap().id.to_string(), "started1");
+    assert_eq!(groups.started_by.unwrap().id.to_string(), "wh_started1");
 }
 
 #[test]
@@ -229,7 +232,15 @@ fn a_sessions_own_come_first_in_their_order() {
     ];
     let ordered = jobs_own_first(&meta(serde_json::json!({})), jobs);
     let ids: Vec<String> = ordered.iter().map(|job| job.id.to_string()).collect();
-    assert_eq!(ids, ["ownaaaaa", "ownbbbbb", "otheraaa", "otherbbb"]);
+    assert_eq!(
+        ids,
+        [
+            "cron_ownaaaaa",
+            "cron_ownbbbbb",
+            "cron_otheraaa",
+            "cron_otherbbb"
+        ]
+    );
     let hooks = vec![
         webhook(
             "otheraaa",
@@ -238,5 +249,5 @@ fn a_sessions_own_come_first_in_their_order() {
         webhook("ownaaaaa", serde_json::json!({})),
     ];
     let ordered = webhooks_own_first(&meta(serde_json::json!({})), hooks);
-    assert_eq!(ordered[0].id.to_string(), "ownaaaaa");
+    assert_eq!(ordered[0].id.to_string(), "wh_ownaaaaa");
 }

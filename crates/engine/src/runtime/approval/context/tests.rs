@@ -618,7 +618,7 @@ fn messages_are_labelled_by_their_origin() {
     let mut log = Log::new();
     let run = RunId::new_v7();
     let cron = crate::runtime::cron::fire::cron_owner(
-        &cookie_agent_protocol::CronJobId::new("nightly1").unwrap(),
+        &cookie_agent_protocol::CronJobId::new("cron_nightly1").unwrap(),
     );
     log.produce(run, cron, "Run the nightly benchmarks.");
     let peer = SessionId::new_v7();
@@ -645,7 +645,7 @@ fn messages_are_labelled_by_their_origin() {
     let approval = log.request(run, call, PermissionAction::BASH);
     let request = log.render(approval).request;
     assert!(request.contains(
-        "[scheduled prompt nightly1] 2026-10-24T10:02:00Z, starts run 1\nRun the nightly benchmarks."
+        "[scheduled prompt cron_nightly1] 2026-10-24T10:02:00Z, starts run 1\nRun the nightly benchmarks."
     ));
     assert!(request.contains(&format!("[message from agent {peer}] ")));
     assert!(request.contains(&format!("[report from subagent {child}] ")));
@@ -1059,7 +1059,7 @@ fn the_log_sends_what_the_render_gives_across_epochs_and_budgets() {
                 ),
                 1 => {
                     let cron = crate::runtime::cron::fire::cron_owner(
-                        &cookie_agent_protocol::CronJobId::new("nightly1").unwrap(),
+                        &cookie_agent_protocol::CronJobId::new("cron_nightly1").unwrap(),
                     );
                     log.produce(run, cron, &format!("scheduled {step}"));
                 }

@@ -902,7 +902,7 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
 }
 
 fn golden_acp_session() -> SessionId {
-    "01a24d99-29dd-76b0-8a34-775a84be7fe9".parse().unwrap()
+    "01a24fd9-eb6e-7c53-b816-2a16e1c4ac01".parse().unwrap()
 }
 
 fn golden_acp_root() -> std::path::PathBuf {

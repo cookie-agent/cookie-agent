@@ -35,7 +35,7 @@ use super::{EventLog, EventLogError, LineReader, blobs, stored_line};
 
 /// The session every synthetic log is: the golden ACP scenario's, whose creation
 /// it starts with.
-pub const SESSION: &str = "01a24d98-c180-7b63-aad8-eb6eded2224e";
+pub const SESSION: &str = "01a24fd9-804a-7351-a594-a5a1cc162202";
 
 /// How long a synthetic log is, and what it holds per run. The defaults of
 /// [`Self::largest_times`] are this store's largest log, 12.5 MB of 7,033 records,
@@ -222,7 +222,7 @@ impl Templates {
         let acp = root.join("acp").join(SESSION).join("events.jsonl");
         let compaction = root
             .join("native-compaction")
-            .join("01a24d8b-96a2-7b13-89ae-615218ff09ac")
+            .join("01a24fd9-6ddb-7422-8e3b-c4986c285717")
             .join("events.jsonl");
         let order = if native {
             [&compaction, &acp]
@@ -1205,7 +1205,7 @@ mod tests {
         // narrows to its own context once written.
         let latest = *checkpoints.last().expect("a checkpoint");
         let tip = log.physical_tip_seq();
-        let fork_session: SessionId = "01a24d98-c180-7b63-aad8-eb6eded2224f"
+        let fork_session: SessionId = "01a24fd9-804a-7351-a594-a5a1cc162203"
             .parse()
             .expect("a session");
         let fork_path = directory
@@ -1435,7 +1435,7 @@ mod tests {
         let through = window / 3;
         // A fork of the log through there, written whole and opened.
         let authority = WriteAuthority::new();
-        let fork_session: SessionId = "01a24d98-c180-7b63-aad8-eb6eded2224f"
+        let fork_session: SessionId = "01a24fd9-804a-7351-a594-a5a1cc162203"
             .parse()
             .expect("a session");
         let prefix = log

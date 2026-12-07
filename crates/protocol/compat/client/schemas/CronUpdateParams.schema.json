@@ -332,10 +332,10 @@
   "description": "Change a job. Only the members present change; `null` clears an\noptional one. A new schedule or enabling the job computes its next fire\nfrom now; enabling it also resets its failure count.",
   "properties": {
     "cron": {
-      "description": "A cron job's ID: eight lowercase ASCII letters and digits.",
-      "maxLength": 8,
+      "description": "A cron job's ID: `cron_` and eight lowercase ASCII letters and digits.",
+      "maxLength": 13,
       "minLength": 1,
-      "pattern": "^[a-z0-9]{8}$",
+      "pattern": "^cron_[a-z0-9]{8}$",
       "type": "string"
     },
     "enabled": {

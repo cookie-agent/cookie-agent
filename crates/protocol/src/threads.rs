@@ -55,14 +55,14 @@ mod tests {
 
     #[test]
     fn a_cron_owner_round_trips_through_its_origin() {
-        let owner = ThreadOwnerRef::Cron(CronJobId::new("k3v9q2xa".to_owned()).unwrap());
+        let owner = ThreadOwnerRef::Cron(CronJobId::new("cron_k3v9q2xa".to_owned()).unwrap());
         let origin = thread_prompt_origin(&owner);
         assert_eq!(thread_prompt_owner(&origin), Some(owner));
     }
 
     #[test]
     fn a_webhook_owner_round_trips_through_its_origin() {
-        let owner = ThreadOwnerRef::Webhook(WebhookId::new("w7k2m9qa".to_owned()).unwrap());
+        let owner = ThreadOwnerRef::Webhook(WebhookId::new("wh_w7k2m9qa".to_owned()).unwrap());
         let origin = thread_prompt_origin(&owner);
         assert_eq!(thread_prompt_owner(&origin), Some(owner));
     }

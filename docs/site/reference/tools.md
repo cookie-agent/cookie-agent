@@ -2735,7 +2735,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `cron` | `string` | yes | The job, by its ID, e.g. "k3v9q2xa" |
+| `cron` | `string` | yes | The job, by its ID, e.g. "cron_k3v9q2xa" |
 | `enabled` | `boolean` | no | false pauses the job; true re-enables it and resets its failure count |
 | `max_runs` | `integer` | no | Cron schedules only: how many fires before the job finishes; 0 or less runs until the job is deleted or disabled |
 | `mode` | `"steer" \| "queue"` | no | In-session jobs and thread keys: "queue" waits for the current turn, "steer" joins it |
@@ -2910,10 +2910,10 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "cron": {
-          "description": "The job, by its ID, e.g. \"k3v9q2xa\"",
-          "maxLength": 8,
+          "description": "The job, by its ID, e.g. \"cron_k3v9q2xa\"",
+          "maxLength": 13,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^cron_[a-z0-9]{8}$",
           "type": "string"
         },
         "enabled": {
@@ -2974,7 +2974,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `cron` | `string` | yes | The job, by its ID, e.g. "k3v9q2xa" |
+| `cron` | `string` | yes | The job, by its ID, e.g. "cron_k3v9q2xa" |
 
 ??? note "Parameters JSON Schema"
 
@@ -2983,10 +2983,10 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "cron": {
-          "description": "The job, by its ID, e.g. \"k3v9q2xa\"",
-          "maxLength": 8,
+          "description": "The job, by its ID, e.g. \"cron_k3v9q2xa\"",
+          "maxLength": 13,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^cron_[a-z0-9]{8}$",
           "type": "string"
         }
       },
@@ -3017,7 +3017,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `cron` | `string` | yes | The job, by its ID, e.g. "k3v9q2xa" |
+| `cron` | `string` | yes | The job, by its ID, e.g. "cron_k3v9q2xa" |
 
 ??? note "Parameters JSON Schema"
 
@@ -3026,10 +3026,10 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "cron": {
-          "description": "The job, by its ID, e.g. \"k3v9q2xa\"",
-          "maxLength": 8,
+          "description": "The job, by its ID, e.g. \"cron_k3v9q2xa\"",
+          "maxLength": 13,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^cron_[a-z0-9]{8}$",
           "type": "string"
         }
       },
@@ -3446,7 +3446,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 | `target` | `string \| object` | no | "self", a subagent's session ID, or {"new": {...}}; unchanged when omitted |
 | `title` | `string` | no | A short title, at most 96 characters |
 | `verify` | `object` | no | A signature check; one of the same kind without a secret keeps the secret |
-| `webhook` | `string` | yes | The webhook, by its ID, e.g. "w7k2m9qa" |
+| `webhook` | `string` | yes | The webhook, by its ID, e.g. "wh_w7k2m9qa" |
 
 ??? note "Parameters JSON Schema"
 
@@ -3733,10 +3733,10 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "description": "A signature check; one of the same kind without a secret keeps the secret"
         },
         "webhook": {
-          "description": "The webhook, by its ID, e.g. \"w7k2m9qa\"",
-          "maxLength": 8,
+          "description": "The webhook, by its ID, e.g. \"wh_w7k2m9qa\"",
+          "maxLength": 11,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^wh_[a-z0-9]{8}$",
           "type": "string"
         }
       },
@@ -3767,7 +3767,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `webhook` | `string` | yes | The webhook, by its ID, e.g. "w7k2m9qa" |
+| `webhook` | `string` | yes | The webhook, by its ID, e.g. "wh_w7k2m9qa" |
 
 ??? note "Parameters JSON Schema"
 
@@ -3776,10 +3776,10 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "webhook": {
-          "description": "The webhook, by its ID, e.g. \"w7k2m9qa\"",
-          "maxLength": 8,
+          "description": "The webhook, by its ID, e.g. \"wh_w7k2m9qa\"",
+          "maxLength": 11,
           "minLength": 1,
-          "pattern": "^[a-z0-9]{8}$",
+          "pattern": "^wh_[a-z0-9]{8}$",
           "type": "string"
         }
       },
