@@ -149,7 +149,8 @@ the ACP bridge's default hidden tools and the clients' tool rows (section
 | `cron_update`, `cron_delete`, `cron_run` | `id` | `cron` |
 | `webhook_update`, `webhook_delete` | `id` | `webhook` |
 | `read_subagent_result` | `session_id` | `subagent` |
-| `delegate_subagent` | `resume_session_id` | `resume` |
+| `delegate_subagent` | `resume_session_id` | `resume`, then removed (D13) |
+| `send_message` | `mode` | removed: every message steers (D13) |
 | `cron_create`, `cron_update`, `webhook_create`, `webhook_update` | `delivery` | `mode` (defaults unchanged: `queue`; `send_message` keeps `steer`) |
 | `cron_create`, `cron_update`, `webhook_create`, `webhook_update` | `name` | `title` (80 characters until phase 3 makes every title 96) |
 | `cron_list`, `webhook_list` | `target: "session"` | `target: "root"` (`root`, `subagent`, `new`) |
@@ -293,10 +294,68 @@ only) take the tool vocabulary:
 Renames are breaking, so `CLIENT_PROTOCOL_VERSION` becomes **2.0.0**, the
 first major since the freeze. Clients of 1.x no longer connect: a TUI built
 before phase 3 on another machine, and a web page cached from an older
-daemon until it reloads. The plugin and runtime protocols are unaffected
-(the cron and webhook methods are client-only); if the checker finds a
-shared type, that surface takes a major too. The frozen 1.x corpora stay
-and keep testing the 1.x baselines; a `client/2.0.0` corpus is recorded.
+daemon until it reloads. The IDs also appear in session events
+(`SessionCron.job_id`, `SessionWebhook.webhook_id`, a checkpoint's and a
+cache plan's `job_id`), which cross the plugin surface and stored history,
+so `PLUGIN_PROTOCOL_VERSION` becomes **2.0.0** too (D15): plugins built
+against 1.x are rebuilt. The runtime protocol stays 1.x. The frozen 1.x
+corpora stay on disk, replayed only by builds of their own major; a
+`client/2.0.0` and a `plugin/2.0.0` corpus are recorded.
+
+### 6.1.1 History format 5
+
+Format 5 prefixes the stored cron and webhook IDs: `job_id` in
+`CheckpointReason::CacheExpiry` and in cache plans, `job_id`/`webhook_id`
+in session cron and webhook records, and thread prompts' event origins
+(`engine:cron-<id>` and `engine:webhook-<id>` take the prefixed ID). A
+`v4_to_v5` converter rewrites them, with format-5 golden trees; `crons.json`,
+`webhooks.json`, and thread maps store the prefixed IDs too, each store's
+version bumped with the same rewrite at its load (the user's choice of
+2026-12-06, D12 and D15).
+
+### 6.1.2 Cleanups in the same bump (D16)
+
+From a scan of the client protocol, every item decided 2026-12-06:
+
+1. **Version gates.** Clients drop every `daemon_*` minor gate in
+   `client_state` and their call sites and "daemon too old" branches in
+   the web page, the TUI, and the CLI; the transport drops
+   `DISPLAY_VIEW_SINCE`, `page_header_for`, and `DaemonTooOld` paths. The
+   daemon drops `daemon.restarting` and `DAEMON_STATUS_SINCE`, the
+   held-handshake path for pre-1.65 clients, `HISTORY_DELTA_SINCE`, the
+   `session_created` downgrade to format 1, and resets the display-block
+   minimums (the audience mechanism stays).
+2. **Dead onboarding kit.** `onboarding.preview`, its types,
+   `OnboardingRunParams.install_kit` and `source`, the result's
+   `written`/`skipped`/`written_new`, `ONBOARDING_KIT_UNAVAILABLE`, and
+   `OnboardingRequirement::SmallModel` go.
+3. **Dead methods and variants.** `run.steer`, `session.children`,
+   `SessionRecallInputResult::NotOwner`, and `session.producers` when no
+   caller remains.
+4. **One name per concept** in client params and client-only results:
+   `session` and `runtime` (not `session_id`, `runtime_id`); no bare `id`
+   (`cron`, `webhook`, `agent`, `share`, `notification`); `mode`, not
+   `delivery`, in `session.submit_input` too. Event payloads keep theirs.
+5. **Singular namespaces**: one per noun (`asset.*`, `project.*`,
+   `forward.*`, `share.*`, `event.*`, `runtime.*`, `session.*`, `cron.*`,
+   `webhook.*`, …).
+6. **Verbs**: `mcp.server.edit` is `update`, `mcp.server.add` `create`,
+   `*.remove`, `machines.forget`, and `session.background.forget` `delete`;
+   `session.set_permission_mode` joins `session.permission.*`. `get` names
+   a thing's metadata and `read` its content, as `asset.get`/`asset.read`
+   do.
+7. **Merges**: `session.usage` and `session.tree_usage` are one method with
+   `tree`; `share.create`, `session_share.create`, and
+   `forward_share.create` are one `share.create` with a target; the
+   onboarding `default_model`/`default_model_list` pairs are one list each.
+8. **Smaller**: share expiry takes `expires_in_hours` (0 or less: never);
+   the hello's unused `features` goes; `ServerHello.machine_id` is
+   `machine`.
+
+Left alone: what plugins and stored history share beyond the IDs
+(`ProducerDeliveryMode`, event `session_id`s), the deliberate
+`Option<Option<T>>` patch fields, the runtime protocol's gates, and
+`EventsView::Full`.
 
 ### 6.2 Stored data
 
@@ -356,3 +415,15 @@ The user decided, 2026-12-06:
   protocol 2.0.0).
 - **D11.** Session logs are migrated to the new permission names (history
   format 4).
+- **D12.** Cron and webhook IDs take their `cron_`/`wh_` prefixes everywhere,
+  stored history included, with history format 5 (the user's choice of
+  2026-12-06 over dropping the prefixes); the client protocol goes to 2.0.0.
+- **D13.** `send_message` has no `mode`: every message steers, joining the
+  recipient's turn or starting one. `delegate_subagent` has no `resume`:
+  follow-up work for a subagent goes through `send_message`, which its
+  description says (2026-12-06).
+- **D14.** The 2.0.0 bump is also the time to clean up the client protocol
+  at large; a scan's findings are decided before phase 3 is built.
+- **D15.** The prefixes reach session events too, so the plugin protocol
+  also goes to 2.0.0 (chosen over client-only prefixes or none).
+- **D16.** Every cleanup of section 6.1.2, the discussion items included.

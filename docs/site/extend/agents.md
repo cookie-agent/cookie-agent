@@ -334,8 +334,8 @@ the [security guidance](../daemon/security.md#agentsmd-context-files). Configure
 ## Subagent tools
 
 `delegate_subagent` requires a short `description`, a self-contained `prompt`,
-an allowed `agent_type`, and accepts optional `background`, `resume`,
-and `inherit_context` arguments. `delegate_subagent` is a
+an allowed `agent_type`, and accepts optional `background` and
+`inherit_context` arguments. `delegate_subagent` is a
 [background-capable](../reference/tools.md#background-calls) tool that runs in the
 foreground by default: a foreground call blocks and returns the child's first
 turn as a concise result teaser. A background call, or a foreground call the
@@ -349,16 +349,10 @@ new child, the description becomes the delegated session title. It is truncated
 to `session_title.max_chars` using the same Unicode-character limit as generated
 titles; invalid title text rejects the delegation.
 
-`resume` accepts the handle or full UUID of an existing direct child
-that was previously created by this same parent session. Top-level, unknown,
-foreign, self, and ancestor sessions are rejected. A terminal child starts a new run with the new
-prompt; an active child receives the prompt through its pending-input FIFO. The
-current delegation link is refreshed, so result, messaging, stop, queue, slot,
-and report behavior applies to the resumed work. The existing
-session title is never replaced by the new description; the description remains
-only the delegation call's display argument. A child that already has a queued
-or starting delegation cannot be resumed again until that invocation starts or
-terminates; the second resume is rejected without replacing the first.
+Follow-up work for an existing child goes through `send_message`, not a
+second `delegate_subagent`: a message joins the child's current turn, or
+starts a turn when it is idle, with the delegation link, results, reports,
+and stop behaving as for its first task.
 
 `inherit_context = true` seeds a newly created child's initial model history
 from the parent's assembled history at delegation time. Only user and assistant
@@ -366,18 +360,17 @@ text is copied: system content, files, tool calls, and tool outputs/results are
 dropped. The retained text is capped at 64 KiB by truncating the oldest content
 first. This is a capability and privacy boundary: retained parent text crosses
 into the child agent's model context and must be appropriate for that child.
-`inherit_context` and `resume` cannot both be set.
 
 A new child is attached to the same [runtimes](../specs/runtimes.md) as the
 root session of its tree, under the same attachment names, and records those
-attachments in its own log. A resumed child keeps its own attachments. The child composes its
+attachments in its own log. A child messaged later keeps its own attachments. The child composes its
 tools from its own attachments the same way the parent does.
 
 Background sessions move through `queued`, `running`, and a terminal
 `completed`, `failed`, `interrupted`, or `cancelled` state.
 
 A subagent reports **every turn it finishes** to its direct parent, whatever
-started the turn: the delegation, a resume, `send_message` mail, or its own
+started the turn: the delegation, `send_message` mail, or its own
 background results. The report is a `<subagent_report session_id="…"
 status="…">` message steered into the parent, carrying a preview of the turn's
 final assistant message (see
@@ -402,7 +395,7 @@ A child's running turn appears among the parent's background calls under its
 handle. `stop_background` with the handle cancels that turn, whichever turn it
 is, and returns once it has ended; its report follows with
 `status="cancelled"`. A queued delegation is dropped instead. Stopping an idle
-child is an error. The child can still be resumed or messaged afterwards.
+child is an error. The child can still be messaged afterwards.
 Cancelling or interrupting the parent's run does **not** stop its children: a
 foreground `delegate_subagent` call it was waiting on ends cancelled, with a
 result that says who interrupted the run and that the subagent keeps running
@@ -437,7 +430,7 @@ delivered still keeps it.
 Paging happens only after event appends have been synced and, for background
 work, after the parent completion teaser is durable. Session listings retain
 lightweight metadata for paged children. Opening one in the TUI, reading its
-result, sending it a message, or using `resume` transparently
+result, or sending it a message transparently
 reopens its event log and rebuilds the in-memory projection and actor.
 
 On attach, the TUI replays the selected session and the tree's live children

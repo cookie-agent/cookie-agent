@@ -14,23 +14,16 @@ use serde::{Deserialize, Serialize};
 
 use super::{base_presentation, prepared_operation, prepared_resource, safe_title};
 
-fn default_mode() -> ProducerDeliveryMode {
-    ProducerDeliveryMode::Steer
-}
-
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MessageArgs {
     /// Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or
     /// the full UUID of any session.
     to: String,
-    /// The message, not empty.
+    /// The message, not empty. It joins the recipient's current turn, or
+    /// starts one when it is idle.
     #[schemars(length(min = 1))]
     content: String,
-    /// `steer` notifies the recipient immediately; `queue` waits until it
-    /// finishes its current turn.
-    #[serde(default = "default_mode")]
-    mode: ProducerDeliveryMode,
 }
 
 pub struct MessageToolProvider {
@@ -57,7 +50,7 @@ impl MessageToolProvider {
             result_truncation: cookie_agent_runtime_api::ToolResultTruncationPolicy::Bounded,
             name: "send_message".into(),
             permission_name: Some("message".into()),
-            description: "Send a message to another agent".into(),
+            description: "Send a message to another agent, such as one of your subagents: it joins the agent's current turn, or starts a turn when the agent is idle, so a finished subagent takes follow-up work this way.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<MessageArgs>(),
         }
     }
@@ -75,13 +68,11 @@ impl MessageToolProvider {
             Err(cookie_agent_protocol::strict::CommandDecodeError::UnknownField { field }) => {
                 return Err(invalid(format!("unknown member `{field}`")));
             }
-            Err(cookie_agent_protocol::strict::CommandDecodeError::UnknownVariant {
-                field,
-                ..
-            }) => {
-                return Err(invalid(format!("`{field}` must be `steer` or `queue`")));
-            }
-            Err(cookie_agent_protocol::strict::CommandDecodeError::Invalid(_)) | Ok(()) => {}
+            Err(
+                cookie_agent_protocol::strict::CommandDecodeError::UnknownVariant { .. }
+                | cookie_agent_protocol::strict::CommandDecodeError::Invalid(_),
+            )
+            | Ok(()) => {}
         }
         for member in ["to", "content"] {
             match members.get(member) {
@@ -93,7 +84,7 @@ impl MessageToolProvider {
             }
         }
         let value: MessageArgs = serde_json::from_value(args.clone())
-            .map_err(|_| invalid("`mode` must be `steer` or `queue`".into()))?;
+            .map_err(|_| invalid("`to` and `content` must be strings".into()))?;
         if value.content.trim().is_empty() {
             return Err(ToolError::execution(MESSAGE_INVALID_BODY));
         }
@@ -163,22 +154,12 @@ impl ToolProvider for MessageToolProvider {
 
     fn presentation(&self, call: &ToolCall) -> cookie_agent_protocol::PreparedPresentation {
         match Self::parse(&call.arguments) {
-            Ok(args) => {
-                let mode = serde_json::to_value(args.mode)
-                    .ok()
-                    .and_then(|mode| mode.as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                base_presentation(
-                    &format!("Message {}", args.to),
-                    cookie_agent_protocol::ToolHint::MESSAGE,
-                    &args.to,
-                    vec![
-                        ("to", args.to.clone()),
-                        ("mode", mode),
-                        ("content", args.content),
-                    ],
-                )
-            }
+            Ok(args) => base_presentation(
+                &format!("Message {}", args.to),
+                cookie_agent_protocol::ToolHint::MESSAGE,
+                &args.to,
+                vec![("to", args.to.clone()), ("content", args.content)],
+            ),
             Err(_) => cookie_agent_runtime_api::tool_title_only(&call.name),
         }
     }
@@ -257,7 +238,7 @@ impl PreparedExecutor for MessageExecutor {
                 sender_tool_call_id: self.call_id,
                 recipient_session_id: recipient,
                 body: self.args.content,
-                mode: self.args.mode,
+                mode: ProducerDeliveryMode::Steer,
             })
             .await
             .map_err(|error| ToolError::execution(error.to_string()))?;
@@ -307,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_accepts_the_documented_shape_and_defaults_the_mode() {
+    fn parse_accepts_the_documented_shape() {
         let recipient = SessionId::new_v7();
         let parsed = MessageToolProvider::parse(&serde_json::json!({
             "to": recipient.to_string(),
@@ -316,20 +297,6 @@ mod tests {
         .expect("valid arguments");
         assert_eq!(parsed.to, recipient.to_string());
         assert_eq!(parsed.content, "chain start");
-        assert_eq!(
-            parsed.mode,
-            cookie_agent_protocol::ProducerDeliveryMode::Steer
-        );
-        let queued = MessageToolProvider::parse(&serde_json::json!({
-            "to": recipient.to_string(),
-            "content":"chain start",
-            "mode":"queue"
-        }))
-        .expect("queued arguments");
-        assert_eq!(
-            queued.mode,
-            cookie_agent_protocol::ProducerDeliveryMode::Queue
-        );
     }
 
     #[test]
@@ -404,7 +371,6 @@ mod tests {
         let normalized = serde_json::to_value(MessageArgs {
             to: SessionId::new_v7().to_string(),
             content: "mail".into(),
-            mode: cookie_agent_protocol::ProducerDeliveryMode::Queue,
         })
         .expect("serializable");
         let mut keys = normalized
@@ -414,6 +380,6 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         keys.sort();
-        assert_eq!(keys, vec!["content", "mode", "to"]);
+        assert_eq!(keys, vec!["content", "to"]);
     }
 }

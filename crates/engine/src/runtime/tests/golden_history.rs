@@ -2509,20 +2509,18 @@ fn delegation_rules() -> Rules {
         (
             "resume",
             vec![
-                tool("delegate_subagent", {
-                    let mut resumed =
-                        delegate("Survey again", "#k:child-a2 Look at the tests too.");
-                    resumed["resume"] = json!("$child:0");
-                    resumed
-                }),
+                tool(
+                    "send_message",
+                    json!({"to": "$child:0", "content": "#k:child-a2 Look at the tests too."}),
+                ),
                 tool("read_subagent_result", json!({"subagent": "$child:1"})),
                 tool(
                     "send_message",
-                    json!({"to": "$child:0", "content": "#k:child-a3 One more thing: check the docs.", "mode": "queue"}),
+                    json!({"to": "$child:0", "content": "#k:child-a3 One more thing: check the docs."}),
                 ),
                 tool(
                     "send_message",
-                    json!({"to": "$child:1", "content": "#k:child-b2 Add a summary line.", "mode": "steer"}),
+                    json!({"to": "$child:1", "content": "#k:child-b2 Add a summary line."}),
                 ),
                 text("Asked both subagents one more thing."),
                 text("A subagent answered."),

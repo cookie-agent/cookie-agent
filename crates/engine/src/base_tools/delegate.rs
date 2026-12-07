@@ -39,14 +39,8 @@ struct DelegateArgs {
     prompt: String,
     /// The agent to start, from `list_agents` with for="delegate"
     agent_type: AgentId,
-    /// The subagent of yours to resume, by its session ID, such as
-    /// `explore_1a2b3c4d`, or full UUID. Only subagents you delegated are
-    /// valid.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    resume: Option<String>,
     /// Start a new subagent with this conversation's user and assistant text
     /// (no tool calls or results, at most 64 KiB, oldest dropped first).
-    /// Cannot be combined with `resume`.
     #[serde(default)]
     inherit_context: bool,
     /// The runtime capabilities the subagent works through; a root only.
@@ -56,7 +50,7 @@ struct DelegateArgs {
 }
 
 /// What each `capabilities` item does and how to write it.
-const CAPABILITY_ITEMS: &str = "Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. Cannot be combined with `resume`.";
+const CAPABILITY_ITEMS: &str = "Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does.";
 
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -141,7 +135,7 @@ impl DelegateToolProvider {
             result_truncation: result_truncation_policy("delegate_subagent"),
             name: "delegate_subagent".into(),
             permission_name: Some("subagent".into()),
-            description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume`, or send it a message.".into(),
+            description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.".into(),
             parameters,
         },
         ToolSpec {
@@ -226,12 +220,7 @@ impl DelegateToolProvider {
         };
         if param == CapabilitiesParam::Absent {
             return Err(ToolError::execution(
-                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent_type`, `resume`, `inherit_context`",
-            ));
-        }
-        if args.resume.is_some() {
-            return Err(ToolError::execution(
-                "capabilities cannot be combined with resume: a resumed subagent keeps its own attachments",
+                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent_type`, `inherit_context`",
             ));
         }
         let capabilities = items
@@ -358,7 +347,6 @@ impl ToolProvider for DelegateToolProvider {
                         ("agent", args.agent_type.to_string()),
                         ("description", args.description.clone()),
                     ];
-                    entries.extend(args.resume.clone().map(|id| ("resume", id)));
                     if args.inherit_context {
                         entries.push(("inherit context", "yes".into()));
                     }
@@ -406,11 +394,6 @@ impl ToolProvider for DelegateToolProvider {
                 if args.description.trim().is_empty() || args.prompt.trim().is_empty() {
                     return Err(ToolError::execution(
                         "description and prompt must not be empty",
-                    ));
-                }
-                if args.resume.is_some() && args.inherit_context {
-                    return Err(ToolError::execution(
-                        "resume and inherit_context cannot both be set",
                     ));
                 }
                 if !self.targets(ctx.session)?.contains(&args.agent_type) {
@@ -526,7 +509,7 @@ impl PreparedExecutor for DelegateExecutor {
                             description: args.description,
                             prompt: args.prompt,
                             background,
-                            resume_session_id: args.resume,
+                            resume_session_id: None,
                             inherit_context: args.inherit_context,
                             capabilities,
                         })
@@ -602,11 +585,6 @@ fn parse_delegate(arguments: &serde_json::Value) -> Result<DelegateArgs, ToolErr
     if Engine::is_reserved_staged_skill_prompt(&args.prompt) {
         return Err(ToolError::execution(
             "delegate prompt uses a reserved staged-skill prefix",
-        ));
-    }
-    if args.resume.is_some() && args.inherit_context {
-        return Err(ToolError::execution(
-            "resume and inherit_context cannot both be set",
         ));
     }
     Ok(args)
@@ -780,37 +758,11 @@ mod tests {
         let args = parse_delegate(&arguments).expect("delegate arguments");
         assert_eq!(args.agent_type.as_str(), "reviewer");
         assert_eq!(args.description, "Review API");
-        assert_eq!(args.resume, None);
         assert!(!args.inherit_context);
         assert!(matches!(
             parse_delegate(&serde_json::json!({"task":"review","agent":"reviewer"})),
             Err(ToolError::Failed(_))
         ));
-    }
-
-    #[test]
-    fn delegate_resume_and_context_arguments_are_strict_and_incompatible() {
-        let session_id = cookie_agent_protocol::SessionId::new_v7();
-        let resumed = parse_delegate(&serde_json::json!({
-            "description":"Continue review",
-            "prompt":"Review the latest changes.",
-            "agent_type":"reviewer",
-            "resume":session_id
-        }))
-        .expect("resume arguments");
-        assert_eq!(resumed.resume, Some(session_id.to_string()));
-        assert!(!resumed.inherit_context);
-        let error = parse_delegate(&serde_json::json!({
-            "description":"Invalid delegation",
-            "prompt":"Do not run.",
-            "agent_type":"reviewer",
-            "resume":session_id,
-            "inherit_context":true
-        }))
-        .expect_err("resume and inheritance are incompatible");
-        let text = error.to_string();
-        assert!(text.contains("resume"));
-        assert!(text.contains("inherit_context"));
     }
 
     #[test]

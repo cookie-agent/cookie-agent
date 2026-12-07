@@ -1483,13 +1483,13 @@ Only when at least one skill is visible to the session.
 <!-- generated: tool delegate_subagent -->
 
 ```text
-delegate_subagent(agent_type: "<subagent id>", capabilities?: object[], description: string, inherit_context?: boolean, prompt: string, resume?: string)
+delegate_subagent(agent_type: "<subagent id>", capabilities?: object[], description: string, inherit_context?: boolean, prompt: string)
 ```
 
 Description sent to the model:
 
 ```text
-Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To continue an existing subagent, pass its session ID as `resume`, or send it a message.
+Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.
 ```
 
 Only when the agent can delegate to at least one subagent at this depth. The `agent_type` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `subagent@<runtime>`.
@@ -1497,11 +1497,10 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `agent_type` | `"<subagent id>"` | yes | The agent to start, from `list_agents` with for="delegate" |
-| `capabilities` | `object[]` | no | Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. Cannot be combined with `resume`. |
+| `capabilities` | `object[]` | no | Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. |
 | `description` | `string` | yes | Short (3-5 words) summary of the task |
-| `inherit_context` | `boolean` | no | Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first). Cannot be combined with `resume`. Default: `false`. |
+| `inherit_context` | `boolean` | no | Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first). Default: `false`. |
 | `prompt` | `string` | yes | Full task brief with objective, context, and deliverable |
-| `resume` | `string` | no | The subagent of yours to resume, by its session ID, such as `explore_1a2b3c4d`, or full UUID. Only subagents you delegated are valid. |
 
 ??? note "Parameters JSON Schema"
 
@@ -1539,7 +1538,7 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
           "type": "string"
         },
         "capabilities": {
-          "description": "Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. Cannot be combined with `resume`.",
+          "description": "Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does.",
           "items": {
             "$ref": "#/$defs/CapabilityArg"
           },
@@ -1552,15 +1551,11 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
         },
         "inherit_context": {
           "default": false,
-          "description": "Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first). Cannot be combined with `resume`.",
+          "description": "Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first).",
           "type": "boolean"
         },
         "prompt": {
           "description": "Full task brief with objective, context, and deliverable",
-          "type": "string"
-        },
-        "resume": {
-          "description": "The subagent of yours to resume, by its session ID, such as `explore_1a2b3c4d`, or full UUID. Only subagents you delegated are valid.",
           "type": "string"
         }
       },
@@ -1635,7 +1630,7 @@ Only when the agent can delegate to at least one subagent at this depth.
 |---|---|---|---|
 | Hint | `delegate` | `delegate` | `skill` |
 | Title | `Delegate to <agent>` | `Read subagent <session>` | `Load skill <name>` |
-| Arguments | `key_value` of `agent`, `description`, `resume` and `inherit context` when set, and `prompt` | `key_value` of `session`, and `offset` (when not 1) and `limit` when given | `key_value` of `name`, and `arguments` when not empty |
+| Arguments | `key_value` of `agent`, `description`, and `inherit context` when set, and `prompt` | `key_value` of `session`, and `offset` (when not 1) and `limit` when given | `key_value` of `name`, and `arguments` when not empty |
 | Preview | – | – | – |
 | Result | `session_ref` of the subagent (handle as `short_id`, `<agent> · <status>` as `label`), then its whole final message as `markdown` | `session_ref` (its status as `label`), then the page's lines as `markdown` | the loaded skill as `markdown` |
 
@@ -1652,7 +1647,7 @@ describes, which shows its output.
 sender's delegation tree, or, by full UUID, any session in another tree the
 daemon owns. It replaces the removed `steer_subagent` tool; see the
 [migration notes](../specs/agent-messaging.md#migration-notes). Its argument
-object is strict, and `body` is the markdown message text. The earlier
+object is strict, and `content` is the markdown message text. The earlier
 `recipient_session_id` spelling of `to` is not an alias and fails with `send_message:invalid_arguments`. A
 non-UUID recipient is resolved as a handle in the sender's tree; if it matches
 no live peer the send fails with the self-repairing `unknown subagent reference`
@@ -1663,45 +1658,30 @@ error rather than a `send_message:` code.
 <!-- generated: tool send_message -->
 
 ```text
-send_message(content: string, mode?: "steer" | "queue", to: string)
+send_message(content: string, to: string)
 ```
 
 Description sent to the model:
 
 ```text
-Send a message to another agent
+Send a message to another agent, such as one of your subagents: it joins the agent's current turn, or starts a turn when the agent is idle, so a finished subagent takes follow-up work this way.
 ```
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `content` | `string` | yes | The message, not empty. |
-| `mode` | `"steer" \| "queue"` | no | `steer` notifies the recipient immediately; `queue` waits until it finishes its current turn. Default: `"steer"`. |
+| `content` | `string` | yes | The message, not empty. It joins the recipient's current turn, or starts one when it is idle. |
 | `to` | `string` | yes | Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session. |
 
 ??? note "Parameters JSON Schema"
 
     ```json
     {
-      "$defs": {
-        "ProducerDeliveryMode": {
-          "enum": [
-            "steer",
-            "queue"
-          ],
-          "type": "string"
-        }
-      },
       "additionalProperties": false,
       "properties": {
         "content": {
-          "description": "The message, not empty.",
+          "description": "The message, not empty. It joins the recipient's current turn, or starts one when it is idle.",
           "minLength": 1,
           "type": "string"
-        },
-        "mode": {
-          "$ref": "#/$defs/ProducerDeliveryMode",
-          "default": "steer",
-          "description": "`steer` notifies the recipient immediately; `queue` waits until it finishes its current turn."
         },
         "to": {
           "description": "Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session.",
@@ -1732,11 +1712,11 @@ there is no messaging-specific permission error.
 A successful result means **durably accepted**: the message is persisted in
 the recipient's event log and survives a daemon restart. It does not mean the
 recipient has seen or consumed the message. The result carries `message_id`,
-the effective `mode`, and `recipient_state` (`running`, `queued`, or
-`waking_finished`). A `steer` send joins a running recipient's next safe
-model-request boundary; a `queue` send is claimed into the recipient's prompt
-at the next safe boundary. Idle and finished recipients are woken through the
-producer reconcile path, resuming the session with the message as input.
+its `mode` (always `steer`), and `recipient_state` (`running`, `queued`, or
+`waking_finished`). A message joins a running recipient's next safe
+model-request boundary. Idle and finished recipients are woken through the
+producer reconcile path, resuming the session with the message as input, so a
+finished subagent takes follow-up work this way.
 There is no inbox tool.
 
 Failures are explicit tool errors with stable codes:
@@ -1771,7 +1751,7 @@ the [agent messaging spec](../specs/agent-messaging.md) for the full contract.
 |---|---|
 | Hint | `message` |
 | Title | `Message <to>` |
-| Arguments | `key_value` of `to`, `mode`, and `body` |
+| Arguments | `key_value` of `to` and `content` |
 | Preview | – |
 | Result | the output as `text` |
 
