@@ -65,8 +65,8 @@ impl MessageToolProvider {
             return Err(invalid("the arguments must be an object".into()));
         };
         match cookie_agent_protocol::strict::check_command_params::<MessageArgs>(args) {
-            Err(cookie_agent_protocol::strict::CommandDecodeError::UnknownField { field }) => {
-                return Err(invalid(format!("unknown member `{field}`")));
+            Err(error @ cookie_agent_protocol::strict::CommandDecodeError::UnknownField { .. }) => {
+                return Err(invalid(error.to_string()));
             }
             Err(
                 cookie_agent_protocol::strict::CommandDecodeError::UnknownVariant { .. }

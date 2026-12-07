@@ -234,6 +234,10 @@ pub(crate) struct RoundDrift {
     /// Live tools the round does not declare; counted only on a model that
     /// cannot defer them.
     pub(crate) added: Vec<String>,
+    /// Live tools the round does not declare, whether or not they call for a
+    /// refresh: what a refresh's record names as added, since the round it
+    /// starts offers them.
+    pub(crate) joined: Vec<String>,
     /// Round tools no longer live.
     pub(crate) removed: Vec<String>,
 }
@@ -272,18 +276,19 @@ pub(crate) fn round_drift<'a>(
             None => {}
         }
     }
+    let declared = round
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect::<HashSet<_>>();
+    drift.joined = live
+        .keys()
+        .filter(|name| !declared.contains(*name) && !is_loader(name))
+        .map(|name| (*name).to_owned())
+        .collect();
+    drift.joined.sort();
     if joins {
-        let declared = round
-            .tools
-            .iter()
-            .map(|tool| tool.name.as_str())
-            .collect::<HashSet<_>>();
-        drift.added = live
-            .keys()
-            .filter(|name| !declared.contains(*name))
-            .map(|name| (*name).to_owned())
-            .collect();
-        drift.added.sort();
+        drift.added.clone_from(&drift.joined);
     }
     drift
 }

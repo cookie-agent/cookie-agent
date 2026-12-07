@@ -7,8 +7,8 @@ subject style: `type(scope): imperative summary`, for example
 `refactor(engine): remove obsolete decoder`. Omit the scope for repository-wide
 changes when no single component owns the work.
 
-Before pushing a change that adds or changes a tool, a tool parameter, or
-a permission action, check it against [Tool and permission
+Before pushing a change that adds or changes a tool, a tool parameter, a
+tool result, or a permission action, check it against [Tool and permission
 names](#tool-and-permission-names).
 
 ## Compatibility
@@ -38,8 +38,8 @@ cover defaults, strict unknown-field handling, and boundary semantics in tests.
 
 ## Tool and permission names
 
-**Before every push, check each tool, tool parameter, and permission action
-the change adds or changes against the rules below**, built-in tools of the
+**Before every push, check each tool, tool parameter, tool result, and
+permission action the change adds or changes against the rules below**, built-in tools of the
 engine and of the coding runtime alike. A change that breaks one is not
 pushed; fix it, or ask the user for an exception and record it in the
 change's spec. `docs/site/specs/tool-naming.md` gives the reasons.
@@ -106,6 +106,17 @@ Permissions:
 17. A family's listing tool declares no permission of its own: it is
     offered whenever another tool of the family is, never asks, and shows
     only what the session's rules allow or ask for.
+
+Tool results:
+
+18. A result is easy to understand for the model reading it: say what
+    happened in plain words, with the names it needs to act on.
+19. A failure the model can recover from says how: name what was wrong and
+    what is accepted instead. An unknown parameter lists the parameters
+    the tool takes; an unknown value, the values allowed; a refused call,
+    the step that would let it through (another tool to call, a value to
+    use, a permission to ask for). A failure it cannot recover from says
+    so, so it stops retrying.
 
 ## TUI
 

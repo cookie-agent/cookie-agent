@@ -29,6 +29,9 @@ pub enum CommandDecodeError {
     /// (`selection.model.extra`, `permission_rules[0].note`).
     UnknownField {
         field: String,
+        /// The members the schema lists there, sorted: what the sender may
+        /// write instead.
+        expected: Vec<String>,
     },
     /// An enum value or tag the command's schema does not list, at this JSON
     /// path: the value itself for a plain enum (`mode`), or its tag member for
@@ -36,6 +39,8 @@ pub enum CommandDecodeError {
     UnknownVariant {
         field: String,
         value: String,
+        /// The values the schema lists there, when it lists them.
+        expected: Vec<String>,
     },
     Invalid(serde_json::Error),
 }
@@ -47,14 +52,20 @@ impl CommandDecodeError {
     #[must_use]
     pub fn to_rpc_error(&self) -> crate::JsonRpcError {
         match self {
-            Self::UnknownField { field } => crate::errors::UNKNOWN_FIELD
+            Self::UnknownField { field, expected } => crate::errors::UNKNOWN_FIELD
                 .error()
                 .field("field", field)
+                .detail(expected_text("members", expected))
                 .build(),
-            Self::UnknownVariant { field, value } => crate::errors::UNKNOWN_VARIANT
+            Self::UnknownVariant {
+                field,
+                value,
+                expected,
+            } => crate::errors::UNKNOWN_VARIANT
                 .error()
                 .field("field", field)
                 .field("value", value)
+                .detail(expected_text("values", expected))
                 .build(),
             Self::Invalid(error) => crate::errors::BAD_PARAMS
                 .error()
@@ -67,9 +78,17 @@ impl CommandDecodeError {
 impl std::fmt::Display for CommandDecodeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnknownField { field } => write!(formatter, "unknown field `{field}`"),
-            Self::UnknownVariant { field, value } => {
-                write!(formatter, "unknown value `{value}` at `{field}`")
+            Self::UnknownField { field, expected } => {
+                write!(formatter, "unknown field `{field}`")?;
+                write_expected(formatter, expected)
+            }
+            Self::UnknownVariant {
+                field,
+                value,
+                expected,
+            } => {
+                write!(formatter, "unknown value `{value}` at `{field}`")?;
+                write_expected(formatter, expected)
             }
             Self::Invalid(error) => error.fmt(formatter),
         }
@@ -77,6 +96,36 @@ impl std::fmt::Display for CommandDecodeError {
 }
 
 impl std::error::Error for CommandDecodeError {}
+
+/// `, expected one of `a`, `b``: what a sender may write instead, so the
+/// refusal says how to recover; nothing when the schema lists nothing.
+fn write_expected(
+    formatter: &mut std::fmt::Formatter<'_>,
+    expected: &[String],
+) -> std::fmt::Result {
+    match expected {
+        [] => Ok(()),
+        [only] => write!(formatter, ", expected `{only}`"),
+        many => {
+            write!(formatter, ", expected one of ")?;
+            for (index, name) in many.iter().enumerate() {
+                if index > 0 {
+                    write!(formatter, ", ")?;
+                }
+                write!(formatter, "`{name}`")?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The error data's `detail` naming what is expected instead.
+fn expected_text(what: &str, expected: &[String]) -> String {
+    if expected.is_empty() {
+        return String::new();
+    }
+    format!("The known {what} are: {}.", expected.join(", "))
+}
 
 /// Decodes `value` as the params of a command of type `T`, refusing any
 /// member or enum value `T`'s schema does not list.
@@ -225,6 +274,7 @@ impl<'a> Walker<'a> {
                         (None, None) if free_form => None,
                         (None, None) => Some(CommandDecodeError::UnknownField {
                             field: path.clone(),
+                            expected: properties.keys().cloned().collect(),
                         }),
                     };
                     path.truncate(length);
@@ -257,6 +307,7 @@ impl<'a> Walker<'a> {
                 (!listed.contains(scalar)).then(|| CommandDecodeError::UnknownVariant {
                     field: path.clone(),
                     value: variant_text(scalar),
+                    expected: listed.iter().map(variant_text).collect(),
                 })
             }
         }
@@ -314,6 +365,19 @@ fn unknown_variant(
             .then(|| CommandDecodeError::UnknownVariant {
                 field: path.to_owned(),
                 value: text.clone(),
+                expected: alternatives
+                    .iter()
+                    .flat_map(|branch| {
+                        branch.get("const").into_iter().chain(
+                            branch
+                                .get("enum")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten(),
+                        )
+                    })
+                    .map(variant_text)
+                    .collect(),
             }),
         Value::Object(members) => {
             let objects = alternatives
@@ -348,6 +412,11 @@ fn unknown_variant(
                     format!("{path}.{tag}")
                 },
                 value: variant_text(found),
+                expected: objects
+                    .iter()
+                    .filter_map(|branch| tag_of(branch, tag))
+                    .map(|value| variant_text(&value))
+                    .collect(),
             })
         }
         _ => None,
@@ -480,7 +549,7 @@ mod tests {
 
     fn unknown(value: Value) -> Option<String> {
         match decode_command::<Command>(value) {
-            Err(CommandDecodeError::UnknownField { field }) => Some(field),
+            Err(CommandDecodeError::UnknownField { field, .. }) => Some(field),
             Err(error) => panic!("not an unknown field: {error}"),
             Ok(_) => None,
         }
@@ -488,7 +557,7 @@ mod tests {
 
     fn unknown_variant(value: Value) -> Option<(String, String)> {
         match decode_command::<Command>(value) {
-            Err(CommandDecodeError::UnknownVariant { field, value }) => Some((field, value)),
+            Err(CommandDecodeError::UnknownVariant { field, value, .. }) => Some((field, value)),
             Err(error) => panic!("not an unknown variant: {error}"),
             Ok(_) => None,
         }
@@ -536,6 +605,7 @@ mod tests {
             error.data,
             Some(json!({
                 "code": "unknown_variant",
+                "detail": "The known values are: steer, queue.",
                 "hint": "Update the older of the two programs.",
                 "field": "mode",
                 "value": "later"

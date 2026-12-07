@@ -3756,7 +3756,7 @@ fn project_wire_types_round_trip_and_commands_stay_strict() {
     );
     assert!(matches!(
         unknown,
-        Err(crate::strict::CommandDecodeError::UnknownField { field }) if field == "defaults.runtimes[0].shell"
+        Err(crate::strict::CommandDecodeError::UnknownField { field, .. }) if field == "defaults.runtimes[0].shell"
     ));
 
     // Moving a session names the project, or null; never nothing.

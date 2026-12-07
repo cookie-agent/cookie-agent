@@ -173,7 +173,7 @@ impl Engine {
         let changed = RefreshedParts {
             system_prompt: policy.agent.composed_prompt != previous.composed_prompt,
             tools: RefreshedTools {
-                added: drift.added,
+                added: drift.joined,
                 removed: drift.removed,
                 changed: drift.changed,
             },

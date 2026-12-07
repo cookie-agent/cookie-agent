@@ -499,8 +499,12 @@ async fn messages_a_plugin_may_not_send_are_reported_and_ignored() {
             format!("the fixture connected with {expected:?}"),
             || {
                 let current = status(&harness.engine, "fixture");
+                // A refusal goes on to name what is accepted instead.
                 current.state == PluginState::Connected
-                    && current.reason.as_deref() == Some(expected)
+                    && current
+                        .reason
+                        .as_deref()
+                        .is_some_and(|reason| reason.starts_with(expected))
             },
         )
         .await;

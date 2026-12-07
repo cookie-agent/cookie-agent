@@ -75,7 +75,7 @@ fn permission_rules_reject_unknown_fields_in_commands() {
     assert!(serde_json::from_value::<ConfigPermissionRule>(json.clone()).is_ok());
     assert!(matches!(
         cookie_agent_protocol::strict::decode_command::<PermissionRule>(json),
-        Err(cookie_agent_protocol::strict::CommandDecodeError::UnknownField { field })
+        Err(cookie_agent_protocol::strict::CommandDecodeError::UnknownField { field, .. })
             if field == "extra"
     ));
 }

@@ -702,9 +702,18 @@ impl Engine {
             origin,
             turn_context,
         };
+        // The host's own arguments, taken out before the tool sees the call,
+        // which a tool's list of the arguments it takes leaves out.
+        let host_arguments = (tool_spec.background && !acp_subagent)
+            .then_some("`background`")
+            .into_iter()
+            .collect::<Vec<_>>();
         let (prepared, original_resource) = match match prepared_override {
             Some(prepared) => prepared,
-            None => provider.prepare(context.clone(), call.clone()).await,
+            None => provider
+                .prepare(context.clone(), call.clone())
+                .await
+                .map_err(|error| with_host_arguments(error, &host_arguments)),
         } {
             Ok(prepared) => {
                 match apply_permission_resource(
@@ -1742,8 +1751,9 @@ impl Engine {
             });
         }
         // A tool that joins mid-round is deferred, so only a changed
-        // parameter schema drifts.
-        let drift = crate::deferred_tools::round_drift(
+        // parameter schema drifts. A refresh's record names as added only
+        // the joined tools its round offers directly.
+        let mut drift = crate::deferred_tools::round_drift(
             fold.round.as_ref(),
             candidates
                 .iter()
@@ -1751,6 +1761,11 @@ impl Engine {
                 .chain(&loaders),
             false,
         );
+        drift.joined.retain(|name| {
+            candidates
+                .iter()
+                .any(|candidate| candidate.definition.name == *name && !candidate.deferred)
+        });
         let previous = self.deferral_view(session);
         // Once an ACP agent has been told of deferred tools, its stand-ins
         // stay listed, so its tool list keeps its shape.
@@ -2008,6 +2023,23 @@ fn provider_key(source: &crate::runtimes::SourcedProvider) -> crate::deferred_to
         source.provider.provider_id().to_owned(),
         source.attachment.as_ref().map(ToString::to_string),
     )
+}
+
+/// `error` with the host's own `arguments` named after the tool's list of
+/// what it takes, when the tool refused an unknown argument: the list the
+/// tool gives leaves them out, and a model that read it would think them
+/// gone (tool naming spec, rule 19).
+fn with_host_arguments(error: ToolError, arguments: &[&str]) -> ToolError {
+    let message = error.message();
+    if arguments.is_empty()
+        || !(message.contains("unknown field `") || message.contains("unknown member `"))
+    {
+        return error;
+    }
+    ToolError::execution(format!(
+        "{message} The call also takes {}, which this tool's runner handles.",
+        arguments.join(" and ")
+    ))
 }
 
 /// Takes the host-owned `background` argument out of a call of a

@@ -451,7 +451,7 @@ fn goal_update_schema_and_arguments_have_only_the_current_fields() {
         assert!(serde_json::from_value::<GoalItem>(legacy_item.clone()).is_ok());
         assert!(matches!(
             crate::strict::decode_command::<GoalUpdateParams>(json!({"items":[legacy_item]})),
-            Err(crate::strict::CommandDecodeError::UnknownField { field }) if field == "items[0].id"
+            Err(crate::strict::CommandDecodeError::UnknownField { field, .. }) if field == "items[0].id"
         ));
     }
 }
