@@ -242,7 +242,11 @@ impl Engine {
             agent: parent.agent.clone(),
             acp_session_id: child_acp.to_owned(),
             cwd: parent.cwd.clone(),
-            bridge: parent.bridge.clone(),
+            // The agent's subagent calls cookie's tools through its root's
+            // bridge, which only the root's own session may close: ending
+            // this one (an idle subagent evicted, a deleted one) must not
+            // cut the root off.
+            bridge: None,
             options: Vec::new(),
             first_prompt: false,
             summary: None,

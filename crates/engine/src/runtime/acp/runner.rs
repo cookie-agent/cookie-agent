@@ -67,7 +67,8 @@ pub(crate) struct LiveSession {
     pub agent: RuntimeAgent,
     pub acp_session_id: String,
     pub cwd: String,
-    /// The bridge to cookie's tools on the agent's runtime.
+    /// The bridge to cookie's tools on the agent's runtime that this
+    /// session opened, closed when it ends. An agent's subagent owns none.
     pub bridge: Option<String>,
     /// The agent's config options, as the session shows them.
     pub options: Vec<AcpConfigOption>,
