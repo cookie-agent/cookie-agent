@@ -61,6 +61,24 @@ the CI workflow on `main` by hand (`gh workflow run ci.yml --ref main`); it
 publishes under the same rules. A dispatch on any other branch runs the checks
 only.
 
+A platform whose build fails, or never gets a runner (GitHub's macOS arm64
+runners sometimes have none to give), does not hold a nightly back: it
+publishes the platforms that built. Its installers, `sha256.sum`, and
+`dist-manifest.json` cover only those, so an installer on a missing platform
+says there is no download for it, the release notes name the missing
+platforms, and `cookie update` there keeps to the newest nightly that has
+one. The CI run still shows the failed build. A nightly without the
+`x86_64-unknown-linux-gnu` archive, the one the secret scan checks,
+publishes nothing. A stable release needs every platform.
+
+To add a missing platform to a release later, dispatch
+`.github/workflows/release-target.yml` with the tag and the platform
+(`gh workflow run release-target.yml -f tag=<tag> -f target=<triple>`). It
+builds the platform at the tag as the release did, with the release's own web
+bundle, uploads its archive and checksum, and replaces the installers,
+`sha256.sum`, and `dist-manifest.json` with ones that offer it; the notes'
+list of missing platforms shrinks with it.
+
 Nightlies trade binary size for build time. A stable release builds the
 `dist` profile as `Cargo.toml` has it, fat LTO with one codegen unit; a
 nightly overrides it with `CARGO_PROFILE_DIST_LTO=thin` and
@@ -122,6 +140,12 @@ reapply and review these edits:
   `release_binary_contains_no_secret_material` on the `cookie` binary inside
   (`COOKIE_RELEASE_BINARY`). A failed scan fails the build job, so `host` and
   `publish-crates` publish nothing.
+- Let `build-global-artifacts` and `host` run for a nightly whose
+  `build-local-artifacts` failed or was cancelled in part:
+  `build-global-artifacts` runs `scripts/release-targets.sh`, which fails
+  without the scanned x86_64 Linux archive, and passes its `--target` flags to
+  its `dist build` and to `host`'s `dist host`; `host` adds the `missing`
+  platforms to the notes. A `release` event still needs every build.
 - Preserve the `publish-crates` job, its `refs/tags/v` gate, and its
   `fromJson(needs.plan.outputs.val).announcement_is_prerelease == false` guard.
   The `host` job accepts that job being skipped for branch nightlies but still

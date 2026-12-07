@@ -245,11 +245,23 @@ jobs:
           retention-days: 2
 
   # Build and package all the platform-agnostic(ish) things
+  #
+  # Hand-maintained (allow-dirty = ["ci"]): a nightly goes on without a
+  # platform whose build failed or never got a runner. The installers,
+  # checksums, and manifest cover only the archives that exist, so an
+  # installer on a missing platform says it has no build for it instead of
+  # downloading a 404; `release-target.yml` adds a late platform's archive.
+  # The x86_64 Linux archive is the one the secret scan checks, so a nightly
+  # without it publishes nothing. A stable release needs every platform.
   build-global-artifacts:
     needs:
       - plan
       - build-local-artifacts
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.plan.outputs.publishing == 'true' && (needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled'))) }}
     runs-on: "ubuntu-22.04"
+    outputs:
+      target-flags: ${{ steps.built.outputs.target-flags }}
+      missing: ${{ steps.built.outputs.missing }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/global-dist-manifest.json
@@ -271,10 +283,20 @@ jobs:
           pattern: artifacts-*
           path: target/distrib/
           merge-multiple: true
+      # Hand-maintained (allow-dirty = ["ci"]): the platforms whose archive
+      # was built, which the global artifacts cover.
+      - id: built
+        shell: bash
+        run: |
+          scripts/release-targets.sh target/distrib/plan-dist-manifest.json target/distrib >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+      - name: Say which platforms are missing
+        if: ${{ steps.built.outputs.missing != '' }}
+        run: echo "::warning::This release has no build for ${{ steps.built.outputs.missing }}; release-target.yml can add one later."
       - id: cargo-dist
         shell: bash
         run: |
-          dist build ${{ needs.plan.outputs.tag-flag }} --output-format=json "--artifacts=global" > dist-manifest.json
+          dist build ${{ needs.plan.outputs.tag-flag }} ${{ steps.built.outputs.target-flags }} --output-format=json "--artifacts=global" > dist-manifest.json
           echo "dist ran successfully"
 
           # Parse out what we just built and upload it to scratch storage
@@ -299,7 +321,10 @@ jobs:
       - build-global-artifacts
       - publish-crates
     # Only run if we're "publishing", and only if plan, local and global didn't fail (skipped is fine)
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.publish-crates.result == 'success' || needs.publish-crates.result == 'skipped') && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') }}
+    # Hand-maintained (allow-dirty = ["ci"]): a nightly also runs when some
+    # platforms' builds failed, once build-global-artifacts has checked the
+    # ones that exist.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.publish-crates.result == 'success' || needs.publish-crates.result == 'skipped') && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.build-global-artifacts.result == 'success')) }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"
@@ -328,7 +353,7 @@ jobs:
       - id: host
         shell: bash
         run: |
-          dist host ${{ needs.plan.outputs.tag-flag }} --steps=upload --steps=release --output-format=json > dist-manifest.json
+          dist host ${{ needs.plan.outputs.tag-flag }} ${{ needs.build-global-artifacts.outputs.target-flags }} --steps=upload --steps=release --output-format=json > dist-manifest.json
           echo "artifacts uploaded and released successfully"
           cat dist-manifest.json
           echo "manifest=$(jq -c "." dist-manifest.json)" >> "$GITHUB_OUTPUT"
@@ -357,9 +382,13 @@ jobs:
           ANNOUNCEMENT_BODY: "${{ fromJson(steps.host.outputs.manifest).announcement_github_body }}"
           RELEASE_COMMIT: "${{ github.sha }}"
           RELEASE_TAG: "${{ needs.plan.outputs.tag }}"
+          MISSING: "${{ needs.build-global-artifacts.outputs.missing }}"
         run: |
           # Write and read notes from a file to avoid quoting breaking things
           echo "$ANNOUNCEMENT_BODY" > $RUNNER_TEMP/notes.txt
+          if [[ -n "$MISSING" ]]; then
+            printf '\n**Not built for:** %s. The installers do not offer these platforms; release-target.yml can add them.\n' "$MISSING" >> $RUNNER_TEMP/notes.txt
+          fi
 
           if [[ "$GITHUB_EVENT_NAME" == release ]]; then
             # A stable release was published on GitHub: attach the artifacts and
