@@ -138,7 +138,7 @@
     "RuntimeListing": {
       "properties": {
         "active_runs": {
-          "description": "Active runs of sessions that attach the runtime (client protocol\n1.55.0); `runtimes.disconnect` is refused while any run or\nbackground call uses it. Always 0 for `global` and `local`.",
+          "description": "Active runs of sessions that attach the runtime (client protocol\n1.55.0); `runtime.disconnect` is refused while any run or\nbackground call uses it. Always 0 for `global` and `local`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

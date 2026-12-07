@@ -1,11 +1,11 @@
 //! The Forwards view's calls (`forward*`, client protocol 1.109.0,
 //! `docs/site/specs/forwards.md` section 8.1): the listing, kept fresh by
-//! `forwards.changed`, the New forward form, a forward's expiry, share
+//! `forward.changed`, the New forward form, a forward's expiry, share
 //! links, and Delete. The view is `crate::views::forwards`.
 
 use cookie_agent_client_state::{forward::ForwardLifetime, shares::ShareLifetime};
 use cookie_agent_protocol::{
-    Forward, ForwardCreateParams, ForwardShare, ForwardShareCreateParams, ForwardUpdateParams,
+    Forward, ForwardCreateParams, ForwardShare, ForwardUpdateParams, ShareCreateParams, ShareTarget,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -22,7 +22,7 @@ pub enum ForwardTab {
 }
 
 impl Workspace {
-    /// Reads `forwards.list`, when the daemon keeps forwards: every one for
+    /// Reads `forward.list`, when the daemon keeps forwards: every one for
     /// the user, the shared session's for a guest.
     pub fn poll_forwards(self) {
         if !self.has_forwards.get_untracked() {
@@ -208,15 +208,19 @@ impl Workspace {
         };
         spawn_local(async move {
             match client
-                .create_forward_share(ForwardShareCreateParams {
-                    forward: handle,
-                    expiry: lifetime.expiry(jiff::Timestamp::now()),
+                .create_share(ShareCreateParams {
+                    target: ShareTarget::Forward { forward: handle },
+                    expires_in_hours: lifetime.hours(),
                     reuse: false,
                 })
                 .await
             {
                 Ok(made) => {
-                    let address = self.forward_share_address(&made.share);
+                    let Some(share) = made.share.into_forward() else {
+                        self.refresh_shares();
+                        return;
+                    };
+                    let address = self.forward_share_address(&share);
                     let copied = crate::browser::copy_text(&address).await;
                     self.status.set(if copied {
                         "link made and copied".to_owned()

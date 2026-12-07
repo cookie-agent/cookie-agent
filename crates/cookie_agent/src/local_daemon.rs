@@ -146,7 +146,7 @@ pub(crate) enum RuntimeChoice {
 /// `local_machine` names; a missing ID on either side counts as the same
 /// machine.
 pub(crate) fn same_machine(hello: &ServerHello, local_machine: Option<&str>) -> bool {
-    match (hello.machine_id.as_deref(), local_machine) {
+    match (hello.machine.as_deref(), local_machine) {
         (Some(daemon), Some(local)) => daemon == local,
         _ => true,
     }
@@ -210,7 +210,7 @@ pub(crate) fn choose_runtime(
 }
 
 /// [`choose_runtime`] against the daemon `client` reaches, reading
-/// `runtimes.list` and `machines.list` only when the daemon is on another
+/// `runtime.list` and `machine.list` only when the daemon is on another
 /// machine. A daemon that cannot list them gets a dial-in.
 pub(crate) async fn runtime_for(
     client: &Client,
@@ -265,8 +265,7 @@ mod tests {
             protocol_version: SemVer::new(1, 0, 0),
             engine_version: "0.3.0".into(),
             origin: EventOrigin::new("user").unwrap(),
-            machine_id: machine_id.map(str::to_owned),
-            features: Vec::new(),
+            machine: machine_id.map(str::to_owned),
             status: None,
             page_url: None,
             page_ticket: None,

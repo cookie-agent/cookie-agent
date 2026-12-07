@@ -89,7 +89,7 @@ async fn a_completed_root_turn_settles_once_with_its_reply() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new("push").unwrap(),
                 selection,
                 content: "say done".into(),

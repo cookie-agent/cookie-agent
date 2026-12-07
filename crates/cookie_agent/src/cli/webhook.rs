@@ -1,5 +1,5 @@
 //! `cookie webhook`: list, show, create, edit, delete, enable, disable,
-//! rotate, and test a daemon's webhooks with the `webhooks.*` methods, so
+//! rotate, and test a daemon's webhooks with the `webhook.*` methods, so
 //! it works against a remote daemon (`docs/site/specs/webhooks.md`
 //! section 14).
 
@@ -536,11 +536,7 @@ impl HookNames {
             if titles.iter().any(|(known, _)| *known == session) {
                 continue;
             }
-            if let Ok(got) = client
-                .get_session(SessionGetParams {
-                    session: session,
-                })
-                .await
+            if let Ok(got) = client.get_session(SessionGetParams { session }).await
                 && let Some(title) = got.session.title
             {
                 titles.push((session, title.as_str().to_owned()));
@@ -664,9 +660,7 @@ fn show_lines(hook: &Webhook, url: &str, names: &HookNames, zone: &TimeZone) -> 
 /// Whether `session` is a delegated session.
 async fn is_subagent(client: &Client, session: SessionId) -> anyhow::Result<bool> {
     let got = client
-        .get_session(SessionGetParams {
-            session: session,
-        })
+        .get_session(SessionGetParams { session })
         .await
         .map_err(anyhow::Error::new)
         .with_context(|| format!("session {session}"))?;

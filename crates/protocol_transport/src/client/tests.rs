@@ -164,7 +164,9 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session: session_id })
+                .get_session_goal(SessionGoalGetParams {
+                    session: session_id,
+                })
                 .await
         }
     });
@@ -545,7 +547,7 @@ async fn rpc_completes_while_an_unconsumed_replay_backlog_grows() {
         async move { client.subscribe_events(session_id, None).await }
     });
     let subscribe_request = request_json(sent_rx.recv().await.expect("subscribe request"));
-    assert_eq!(subscribe_request["method"], "events.subscribe");
+    assert_eq!(subscribe_request["method"], "event.subscribe");
     incoming
             .send(MessageFrame::Value(serde_json::json!({
                 "jsonrpc": "2.0",
@@ -560,7 +562,13 @@ async fn rpc_completes_while_an_unconsumed_replay_backlog_grows() {
 
     let tree = tokio::spawn({
         let client = client.clone();
-        async move { client.session_tree(SessionTreeParams { session: session_id }).await }
+        async move {
+            client
+                .session_tree(SessionTreeParams {
+                    session: session_id,
+                })
+                .await
+        }
     });
     let tree_request = request_json(
         tokio::time::timeout(Duration::from_secs(1), sent_rx.recv())
@@ -646,7 +654,7 @@ async fn timed_out_calls_are_pruned_and_late_responses_are_harmless() {
             .expect("runtime snapshot request timeout")
             .expect("connection open"),
     );
-    assert_eq!(request["method"], "runtime.snapshot.get");
+    assert_eq!(request["method"], "catalog.get");
     incoming
         .send(MessageFrame::Value(serde_json::json!({
             "jsonrpc": "2.0",
@@ -687,7 +695,7 @@ async fn runtime_changed_notifications_reach_the_ui_in_transport_order() {
         incoming
             .send(MessageFrame::Value(serde_json::json!({
                 "jsonrpc": "2.0",
-                "method": "runtime.changed",
+                "method": "catalog.changed",
                 "params": {
                     "previous_revision": previous_revision,
                     "snapshot": runtime_snapshot_json(digit),
@@ -1091,7 +1099,7 @@ async fn recovery_worker_retries_then_reports_failure() {
     Client::schedule_recovery_queue(&recovery, true, Some(session_id));
     for _ in 0..RECOVERY_ATTEMPTS {
         let command = command_receiver.recv().await.expect("recovery request");
-        assert_eq!(command.method, "events.subscribe");
+        assert_eq!(command.method, "event.subscribe");
         command
             .response
             .send(Err(ClientError::Closed))
@@ -1206,7 +1214,7 @@ async fn replay_is_fetched_in_pages_and_delivered_whole() {
     });
 
     let first = next_request(&mut sent_rx).await;
-    assert_eq!(first["method"], "events.subscribe");
+    assert_eq!(first["method"], "event.subscribe");
     assert_eq!(first["params"]["cursor"], 0);
     assert_eq!(first["params"]["limit"], REPLAY_PAGE_EVENTS.get());
     incoming
@@ -1403,7 +1411,9 @@ async fn a_malformed_response_fails_only_the_call_it_answers() {
         let client = client.clone();
         tokio::spawn(async move {
             client
-                .get_session_goal(SessionGoalGetParams { session: session_id })
+                .get_session_goal(SessionGoalGetParams {
+                    session: session_id,
+                })
                 .await
         })
     };
@@ -1441,7 +1451,7 @@ async fn a_malformed_response_fails_only_the_call_it_answers() {
         .send(MessageFrame::Bytes(
             serde_json::to_vec(&serde_json::json!({
                 "jsonrpc": "2.0",
-                "method": "events.plugin",
+                "method": "event.plugin",
                 "params": plugin_event,
             }))
             .expect("frame")
@@ -1503,28 +1513,24 @@ async fn an_unreadable_notification_is_reported_and_fails_no_call() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session: session_id })
+                .get_session_goal(SessionGoalGetParams {
+                    session: session_id,
+                })
                 .await
         }
     });
     let request = next_request(&mut sent_rx).await;
     for frame in [
         // Known types that do not decode.
-        notification(
-            "sessions.changed",
-            serde_json::json!({"change": "upserted"}),
-        ),
-        notification("runtime.changed", serde_json::json!({"snapshot": 7})),
+        notification("session.changed", serde_json::json!({"change": "upserted"})),
+        notification("catalog.changed", serde_json::json!({"snapshot": 7})),
         // Open types with tags this build does not know, and a method it
         // does not know.
         notification(
-            "events.subscription",
+            "event.subscription",
             serde_json::json!({"type": "from_the_future", "session_id": session_id}),
         ),
-        notification(
-            "sessions.changed",
-            serde_json::json!({"change": "archived"}),
-        ),
+        notification("session.changed", serde_json::json!({"change": "archived"})),
         notification("from.the_future", serde_json::json!({})),
     ] {
         incoming.send(frame).expect("notification");
@@ -1540,7 +1546,7 @@ async fn an_unreadable_notification_is_reported_and_fails_no_call() {
         .expect("response");
     assert_eq!(call.await.expect("call task").expect("call").goal, None);
 
-    for method in ["sessions.changed", "runtime.changed"] {
+    for method in ["session.changed", "catalog.changed"] {
         let delivery = next_delivery(&mut deliveries).await;
         assert!(
             matches!(&delivery, ClientDelivery::Diagnostic { message } if message.contains(method)),
@@ -1571,7 +1577,9 @@ async fn a_frame_that_is_not_json_rpc_closes_the_connection() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session: session_id })
+                .get_session_goal(SessionGoalGetParams {
+                    session: session_id,
+                })
                 .await
         }
     });
@@ -1667,7 +1675,7 @@ async fn events_this_build_cannot_read_take_their_place_in_the_replay() {
     // Live, the same holds, and the cursor moves past the unknown event.
     incoming
         .send(notification(
-            "events.subscription",
+            "event.subscription",
             serde_json::json!({
                 "type": "event",
                 "event": envelope(5, serde_json::json!({"type": "from_the_future"})),
@@ -1676,7 +1684,7 @@ async fn events_this_build_cannot_read_take_their_place_in_the_replay() {
         .expect("live event");
     incoming
         .send(notification(
-            "events.subscription",
+            "event.subscription",
             serde_json::json!({"type": "event", "event": event(session_id, 6)}),
         ))
         .expect("live event");
@@ -1735,7 +1743,7 @@ async fn unknown_outcomes_and_methods_fail_only_their_call() {
         .send(MessageFrame::Value(serde_json::json!({
             "jsonrpc": "2.0", "id": request["id"],
             "error": {"code": -32601, "message": "The other side does not know the method plugins.list.",
-                      "data": {"code": "method_not_found", "method": "plugins.list"}},
+                      "data": {"code": "method_not_found", "method": "plugin.list"}},
         })))
         .expect("response");
     let error = list.await.expect("task").expect_err("unknown method");
@@ -1792,7 +1800,7 @@ async fn a_display_view_replay_asks_for_the_newest_events_and_delivers_its_windo
     });
 
     let request = next_request(&mut sent_rx).await;
-    assert_eq!(request["method"], "events.subscribe");
+    assert_eq!(request["method"], "event.subscribe");
     assert_eq!(request["params"]["from"], "tail");
     assert_eq!(request["params"]["view"], "display");
     for absent in ["cursor", "cursor_timestamp", "limit"] {

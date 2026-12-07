@@ -12,7 +12,7 @@ use crate::{RuntimeId, SessionId};
 
 pub const SESSION_TOOLS_GET_METHOD: &str = "session.tools.get";
 pub const SESSION_TOOLS_SET_METHOD: &str = "session.tools.set";
-pub const RUNTIMES_GROUPS_METHOD: &str = "runtimes.groups";
+pub const RUNTIME_GROUPS_METHOD: &str = "runtime.groups";
 
 /// The most rules one list of tool group or skill rules holds.
 pub const MAX_EXPOSURE_RULES: usize = 256;
@@ -602,7 +602,7 @@ pub struct SessionToolsSetParams {
     pub exposure: ToolExposure,
 }
 
-/// `runtimes.groups`: the tool groups and project skills one runtime
+/// `runtime.groups`: the tool groups and project skills one runtime
 /// capability brings at a workspace, live when it runs, else as of the
 /// last time it ran (session tool groups spec, section 4.4).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

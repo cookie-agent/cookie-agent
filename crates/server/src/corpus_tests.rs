@@ -331,10 +331,7 @@ async fn drive(client: &Client) {
         ))
         .await
         .expect("handshake");
-    let snapshot = client
-        .runtime_snapshot()
-        .await
-        .expect("runtime.snapshot.get");
+    let snapshot = client.runtime_snapshot().await.expect("catalog.get");
     let catalog = serde_json::to_value(&snapshot).expect("catalog");
     assert!(
         catalog.to_string().contains("image/png"),
@@ -349,7 +346,7 @@ async fn drive(client: &Client) {
         .create_project(params(json!({"name": "corpus", "emoji": "🍪"})))
         .await
         .expect("project.create");
-    client.list_projects().await.expect("projects.list");
+    client.list_projects().await.expect("project.list");
     let selection = json!({
         "agent": "primary",
         "model": {"model": MODEL, "variant": null},
@@ -365,7 +362,7 @@ async fn drive(client: &Client) {
     client
         .subscribe_events(session, None)
         .await
-        .expect("events.subscribe");
+        .expect("event.subscribe");
 
     let image = base64::engine::general_purpose::STANDARD
         .decode(IMAGE)
@@ -428,9 +425,7 @@ async fn drive(client: &Client) {
         .await
         .expect("session.submit_input");
     let approvals = client
-        .list_approvals(params(
-            json!({"session": session, "status": "escalated"}),
-        ))
+        .list_approvals(params(json!({"session": session, "status": "escalated"})))
         .await
         .expect("approval.list");
     let [approval] = &approvals.approvals[..] else {
@@ -471,7 +466,7 @@ async fn drive(client: &Client) {
     client
         .unsubscribe_events(session)
         .await
-        .expect("events.unsubscribe");
+        .expect("event.unsubscribe");
 }
 
 /// What identifies the recording machine and its user in `recordings`,
@@ -624,13 +619,13 @@ impl Received {
     /// method.
     fn note(&mut self, message: &Value, methods: &BTreeMap<String, String>) {
         if let Some(id) = message.get("id") {
-            if methods.get(&id.to_string()).map(String::as_str) == Some("events.subscribe")
+            if methods.get(&id.to_string()).map(String::as_str) == Some("event.subscribe")
                 && let Some(events) = message["result"]["events"].as_array()
             {
                 self.note_events(events);
             }
             self.replies.insert(id.to_string(), message.clone());
-        } else if message["method"] == "events.subscription" && message["params"]["type"] == "event"
+        } else if message["method"] == "event.subscription" && message["params"]["type"] == "event"
         {
             self.note_events(std::slice::from_ref(&message["params"]["event"]));
         }

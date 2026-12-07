@@ -561,7 +561,7 @@ pub struct Window {
     /// [`state_events`] of everything before the first event.
     pub header: Vec<Arc<StoredEvent>>,
     /// The sequence of the first event, from which older history is read
-    /// (`events.page`'s `before`); `None` when it is the log's first.
+    /// (`event.page`'s `before`); `None` when it is the log's first.
     pub older_cursor: Option<u64>,
     /// Display events left out inside the window.
     pub gap: Option<HistoryGap>,
@@ -1152,7 +1152,7 @@ impl DisplayCount {
 
 /// What a client that holds `held`, the header of a window or page, lacks
 /// of `header`, the header of an older page: its events that `held` holds
-/// no identical event of the same sequence for (`events.page` with
+/// no identical event of the same sequence for (`event.page` with
 /// `header: "delta"`, client protocol 1.64.0). [`merge_header`] puts them
 /// together again.
 #[must_use]

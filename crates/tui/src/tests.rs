@@ -149,12 +149,12 @@ fn in_process_server_with_skills(with_skills: bool) -> (tempfile::TempDir, Arc<S
 }
 
 /// An in-process server whose configuration lives in `.cookie-agent/` of
-/// the returned directory, so `config.get` and `config.apply` work.
+/// the returned directory, so `config.read` and `config.apply` work.
 pub(crate) fn in_process_server_with_configuration() -> (tempfile::TempDir, Arc<Server>) {
     build_in_process_server(false, None, true)
 }
 
-/// The `events.subscribe` requests one connection sent, in order, as
+/// The `event.subscribe` requests one connection sent, in order, as
 /// (session, cursor). Each replay page is its own request.
 #[derive(Clone, Default)]
 pub(crate) struct SubscribeLog(
@@ -163,7 +163,7 @@ pub(crate) struct SubscribeLog(
     Arc<std::sync::Mutex<Vec<SessionId>>>,
 );
 
-/// One `events.subscribe` request: its session and cursor.
+/// One `event.subscribe` request: its session and cursor.
 type SubscribeRequest = (SessionId, Option<u64>);
 
 impl SubscribeLog {
@@ -217,10 +217,10 @@ impl cookie_agent_protocol::Transport for CountingStream {
                 serde_json::from_slice(bytes).unwrap_or_default()
             }
         };
-        if value["method"] == "events.subscribe" {
+        if value["method"] == "event.subscribe" {
             let params = &value["params"];
-            let session = serde_json::from_value(params["session"].clone())
-                .expect("subscribed session ID");
+            let session =
+                serde_json::from_value(params["session"].clone()).expect("subscribed session ID");
             self.log
                 .0
                 .lock()
@@ -249,7 +249,7 @@ impl cookie_agent_protocol::Transport for CountingStream {
     }
 }
 
-/// An in-process connection to `server` that logs every `events.subscribe`
+/// An in-process connection to `server` that logs every `event.subscribe`
 /// it sends and can be severed.
 pub(crate) fn connect_counting(server: &Arc<Server>) -> (crate::Client, SubscribeLog, Sever) {
     let (client, service) = cookie_agent_protocol::in_process_pair(128);

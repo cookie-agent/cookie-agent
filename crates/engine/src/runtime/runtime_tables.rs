@@ -104,7 +104,7 @@ fn agent_config(definition: AcpAgentDefinition) -> Result<AcpAgentConfig, Engine
 }
 
 /// The agent documents that run declaration `agent`: the one of its own ID
-/// and the templates whose `acp.agent` names it, as `config.get` paths.
+/// and the templates whose `acp.agent` names it, as `config.read` paths.
 fn documents_running(config: &LoadedConfiguration, agent: &str) -> Vec<String> {
     let runs = |id: &cookie_agent_identity::AgentId,
                 document: &cookie_agent_config::AgentDocument| {

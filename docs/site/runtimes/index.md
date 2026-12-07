@@ -30,7 +30,7 @@ runtime hosts:
 ## Capabilities
 
 A runtime reports its capabilities when it connects. Each has a name, a
-self-declared kind, and whether it takes a workspace. `runtimes.list` and
+self-declared kind, and whether it takes a workspace. `runtime.list` and
 the `/runtime` panel show them once the runtime has connected. When a
 runtime offers one capability, attaching it needs no capability name; when
 it offers several, choose one (`/runtime` lists each capability of each
@@ -58,7 +58,7 @@ first workspace too, so both spellings list the session under one directory
 
 A runtime may report its home directory when it connects; `cookie runtime
 serve` and the built-in `global` and `local` report their user's, canonical.
-`runtimes.list` gives it as `home`. Clients show the runtime's paths under it
+`runtime.list` gives it as `home`. Clients show the runtime's paths under it
 as `~/…` and absolute without one, and permission rules starting with `~/`
 expand against it (see
 [Paths under the home directory](../extend/agents.md#paths-under-the-home-directory)).
@@ -75,7 +75,7 @@ expand against it (see
   [`startup_timeout_ms`](templates.md#configuration) publishes no
   tools and creates nothing: the session, attachment, or subagent is
   refused with the reason, and clients viewing an affected session get an
-  error naming the runtime and the reason. `runtimes.list` shows why the
+  error naming the runtime and the reason. `runtime.list` shows why the
   runtime last failed to connect.
 - **Liveness.** A connection can die without closing, as a hung `ssh` leaves
   it. The daemon pings a runtime it has heard nothing from for 15 s
@@ -96,9 +96,9 @@ expand against it (see
   The error then reads
   ``runtime `labpc` could not open `coding` for workspace `/tmp`: workspace /tmp is outside the directories this runtime serves``
   rather than saying the runtime failed to start. Attaching, creating a
-  session, and retrying (`runtimes.reconnect`) record nothing when the
+  session, and retrying (`runtime.reconnect`) record nothing when the
   instance never opened: no attachment, and no `failed` instance in
-  `runtimes.list`.
+  `runtime.list`.
 - **Diagnostics.** The process's standard error is captured into a bounded
   buffer (its last 32 lines, at most 4 KiB). Failure reasons end with that
   tail, so an `ssh` or `cookie runtime` error shows up in the TUI. The
@@ -120,12 +120,12 @@ expand against it (see
   and clients get an error.
 - **Retry.** A failed instance is retried when a session that uses it is
   created or opened, and on demand with `r` in `/runtime` (or
-  `runtimes.reconnect`).
+  `runtime.reconnect`).
 - **Connect and disconnect by hand.** A runtime the daemon starts from a
   template can be connected without a session, to try that it starts:
   **Connect** in the web's Machines & runtimes view, `c` in the TUI's
-  machines view, or `runtimes.connect`. **Disconnect** (`d`,
-  `runtimes.disconnect`) stops it: its instances become `stopped` with no
+  machines view, or `runtime.connect`. **Disconnect** (`d`,
+  `runtime.disconnect`) stops it: its instances become `stopped` with no
   reconnect, and opening a session that attaches it leaves it down. The next
   session, attachment, run, or delegation that needs it starts it again.
   Disconnecting is refused while a run of a session that attaches the

@@ -58,7 +58,7 @@ pub(super) async fn project_app() -> (App, SessionId, SessionId, Arc<Mutex<Vec<V
     app.sessions = vec![in_web, titled_meta(other, "other session", 1)];
     app.selected = Some(viewed);
     app.tree_root = Some(viewed);
-    // In name order, as `projects.list` has them.
+    // In name order, as `project.list` has them.
     app.projects = vec![
         project("api1", "api", None),
         project("web1", "web", Some("🍪")),
@@ -94,7 +94,7 @@ pub(super) async fn projects_client() -> (
             created.revision = "r0".into();
             Ok(json!({ "project": serde_json::to_value(created).unwrap() }))
         }
-        "projects.list" => Ok(json!({ "projects": [
+        "project.list" => Ok(json!({ "projects": [
             serde_json::to_value(project("api1", "api", None)).unwrap(),
             serde_json::to_value(project("web1", "web", Some("🍪"))).unwrap(),
         ] })),

@@ -48,7 +48,7 @@ use crate::{
 };
 
 /// How often a page showing the runtimes or MCP servers reads them again.
-/// `runtimes.changed`, `machines.changed`, and `mcp.changed` read them as they
+/// `runtime.changed`, `machine.changed`, and `mcp.changed` read them as they
 /// change; this only catches what a dropped notice missed.
 pub const RUNTIMES_POLL: Duration = Duration::from_secs(10);
 
@@ -130,7 +130,7 @@ impl Workspace {
         let runtimes = self.panel.get_untracked() == Some(Panel::Runtimes)
             || self.showing(View::Machines, None)
             || (self.new_session.get_untracked() && self.showing(View::Chat, None));
-        // `runtimes.changed` and `machines.changed` read the runtimes
+        // `runtime.changed` and `machine.changed` read the runtimes
         // whatever shows (`Workspace::apply_delivery`).
         match delivery {
             ClientDelivery::MachinesChanged(_) => {
@@ -170,7 +170,7 @@ impl Workspace {
         self.poll_runtimes();
     }
 
-    /// Reads `machines.runtime_token` into `token`: what a runtime that
+    /// Reads `machine.runtime_token` into `token`: what a runtime that
     /// dials in presents instead of this page's token. It stays `None` when
     /// the daemon serves without one or cannot say.
     pub fn read_runtime_token(self, token: RwSignal<Option<String>>) {
@@ -188,7 +188,7 @@ impl Workspace {
         });
     }
 
-    /// Reads `runtimes.list`, `machines.list`, and `mcp.server.list`.
+    /// Reads `runtime.list`, `machine.list`, and `mcp.server.list`.
     pub fn poll_runtimes(self) {
         let Some(client) = self.client() else {
             return;
@@ -323,7 +323,7 @@ impl Workspace {
         });
     }
 
-    /// Retries `row`'s instance (`runtimes.reconnect`).
+    /// Retries `row`'s instance (`runtime.reconnect`).
     pub fn retry_runtime(self, row: RuntimeRow) {
         let Some(client) = self.client() else {
             return;
@@ -358,8 +358,8 @@ impl Workspace {
         });
     }
 
-    /// Connects runtime `runtime_id` (`runtimes.connect`), or disconnects it
-    /// (`runtimes.disconnect`), when its listing allows.
+    /// Connects runtime `runtime_id` (`runtime.connect`), or disconnects it
+    /// (`runtime.disconnect`), when its listing allows.
     pub fn set_runtime_connected(self, runtime_id: RuntimeId, connect: bool) {
         let Some(client) = self.client() else {
             return;
@@ -443,7 +443,7 @@ impl Workspace {
             match result {
                 Ok(machines) => {
                     self.status.set(done);
-                    // Newer than a `machines.list` on its way.
+                    // Newer than a `machine.list` on its way.
                     self.supersede_reads(|reads| &mut reads.runtimes);
                     self.machines.set(Some(Ok(machines)));
                 }
@@ -1581,7 +1581,7 @@ impl Workspace {
         });
     }
 
-    /// Saves plugin `name`'s settings: `changes` as `plugins.settings.set`
+    /// Saves plugin `name`'s settings: `changes` as `plugin.settings.set`
     /// takes them. The daemon then tells or restarts the plugin.
     pub fn save_plugin_settings(
         self,

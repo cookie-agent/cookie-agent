@@ -133,7 +133,7 @@ one, then never holds the client token. Its holder can still offer a
 runtime under any ID the daemon would accept from a dial-in (not `global`,
 `local`, a configured template, or an ID connected now), and so receive the
 tool calls sessions send that runtime: treat it as a secret too. Every
-client may read it (`machines.runtime_token`, `cookie machine
+client may read it (`machine.runtime_token`, `cookie machine
 runtime-token`), which the web page's dial-in command does.
 
 **Web pages.** `/ws` does not check a browser's `Origin` header (see

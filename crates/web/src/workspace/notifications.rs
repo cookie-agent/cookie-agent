@@ -1,6 +1,6 @@
 //! Push notifications from the page (push notifications spec section 9):
-//! Settings › Notifications' calls (`notifications.*`,
-//! client protocol 1.30), kept fresh by `notifications.changed`, and what
+//! Settings › Notifications' calls (`notification.*`,
+//! client protocol 1.30), kept fresh by `notification.changed`, and what
 //! the page tells the daemon it shows (`client.presence`). The view is
 //! `crate::views::notifications`.
 
@@ -27,7 +27,7 @@ const RELEASE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// drops this browser's subscription, over `client` when there is one, and
 /// the browser unsubscribes when its subscription is that daemon's.
 ///
-/// The daemon's id for the subscription is the one `notifications.subscribe`
+/// The daemon's id for the subscription is the one `notification.subscribe`
 /// answers: registering the browser's subscription again keeps its id, so
 /// it is found even when the page kept none (or kept it under another URL
 /// for the daemon). Without a connection only the browser unsubscribes; the
@@ -120,7 +120,7 @@ async fn read_push_context() -> PushContext {
 }
 
 impl Workspace {
-    /// Reads `notifications.get` and what the browser says, when the
+    /// Reads `notification.get` and what the browser says, when the
     /// daemon has push notifications.
     pub fn poll_notifications(self) {
         if !self.has_push.get_untracked() {
@@ -144,7 +144,7 @@ impl Workspace {
         });
     }
 
-    /// The daemon's push key, once `notifications.get` answered.
+    /// The daemon's push key, once `notification.get` answered.
     pub fn push_key(self) -> Option<String> {
         self.notifications.with(|notifications| {
             notifications

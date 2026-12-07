@@ -2,7 +2,7 @@
 //! (`docs/site/specs/webhooks.md` section 14): a webhook's URL and whether it is likely reachable only
 //! privately, its title, target, check, state, counts, and what each event
 //! did, the label of a thread prompt's message, and the webhook form as
-//! `webhooks.create` and `webhooks.update` take it, with the `key: value`
+//! `webhook.create` and `webhook.update` take it, with the `key: value`
 //! text both clients edit.
 
 use cookie_agent_protocol::{
@@ -18,7 +18,7 @@ use crate::cron::{CronDetail, actor_label, delivery_label, local_minute, run_sta
 use crate::session_actions::permission_mode_label;
 
 /// A webhook's URL: `path` (`/hooks/<token>`) below the daemon's public
-/// base (`webhooks.list`'s `public_base`), else below `page_base`, the
+/// base (`webhook.list`'s `public_base`), else below `page_base`, the
 /// address the client reached the daemon's page at.
 pub fn webhook_url(public_base: Option<&str>, page_base: &str, path: &str) -> String {
     let base = public_base.unwrap_or(page_base).trim_end_matches('/');
@@ -45,7 +45,7 @@ pub fn webhook_title(webhook: &Webhook) -> String {
 /// when its sessions go in one and `· thread <source>` when it has a
 /// thread key.
 /// `title` names a session the client knows; `projects` is the client's
-/// `projects.list`.
+/// `project.list`.
 pub fn target_label(
     target: &WebhookTarget,
     projects: &[ProjectInfo],
@@ -392,7 +392,7 @@ pub fn thread_prompt_label(
 
 /// The details of a webhook, in the order clients show them. `url` is its
 /// address ([`webhook_url`]); `title` names a session the client knows and
-/// `projects` is the client's `projects.list`.
+/// `projects` is the client's `project.list`.
 pub fn detail_lines(
     webhook: &Webhook,
     url: &str,
@@ -530,7 +530,7 @@ pub enum WebhookDraftTarget {
 }
 
 impl WebhookDraftTarget {
-    /// The target `webhooks.create` takes, as the template stands.
+    /// The target `webhook.create` takes, as the template stands.
     pub fn target(&self) -> WebhookTarget {
         match self {
             Self::Session {
@@ -790,7 +790,7 @@ impl WebhookDraft {
         Ok(limit)
     }
 
-    /// `webhooks.create`'s params, or why the form cannot be sent.
+    /// `webhook.create`'s params, or why the form cannot be sent.
     pub fn create_params(&self) -> Result<WebhookCreateParams, String> {
         let new = self.target.is_new();
         let mut params = WebhookCreateParams::new(self.resolved_target()?);
@@ -808,7 +808,7 @@ impl WebhookDraft {
         Ok(params)
     }
 
-    /// `webhooks.update`'s params for what the form changed in `webhook`,
+    /// `webhook.update`'s params for what the form changed in `webhook`,
     /// or why the form cannot be sent. A secret typed into the form is
     /// sent with the check, which then counts as changed.
     pub fn update_params(&self, webhook: &Webhook) -> Result<WebhookUpdateParams, String> {

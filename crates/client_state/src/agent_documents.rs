@@ -1,6 +1,6 @@
 //! The agents panel's rules every client shares
 //! (`docs/site/specs/acp-onboarding.md` section 7): how a row of
-//! `agents.documents` is labelled, which group it is in, and which actions
+//! `agent.documents` is labelled, which group it is in, and which actions
 //! it offers.
 
 use cookie_agent_protocol::{

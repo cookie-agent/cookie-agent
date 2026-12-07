@@ -66,7 +66,7 @@ async fn a_configuration_change_during_the_status_read_reads_it_again() {
     let mut app = test_app().await;
     let status = super::pointer::restart_waiting_status();
     let (client, recorded) = daemon_answering(
-        "config.get",
+        "config.read",
         json!({
             "revision": status.applied_revision,
             "documents": [],
@@ -78,7 +78,7 @@ async fn a_configuration_change_during_the_status_read_reads_it_again() {
     app.poll_config_status();
     let changed = config_changed(&app);
     app.handle_delivery(changed).await;
-    settles_after(&mut app, &recorded, "config.get", 2, |app| {
+    settles_after(&mut app, &recorded, "config.read", 2, |app| {
         app.restart.config_status.is_some()
     })
     .await;
@@ -166,7 +166,7 @@ async fn a_project_change_during_the_projects_read_reads_them_again() {
         &mut app,
         &recorded,
         &incoming,
-        "projects.list",
+        "project.list",
         &before,
         &after,
     )
@@ -202,7 +202,7 @@ async fn a_runtime_change_during_the_homes_read_reads_them_again() {
         &mut app,
         &recorded,
         &incoming,
-        "runtimes.list",
+        "runtime.list",
         &listing("/srv/old"),
         &listing("/srv/lab"),
     )
@@ -245,19 +245,12 @@ async fn a_runtime_notification_during_a_resync_resyncs_again() {
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     app.handle_delivery(out_of_chain("2", "3")).await;
-    let first = wait_for_recorded_request(
-        &recorded,
-        cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD,
-        1,
-    )
-    .await;
+    let first =
+        wait_for_recorded_request(&recorded, cookie_agent_protocol::CATALOG_GET_METHOD, 1).await;
     app.handle_delivery(out_of_chain("3", "4")).await;
     settle_recording().await;
     assert_eq!(
-        recorded_method_count(
-            &recorded,
-            cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD
-        ),
+        recorded_method_count(&recorded, cookie_agent_protocol::CATALOG_GET_METHOD),
         1
     );
     // The first refetch read the runtime before the second change.
@@ -273,12 +266,8 @@ async fn a_runtime_notification_during_a_resync_resyncs_again() {
         app.runtime.revision() == Some(&read_before.revision)
     })
     .await;
-    let second = wait_for_recorded_request(
-        &recorded,
-        cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD,
-        2,
-    )
-    .await;
+    let second =
+        wait_for_recorded_request(&recorded, cookie_agent_protocol::CATALOG_GET_METHOD, 2).await;
     let current = runtime_snapshot("4", Vec::new(), vec![model_descriptor()], Vec::new());
     answer(
         &incoming,
@@ -367,12 +356,12 @@ async fn an_older_skills_answer_landing_last_is_dropped() {
             },
         });
     }
-    wait_for_recorded_request(&recorded, "skills.list", 2).await;
+    wait_for_recorded_request(&recorded, "skill.list", 2).await;
     let ids = recorded
         .lock()
         .expect("recorded")
         .iter()
-        .filter(|value| value["method"].as_str() == Some("skills.list"))
+        .filter(|value| value["method"].as_str() == Some("skill.list"))
         .filter_map(|value| value["id"].as_i64())
         .collect::<Vec<_>>();
     answer(&incoming, ids[1], json!({"skills": [skill("after")]}));

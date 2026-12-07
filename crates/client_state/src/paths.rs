@@ -1,6 +1,6 @@
 //! How clients show paths. The daemon and runtimes store paths canonical
 //! and absolute; a client shows a path of a runtime under the home directory
-//! that runtime reported (`home` in `runtimes.list`), and absolute otherwise.
+//! that runtime reported (`home` in `runtime.list`), and absolute otherwise.
 
 use std::collections::BTreeMap;
 
@@ -25,7 +25,7 @@ pub fn display_path(path: &str, home: Option<&str>) -> String {
 }
 
 /// The home directory each runtime reported, by runtime ID, from
-/// `runtimes.list`.
+/// `runtime.list`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RuntimeHomes(BTreeMap<RuntimeId, String>);
 

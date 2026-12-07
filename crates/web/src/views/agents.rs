@@ -776,7 +776,7 @@ fn replaced_note(key: &str, replaced: &str) -> String {
     }
 }
 
-/// An agent document after every `inherit` (`agents.resolved`): its chain,
+/// An agent document after every `inherit` (`agent.resolved`): its chain,
 /// then the text with each key's source marked
 /// (`docs/site/specs/agent-shortcuts.md` section 3.2).
 fn resolved_view(workspace: Workspace, params: AgentsResolvedParams) -> impl IntoView {

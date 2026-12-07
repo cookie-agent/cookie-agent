@@ -1116,8 +1116,8 @@ machines. Every change is written to the runtime's `[runtimes.<id>]` table
 in the daemon's `config.toml`, and a connected runtime takes it at once; a
 runtime that is not connected is edited the same way, and its details say
 its changes apply when it connects. On a runtime the daemon starts from a
-template, `c` connects it now, to try that it starts (`runtimes.connect`),
-and `d` disconnects it (`runtimes.disconnect`) until a session, run, or
+template, `c` connects it now, to try that it starts (`runtime.connect`),
+and `d` disconnects it (`runtime.disconnect`) until a session, run, or
 delegation needs it again; opening a session does not start it. While a
 run of a session that attaches the runtime or a background call on it is
 going on, the action bar says so in place of `d`. The panel refreshes on
@@ -1137,7 +1137,7 @@ capability, its workspace is optional, and the details show why its last
 connection failed. The path is passed to the runtime as typed and resolved on its
 machine (see [Runtimes](../runtimes/index.md)). Press `d` to detach the selected
 attachment, and `r` to retry its instance now, for example after fixing why it
-failed (`runtimes.reconnect`). The daemon refuses both
+failed (`runtime.reconnect`). The daemon refuses both
 while the session has an active run, and refuses attaching an instance the
 session already has; the refusal appears in the status line. Attaching starts
 the instance first and records nothing when it fails to start.

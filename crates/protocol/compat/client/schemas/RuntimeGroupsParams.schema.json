@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`runtimes.groups`: the tool groups and project skills one runtime\ncapability brings at a workspace, live when it runs, else as of the\nlast time it ran (session tool groups spec, section 4.4).",
+  "description": "`runtime.groups`: the tool groups and project skills one runtime\ncapability brings at a workspace, live when it runs, else as of the\nlast time it ran (session tool groups spec, section 4.4).",
   "properties": {
     "capability": {
       "description": "The capability; the runtime's only one when omitted.",

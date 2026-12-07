@@ -33,14 +33,6 @@
     "client": {
       "$ref": "#/$defs/ClientIdentity"
     },
-    "features": {
-      "default": [],
-      "description": "What the client's configuration enables. None are defined yet; the\ndaemon ignores one it does not know.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "protocol_version": {
       "description": "The client's [`crate::CLIENT_PROTOCOL_VERSION`].",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",

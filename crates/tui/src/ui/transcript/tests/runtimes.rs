@@ -362,17 +362,17 @@ async fn the_machines_view_regroups_runtimes_and_renames_and_merges_machines() {
     assert_eq!(machine_names(&app), [daemon]);
 }
 
-/// A machine change announced while `machines.list` is on its way may
+/// A machine change announced while `machine.list` is on its way may
 /// postdate what that listing read: the panel lists the machines again
 /// once it lands, so the change is not lost behind it.
 #[tokio::test]
 async fn a_machine_change_announced_during_a_listing_lists_again() {
     let mut app = test_app().await;
     let (client, recorded) = answering_client(|method, _| match method {
-        "machines.list" => {
+        "machine.list" => {
             Ok(serde_json::to_value(crate::ui::management::sample_machines()).unwrap())
         }
-        "runtimes.list" => Ok(serde_json::json!({"runtimes": [], "instances": []})),
+        "runtime.list" => Ok(serde_json::json!({"runtimes": [], "instances": []})),
         "mcp.server.list" => Ok(serde_json::json!({"servers": []})),
         _ => Err(serde_json::json!({"code": -32601, "message": "not scripted"})),
     });
@@ -390,14 +390,14 @@ async fn a_machine_change_announced_during_a_listing_lists_again() {
         matches!(app.runtime_panel.machines, Some(Ok(_)))
     })
     .await;
-    wait_for_recorded_request(&recorded, "machines.list", 2).await;
+    wait_for_recorded_request(&recorded, "machine.list", 2).await;
     updates_until(&mut app, |app| {
         !app.runtime_panel.machines_refresh.in_flight() && !app.runtime_panel.refresh.in_flight()
     })
     .await;
     // Settled: nothing further is asked for.
     settle_recording().await;
-    assert_eq!(recorded_method_count(&recorded, "machines.list"), 2);
+    assert_eq!(recorded_method_count(&recorded, "machine.list"), 2);
 }
 
 /// The machines view opens a runtime's MCP servers (`s`) and ACP agents
@@ -524,10 +524,10 @@ async fn a_listing_older_than_a_machine_change_is_dropped() {
 async fn the_backstop_read_never_doubles_a_listing_on_its_way() {
     let mut app = test_app().await;
     let (client, recorded) = answering_client(|method, _| match method {
-        "machines.list" => {
+        "machine.list" => {
             Ok(serde_json::to_value(crate::ui::management::sample_machines()).unwrap())
         }
-        "runtimes.list" => Ok(serde_json::json!({"runtimes": [], "instances": []})),
+        "runtime.list" => Ok(serde_json::json!({"runtimes": [], "instances": []})),
         "mcp.server.list" => Ok(serde_json::json!({"servers": []})),
         _ => Err(serde_json::json!({"code": -32601, "message": "not scripted"})),
     });
@@ -540,9 +540,9 @@ async fn the_backstop_read_never_doubles_a_listing_on_its_way() {
     })
     .await;
     settle_recording().await;
-    assert_eq!(recorded_method_count(&recorded, "machines.list"), 1);
-    assert_eq!(recorded_method_count(&recorded, "runtimes.list"), 1);
+    assert_eq!(recorded_method_count(&recorded, "machine.list"), 1);
+    assert_eq!(recorded_method_count(&recorded, "runtime.list"), 1);
     // Settled, the backstop lists again.
     app.poll_listings_backstop();
-    wait_for_recorded_request(&recorded, "machines.list", 2).await;
+    wait_for_recorded_request(&recorded, "machine.list", 2).await;
 }

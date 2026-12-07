@@ -98,7 +98,7 @@ fn page(events: &[Arc<StoredEvent>], params: &EventsPageParams, budget: usize) -
 }
 
 /// Reads the history `before` stands for from `events`, as the daemon
-/// answers `events.page`.
+/// answers `event.page`.
 fn load(
     store: &mut StateStore,
     events: &[Arc<StoredEvent>],

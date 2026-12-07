@@ -1028,8 +1028,8 @@ setup disabled.
     layers below give), with its tools and token estimate. Above the
     runtimes, the up-front, deferred, and off figures. The tab's count is
     the groups that are off.
-  - The open panel reads the runtimes again as `runtimes.changed` and
-    `machines.changed` announce changes, and every ten seconds in case a
+  - The open panel reads the runtimes again as `runtime.changed` and
+    `machine.changed` announce changes, and every ten seconds in case a
     notice was missed, and links to the Machines view.
 - **Machines.** The **Machines** view shows each machine as a
   card: an icon for its operating system (Linux, macOS, Windows, or a
@@ -1119,7 +1119,7 @@ setup disabled.
   its permission asks first or denies. With a session open, **This
   session's** lists that session's skills instead, its workspace's
   included. The search narrows them by name and description, and **Update
-  official skills** refreshes the official ones now (`skills.update`) and
+  official skills** refreshes the official ones now (`skill.update`) and
   says what changed.
 - **MCP servers.** The sidebar's **MCP servers** view lists every runtime's servers with their state,
   tools (with how many its `include_tools` and `exclude_tools` left out),
@@ -1305,8 +1305,8 @@ On a daemon of client protocol 1.115 or later, files can be changed:
 **Schedules** in the sidebar opens the daemon's
 [cron jobs](../sessions/scheduling.md); a daemon older than client
 protocol 1.15 keeps none, and the page hides the icon and the ⋮ menu's
-**Schedule a prompt**. The view reads `crons.list` again whenever a job
-changes (`crons.changed`), from any client or agent.
+**Schedule a prompt**. The view reads `cron.list` again whenever a job
+changes (`cron.changed`), from any client or agent.
 
 - **The list.** Each job shows its name (or the start of its prompt), its
   state (`enabled`, `finished`, `failed 3 times in a row`, `disabled by
@@ -1366,8 +1366,8 @@ changes (`crons.changed`), from any client or agent.
 **Webhooks** in the sidebar opens the daemon's
 [webhooks](../sessions/webhooks.md); a daemon older than client protocol
 1.96.0 keeps none, and the page hides the entry and the ⋮ menu's **Add a
-webhook**. The view reads `webhooks.list` again whenever a webhook changes
-(`webhooks.changed`), from any client or agent.
+webhook**. The view reads `webhook.list` again whenever a webhook changes
+(`webhook.changed`), from any client or agent.
 
 - **The list.** Each webhook is a row: an icon for its check (GitHub,
   Standard Webhooks, a bearer token, or none), its name (or

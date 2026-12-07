@@ -1163,10 +1163,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .log
         .event_snapshot()
         .len();
-    let fork_meta = fixture
-        .engine
-        .get_session(fork.session)
-        .expect("fork meta");
+    let fork_meta = fixture.engine.get_session(fork.session).expect("fork meta");
     assert!(
         fork_meta
             .title

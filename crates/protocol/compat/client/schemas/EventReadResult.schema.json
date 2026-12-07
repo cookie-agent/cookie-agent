@@ -10,7 +10,7 @@
         },
         {
           "const": "forgotten",
-          "description": "The user forgot it (`session.background.forget`).",
+          "description": "The user forgot it (`session.background.delete`).",
           "type": "string"
         }
       ],

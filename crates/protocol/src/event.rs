@@ -4840,7 +4840,7 @@ pub struct StoredEvent<P = EventPayload> {
 pub type ClientEvent = StoredEvent<Open<EventPayload>>;
 /// Live-only stream output as a client reads it from the daemon.
 pub type ClientTransientEvent = TransientEvent<Open<EventPayload>>;
-/// An `events.subscription` message as a client reads it from the daemon.
+/// An `event.subscription` message as a client reads it from the daemon.
 pub type ClientSubscriptionMessage = EventSubscriptionMessage<Open<EventPayload>>;
 
 /// What a stored event's envelope derives from its payload.
@@ -5602,7 +5602,7 @@ fn replace_path_with_null(value: &mut Value, path: &serde_path_to_error::Path) -
     }
 }
 
-/// One `events.subscription` notification. A client reads it open: a
+/// One `event.subscription` notification. A client reads it open: a
 /// message type it does not know is ignored.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -5979,7 +5979,7 @@ impl crate::DisplayAudience {
         }
     }
 
-    /// What the client receives of one `events.subscription` message.
+    /// What the client receives of one `event.subscription` message.
     #[must_use]
     pub fn message(&self, message: EventSubscriptionMessage) -> EventSubscriptionMessage {
         match message {

@@ -1405,7 +1405,7 @@ async fn a_checkpoint_inside_a_run_composes_its_system_prompt_afresh() {
         .session_id;
     let start = |index: usize, content: String| RunStartParams {
         reset_fallback: false,
-        session: session,
+        session,
         client_run_id: ClientRunId::new(format!("checkpoint-prompt-{index}")).unwrap(),
         selection: selection.clone(),
         content: content.into(),

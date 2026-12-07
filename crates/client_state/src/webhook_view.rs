@@ -23,7 +23,7 @@ pub struct TargetWords {
 }
 
 /// [`TargetWords`] for `webhook`. `title` names a session the client knows;
-/// `projects` is the client's `projects.list`.
+/// `projects` is the client's `project.list`.
 pub fn target_words(
     webhook: &Webhook,
     projects: &[ProjectInfo],

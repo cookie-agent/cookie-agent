@@ -182,45 +182,6 @@
       ],
       "type": "string",
       "x-open": true
-    },
-    "OnboardingModelInput": {
-      "anyOf": [
-        {
-          "maxLength": 512,
-          "minLength": 3,
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
-          "type": "string"
-        },
-        {
-          "$ref": "#/$defs/OnboardingModelTable"
-        }
-      ],
-      "description": "A model value as `config.toml` takes it: a model key, or\n`{ model, variant }`."
-    },
-    "OnboardingModelTable": {
-      "additionalProperties": false,
-      "description": "The table form of [`OnboardingModelInput`].",
-      "properties": {
-        "model": {
-          "maxLength": 512,
-          "minLength": 3,
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
-          "type": "string"
-        },
-        "variant": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9._-]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "model"
-      ],
-      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -249,17 +210,7 @@
       ]
     },
     "default_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModelInput"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "default_model_list": {
-      "description": "`default_model` as a fallback list, in order (client protocol\n1.69.0); refused beside `default_model`. A list of one is written as\nthe entry alone.",
+      "description": "`default_model` as a fallback list, in order. A list of one is\nwritten as the entry alone.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },
@@ -282,17 +233,7 @@
       ]
     },
     "small_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModelInput"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "small_model_list": {
-      "description": "`small_model` as a fallback list, like `default_model_list`.",
+      "description": "`small_model`, like `default_model`.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },
@@ -304,18 +245,7 @@
       ]
     },
     "utility_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModelInput"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "`utility_model` (client protocol 1.56.0)."
-    },
-    "utility_model_list": {
-      "description": "`utility_model` as a fallback list, like `default_model_list`.",
+      "description": "`utility_model`, like `default_model`.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },

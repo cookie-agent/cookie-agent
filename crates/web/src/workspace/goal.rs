@@ -123,7 +123,9 @@ async fn lifecycle(
     selection: Option<cookie_agent_protocol::RunSelection>,
 ) -> Result<GoalState, String> {
     let goal = client
-        .get_session_goal(SessionGoalGetParams { session: session_id })
+        .get_session_goal(SessionGoalGetParams {
+            session: session_id,
+        })
         .await
         .map_err(|error| crate::errors::describe_full(&error))?
         .goal

@@ -246,7 +246,7 @@ impl App {
     /// sessions this client does not watch: another client's new sessions,
     /// status and title changes, approvals anywhere in the viewed tree, and
     /// permission-mode changes.
-    /// Applies a `sessions.changed` notification: whether anything drawn
+    /// Applies a `session.changed` notification: whether anything drawn
     /// may have changed. A session neither listed nor this view's, and an
     /// approvals change, whose read draws when it answers, change nothing.
     pub(in crate::ui) async fn apply_sessions_change(
@@ -408,7 +408,9 @@ impl App {
         self.spawn_rpc(async move {
             match tokio::time::timeout(
                 TREE_REFRESH_TIMEOUT,
-                client.session_tree(SessionTreeParams { session: session_id }),
+                client.session_tree(SessionTreeParams {
+                    session: session_id,
+                }),
             )
             .await
             {
@@ -1757,7 +1759,7 @@ impl App {
         self.poll_runtime_listing();
     }
 
-    /// Fetches `runtimes.list`, then `mcp.server.list`, for the open
+    /// Fetches `runtime.list`, then `mcp.server.list`, for the open
     /// `/runtime` panel; the read is on its way until the second answers.
     fn poll_runtime_listing(&mut self) {
         if self.modal != Modal::Runtimes || !self.runtime_panel.refresh.start() {
@@ -1856,7 +1858,9 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_permissions(SessionPermissionGetParams { session: session_id })
+                .get_session_permissions(SessionPermissionGetParams {
+                    session: session_id,
+                })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::PermissionsLoaded {
@@ -1874,7 +1878,9 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_permissions(SessionPermissionGetParams { session: session_id })
+                .get_session_permissions(SessionPermissionGetParams {
+                    session: session_id,
+                })
                 .await
                 .map(|result| result.current_mode)
                 .map_err(|error| error.to_string());
@@ -1896,7 +1902,9 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session: session_id })
+                .get_session_tools(cookie_agent_protocol::SessionToolsGetParams {
+                    session: session_id,
+                })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::SessionToolsLoaded { session_id, result });
@@ -2005,7 +2013,10 @@ impl App {
             let session = async {
                 match session_id {
                     Some(session_id) => client
-                        .session_usage(SessionUsageParams { session: session_id })
+                        .session_usage(SessionUsageParams {
+                            session: session_id,
+                            tree: false,
+                        })
                         .await
                         .map(Some)
                         .map_err(|error| error.to_string()),
@@ -2015,7 +2026,10 @@ impl App {
             let tree = async {
                 match session_id {
                     Some(session_id) => client
-                        .session_tree_usage(SessionUsageParams { session: session_id })
+                        .session_usage(SessionUsageParams {
+                            session: session_id,
+                            tree: true,
+                        })
                         .await
                         .map(Some),
                     None => Ok(None),
@@ -2071,7 +2085,10 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .session_usage(SessionUsageParams { session: session_id })
+                .session_usage(SessionUsageParams {
+                    session: session_id,
+                    tree: false,
+                })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::SessionCostLoaded {

@@ -21,10 +21,10 @@ use cookie_agent_models::{
     },
 };
 use cookie_agent_protocol::{
-    AuthFieldName, AuthMethodId, CatalogRevision, McpAuthBeginParams, McpAuthCancelParams,
-    McpAuthCompleteParams, McpConfigSource, McpServerAddParams, McpServerDefinition,
-    McpServerEditParams, McpServerNameParams, ProviderId, ProviderSetupRecipeId,
-    RUNTIME_CHANGED_METHOD, RecipeCompilerVersion, SessionListParams,
+    AuthFieldName, AuthMethodId, CATALOG_CHANGED_METHOD, CatalogRevision, McpAuthBeginParams,
+    McpAuthCancelParams, McpAuthCompleteParams, McpConfigSource, McpServerAddParams,
+    McpServerDefinition, McpServerEditParams, McpServerNameParams, ProviderId,
+    ProviderSetupRecipeId, RecipeCompilerVersion, SessionListParams,
 };
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -102,7 +102,7 @@ async fn plugin_events_are_filtered_by_connection_session_subscription() {
             .expect("session A notification")
             .expect("session A queue");
     let notification: Value = serde_json::from_str(&notification).expect("JSON notification");
-    assert_eq!(notification["method"], "events.plugin");
+    assert_eq!(notification["method"], "event.plugin");
     assert_eq!(notification["params"]["session_id"], session_a.to_string());
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(50), notifications_b.recv())
@@ -630,7 +630,7 @@ async fn shared_client_handshakes_calls_and_receives_events_in_process() {
 async fn empty_runtime_snapshot_is_coherent_and_legacy_lists_are_absent() {
     let harness = harness();
     let mut client = connect(Arc::clone(&harness.server)).await;
-    let (snapshot, _) = request(&mut client, 2, "runtime.snapshot.get", json!({})).await;
+    let (snapshot, _) = request(&mut client, 2, "catalog.get", json!({})).await;
     let view = &snapshot["result"]["snapshot"];
     assert!(view["revision"].is_string());
     assert!(view.get("snapshot_schema_version").is_none());
@@ -743,7 +743,7 @@ async fn disconnect_publishes_one_ordered_runtime_changed_notification() {
     .await;
     assert_eq!(response["result"]["disconnected"], true);
     while !notifications.iter().any(|notification| {
-        notification["method"] == RUNTIME_CHANGED_METHOD
+        notification["method"] == CATALOG_CHANGED_METHOD
             && notification["params"]["reasons"] == json!(["provider_disconnected"])
     }) {
         let frame = tokio::time::timeout(std::time::Duration::from_secs(1), client.recv())
@@ -762,7 +762,7 @@ async fn disconnect_publishes_one_ordered_runtime_changed_notification() {
     let changed = notifications
         .iter()
         .find(|notification| {
-            notification["method"] == RUNTIME_CHANGED_METHOD
+            notification["method"] == CATALOG_CHANGED_METHOD
                 && notification["params"]["reasons"] == json!(["provider_disconnected"])
         })
         .expect("runtime.changed notification");
@@ -896,7 +896,7 @@ async fn catalog_churn_projects_supported_removed_and_reconnects_via_retained_re
         .engine
         .refresh_catalog(Arc::clone(&removed_catalog))
         .expect("catalog removal refresh");
-    let (snapshot, _) = request(&mut client, 3, "runtime.snapshot.get", json!({})).await;
+    let (snapshot, _) = request(&mut client, 3, "catalog.get", json!({})).await;
     let provider = &snapshot["result"]["snapshot"]["providers"][0];
     assert_eq!(provider["id"], "openai");
     assert_eq!(provider["presence"], "removed");
@@ -979,7 +979,7 @@ async fn unmatched_retained_policy_is_unsupported_and_reconnect_is_blocked() {
         transaction.commit(*proposal).expect("connect commit");
     });
     let mut client = connect(Arc::clone(&harness.server)).await;
-    let (snapshot, _) = request(&mut client, 2, "runtime.snapshot.get", json!({})).await;
+    let (snapshot, _) = request(&mut client, 2, "catalog.get", json!({})).await;
     let provider = &snapshot["result"]["snapshot"]["providers"][0];
     assert_eq!(provider["presence"], "removed");
     assert_eq!(provider["support"]["state"], "unsupported");
@@ -1102,7 +1102,6 @@ async fn version_skew_is_refused_with_both_versions_and_another_minor_connects()
         json!({
             "protocol_version": format!("{}.{}.{}", current.major(), current.minor() + 3, current.patch() + 7),
             "client": client_identity,
-            "features": ["from_the_future"],
         }),
     )
     .await;
@@ -1149,7 +1148,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         "model": { "model": "openai/gpt-5-mini", "variant": null }
     });
 
-    let (listed, _) = request(&mut client, 3, "runtimes.list", json!({})).await;
+    let (listed, _) = request(&mut client, 3, "runtime.list", json!({})).await;
     let runtimes = listed["result"]["runtimes"].as_array().expect("runtimes");
     assert_eq!(
         runtimes
@@ -1276,7 +1275,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
     let (reconnected, _) = request(
         &mut client,
         11,
-        "runtimes.reconnect",
+        "runtime.reconnect",
         json!({ "runtime": "local" }),
     )
     .await;
@@ -1288,7 +1287,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
     let (rejected, _) = request(
         &mut client,
         12,
-        "runtimes.reconnect",
+        "runtime.reconnect",
         json!({ "runtime": "labpc", "workspace": "~/api" }),
     )
     .await;
@@ -1301,12 +1300,11 @@ async fn runtime_attachments_are_reachable_through_rpc() {
 
     // Only a runtime the daemon starts connects and disconnects by hand.
     for (id, method, runtime, detail) in [
-        (13, "runtimes.disconnect", "local", "built into the daemon"),
-        (14, "runtimes.connect", "global", "built into the daemon"),
-        (15, "runtimes.connect", "labpc", "unknown runtime `labpc`"),
+        (13, "runtime.disconnect", "local", "built into the daemon"),
+        (14, "runtime.connect", "global", "built into the daemon"),
+        (15, "runtime.connect", "labpc", "unknown runtime `labpc`"),
     ] {
-        let (rejected, _) =
-            request(&mut client, id, method, json!({ "runtime": runtime })).await;
+        let (rejected, _) = request(&mut client, id, method, json!({ "runtime": runtime })).await;
         assert!(
             rejected["error"]["data"]["detail"]
                 .as_str()
@@ -1431,7 +1429,7 @@ async fn mcp_connection_failures_reach_clients_viewing_affected_sessions() {
     let (subscribed, _) = request(
         &mut client,
         5,
-        "events.subscribe",
+        "event.subscribe",
         json!({ "session": session_id }),
     )
     .await;
@@ -1454,7 +1452,7 @@ async fn mcp_connection_failures_reach_clients_viewing_affected_sessions() {
     let (subscribed, _) = request(
         &mut client,
         6,
-        "events.subscribe",
+        "event.subscribe",
         json!({ "session": bare_id }),
     )
     .await;
@@ -1672,7 +1670,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
         .expect("this machine has a machine ID");
 
     // `global` and `local` share the daemon's machine.
-    let (listed, _) = request(&mut client, 2, "machines.list", json!({})).await;
+    let (listed, _) = request(&mut client, 2, "machine.list", json!({})).await;
     let machines = listed["result"]["machines"].as_array().expect("machines");
     assert_eq!(machines.len(), 1, "{listed}");
     let daemon = machines[0]["name"].as_str().unwrap().to_owned();
@@ -1689,7 +1687,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
             .collect::<Vec<_>>(),
         [("global", "machine_id"), ("local", "machine_id")]
     );
-    let (runtimes, _) = request(&mut client, 3, "runtimes.list", json!({})).await;
+    let (runtimes, _) = request(&mut client, 3, "runtime.list", json!({})).await;
     assert!(
         runtimes["result"]["runtimes"]
             .as_array()
@@ -1716,7 +1714,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (assigned, early) = request(
         &mut client,
         4,
-        "machines.assign",
+        "machine.assign",
         json!({ "runtime": "local", "machine": "sandbox" }),
     )
     .await;
@@ -1733,9 +1731,9 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     assert_eq!(names(&assigned), expected, "{assigned}");
     if !early
         .iter()
-        .any(|notification| notification["method"] == "machines.changed")
+        .any(|notification| notification["method"] == "machine.changed")
     {
-        notification_where(&mut client, "machines.changed", |_| true).await;
+        notification_where(&mut client, "machine.changed", |_| true).await;
     }
     assert_eq!(
         harness.engine.runtime_machine("local").unwrap().as_str(),
@@ -1746,7 +1744,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (taken, _) = request(
         &mut client,
         5,
-        "machines.rename",
+        "machine.rename",
         json!({ "machine": "sandbox", "name": daemon }),
     )
     .await;
@@ -1757,7 +1755,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (in_use, _) = request(
         &mut client,
         6,
-        "machines.forget",
+        "machine.delete",
         json!({ "machine": "sandbox" }),
     )
     .await;
@@ -1768,7 +1766,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (missing, _) = request(
         &mut client,
         7,
-        "machines.merge",
+        "machine.merge",
         json!({ "from": "nope", "into": "sandbox" }),
     )
     .await;
@@ -1776,7 +1774,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (invalid, _) = request(
         &mut client,
         8,
-        "machines.rename",
+        "machine.rename",
         json!({ "machine": "sandbox", "name": "Not Valid" }),
     )
     .await;
@@ -1786,7 +1784,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (merged, _) = request(
         &mut client,
         9,
-        "machines.merge",
+        "machine.merge",
         json!({ "from": "sandbox", "into": daemon }),
     )
     .await;
@@ -1795,7 +1793,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (unassigned, _) = request(
         &mut client,
         10,
-        "machines.unassign",
+        "machine.unassign",
         json!({ "runtime": "local" }),
     )
     .await;
@@ -1803,7 +1801,7 @@ async fn machines_are_listed_changed_and_announced_through_rpc() {
     let (again, _) = request(
         &mut client,
         11,
-        "machines.unassign",
+        "machine.unassign",
         json!({ "runtime": "local" }),
     )
     .await;
@@ -1864,9 +1862,9 @@ async fn memory_is_listed_read_written_and_deleted_through_rpc() {
     assert_eq!(project["result"]["project"]["name"], "web", "{project}");
     if !early
         .iter()
-        .any(|notification| notification["method"] == "projects.changed")
+        .any(|notification| notification["method"] == "project.changed")
     {
-        notification_where(&mut client, "projects.changed", |_| true).await;
+        notification_where(&mut client, "project.changed", |_| true).await;
     }
 
     // Creating a project memory, then reading it back whole.
@@ -2106,11 +2104,11 @@ async fn the_first_page_of_a_paged_history_counts_its_view() {
     }
     let last = session["last_event_seq"].as_u64().expect("last event seq") + 2;
     let page = |cursor: u64| json!({ "session": session["session_id"], "cursor": cursor, "limit": 1, "view": "full" });
-    let (first, _) = request(&mut client, 4, "events.subscribe", page(0)).await;
+    let (first, _) = request(&mut client, 4, "event.subscribe", page(0)).await;
     assert_eq!(first["result"]["has_more"], json!(true), "{first}");
     assert_eq!(first["result"]["view_events"], json!(last), "{first}");
     // Later pages leave it out: the client counts against the first.
-    let (second, _) = request(&mut client, 5, "events.subscribe", page(1)).await;
+    let (second, _) = request(&mut client, 5, "event.subscribe", page(1)).await;
     assert!(second["result"].get("view_events").is_none(), "{second}");
     harness.engine.shutdown().await;
 }
@@ -2170,7 +2168,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
     let (subscribed, _) = request(
         &mut viewer,
         2,
-        "events.subscribe",
+        "event.subscribe",
         json!({ "session": session_id }),
     )
     .await;
@@ -2223,16 +2221,16 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         |change: &Value| change["change"] == "removed" && change["session_id"] == session_id;
     if !early
         .iter()
-        .any(|frame| frame["method"] == "sessions.changed" && removed(&frame["params"]))
+        .any(|frame| frame["method"] == "session.changed" && removed(&frame["params"]))
     {
-        notification_where(&mut deleter, "sessions.changed", removed).await;
+        notification_where(&mut deleter, "session.changed", removed).await;
     }
-    notification_where(&mut viewer, "sessions.changed", removed).await;
+    notification_where(&mut viewer, "session.changed", removed).await;
     // The viewer's subscription ended with the session.
     let (unsubscribed, _) = request(
         &mut viewer,
         3,
-        "events.unsubscribe",
+        "event.unsubscribe",
         json!({ "session": session_id }),
     )
     .await;
@@ -2318,11 +2316,11 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
     let id = project["id"].clone();
     if !early
         .iter()
-        .any(|frame| frame["method"] == "projects.changed")
+        .any(|frame| frame["method"] == "project.changed")
     {
-        notification_where(&mut client, "projects.changed", |_| true).await;
+        notification_where(&mut client, "project.changed", |_| true).await;
     }
-    notification_where(&mut viewer, "projects.changed", |_| true).await;
+    notification_where(&mut viewer, "project.changed", |_| true).await;
     let (taken, _) = request(&mut client, 6, "project.create", json!({ "name": "web" })).await;
     assert_eq!(code(&taken), "project_name_taken", "{taken}");
 
@@ -2399,9 +2397,9 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
     };
     if !early
         .iter()
-        .any(|frame| frame["method"] == "sessions.changed" && upserted(&frame["params"]))
+        .any(|frame| frame["method"] == "session.changed" && upserted(&frame["params"]))
     {
-        notification_where(&mut client, "sessions.changed", upserted).await;
+        notification_where(&mut client, "session.changed", upserted).await;
     }
     let (nowhere, _) = request(
         &mut client,
@@ -2453,7 +2451,7 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
             .map(str::len),
         Some(16)
     );
-    let (all, _) = request(&mut client, 19, "projects.list", json!({})).await;
+    let (all, _) = request(&mut client, 19, "project.list", json!({})).await;
     assert_eq!(all["result"]["projects"][0]["name"], "shop", "{all}");
 
     // Delete takes the sessions with it.
@@ -2528,7 +2526,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
     let (refused, _) = request(
         &mut client,
         4,
-        "crons.create",
+        "cron.create",
         json!({ "prompt": "Check.", "schedule": { "cron": "0 0 30 2 *" }, "target": {"root": session } }),
     )
     .await;
@@ -2537,7 +2535,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
     let (job, early) = request(
         &mut client,
         5,
-        "crons.create",
+        "cron.create",
         json!({
             "title": "Nightly",
             "prompt": "Check the build.",
@@ -2554,20 +2552,14 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
     assert_eq!(job["created_by"], "user");
     assert!(job["next_fire"].is_string());
     let id = job["id"].clone();
-    if !early.iter().any(|frame| frame["method"] == "crons.changed") {
-        notification_where(&mut client, "crons.changed", |_| true).await;
+    if !early.iter().any(|frame| frame["method"] == "cron.changed") {
+        notification_where(&mut client, "cron.changed", |_| true).await;
     }
-    notification_where(&mut viewer, "crons.changed", |_| true).await;
-    let (listed, _) = request(&mut viewer, 2, "crons.list", json!({})).await;
+    notification_where(&mut viewer, "cron.changed", |_| true).await;
+    let (listed, _) = request(&mut viewer, 2, "cron.list", json!({})).await;
     assert_eq!(listed["result"]["jobs"][0]["id"], id, "{listed}");
     assert_eq!(listed["result"]["firing"], true);
-    let (meta, _) = request(
-        &mut viewer,
-        3,
-        "session.get",
-        json!({ "session": session }),
-    )
-    .await;
+    let (meta, _) = request(&mut viewer, 3, "session.get", json!({ "session": session })).await;
     assert_eq!(
         meta["result"]["session"]["waiting_on"],
         json!(["scheduled_job"]),
@@ -2577,7 +2569,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
     let (updated, _) = request(
         &mut client,
         6,
-        "crons.update",
+        "cron.update",
         json!({ "cron": id, "title": null, "enabled": false }),
     )
     .await;
@@ -2588,11 +2580,11 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         updated["disabled_reason"],
         json!({ "kind": "disabled", "by": "user" })
     );
-    let (missing, _) = request(&mut client, 7, "crons.delete", json!({ "cron": "zzzzzzzz" })).await;
+    let (missing, _) = request(&mut client, 7, "cron.delete", json!({ "cron": "zzzzzzzz" })).await;
     assert_eq!(code(&missing), "cron_not_found", "{missing}");
-    let (deleted, _) = request(&mut client, 8, "crons.delete", json!({ "cron": id })).await;
+    let (deleted, _) = request(&mut client, 8, "cron.delete", json!({ "cron": id })).await;
     assert_eq!(deleted["result"], json!({}), "{deleted}");
-    let (listed, _) = request(&mut client, 9, "crons.list", json!({})).await;
+    let (listed, _) = request(&mut client, 9, "cron.list", json!({})).await;
     assert_eq!(listed["result"]["jobs"], json!([]), "{listed}");
     harness.server.shutdown();
     harness.engine.shutdown().await;
@@ -2696,7 +2688,7 @@ async fn notifications_are_reachable_through_rpc() {
     let harness = harness();
     let mut client = connect(Arc::clone(&harness.server)).await;
 
-    let (got, _) = request(&mut client, 2, "notifications.get", json!({})).await;
+    let (got, _) = request(&mut client, 2, "notification.get", json!({})).await;
     let key = got["result"]["public_key"].as_str().expect("public key");
     assert_eq!(
         base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -2722,7 +2714,7 @@ async fn notifications_are_reachable_through_rpc() {
     let (subscribed, early) = request(
         &mut client,
         3,
-        "notifications.subscribe",
+        "notification.subscribe",
         json!({
             "endpoint": "https://push.example/abc",
             "p256dh": point,
@@ -2737,15 +2729,15 @@ async fn notifications_are_reachable_through_rpc() {
     assert!(subscription.get("endpoint").is_none(), "{subscribed}");
     if !early
         .iter()
-        .any(|notification| notification["method"] == "notifications.changed")
+        .any(|notification| notification["method"] == "notification.changed")
     {
-        notification_where(&mut client, "notifications.changed", |_| true).await;
+        notification_where(&mut client, "notification.changed", |_| true).await;
     }
 
     let (refused, _) = request(
         &mut client,
         4,
-        "notifications.subscribe",
+        "notification.subscribe",
         json!({
             "endpoint": "http://push.example/abc",
             "p256dh": point,
@@ -2772,12 +2764,18 @@ async fn notifications_are_reachable_through_rpc() {
     let (removed, _) = request(
         &mut client,
         6,
-        "notifications.unsubscribe",
+        "notification.unsubscribe",
         json!({ "notification": id }),
     )
     .await;
     assert_eq!(removed["result"], json!({}), "{removed}");
-    let (missing, _) = request(&mut client, 7, "notifications.test", json!({ "notification": id })).await;
+    let (missing, _) = request(
+        &mut client,
+        7,
+        "notification.test",
+        json!({ "notification": id }),
+    )
+    .await;
     assert_eq!(
         missing["error"]["data"]["code"], "push_subscription_not_found",
         "{missing}"

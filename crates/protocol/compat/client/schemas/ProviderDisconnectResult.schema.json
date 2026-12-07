@@ -1291,7 +1291,7 @@
       "x-open": true
     },
     "RuntimeSnapshotResult": {
-      "description": "`runtime.snapshot.get`: the daemon's current catalog view.",
+      "description": "`catalog.get`: the daemon's current catalog view.",
       "properties": {
         "snapshot": {
           "$ref": "#/$defs/ModelCatalogView"

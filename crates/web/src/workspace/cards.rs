@@ -1,5 +1,5 @@
 //! The new session's runtime cards, above its composer: what they offer
-//! from `runtimes.list`, the machine groups the user opened, and where the
+//! from `runtime.list`, the machine groups the user opened, and where the
 //! draft will work. The first message creates the session with the
 //! selected cards (`Workspace::submit`). A draft starts with `global`
 //! alone, or its project's defaults; the browser remembers no selection.
@@ -43,7 +43,7 @@ impl Workspace {
         }
     }
 
-    /// Every runtime's home, from `runtimes.list` (none before it
+    /// Every runtime's home, from `runtime.list` (none before it
     /// answered).
     pub fn homes(self) -> RuntimeHomes {
         self.runtime_homes.get()
@@ -62,7 +62,7 @@ impl Workspace {
         })
     }
 
-    /// The cards `runtimes.list` offers, in the groups' order.
+    /// The cards `runtime.list` offers, in the groups' order.
     pub fn cards(self) -> Vec<Card> {
         self.card_groups()
             .into_iter()

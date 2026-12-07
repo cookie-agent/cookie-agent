@@ -91,7 +91,7 @@
           "$ref": "#/$defs/MachineAssignment"
         },
         "browse": {
-          "description": "The user may browse the runtime's files with `files.*` (client\nprotocol 1.112.0).",
+          "description": "The user may browse the runtime's files with `file.*` (client\nprotocol 1.112.0).",
           "type": "boolean"
         },
         "filesystem": {
@@ -163,7 +163,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Every machine of the daemon's machine registry, in name order. Each\n`machines.*` change answers with the machines afterwards.",
+  "description": "Every machine of the daemon's machine registry, in name order. Each\n`machine.*` change answers with the machines afterwards.",
   "properties": {
     "machines": {
       "items": {

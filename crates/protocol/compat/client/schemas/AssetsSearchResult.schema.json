@@ -72,7 +72,7 @@
       "type": "object"
     },
     "AssetSession": {
-      "description": "A session tree whose own assets `assets.search` listed.",
+      "description": "A session tree whose own assets `asset.search` listed.",
       "properties": {
         "project": {
           "maxLength": 64,

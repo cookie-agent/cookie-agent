@@ -1,7 +1,7 @@
 //! `view.json`: a session's newest-first view, cached
 //! (`docs/site/specs/session-storage-v3.md` section 4.1).
 //!
-//! A cold open answers `events.subscribe` with `from: "tail"` from the cache
+//! A cold open answers `event.subscribe` with `from: "tail"` from the cache
 //! instead of parsing the whole log: the cache names a run boundary of the
 //! log, where its line starts in the file, and the header of everything
 //! before it ([`display_view::state_events`]). The reader parses the log
@@ -181,7 +181,7 @@ pub(super) fn write_state_unless_cut(
     Ok(())
 }
 
-/// The answer to `events.subscribe` with `from: "tail"` for `window`.
+/// The answer to `event.subscribe` with `from: "tail"` for `window`.
 pub(super) fn newest_first(window: display_view::Window) -> EventsSubscribeResult {
     EventsSubscribeResult {
         events: window.events,
@@ -280,7 +280,7 @@ impl SessionStore {
         }
     }
 
-    /// The newest-first answer for `id` (`events.subscribe` with `from:
+    /// The newest-first answer for `id` (`event.subscribe` with `from:
     /// "tail"`) with `owner`'s live tail registered where its events end.
     ///
     /// Neither `id`'s tree is completed nor `id` opened: a resident session

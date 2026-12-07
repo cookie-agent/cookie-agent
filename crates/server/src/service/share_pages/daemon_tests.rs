@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use cookie_agent_protocol::{
-    AssetDeleteParams, AssetStore, ShareCreateParams, ShareExpiry, ShareRevokeParams,
+    AssetDeleteParams, AssetStore, ShareCreateParams, ShareRevokeParams, ShareTarget,
     SharesListParams,
 };
 use tokio::{
@@ -109,14 +109,18 @@ async fn a_link_serves_its_landing_page_and_its_bytes_without_a_token() {
     let share = harness
         .engine
         .create_share(ShareCreateParams {
-            store: AssetStore::Shared,
-            asset: asset.id,
-            expiry: ShareExpiry::Never,
+            target: ShareTarget::Asset {
+                store: AssetStore::Shared,
+                asset: asset.id,
+            },
+            expires_in_hours: 0,
             reuse: false,
         })
         .await
         .unwrap()
-        .share;
+        .share
+        .into_asset()
+        .unwrap();
 
     let landing = get(port, &format!("/{}", share.path), &[]).await;
     assert_eq!(landing.status, 200, "{}", landing.text());
@@ -223,16 +227,18 @@ async fn every_link_that_does_not_work_gets_the_same_answer() {
             .unwrap();
             let share = engine_for_share
                 .create_share(ShareCreateParams {
-                    store: AssetStore::Shared,
-                    asset: asset.id,
-                    expiry: ShareExpiry::At {
-                        at: jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
+                    target: ShareTarget::Asset {
+                        store: AssetStore::Shared,
+                        asset: asset.id,
                     },
+                    expires_in_hours: 1,
                     reuse: false,
                 })
                 .await
                 .unwrap()
-                .share;
+                .share
+                .into_asset()
+                .unwrap();
             (asset, share)
         }
     };
@@ -296,14 +302,18 @@ async fn links_answer_as_gone_while_sharing_is_off_and_none_are_made() {
     let share = harness
         .engine
         .create_share(ShareCreateParams {
-            store: AssetStore::Shared,
-            asset: asset.id,
-            expiry: ShareExpiry::Never,
+            target: ShareTarget::Asset {
+                store: AssetStore::Shared,
+                asset: asset.id,
+            },
+            expires_in_hours: 0,
             reuse: false,
         })
         .await
         .unwrap()
-        .share;
+        .share
+        .into_asset()
+        .unwrap();
     let landing = get(port, &format!("/{}", share.path), &[]).await;
     assert_eq!(landing.status, 200);
     assert!(
@@ -320,9 +330,11 @@ async fn links_answer_as_gone_while_sharing_is_off_and_none_are_made() {
         harness
             .engine
             .create_share(ShareCreateParams {
-                store: AssetStore::Shared,
-                asset: asset.id,
-                expiry: ShareExpiry::Never,
+                target: ShareTarget::Asset {
+                    store: AssetStore::Shared,
+                    asset: asset.id,
+                },
+                expires_in_hours: 0,
                 reuse: false,
             })
             .await
@@ -370,14 +382,18 @@ async fn the_share_only_listener_serves_links_and_nothing_else() {
     let share = harness
         .engine
         .create_share(ShareCreateParams {
-            store: AssetStore::Shared,
-            asset: asset.id,
-            expiry: ShareExpiry::Never,
+            target: ShareTarget::Asset {
+                store: AssetStore::Shared,
+                asset: asset.id,
+            },
+            expires_in_hours: 0,
             reuse: false,
         })
         .await
         .unwrap()
-        .share;
+        .share
+        .into_asset()
+        .unwrap();
     // Until the daemon is ready, links answer as gone.
     assert_eq!(
         get(port, &format!("/{}", share.path), &[]).await.status,

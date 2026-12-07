@@ -25,13 +25,13 @@ gates.
   daemon's status (`daemon.status`), which every client reads. A starting
   daemon answers every handshake at once, with its status.
 - History answers in the display view always send a tool result's display
-  text that repeats its output as `spans`, `events.page` always takes
+  text that repeats its output as `spans`, `event.page` always takes
   `header`, and `session_created` keeps its history format on the wire.
 - Every display block kind belongs to the first minor: no block reaches a
   2.x client downgraded to text.
 - Cron jobs and webhooks take the tools' vocabulary
   ([tool naming spec](../specs/tool-naming.md) section 6.1): `CronJob`,
-  `Webhook`, and the `crons.*` and `webhooks.*` create and update params
+  `Webhook`, and the `cron.*` and `webhook.*` create and update params
   name their display label `title` (was `name`) and their delivery `mode`
   (was `delivery`); a `CronTarget` or `WebhookTarget` into a root session
   is `{ root }` (was `{ session }`), and the target kind, the resource of
@@ -50,9 +50,42 @@ gates.
   job, webhook, agent, share, or push subscription by a bare `id` name it
   `cron`, `webhook`, `agent`, `share`, or `notification`.
   `session.submit_input` takes `mode` (was `delivery`), and
-  `session.fork` and `crons.run` answer the new session as `session`.
-  Event payloads, and records' own IDs (`SessionMeta.session_id`,
-  `CronJob.id`, …), keep their names.
+  `session.fork` and `cron.run` answer the new session as `session`, as
+  `session.usage` and a `SessionShare` name theirs. Event payloads, and
+  records' own IDs (`SessionMeta.session_id`, `CronJob.id`, …), keep their
+  names.
+- One method namespace per noun, singular: `agent.*`, `asset.*`, `cron.*`,
+  `event.*` (`event.page`, `event.subscribe`, `event.unsubscribe`,
+  `event.subscription`, `event.plugin`), `file.*`, `forward.*`,
+  `machine.*`, `notification.*`, `plugin.*`, `project.*`, `runtime.*`
+  (`runtime.agent.*` was `runtimes.agents.*`), `session.*`
+  (`session.changed`, `session.runtime.list`), `share.*`, `skill.*`, and
+  `webhook.*` (were `agents.*`, `assets.*`, `crons.*`, …). The model
+  catalog's `runtime.snapshot.get` and `runtime.changed` are
+  `catalog.get` and `catalog.changed`, leaving `runtime.changed` to the
+  runtimes (was `runtimes.changed`).
+- Verbs name what a method does: `mcp.server.add`, `edit`, and `remove`
+  are `mcp.server.create`, `update`, and `delete`; `files.remove`,
+  `machines.forget`, `machines.forget_runtime`,
+  `runtimes.agents.remove`, and `session.background.forget` are
+  `file.delete`, `machine.delete`, `machine.runtime.delete`,
+  `runtime.agent.delete`, and `session.background.delete`;
+  `session.set_permission_mode` is `session.permission.set_mode`;
+  `files.ops` is `file.op.list`. `get` names a thing's metadata and `read`
+  its content: `skills.get` is `skill.read`, `config.get` `config.read`.
+- Merged methods: `session.tree_usage` is `session.usage` with
+  `tree: true`, answering `session_count`. `session_share.create` and
+  `forward_share.create` are `share.create` with a `target` (`asset`,
+  `session`, or `forward`), and `session_share.update` is `share.update`,
+  which refuses a member the link's kind does not have; both answer the
+  `share` tagged by its kind. `onboarding.run` and the onboarding status
+  take and report each model field as one list, `default_model`,
+  `small_model`, and `utility_model` (the `*_list` members and the single
+  first model a field reaches are gone).
+- Share expiry is `expires_in_hours` (0 or less: never) in `share.create`
+  and `share.update`, counted from the call; `ShareExpiry` is gone.
+- The hello's unused `features` is gone from `ClientHello` and
+  `ServerHello`, and `ServerHello.machine_id` is `machine`.
 
 ## 1.119.0
 

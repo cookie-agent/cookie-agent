@@ -1290,7 +1290,9 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let update = match client
-                .cancel_compaction(cookie_agent_protocol::SessionCompactCancelParams { session: session_id })
+                .cancel_compaction(cookie_agent_protocol::SessionCompactCancelParams {
+                    session: session_id,
+                })
                 .await
             {
                 Ok(result) if result.cancelled => return,

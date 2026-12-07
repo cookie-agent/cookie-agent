@@ -80,7 +80,7 @@ async fn a_draft_offers_the_options_the_agent_last_started_a_session_with() {
     // with.
     engine
         .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session: session,
+            session,
             option_id: "reasoning_effort".to_owned(),
             value: "high".to_owned(),
         })
@@ -234,7 +234,7 @@ async fn prompt_with_files(
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("files").unwrap(),
                 selection: selection(),
                 content: UserContent::new(parts).unwrap(),

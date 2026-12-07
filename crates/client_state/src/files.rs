@@ -21,7 +21,7 @@ pub struct FilesPlace {
     /// names it, so a runtime that runs a process per session tree is
     /// reached in that tree's process (client protocol 1.113.0).
     pub session: Option<SessionId>,
-    /// The template runtime to connect (`runtimes.connect`) before the
+    /// The template runtime to connect (`runtime.connect`) before the
     /// place can be browsed: one whose machine has nothing connected that
     /// lists files, or one that has never connected and so has no machine
     /// yet. Choosing the place connects it.
@@ -64,7 +64,7 @@ impl FilesPlace {
 /// while its browsing runtimes report one `filesystem`, and one place per
 /// runtime when they report several. A machine with no runtime connected,
 /// or none that can browse, is one place that says why; when `runtimes`
-/// (`runtimes.list`) has a template runtime on it that the daemon can
+/// (`runtime.list`) has a template runtime on it that the daemon can
 /// connect, the place names it in `connect`. Last come the template
 /// runtimes that have never connected, so have no machine: a place each,
 /// named after the runtime, that connects it.
@@ -156,7 +156,7 @@ pub fn places(machines: &MachinesListResult, runtimes: &[RuntimeListing]) -> Vec
     places
 }
 
-/// Whether the daemon connects `runtime` when asked (`runtimes.connect`):
+/// Whether the daemon connects `runtime` when asked (`runtime.connect`):
 /// a template runtime that is down and that every session shares.
 fn connectable(runtime: &RuntimeListing) -> bool {
     runtime.lifetime == RuntimeLifetime::Spawned && !runtime.connected && !runtime.per_session

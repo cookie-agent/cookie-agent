@@ -1416,7 +1416,7 @@ async fn a_command_to_a_cold_session_parses_it_before_taking_any_lock() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new("cold-reopen").expect("run ID"),
                 selection,
                 content: "say hello".to_owned().into(),

@@ -131,16 +131,25 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
+    },
+    "session_count": {
+      "description": "With `tree`: how many sessions `usage` adds up, the session\nincluded. Absent without `tree`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "usage": {
       "$ref": "#/$defs/UsageRollup"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "usage"
   ],
   "title": "SessionUsageResult",

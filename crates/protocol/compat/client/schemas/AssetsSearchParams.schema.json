@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AssetProjectFilter": {
-      "description": "Which project's assets `assets.search` lists: a session tree's own by\nthe project of its root.",
+      "description": "Which project's assets `asset.search` lists: a session tree's own by\nthe project of its root.",
       "oneOf": [
         {
           "properties": {

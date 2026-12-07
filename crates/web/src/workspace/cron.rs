@@ -1,5 +1,5 @@
-//! The Scheduled prompts view's calls (`crons.*`, client protocol 1.15):
-//! the listing, kept fresh by `crons.changed`, the job form, and a job's
+//! The Scheduled prompts view's calls (`cron.*`, client protocol 1.15):
+//! the listing, kept fresh by `cron.changed`, the job form, and a job's
 //! actions. The view is `crate::views::cron`.
 
 use cookie_agent_client_state::cron::{CronDraft, job_title, update_changes_anything};
@@ -29,7 +29,7 @@ pub struct CronForm {
 }
 
 impl Workspace {
-    /// Reads `crons.list`, when the daemon keeps jobs.
+    /// Reads `cron.list`, when the daemon keeps jobs.
     pub fn poll_crons(self) {
         if self.is_guest() {
             return;
@@ -199,7 +199,7 @@ impl Workspace {
         self.cron_error.set(None);
     }
 
-    /// Sends the form: `crons.create` for a new job, `crons.update` with
+    /// Sends the form: `cron.create` for a new job, `cron.update` with
     /// what changed for an edit.
     pub fn save_cron(self, draft: CronDraft) {
         let Some(client) = self.client() else {

@@ -1,52 +1,28 @@
 {
-  "$defs": {
-    "ShareExpiry": {
-      "description": "When a link stops working.",
-      "oneOf": [
-        {
-          "properties": {
-            "type": {
-              "const": "never",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "at": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "type": {
-              "const": "at",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "at"
-          ],
-          "type": "object"
-        }
-      ]
-    }
-  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Changes a link's title or expiry.",
+  "description": "Changes a link. A member the link's kind does not have is refused:\n`title` is an asset's or a forward's link's, `label` and `can_send` a\nconversation share's. A conversation share's open guest connections\nfollow the new `can_send` at once; a new label applies to guests who\nconnect after it.",
   "properties": {
-    "expiry": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ShareExpiry"
-        },
-        {
-          "type": "null"
-        }
+    "can_send": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "expires_in_hours": {
+      "description": "Hours from now until the link stops working; 0 or less: never.\nAbsent: the expiry stays.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "label": {
+      "maxLength": 30,
+      "minLength": 1,
+      "type": [
+        "string",
+        "null"
       ]
     },
     "share": {

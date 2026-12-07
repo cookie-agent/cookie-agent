@@ -148,7 +148,7 @@ and [onboarding](../quickstart.md) for setting them from a client.
 ## Changes while the daemon runs
 
 The daemon reads `config.toml` and the agent documents when it starts. Clients
-read them with `config.get` and change them with `config.apply`: a set of
+read them with `config.read` and change them with `config.apply`: a set of
 whole-document puts and deletes and single-key `set` edits of `config.toml`,
 checked against the revision and fingerprints the client read, validated
 whole, written, and applied together (see the

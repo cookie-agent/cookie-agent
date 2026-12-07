@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.remove`: files and folders, with everything below them,\npermanently.",
+  "description": "`file.delete`: files and folders, with everything below them,\npermanently.",
   "properties": {
     "machine": {
       "maxLength": 32,

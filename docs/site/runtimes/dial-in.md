@@ -57,7 +57,7 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
   1 s, 2 s, 4 s, and so on up to 30 s. While it is away, its instances go
   `reconnecting` and then `failed`, and their tools leave the sessions' tool
   lists; when it dials in again, the daemon reopens them over the new
-  connection. `runtimes.list` shows it with lifetime `dial_in`, and, while
+  connection. `runtime.list` shows it with lifetime `dial_in`, and, while
   it is away, why it disconnected.
 - **Connections that die without closing.** A machine that sleeps, or
   loses or changes its network, can leave the WebSocket half-open: neither
@@ -88,7 +88,7 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
 - **Stopping.** A stopping runtime closes its WebSocket with a close
   handshake (normal closure). The daemon records that as
   ``runtime `labpc` disconnected: the other end closed the connection``,
-  in `runtimes.list` and in its instances' reasons as they go `reconnecting`
+  in `runtime.list` and in its instances' reasons as they go `reconnecting`
   and then `failed`; a runtime that vanished without one, such as one that
   was killed or lost its network, shows the transport's error instead, for
   example ``Connection reset without closing handshake``.

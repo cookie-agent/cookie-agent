@@ -365,7 +365,7 @@ async fn a_fire_into_a_held_session_is_skipped() {
 
 /// While a scheduled restart waits, a due fire is delivered as usual; once
 /// the restart is due, a due fire is left unclaimed for the restarted daemon
-/// and `crons.run` is refused.
+/// and `cron.run` is refused.
 #[tokio::test]
 async fn fires_run_while_a_restart_waits_and_wait_for_the_daemon_once_it_is_due() {
     let (endpoint, responses, _captured) = scripted_channel_server(1).await;
@@ -674,7 +674,7 @@ async fn the_latest_fire_missed_within_the_grace_fires_at_start() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("saved").unwrap(),
                 selection,
                 content: "Save the session.".into(),
@@ -1549,7 +1549,7 @@ async fn cron_run_runs_a_new_session_job_as_a_subagent_of_the_caller() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("cron-run").unwrap(),
                 selection,
                 content: "run the job now".into(),
@@ -1616,7 +1616,7 @@ async fn a_job_does_not_keep_its_session_in_memory_and_its_fire_reloads_it() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("first").unwrap(),
                 selection,
                 content: "first turn".into(),
@@ -1672,7 +1672,7 @@ async fn start(
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new(id).unwrap(),
                 selection: selection.clone(),
                 content: content.into(),

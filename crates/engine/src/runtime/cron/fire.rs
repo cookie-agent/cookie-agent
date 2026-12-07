@@ -1007,7 +1007,7 @@ impl Engine {
         Ok(meta.session_id)
     }
 
-    /// `crons.run`, or an agent's `cron_run` of an in-session job: fires
+    /// `cron.run`, or an agent's `cron_run` of an in-session job: fires
     /// `id` now, as a scheduled fire would, recorded as a run now that
     /// counts toward neither `max_runs` nor the failure count and moves
     /// nothing else.
@@ -1059,7 +1059,10 @@ impl Engine {
             .job(&job.id)
             .map(|job| job.wire())
             .unwrap_or_else(|| job.wire());
-        Ok(CronRunResult { job, session: session_id })
+        Ok(CronRunResult {
+            job,
+            session: session_id,
+        })
     }
 
     /// Records the start of an agent's run now of a new-session job, whose

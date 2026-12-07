@@ -1,7 +1,7 @@
 //! The `/runtime` panel's machines view (`docs/site/specs/memory.md`
 //! section 3.3): the daemon's machines with their runtimes, and renaming,
 //! merging, and forgetting machines and moving runtimes between them over
-//! the `machines.*` methods.
+//! the `machine.*` methods.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -102,8 +102,8 @@ impl App {
         }
     }
 
-    /// Connects or disconnects `runtime` (`runtimes.connect`,
-    /// `runtimes.disconnect`).
+    /// Connects or disconnects `runtime` (`runtime.connect`,
+    /// `runtime.disconnect`).
     fn dispatch_runtime_connection(&mut self, runtime: RuntimeId, action: MachineAction) {
         let connect = action == MachineAction::Connect;
         self.status = if connect {
@@ -162,7 +162,7 @@ impl App {
         });
     }
 
-    /// Fetches `machines.list` for the open `/runtime` panel.
+    /// Fetches `machine.list` for the open `/runtime` panel.
     pub(super) fn poll_machines(&mut self) {
         if self.modal != Modal::Runtimes || !self.runtime_panel.machines_refresh.start() {
             return;
@@ -179,7 +179,7 @@ impl App {
         });
     }
 
-    /// Installs `machines.list`, and lists again when a change was
+    /// Installs `machine.list`, and lists again when a change was
     /// announced while it was on its way.
     pub(super) fn install_machine_listing(
         &mut self,

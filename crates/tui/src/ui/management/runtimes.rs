@@ -112,12 +112,12 @@ pub(in crate::ui) struct RuntimePanel {
     pub(in crate::ui) form: Option<RuntimeAttachForm>,
     pub(in crate::ui) refresh: crate::ui::app::ListingRefresh,
     pub(in crate::ui) view: RuntimeView,
-    /// `machines.list`, or why it failed.
+    /// `machine.list`, or why it failed.
     pub(in crate::ui) machines: Option<Result<MachinesListResult, String>>,
     pub(in crate::ui) machine_selection: ListState,
     pub(in crate::ui) machine_form: Option<MachineForm>,
     pub(in crate::ui) machines_refresh: crate::ui::app::ListingRefresh,
-    /// The `machines.list` reads on their way: a change's answer, which
+    /// The `machine.list` reads on their way: a change's answer, which
     /// lists the machines after it, supersedes them.
     pub(in crate::ui) machine_reads: cookie_agent_client_state::refresh::Latest,
     /// `mcp.server.list`, for the MCP servers each runtime hosts; `None`
@@ -217,7 +217,7 @@ impl RuntimePanel {
         cookie_agent_client_state::paths::display_path(workspace, home)
     }
 
-    /// The machine of `runtime_id` as `runtimes.list` reports it.
+    /// The machine of `runtime_id` as `runtime.list` reports it.
     fn machine_of(&self, runtime_id: &RuntimeId) -> Option<&MachineName> {
         self.runtimes()
             .iter()
@@ -288,7 +288,7 @@ impl RuntimePanel {
     }
 
     /// Opens the attach step; there is nothing to attach before
-    /// `runtimes.list` answered.
+    /// `runtime.list` answered.
     pub(in crate::ui) fn begin_attach(&mut self) -> Result<(), String> {
         if self.runtimes().is_empty() {
             return Err("no runtimes are available yet".into());
@@ -365,7 +365,7 @@ impl RuntimePanel {
         attach_parameters(choice, form.workspace.as_str())
     }
 
-    /// The `runtimes.reconnect` request that retries `row`'s instance.
+    /// The `runtime.reconnect` request that retries `row`'s instance.
     pub(in crate::ui) fn reconnect_request(
         &self,
         row: &RuntimeRow,

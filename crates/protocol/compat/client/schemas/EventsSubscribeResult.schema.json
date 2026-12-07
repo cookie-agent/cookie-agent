@@ -10,7 +10,7 @@
         },
         {
           "const": "forgotten",
-          "description": "The user forgot it (`session.background.forget`).",
+          "description": "The user forgot it (`session.background.delete`).",
           "type": "string"
         }
       ],
@@ -6689,7 +6689,7 @@
           "type": "integer"
         },
         "before_seq": {
-          "description": "The first event after the gap; `events.page` with this `before`\nreads into it.",
+          "description": "The first event after the gap; `event.page` with this `before`\nreads into it.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -6730,7 +6730,7 @@
           "type": "array"
         },
         "older_cursor": {
-          "description": "The sequence just before the first event, which `events.page` takes\nas `before` + 1 to read older history; `null` when the events start\nat the beginning of the log.",
+          "description": "The sequence just before the first event, which `event.page` takes\nas `before` + 1 to read older history; `null` when the events start\nat the beginning of the log.",
           "format": "uint64",
           "minimum": 0,
           "type": [

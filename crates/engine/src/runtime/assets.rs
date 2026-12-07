@@ -1,5 +1,5 @@
 //! The engine's asset requests (`docs/site/specs/assets.md`): the client
-//! methods `assets.list`, `assets.search`, `asset.get`, `asset.read`,
+//! methods `asset.list`, `asset.search`, `asset.get`, `asset.read`,
 //! `asset.thumbnail`, `asset.rename`, and `asset.delete`, and the stores a
 //! session's asset tools use.
 
@@ -109,7 +109,7 @@ impl Engine {
         }
     }
 
-    /// `assets.list`.
+    /// `asset.list`.
     pub async fn list_assets(
         &self,
         params: AssetsListParams,
@@ -123,7 +123,7 @@ impl Engine {
         .await
     }
 
-    /// `assets.search`: the session trees' own stores, found by listing
+    /// `asset.search`: the session trees' own stores, found by listing
     /// `session-assets/` and filtered by their root's project, and the
     /// projects' stores, newest first. No session's log is read, and each
     /// store's index comes from memory while its file is unchanged.

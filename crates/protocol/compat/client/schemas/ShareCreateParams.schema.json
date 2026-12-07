@@ -56,35 +56,80 @@
         }
       ]
     },
-    "ShareExpiry": {
-      "description": "When a link stops working.",
+    "ShareTarget": {
+      "description": "What `share.create` links to.",
       "oneOf": [
         {
+          "additionalProperties": false,
+          "description": "An asset: the link shows it, always as it is now.",
           "properties": {
-            "type": {
-              "const": "never",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "at": {
-              "format": "date-time",
+            "asset": {
+              "format": "uuid",
               "type": "string"
             },
+            "store": {
+              "$ref": "#/$defs/AssetStore"
+            },
             "type": {
-              "const": "at",
+              "const": "asset",
               "type": "string"
             }
           },
           "required": [
             "type",
-            "at"
+            "store",
+            "asset"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A root session: whoever opens the link is a guest in it.",
+          "properties": {
+            "can_send": {
+              "description": "Whether its guests may act in the session. Off, they only watch.",
+              "type": "boolean"
+            },
+            "label": {
+              "description": "Who the link is for; [`SHARE_DEFAULT_LABEL`] when absent.",
+              "maxLength": 30,
+              "minLength": 1,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session",
+            "can_send"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A web forward, by its handle: the link reaches the forward's app at\nthe link's root, until the link or the forward ends.",
+          "properties": {
+            "forward": {
+              "type": "string"
+            },
+            "type": {
+              "const": "forward",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "forward"
           ],
           "type": "object"
         }
@@ -93,27 +138,25 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Makes a link to an asset, or with `reuse` returns the newest live link\nthe asset already has.",
+  "description": "Makes a share link, or with `reuse` returns the newest live link the\nasset or forward already has.",
   "properties": {
-    "asset": {
-      "format": "uuid",
-      "type": "string"
-    },
-    "expiry": {
-      "$ref": "#/$defs/ShareExpiry"
+    "expires_in_hours": {
+      "description": "Hours until the link stops working; 0 or less: never.",
+      "format": "int64",
+      "type": "integer"
     },
     "reuse": {
       "default": false,
+      "description": "Return the target's newest live link instead of making one. Refused\nfor a session.",
       "type": "boolean"
     },
-    "store": {
-      "$ref": "#/$defs/AssetStore"
+    "target": {
+      "$ref": "#/$defs/ShareTarget"
     }
   },
   "required": [
-    "store",
-    "asset",
-    "expiry"
+    "target",
+    "expires_in_hours"
   ],
   "title": "ShareCreateParams",
   "type": "object"

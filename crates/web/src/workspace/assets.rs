@@ -1,6 +1,6 @@
 //! The Assets tab's reads and changes (`docs/site/specs/assets.md` section
-//! 8.3): the assets its filter lists (`assets.search`), renaming
-//! (`asset.rename`), and deleting (`asset.delete`). `assets.changed` lists
+//! 8.3): the assets its filter lists (`asset.search`), renaming
+//! (`asset.rename`), and deleting (`asset.delete`). `asset.changed` lists
 //! them again, a moment after the last of a burst.
 
 use cookie_agent_client_state::assets::AssetFilter;
@@ -16,7 +16,7 @@ pub const ASSET_ROWS: usize = 100;
 /// Where the browser remembers the tab's layout: `list`, or the grid.
 pub const ASSET_LAYOUT_KEY: &str = "cookie.assets_layout";
 
-/// How long the tab waits after an `assets.changed` before it lists again,
+/// How long the tab waits after an `asset.changed` before it lists again,
 /// so a burst of writes lists once.
 const CHANGED_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 
@@ -41,7 +41,7 @@ impl Workspace {
         self.poll_assets();
     }
 
-    /// Lists the tab's assets again once no other `assets.changed` came
+    /// Lists the tab's assets again once no other `asset.changed` came
     /// for a moment.
     pub(super) fn assets_changed_later(self) {
         let mark = self.assets_changed_at.get_value().wrapping_add(1);

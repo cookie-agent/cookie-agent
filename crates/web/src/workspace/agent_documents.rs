@@ -1,5 +1,5 @@
 //! The Agents view's panel (`docs/site/specs/acp-onboarding.md` section 7):
-//! `agents.documents`, and the changes the panel makes, each followed by a
+//! `agent.documents`, and the changes the panel makes, each followed by a
 //! fresh read of the documents and the configuration.
 
 use cookie_agent_client_state::agent_documents::AgentDocumentAction;
@@ -32,7 +32,7 @@ pub struct AgentOpen {
 }
 
 impl AgentOpen {
-    /// What `agents.resolved` is asked for it.
+    /// What `agent.resolved` is asked for it.
     #[must_use]
     pub fn params(&self) -> AgentsResolvedParams {
         match &self.path {
@@ -127,7 +127,7 @@ impl Workspace {
         self.open_view(View::Settings, Some(SettingsSection::Providers));
     }
 
-    /// Reads `agents.resolved` for `params` into `into`, with what it
+    /// Reads `agent.resolved` for `params` into `into`, with what it
     /// asked, so a view that moved on can tell.
     pub fn read_resolved_agent(
         self,
@@ -146,7 +146,7 @@ impl Workspace {
         });
     }
 
-    /// Reads `agents.documents`.
+    /// Reads `agent.documents`.
     pub fn poll_agent_documents(self) {
         let Some(client) = self.client() else {
             return;

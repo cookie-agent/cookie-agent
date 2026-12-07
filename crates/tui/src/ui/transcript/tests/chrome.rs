@@ -511,7 +511,7 @@ async fn stale_usage_load_cannot_clobber_reopen_for_a_different_session() {
         app.usage_panel
             .session
             .as_ref()
-            .map(|result| (result.session_id, result.usage.request_count)),
+            .map(|result| (result.session, result.usage.request_count)),
         Some((second, 2))
     );
 }
@@ -573,19 +573,29 @@ async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost()
     let hit = app.hit_map.session_cost.expect("session cost hit");
     app.handle_click(hit.x, hit.y).await;
 
-    let session_request = wait_for_recorded_request(&recorded, "session.usage", 1).await;
-    let tree_request = wait_for_recorded_request(&recorded, "session.tree_usage", 1).await;
+    wait_for_recorded_request(&recorded, "session.usage", 2).await;
+    let usage_request = |tree: bool| {
+        recorded
+            .lock()
+            .expect("recorded")
+            .iter()
+            .find(|value| value["method"] == "session.usage" && value["params"]["tree"] == tree)
+            .and_then(|value| value["id"].as_i64())
+            .expect("request id")
+    };
+    let (session_request, tree_request) = (usage_request(false), usage_request(true));
     incoming
         .send(MessageFrame::Value(serde_json::json!({
             "jsonrpc": "2.0",
             "id": session_request,
             "result": cookie_agent_protocol::SessionUsageResult {
-                session_id: session,
+                session,
                 usage: cookie_agent_protocol::UsageRollup {
                     request_count: 1,
                     estimated_cost_usd: Some(99.0),
                     ..cookie_agent_protocol::UsageRollup::default()
-                }
+                },
+                session_count: None,
             }
         })))
         .expect("session usage response");
@@ -593,14 +603,14 @@ async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost()
         .send(MessageFrame::Value(serde_json::json!({
             "jsonrpc": "2.0",
             "id": tree_request,
-            "result": cookie_agent_protocol::SessionTreeUsageResult {
-                session_id: session,
+            "result": cookie_agent_protocol::SessionUsageResult {
+                session,
                 usage: cookie_agent_protocol::UsageRollup {
                     request_count: 3,
                     estimated_cost_usd: Some(0.42),
                     ..cookie_agent_protocol::UsageRollup::default()
                 },
-                session_count: 3,
+                session_count: Some(3),
             }
         })))
         .expect("tree usage response");
@@ -622,7 +632,7 @@ async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost()
             .tree
             .as_ref()
             .map(|result| (result.usage.request_count, result.session_count)),
-        Some((3, 3))
+        Some((3, Some(3)))
     );
     assert_eq!(app.store.sessions[&session].estimated_cost_usd, Some(0.18));
 }
@@ -650,13 +660,14 @@ async fn usage_modal_owns_keyboard_and_wheel_scrolling() {
         ..cookie_agent_protocol::UsageRollup::default()
     };
     app.usage_panel.session = Some(cookie_agent_protocol::SessionUsageResult {
-        session_id: session,
+        session,
         usage: usage.clone(),
+        session_count: None,
     });
-    app.usage_panel.tree = Some(cookie_agent_protocol::SessionTreeUsageResult {
-        session_id: session,
+    app.usage_panel.tree = Some(cookie_agent_protocol::SessionUsageResult {
+        session,
         usage,
-        session_count: 2,
+        session_count: Some(2),
     });
     app.modal = Modal::Usage;
     rendered_frame(&mut app, 80, 16);
@@ -720,11 +731,12 @@ async fn usage_events_refresh_session_cost_single_flight() {
             "jsonrpc": "2.0",
             "id": id,
             "result": cookie_agent_protocol::SessionUsageResult {
-                session_id: session,
+                session,
                 usage: cookie_agent_protocol::UsageRollup {
                     estimated_cost_usd: Some(0.10),
                     ..cookie_agent_protocol::UsageRollup::default()
-                }
+                },
+                session_count: None,
             }
         })))
         .expect("script usage response");
@@ -743,11 +755,12 @@ async fn usage_events_refresh_session_cost_single_flight() {
         session_id: session,
         request_id: current_request_id.wrapping_sub(1),
         result: Ok(cookie_agent_protocol::SessionUsageResult {
-            session_id: session,
+            session,
             usage: cookie_agent_protocol::UsageRollup {
                 estimated_cost_usd: Some(99.0),
                 ..cookie_agent_protocol::UsageRollup::default()
             },
+            session_count: None,
         }),
     });
     assert_eq!(app.store.sessions[&session].estimated_cost_usd, Some(0.10));
@@ -756,11 +769,12 @@ async fn usage_events_refresh_session_cost_single_flight() {
             "jsonrpc": "2.0",
             "id": id,
             "result": cookie_agent_protocol::SessionUsageResult {
-                session_id: session,
+                session,
                 usage: cookie_agent_protocol::UsageRollup {
                     estimated_cost_usd: Some(0.18),
                     ..cookie_agent_protocol::UsageRollup::default()
-                }
+                },
+                session_count: None,
             }
         })))
         .expect("script trailing usage response");
@@ -815,7 +829,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
                 .expect("requests lock")
                 .iter()
                 .any(|request| {
-                    request["method"] == "session.set_permission_mode"
+                    request["method"] == "session.permission.set_mode"
                         && request["params"]["session"] == serde_json::json!(root)
                         && request["params"]["mode"] == "yolo"
                 })
@@ -833,7 +847,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
             .expect("requests lock")
             .iter()
             .any(|request| {
-                request["method"] == "session.set_permission_mode"
+                request["method"] == "session.permission.set_mode"
                     && request["params"]["session"] == serde_json::json!(root)
                     && request["params"]["mode"] == "yolo"
             })
@@ -935,7 +949,7 @@ async fn failed_mode_click_reloads_authoritative_state_after_stale_hydration() {
         app.permission_modes[&session],
         cookie_agent_protocol::PermissionMode::AutoApproveN
     );
-    let mutation_id = wait_for_recorded_request(&recorded, "session.set_permission_mode", 1).await;
+    let mutation_id = wait_for_recorded_request(&recorded, "session.permission.set_mode", 1).await;
 
     incoming
         .send(MessageFrame::Value(serde_json::json!({

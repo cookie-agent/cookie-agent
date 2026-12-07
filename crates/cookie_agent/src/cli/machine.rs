@@ -1,5 +1,5 @@
 //! `cookie machine`: list and regroup the machines a daemon's runtimes run
-//! on with the `machines.*` methods, so it works against a remote daemon.
+//! on with the `machine.*` methods, so it works against a remote daemon.
 
 use anyhow::Context as _;
 use clap::Subcommand;

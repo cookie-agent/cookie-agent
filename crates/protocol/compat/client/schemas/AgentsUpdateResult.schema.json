@@ -40,7 +40,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What `agents.update` did: the official agents kept afterwards, what\nchanged, and why the refresh failed, if it did (the cached agents stay).\nTemplates are listed apart, in the fields since 1.77.0: a template's\n`_<name>` is no agent ID.",
+  "description": "What `agent.update` did: the official agents kept afterwards, what\nchanged, and why the refresh failed, if it did (the cached agents stay).\nTemplates are listed apart, in the fields since 1.77.0: a template's\n`_<name>` is no agent ID.",
   "properties": {
     "agents": {
       "items": {

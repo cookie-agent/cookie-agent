@@ -31,9 +31,8 @@ use cookie_agent_protocol::{
     SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRenameParams,
     SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionRevertParams,
     SessionRevertResult, SessionSetPermissionModeParams, SessionSetPermissionModeResult,
-    SessionTreeParams, SessionTreeResult, SessionTreeUsageResult, SessionUsageParams,
-    SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult,
-    Transport, TransportError,
+    SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
+    SkillsGetResult, SkillsListParams, SkillsListResult, Transport, TransportError,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
@@ -69,7 +68,7 @@ pub enum HistoryReading {
     #[default]
     Full,
     /// The display view, newest first: a window of the newest events, with
-    /// `events.page` for what it leaves out ([`ReplayHistory`]).
+    /// `event.page` for what it leaves out ([`ReplayHistory`]).
     Newest,
 }
 
@@ -119,7 +118,7 @@ pub struct ReplayWindow {
     pub gap: Option<cookie_agent_protocol::HistoryGap>,
 }
 
-/// An `events.page` answer as this build reads it: events it cannot read
+/// An `event.page` answer as this build reads it: events it cannot read
 /// are in `events` as unknown payloads, and left out of `header`.
 #[derive(Clone, Debug)]
 pub struct EventsPage {
@@ -189,41 +188,41 @@ pub enum ClientDelivery {
     /// sessions.
     McpChanged(cookie_agent_protocol::McpChangedNotification),
     /// A runtime template or instance status changed; refetch
-    /// `runtimes.list`. Carries instance failures for subscribed sessions.
+    /// `runtime.list`. Carries instance failures for subscribed sessions.
     RuntimesChanged(cookie_agent_protocol::RuntimesChangedNotification),
     /// A subscribed session's background calls changed.
     BackgroundChanged(cookie_agent_protocol::BackgroundChangedNotification),
-    /// A plugin's status changed; refetch `plugins.list`.
+    /// A plugin's status changed; refetch `plugin.list`.
     PluginsChanged(cookie_agent_protocol::PluginsChangedNotification),
     /// The machine registry changed, or a runtime joined a new machine;
-    /// refetch `machines.list` and `runtimes.list`.
+    /// refetch `machine.list` and `runtime.list`.
     MachinesChanged(cookie_agent_protocol::MachinesChangedNotification),
     /// A memory file changed through the daemon; refetch `memory.list`.
     MemoryChanged(cookie_agent_protocol::MemoryChangedNotification),
     /// An asset was written, renamed, or deleted (client protocol 1.67.0).
     AssetsChanged(cookie_agent_protocol::AssetsChangedNotification),
     /// A share link was made, changed, revoked, or removed (client
-    /// protocol 1.86.0); refetch `shares.list`.
+    /// protocol 1.86.0); refetch `share.list`.
     SharesChanged(cookie_agent_protocol::SharesChangedNotification),
     /// The star card's state changed (client protocol 1.106.0); ask
     /// `star.status` again.
     StarChanged(cookie_agent_protocol::StarChangedNotification),
     /// A project was created, changed, or deleted; refetch
-    /// `projects.list`.
+    /// `project.list`.
     ProjectsChanged(cookie_agent_protocol::ProjectsChangedNotification),
     /// A cron job was created, changed, fired, or deleted; refetch
-    /// `crons.list`.
+    /// `cron.list`.
     CronsChanged(cookie_agent_protocol::CronsChangedNotification),
     /// A webhook was created, changed, received an event, or was deleted;
-    /// refetch `webhooks.list`.
+    /// refetch `webhook.list`.
     WebhooksChanged(cookie_agent_protocol::WebhooksChangedNotification),
     /// A forward was made, changed, or deleted, or its status or counts
-    /// moved (client protocol 1.109.0); refetch `forwards.list`.
+    /// moved (client protocol 1.109.0); refetch `forward.list`.
     ForwardsChanged(cookie_agent_protocol::ForwardsChangedNotification),
     /// A copy, move, or upload of files changed (client protocol
     /// 1.115.0): its whole state.
     FilesOpChanged(Box<cookie_agent_protocol::FilesOp>),
-    /// The push subscriptions changed; refetch `notifications.get`.
+    /// The push subscriptions changed; refetch `notification.get`.
     NotificationsChanged(cookie_agent_protocol::NotificationsChangedNotification),
     /// The daemon's status changed: its phase and what it is busy with.
     DaemonStatus(cookie_agent_protocol::DaemonStatus),
@@ -744,13 +743,6 @@ impl Client {
         self.call("session.usage", &params).await
     }
 
-    pub async fn session_tree_usage(
-        &self,
-        params: SessionUsageParams,
-    ) -> Result<SessionTreeUsageResult, ClientError> {
-        self.call("session.tree_usage", &params).await
-    }
-
     pub async fn session_tree(
         &self,
         params: SessionTreeParams,
@@ -776,7 +768,7 @@ impl Client {
         &self,
         params: SessionSetPermissionModeParams,
     ) -> Result<SessionSetPermissionModeResult, ClientError> {
-        self.call("session.set_permission_mode", &params).await
+        self.call("session.permission.set_mode", &params).await
     }
 
     pub async fn get_session_permissions(
@@ -795,12 +787,12 @@ impl Client {
             .await
     }
 
-    /// `runtimes.groups`: what a runtime capability brings at a workspace.
+    /// `runtime.groups`: what a runtime capability brings at a workspace.
     pub async fn runtime_groups(
         &self,
         params: cookie_agent_protocol::RuntimeGroupsParams,
     ) -> Result<cookie_agent_protocol::RuntimeGroupsResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_GROUPS_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_GROUPS_METHOD, &params)
             .await
     }
 
@@ -839,11 +831,11 @@ impl Client {
         &self,
         params: SkillsListParams,
     ) -> Result<SkillsListResult, ClientError> {
-        self.call("skills.list", &params).await
+        self.call("skill.list", &params).await
     }
 
     pub async fn get_skill(&self, params: SkillsGetParams) -> Result<SkillsGetResult, ClientError> {
-        self.call("skills.get", &params).await
+        self.call("skill.read", &params).await
     }
 
     /// Refreshes the daemon's official skills now.
@@ -851,7 +843,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::SkillsUpdateResult, ClientError> {
         self.call(
-            cookie_agent_protocol::SKILLS_UPDATE_METHOD,
+            cookie_agent_protocol::SKILL_UPDATE_METHOD,
             &cookie_agent_protocol::SkillsUpdateParams {},
         )
         .await
@@ -862,7 +854,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::AgentsUpdateResult, ClientError> {
         self.call(
-            cookie_agent_protocol::AGENTS_UPDATE_METHOD,
+            cookie_agent_protocol::AGENT_UPDATE_METHOD,
             &cookie_agent_protocol::AgentsUpdateParams {},
         )
         .await
@@ -873,7 +865,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentsDocumentsParams,
     ) -> Result<cookie_agent_protocol::AgentsDocumentsResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_DOCUMENTS_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_DOCUMENTS_METHOD, &params)
             .await
     }
 
@@ -882,7 +874,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentDocumentParams,
     ) -> Result<cookie_agent_protocol::AgentDocumentResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_CUSTOMIZE_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_CUSTOMIZE_METHOD, &params)
             .await
     }
 
@@ -891,7 +883,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentsSetEnabledParams,
     ) -> Result<cookie_agent_protocol::AgentDocumentResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_SET_ENABLED_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_SET_ENABLED_METHOD, &params)
             .await
     }
 
@@ -900,7 +892,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentDocumentParams,
     ) -> Result<cookie_agent_protocol::AgentDocumentResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_RESET_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_RESET_METHOD, &params)
             .await
     }
 
@@ -909,7 +901,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentDocumentParams,
     ) -> Result<cookie_agent_protocol::AgentDocumentResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_REPLACE_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_REPLACE_METHOD, &params)
             .await
     }
 
@@ -918,7 +910,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::AgentsResolvedParams,
     ) -> Result<cookie_agent_protocol::AgentsResolvedResult, ClientError> {
-        self.call(cookie_agent_protocol::AGENTS_RESOLVED_METHOD, &params)
+        self.call(cookie_agent_protocol::AGENT_RESOLVED_METHOD, &params)
             .await
     }
 
@@ -1107,26 +1099,26 @@ impl Client {
         .await
     }
 
-    /// A store's assets, newest first (`assets.list`, client protocol
+    /// A store's assets, newest first (`asset.list`, client protocol
     /// 1.67.0).
     pub async fn list_assets(
         &self,
         store: cookie_agent_protocol::AssetStore,
     ) -> Result<cookie_agent_protocol::AssetsListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::ASSETS_LIST_METHOD,
+            cookie_agent_protocol::ASSET_LIST_METHOD,
             &cookie_agent_protocol::AssetsListParams { store },
         )
         .await
     }
 
-    /// The assets of many stores, newest first (`assets.search`, client
+    /// The assets of many stores, newest first (`asset.search`, client
     /// protocol 1.71.0).
     pub async fn search_assets(
         &self,
         params: cookie_agent_protocol::AssetsSearchParams,
     ) -> Result<cookie_agent_protocol::AssetsSearchResult, ClientError> {
-        self.call(cookie_agent_protocol::ASSETS_SEARCH_METHOD, &params)
+        self.call(cookie_agent_protocol::ASSET_SEARCH_METHOD, &params)
             .await
     }
 
@@ -1239,12 +1231,12 @@ impl Client {
         .await
     }
 
-    /// List the share links (`shares.list`).
+    /// List the share links (`share.list`).
     pub async fn list_shares(
         &self,
         params: cookie_agent_protocol::SharesListParams,
     ) -> Result<cookie_agent_protocol::SharesListResult, ClientError> {
-        self.call(cookie_agent_protocol::SHARES_LIST_METHOD, &params)
+        self.call(cookie_agent_protocol::SHARE_LIST_METHOD, &params)
             .await
     }
 
@@ -1257,40 +1249,12 @@ impl Client {
             .await
     }
 
-    /// Change a share link's title or expiry (`share.update`).
+    /// Change a share link (`share.update`).
     pub async fn update_share(
         &self,
         params: cookie_agent_protocol::ShareUpdateParams,
     ) -> Result<cookie_agent_protocol::ShareUpdateResult, ClientError> {
         self.call(cookie_agent_protocol::SHARE_UPDATE_METHOD, &params)
-            .await
-    }
-
-    /// Make a conversation share (`session_share.create`).
-    pub async fn create_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareCreateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ClientError> {
-        self.call(cookie_agent_protocol::SESSION_SHARE_CREATE_METHOD, &params)
-            .await
-    }
-
-    /// Make a link to a web forward (`forward_share.create`, client protocol
-    /// 1.110.0).
-    pub async fn create_forward_share(
-        &self,
-        params: cookie_agent_protocol::ForwardShareCreateParams,
-    ) -> Result<cookie_agent_protocol::ForwardShareResult, ClientError> {
-        self.call(cookie_agent_protocol::FORWARD_SHARE_CREATE_METHOD, &params)
-            .await
-    }
-
-    /// Change a conversation share (`session_share.update`).
-    pub async fn update_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareUpdateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ClientError> {
-        self.call(cookie_agent_protocol::SESSION_SHARE_UPDATE_METHOD, &params)
             .await
     }
 
@@ -1306,12 +1270,12 @@ impl Client {
         .await
     }
 
-    /// Revoke every share link (`shares.revoke_all`).
+    /// Revoke every share link (`share.revoke_all`).
     pub async fn revoke_all_shares(
         &self,
     ) -> Result<cookie_agent_protocol::SharesRevokeAllResult, ClientError> {
         self.call(
-            cookie_agent_protocol::SHARES_REVOKE_ALL_METHOD,
+            cookie_agent_protocol::SHARE_REVOKE_ALL_METHOD,
             &cookie_agent_protocol::SharesRevokeAllParams {},
         )
         .await
@@ -1326,149 +1290,149 @@ impl Client {
             .await
     }
 
-    /// One folder's entries on a machine (`files.list`, client protocol
+    /// One folder's entries on a machine (`file.list`, client protocol
     /// 1.112.0).
     pub async fn files_list(
         &self,
         params: cookie_agent_protocol::FilesListParams,
     ) -> Result<cookie_agent_protocol::FilesListResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_LIST_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_LIST_METHOD, &params)
             .await
     }
 
-    /// Bytes of a file on a machine (`files.read`).
+    /// Bytes of a file on a machine (`file.read`).
     pub async fn files_read(
         &self,
         params: cookie_agent_protocol::FilesReadParams,
     ) -> Result<cookie_agent_protocol::FilesReadResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_READ_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_READ_METHOD, &params)
             .await
     }
 
-    /// Where files of a machine are served over HTTP (`files.urls`).
+    /// Where files of a machine are served over HTTP (`file.urls`).
     pub async fn files_urls(
         &self,
         params: cookie_agent_protocol::FilesUrlsParams,
     ) -> Result<cookie_agent_protocol::FilesUrlsResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_URLS_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_URLS_METHOD, &params)
             .await
     }
 
-    /// Makes a folder on a machine (`files.mkdir`).
+    /// Makes a folder on a machine (`file.mkdir`).
     pub async fn files_mkdir(
         &self,
         params: cookie_agent_protocol::FilesMkdirParams,
     ) -> Result<cookie_agent_protocol::FilesMkdirResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_MKDIR_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_MKDIR_METHOD, &params)
             .await
     }
 
     /// Saves a file or folder of a machine as an asset
-    /// (`files.save_asset`, client protocol 1.113.0).
+    /// (`file.save_asset`, client protocol 1.113.0).
     pub async fn files_save_asset(
         &self,
         params: cookie_agent_protocol::FilesSaveAssetParams,
     ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_SAVE_ASSET_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_SAVE_ASSET_METHOD, &params)
             .await
     }
 
-    /// Writes a whole file on a machine (`files.write`, client protocol 1.114.0).
+    /// Writes a whole file on a machine (`file.write`, client protocol 1.114.0).
     pub async fn files_write(
         &self,
         params: cookie_agent_protocol::FilesWriteParams,
     ) -> Result<cookie_agent_protocol::FilesWriteResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_WRITE_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_WRITE_METHOD, &params)
             .await
     }
 
-    /// Renames a file or folder on a machine (`files.rename`).
+    /// Renames a file or folder on a machine (`file.rename`).
     pub async fn files_rename(
         &self,
         params: cookie_agent_protocol::FilesRenameParams,
     ) -> Result<cookie_agent_protocol::FilesRenameResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_RENAME_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_RENAME_METHOD, &params)
             .await
     }
 
-    /// Removes files and folders on a machine permanently (`files.remove`).
+    /// Removes files and folders on a machine permanently (`file.delete`).
     pub async fn files_remove(
         &self,
         params: cookie_agent_protocol::FilesRemoveParams,
     ) -> Result<cookie_agent_protocol::FilesRemoveResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_REMOVE_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_DELETE_METHOD, &params)
             .await
     }
 
-    /// Copies files and folders into a folder, maybe on another machine (`files.copy`, client protocol 1.115.0).
+    /// Copies files and folders into a folder, maybe on another machine (`file.copy`, client protocol 1.115.0).
     pub async fn files_copy(
         &self,
         params: cookie_agent_protocol::FilesCopyParams,
     ) -> Result<cookie_agent_protocol::FilesOpResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_COPY_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_COPY_METHOD, &params)
             .await
     }
 
-    /// Moves files and folders into a folder (`files.move`).
+    /// Moves files and folders into a folder (`file.move`).
     pub async fn files_move(
         &self,
         params: cookie_agent_protocol::FilesCopyParams,
     ) -> Result<cookie_agent_protocol::FilesOpResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_MOVE_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_MOVE_METHOD, &params)
             .await
     }
 
-    /// Starts an upload of files into a folder (`files.upload.begin`).
+    /// Starts an upload of files into a folder (`file.upload.begin`).
     pub async fn files_upload_begin(
         &self,
         params: cookie_agent_protocol::FilesUploadBeginParams,
     ) -> Result<cookie_agent_protocol::FilesUploadBeginResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_UPLOAD_BEGIN_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_UPLOAD_BEGIN_METHOD, &params)
             .await
     }
 
-    /// An uploaded item's next bytes (`files.upload.chunk`).
+    /// An uploaded item's next bytes (`file.upload.chunk`).
     pub async fn files_upload_chunk(
         &self,
         params: cookie_agent_protocol::FilesUploadChunkParams,
     ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
-        self.call(cookie_agent_protocol::FILES_UPLOAD_CHUNK_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_UPLOAD_CHUNK_METHOD, &params)
             .await
     }
 
-    /// Puts an uploaded item in place (`files.upload.finish`).
+    /// Puts an uploaded item in place (`file.upload.finish`).
     pub async fn files_upload_finish(
         &self,
         params: cookie_agent_protocol::FilesUploadFinishParams,
     ) -> Result<cookie_agent_protocol::FilesUploadItemResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_UPLOAD_FINISH_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_UPLOAD_FINISH_METHOD, &params)
             .await
     }
 
-    /// Answers the conflict an operation waits on (`files.op.resolve`).
+    /// Answers the conflict an operation waits on (`file.op.resolve`).
     pub async fn files_op_resolve(
         &self,
         params: cookie_agent_protocol::FilesOpResolveParams,
     ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
-        self.call(cookie_agent_protocol::FILES_OP_RESOLVE_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_OP_RESOLVE_METHOD, &params)
             .await
     }
 
-    /// Stops an operation (`files.op.cancel`).
+    /// Stops an operation (`file.op.cancel`).
     pub async fn files_op_cancel(
         &self,
         params: cookie_agent_protocol::FilesOpRef,
     ) -> Result<cookie_agent_protocol::FilesAck, ClientError> {
-        self.call(cookie_agent_protocol::FILES_OP_CANCEL_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_OP_CANCEL_METHOD, &params)
             .await
     }
 
-    /// The operations running and those that ended lately (`files.ops`).
+    /// The operations running and those that ended lately (`file.op.list`).
     pub async fn files_ops(
         &self,
         params: cookie_agent_protocol::FilesOpsParams,
     ) -> Result<cookie_agent_protocol::FilesOpsResult, ClientError> {
-        self.call(cookie_agent_protocol::FILES_OPS_METHOD, &params)
+        self.call(cookie_agent_protocol::FILE_OP_LIST_METHOD, &params)
             .await
     }
 
@@ -1512,7 +1476,7 @@ impl Client {
             .await
     }
 
-    /// Older history of a session, newest first (`events.page`).
+    /// Older history of a session, newest first (`event.page`).
     pub async fn events_page(
         &self,
         params: cookie_agent_protocol::EventsPageParams,
@@ -1529,7 +1493,7 @@ impl Client {
             spans: Vec<cookie_agent_protocol::OutputSpan>,
         }
         let wire: Wire = self
-            .call(cookie_agent_protocol::EVENTS_PAGE_METHOD, &params)
+            .call(cookie_agent_protocol::EVENT_PAGE_METHOD, &params)
             .await?;
         Ok(EventsPage {
             events: wire
@@ -1682,7 +1646,9 @@ impl Client {
     ) -> Result<cookie_agent_protocol::SessionBackgroundListResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_BACKGROUND_LIST_METHOD,
-            &cookie_agent_protocol::SessionBackgroundListParams { session: session_id },
+            &cookie_agent_protocol::SessionBackgroundListParams {
+                session: session_id,
+            },
         )
         .await
     }
@@ -1695,7 +1661,10 @@ impl Client {
     ) -> Result<cookie_agent_protocol::SessionBackgroundStopResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_BACKGROUND_STOP_METHOD,
-            &cookie_agent_protocol::SessionBackgroundStopParams { session: session_id, job },
+            &cookie_agent_protocol::SessionBackgroundStopParams {
+                session: session_id,
+                job,
+            },
         )
         .await
     }
@@ -1708,8 +1677,11 @@ impl Client {
         job: String,
     ) -> Result<cookie_agent_protocol::SessionBackgroundForgetResult, ClientError> {
         self.call(
-            cookie_agent_protocol::SESSION_BACKGROUND_FORGET_METHOD,
-            &cookie_agent_protocol::SessionBackgroundForgetParams { session: session_id, job },
+            cookie_agent_protocol::SESSION_BACKGROUND_DELETE_METHOD,
+            &cookie_agent_protocol::SessionBackgroundForgetParams {
+                session: session_id,
+                job,
+            },
         )
         .await
     }
@@ -1718,7 +1690,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::RuntimesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::RUNTIMES_LIST_METHOD,
+            cookie_agent_protocol::RUNTIME_LIST_METHOD,
             &cookie_agent_protocol::RuntimesListParams {},
         )
         .await
@@ -1731,8 +1703,10 @@ impl Client {
         session_id: cookie_agent_protocol::SessionId,
     ) -> Result<cookie_agent_protocol::RuntimesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::SESSION_RUNTIMES_LIST_METHOD,
-            &cookie_agent_protocol::SessionRuntimesListParams { session: session_id },
+            cookie_agent_protocol::SESSION_RUNTIME_LIST_METHOD,
+            &cookie_agent_protocol::SessionRuntimesListParams {
+                session: session_id,
+            },
         )
         .await
     }
@@ -1742,7 +1716,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesReconnectParams,
     ) -> Result<cookie_agent_protocol::RuntimesReconnectResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_RECONNECT_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_RECONNECT_METHOD, &params)
             .await
     }
 
@@ -1752,7 +1726,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesConnectParams,
     ) -> Result<cookie_agent_protocol::RuntimesConnectResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_CONNECT_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_CONNECT_METHOD, &params)
             .await
     }
 
@@ -1762,7 +1736,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesConnectParams,
     ) -> Result<cookie_agent_protocol::RuntimesConnectResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_DISCONNECT_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_DISCONNECT_METHOD, &params)
             .await
     }
 
@@ -1771,7 +1745,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesAgentsListParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_AGENTS_LIST_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_AGENT_LIST_METHOD, &params)
             .await
     }
 
@@ -1780,7 +1754,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesAgentsSetParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult, ClientError> {
-        self.call(cookie_agent_protocol::RUNTIMES_AGENTS_SET_METHOD, &params)
+        self.call(cookie_agent_protocol::RUNTIME_AGENT_SET_METHOD, &params)
             .await
     }
 
@@ -1789,11 +1763,8 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesAgentsRemoveParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult, ClientError> {
-        self.call(
-            cookie_agent_protocol::RUNTIMES_AGENTS_REMOVE_METHOD,
-            &params,
-        )
-        .await
+        self.call(cookie_agent_protocol::RUNTIME_AGENT_DELETE_METHOD, &params)
+            .await
     }
 
     /// Renames one of a runtime's ACP agent declarations.
@@ -1801,11 +1772,8 @@ impl Client {
         &self,
         params: cookie_agent_protocol::RuntimesAgentsRenameParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsRenameResult, ClientError> {
-        self.call(
-            cookie_agent_protocol::RUNTIMES_AGENTS_RENAME_METHOD,
-            &params,
-        )
-        .await
+        self.call(cookie_agent_protocol::RUNTIME_AGENT_RENAME_METHOD, &params)
+            .await
     }
 
     /// Every machine of the daemon's machine registry.
@@ -1813,7 +1781,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_LIST_METHOD,
+            cookie_agent_protocol::MACHINE_LIST_METHOD,
             &cookie_agent_protocol::MachinesListParams {},
         )
         .await
@@ -1826,7 +1794,7 @@ impl Client {
         name: cookie_agent_protocol::MachineName,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_RENAME_METHOD,
+            cookie_agent_protocol::MACHINE_RENAME_METHOD,
             &cookie_agent_protocol::MachinesRenameParams { machine, name },
         )
         .await
@@ -1839,7 +1807,7 @@ impl Client {
         machine: cookie_agent_protocol::MachineName,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_ASSIGN_METHOD,
+            cookie_agent_protocol::MACHINE_ASSIGN_METHOD,
             &cookie_agent_protocol::MachinesAssignParams { runtime, machine },
         )
         .await
@@ -1851,7 +1819,7 @@ impl Client {
         runtime: cookie_agent_protocol::RuntimeId,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_UNASSIGN_METHOD,
+            cookie_agent_protocol::MACHINE_UNASSIGN_METHOD,
             &cookie_agent_protocol::MachinesUnassignParams { runtime },
         )
         .await
@@ -1864,7 +1832,7 @@ impl Client {
         into: cookie_agent_protocol::MachineName,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_MERGE_METHOD,
+            cookie_agent_protocol::MACHINE_MERGE_METHOD,
             &cookie_agent_protocol::MachinesMergeParams { from, into },
         )
         .await
@@ -1876,7 +1844,7 @@ impl Client {
         machine: cookie_agent_protocol::MachineName,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_FORGET_METHOD,
+            cookie_agent_protocol::MACHINE_DELETE_METHOD,
             &cookie_agent_protocol::MachinesForgetParams { machine },
         )
         .await
@@ -1888,18 +1856,18 @@ impl Client {
         runtime: cookie_agent_protocol::RuntimeId,
     ) -> Result<cookie_agent_protocol::MachinesListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_FORGET_RUNTIME_METHOD,
+            cookie_agent_protocol::MACHINE_RUNTIME_DELETE_METHOD,
             &cookie_agent_protocol::MachinesForgetRuntimeParams { runtime },
         )
         .await
     }
 
-    /// `machines.runtime_token`: the token runtimes that dial in present.
+    /// `machine.runtime_token`: the token runtimes that dial in present.
     pub async fn runtime_token(
         &self,
     ) -> Result<cookie_agent_protocol::MachinesRuntimeTokenResult, ClientError> {
         self.call(
-            cookie_agent_protocol::MACHINES_RUNTIME_TOKEN_METHOD,
+            cookie_agent_protocol::MACHINE_RUNTIME_TOKEN_METHOD,
             &cookie_agent_protocol::MachinesRuntimeTokenParams {},
         )
         .await
@@ -1966,7 +1934,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::ProjectsListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::PROJECTS_LIST_METHOD,
+            cookie_agent_protocol::PROJECT_LIST_METHOD,
             &cookie_agent_protocol::ProjectsListParams {},
         )
         .await
@@ -2057,7 +2025,7 @@ impl Client {
     /// Every cron job with its state and history.
     pub async fn list_crons(&self) -> Result<cookie_agent_protocol::CronsListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::CRONS_LIST_METHOD,
+            cookie_agent_protocol::CRON_LIST_METHOD,
             &cookie_agent_protocol::CronsListParams {},
         )
         .await
@@ -2068,7 +2036,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::CronCreateParams,
     ) -> Result<cookie_agent_protocol::CronJobResult, ClientError> {
-        self.call(cookie_agent_protocol::CRONS_CREATE_METHOD, &params)
+        self.call(cookie_agent_protocol::CRON_CREATE_METHOD, &params)
             .await
     }
 
@@ -2077,7 +2045,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::CronUpdateParams,
     ) -> Result<cookie_agent_protocol::CronJobResult, ClientError> {
-        self.call(cookie_agent_protocol::CRONS_UPDATE_METHOD, &params)
+        self.call(cookie_agent_protocol::CRON_UPDATE_METHOD, &params)
             .await
     }
 
@@ -2087,7 +2055,7 @@ impl Client {
         id: cookie_agent_protocol::CronJobId,
     ) -> Result<cookie_agent_protocol::CronDeleteResult, ClientError> {
         self.call(
-            cookie_agent_protocol::CRONS_DELETE_METHOD,
+            cookie_agent_protocol::CRON_DELETE_METHOD,
             &cookie_agent_protocol::CronDeleteParams { cron: id },
         )
         .await
@@ -2099,20 +2067,20 @@ impl Client {
         id: cookie_agent_protocol::CronJobId,
     ) -> Result<cookie_agent_protocol::CronRunResult, ClientError> {
         self.call(
-            cookie_agent_protocol::CRONS_RUN_METHOD,
+            cookie_agent_protocol::CRON_RUN_METHOD,
             &cookie_agent_protocol::CronRunParams { cron: id },
         )
         .await
     }
 
-    /// The forwards, every one or `session`'s tree's (`forwards.list`,
+    /// The forwards, every one or `session`'s tree's (`forward.list`,
     /// client protocol 1.109.0).
     pub async fn list_forwards(
         &self,
         session: Option<cookie_agent_protocol::SessionId>,
     ) -> Result<cookie_agent_protocol::ForwardsListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::FORWARDS_LIST_METHOD,
+            cookie_agent_protocol::FORWARD_LIST_METHOD,
             &cookie_agent_protocol::ForwardsListParams { session },
         )
         .await
@@ -2153,7 +2121,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::WebhooksListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::WEBHOOKS_LIST_METHOD,
+            cookie_agent_protocol::WEBHOOK_LIST_METHOD,
             &cookie_agent_protocol::WebhooksListParams {},
         )
         .await
@@ -2164,7 +2132,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::WebhookCreateParams,
     ) -> Result<cookie_agent_protocol::WebhookResult, ClientError> {
-        self.call(cookie_agent_protocol::WEBHOOKS_CREATE_METHOD, &params)
+        self.call(cookie_agent_protocol::WEBHOOK_CREATE_METHOD, &params)
             .await
     }
 
@@ -2173,7 +2141,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::WebhookUpdateParams,
     ) -> Result<cookie_agent_protocol::WebhookResult, ClientError> {
-        self.call(cookie_agent_protocol::WEBHOOKS_UPDATE_METHOD, &params)
+        self.call(cookie_agent_protocol::WEBHOOK_UPDATE_METHOD, &params)
             .await
     }
 
@@ -2183,7 +2151,7 @@ impl Client {
         id: cookie_agent_protocol::WebhookId,
     ) -> Result<cookie_agent_protocol::WebhookDeleteResult, ClientError> {
         self.call(
-            cookie_agent_protocol::WEBHOOKS_DELETE_METHOD,
+            cookie_agent_protocol::WEBHOOK_DELETE_METHOD,
             &cookie_agent_protocol::WebhookDeleteParams { webhook: id },
         )
         .await
@@ -2196,7 +2164,7 @@ impl Client {
         what: cookie_agent_protocol::WebhookRotate,
     ) -> Result<cookie_agent_protocol::WebhookResult, ClientError> {
         self.call(
-            cookie_agent_protocol::WEBHOOKS_ROTATE_METHOD,
+            cookie_agent_protocol::WEBHOOK_ROTATE_METHOD,
             &cookie_agent_protocol::WebhookRotateParams { webhook: id, what },
         )
         .await
@@ -2208,7 +2176,7 @@ impl Client {
         id: cookie_agent_protocol::WebhookId,
     ) -> Result<cookie_agent_protocol::WebhookSecretResult, ClientError> {
         self.call(
-            cookie_agent_protocol::WEBHOOKS_SECRET_METHOD,
+            cookie_agent_protocol::WEBHOOK_SECRET_METHOD,
             &cookie_agent_protocol::WebhookSecretParams { webhook: id },
         )
         .await
@@ -2221,7 +2189,7 @@ impl Client {
         event: String,
     ) -> Result<cookie_agent_protocol::WebhookEventResult, ClientError> {
         self.call(
-            cookie_agent_protocol::WEBHOOKS_EVENT_METHOD,
+            cookie_agent_protocol::WEBHOOK_EVENT_METHOD,
             &cookie_agent_protocol::WebhookEventParams { webhook: id, event },
         )
         .await
@@ -2232,7 +2200,7 @@ impl Client {
         &self,
         params: cookie_agent_protocol::WebhookTestParams,
     ) -> Result<cookie_agent_protocol::WebhookTestResult, ClientError> {
-        self.call(cookie_agent_protocol::WEBHOOKS_TEST_METHOD, &params)
+        self.call(cookie_agent_protocol::WEBHOOK_TEST_METHOD, &params)
             .await
     }
 
@@ -2241,7 +2209,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::NotificationsGetResult, ClientError> {
         self.call(
-            cookie_agent_protocol::NOTIFICATIONS_GET_METHOD,
+            cookie_agent_protocol::NOTIFICATION_GET_METHOD,
             &cookie_agent_protocol::NotificationsGetParams {},
         )
         .await
@@ -2253,7 +2221,7 @@ impl Client {
         params: cookie_agent_protocol::NotificationsSubscribeParams,
     ) -> Result<cookie_agent_protocol::NotificationsSubscribeResult, ClientError> {
         self.call(
-            cookie_agent_protocol::NOTIFICATIONS_SUBSCRIBE_METHOD,
+            cookie_agent_protocol::NOTIFICATION_SUBSCRIBE_METHOD,
             &params,
         )
         .await
@@ -2265,7 +2233,7 @@ impl Client {
         id: String,
     ) -> Result<cookie_agent_protocol::NotificationsUnsubscribeResult, ClientError> {
         self.call(
-            cookie_agent_protocol::NOTIFICATIONS_UNSUBSCRIBE_METHOD,
+            cookie_agent_protocol::NOTIFICATION_UNSUBSCRIBE_METHOD,
             &cookie_agent_protocol::NotificationsUnsubscribeParams { notification: id },
         )
         .await
@@ -2277,7 +2245,7 @@ impl Client {
         id: String,
     ) -> Result<cookie_agent_protocol::NotificationsTestResult, ClientError> {
         self.call(
-            cookie_agent_protocol::NOTIFICATIONS_TEST_METHOD,
+            cookie_agent_protocol::NOTIFICATION_TEST_METHOD,
             &cookie_agent_protocol::NotificationsTestParams { notification: id },
         )
         .await
@@ -2335,7 +2303,7 @@ impl Client {
         &self,
     ) -> Result<cookie_agent_protocol::PluginsListResult, ClientError> {
         self.call(
-            cookie_agent_protocol::PLUGINS_LIST_METHOD,
+            cookie_agent_protocol::PLUGIN_LIST_METHOD,
             &cookie_agent_protocol::PluginsListParams {},
         )
         .await
@@ -2347,7 +2315,7 @@ impl Client {
         name: String,
     ) -> Result<cookie_agent_protocol::PluginsRestartResult, ClientError> {
         self.call(
-            cookie_agent_protocol::PLUGINS_RESTART_METHOD,
+            cookie_agent_protocol::PLUGIN_RESTART_METHOD,
             &cookie_agent_protocol::PluginsRestartParams { name },
         )
         .await
@@ -2359,7 +2327,7 @@ impl Client {
         name: String,
     ) -> Result<cookie_agent_protocol::PluginsSettingsGetResult, ClientError> {
         self.call(
-            cookie_agent_protocol::PLUGINS_SETTINGS_GET_METHOD,
+            cookie_agent_protocol::PLUGIN_SETTINGS_GET_METHOD,
             &cookie_agent_protocol::PluginsSettingsGetParams { name },
         )
         .await
@@ -2373,7 +2341,7 @@ impl Client {
         values: std::collections::BTreeMap<String, Option<cookie_agent_protocol::ElicitationValue>>,
     ) -> Result<cookie_agent_protocol::PluginsSettingsSetResult, ClientError> {
         self.call(
-            cookie_agent_protocol::PLUGINS_SETTINGS_SET_METHOD,
+            cookie_agent_protocol::PLUGIN_SETTINGS_SET_METHOD,
             &cookie_agent_protocol::PluginsSettingsSetParams { name, values },
         )
         .await
@@ -2382,7 +2350,7 @@ impl Client {
     /// The daemon's configuration documents on disk.
     pub async fn get_config(&self) -> Result<cookie_agent_protocol::ConfigGetResult, ClientError> {
         self.call(
-            cookie_agent_protocol::CONFIG_GET_METHOD,
+            cookie_agent_protocol::CONFIG_READ_METHOD,
             &cookie_agent_protocol::ConfigGetParams {},
         )
         .await
@@ -2513,21 +2481,21 @@ impl Client {
         &self,
         params: McpServerAddParams,
     ) -> Result<McpServerMutationResult, ClientError> {
-        self.call("mcp.server.add", &params).await
+        self.call("mcp.server.create", &params).await
     }
 
     pub async fn edit_mcp_server(
         &self,
         params: McpServerEditParams,
     ) -> Result<McpServerMutationResult, ClientError> {
-        self.call("mcp.server.edit", &params).await
+        self.call("mcp.server.update", &params).await
     }
 
     pub async fn remove_mcp_server(
         &self,
         params: McpServerNameParams,
     ) -> Result<McpServerMutationResult, ClientError> {
-        self.call("mcp.server.remove", &params).await
+        self.call("mcp.server.delete", &params).await
     }
 
     /// Renames a server (client protocol 1.37.0).
@@ -2621,7 +2589,7 @@ impl Client {
     }
 
     /// End this connection's live tail for `session_id`
-    /// (`events.unsubscribe`). Messages still in flight for it are dropped,
+    /// (`event.unsubscribe`). Messages still in flight for it are dropped,
     /// and recovery leaves it alone until [`Self::subscribe_events`] is
     /// called for it again.
     pub async fn unsubscribe_events(
@@ -2632,8 +2600,10 @@ impl Client {
             subscription.closed = true;
         }
         self.call(
-            cookie_agent_protocol::EVENTS_UNSUBSCRIBE_METHOD,
-            &cookie_agent_protocol::EventsUnsubscribeParams { session: session_id },
+            cookie_agent_protocol::EVENT_UNSUBSCRIBE_METHOD,
+            &cookie_agent_protocol::EventsUnsubscribeParams {
+                session: session_id,
+            },
         )
         .await
     }
@@ -2809,7 +2779,7 @@ async fn request_replay_with_timeout(
         let (written, written_receiver) = oneshot::channel();
         let command = Command {
             id: NEXT_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            method: "events.subscribe".to_owned(),
+            method: "event.subscribe".to_owned(),
             params: SerializedParams {
                 value: serde_json::to_value(params)?,
                 sensitive: false,
@@ -3371,7 +3341,7 @@ async fn route_notification(
 ) -> Result<(), serde_json::Error> {
     let params = params.map_or("null", RawValue::get);
     match method {
-        "events.subscription" => {
+        "event.subscription" => {
             if let cookie_agent_protocol::Open::Known(message) = serde_json::from_str::<
                 cookie_agent_protocol::Open<ClientSubscriptionMessage>,
             >(params)?
@@ -3379,15 +3349,15 @@ async fn route_notification(
                 route_live(message, deliveries, subscriptions, recovery).await;
             }
         }
-        "events.plugin" => {
+        "event.plugin" => {
             let event = serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::PluginEvent(event));
         }
-        cookie_agent_protocol::RUNTIME_CHANGED_METHOD => {
+        cookie_agent_protocol::CATALOG_CHANGED_METHOD => {
             let changed = serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::RuntimeChanged(Box::new(changed)));
         }
-        cookie_agent_protocol::SESSIONS_CHANGED_METHOD => {
+        cookie_agent_protocol::SESSION_CHANGED_METHOD => {
             // A change this build does not know may have changed anything
             // the list shows, so it is read as `resync`.
             let changed = serde_json::from_str::<
@@ -3402,7 +3372,7 @@ async fn route_notification(
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::McpChanged(changed));
         }
-        cookie_agent_protocol::RUNTIMES_CHANGED_METHOD => {
+        cookie_agent_protocol::RUNTIME_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::RuntimesChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::RuntimesChanged(changed));
@@ -3412,12 +3382,12 @@ async fn route_notification(
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::BackgroundChanged(changed));
         }
-        cookie_agent_protocol::PLUGINS_CHANGED_METHOD => {
+        cookie_agent_protocol::PLUGIN_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::PluginsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::PluginsChanged(changed));
         }
-        cookie_agent_protocol::MACHINES_CHANGED_METHOD => {
+        cookie_agent_protocol::MACHINE_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::MachinesChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::MachinesChanged(changed));
@@ -3427,12 +3397,12 @@ async fn route_notification(
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::MemoryChanged(changed));
         }
-        cookie_agent_protocol::ASSETS_CHANGED_METHOD => {
+        cookie_agent_protocol::ASSET_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::AssetsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::AssetsChanged(changed));
         }
-        cookie_agent_protocol::SHARES_CHANGED_METHOD => {
+        cookie_agent_protocol::SHARE_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::SharesChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::SharesChanged(changed));
@@ -3442,31 +3412,31 @@ async fn route_notification(
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::StarChanged(changed));
         }
-        cookie_agent_protocol::PROJECTS_CHANGED_METHOD => {
+        cookie_agent_protocol::PROJECT_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::ProjectsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::ProjectsChanged(changed));
         }
-        cookie_agent_protocol::CRONS_CHANGED_METHOD => {
+        cookie_agent_protocol::CRON_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::CronsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::CronsChanged(changed));
         }
-        cookie_agent_protocol::WEBHOOKS_CHANGED_METHOD => {
+        cookie_agent_protocol::WEBHOOK_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::WebhooksChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::WebhooksChanged(changed));
         }
-        cookie_agent_protocol::FORWARDS_CHANGED_METHOD => {
+        cookie_agent_protocol::FORWARD_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::ForwardsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::ForwardsChanged(changed));
         }
-        cookie_agent_protocol::FILES_OP_CHANGED_METHOD => {
+        cookie_agent_protocol::FILE_OP_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::FilesOp = serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::FilesOpChanged(Box::new(changed)));
         }
-        cookie_agent_protocol::NOTIFICATIONS_CHANGED_METHOD => {
+        cookie_agent_protocol::NOTIFICATION_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::NotificationsChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::NotificationsChanged(changed));
@@ -3484,7 +3454,7 @@ async fn route_notification(
     Ok(())
 }
 
-/// An `events.subscribe` page as a client reads it. Each event is read on its
+/// An `event.subscribe` page as a client reads it. Each event is read on its
 /// own, so one this build cannot read fails neither the page nor the replay.
 #[derive(Deserialize)]
 struct ReplayPageWire {

@@ -146,7 +146,7 @@ fn local_files(local: &Path) -> Result<Vec<(PathBuf, String, u64)>, String> {
 }
 
 impl App {
-    /// A `files.op.changed`: kept for the last line, and the folder shown
+    /// A `file.op.changed`: kept for the last line, and the folder shown
     /// read again once an operation that wrote into it ends.
     pub(in crate::ui) fn install_files_op(&mut self, op: FilesOp) {
         let was_running = self

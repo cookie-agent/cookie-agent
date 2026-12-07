@@ -639,7 +639,7 @@ impl Engine {
             engine.wait_for_producer_wake_hook().await;
             let params = RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new(format!(
                     "producer:{}",
                     ProducerMessageId::new_v7()
@@ -889,9 +889,7 @@ impl Engine {
 
     pub async fn goal_get(&self, session: SessionId) -> Result<GoalGetResult, EngineError> {
         let result = self
-            .get_session_goal(SessionGoalGetParams {
-                session: session,
-            })
+            .get_session_goal(SessionGoalGetParams { session })
             .await?;
         Ok(GoalGetResult { goal: result.goal })
     }

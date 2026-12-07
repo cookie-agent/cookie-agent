@@ -25,7 +25,7 @@ pub(crate) const PREFIX: &str = "/m/";
 const KEY_LABEL: &[u8] = b"cookie-browse/1";
 /// The bytes of a key, before base64.
 const KEY_BYTES: usize = 16;
-/// How long a URL works after `files.urls` made it.
+/// How long a URL works after `file.urls` made it.
 const LIFETIME: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
 /// The key of the first `depth` segments of a path on `runtime`, until

@@ -9,7 +9,7 @@
       "type": "string"
     },
     "FilesOp": {
-      "description": "A copy, move, or upload, as `files.ops` lists it and\n`files.op.changed` announces it.",
+      "description": "A copy, move, or upload, as `file.op.list` lists it and\n`file.op.changed` announces it.",
       "properties": {
         "bytes_done": {
           "format": "uint64",
@@ -202,7 +202,7 @@
         },
         {
           "const": "conflict",
-          "description": "Waiting on `files.op.resolve` for [`FilesOp::conflict`].",
+          "description": "Waiting on `file.op.resolve` for [`FilesOp::conflict`].",
           "type": "string"
         },
         {

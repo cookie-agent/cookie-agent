@@ -1202,10 +1202,7 @@ async fn out_of_chain_runtime_notification_refetches_the_current_snapshot() {
     )
     .await;
     assert_eq!(
-        recorded_method_count(
-            &recorded,
-            cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD
-        ),
+        recorded_method_count(&recorded, cookie_agent_protocol::CATALOG_GET_METHOD),
         0
     );
 
@@ -1224,12 +1221,8 @@ async fn out_of_chain_runtime_notification_refetches_the_current_snapshot() {
     )
     .await;
     assert_eq!(app.runtime.revision(), Some(&initial));
-    let request = wait_for_recorded_request(
-        &recorded,
-        cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD,
-        1,
-    )
-    .await;
+    let request =
+        wait_for_recorded_request(&recorded, cookie_agent_protocol::CATALOG_GET_METHOD, 1).await;
     let current = runtime_snapshot(
         "4",
         Vec::new(),

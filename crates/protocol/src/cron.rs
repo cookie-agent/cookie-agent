@@ -19,12 +19,12 @@ use crate::{
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
-pub const CRONS_LIST_METHOD: &str = "crons.list";
-pub const CRONS_CREATE_METHOD: &str = "crons.create";
-pub const CRONS_UPDATE_METHOD: &str = "crons.update";
-pub const CRONS_DELETE_METHOD: &str = "crons.delete";
-pub const CRONS_RUN_METHOD: &str = "crons.run";
-pub const CRONS_CHANGED_METHOD: &str = "crons.changed";
+pub const CRON_LIST_METHOD: &str = "cron.list";
+pub const CRON_CREATE_METHOD: &str = "cron.create";
+pub const CRON_UPDATE_METHOD: &str = "cron.update";
+pub const CRON_DELETE_METHOD: &str = "cron.delete";
+pub const CRON_RUN_METHOD: &str = "cron.run";
+pub const CRON_CHANGED_METHOD: &str = "cron.changed";
 
 /// The most bytes a job's prompt may have.
 pub const CRON_PROMPT_MAX_BYTES: usize = 32 * 1024;
@@ -473,7 +473,7 @@ pub struct CronFire {
     pub scheduled_at: Option<Timestamp>,
     /// When the daemon fired, or recorded the skip.
     pub fired_at: Timestamp,
-    /// A run now (`crons.run` or `cron_run`), which counts toward neither
+    /// A run now (`cron.run` or `cron_run`), which counts toward neither
     /// `max_runs` nor the failure count.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub run_now: bool,
@@ -682,7 +682,7 @@ pub struct CronRunResult {
     pub session: Option<SessionId>,
 }
 
-/// A job was created, changed, fired, or deleted; refetch `crons.list`.
+/// A job was created, changed, fired, or deleted; refetch `cron.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct CronsChangedNotification {}
 

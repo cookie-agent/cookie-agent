@@ -2534,7 +2534,7 @@ fn announced_waiting(
 
 /// An active goal makes the session wait on it: activating and resuming
 /// the goal add it, pausing removes it, and the fold, the `metadata` cache,
-/// a rebuild of that cache, and `sessions.changed` all agree. It is reported
+/// a rebuild of that cache, and `session.changed` all agree. It is reported
 /// while a run is going too; clients show the run.
 #[test]
 fn an_active_goal_is_what_the_session_waits_on() {

@@ -57,7 +57,7 @@ pub struct AgentDocumentEntry {
     pub disabled: bool,
 }
 
-/// An agent document read whole, as `agents.resolved` returns it.
+/// An agent document read whole, as `agent.resolved` returns it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedAgentView {
     pub document: cookie_agent_config::ResolvedAgentDocument,

@@ -72,7 +72,7 @@ impl Workspace {
         self.files_change.get()
     }
 
-    /// Installs a `files.op.changed`.
+    /// Installs a `file.op.changed`.
     pub fn install_files_op(self, op: FilesOp) {
         let ended = op_ended(&op);
         let folder = op.to.path.clone();
@@ -107,7 +107,7 @@ impl Workspace {
         }
     }
 
-    /// Reads `files.ops`, on connect.
+    /// Reads `file.op.list`, on connect.
     pub fn poll_files_ops(self) {
         if !self.changes_files() {
             return;

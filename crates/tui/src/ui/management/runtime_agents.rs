@@ -16,7 +16,7 @@ use crate::{theme::Theme, ui::input::InputState};
 /// The agents view of one runtime.
 pub(in crate::ui) struct AgentsView {
     pub(in crate::ui) runtime: RuntimeId,
-    /// `runtimes.agents.list`, or why it failed; `None` until it answers.
+    /// `runtime.agent.list`, or why it failed; `None` until it answers.
     pub(in crate::ui) declarations: Option<Result<Vec<RuntimeAgentDeclaration>, String>>,
     pub(in crate::ui) selection: ListState,
     pub(in crate::ui) form: Option<AcpAgentForm>,

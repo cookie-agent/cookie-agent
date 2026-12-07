@@ -316,7 +316,7 @@ async fn a_held_session_pages_out_and_its_waiting_report_reaches_the_next_run() 
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("back").unwrap(),
                 selection,
                 content: "back again".into(),
@@ -371,7 +371,7 @@ async fn a_stop_with_nothing_waiting_holds_nothing() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("stopped").unwrap(),
                 selection,
                 content: "go slow".into(),
@@ -538,7 +538,7 @@ async fn a_failing_goal_is_held_at_the_budget() {
         .engine
         .set_session_goal(
             cookie_agent_protocol::SessionGoalSetParams {
-                session: session,
+                session,
                 objective: "Keep going".into(),
                 selection: None,
             },

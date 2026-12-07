@@ -2,14 +2,14 @@
   "$defs": {
     "FilesExpect": {
       "additionalProperties": false,
-      "description": "What a `files.write` expects at its path (client protocol 1.114.0).",
+      "description": "What a `file.write` expects at its path (client protocol 1.114.0).",
       "properties": {
         "absent": {
           "description": "Nothing may be at the path: a new file.",
           "type": "boolean"
         },
         "sha256": {
-          "description": "The file must still hold this content: the SHA-256 `files.read`\nreported, lowercase hex.",
+          "description": "The file must still hold this content: the SHA-256 `file.read`\nreported, lowercase hex.",
           "type": [
             "string",
             "null"
@@ -21,7 +21,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.write`: a whole file, written in place once it has all arrived.",
+  "description": "`file.write`: a whole file, written in place once it has all arrived.",
   "properties": {
     "data": {
       "description": "The whole file, standard base64, at most [`FILES_WRITE_MAX_BYTES`]\ndecoded.",

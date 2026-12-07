@@ -11,12 +11,12 @@ use crate::{
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
-pub const PROJECTS_LIST_METHOD: &str = "projects.list";
+pub const PROJECT_LIST_METHOD: &str = "project.list";
 pub const PROJECT_GET_METHOD: &str = "project.get";
 pub const PROJECT_CREATE_METHOD: &str = "project.create";
 pub const PROJECT_UPDATE_METHOD: &str = "project.update";
 pub const PROJECT_DELETE_METHOD: &str = "project.delete";
-pub const PROJECTS_CHANGED_METHOD: &str = "projects.changed";
+pub const PROJECT_CHANGED_METHOD: &str = "project.changed";
 pub const SESSION_PROJECT_SET_METHOD: &str = "session.project.set";
 
 const fn attach_global() -> bool {
@@ -274,7 +274,7 @@ pub struct ProjectDeleteResult {
     pub deleted_shares: u64,
 }
 
-/// A project was created, changed, or deleted; refetch `projects.list`.
+/// A project was created, changed, or deleted; refetch `project.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct ProjectsChangedNotification {}
 

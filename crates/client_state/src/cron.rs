@@ -1,7 +1,7 @@
 //! The cron jobs every client shows the same way (`docs/site/specs/cron.md`
 //! section 12): a job's title, its schedule
 //! and a plain reading of it, its target, its state, what each fire did,
-//! and the job form's fields as `crons.create` and `crons.update` take
+//! and the job form's fields as `cron.create` and `cron.update` take
 //! them.
 
 use cookie_agent_protocol::{
@@ -311,7 +311,7 @@ pub fn cron_reading(expression: &str) -> Option<String> {
 /// `subagent <title>` for a delegated one, or `new session · <agent>`,
 /// followed by ` · <project>` when the new sessions go in one.
 /// `title` names a session the client knows; another shows its id's start.
-/// `projects` is the client's `projects.list`.
+/// `projects` is the client's `project.list`.
 pub fn target_label(
     target: &CronTarget,
     projects: &[ProjectInfo],
@@ -472,7 +472,7 @@ impl CronDetail {
 /// The details of a job, in the order clients show them: its target and,
 /// for an agent's job, the session that created it name their sessions.
 /// `title` names a session the client knows, as `target_label` reads it;
-/// `projects` is the client's `projects.list`.
+/// `projects` is the client's `project.list`.
 pub fn detail_lines(
     job: &CronJob,
     now: Timestamp,
@@ -730,7 +730,7 @@ pub enum CronDraftTarget {
 }
 
 impl CronDraftTarget {
-    /// The target `crons.create` takes.
+    /// The target `cron.create` takes.
     pub fn target(&self) -> CronTarget {
         match self {
             Self::Session {
@@ -975,7 +975,7 @@ impl CronDraft {
         (!name.is_empty()).then(|| name.to_owned())
     }
 
-    /// `crons.create`'s params, or why the form cannot be sent.
+    /// `cron.create`'s params, or why the form cannot be sent.
     pub fn create_params(&self) -> Result<CronCreateParams, String> {
         let schedule = parse_schedule(&self.schedule)?;
         let max_runs = match schedule {
@@ -996,7 +996,7 @@ impl CronDraft {
         })
     }
 
-    /// `crons.update`'s params for what the form changed in `job`, or why
+    /// `cron.update`'s params for what the form changed in `job`, or why
     /// the form cannot be sent.
     pub fn update_params(
         &self,

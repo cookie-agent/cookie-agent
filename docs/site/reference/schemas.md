@@ -38,7 +38,7 @@ Session history is versioned apart from the protocols, by the
 bumps only when a change cannot follow the additive rules of
 [Events](events.md#history-formats); a log of a lower format is converted when
 a newer build opens it, and one of a higher format opens only to be viewed.
-The catalog view that `runtime.snapshot.get` returns carries no schema
+The catalog view that `catalog.get` returns carries no schema
 version, only one opaque `revision`.
 
 Agent snapshots embedded in events are read in their current shape only

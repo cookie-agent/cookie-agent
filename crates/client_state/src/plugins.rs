@@ -82,7 +82,7 @@ pub fn settings_draft(form: &ElicitationForm, values: &ElicitationContent) -> Fo
     draft
 }
 
-/// The `plugins.settings.set` changes a filled-in form makes: every field
+/// The `plugin.settings.set` changes a filled-in form makes: every field
 /// that is not secret takes its value, or loses it when left empty; a
 /// secret changes only when one was typed.
 #[must_use]

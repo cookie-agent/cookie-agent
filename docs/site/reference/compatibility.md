@@ -140,5 +140,5 @@ mark a breaking change as compatible.
 Configuration is not a compatibility surface. It stays strict: unknown keys,
 removed fields, wrong types, and malformed values are hard errors, and authored
 files are never migrated or upconverted. A configuration key change is a
-configuration change, not a protocol change, even where `config.get` and
+configuration change, not a protocol change, even where `config.read` and
 `config.apply` carry the document.

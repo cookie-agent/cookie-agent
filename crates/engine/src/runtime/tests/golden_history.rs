@@ -193,7 +193,9 @@ async fn session_snapshot(engine: &Engine, id: SessionId) -> Value {
     json!({
         "session_id": id,
         "meta": meta,
-        "usage": usage,
+        // The snapshots froze the result's member as `session_id`; client
+        // protocol 2.0.0 names it `session`, which the logs do not change.
+        "usage": { "session_id": usage.session, "usage": usage.usage },
         "events": events,
         "history": history,
     })
@@ -1256,7 +1258,7 @@ pub(super) async fn run(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new(key).unwrap(),
                 selection: selection.clone(),
                 content,
@@ -1863,7 +1865,7 @@ async fn record_acp(scenario: &Path) {
     .await;
     engine
         .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session: session,
+            session,
             option_id: "mode".to_owned(),
             value: "plan".to_owned(),
         })
@@ -1937,7 +1939,7 @@ async fn record_acp(scenario: &Path) {
         engine
             .submit_input(
                 SessionSubmitInputParams {
-                    session: session,
+                    session,
                     content: text.into(),
                     mode: delivery,
                     selection: None,
@@ -2065,7 +2067,7 @@ async fn record_acp(scenario: &Path) {
     let queued = engine
         .submit_input(
             SessionSubmitInputParams {
-                session: session,
+                session,
                 content: "say never".into(),
                 mode: InputDelivery::Queue,
                 selection: None,

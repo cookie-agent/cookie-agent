@@ -394,7 +394,7 @@ impl StateStore {
     }
 
     /// Starts reading the history a [`TranscriptItem::History`] row with
-    /// `before` stands for: the `events.page` request to send, whose answer
+    /// `before` stands for: the `event.page` request to send, whose answer
     /// goes to [`Self::apply_history_page`]. `None` when that history is
     /// loaded, or a page is being read.
     pub fn request_history(
@@ -491,7 +491,10 @@ impl StateStore {
                 cut.state = CutState::Loading;
             }
         });
-        Some(EventReadParams { session: session_id, seq })
+        Some(EventReadParams {
+            session: session_id,
+            seq,
+        })
     }
 
     /// The answer to [`Self::request_cut_result`]: the whole result

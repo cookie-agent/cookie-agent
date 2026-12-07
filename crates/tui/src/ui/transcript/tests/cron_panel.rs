@@ -85,8 +85,8 @@ async fn crons_client(
                 "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
                 "features": []
             })),
-            "crons.list" => Ok(sample),
-            "crons.create" => {
+            "cron.list" => Ok(sample),
+            "cron.create" => {
                 let mut job = first;
                 job["id"] = json!("n3wj0b00");
                 job["prompt"] = params["prompt"].clone();
@@ -101,14 +101,14 @@ async fn crons_client(
                 }
                 Ok(json!({ "job": job }))
             }
-            "crons.update" => {
+            "cron.update" => {
                 let mut job = first;
                 if let Some(enabled) = params.get("enabled") {
                     job["enabled"] = enabled.clone();
                 }
                 Ok(json!({ "job": job }))
             }
-            "crons.run" => {
+            "cron.run" => {
                 let mut job = first;
                 job["history"].as_array_mut().unwrap().push(json!({
                     "fired_at": "2026-10-23T12:00:00Z",
@@ -118,7 +118,7 @@ async fn crons_client(
                 }));
                 Ok(json!({ "job": job, "session_id": "0190a5b2-0000-7000-8000-000000000001" }))
             }
-            "crons.delete" => Ok(json!({})),
+            "cron.delete" => Ok(json!({})),
             _ => Err(json!({"code": -32601, "message": "not scripted"})),
         }
     });
@@ -148,7 +148,7 @@ async fn the_panel_lists_jobs_with_their_reading_target_state_and_outcome() {
         matches!(app.cron_panel.listing, Some(Ok(_)))
     })
     .await;
-    assert_eq!(recorded_method_count(&recorded, "crons.list"), 1);
+    assert_eq!(recorded_method_count(&recorded, "cron.list"), 1);
     let rows = frame_rows(&mut app, 160, 50).join("\n");
     for text in [
         "Cron jobs",
@@ -280,7 +280,7 @@ async fn cron_new_schedules_a_prompt_in_the_session_on_screen() {
         "{}",
         app.status
     );
-    let params = last_request_params(&recorded, "crons.create");
+    let params = last_request_params(&recorded, "cron.create");
     assert_eq!(
         params,
         json!({
@@ -338,7 +338,7 @@ async fn a_new_session_job_takes_its_agent_model_pin_and_mode_from_the_form() {
     let form = with_prompt(&form, "Check for outdated dependencies.\nOpen a summary.");
     app.finish_cron_edit(request, Ok(form));
     updates_until(&mut app, |app| app.status.starts_with("Created")).await;
-    let params = last_request_params(&recorded, "crons.create");
+    let params = last_request_params(&recorded, "cron.create");
     assert_eq!(params["target"]["new"]["agent"], "builder");
     assert_eq!(
         params["target"]["new"]["model"],
@@ -443,7 +443,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     app.finish_cron_edit(request.clone(), Ok(edited));
     updates_until(&mut app, |app| app.status.starts_with("Saved")).await;
     assert_eq!(
-        last_request_params(&recorded, "crons.update"),
+        last_request_params(&recorded, "cron.update"),
         json!({"cron": "k3v9q2xa", "max_runs": 5})
     );
     // A form whose text changed but whose job did not saves nothing.
@@ -457,7 +457,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     updates_until(&mut app, |app| app.status.starts_with("Disabled")).await;
     assert_eq!(app.status, "Disabled Nightly check.");
     assert_eq!(
-        last_request_params(&recorded, "crons.update"),
+        last_request_params(&recorded, "cron.update"),
         json!({"cron": "k3v9q2xa", "enabled": false})
     );
 
@@ -480,7 +480,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     updates_until(&mut app, |app| app.status.starts_with("Ran")).await;
     assert_eq!(app.status, "Ran Nightly check now: run now · delivered.");
     assert_eq!(
-        last_request_params(&recorded, "crons.run"),
+        last_request_params(&recorded, "cron.run"),
         json!({"cron": "k3v9q2xa"})
     );
 
@@ -509,7 +509,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     updates_until(&mut app, |app| app.status.starts_with("Deleted")).await;
     assert_eq!(app.status, "Deleted Nightly check.");
     assert_eq!(
-        last_request_params(&recorded, "crons.delete"),
+        last_request_params(&recorded, "cron.delete"),
         json!({"cron": "k3v9q2xa"})
     );
 }
@@ -550,7 +550,7 @@ async fn a_cron_run_session_shows_a_clock_in_the_session_list() {
 }
 
 /// The real daemon: a job made in the panel is listed, refreshed on
-/// `crons.changed`, toggled, and deleted.
+/// `cron.changed`, toggled, and deleted.
 #[tokio::test]
 async fn jobs_round_trip_through_an_in_process_daemon() {
     let (_directory, server) = crate::tests::in_process_server();
@@ -591,7 +591,7 @@ async fn jobs_round_trip_through_an_in_process_daemon() {
     // Another client's change arrives as crons.changed and refreshes.
     let mut disable = cookie_agent_protocol::CronUpdateParams::new(id.clone());
     disable.enabled = Some(false);
-    other.update_cron(disable).await.expect("crons.update");
+    other.update_cron(disable).await.expect("cron.update");
     pump_until(&mut app, &mut deliveries, |app| {
         app.cron_panel
             .jobs()
@@ -637,12 +637,12 @@ async fn a_change_announced_during_a_listing_lists_again() {
     })
     .await;
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "crons.list") == 2
+        recorded_method_count(&recorded, "cron.list") == 2
     })
     .await;
     updates_until(&mut app, |app| !app.cron_panel.refresh.in_flight()).await;
     // Settled: nothing further is asked for.
-    assert_eq!(recorded_method_count(&recorded, "crons.list"), 2);
+    assert_eq!(recorded_method_count(&recorded, "cron.list"), 2);
 }
 
 /// Another client's add, reorder, or delete moves the jobs: the selection

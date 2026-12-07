@@ -61,7 +61,9 @@ impl Workspace {
         };
         spawn_local(async move {
             let result = client
-                .get_session_permissions(SessionPermissionGetParams { session: session_id })
+                .get_session_permissions(SessionPermissionGetParams {
+                    session: session_id,
+                })
                 .await
                 .map(|result| result.permissions)
                 .map_err(|error| crate::errors::describe_full(&error));

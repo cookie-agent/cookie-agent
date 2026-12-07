@@ -162,7 +162,12 @@ impl Workspace {
                     return Some(session_id);
                 };
                 spawn_local(async move {
-                    let root = match client.get_session(SessionGetParams { session: session_id }).await {
+                    let root = match client
+                        .get_session(SessionGetParams {
+                            session: session_id,
+                        })
+                        .await
+                    {
                         Ok(result) => match result.session.origin {
                             SessionOrigin::Delegated {
                                 root_session_id, ..

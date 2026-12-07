@@ -4,7 +4,7 @@ use cookie_agent_client_state::{
 };
 use cookie_agent_protocol::{
     McpServerDefinition, McpServerInfo, McpServerScope, McpServerState, ModelUsageRollup,
-    PermissionAction, RuntimeId, SessionTreeUsageResult, SessionUsageResult, UsageRollup,
+    PermissionAction, RuntimeId, SessionUsageResult, UsageRollup,
 };
 use ratatui::{
     Frame,
@@ -347,7 +347,7 @@ impl McpPanel {
 #[derive(Default)]
 pub(super) struct UsagePanel {
     pub(super) session: Option<SessionUsageResult>,
-    pub(super) tree: Option<SessionTreeUsageResult>,
+    pub(super) tree: Option<SessionUsageResult>,
     pub(super) tree_corrupt: bool,
     pub(super) loading: bool,
     pub(super) scroll: u16,
@@ -914,7 +914,7 @@ fn usage_panel_lines(panel: &UsagePanel, width: usize, theme: &Theme) -> Vec<Lin
         theme,
     ));
     lines.push(Line::default());
-    let tree_session_count = panel.tree.as_ref().map(|result| result.session_count);
+    let tree_session_count = panel.tree.as_ref().and_then(|result| result.session_count);
     let qualifier = tree_session_count.map(|count| format!("· {} sessions", format_count(count)));
     lines.extend(usage_section_lines(
         "Session tree",

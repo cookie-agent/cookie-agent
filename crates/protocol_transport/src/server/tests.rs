@@ -27,7 +27,7 @@ impl Transport for ChannelTransport {
 }
 
 /// `session.get` blocks until released; `session.list` answers at once;
-/// `events.subscribe` starts a tail that notifies immediately, then takes a
+/// `event.subscribe` starts a tail that notifies immediately, then takes a
 /// while to build its own response.
 #[derive(Default)]
 struct StubServer {
@@ -94,12 +94,6 @@ impl ServerProtocol for StubServer {
         &self,
         _: cookie_agent_protocol::SessionUsageParams,
     ) -> Result<cookie_agent_protocol::SessionUsageResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn session_tree_usage(
-        &self,
-        _: cookie_agent_protocol::SessionUsageParams,
-    ) -> Result<cookie_agent_protocol::SessionTreeUsageResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
     async fn session_tree(
@@ -684,24 +678,6 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::ShareCreateResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
-    async fn create_session_share(
-        &self,
-        _: cookie_agent_protocol::SessionShareCreateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn create_forward_share(
-        &self,
-        _: cookie_agent_protocol::ForwardShareCreateParams,
-    ) -> Result<cookie_agent_protocol::ForwardShareResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
-    async fn update_session_share(
-        &self,
-        _: cookie_agent_protocol::SessionShareUpdateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
-    }
     async fn update_share(
         &self,
         _: cookie_agent_protocol::ShareUpdateParams,
@@ -1275,7 +1251,7 @@ async fn a_slow_request_does_not_hold_up_later_ones() {
 async fn a_request_s_notifications_follow_its_response() {
     let mut connection = Connection::open(Arc::new(StubServer::default())).await;
     let session_id = cookie_agent_protocol::SessionId::new_v7();
-    connection.send(1, "events.subscribe", json!({ "session": session_id }));
+    connection.send(1, "event.subscribe", json!({ "session": session_id }));
     let first = connection.next().await;
     assert_eq!(first["id"], 1, "the response precedes its tail: {first}");
     assert_eq!(connection.next().await["method"], "stub.tail");
@@ -1289,7 +1265,7 @@ async fn a_replacement_session_tail_forwards_after_the_tail_it_replaces() {
             .expect("notification in time")
             .expect("connection open");
         let value: Value = serde_json::from_str(&text).expect("JSON notification");
-        assert_eq!(value["method"], "events.subscription");
+        assert_eq!(value["method"], "event.subscription");
         value["params"]["last_delivered_seq"]
             .as_u64()
             .expect("gap sequence")

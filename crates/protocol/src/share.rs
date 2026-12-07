@@ -6,24 +6,19 @@
 //!
 //! The daemon serves a link's page at `s/<id>` below its share base; clients
 //! make, list, change, and revoke links with the methods here and follow
-//! `shares.changed`.
+//! `share.changed`.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{AgentId, AssetId, AssetStore, EventOrigin, SessionId, ShareId};
 
-pub const SHARES_LIST_METHOD: &str = "shares.list";
+pub const SHARE_LIST_METHOD: &str = "share.list";
 pub const SHARE_CREATE_METHOD: &str = "share.create";
 pub const SHARE_UPDATE_METHOD: &str = "share.update";
 pub const SHARE_REVOKE_METHOD: &str = "share.revoke";
-pub const SHARES_REVOKE_ALL_METHOD: &str = "shares.revoke_all";
-pub const SHARES_CHANGED_METHOD: &str = "shares.changed";
-pub const SESSION_SHARE_CREATE_METHOD: &str = "session_share.create";
-/// `forward_share.create` (client protocol 1.110.0): a public link to a
-/// web forward (`docs/site/specs/forwards.md` section 6.1).
-pub const FORWARD_SHARE_CREATE_METHOD: &str = "forward_share.create";
-pub const SESSION_SHARE_UPDATE_METHOD: &str = "session_share.update";
+pub const SHARE_REVOKE_ALL_METHOD: &str = "share.revoke_all";
+pub const SHARE_CHANGED_METHOD: &str = "share.changed";
 
 /// The most bytes a conversation share's label has: what fits in the
 /// origin of the events its guests cause ([`guest_origin`]).
@@ -77,25 +72,6 @@ pub struct ShareCreated {
     pub agent: Option<AgentId>,
 }
 
-/// When a link stops working.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ShareExpiry {
-    Never,
-    At { at: jiff::Timestamp },
-}
-
-impl ShareExpiry {
-    /// The time, `None` for never.
-    #[must_use]
-    pub const fn at(&self) -> Option<jiff::Timestamp> {
-        match self {
-            Self::Never => None,
-            Self::At { at } => Some(*at),
-        }
-    }
-}
-
 /// One conversation share: a link that lets whoever opens it use one root
 /// session as a guest (client protocol 1.88.0).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -107,7 +83,7 @@ pub struct SessionShare {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The root session it opens.
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The session's title now, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -171,57 +147,6 @@ pub struct ForwardShare {
     pub views: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_viewed: Option<jiff::Timestamp>,
-}
-
-/// `forward_share.create`: a link to web forward `forward`, or with `reuse`
-/// its newest live one.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForwardShareCreateParams {
-    pub forward: String,
-    pub expiry: ShareExpiry,
-    #[serde(default)]
-    pub reuse: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-pub struct ForwardShareResult {
-    pub share: ForwardShare,
-    /// Whether the link is new; false when `reuse` returned one.
-    pub created: bool,
-}
-
-/// Makes a conversation share of a root session.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionShareCreateParams {
-    pub session: SessionId,
-    /// Who the link is for; [`SHARE_DEFAULT_LABEL`] when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
-    pub label: Option<String>,
-    pub can_send: bool,
-    pub expiry: ShareExpiry,
-}
-
-/// Changes a conversation share. Its open guest connections follow the new
-/// `can_send` at once; a new label applies to guests who connect after it.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionShareUpdateParams {
-    pub share: ShareId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub can_send: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expiry: Option<ShareExpiry>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-pub struct SessionShareResult {
-    pub share: SessionShare,
 }
 
 /// What a guest connection's handshake says about its link (client protocol
@@ -305,26 +230,123 @@ pub fn guest_label(origin: &EventOrigin) -> Option<String> {
         .filter(|label| is_share_label(label))
 }
 
-/// Makes a link to an asset, or with `reuse` returns the newest live link
-/// the asset already has.
+/// What `share.create` links to.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ShareTarget {
+    /// An asset: the link shows it, always as it is now.
+    Asset { store: AssetStore, asset: AssetId },
+    /// A root session: whoever opens the link is a guest in it.
+    Session {
+        session: SessionId,
+        /// Who the link is for; [`SHARE_DEFAULT_LABEL`] when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
+        label: Option<String>,
+        /// Whether its guests may act in the session. Off, they only watch.
+        can_send: bool,
+    },
+    /// A web forward, by its handle: the link reaches the forward's app at
+    /// the link's root, until the link or the forward ends.
+    Forward { forward: String },
+}
+
+/// Makes a share link, or with `reuse` returns the newest live link the
+/// asset or forward already has.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShareCreateParams {
-    pub store: AssetStore,
-    pub asset: AssetId,
-    pub expiry: ShareExpiry,
+    pub target: ShareTarget,
+    /// Hours until the link stops working; 0 or less: never.
+    pub expires_in_hours: i64,
+    /// Return the target's newest live link instead of making one. Refused
+    /// for a session.
     #[serde(default)]
     pub reuse: bool,
 }
 
+/// One link of any kind, tagged by what it opens. A result carries the
+/// kind its request named, so a reader never meets a kind it did not ask
+/// for: the enum is closed.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AnyShare {
+    Asset(Share),
+    Session(SessionShare),
+    Forward(ForwardShare),
+}
+
+impl AnyShare {
+    /// The link's ID.
+    #[must_use]
+    pub const fn id(&self) -> &ShareId {
+        match self {
+            Self::Asset(share) => &share.id,
+            Self::Session(share) => &share.id,
+            Self::Forward(share) => &share.id,
+        }
+    }
+
+    /// The landing page's path relative to the share base.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Asset(share) => &share.path,
+            Self::Session(share) => &share.path,
+            Self::Forward(share) => &share.path,
+        }
+    }
+
+    /// The landing page's full URL, when the daemon knows its share base.
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Self::Asset(share) => share.url.as_deref(),
+            Self::Session(share) => share.url.as_deref(),
+            Self::Forward(share) => share.url.as_deref(),
+        }
+    }
+
+    /// The asset link, when it is one.
+    #[must_use]
+    pub fn into_asset(self) -> Option<Share> {
+        match self {
+            Self::Asset(share) => Some(share),
+            _ => None,
+        }
+    }
+
+    /// The conversation share, when it is one.
+    #[must_use]
+    pub fn into_session(self) -> Option<SessionShare> {
+        match self {
+            Self::Session(share) => Some(share),
+            _ => None,
+        }
+    }
+
+    /// The link to a web forward, when it is one.
+    #[must_use]
+    pub fn into_forward(self) -> Option<ForwardShare> {
+        match self {
+            Self::Forward(share) => Some(share),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct ShareCreateResult {
-    pub share: Share,
+    pub share: AnyShare,
     /// Whether the link is new; false when `reuse` returned one.
     pub created: bool,
 }
 
-/// Changes a link's title or expiry.
+/// Changes a link. A member the link's kind does not have is refused:
+/// `title` is an asset's or a forward's link's, `label` and `can_send` a
+/// conversation share's. A conversation share's open guest connections
+/// follow the new `can_send` at once; a new label applies to guests who
+/// connect after it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShareUpdateParams {
@@ -333,12 +355,32 @@ pub struct ShareUpdateParams {
     #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expiry: Option<ShareExpiry>,
+    #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_send: Option<bool>,
+    /// Hours from now until the link stops working; 0 or less: never.
+    /// Absent: the expiry stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_hours: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct ShareUpdateResult {
-    pub share: Share,
+    pub share: AnyShare,
+}
+
+/// When a link made now and lasting `hours` stops working: `None` for 0
+/// or less (never), and `Err` for a time too far away to represent.
+pub fn share_expiry(
+    hours: i64,
+    now: jiff::Timestamp,
+) -> Result<Option<jiff::Timestamp>, jiff::Error> {
+    if hours <= 0 {
+        return Ok(None);
+    }
+    now.checked_add(jiff::SignedDuration::from_secs(hours.saturating_mul(3600)))
+        .map(Some)
 }
 
 /// Revokes a link: it stops working at once.
@@ -362,7 +404,7 @@ pub struct SharesRevokeAllResult {
 }
 
 /// A link was made, changed, revoked, or removed with its asset; refetch
-/// `shares.list`.
+/// `share.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SharesChangedNotification {}
 
@@ -375,8 +417,6 @@ pub fn share_url(base: &str, id: &ShareId) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -430,19 +470,6 @@ mod tests {
         assert!(!is_share_label(&"x".repeat(SHARE_LABEL_MAX_BYTES + 1)));
         assert!(!is_share_label("  "));
         assert!(!is_share_label("two\nlines"));
-    }
-
-    #[test]
-    fn an_expiry_is_tagged() {
-        assert_eq!(
-            serde_json::to_value(ShareExpiry::Never).unwrap(),
-            json!({"type": "never"})
-        );
-        let at: jiff::Timestamp = "2026-11-10T00:00:00Z".parse().unwrap();
-        assert_eq!(
-            serde_json::from_value::<ShareExpiry>(json!({"type": "at", "at": at})).unwrap(),
-            ShareExpiry::At { at }
-        );
     }
 
     #[test]

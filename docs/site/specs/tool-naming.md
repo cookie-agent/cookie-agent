@@ -338,7 +338,9 @@ From a scan of the client protocol, every item decided 2026-12-06:
    `delivery`, in `session.submit_input` too. Event payloads keep theirs.
 5. **Singular namespaces**: one per noun (`asset.*`, `project.*`,
    `forward.*`, `share.*`, `event.*`, `runtime.*`, `session.*`, `cron.*`,
-   `webhook.*`, …).
+   `webhook.*`, …). The model catalog's `runtime.snapshot.get` and
+   `runtime.changed` become `catalog.get` and `catalog.changed`, so
+   `runtime.changed` is the runtimes' (was `runtimes.changed`).
 6. **Verbs**: `mcp.server.edit` is `update`, `mcp.server.add` `create`,
    `*.remove`, `machines.forget`, and `session.background.forget` `delete`;
    `session.set_permission_mode` joins `session.permission.*`. `get` names

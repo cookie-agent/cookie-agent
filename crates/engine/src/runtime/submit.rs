@@ -77,7 +77,7 @@ impl Engine {
                 .start_run(
                     RunStartParams {
                         reset_fallback: params.reset_fallback,
-                        session: session,
+                        session,
                         client_run_id: params.client_run_id.clone(),
                         selection,
                         content: params.content.clone(),
@@ -252,7 +252,7 @@ impl Engine {
                 .start_run(
                     RunStartParams {
                         reset_fallback: false,
-                        session: session,
+                        session,
                         client_run_id: head.client_run_id,
                         selection: head.selection,
                         content: head.content,

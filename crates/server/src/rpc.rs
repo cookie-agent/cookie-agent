@@ -250,7 +250,7 @@ impl RpcFault {
 }
 
 impl RpcFault {
-    /// A `notifications.*` request that failed.
+    /// A `notification.*` request that failed.
     pub(crate) fn push(error: crate::push::PushError) -> Self {
         use crate::push::PushError;
         match error {
@@ -413,8 +413,11 @@ pub(crate) fn engine_fault(error: EngineError) -> RpcFault {
         EngineError::Share(cookie_agent_engine::ShareError::Disabled) => {
             errors::SHARES_DISABLED.error()
         }
-        EngineError::Share(cookie_agent_engine::ShareError::PastExpiry) => {
-            errors::BAD_PARAMS.error().field("field", "expiry")
+        EngineError::Share(cookie_agent_engine::ShareError::InvalidExpiry) => errors::BAD_PARAMS
+            .error()
+            .field("field", "expires_in_hours"),
+        EngineError::Share(cookie_agent_engine::ShareError::Inapplicable(field)) => {
+            errors::BAD_PARAMS.error().field("field", *field)
         }
         EngineError::Share(cookie_agent_engine::ShareError::NotRoot(session_id)) => {
             errors::SHARED_SESSION_NOT_ROOT

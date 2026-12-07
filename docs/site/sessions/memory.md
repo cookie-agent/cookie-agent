@@ -173,7 +173,7 @@ which the daemon assigns on its own and you can rename, merge, and forget from
 the Machines view of `/runtime` or with `cookie machine` (see
 [Machines](../runtimes/index.md#machines)). A machine's memories live in
 `memory/machines/<machine>/` and move with it when it is renamed or merged
-into another; `machines.list` and `cookie machine list` count them.
+into another; `machine.list` and `cookie machine list` count them.
 
 ## Related memory
 

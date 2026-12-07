@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::SessionId;
 
-pub const NOTIFICATIONS_GET_METHOD: &str = "notifications.get";
-pub const NOTIFICATIONS_SUBSCRIBE_METHOD: &str = "notifications.subscribe";
-pub const NOTIFICATIONS_UNSUBSCRIBE_METHOD: &str = "notifications.unsubscribe";
-pub const NOTIFICATIONS_TEST_METHOD: &str = "notifications.test";
-pub const NOTIFICATIONS_CHANGED_METHOD: &str = "notifications.changed";
+pub const NOTIFICATION_GET_METHOD: &str = "notification.get";
+pub const NOTIFICATION_SUBSCRIBE_METHOD: &str = "notification.subscribe";
+pub const NOTIFICATION_UNSUBSCRIBE_METHOD: &str = "notification.unsubscribe";
+pub const NOTIFICATION_TEST_METHOD: &str = "notification.test";
+pub const NOTIFICATION_CHANGED_METHOD: &str = "notification.changed";
 pub const CLIENT_PRESENCE_METHOD: &str = "client.presence";
 pub const SESSION_UNREAD_SET_METHOD: &str = "session.unread.set";
 
@@ -118,7 +118,7 @@ pub struct NotificationsTestResult {
     pub detail: Option<String>,
 }
 
-/// The subscriptions changed; refetch `notifications.get`.
+/// The subscriptions changed; refetch `notification.get`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct NotificationsChangedNotification {}
 
@@ -145,7 +145,7 @@ pub struct SessionUnreadSetParams {
 }
 
 /// What `session.unread.set` did: the sessions whose state changed, each
-/// also announced by `sessions.changed`, and the IDs it left.
+/// also announced by `session.changed`, and the IDs it left.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionUnreadSetResult {
     pub changed: Vec<SessionId>,
@@ -186,7 +186,7 @@ pub struct SessionPinSetParams {
 }
 
 /// What `session.pin.set` did: the sessions whose state changed, each also
-/// announced by `sessions.changed`, and the IDs it left, for the reasons
+/// announced by `session.changed`, and the IDs it left, for the reasons
 /// `session.unread.set` leaves them.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionPinSetResult {

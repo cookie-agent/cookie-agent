@@ -5,6 +5,11 @@
     "session": {
       "format": "uuid",
       "type": "string"
+    },
+    "tree": {
+      "default": false,
+      "description": "Whether to add up the session's whole delegation tree: the session\nand every session delegated below it.",
+      "type": "boolean"
     }
   },
   "required": [

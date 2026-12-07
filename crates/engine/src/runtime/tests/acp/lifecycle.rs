@@ -466,7 +466,7 @@ async fn a_resume_after_another_agents_session_sends_its_own_context() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new("second").unwrap(),
                 selection: selected,
                 content: "say from second".into(),

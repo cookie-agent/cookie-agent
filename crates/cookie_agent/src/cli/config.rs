@@ -1,5 +1,5 @@
 //! `cookie config`: read and change a daemon's configuration (`config.toml`
-//! and the agent documents) with `config.get`, `config.apply`, and
+//! and the agent documents) with `config.read`, `config.apply`, and
 //! `config.reload`.
 
 use anyhow::Context as _;

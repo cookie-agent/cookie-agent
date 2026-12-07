@@ -1,6 +1,6 @@
 //! Editing a text file in the Files view (`docs/site/specs/file-browsing.md`
 //! section 7.6, client protocol 1.115.0): opening it whole with its
-//! SHA-256, saving it with `files.write` and `expect` of what was opened,
+//! SHA-256, saving it with `file.write` and `expect` of what was opened,
 //! and what a conflict offers. Line endings, a byte-order mark, and the
 //! last newline stay as the file has them. The view is
 //! `crate::views::files_edit`.

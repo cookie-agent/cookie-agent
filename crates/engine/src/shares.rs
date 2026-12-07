@@ -29,8 +29,10 @@ pub enum ShareError {
     NotFound(ShareId),
     #[error("share links are turned off ([share] enabled = false)")]
     Disabled,
-    #[error("the expiry is already past")]
-    PastExpiry,
+    #[error("expires_in_hours is too far away")]
+    InvalidExpiry,
+    #[error("a link of this kind has no {0}")]
+    Inapplicable(&'static str),
     #[error("session {0} is a delegated session, which cannot be shared by itself")]
     NotRoot(SessionId),
     #[error("a share link's label is one line of at most 30 bytes")]

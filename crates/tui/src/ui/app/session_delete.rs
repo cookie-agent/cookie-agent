@@ -160,7 +160,9 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             if let Ok(result) = client
-                .session_tree(cookie_agent_protocol::SessionTreeParams { session: session_id })
+                .session_tree(cookie_agent_protocol::SessionTreeParams {
+                    session: session_id,
+                })
                 .await
             {
                 let _ = updates.send(RpcUpdate::SessionDeleteSubagents {
@@ -200,7 +202,7 @@ impl App {
     }
 
     /// Shows how a delete ended. The sessions themselves leave every view
-    /// through the `sessions.changed` removals the daemon sends.
+    /// through the `session.changed` removals the daemon sends.
     pub(super) fn finish_session_delete(&mut self, title: String, outcome: SessionDeleteOutcome) {
         match outcome {
             SessionDeleteOutcome::Deleted(deleted) => {

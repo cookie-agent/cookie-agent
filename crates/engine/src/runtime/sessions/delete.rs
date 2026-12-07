@@ -16,7 +16,7 @@ type DeletedTree = (
 impl Engine {
     /// Deletes the tree rooted at `session_id` (events, metadata, artifacts,
     /// its own assets, and every delegated session) and returns the deleted sessions, the
-    /// root first. Every connection is told through `sessions.changed`.
+    /// root first. Every connection is told through `session.changed`.
     ///
     /// Refused for a delegated session ([`EngineError::NotARootSession`]),
     /// while a session of the tree is busy

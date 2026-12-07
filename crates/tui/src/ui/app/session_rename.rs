@@ -109,7 +109,7 @@ impl App {
     }
 
     /// Shows the title a rename left in the session list at once, or why
-    /// it failed; `sessions.changed` tells every other client.
+    /// it failed; `session.changed` tells every other client.
     pub(super) fn finish_session_rename(&mut self, result: Result<SessionMeta, ClientError>) {
         match result {
             Ok(session) => {

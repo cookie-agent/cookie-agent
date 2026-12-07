@@ -88,7 +88,7 @@
           "$ref": "#/$defs/AcpAgentDefinition"
         },
         "documents": {
-          "description": "The agent documents that run it: the one of its own ID and the\ntemplates whose `acp.agent` names it, as `config.get` paths\n(`agents/<id>.md`); empty when none exists yet.",
+          "description": "The agent documents that run it: the one of its own ID and the\ntemplates whose `acp.agent` names it, as `config.read` paths\n(`agents/<id>.md`); empty when none exists yet.",
           "items": {
             "type": "string"
           },
@@ -112,7 +112,7 @@
       "type": "array"
     },
     "moved": {
-      "description": "The documents the rename moved, as `config.get` paths.",
+      "description": "The documents the rename moved, as `config.read` paths.",
       "items": {
         "type": "string"
       },

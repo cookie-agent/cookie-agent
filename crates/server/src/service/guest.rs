@@ -59,29 +59,28 @@ enum Access {
 fn access(method: &str) -> Access {
     use cookie_agent_protocol as protocol;
     match method {
-        protocol::DAEMON_STATUS_METHOD | protocol::RUNTIME_SNAPSHOT_GET_METHOD => Access::Open,
+        protocol::DAEMON_STATUS_METHOD | protocol::CATALOG_GET_METHOD => Access::Open,
         "session.get"
         | "session.usage"
-        | "session.tree_usage"
         | "session.tree"
         | "session.resume"
         | "session.permission.get"
-        | "skills.list"
-        | "skills.get"
-        | "events.subscribe"
+        | "skill.list"
+        | "skill.read"
+        | "event.subscribe"
         | protocol::SESSION_GOAL_GET_METHOD
         | protocol::SESSION_TOOLS_GET_METHOD
-        | protocol::EVENTS_PAGE_METHOD
+        | protocol::EVENT_PAGE_METHOD
         | protocol::EVENT_READ_METHOD
-        | protocol::EVENTS_UNSUBSCRIBE_METHOD
+        | protocol::EVENT_UNSUBSCRIBE_METHOD
         | protocol::SESSION_BACKGROUND_LIST_METHOD
-        | protocol::SESSION_RUNTIMES_LIST_METHOD
+        | protocol::SESSION_RUNTIME_LIST_METHOD
         | protocol::ARTIFACT_READ_METHOD
         | protocol::ARTIFACT_MANIFEST_METHOD
         | protocol::ARTIFACT_THUMBNAIL_METHOD
         | protocol::ATTACHMENT_DELIVERY_METHOD => Access::Read("session"),
         "approval.list" => Access::Read("session"),
-        protocol::FORWARDS_LIST_METHOD => Access::Read("session"),
+        protocol::FORWARD_LIST_METHOD => Access::Read("session"),
         protocol::ASSET_GET_METHOD
         | protocol::ASSET_READ_METHOD
         | protocol::ASSET_MANIFEST_METHOD
@@ -99,7 +98,7 @@ fn access(method: &str) -> Access {
         | protocol::ELICITATION_RESPOND_METHOD
         | protocol::ATTACHMENT_DECIDE_METHOD
         | protocol::SESSION_BACKGROUND_STOP_METHOD
-        | protocol::SESSION_BACKGROUND_FORGET_METHOD => Access::ActInTree("session"),
+        | protocol::SESSION_BACKGROUND_DELETE_METHOD => Access::ActInTree("session"),
         "run.cancel" | protocol::RUN_TOOL_BACKGROUND_METHOD => Access::ActOnRun,
         protocol::ARTIFACT_UPLOAD_CHUNK_METHOD
         | protocol::ARTIFACT_UPLOAD_FINISH_METHOD
@@ -208,7 +207,7 @@ impl ConnectionGuard for GuestGuard {
     }
 
     fn hello(&self, mut hello: ServerHello) -> ServerHello {
-        hello.machine_id = None;
+        hello.machine = None;
         hello.page_url = None;
         hello.page_ticket = None;
         hello.share_url = None;
@@ -276,10 +275,10 @@ impl ConnectionGuard for GuestGuard {
         use cookie_agent_protocol as protocol;
         match method {
             // Only sessions this connection was let subscribe to.
-            "events.subscription"
+            "event.subscription"
             | protocol::DAEMON_STATUS_METHOD
-            | protocol::RUNTIME_CHANGED_METHOD
-            | protocol::ASSETS_CHANGED_METHOD => true,
+            | protocol::CATALOG_CHANGED_METHOD
+            | protocol::ASSET_CHANGED_METHOD => true,
             protocol::BACKGROUND_CHANGED_METHOD => {
                 #[derive(Deserialize)]
                 struct Changed {
@@ -294,7 +293,7 @@ impl ConnectionGuard for GuestGuard {
                             .contains(&changed.session_id)
                     })
             }
-            protocol::SESSIONS_CHANGED_METHOD => params
+            protocol::SESSION_CHANGED_METHOD => params
                 .and_then(|params| serde_json::from_str(params.get()).ok())
                 .is_some_and(|change| self.about_tree(&change)),
             _ => false,
@@ -303,7 +302,7 @@ impl ConnectionGuard for GuestGuard {
 }
 
 impl GuestGuard {
-    /// Whether a `sessions.changed` is about this tree. One of a kind this
+    /// Whether a `session.changed` is about this tree. One of a kind this
     /// build does not know stays out.
     fn about_tree(&self, change: &Value) -> bool {
         let session = |value: &Value| serde_json::from_value::<SessionId>(value.clone()).ok();
@@ -453,20 +452,20 @@ mod tests {
         "session.create",
         "session.list",
         "session.rename",
-        "session.set_permission_mode",
+        "session.permission.set_mode",
         "session.permission.set",
         "session.permission.clear",
         "session.permission.preview",
         "session.tools.set",
-        "runtimes.groups",
-        "skills.update",
-        "agents.update",
-        "agents.documents",
-        "agents.customize",
-        "agents.set_enabled",
-        "agents.reset",
-        "agents.replace",
-        "agents.resolved",
+        "runtime.groups",
+        "skill.update",
+        "agent.update",
+        "agent.documents",
+        "agent.customize",
+        "agent.set_enabled",
+        "agent.reset",
+        "agent.replace",
+        "agent.resolved",
         "session.delete",
         "session.fork",
         "session.select_model",
@@ -475,102 +474,99 @@ mod tests {
         "mcp.auth.cancel",
         "session.runtime.attach",
         "session.runtime.detach",
-        "runtimes.list",
-        "runtimes.reconnect",
-        "runtimes.connect",
-        "runtimes.disconnect",
-        "runtimes.agents.list",
-        "runtimes.agents.set",
-        "runtimes.agents.remove",
-        "runtimes.agents.rename",
-        "machines.list",
-        "machines.rename",
-        "machines.assign",
-        "machines.unassign",
-        "machines.merge",
-        "machines.forget",
-        "machines.forget_runtime",
-        "machines.runtime_token",
+        "runtime.list",
+        "runtime.reconnect",
+        "runtime.connect",
+        "runtime.disconnect",
+        "runtime.agent.list",
+        "runtime.agent.set",
+        "runtime.agent.delete",
+        "runtime.agent.rename",
+        "machine.list",
+        "machine.rename",
+        "machine.assign",
+        "machine.unassign",
+        "machine.merge",
+        "machine.delete",
+        "machine.runtime.delete",
+        "machine.runtime_token",
         "memory.list",
         "memory.read",
         "memory.write",
         "memory.delete",
-        "projects.list",
+        "project.list",
         "project.get",
         "project.create",
         "project.update",
         "project.delete",
         "session.project.set",
         "session.agent_option.set",
-        "crons.list",
-        "crons.create",
-        "crons.update",
-        "crons.delete",
-        "crons.run",
-        "webhooks.list",
+        "cron.list",
+        "cron.create",
+        "cron.update",
+        "cron.delete",
+        "cron.run",
+        "webhook.list",
         "forward.create",
         "forward.update",
         "forward.delete",
-        "files.list",
-        "files.read",
-        "files.urls",
-        "files.mkdir",
-        "files.save_asset",
-        "files.write",
-        "files.rename",
-        "files.remove",
-        "files.copy",
-        "files.move",
-        "files.upload.begin",
-        "files.upload.chunk",
-        "files.upload.finish",
-        "files.op.resolve",
-        "files.op.cancel",
-        "files.ops",
-        "webhooks.create",
-        "webhooks.update",
-        "webhooks.delete",
-        "webhooks.rotate",
-        "webhooks.secret",
-        "webhooks.event",
-        "webhooks.test",
-        "notifications.get",
-        "notifications.subscribe",
-        "notifications.unsubscribe",
-        "notifications.test",
+        "file.list",
+        "file.read",
+        "file.urls",
+        "file.mkdir",
+        "file.save_asset",
+        "file.write",
+        "file.rename",
+        "file.delete",
+        "file.copy",
+        "file.move",
+        "file.upload.begin",
+        "file.upload.chunk",
+        "file.upload.finish",
+        "file.op.resolve",
+        "file.op.cancel",
+        "file.op.list",
+        "webhook.create",
+        "webhook.update",
+        "webhook.delete",
+        "webhook.rotate",
+        "webhook.secret",
+        "webhook.event",
+        "webhook.test",
+        "notification.get",
+        "notification.subscribe",
+        "notification.unsubscribe",
+        "notification.test",
         "client.presence",
         "session.unread.set",
         "session.pin.set",
-        "assets.list",
-        "assets.search",
+        "asset.list",
+        "asset.search",
         "attachment.save_asset",
         "asset.rename",
         "asset.delete",
         "star.status",
         "star.answer",
-        "shares.list",
+        "share.list",
         "share.create",
         "share.update",
         "share.revoke",
-        "shares.revoke_all",
-        "session_share.create",
-        "forward_share.create",
-        "session_share.update",
-        "plugins.list",
-        "plugins.restart",
-        "plugins.settings.get",
-        "plugins.settings.set",
+        "share.revoke_all",
+        "plugin.list",
+        "plugin.restart",
+        "plugin.settings.get",
+        "plugin.settings.set",
         "config.reload",
-        "config.get",
+        "config.read",
         "config.apply",
         "daemon.restart",
         "onboarding.get",
         "onboarding.run",
         "acp.check",
         "mcp.server.list",
-        "mcp.server.add",
-        "mcp.server.edit",
-        "mcp.server.remove",
+        "mcp.server.create",
+        "mcp.server.update",
+        "mcp.server.delete",
         "mcp.server.set_enabled",
         "mcp.server.rename",
         "mcp.server.reconnect",

@@ -103,7 +103,7 @@ The TUI's own tests still drive a real `server` through a dev-dependency.
 | `identity` | Strict shared identities: agent IDs, provider IDs, model keys, variants, wildcard patterns, revisions. The bottom of the stack with no `cookie_agent_*` dependencies. |
 | `protocol` | The versioned wire contracts (semver per protocol, see [Compatibility](reference/compatibility.md)): RPC roots, events, session metadata, agent snapshots, JSON Schema bindings, the frame-level `Transport` trait, the in-memory `InProcessStream` pair, the runtime and plugin protocols' JSON-RPC `peer`, and shared setup-value parsing. It also builds for `wasm32-unknown-unknown`, where the stdio peer, `paths`, `StopSignals`, and the OAuth callback are left out. Re-exports `identity` and hosts the unified wire types. |
 | `protocol_transport` | The client protocol's session layer over `protocol`'s wire types: the `ServerProtocol` trait, `ServerContext`, the `serve` loop, and the shared `Client`. The opt-in `websocket` feature adds the daemon client transport (`WebSocketTransport`, `Client::connect_websocket_with_token`, `validate_websocket_url`). The client side also builds for `wasm32-unknown-unknown`: there the server is left out, tasks and timers run on the browser's event loop, and `websocket` is the browser's `WebSocket` (`Client::connect_browser_websocket`, with the token in the handshake). A change here rebuilds only the crates that connect: `client_state`, `server`, `tui`, `web`, and `cookie_agent`. |
-| `client_state` | The client state every client shares: `StateStore` and `SessionState`, reduced from stored and transient events (attribution, pending and queued lanes, approvals, goal, live tool display deltas), the runtime snapshot revision chain, model display names, and markdown kept renderer-neutral as source plus pulldown-cmark events per top-level block, parsed incrementally while text streams; a client keeps its own rendering of a block in that block's `RendererCache`. Also the client policy that is not rendering: the session subscription state machine (which returns the `events.subscribe` requests to send and takes their outcomes back), which trees stay subscribed, session ownership from `session.resume`, the debounced model-selection draft, the approval list, the permission-mode cycle, the complete content of cut blocks, the retry and redial waits, and the chunked upload. It also holds the rules both clients' panels share, which render nothing: permission, runtime and machine, MCP, provider, configuration, memory, and plugin rows and their requests, the credential projection a provider connect sends, tool header text, and producer and goal row labels. The client drives every timer. Depends only on `protocol` and plain crates, nothing renders, and it builds for `wasm32-unknown-unknown`. |
+| `client_state` | The client state every client shares: `StateStore` and `SessionState`, reduced from stored and transient events (attribution, pending and queued lanes, approvals, goal, live tool display deltas), the runtime snapshot revision chain, model display names, and markdown kept renderer-neutral as source plus pulldown-cmark events per top-level block, parsed incrementally while text streams; a client keeps its own rendering of a block in that block's `RendererCache`. Also the client policy that is not rendering: the session subscription state machine (which returns the `event.subscribe` requests to send and takes their outcomes back), which trees stay subscribed, session ownership from `session.resume`, the debounced model-selection draft, the approval list, the permission-mode cycle, the complete content of cut blocks, the retry and redial waits, and the chunked upload. It also holds the rules both clients' panels share, which render nothing: permission, runtime and machine, MCP, provider, configuration, memory, and plugin rows and their requests, the credential projection a provider connect sends, tool header text, and producer and goal row labels. The client drives every timer. Depends only on `protocol` and plain crates, nothing renders, and it builds for `wasm32-unknown-unknown`. |
 | `plugin_sdk` | Official Rust SDK for out-of-process plugins, on the protocol crate's JSON-RPC peer: handler registration, tools over the runtime protocol's tool messages, interception hooks, event and bus handlers, and producers. |
 | `models` | Dynamic provider/model runtime: models.dev catalog, family recipe registry, provider store, Oven adapters, compiled model manifests. Re-exports the capability wire types from `protocol`. |
 | `config` | Strict runtime configuration and Markdown agent documents from the user layer, with secret zeroization; also the `SKILL.md` parser and project skill discovery that coding runtimes use. Re-exports `AgentMode`, `PermissionAction`, `PermissionEffect`, `PermissionRule`, and `AgentDocumentSource` from `protocol`. |
@@ -167,11 +167,11 @@ delegating every call to `Engine`.
   handshake's client identity fixes the connection's origin, which
   `ServerContext::client_origin` hands to every mutating method.
 - **Request dispatch.** Incoming requests are correlated by JSON-RPC id and
-  dispatched to the `ServerProtocol` implementation; `runtime.snapshot.get`,
+  dispatched to the `ServerProtocol` implementation; `catalog.get`,
   `provider.connect`, and `provider.disconnect` additionally require a request id.
 - **Notification demux.** `ServerContext::notify` queues one JSON-RPC
   notification per connection; the session loop interleaves it with incoming
-  frames. The server implementation uses this for `runtime.changed`, event
+  frames. The server implementation uses this for `catalog.changed`, event
   tails, and plugin bus events.
 - **Shutdown.** A per-connection cancellation token ends the loop and drops
   outstanding state.
@@ -184,11 +184,11 @@ handles:
 - **Request/response correlation** by id, with a bounded command queue and a
   sole ordered delivery channel.
 - **Notification demux** into `ClientDelivery` variants: live
-  `events.subscription`, `events.plugin`, `runtime.changed`, and the
-  daemon-wide change notifications (`sessions.changed`, `runtimes.changed`,
-  `mcp.changed`, `background.changed`, `plugins.changed`, `machines.changed`,
+  `event.subscription`, `event.plugin`, `catalog.changed`, and the
+  daemon-wide change notifications (`session.changed`, `runtime.changed`,
+  `mcp.changed`, `background.changed`, `plugin.changed`, `machine.changed`,
   `memory.changed`).
-- **Replay and gap recovery.** `events.subscribe` runs a cursor replay that is
+- **Replay and gap recovery.** `event.subscribe` runs a cursor replay that is
   injected into the delivery stream before buffered live notifications; a
   recovery worker re-subscribes with backoff and emits `RecoveryFailed` when it
   exhausts its attempts. Replays are fetched in pages, and the connection task
@@ -207,7 +207,7 @@ Connections are made with `Client::connect_stream` over any transport,
 the CLI use this same `protocol::Client` directly, with `client_state` above it
 for the TUI and the web page; there is no per-frontend wrapper.
 
-Each `events.subscribe` costs a paged replay and replaces the connection's live
+Each `event.subscribe` costs a paged replay and replaces the connection's live
 tail for that session, so the TUI subscribes a session at most once per
 connection while that subscription is healthy. Opening, reselecting, or watching
 a session it already follows live only switches the view. What replays a
@@ -399,7 +399,7 @@ session and drive the run loop:
     failed instance starts are broadcast by the runtime registry and the MCP
     hub, which merges the global runtime's servers with those coding
     runtimes report; the server turns them into `mcp.changed` and
-    `runtimes.changed` notifications that name the affected sessions each
+    `runtime.changed` notifications that name the affected sessions each
     connection subscribes to.
 
   Every published tool records which layer or attachment offers it, and the
@@ -676,9 +676,9 @@ The wire protocol is unchanged by the session-layer refactor: JSON-RPC 2.0 over
 an authenticated WebSocket at `/ws`, client protocol 1 (a client of another
 major is refused; the exact version is in
 [Protocol](reference/protocol.md)), `handshake` first.
-Discovery is a single `runtime.snapshot.get` call that returns one coherent
-catalog view with one opaque revision. Session events stream through `events.subscribe`
-and plugin bus events through `events.plugin`. Raw tool output is not streamed
+Discovery is a single `catalog.get` call that returns one coherent
+catalog view with one opaque revision. Session events stream through `event.subscribe`
+and plugin bus events through `event.plugin`. Raw tool output is not streamed
 to clients: displays come from live-only `tool_call_progress` and durable
 terminal events, and retained output is read back through artifacts.
 

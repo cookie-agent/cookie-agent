@@ -12,7 +12,7 @@ use cookie_agent_protocol::{
     AgentId, ChildSummary, EventOrigin, InvocationId, PermissionMode, PermissionRule, RunSelection,
     SessionForkResult, SessionId, SessionMeta, SessionOrigin, SessionPermissionOverlay,
     SessionRenameChange, SessionRenameParams, SessionRenameResult, SessionRevertResult,
-    SessionStatus, SessionTitleChange, SessionTreeUsageResult, SessionUsageResult, UsageRollup,
+    SessionStatus, SessionTitleChange, SessionUsageResult, UsageRollup,
 };
 
 use super::{
@@ -491,7 +491,7 @@ impl Engine {
     pub fn session_usage(&self, id: SessionId) -> Result<SessionUsageResult, EngineError> {
         Ok(self.inner.store.session_usage(id)?)
     }
-    pub fn session_tree_usage(&self, id: SessionId) -> Result<SessionTreeUsageResult, EngineError> {
+    pub fn session_tree_usage(&self, id: SessionId) -> Result<SessionUsageResult, EngineError> {
         // A cold root's index is only a cache. Complete the tree before using
         // its summaries, otherwise a missing or stale index can produce a
         // plausible but incomplete rollup.
@@ -517,10 +517,10 @@ impl Engine {
 
         let mut usage = UsageRollup::default();
         let session_count = merge_session_tree_usage(id, &children, &rollups, &mut usage)?;
-        Ok(SessionTreeUsageResult {
-            session_id: id,
+        Ok(SessionUsageResult {
+            session: id,
             usage: crate::usage::with_pricing(usage),
-            session_count,
+            session_count: Some(session_count),
         })
     }
     pub fn delegate_targets(&self, id: SessionId) -> Result<Vec<AgentId>, EngineError> {

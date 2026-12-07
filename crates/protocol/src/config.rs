@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ConfigRevision;
 
-pub const CONFIG_GET_METHOD: &str = "config.get";
+pub const CONFIG_READ_METHOD: &str = "config.read";
 pub const CONFIG_APPLY_METHOD: &str = "config.apply";
 pub const CONFIG_RELOAD_METHOD: &str = "config.reload";
 

@@ -138,7 +138,7 @@ async fn a_daemon_that_is_not_set_up_is_set_up_from_the_panel() {
         "{summary:?}"
     );
     assert_eq!(
-        status.utility_model_list.as_ref().map(|list| list[1].field),
+        status.utility_model.as_ref().map(|list| list[1].field),
         Some(Some(OnboardingModelField::DefaultModel)),
         "{status:?}"
     );

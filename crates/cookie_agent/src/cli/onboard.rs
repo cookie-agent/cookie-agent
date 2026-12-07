@@ -219,13 +219,12 @@ pub(crate) async fn run_onboard_with(
     // The daemon fetches its official agents first when it has none.
     let result = client
         .run_onboarding(OnboardingRunParams {
-            default_model_list: default_model,
-            small_model_list: small_model,
-            utility_model_list: utility_model,
+            default_model,
+            small_model,
+            utility_model,
             acp_agents: acp_agent.clone().map(|agent| vec![agent]),
             mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),
             default_agent,
-            ..OnboardingRunParams::default()
         })
         .await
         .context("onboarding.run")?;
@@ -282,7 +281,7 @@ async fn choose_models(
     let models = client
         .runtime_snapshot()
         .await
-        .context("runtime.snapshot.get")?
+        .context("catalog.get")?
         .snapshot
         .models;
     *status = client.get_onboarding().await.context("onboarding.get")?;

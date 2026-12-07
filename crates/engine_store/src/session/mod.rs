@@ -4004,8 +4004,9 @@ impl SessionStore {
             usage = self.get(id)?.usage_rollup.clone();
         }
         Ok(cookie_agent_protocol::SessionUsageResult {
-            session_id: id,
+            session: id,
             usage: crate::usage::with_pricing(usage),
+            session_count: None,
         })
     }
 

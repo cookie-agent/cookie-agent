@@ -1,4 +1,4 @@
-//! Per-session `events.subscribe` state on the current connection.
+//! Per-session `event.subscribe` state on the current connection.
 //!
 //! Every subscribe costs a paged history replay over the wire, a staged
 //! rebuild in the view, and a replacement of the connection's live tail, so
@@ -20,7 +20,7 @@ use cookie_agent_client_state::subscriptions::{
 
 impl App {
     /// Make sure `session_id` is subscribed on this connection, issuing an
-    /// `events.subscribe` only when it has no usable subscription yet.
+    /// `event.subscribe` only when it has no usable subscription yet.
     pub(in crate::ui) fn subscribe_session(
         &mut self,
         session_id: SessionId,
@@ -290,7 +290,7 @@ impl App {
         self.request_runtime_resync();
         // The daemon may be a new process, which owns none of the sessions
         // the last one did: a session it does not own answers
-        // `events.subscribe` with a snapshot that no tail keeps current.
+        // `event.subscribe` with a snapshot that no tail keeps current.
         // Each is classified (taken) again, as opening it does.
         self.owned_sessions.clear();
         self.refresh_lists().await;

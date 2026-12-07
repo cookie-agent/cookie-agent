@@ -216,10 +216,7 @@ impl Workspace {
             .update(|checks| drop(checks.insert(key.clone(), None)));
         spawn_local(async move {
             let result = client
-                .check_acp_agent(AcpCheckParams {
-                    runtime: runtime,
-                    agent,
-                })
+                .check_acp_agent(AcpCheckParams { runtime, agent })
                 .await
                 .map_err(|error| crate::errors::describe(&error));
             self.onboarding
@@ -261,9 +258,6 @@ mod tests {
             default_model: None,
             small_model: None,
             utility_model: None,
-            default_model_list: None,
-            small_model_list: None,
-            utility_model_list: None,
             ..Default::default()
         }
     }

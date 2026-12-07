@@ -44,7 +44,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What `session.unread.set` did: the sessions whose state changed, each\nalso announced by `sessions.changed`, and the IDs it left.",
+  "description": "What `session.unread.set` did: the sessions whose state changed, each\nalso announced by `session.changed`, and the IDs it left.",
   "properties": {
     "changed": {
       "items": {

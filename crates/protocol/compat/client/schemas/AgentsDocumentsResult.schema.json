@@ -35,7 +35,7 @@
           "$ref": "#/$defs/AgentDocumentOrigin"
         },
         "path": {
-          "description": "The tree path of the user's document, when there is one, as\n`config.get` names documents.",
+          "description": "The tree path of the user's document, when there is one, as\n`config.read` names documents.",
           "maxLength": 512,
           "type": [
             "string",

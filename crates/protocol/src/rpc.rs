@@ -332,21 +332,15 @@ pub struct ClientHello {
     /// may leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<HandshakeToken>,
-    /// What the client's configuration enables. None are defined yet; the
-    /// daemon ignores one it does not know.
-    #[serde(default)]
-    pub features: Vec<String>,
 }
 impl ClientHello {
-    /// The hello of this build's protocol version, without a token or
-    /// features.
+    /// The hello of this build's protocol version, without a token.
     #[must_use]
     pub const fn new(client: ClientIdentity) -> Self {
         Self {
             protocol_version: CLIENT_PROTOCOL_VERSION,
             client,
             token: None,
-            features: Vec::new(),
         }
     }
 }
@@ -357,7 +351,6 @@ impl fmt::Debug for ClientHello {
             .field("protocol_version", &self.protocol_version)
             .field("client", &self.client)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
-            .field("features", &self.features)
             .finish()
     }
 }
@@ -398,11 +391,7 @@ pub struct ServerHello {
     /// (`paths::machine_id`), so a client can tell whether it runs on the
     /// same machine; absent when the daemon cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machine_id: Option<String>,
-    /// What the daemon's configuration enables for clients. None are defined
-    /// yet; a client ignores one it does not know.
-    #[serde(default)]
-    pub features: Vec<String>,
+    pub machine: Option<String>,
     /// The daemon's status when it answered (client protocol 1.65.0), sent
     /// to clients of that version or later. A daemon that is still starting
     /// answers with phase `starting` and keeps the connection; the
@@ -543,40 +532,40 @@ pub struct SessionCreateResult {
 
 pub const SESSION_RUNTIME_ATTACH_METHOD: &str = "session.runtime.attach";
 pub const SESSION_RUNTIME_DETACH_METHOD: &str = "session.runtime.detach";
-pub const RUNTIMES_LIST_METHOD: &str = "runtimes.list";
-pub const SESSION_RUNTIMES_LIST_METHOD: &str = "session.runtimes.list";
-pub const RUNTIMES_CHANGED_METHOD: &str = "runtimes.changed";
-pub const RUNTIMES_RECONNECT_METHOD: &str = "runtimes.reconnect";
-pub const RUNTIMES_CONNECT_METHOD: &str = "runtimes.connect";
-pub const RUNTIMES_DISCONNECT_METHOD: &str = "runtimes.disconnect";
-pub const RUNTIMES_AGENTS_LIST_METHOD: &str = "runtimes.agents.list";
-pub const RUNTIMES_AGENTS_SET_METHOD: &str = "runtimes.agents.set";
-pub const RUNTIMES_AGENTS_REMOVE_METHOD: &str = "runtimes.agents.remove";
-pub const RUNTIMES_AGENTS_RENAME_METHOD: &str = "runtimes.agents.rename";
+pub const RUNTIME_LIST_METHOD: &str = "runtime.list";
+pub const SESSION_RUNTIME_LIST_METHOD: &str = "session.runtime.list";
+pub const RUNTIME_CHANGED_METHOD: &str = "runtime.changed";
+pub const RUNTIME_RECONNECT_METHOD: &str = "runtime.reconnect";
+pub const RUNTIME_CONNECT_METHOD: &str = "runtime.connect";
+pub const RUNTIME_DISCONNECT_METHOD: &str = "runtime.disconnect";
+pub const RUNTIME_AGENT_LIST_METHOD: &str = "runtime.agent.list";
+pub const RUNTIME_AGENT_SET_METHOD: &str = "runtime.agent.set";
+pub const RUNTIME_AGENT_DELETE_METHOD: &str = "runtime.agent.delete";
+pub const RUNTIME_AGENT_RENAME_METHOD: &str = "runtime.agent.rename";
 pub const MCP_SERVER_RENAME_METHOD: &str = "mcp.server.rename";
-pub const MACHINES_LIST_METHOD: &str = "machines.list";
-pub const MACHINES_RENAME_METHOD: &str = "machines.rename";
-pub const MACHINES_ASSIGN_METHOD: &str = "machines.assign";
-pub const MACHINES_UNASSIGN_METHOD: &str = "machines.unassign";
-pub const MACHINES_MERGE_METHOD: &str = "machines.merge";
-pub const MACHINES_FORGET_METHOD: &str = "machines.forget";
-pub const MACHINES_FORGET_RUNTIME_METHOD: &str = "machines.forget_runtime";
-pub const MACHINES_RUNTIME_TOKEN_METHOD: &str = "machines.runtime_token";
-pub const MACHINES_CHANGED_METHOD: &str = "machines.changed";
+pub const MACHINE_LIST_METHOD: &str = "machine.list";
+pub const MACHINE_RENAME_METHOD: &str = "machine.rename";
+pub const MACHINE_ASSIGN_METHOD: &str = "machine.assign";
+pub const MACHINE_UNASSIGN_METHOD: &str = "machine.unassign";
+pub const MACHINE_MERGE_METHOD: &str = "machine.merge";
+pub const MACHINE_DELETE_METHOD: &str = "machine.delete";
+pub const MACHINE_RUNTIME_DELETE_METHOD: &str = "machine.runtime.delete";
+pub const MACHINE_RUNTIME_TOKEN_METHOD: &str = "machine.runtime_token";
+pub const MACHINE_CHANGED_METHOD: &str = "machine.changed";
 pub const MEMORY_LIST_METHOD: &str = "memory.list";
 pub const MEMORY_READ_METHOD: &str = "memory.read";
 pub const MEMORY_WRITE_METHOD: &str = "memory.write";
 pub const MEMORY_DELETE_METHOD: &str = "memory.delete";
 pub const MEMORY_CHANGED_METHOD: &str = "memory.changed";
-pub const PLUGINS_LIST_METHOD: &str = "plugins.list";
-pub const PLUGINS_RESTART_METHOD: &str = "plugins.restart";
-pub const PLUGINS_CHANGED_METHOD: &str = "plugins.changed";
-pub const PLUGINS_SETTINGS_GET_METHOD: &str = "plugins.settings.get";
-pub const PLUGINS_SETTINGS_SET_METHOD: &str = "plugins.settings.set";
+pub const PLUGIN_LIST_METHOD: &str = "plugin.list";
+pub const PLUGIN_RESTART_METHOD: &str = "plugin.restart";
+pub const PLUGIN_CHANGED_METHOD: &str = "plugin.changed";
+pub const PLUGIN_SETTINGS_GET_METHOD: &str = "plugin.settings.get";
+pub const PLUGIN_SETTINGS_SET_METHOD: &str = "plugin.settings.set";
 pub const RUN_TOOL_BACKGROUND_METHOD: &str = "run.tool_background";
 pub const SESSION_BACKGROUND_LIST_METHOD: &str = "session.background.list";
 pub const SESSION_BACKGROUND_STOP_METHOD: &str = "session.background.stop";
-pub const SESSION_BACKGROUND_FORGET_METHOD: &str = "session.background.forget";
+pub const SESSION_BACKGROUND_DELETE_METHOD: &str = "session.background.delete";
 pub const BACKGROUND_CHANGED_METHOD: &str = "background.changed";
 
 /// Move an executing call of a background-capable tool to the background,
@@ -659,7 +648,7 @@ pub struct BackgroundCall {
     /// An ACP agent's own command, still running after its call ended
     /// (client protocol 1.40.0): `job` is its terminal, and the agent runs
     /// it, so cookie cannot stop it; the user can forget it
-    /// (`session.background.forget`, 1.111.0).
+    /// (`session.background.delete`, 1.111.0).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_task: bool,
 }
@@ -719,7 +708,7 @@ pub struct SessionRuntimeDetachResult {
 pub struct RuntimesListParams {}
 
 /// The runtimes one session works on, as a client that may not read
-/// `runtimes.list` learns their machines (client protocol 1.89.0;
+/// `runtime.list` learns their machines (client protocol 1.89.0;
 /// `docs/site/specs/tool-call-machines.md` section 4.1). Answered with a
 /// [`RuntimesListResult`] of those runtimes, holding what they are and no more:
 /// `capabilities` and `instances` empty, no `message` or activity.
@@ -749,7 +738,7 @@ pub struct RuntimesReconnectParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<CapabilityName>,
     /// Required exactly when the capability takes a workspace: the
-    /// instance's workspace as `runtimes.list` reports it.
+    /// instance's workspace as `runtime.list` reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
 }
@@ -760,28 +749,28 @@ pub struct RuntimesReconnectResult {
     pub instance: RuntimeInstanceInfo,
 }
 
-/// `runtimes.connect` and `runtimes.disconnect` (client protocol 1.55.0):
+/// `runtime.connect` and `runtime.disconnect` (client protocol 1.55.0):
 /// connect a runtime the daemon starts (`lifetime: spawned`) without
 /// opening an instance, to try that it starts, or disconnect it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesConnectParams {
     pub runtime: RuntimeId,
-    /// For `runtimes.disconnect` of a per-session runtime: the root session
+    /// For `runtime.disconnect` of a per-session runtime: the root session
     /// whose process stops (client protocol 1.102.0). Without it, every
-    /// idle process of the runtime stops. Refused for `runtimes.connect`
+    /// idle process of the runtime stops. Refused for `runtime.connect`
     /// and for a runtime one process serves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
 }
 
-/// The runtime afterwards, as `runtimes.list` reports it.
+/// The runtime afterwards, as `runtime.list` reports it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RuntimesConnectResult {
     pub runtime: RuntimeListing,
 }
 
-/// `runtimes.agents.list` (client protocol 1.37.0): the ACP agents a
+/// `runtime.agent.list` (client protocol 1.37.0): the ACP agents a
 /// runtime's `[runtimes.<id>.acp.agents]` declares.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -806,7 +795,7 @@ pub struct RuntimeAgentDeclaration {
     /// run it now.
     pub available: bool,
     /// The agent documents that run it: the one of its own ID and the
-    /// templates whose `acp.agent` names it, as `config.get` paths
+    /// templates whose `acp.agent` names it, as `config.read` paths
     /// (`agents/<id>.md`); empty when none exists yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub documents: Vec<String>,
@@ -864,7 +853,7 @@ pub struct AcpAgentDefinition {
     pub tool_search: Option<AcpToolSearch>,
 }
 
-/// `runtimes.agents.set` (client protocol 1.37.0): adds the declaration
+/// `runtime.agent.set` (client protocol 1.37.0): adds the declaration
 /// `agent` to the runtime, or replaces it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -874,7 +863,7 @@ pub struct RuntimesAgentsSetParams {
     pub definition: AcpAgentDefinition,
 }
 
-/// `runtimes.agents.remove` (client protocol 1.37.0).
+/// `runtime.agent.delete` (client protocol 1.37.0).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesAgentsRemoveParams {
@@ -882,7 +871,7 @@ pub struct RuntimesAgentsRemoveParams {
     pub agent: AgentId,
 }
 
-/// `runtimes.agents.rename` (client protocol 1.37.0): moves the declaration
+/// `runtime.agent.rename` (client protocol 1.37.0): moves the declaration
 /// `agent` to `new_agent`, and, when no other runtime declares `agent`, its
 /// document `agents/<agent>.md` to `agents/<new_agent>.md`.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -896,7 +885,7 @@ pub struct RuntimesAgentsRenameParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RuntimesAgentsRenameResult {
     pub agents: Vec<RuntimeAgentDeclaration>,
-    /// The documents the rename moved, as `config.get` paths.
+    /// The documents the rename moved, as `config.read` paths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<String>,
     /// The templates whose `acp.agent` still names the old key, which no
@@ -932,7 +921,7 @@ pub struct RuntimeListing {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// Active runs of sessions that attach the runtime (client protocol
-    /// 1.55.0); `runtimes.disconnect` is refused while any run or
+    /// 1.55.0); `runtime.disconnect` is refused while any run or
     /// background call uses it. Always 0 for `global` and `local`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub active_runs: u32,
@@ -952,7 +941,7 @@ pub struct RuntimeListing {
 pub struct MachinesListParams {}
 
 /// Every machine of the daemon's machine registry, in name order. Each
-/// `machines.*` change answers with the machines afterwards.
+/// `machine.*` change answers with the machines afterwards.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct MachinesListResult {
     pub machines: Vec<MachineInfo>,
@@ -989,7 +978,7 @@ pub struct MachineRuntime {
     /// The operating system the runtime reports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
-    /// The user may browse the runtime's files with `files.*` (client
+    /// The user may browse the runtime's files with `file.*` (client
     /// protocol 1.112.0).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub browse: bool,
@@ -1105,7 +1094,7 @@ impl std::fmt::Debug for MachinesRuntimeTokenResult {
 }
 
 /// The machine registry changed, or a runtime was assigned to a new
-/// machine; refetch `machines.list` and `runtimes.list`.
+/// machine; refetch `machine.list` and `runtime.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct MachinesChangedNotification {}
 
@@ -1231,7 +1220,7 @@ pub struct PluginsSettingsSetParams {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct PluginsSettingsSetResult {}
 
-/// A plugin's status changed; refetch `plugins.list`.
+/// A plugin's status changed; refetch `plugin.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct PluginsChangedNotification {}
 
@@ -1266,7 +1255,7 @@ pub struct PluginInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_path: Option<String>,
     /// The plugin declared a settings form (client protocol 1.81.0), which
-    /// `plugins.settings.get` returns.
+    /// `plugin.settings.get` returns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_settings: bool,
     /// A required field of its settings form has no value.
@@ -1284,7 +1273,7 @@ crate::open_enum! {
         Connected,
         /// The connection dropped and the daemon is restarting it.
         Reconnecting,
-        /// Every start attempt failed; `plugins.restart` tries again.
+        /// Every start attempt failed; `plugin.restart` tries again.
         Failed,
         /// Stopped with the daemon.
         Stopped,
@@ -1292,7 +1281,7 @@ crate::open_enum! {
 }
 
 /// A runtime template was registered or an instance's status changed;
-/// refetch `runtimes.list`.
+/// refetch `runtime.list`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RuntimesChangedNotification {
     /// Instances that failed to start, or dropped and did not reconnect,
@@ -1492,19 +1481,20 @@ pub struct UsageObservations {
 #[serde(deny_unknown_fields)]
 pub struct SessionUsageParams {
     pub session: SessionId,
+    /// Whether to add up the session's whole delegation tree: the session
+    /// and every session delegated below it.
+    #[serde(default)]
+    pub tree: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SessionUsageResult {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub usage: UsageRollup,
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
-pub struct SessionTreeUsageResult {
-    pub session_id: SessionId,
-    pub usage: UsageRollup,
-    pub session_count: u64,
+    /// With `tree`: how many sessions `usage` adds up, the session
+    /// included. Absent without `tree`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_count: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -1699,9 +1689,9 @@ pub struct SkillsListParams {
     pub session: Option<SessionId>,
 }
 
-pub const SKILLS_UPDATE_METHOD: &str = "skills.update";
+pub const SKILL_UPDATE_METHOD: &str = "skill.update";
 
-/// `skills.update`: refresh the official skills now.
+/// `skill.update`: refresh the official skills now.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillsUpdateParams {}
@@ -1713,7 +1703,7 @@ pub struct OfficialSkill {
     pub version: String,
 }
 
-/// What `skills.update` did: the official skills kept afterwards, what
+/// What `skill.update` did: the official skills kept afterwards, what
 /// changed, and why the refresh failed, if it did (the cached skills stay).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SkillsUpdateResult {
@@ -1731,9 +1721,9 @@ pub struct SkillsUpdateResult {
     pub error: Option<String>,
 }
 
-pub const AGENTS_UPDATE_METHOD: &str = "agents.update";
+pub const AGENT_UPDATE_METHOD: &str = "agent.update";
 
-/// `agents.update`: refresh the official agents now (client protocol
+/// `agent.update`: refresh the official agents now (client protocol
 /// 1.56.0).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1754,7 +1744,7 @@ pub struct OfficialTemplate {
     pub version: String,
 }
 
-/// What `agents.update` did: the official agents kept afterwards, what
+/// What `agent.update` did: the official agents kept afterwards, what
 /// changed, and why the refresh failed, if it did (the cached agents stay).
 /// Templates are listed apart, in the fields since 1.77.0: a template's
 /// `_<name>` is no agent ID.
@@ -1784,14 +1774,14 @@ pub struct AgentsUpdateResult {
     pub removed_templates: Vec<AgentId>,
 }
 
-pub const AGENTS_DOCUMENTS_METHOD: &str = "agents.documents";
-pub const AGENTS_CUSTOMIZE_METHOD: &str = "agents.customize";
-pub const AGENTS_SET_ENABLED_METHOD: &str = "agents.set_enabled";
-pub const AGENTS_RESET_METHOD: &str = "agents.reset";
-pub const AGENTS_REPLACE_METHOD: &str = "agents.replace";
-pub const AGENTS_RESOLVED_METHOD: &str = "agents.resolved";
+pub const AGENT_DOCUMENTS_METHOD: &str = "agent.documents";
+pub const AGENT_CUSTOMIZE_METHOD: &str = "agent.customize";
+pub const AGENT_SET_ENABLED_METHOD: &str = "agent.set_enabled";
+pub const AGENT_RESET_METHOD: &str = "agent.reset";
+pub const AGENT_REPLACE_METHOD: &str = "agent.replace";
+pub const AGENT_RESOLVED_METHOD: &str = "agent.resolved";
 
-/// `agents.documents` (client protocol 1.75.0): every agent document with
+/// `agent.documents` (client protocol 1.75.0): every agent document with
 /// where it comes from, for the agents panel
 /// (`docs/site/specs/acp-onboarding.md` section 7).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1860,7 +1850,7 @@ pub struct AgentDocumentInfo {
     #[schemars(length(max = 512))]
     pub inherits: Option<String>,
     /// The tree path of the user's document, when there is one, as
-    /// `config.get` names documents.
+    /// `config.read` names documents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 512))]
     pub path: Option<String>,
@@ -1883,7 +1873,7 @@ pub struct AgentDocumentParams {
     pub preset: Option<String>,
 }
 
-/// `agents.set_enabled`: turns an agent on or off in its document of the
+/// `agent.set_enabled`: turns an agent on or off in its document of the
 /// user's.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -1903,7 +1893,7 @@ pub struct AgentDocumentResult {
     pub path: String,
 }
 
-/// `agents.resolved` (client protocol 1.103.0): an agent document after
+/// `agent.resolved` (client protocol 1.103.0): an agent document after
 /// every `inherit` and `{{default_prompt}}`, for reading
 /// (`docs/site/specs/agent-shortcuts.md` section 4). Names either a
 /// document of the tree by `path`, or an agent as the agents panel lists it
@@ -2231,7 +2221,7 @@ pub struct SessionSelectModelResult {
     pub changed: bool,
 }
 
-pub const EVENTS_UNSUBSCRIBE_METHOD: &str = "events.unsubscribe";
+pub const EVENT_UNSUBSCRIBE_METHOD: &str = "event.unsubscribe";
 /// Ends this connection's live tail for a session.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -2244,7 +2234,7 @@ pub struct EventsUnsubscribeResult {
     pub unsubscribed: bool,
 }
 
-pub const SESSIONS_CHANGED_METHOD: &str = "sessions.changed";
+pub const SESSION_CHANGED_METHOD: &str = "session.changed";
 pub const MCP_CHANGED_METHOD: &str = "mcp.changed";
 
 /// A daemon-wide change to the session index, sent to every connection
@@ -2592,7 +2582,7 @@ pub struct HistoryWindow {
     /// settings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub header: Vec<std::sync::Arc<StoredEvent>>,
-    /// The sequence just before the first event, which `events.page` takes
+    /// The sequence just before the first event, which `event.page` takes
     /// as `before` + 1 to read older history; `null` when the events start
     /// at the beginning of the log.
     #[serde(deserialize_with = "crate::deserialize_required_option")]
@@ -2610,7 +2600,7 @@ pub struct HistoryWindow {
 pub struct HistoryGap {
     /// The last event before the gap.
     pub after_seq: u64,
-    /// The first event after the gap; `events.page` with this `before`
+    /// The first event after the gap; `event.page` with this `before`
     /// reads into it.
     pub before_seq: u64,
     /// How many display events between the two the answer left out. The
@@ -2651,7 +2641,7 @@ pub struct OutputSpan {
     pub end: u64,
 }
 
-/// Which header an `events.page` answer carries (client protocol 1.64.0).
+/// Which header an `event.page` answer carries (client protocol 1.64.0).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PageHeader {
@@ -2674,7 +2664,7 @@ impl PageHeader {
     }
 }
 
-pub const EVENTS_PAGE_METHOD: &str = "events.page";
+pub const EVENT_PAGE_METHOD: &str = "event.page";
 /// Older history of a session, newest first, without a live tail (client
 /// protocol 1.59.0).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2686,7 +2676,7 @@ pub struct EventsPageParams {
     pub before: u64,
     #[serde(default, skip_serializing_if = "EventsView::is_full")]
     pub view: EventsView,
-    /// As `events.subscribe`'s `max_bytes`.
+    /// As `event.subscribe`'s `max_bytes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<std::num::NonZeroU32>,
     /// Which header the answer carries (client protocol 1.64.0).

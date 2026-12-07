@@ -1,4 +1,4 @@
-//! Projects (`docs/site/specs/projects.md` section 10.1): `projects.list`,
+//! Projects (`docs/site/specs/projects.md` section 10.1): `project.list`,
 //! the sidebar's sections and what the browser keeps of their folding,
 //! moving a session, the project a new session starts in (with its default
 //! attachments, agent, and preset), the project editor, and deleting a
@@ -133,7 +133,7 @@ impl ProjectEditor {
 }
 
 impl Workspace {
-    /// Reads `projects.list`, from a daemon that keeps projects.
+    /// Reads `project.list`, from a daemon that keeps projects.
     pub fn refresh_projects(self) {
         if self.is_guest() {
             return;
@@ -581,7 +581,7 @@ impl Workspace {
                     self.projects.update(|projects| {
                         match projects.iter_mut().find(|known| known.id == project.id) {
                             Some(known) => *known = project.clone(),
-                            // The newest project goes last, as `projects.list`
+                            // The newest project goes last, as `project.list`
                             // has it.
                             None => projects.push(project.clone()),
                         }

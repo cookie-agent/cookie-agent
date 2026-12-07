@@ -1,4 +1,4 @@
-//! The Files view's calls (`files.*`, client protocol 1.112.0,
+//! The Files view's calls (`file.*`, client protocol 1.112.0,
 //! `docs/site/specs/file-browsing.md` section 7.1): the place and folder
 //! shown, its listing, the file previewed, and the folders opened lately.
 //! The view is `crate::views::files`.
@@ -119,7 +119,7 @@ pub fn names(place: &FilesPlace) -> (Option<MachineName>, Option<RuntimeId>, Opt
 }
 
 impl Workspace {
-    /// The places to browse, from `machines.list` and `runtimes.list`.
+    /// The places to browse, from `machine.list` and `runtime.list`.
     pub fn files_places(self) -> Vec<FilesPlace> {
         self.runtimes.with(|runtimes| {
             let runtimes = runtimes
@@ -200,7 +200,7 @@ impl Workspace {
         self.files_switch(place);
     }
 
-    /// Connects template runtime `runtime` (`runtimes.connect`), then
+    /// Connects template runtime `runtime` (`runtime.connect`), then
     /// browses the place that reaches it.
     fn files_connect(self, state: FilesState, runtime: RuntimeId) {
         let Some(client) = self.client() else {

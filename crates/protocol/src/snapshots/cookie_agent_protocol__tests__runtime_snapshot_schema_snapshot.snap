@@ -5,7 +5,7 @@ expression: schema_for!(RuntimeSnapshotResult)
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RuntimeSnapshotResult",
-  "description": "`runtime.snapshot.get`: the daemon's current catalog view.",
+  "description": "`catalog.get`: the daemon's current catalog view.",
   "type": "object",
   "properties": {
     "snapshot": {

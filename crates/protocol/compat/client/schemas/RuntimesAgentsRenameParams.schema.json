@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`runtimes.agents.rename` (client protocol 1.37.0): moves the declaration\n`agent` to `new_agent`, and, when no other runtime declares `agent`, its\ndocument `agents/<agent>.md` to `agents/<new_agent>.md`.",
+  "description": "`runtime.agent.rename` (client protocol 1.37.0): moves the declaration\n`agent` to `new_agent`, and, when no other runtime declares `agent`, its\ndocument `agents/<agent>.md` to `agents/<new_agent>.md`.",
   "properties": {
     "agent": {
       "maxLength": 64,

@@ -3,7 +3,7 @@
 //! defaults, and says its address.
 
 use cookie_agent_client_state::shares::{ShareLifetime, link_address};
-use cookie_agent_protocol::{SessionShareCreateParams, SessionShareResult};
+use cookie_agent_protocol::{ShareCreateParams, ShareCreateResult, ShareTarget};
 use cookie_agent_protocol_transport::ClientError;
 
 use super::{App, RpcUpdate};
@@ -18,25 +18,28 @@ impl App {
         };
         let session_id = self.tree_root.unwrap_or(selected);
         let label = label.trim();
-        let params = SessionShareCreateParams {
-            session: session_id,
-            label: (!label.is_empty()).then(|| label.to_owned()),
-            can_send: true,
-            expiry: ShareLifetime::default().expiry(jiff::Timestamp::now()),
+        let params = ShareCreateParams {
+            target: ShareTarget::Session {
+                session: session_id,
+                label: (!label.is_empty()).then(|| label.to_owned()),
+                can_send: true,
+            },
+            expires_in_hours: ShareLifetime::default().hours(),
+            reuse: false,
         };
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
-            let result = client.create_session_share(params).await;
+            let result = client.create_share(params).await;
             let _ = updates.send(RpcUpdate::SessionShared(Box::new(result)));
         });
     }
 
     /// Says the new link's address, or why there is none.
-    pub(super) fn finish_session_share(&mut self, result: Result<SessionShareResult, ClientError>) {
-        self.status = match result {
-            Ok(result) => {
-                let share = result.share;
+    pub(super) fn finish_session_share(&mut self, result: Result<ShareCreateResult, ClientError>) {
+        self.status = match result.map(|result| result.share.into_session()) {
+            Ok(None) => "the daemon answered with another kind of link".into(),
+            Ok(Some(share)) => {
                 let address = match (&share.url, &self.page_url) {
                     (None, None) => {
                         format!("{} below the address of the daemon's web page", share.path)

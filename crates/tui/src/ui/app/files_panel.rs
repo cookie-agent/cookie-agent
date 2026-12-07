@@ -93,9 +93,9 @@ pub(in crate::ui) struct FilesPanelState {
     pub(in crate::ui) place: Option<FilesPlace>,
     /// The session's workspaces, each a place with its folder.
     pub(in crate::ui) workspaces: Vec<(FilesPlace, String)>,
-    /// `machines.list`, for the other places (`m`).
+    /// `machine.list`, for the other places (`m`).
     pub(in crate::ui) machines: Option<Result<MachinesListResult, String>>,
-    /// `runtimes.list`, for the template runtimes a place connects.
+    /// `runtime.list`, for the template runtimes a place connects.
     pub(in crate::ui) runtimes: Vec<RuntimeListing>,
     /// The template runtime being connected so its place can be browsed.
     pub(in crate::ui) connecting: Option<RuntimeId>,
@@ -132,7 +132,7 @@ pub(in crate::ui) struct FilesPanelState {
     pub(in crate::ui) confirm_delete: Option<Vec<String>>,
     /// What `c` or `x` took, kept while the panel is closed.
     pub(in crate::ui) clipboard: Option<super::files_manage_panel::FilesClip>,
-    /// Copies, moves, and uploads, newest first, from `files.op.changed`.
+    /// Copies, moves, and uploads, newest first, from `file.op.changed`.
     pub(in crate::ui) ops: Vec<cookie_agent_protocol::FilesOp>,
     /// An editor's save that found the file changed on disk.
     pub(in crate::ui) edit_conflict: Option<Box<super::files_manage_panel::FileEditConflict>>,
@@ -301,7 +301,7 @@ impl App {
             }
             None => {
                 // No workspace: the first machine that browses, once
-                // `machines.list` answers.
+                // `machine.list` answers.
                 self.files_panel.path = match path.trim() {
                     "" => "~".to_owned(),
                     path => path.to_owned(),
@@ -388,7 +388,7 @@ impl App {
         self.list_files_at(start);
     }
 
-    /// Fetches `machines.list` and `runtimes.list` for the places.
+    /// Fetches `machine.list` and `runtime.list` for the places.
     fn poll_files_machines(&mut self) {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
@@ -970,7 +970,7 @@ impl App {
         self.list_files_at(workspace.unwrap_or_else(|| "~".to_owned()));
     }
 
-    /// Connects template runtime `runtime` (`runtimes.connect`), then
+    /// Connects template runtime `runtime` (`runtime.connect`), then
     /// browses the place that reaches it from its home.
     fn connect_files_runtime(&mut self, runtime: RuntimeId) {
         if self.files_panel.connecting.is_some() {
@@ -1632,7 +1632,7 @@ fn text_of(bytes: &[u8]) -> Option<String> {
     }
 }
 
-/// `machines.list` and `runtimes.list`, the second `None` when it fails.
+/// `machine.list` and `runtime.list`, the second `None` when it fails.
 async fn machines_and_runtimes(
     client: &crate::Client,
 ) -> (

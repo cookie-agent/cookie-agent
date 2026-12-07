@@ -530,8 +530,8 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("machine", "The machine name.")],
         message: "There is no machine named {machine}.",
-        hint: Some("See `machines.list` for the machines."),
-        description: "A `machines.*` request named a machine the registry does not have.",
+        hint: Some("See `machine.list` for the machines."),
+        description: "A `machine.*` request named a machine the registry does not have.",
     }
     MACHINE_NAME_TAKEN {
         code: "machine_name_taken",
@@ -539,7 +539,7 @@ error_codes! {
         fields: [required("name", "The machine name.")],
         message: "The machine name {name} is taken.",
         hint: Some("Choose another name, or merge the two machines."),
-        description: "`machines.rename` to the name of another machine, or of a memory folder that belongs to none.",
+        description: "`machine.rename` to the name of another machine, or of a memory folder that belongs to none.",
     }
     MACHINE_IN_USE {
         code: "machine_in_use",
@@ -547,7 +547,7 @@ error_codes! {
         fields: [required("machine", "The machine name.")],
         message: "The machine {machine} still has connected runtimes or memories.",
         hint: Some("Disconnect its runtimes and move or delete its memories first, or merge it into another machine."),
-        description: "`machines.forget` of a machine with connected runtimes or a nonempty memory folder.",
+        description: "`machine.delete` of a machine with connected runtimes or a nonempty memory folder.",
     }
     MACHINE_MEMORY_CONFLICT {
         code: "machine_memory_conflict",
@@ -559,7 +559,7 @@ error_codes! {
         ],
         message: "Both {from} and {into} have a memory file named {name}.",
         hint: Some("Rename or delete one of them, then merge again."),
-        description: "`machines.merge` of two machines whose memory folders share a file name; nothing changed.",
+        description: "`machine.merge` of two machines whose memory folders share a file name; nothing changed.",
     }
     MACHINE_MERGE_SELF {
         code: "machine_merge_self",
@@ -567,7 +567,7 @@ error_codes! {
         fields: [required("machine", "The machine name.")],
         message: "The machine {machine} cannot be merged into itself.",
         hint: None,
-        description: "`machines.merge` with the same machine as `from` and `into`.",
+        description: "`machine.merge` with the same machine as `from` and `into`.",
     }
     RUNTIME_NOT_PINNED {
         code: "runtime_not_pinned",
@@ -575,15 +575,15 @@ error_codes! {
         fields: [required("runtime", "The runtime ID.")],
         message: "The runtime {runtime} is not pinned to a machine.",
         hint: None,
-        description: "`machines.unassign` of a runtime ID no machine pins.",
+        description: "`machine.unassign` of a runtime ID no machine pins.",
     }
     RUNTIME_NOT_REMEMBERED {
         code: "runtime_not_remembered",
         rpc: APPLICATION_ERROR,
         fields: [required("runtime", "The runtime ID.")],
         message: "The daemon remembers no machine for the runtime {runtime}.",
-        hint: Some("See `remembered` in `machines.list` for the runtimes the daemon remembers."),
-        description: "`machines.forget_runtime` of a runtime the registry keeps no record of.",
+        hint: Some("See `remembered` in `machine.list` for the runtimes the daemon remembers."),
+        description: "`machine.runtime.delete` of a runtime the registry keeps no record of.",
     }
     RUNTIME_STILL_CONNECTED {
         code: "runtime_still_connected",
@@ -591,7 +591,7 @@ error_codes! {
         fields: [required("runtime", "The runtime ID.")],
         message: "The runtime {runtime} is connected; only an offline runtime can be forgotten.",
         hint: Some("Stop the runtime first."),
-        description: "`machines.forget_runtime` of a runtime the daemon holds a connection to.",
+        description: "`machine.runtime.delete` of a runtime the daemon holds a connection to.",
     }
     MACHINE_STORE_FAILED {
         code: "machine_store_failed",
@@ -685,7 +685,7 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("project", "The project ID.")],
         message: "There is no project {project}.",
-        hint: Some("See `projects.list` for the projects."),
+        hint: Some("See `project.list` for the projects."),
         description: "A `project.*`, `session.create`, or `session.project.set` request named a project the daemon does not have.",
     }
     ASSET_NOT_FOUND {
@@ -693,7 +693,7 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("asset", "The asset ID.")],
         message: "There is no asset {asset} in that store.",
-        hint: Some("See `assets.list` for the store's assets."),
+        hint: Some("See `asset.list` for the store's assets."),
         description: "An `asset.*` request named an asset its store does not hold, such as one deleted since.",
     }
     SHARE_NOT_FOUND {
@@ -701,7 +701,7 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("id", "The share link's ID.")],
         message: "There is no share link {id}.",
-        hint: Some("See `shares.list` for the live links."),
+        hint: Some("See `share.list` for the live links."),
         description: "A `share.*` request named a link the daemon does not have, such as one revoked or expired since.",
     }
     SHARES_DISABLED {
@@ -726,7 +726,7 @@ error_codes! {
         fields: [required("session_id", "The session.")],
         message: "Session {session_id} is a delegated session, which cannot be shared by itself.",
         hint: Some("Share its root session."),
-        description: "`session_share.create` named a delegated session.",
+        description: "`share.create` named a delegated session as its target.",
     }
     INVALID_SHARE_LABEL {
         code: "invalid_share_label",
@@ -734,7 +734,7 @@ error_codes! {
         fields: [],
         message: "A share link's label is one line of at most 30 bytes.",
         hint: None,
-        description: "`session_share.create` or `session_share.update` with a blank label, one too long, or one with a line break.",
+        description: "`share.create` or `share.update` with a blank label, one too long, or one with a line break.",
     }
     PROJECT_NAME_TAKEN {
         code: "project_name_taken",
@@ -801,8 +801,8 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("id", "The cron job ID.")],
         message: "There is no cron job {id}.",
-        hint: Some("See `crons.list` for the jobs."),
-        description: "A `crons.*` request named a job the daemon does not have.",
+        hint: Some("See `cron.list` for the jobs."),
+        description: "A `cron.*` request named a job the daemon does not have.",
     }
     CRON_INVALID {
         code: "cron_invalid",
@@ -813,7 +813,7 @@ error_codes! {
         ],
         message: "The cron job's {field} was refused: {reason}.",
         hint: None,
-        description: "A `crons.create` or `crons.update` value the daemon does not accept: a cron expression that does not parse or never matches, a delay outside 1s to 365d, a time not in the future, a target session that does not exist or has the other kind, a template whose agent cannot run as a root, or a member the job's kind has no use for; nothing changed.",
+        description: "A `cron.create` or `cron.update` value the daemon does not accept: a cron expression that does not parse or never matches, a delay outside 1s to 365d, a time not in the future, a target session that does not exist or has the other kind, a template whose agent cannot run as a root, or a member the job's kind has no use for; nothing changed.",
     }
     CRON_STORE_FAILED {
         code: "cron_store_failed",
@@ -828,7 +828,7 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("forward", "The forward's handle.")],
         message: "There is no forward {forward}.",
-        hint: Some("See `forwards.list` for the forwards."),
+        hint: Some("See `forward.list` for the forwards."),
         description: "A `forward.*` request named a forward the daemon does not have.",
     }
     FORWARD_INVALID {
@@ -844,8 +844,8 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("id", "The webhook ID.")],
         message: "There is no webhook {id}.",
-        hint: Some("See `webhooks.list` for the webhooks."),
-        description: "A `webhooks.*` request named a webhook the daemon does not have.",
+        hint: Some("See `webhook.list` for the webhooks."),
+        description: "A `webhook.*` request named a webhook the daemon does not have.",
     }
     WEBHOOK_EVENT_NOT_FOUND {
         code: "webhook_event_not_found",
@@ -855,8 +855,8 @@ error_codes! {
             required("event", "The event ID."),
         ],
         message: "Webhook {id} has no event {event}.",
-        hint: Some("Its history keeps only the latest events; see `webhooks.list`."),
-        description: "`webhooks.event` named an event the webhook's history no longer holds, or never did.",
+        hint: Some("Its history keeps only the latest events; see `webhook.list`."),
+        description: "`webhook.event` named an event the webhook's history no longer holds, or never did.",
     }
     WEBHOOK_INVALID {
         code: "webhook_invalid",
@@ -867,7 +867,7 @@ error_codes! {
         ],
         message: "The webhook's {field} was refused: {reason}.",
         hint: None,
-        description: "A `webhooks.create`, `webhooks.update`, or `webhooks.rotate` value the daemon does not accept: a target session that does not exist or has the other kind, a template whose agent cannot run as a root, a thread key or filter condition naming no single source or a malformed one, a check whose secret or header is refused, a member the webhook's kind has no use for, or rotating the secret of a webhook without a check; nothing changed.",
+        description: "A `webhook.create`, `webhook.update`, or `webhook.rotate` value the daemon does not accept: a target session that does not exist or has the other kind, a template whose agent cannot run as a root, a thread key or filter condition naming no single source or a malformed one, a check whose secret or header is refused, a member the webhook's kind has no use for, or rotating the secret of a webhook without a check; nothing changed.",
     }
     WEBHOOK_STORE_FAILED {
         code: "webhook_store_failed",
@@ -882,8 +882,8 @@ error_codes! {
         rpc: APPLICATION_ERROR,
         fields: [required("id", "The subscription ID.")],
         message: "There is no push subscription {id}.",
-        hint: Some("See `notifications.get` for the subscriptions."),
-        description: "A `notifications.*` request named a subscription the daemon does not have.",
+        hint: Some("See `notification.get` for the subscriptions."),
+        description: "A `notification.*` request named a subscription the daemon does not have.",
     }
     PUSH_SUBSCRIPTION_INVALID {
         code: "push_subscription_invalid",
@@ -894,7 +894,7 @@ error_codes! {
         ],
         message: "The push subscription's {field} was refused: {reason}.",
         hint: None,
-        description: "A `notifications.subscribe` value the daemon does not accept: an endpoint that is not an `https://` URL, keys that are not a P-256 point and a 16-byte secret, or a label outside 1 to 80 characters; nothing changed.",
+        description: "A `notification.subscribe` value the daemon does not accept: an endpoint that is not an `https://` URL, keys that are not a P-256 point and a 16-byte secret, or a label outside 1 to 80 characters; nothing changed.",
     }
     PUSH_UNAVAILABLE {
         code: "push_unavailable",
@@ -1341,7 +1341,7 @@ error_codes! {
         ],
         message: "Something else is at that path now.",
         hint: Some("Reload it to see what is there, or replace it."),
-        description: "A write's `expect` no longer holds (the file changed, or something was made at the path), or a rename's destination exists; on `files.write`, the fields describe the file now there.",
+        description: "A write's `expect` no longer holds (the file changed, or something was made at the path), or a rename's destination exists; on `file.write`, the fields describe the file now there.",
     }
     FS_CROSS_DEVICE {
         code: "fs_cross_device",
@@ -1357,7 +1357,7 @@ error_codes! {
         fields: [required("reason", "Why, in the daemon's words.")],
         message: "Those files cannot be browsed: {reason}.",
         hint: Some("Connect the machine, or update cookie on it: browsing needs runtime protocol 1.20.0."),
-        description: "A `files.*` request named a machine or runtime that is unknown, not connected, or does not report `browse`.",
+        description: "A `file.*` request named a machine or runtime that is unknown, not connected, or does not report `browse`.",
     }
     AMBIGUOUS_MACHINE {
         code: "ambiguous_machine",
@@ -1368,7 +1368,7 @@ error_codes! {
         ],
         message: "The runtimes of {machine} do not share files: name one of {runtimes}.",
         hint: None,
-        description: "A `files.*` request named a machine whose browsing runtimes report different filesystems, such as a temporary runtime's containers; name a `runtime` instead.",
+        description: "A `file.*` request named a machine whose browsing runtimes report different filesystems, such as a temporary runtime's containers; name a `runtime` instead.",
     }
     FILES_FAILED {
         code: "files_failed",
@@ -1376,7 +1376,7 @@ error_codes! {
         fields: [],
         message: "The machine could not do that with the file.",
         hint: None,
-        description: "A `files.*` request failed on the runtime: the path is missing or exists already, or it could not be read or made. The detail gives the system's reason.",
+        description: "A `file.*` request failed on the runtime: the path is missing or exists already, or it could not be read or made. The detail gives the system's reason.",
     }
     NET_FAILED {
         code: "net_failed",

@@ -81,7 +81,7 @@ impl Workspace {
     }
 
     /// Sends `change` for `session_id`. The answer is the session as it
-    /// left it, which the list shows at once; `sessions.changed` tells the
+    /// left it, which the list shows at once; `session.changed` tells the
     /// other clients. A refusal shows under the session's row.
     pub fn rename_session(self, session_id: SessionId, change: SessionRenameChange) {
         let Some(client) = self.client() else {

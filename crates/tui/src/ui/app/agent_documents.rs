@@ -20,7 +20,7 @@ use super::{App, Modal, RpcUpdate, centered, paint_panel};
 
 #[derive(Debug, Default)]
 pub(in crate::ui) struct AgentDocumentsPanelState {
-    /// `agents.documents`; `None` until it answers.
+    /// `agent.documents`; `None` until it answers.
     pub(in crate::ui) documents: Option<Result<Vec<AgentDocumentInfo>, String>>,
     pub(in crate::ui) selection: ListState,
     /// An action that asks first, waiting for its key again.

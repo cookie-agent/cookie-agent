@@ -173,7 +173,7 @@ async fn new_rule_row_click_opens_the_form_and_m_cycles_the_mode() {
     assert_eq!(app.modal, Modal::Permissions);
 
     app.handle_key(key(KeyCode::Char('m'))).await;
-    wait_for_method(&recorded, "session.set_permission_mode", 1).await;
+    wait_for_method(&recorded, "session.permission.set_mode", 1).await;
     drop(incoming_guard);
 }
 

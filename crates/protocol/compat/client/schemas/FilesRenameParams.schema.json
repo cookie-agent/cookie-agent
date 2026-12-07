@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.rename`: a new name in the same folder.",
+  "description": "`file.rename`: a new name in the same folder.",
   "properties": {
     "machine": {
       "maxLength": 32,

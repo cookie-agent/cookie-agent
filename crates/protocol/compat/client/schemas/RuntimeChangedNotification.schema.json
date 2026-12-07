@@ -1529,7 +1529,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`runtime.changed`: the daemon published a new catalog view.",
+  "description": "`catalog.changed`: the daemon published a new catalog view.",
   "properties": {
     "previous_revision": {
       "description": "The revision of the view this one follows; null after a `resync`.",

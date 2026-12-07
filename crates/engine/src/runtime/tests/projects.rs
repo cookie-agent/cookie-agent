@@ -93,7 +93,7 @@ async fn start(
         &fixture.engine,
         RunStartParams {
             reset_fallback: false,
-            session: session,
+            session,
             client_run_id: ClientRunId::new(id).unwrap(),
             selection: selection.clone(),
             content: input.into(),
@@ -146,7 +146,7 @@ fn snapshots(fixture: &Fixture, session: SessionId) -> Vec<MemorySnapshot> {
         .collect()
 }
 
-/// `projects.list` lists the oldest project first, whatever the names: a
+/// `project.list` lists the oldest project first, whatever the names: a
 /// new project goes last.
 #[tokio::test]
 async fn projects_are_listed_in_creation_order() {

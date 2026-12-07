@@ -303,7 +303,7 @@ impl Engine {
             });
     }
 
-    /// `runtimes.groups`: what `runtime_id`'s capability brings at
+    /// `runtime.groups`: what `runtime_id`'s capability brings at
     /// `workspace`: live from a running instance, else as of the last time
     /// it ran there, else at its latest workspace.
     pub fn runtime_groups(

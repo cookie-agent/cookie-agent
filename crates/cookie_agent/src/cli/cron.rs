@@ -1,5 +1,5 @@
 //! `cookie cron`: list, show, create, edit, delete, enable, disable, and run
-//! a daemon's cron jobs with the `crons.*` methods, so it works against a
+//! a daemon's cron jobs with the `cron.*` methods, so it works against a
 //! remote daemon (`docs/site/specs/cron.md` section 12).
 
 use anyhow::Context as _;
@@ -341,7 +341,7 @@ fn next_fire_line<I: MemoryIo>(io: &mut I, job: &CronJob, zone: &TimeZone) -> an
     }
 }
 
-/// The job `id`, from `crons.list`.
+/// The job `id`, from `cron.list`.
 async fn find_job(client: &Client, id: &CronJobId) -> anyhow::Result<CronJob> {
     client
         .list_crons()
@@ -355,7 +355,7 @@ async fn find_job(client: &Client, id: &CronJobId) -> anyhow::Result<CronJob> {
 
 /// The titles of the sessions jobs fire into and were created in, as far
 /// as `session.get` finds them, and the projects their new sessions go in,
-/// from `projects.list` when a job names one.
+/// from `project.list` when a job names one.
 pub(crate) struct JobNames {
     titles: Vec<(SessionId, String)>,
     projects: Vec<ProjectInfo>,
@@ -375,11 +375,7 @@ impl JobNames {
             if titles.iter().any(|(known, _)| *known == session) {
                 continue;
             }
-            if let Ok(got) = client
-                .get_session(SessionGetParams {
-                    session: session,
-                })
-                .await
+            if let Ok(got) = client.get_session(SessionGetParams { session }).await
                 && let Some(title) = got.session.title
             {
                 titles.push((session, title.as_str().to_owned()));
@@ -511,9 +507,7 @@ pub(crate) fn show_lines(
 /// Whether `session` is a delegated session.
 async fn is_subagent(client: &Client, session: SessionId) -> anyhow::Result<bool> {
     let got = client
-        .get_session(SessionGetParams {
-            session: session,
-        })
+        .get_session(SessionGetParams { session })
         .await
         .map_err(anyhow::Error::new)
         .with_context(|| format!("session {session}"))?;

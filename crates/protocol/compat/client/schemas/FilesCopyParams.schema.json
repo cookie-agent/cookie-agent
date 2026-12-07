@@ -86,7 +86,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.copy` and `files.move`: each source into the destination folder\nunder its own name.",
+  "description": "`file.copy` and `file.move`: each source into the destination folder\nunder its own name.",
   "properties": {
     "from": {
       "$ref": "#/$defs/FilesSources"

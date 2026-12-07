@@ -4,7 +4,7 @@
 //!
 //! Agents write and show assets with the `assets` tool group; clients list,
 //! read, rename, and delete them with the `asset.*` methods here and follow
-//! `assets.changed`. A figure is an [`crate::DisplayBlock::Asset`] block.
+//! `asset.changed`. A figure is an [`crate::DisplayBlock::Asset`] block.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -13,14 +13,14 @@ use crate::{
     AgentId, AssetHandle, AssetId, ProjectId, SessionId, SessionTitle, TITLE_MAX_CHARS, human_bytes,
 };
 
-pub const ASSETS_LIST_METHOD: &str = "assets.list";
-pub const ASSETS_SEARCH_METHOD: &str = "assets.search";
+pub const ASSET_LIST_METHOD: &str = "asset.list";
+pub const ASSET_SEARCH_METHOD: &str = "asset.search";
 pub const ASSET_GET_METHOD: &str = "asset.get";
 pub const ASSET_READ_METHOD: &str = "asset.read";
 pub const ASSET_THUMBNAIL_METHOD: &str = "asset.thumbnail";
 pub const ASSET_RENAME_METHOD: &str = "asset.rename";
 pub const ASSET_DELETE_METHOD: &str = "asset.delete";
-pub const ASSETS_CHANGED_METHOD: &str = "assets.changed";
+pub const ASSET_CHANGED_METHOD: &str = "asset.changed";
 
 /// The most bytes one asset holds.
 pub const ASSET_MAX_BYTES: u64 = 25 * 1024 * 1024;
@@ -224,7 +224,7 @@ pub struct AssetsSearchParams {
     pub scope: Option<AssetScope>,
 }
 
-/// Which project's assets `assets.search` lists: a session tree's own by
+/// Which project's assets `asset.search` lists: a session tree's own by
 /// the project of its root.
 #[derive(Clone, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -243,7 +243,7 @@ pub struct AssetsSearchResult {
     pub sessions: Vec<AssetSession>,
 }
 
-/// A session tree whose own assets `assets.search` listed.
+/// A session tree whose own assets `asset.search` listed.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct AssetSession {
     /// The tree's root.

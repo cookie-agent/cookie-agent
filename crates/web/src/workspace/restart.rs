@@ -33,7 +33,7 @@ impl Workspace {
         });
     }
 
-    /// Notes a status `config.get`, `config.apply`, or `config.reload`
+    /// Notes a status `config.read`, `config.apply`, or `config.reload`
     /// answered.
     pub(super) fn note_config_status(self, status: &ConfigStatus) {
         self.config_status.set(Some(status.clone()));

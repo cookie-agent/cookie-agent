@@ -3,7 +3,7 @@
 //! A child joins its parent's tree in two ways. A delegation of cookie's
 //! records the link in the parent's log (`tool_call_linked`), which the
 //! clients watch. An ACP agent's own subagent records nothing in its parent:
-//! its session only appears, announced by `sessions.changed` `upserted`. So
+//! its session only appears, announced by `session.changed` `upserted`. So
 //! a client re-reads the tree it shows when an upserted session belongs to
 //! that tree and the tree does not have it yet.
 

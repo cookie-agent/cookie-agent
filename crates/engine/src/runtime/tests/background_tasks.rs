@@ -227,7 +227,7 @@ pub(super) struct JobRun {
     pub(super) run_id: cookie_agent_protocol::RunId,
     pub(super) control: Arc<JobControl>,
     pub(super) captured: tokio::task::JoinHandle<Vec<String>>,
-    /// `sessions.changed`, subscribed before the run started.
+    /// `session.changed`, subscribed before the run started.
     changes: tokio::sync::broadcast::Receiver<cookie_agent_protocol::SessionsChangedNotification>,
 }
 
@@ -414,7 +414,7 @@ async fn a_call_started_in_the_background_reports_its_foreground_result_later() 
 }
 
 /// A background call makes its session wait on it from detach until its
-/// result is accepted: `sessions.changed` announces both, listings agree in
+/// result is accepted: `session.changed` announces both, listings agree in
 /// between, and neither the fold nor the `metadata` cache holds it.
 #[tokio::test]
 async fn a_background_call_is_what_its_session_waits_on_until_it_reports() {

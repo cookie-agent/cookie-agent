@@ -31,7 +31,9 @@ impl SessionOwnershipOutcome {
 pub async fn classify_session(client: &Client, session_id: SessionId) -> SessionOwnershipOutcome {
     SessionOwnershipOutcome::of_resume(
         client
-            .resume_session(SessionResumeParams { session: session_id })
+            .resume_session(SessionResumeParams {
+                session: session_id,
+            })
             .await,
     )
 }

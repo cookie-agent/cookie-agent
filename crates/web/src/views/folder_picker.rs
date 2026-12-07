@@ -51,7 +51,7 @@ pub fn folder_button(
     // The picker's place on a desktop, as an inline style.
     let anchor = RwSignal::new(String::new());
     let start = std::sync::Arc::new(start);
-    // Whether the runtime browses is in `machines.list`, which the new
+    // Whether the runtime browses is in `machine.list`, which the new
     // session's panel does not read itself.
     Effect::new(move |_| {
         if workspace.has_files.get() && workspace.machines.with_untracked(Option::is_none) {

@@ -24,7 +24,7 @@ impl Server {
                 reasons: vec![cookie_agent_protocol::RuntimeChangeReason::Startup],
             };
             if context
-                .notify(cookie_agent_protocol::RUNTIME_CHANGED_METHOD, &startup)
+                .notify(cookie_agent_protocol::CATALOG_CHANGED_METHOD, &startup)
                 .await
                 .is_err()
             {
@@ -48,7 +48,7 @@ impl Server {
                     },
                 };
                 if context
-                    .notify(cookie_agent_protocol::RUNTIME_CHANGED_METHOD, &changed)
+                    .notify(cookie_agent_protocol::CATALOG_CHANGED_METHOD, &changed)
                     .await
                     .is_err()
                 {
@@ -148,7 +148,7 @@ impl Server {
                     context.unregister_session_subscription(*session_id);
                 }
                 if context
-                    .notify(cookie_agent_protocol::SESSIONS_CHANGED_METHOD, &change)
+                    .notify(cookie_agent_protocol::SESSION_CHANGED_METHOD, &change)
                     .await
                     .is_err()
                 {
@@ -213,7 +213,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::PLUGINS_CHANGED_METHOD,
+                        cookie_agent_protocol::PLUGIN_CHANGED_METHOD,
                         &cookie_agent_protocol::PluginsChangedNotification {},
                     )
                     .await
@@ -241,7 +241,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::MACHINES_CHANGED_METHOD,
+                        cookie_agent_protocol::MACHINE_CHANGED_METHOD,
                         &cookie_agent_protocol::MachinesChangedNotification {},
                     )
                     .await
@@ -268,7 +268,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::PROJECTS_CHANGED_METHOD,
+                        cookie_agent_protocol::PROJECT_CHANGED_METHOD,
                         &cookie_agent_protocol::ProjectsChangedNotification {},
                     )
                     .await
@@ -295,7 +295,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::ASSETS_CHANGED_METHOD,
+                        cookie_agent_protocol::ASSET_CHANGED_METHOD,
                         &cookie_agent_protocol::AssetsChangedNotification {},
                     )
                     .await
@@ -349,7 +349,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::SHARES_CHANGED_METHOD,
+                        cookie_agent_protocol::SHARE_CHANGED_METHOD,
                         &cookie_agent_protocol::SharesChangedNotification {},
                     )
                     .await
@@ -376,7 +376,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::CRONS_CHANGED_METHOD,
+                        cookie_agent_protocol::CRON_CHANGED_METHOD,
                         &cookie_agent_protocol::CronsChangedNotification {},
                     )
                     .await
@@ -403,7 +403,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::WEBHOOKS_CHANGED_METHOD,
+                        cookie_agent_protocol::WEBHOOK_CHANGED_METHOD,
                         &cookie_agent_protocol::WebhooksChangedNotification {},
                     )
                     .await
@@ -431,7 +431,7 @@ impl Server {
                     },
                 };
                 if context
-                    .notify(cookie_agent_protocol::FILES_OP_CHANGED_METHOD, &op)
+                    .notify(cookie_agent_protocol::FILE_OP_CHANGED_METHOD, &op)
                     .await
                     .is_err()
                 {
@@ -459,7 +459,7 @@ impl Server {
                 receiver.mark_unchanged();
                 if context
                     .notify(
-                        cookie_agent_protocol::FORWARDS_CHANGED_METHOD,
+                        cookie_agent_protocol::FORWARD_CHANGED_METHOD,
                         &cookie_agent_protocol::ForwardsChangedNotification {},
                     )
                     .await
@@ -487,7 +487,7 @@ impl Server {
                 }
                 if context
                     .notify(
-                        cookie_agent_protocol::NOTIFICATIONS_CHANGED_METHOD,
+                        cookie_agent_protocol::NOTIFICATION_CHANGED_METHOD,
                         &cookie_agent_protocol::NotificationsChangedNotification {},
                     )
                     .await
@@ -578,10 +578,7 @@ impl Server {
                     },
                 };
                 if context
-                    .notify(
-                        cookie_agent_protocol::RUNTIMES_CHANGED_METHOD,
-                        &notification,
-                    )
+                    .notify(cookie_agent_protocol::RUNTIME_CHANGED_METHOD, &notification)
                     .await
                     .is_err()
                 {
@@ -719,10 +716,7 @@ impl Server {
                 let notification =
                     cookie_agent_protocol::RuntimesChangedNotification { failures: runtimes };
                 let _ = context
-                    .notify(
-                        cookie_agent_protocol::RUNTIMES_CHANGED_METHOD,
-                        &notification,
-                    )
+                    .notify(cookie_agent_protocol::RUNTIME_CHANGED_METHOD, &notification)
                     .await;
             }
         });
@@ -757,7 +751,7 @@ impl Server {
                     name,
                     payload,
                 };
-                if context.notify("events.plugin", &params).await.is_err() {
+                if context.notify("event.plugin", &params).await.is_err() {
                     return;
                 }
             }

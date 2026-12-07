@@ -1,14 +1,14 @@
 //! Browsing a machine's files (client protocol 1.112.0,
-//! `docs/site/specs/file-browsing.md` section 5): `files.list`,
-//! `files.read`, `files.urls`, `files.mkdir`, and (1.113.0)
-//! `files.save_asset`, for owner connections only. Each names where to act
+//! `docs/site/specs/file-browsing.md` section 5): `file.list`,
+//! `file.read`, `file.urls`, `file.mkdir`, and (1.113.0)
+//! `file.save_asset`, for owner connections only. Each names where to act
 //! by a machine, which the daemon serves through a runtime of it that
 //! reports `browse`, or by one runtime; with `session` (1.113.0), a runtime
 //! the session's tree reaches, a temporary runtime's own container
-//! included. With 1.114.0 it also changes them: `files.write`,
-//! `files.rename`, and `files.remove`; with 1.115.0 it copies, moves, and
-//! uploads them as operations that run in the daemon (`files.copy`,
-//! `files.move`, `files.upload.*`, `files.ops`, `files.op.*`).
+//! included. With 1.114.0 it also changes them: `file.write`,
+//! `file.rename`, and `file.delete`; with 1.115.0 it copies, moves, and
+//! uploads them as operations that run in the daemon (`file.copy`,
+//! `file.move`, `files.upload.*`, `file.op.list`, `files.op.*`).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,32 +16,32 @@ use serde::{Deserialize, Serialize};
 use crate::runtime_protocol::{FsEntry, FsEntryKind, FsKind, FsMark};
 use crate::{MachineName, RuntimeId};
 
-pub const FILES_LIST_METHOD: &str = "files.list";
-pub const FILES_READ_METHOD: &str = "files.read";
-pub const FILES_URLS_METHOD: &str = "files.urls";
-pub const FILES_MKDIR_METHOD: &str = "files.mkdir";
-pub const FILES_SAVE_ASSET_METHOD: &str = "files.save_asset";
-pub const FILES_WRITE_METHOD: &str = "files.write";
-pub const FILES_RENAME_METHOD: &str = "files.rename";
-pub const FILES_REMOVE_METHOD: &str = "files.remove";
-pub const FILES_COPY_METHOD: &str = "files.copy";
-pub const FILES_MOVE_METHOD: &str = "files.move";
-pub const FILES_UPLOAD_BEGIN_METHOD: &str = "files.upload.begin";
-pub const FILES_UPLOAD_CHUNK_METHOD: &str = "files.upload.chunk";
-pub const FILES_UPLOAD_FINISH_METHOD: &str = "files.upload.finish";
-pub const FILES_OP_RESOLVE_METHOD: &str = "files.op.resolve";
-pub const FILES_OP_CANCEL_METHOD: &str = "files.op.cancel";
-pub const FILES_OPS_METHOD: &str = "files.ops";
+pub const FILE_LIST_METHOD: &str = "file.list";
+pub const FILE_READ_METHOD: &str = "file.read";
+pub const FILE_URLS_METHOD: &str = "file.urls";
+pub const FILE_MKDIR_METHOD: &str = "file.mkdir";
+pub const FILE_SAVE_ASSET_METHOD: &str = "file.save_asset";
+pub const FILE_WRITE_METHOD: &str = "file.write";
+pub const FILE_RENAME_METHOD: &str = "file.rename";
+pub const FILE_DELETE_METHOD: &str = "file.delete";
+pub const FILE_COPY_METHOD: &str = "file.copy";
+pub const FILE_MOVE_METHOD: &str = "file.move";
+pub const FILE_UPLOAD_BEGIN_METHOD: &str = "file.upload.begin";
+pub const FILE_UPLOAD_CHUNK_METHOD: &str = "file.upload.chunk";
+pub const FILE_UPLOAD_FINISH_METHOD: &str = "file.upload.finish";
+pub const FILE_OP_RESOLVE_METHOD: &str = "file.op.resolve";
+pub const FILE_OP_CANCEL_METHOD: &str = "file.op.cancel";
+pub const FILE_OP_LIST_METHOD: &str = "file.op.list";
 /// daemon → client: an operation changed (its whole state).
-pub const FILES_OP_CHANGED_METHOD: &str = "files.op.changed";
-/// The most bytes one `files.write` writes, decoded.
+pub const FILE_OP_CHANGED_METHOD: &str = "file.op.changed";
+/// The most bytes one `file.write` writes, decoded.
 pub const FILES_WRITE_MAX_BYTES: u64 = 8 * 1024 * 1024;
-/// The most bytes one `files.read` returns.
+/// The most bytes one `file.read` returns.
 pub const FILES_READ_MAX_BYTES: u64 = 1024 * 1024;
-/// The most items one `files.urls` names.
+/// The most items one `file.urls` names.
 pub const FILES_URLS_MAX: usize = 64;
 
-/// `files.list`: one folder's entries.
+/// `file.list`: one folder's entries.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesListParams {
@@ -72,7 +72,7 @@ pub struct FilesListParams {
     pub marks: bool,
 }
 
-/// What `files.list` found.
+/// What `file.list` found.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesListResult {
     /// The machine the runtime belongs to, when the daemon can tell.
@@ -179,7 +179,7 @@ impl From<FsEntry> for FileEntry {
     }
 }
 
-/// `files.read`: bytes of a file.
+/// `file.read`: bytes of a file.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesReadParams {
@@ -200,13 +200,13 @@ pub struct FilesReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<u64>,
     /// Also report the whole file's SHA-256, for a file of at most
-    /// [`FILES_WRITE_MAX_BYTES`], which a later `files.write` expects
+    /// [`FILES_WRITE_MAX_BYTES`], which a later `file.write` expects
     /// (client protocol 1.114.0).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub digest: bool,
 }
 
-/// The bytes `files.read` read.
+/// The bytes `file.read` read.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesReadResult {
     /// Standard base64.
@@ -225,7 +225,7 @@ pub struct FilesReadResult {
     pub sha256: Option<String>,
 }
 
-/// `files.urls`: HTTP addresses of files, under `/m/`.
+/// `file.urls`: HTTP addresses of files, under `/m/`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesUrlsParams {
@@ -283,7 +283,7 @@ pub struct FilesUrl {
     pub expires_at: jiff::Timestamp,
 }
 
-/// `files.mkdir`: one new folder, whose parent exists.
+/// `file.mkdir`: one new folder, whose parent exists.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesMkdirParams {
@@ -305,7 +305,7 @@ pub struct FilesMkdirResult {
     pub path: String,
 }
 
-/// `files.save_asset` (client protocol 1.113.0): a file or folder of a
+/// `file.save_asset` (client protocol 1.113.0): a file or folder of a
 /// machine saved as an asset of `session`'s tree, or of its project.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -332,11 +332,11 @@ pub struct FilesSaveAssetResult {
     pub asset: crate::Asset,
 }
 
-/// What a `files.write` expects at its path (client protocol 1.114.0).
+/// What a `file.write` expects at its path (client protocol 1.114.0).
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesExpect {
-    /// The file must still hold this content: the SHA-256 `files.read`
+    /// The file must still hold this content: the SHA-256 `file.read`
     /// reported, lowercase hex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
@@ -345,7 +345,7 @@ pub struct FilesExpect {
     pub absent: bool,
 }
 
-/// `files.write`: a whole file, written in place once it has all arrived.
+/// `file.write`: a whole file, written in place once it has all arrived.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesWriteParams {
@@ -367,7 +367,7 @@ pub struct FilesWriteParams {
     pub expect: Option<FilesExpect>,
 }
 
-/// What `files.write` put in place.
+/// What `file.write` put in place.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesWriteResult {
     /// Absolute and normalized lexically.
@@ -380,7 +380,7 @@ pub struct FilesWriteResult {
     pub modified: Option<String>,
 }
 
-/// `files.rename`: a new name in the same folder.
+/// `file.rename`: a new name in the same folder.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesRenameParams {
@@ -397,14 +397,14 @@ pub struct FilesRenameParams {
     pub name: String,
 }
 
-/// What `files.rename` renamed to.
+/// What `file.rename` renamed to.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesRenameResult {
     /// Absolute and normalized lexically.
     pub path: String,
 }
 
-/// `files.remove`: files and folders, with everything below them,
+/// `file.delete`: files and folders, with everything below them,
 /// permanently.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -420,7 +420,7 @@ pub struct FilesRemoveParams {
     pub paths: Vec<String>,
 }
 
-/// What `files.remove` removed, and what it could not.
+/// What `file.delete` removed, and what it could not.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesRemoveResult {
     pub removed: Vec<String>,
@@ -428,7 +428,7 @@ pub struct FilesRemoveResult {
     pub failed: Vec<FilesRemoveFailure>,
 }
 
-/// A path `files.remove` could not remove, or not all of.
+/// A path `file.delete` could not remove, or not all of.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesRemoveFailure {
     pub path: String,
@@ -466,7 +466,7 @@ pub struct FilesDestination {
     pub path: String,
 }
 
-/// `files.copy` and `files.move`: each source into the destination folder
+/// `file.copy` and `file.move`: each source into the destination folder
 /// under its own name.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -475,7 +475,7 @@ pub struct FilesCopyParams {
     pub to: FilesDestination,
 }
 
-/// The operation `files.copy`, `files.move`, or `files.upload.begin`
+/// The operation `file.copy`, `file.move`, or `file.upload.begin`
 /// started.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesOpResult {
@@ -492,7 +492,7 @@ pub struct FilesUploadItem {
     pub size: u64,
 }
 
-/// `files.upload.begin`: files from the client, into a folder.
+/// `file.upload.begin`: files from the client, into a folder.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesUploadBeginParams {
@@ -513,12 +513,12 @@ pub struct FilesUploadBeginResult {
     pub urls: Vec<String>,
 }
 
-/// `files.upload.chunk`: an item's next bytes, when HTTP does not work.
+/// `file.upload.chunk`: an item's next bytes, when HTTP does not work.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesUploadChunkParams {
     pub op: String,
-    /// The item's index in `files.upload.begin`'s `items`.
+    /// The item's index in `file.upload.begin`'s `items`.
     pub item: u32,
     /// The bytes of the item sent before these; `0` starts it.
     pub offset: u64,
@@ -526,7 +526,7 @@ pub struct FilesUploadChunkParams {
     pub data: String,
 }
 
-/// `files.upload.finish`: puts one item in place once all its bytes came.
+/// `file.upload.finish`: puts one item in place once all its bytes came.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesUploadFinishParams {
@@ -554,7 +554,7 @@ pub enum FilesConflictChoice {
     Skip,
 }
 
-/// `files.op.resolve`: the answer to the conflict an operation waits on.
+/// `file.op.resolve`: the answer to the conflict an operation waits on.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesOpResolveParams {
@@ -565,14 +565,14 @@ pub struct FilesOpResolveParams {
     pub all: bool,
 }
 
-/// `files.op.cancel`.
+/// `file.op.cancel`.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilesOpRef {
     pub op: String,
 }
 
-/// `files.ops`: the operations running, and those that ended in the last
+/// `file.op.list`: the operations running, and those that ended in the last
 /// hour.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -598,7 +598,7 @@ pub enum FilesOpKind {
 #[serde(rename_all = "snake_case")]
 pub enum FilesOpState {
     Running,
-    /// Waiting on `files.op.resolve` for [`FilesOp::conflict`].
+    /// Waiting on `file.op.resolve` for [`FilesOp::conflict`].
     Conflict,
     /// Every item is in place, skipped, or failed.
     Done,
@@ -636,8 +636,8 @@ pub struct FilesOpFailure {
     pub error: String,
 }
 
-/// A copy, move, or upload, as `files.ops` lists it and
-/// `files.op.changed` announces it.
+/// A copy, move, or upload, as `file.op.list` lists it and
+/// `file.op.changed` announces it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesOp {
     /// `fop_` and 12 hex digits.
@@ -670,7 +670,7 @@ pub struct FilesOp {
     pub ended_at: Option<jiff::Timestamp>,
 }
 
-/// The answer to `files.upload.chunk`, `files.op.resolve`, and
-/// `files.op.cancel`.
+/// The answer to `file.upload.chunk`, `file.op.resolve`, and
+/// `file.op.cancel`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct FilesAck {}

@@ -19,15 +19,15 @@ use crate::{
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
-pub const WEBHOOKS_LIST_METHOD: &str = "webhooks.list";
-pub const WEBHOOKS_CREATE_METHOD: &str = "webhooks.create";
-pub const WEBHOOKS_UPDATE_METHOD: &str = "webhooks.update";
-pub const WEBHOOKS_DELETE_METHOD: &str = "webhooks.delete";
-pub const WEBHOOKS_ROTATE_METHOD: &str = "webhooks.rotate";
-pub const WEBHOOKS_SECRET_METHOD: &str = "webhooks.secret";
-pub const WEBHOOKS_EVENT_METHOD: &str = "webhooks.event";
-pub const WEBHOOKS_TEST_METHOD: &str = "webhooks.test";
-pub const WEBHOOKS_CHANGED_METHOD: &str = "webhooks.changed";
+pub const WEBHOOK_LIST_METHOD: &str = "webhook.list";
+pub const WEBHOOK_CREATE_METHOD: &str = "webhook.create";
+pub const WEBHOOK_UPDATE_METHOD: &str = "webhook.update";
+pub const WEBHOOK_DELETE_METHOD: &str = "webhook.delete";
+pub const WEBHOOK_ROTATE_METHOD: &str = "webhook.rotate";
+pub const WEBHOOK_SECRET_METHOD: &str = "webhook.secret";
+pub const WEBHOOK_EVENT_METHOD: &str = "webhook.event";
+pub const WEBHOOK_TEST_METHOD: &str = "webhook.test";
+pub const WEBHOOK_CHANGED_METHOD: &str = "webhook.changed";
 
 /// The most bytes a webhook's prompt may have.
 pub const WEBHOOK_PROMPT_MAX_BYTES: usize = 32 * 1024;
@@ -274,7 +274,7 @@ pub enum WebhookSignatureEncoding {
 /// A webhook's check as commands set it and reads show it. `secret` is
 /// the secret, or the bearer token, on a create or an update; the daemon
 /// makes one when it is omitted and never returns it here (see
-/// `webhooks.secret`). `header`, `encoding`, and `prefix` belong to
+/// `webhook.secret`). `header`, `encoding`, and `prefix` belong to
 /// `hmac_sha256` only.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct WebhookVerify {
@@ -347,7 +347,7 @@ crate::open_enum!(tagged WebhookEventOutcome, tag = "kind", {
 pub struct WebhookEvent {
     pub id: String,
     pub received_at: Timestamp,
-    /// A test event (`webhooks.test`), which skipped the checks and limits
+    /// A test event (`webhook.test`), which skipped the checks and limits
     /// and counts toward no failure.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
@@ -654,7 +654,7 @@ pub struct WebhookDeleteParams {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct WebhookDeleteResult {}
 
-/// What `webhooks.rotate` replaces.
+/// What `webhook.rotate` replaces.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WebhookRotate {
@@ -742,7 +742,7 @@ pub struct WebhookTestResult {
 }
 
 /// A webhook was created, changed, received an event, or was deleted;
-/// refetch `webhooks.list`.
+/// refetch `webhook.list`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct WebhooksChangedNotification {}
 

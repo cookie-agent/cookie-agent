@@ -1,7 +1,7 @@
 {
   "$defs": {
     "WebhookRotate": {
-      "description": "What `webhooks.rotate` replaces.",
+      "description": "What `webhook.rotate` replaces.",
       "oneOf": [
         {
           "const": "url",

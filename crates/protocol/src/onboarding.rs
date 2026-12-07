@@ -70,15 +70,6 @@ pub struct OnboardingModelEntry {
 /// The most entries a model field's list holds.
 pub const MAX_ONBOARDING_MODEL_ENTRIES: usize = 32;
 
-/// A model and its variant as the configuration holds them: `variant`
-/// absent means the model's default variant, `base` its base variant.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-pub struct OnboardingModel {
-    pub model: ModelKey,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variant: Option<ConfiguredVariantRef>,
-}
-
 /// Whether the daemon is set up: the result of `onboarding.get` and the
 /// payload of `onboarding.changed`. Computed from the live configuration and
 /// runtime; nothing is stored for it.
@@ -91,27 +82,20 @@ pub struct OnboardingStatus {
     /// The providers that offer at least one available model, sorted.
     #[schemars(length(max = 4096))]
     pub providers_connected: Vec<ProviderId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_model: Option<OnboardingModel>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub small_model: Option<OnboardingModel>,
-    /// `utility_model` (client protocol 1.56.0).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub utility_model: Option<OnboardingModel>,
-    /// `default_model` as configured, a list of one for a single model, its
-    /// references to other fields kept; absent when unset (client protocol
-    /// 1.69.0). `default_model` above is the first model it reaches.
+    /// `default_model` as configured, in fallback order, a list of one for
+    /// a single model, its references to other fields kept; absent when
+    /// unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub default_model_list: Option<Vec<OnboardingModelEntry>>,
-    /// `small_model` as configured, like `default_model_list`.
+    pub default_model: Option<Vec<OnboardingModelEntry>>,
+    /// `small_model` as configured, like `default_model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub small_model_list: Option<Vec<OnboardingModelEntry>>,
-    /// `utility_model` as configured, like `default_model_list`.
+    pub small_model: Option<Vec<OnboardingModelEntry>>,
+    /// `utility_model` as configured, like `default_model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub utility_model_list: Option<Vec<OnboardingModelEntry>>,
+    pub utility_model: Option<Vec<OnboardingModelEntry>>,
     /// The two ways to set the daemon up, each with whether it is done
     /// (client protocol 1.74.0, `docs/site/specs/acp-onboarding.md`
     /// section 2). While the ACP path is complete, `missing` no longer lists
@@ -315,50 +299,24 @@ pub const ACP_CHECK_METHOD: &str = "acp.check";
 #[serde(deny_unknown_fields)]
 pub struct OnboardingGetParams {}
 
-/// A model value as `config.toml` takes it: a model key, or
-/// `{ model, variant }`.
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum OnboardingModelInput {
-    Key(ModelKey),
-    Table(OnboardingModelTable),
-}
-
-/// The table form of [`OnboardingModelInput`].
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OnboardingModelTable {
-    pub model: ModelKey,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variant: Option<ConfiguredVariantRef>,
-}
-
 /// `onboarding.run`: sets the model fields given, as one change. Refused with `onboarding_incomplete`, writing
 /// nothing, when the daemon would not be set up afterwards.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct OnboardingRunParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_model: Option<OnboardingModelInput>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub small_model: Option<OnboardingModelInput>,
-    /// `utility_model` (client protocol 1.56.0).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub utility_model: Option<OnboardingModelInput>,
-    /// `default_model` as a fallback list, in order (client protocol
-    /// 1.69.0); refused beside `default_model`. A list of one is written as
-    /// the entry alone.
+    /// `default_model` as a fallback list, in order. A list of one is
+    /// written as the entry alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub default_model_list: Option<Vec<OnboardingModelEntry>>,
-    /// `small_model` as a fallback list, like `default_model_list`.
+    pub default_model: Option<Vec<OnboardingModelEntry>>,
+    /// `small_model`, like `default_model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub small_model_list: Option<Vec<OnboardingModelEntry>>,
-    /// `utility_model` as a fallback list, like `default_model_list`.
+    pub small_model: Option<Vec<OnboardingModelEntry>>,
+    /// `utility_model`, like `default_model`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 32))]
-    pub utility_model_list: Option<Vec<OnboardingModelEntry>>,
+    pub utility_model: Option<Vec<OnboardingModelEntry>>,
     /// ACP agents to declare (client protocol 1.74.0); a declaration of the
     /// same ID at the same place is replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]

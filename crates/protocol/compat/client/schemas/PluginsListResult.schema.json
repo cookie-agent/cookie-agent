@@ -10,7 +10,7 @@
           "type": "integer"
         },
         "has_settings": {
-          "description": "The plugin declared a settings form (client protocol 1.81.0), which\n`plugins.settings.get` returns.",
+          "description": "The plugin declared a settings form (client protocol 1.81.0), which\n`plugin.settings.get` returns.",
           "type": "boolean"
         },
         "hooks": {
@@ -118,7 +118,7 @@
         },
         {
           "const": "failed",
-          "description": "Every start attempt failed; `plugins.restart` tries again.",
+          "description": "Every start attempt failed; `plugin.restart` tries again.",
           "type": "string"
         },
         {

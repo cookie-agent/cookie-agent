@@ -12,7 +12,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.customize",
+      "method": "agent.customize",
       "params": "AgentDocumentParams",
       "params_role": "command",
       "result": "AgentDocumentResult"
@@ -20,7 +20,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.documents",
+      "method": "agent.documents",
       "params": "AgentsDocumentsParams",
       "params_role": "command",
       "result": "AgentsDocumentsResult"
@@ -28,7 +28,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.replace",
+      "method": "agent.replace",
       "params": "AgentDocumentParams",
       "params_role": "command",
       "result": "AgentDocumentResult"
@@ -36,7 +36,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.reset",
+      "method": "agent.reset",
       "params": "AgentDocumentParams",
       "params_role": "command",
       "result": "AgentDocumentResult"
@@ -44,7 +44,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.resolved",
+      "method": "agent.resolved",
       "params": "AgentsResolvedParams",
       "params_role": "command",
       "result": "AgentsResolvedResult"
@@ -52,7 +52,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.set_enabled",
+      "method": "agent.set_enabled",
       "params": "AgentsSetEnabledParams",
       "params_role": "command",
       "result": "AgentDocumentResult"
@@ -60,7 +60,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "agents.update",
+      "method": "agent.update",
       "params": "AgentsUpdateParams",
       "params_role": "command",
       "result": "AgentsUpdateResult"
@@ -138,6 +138,14 @@
       "result": "ArtifactUploadFinishResult"
     },
     {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "asset.changed",
+      "params": "AssetsChangedNotification",
+      "params_role": "information",
+      "result": null
+    },
+    {
       "direction": "to_daemon",
       "kind": "request",
       "method": "asset.delete",
@@ -152,6 +160,14 @@
       "params": "AssetGetParams",
       "params_role": "command",
       "result": "AssetGetResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "asset.list",
+      "params": "AssetsListParams",
+      "params_role": "command",
+      "result": "AssetsListResult"
     },
     {
       "direction": "to_daemon",
@@ -180,34 +196,18 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "asset.search",
+      "params": "AssetsSearchParams",
+      "params_role": "command",
+      "result": "AssetsSearchResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "asset.thumbnail",
       "params": "AssetThumbnailParams",
       "params_role": "command",
       "result": "AssetThumbnailResult"
-    },
-    {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "assets.changed",
-      "params": "AssetsChangedNotification",
-      "params_role": "information",
-      "result": null
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "assets.list",
-      "params": "AssetsListParams",
-      "params_role": "command",
-      "result": "AssetsListResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "assets.search",
-      "params": "AssetsSearchParams",
-      "params_role": "command",
-      "result": "AssetsSearchResult"
     },
     {
       "direction": "to_daemon",
@@ -242,6 +242,22 @@
       "result": null
     },
     {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "catalog.changed",
+      "params": "RuntimeChangedNotification",
+      "params_role": "information",
+      "result": null
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "catalog.get",
+      "params": "RuntimeSnapshotGetParams",
+      "params_role": "command",
+      "result": "RuntimeSnapshotResult"
+    },
+    {
       "direction": "to_daemon",
       "kind": "request",
       "method": "client.presence",
@@ -260,7 +276,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "config.get",
+      "method": "config.read",
       "params": "ConfigGetParams",
       "params_role": "command",
       "result": "ConfigGetResult"
@@ -284,7 +300,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "crons.changed",
+      "method": "cron.changed",
       "params": "CronsChangedNotification",
       "params_role": "information",
       "result": null
@@ -292,7 +308,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "crons.create",
+      "method": "cron.create",
       "params": "CronCreateParams",
       "params_role": "command",
       "result": "CronJobResult"
@@ -300,7 +316,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "crons.delete",
+      "method": "cron.delete",
       "params": "CronDeleteParams",
       "params_role": "command",
       "result": "CronDeleteResult"
@@ -308,7 +324,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "crons.list",
+      "method": "cron.list",
       "params": "CronsListParams",
       "params_role": "command",
       "result": "CronsListResult"
@@ -316,7 +332,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "crons.run",
+      "method": "cron.run",
       "params": "CronRunParams",
       "params_role": "command",
       "result": "CronRunResult"
@@ -324,7 +340,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "crons.update",
+      "method": "cron.update",
       "params": "CronUpdateParams",
       "params_role": "command",
       "result": "CronJobResult"
@@ -364,6 +380,22 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "event.page",
+      "params": "EventsPageParams",
+      "params_role": "command",
+      "result": "EventsPageResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "event.plugin",
+      "params": "ExtensionBusEventParams",
+      "params_role": "information",
+      "result": null
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "event.read",
       "params": "EventReadParams",
       "params_role": "command",
@@ -372,23 +404,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "events.page",
-      "params": "EventsPageParams",
-      "params_role": "command",
-      "result": "EventsPageResult"
-    },
-    {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "events.plugin",
-      "params": "ExtensionBusEventParams",
-      "params_role": "information",
-      "result": null
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "events.subscribe",
+      "method": "event.subscribe",
       "params": "EventsSubscribeParams",
       "params_role": "command",
       "result": "EventsSubscribeResult"
@@ -396,7 +412,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "events.subscription",
+      "method": "event.subscription",
       "params": "EventSubscriptionMessage",
       "params_role": "information",
       "result": null
@@ -404,7 +420,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "events.unsubscribe",
+      "method": "event.unsubscribe",
       "params": "EventsUnsubscribeParams",
       "params_role": "command",
       "result": "EventsUnsubscribeResult"
@@ -412,7 +428,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.copy",
+      "method": "file.copy",
       "params": "FilesCopyParams",
       "params_role": "command",
       "result": "FilesOpResult"
@@ -420,71 +436,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.list",
-      "params": "FilesListParams",
-      "params_role": "command",
-      "result": "FilesListResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.mkdir",
-      "params": "FilesMkdirParams",
-      "params_role": "command",
-      "result": "FilesMkdirResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.move",
-      "params": "FilesCopyParams",
-      "params_role": "command",
-      "result": "FilesOpResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.op.cancel",
-      "params": "FilesOpRef",
-      "params_role": "command",
-      "result": "FilesAck"
-    },
-    {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "files.op.changed",
-      "params": "FilesOp",
-      "params_role": "information",
-      "result": null
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.op.resolve",
-      "params": "FilesOpResolveParams",
-      "params_role": "command",
-      "result": "FilesAck"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.ops",
-      "params": "FilesOpsParams",
-      "params_role": "command",
-      "result": "FilesOpsResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.read",
-      "params": "FilesReadParams",
-      "params_role": "command",
-      "result": "FilesReadResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "files.remove",
+      "method": "file.delete",
       "params": "FilesRemoveParams",
       "params_role": "command",
       "result": "FilesRemoveResult"
@@ -492,7 +444,71 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.rename",
+      "method": "file.list",
+      "params": "FilesListParams",
+      "params_role": "command",
+      "result": "FilesListResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.mkdir",
+      "params": "FilesMkdirParams",
+      "params_role": "command",
+      "result": "FilesMkdirResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.move",
+      "params": "FilesCopyParams",
+      "params_role": "command",
+      "result": "FilesOpResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.op.cancel",
+      "params": "FilesOpRef",
+      "params_role": "command",
+      "result": "FilesAck"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "file.op.changed",
+      "params": "FilesOp",
+      "params_role": "information",
+      "result": null
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.op.list",
+      "params": "FilesOpsParams",
+      "params_role": "command",
+      "result": "FilesOpsResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.op.resolve",
+      "params": "FilesOpResolveParams",
+      "params_role": "command",
+      "result": "FilesAck"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.read",
+      "params": "FilesReadParams",
+      "params_role": "command",
+      "result": "FilesReadResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "file.rename",
       "params": "FilesRenameParams",
       "params_role": "command",
       "result": "FilesRenameResult"
@@ -500,7 +516,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.save_asset",
+      "method": "file.save_asset",
       "params": "FilesSaveAssetParams",
       "params_role": "command",
       "result": "FilesSaveAssetResult"
@@ -508,7 +524,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.upload.begin",
+      "method": "file.upload.begin",
       "params": "FilesUploadBeginParams",
       "params_role": "command",
       "result": "FilesUploadBeginResult"
@@ -516,7 +532,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.upload.chunk",
+      "method": "file.upload.chunk",
       "params": "FilesUploadChunkParams",
       "params_role": "command",
       "result": "FilesAck"
@@ -524,7 +540,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.upload.finish",
+      "method": "file.upload.finish",
       "params": "FilesUploadFinishParams",
       "params_role": "command",
       "result": "FilesUploadItemResult"
@@ -532,7 +548,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.urls",
+      "method": "file.urls",
       "params": "FilesUrlsParams",
       "params_role": "command",
       "result": "FilesUrlsResult"
@@ -540,10 +556,18 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "files.write",
+      "method": "file.write",
       "params": "FilesWriteParams",
       "params_role": "command",
       "result": "FilesWriteResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "forward.changed",
+      "params": "ForwardsChangedNotification",
+      "params_role": "information",
+      "result": null
     },
     {
       "direction": "to_daemon",
@@ -564,34 +588,18 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "forward.list",
+      "params": "ForwardsListParams",
+      "params_role": "command",
+      "result": "ForwardsListResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "forward.update",
       "params": "ForwardUpdateParams",
       "params_role": "command",
       "result": "ForwardResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "forward_share.create",
-      "params": "ForwardShareCreateParams",
-      "params_role": "command",
-      "result": "ForwardShareResult"
-    },
-    {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "forwards.changed",
-      "params": "ForwardsChangedNotification",
-      "params_role": "information",
-      "result": null
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "forwards.list",
-      "params": "ForwardsListParams",
-      "params_role": "command",
-      "result": "ForwardsListResult"
     },
     {
       "direction": "to_daemon",
@@ -604,7 +612,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.assign",
+      "method": "machine.assign",
       "params": "MachinesAssignParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -612,7 +620,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "machines.changed",
+      "method": "machine.changed",
       "params": "MachinesChangedNotification",
       "params_role": "information",
       "result": null
@@ -620,7 +628,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.forget",
+      "method": "machine.delete",
       "params": "MachinesForgetParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -628,15 +636,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.forget_runtime",
-      "params": "MachinesForgetRuntimeParams",
-      "params_role": "command",
-      "result": "MachinesListResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "machines.list",
+      "method": "machine.list",
       "params": "MachinesListParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -644,7 +644,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.merge",
+      "method": "machine.merge",
       "params": "MachinesMergeParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -652,7 +652,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.rename",
+      "method": "machine.rename",
       "params": "MachinesRenameParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -660,7 +660,15 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.runtime_token",
+      "method": "machine.runtime.delete",
+      "params": "MachinesForgetRuntimeParams",
+      "params_role": "command",
+      "result": "MachinesListResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "machine.runtime_token",
       "params": "MachinesRuntimeTokenParams",
       "params_role": "command",
       "result": "MachinesRuntimeTokenResult"
@@ -668,7 +676,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "machines.unassign",
+      "method": "machine.unassign",
       "params": "MachinesUnassignParams",
       "params_role": "command",
       "result": "MachinesListResult"
@@ -708,7 +716,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "mcp.server.add",
+      "method": "mcp.server.create",
       "params": "McpServerAddParams",
       "params_role": "command",
       "result": "McpServerMutationResult"
@@ -716,8 +724,8 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "mcp.server.edit",
-      "params": "McpServerEditParams",
+      "method": "mcp.server.delete",
+      "params": "McpServerNameParams",
       "params_role": "command",
       "result": "McpServerMutationResult"
     },
@@ -748,14 +756,6 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "mcp.server.remove",
-      "params": "McpServerNameParams",
-      "params_role": "command",
-      "result": "McpServerMutationResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
       "method": "mcp.server.rename",
       "params": "McpServerRenameParams",
       "params_role": "command",
@@ -766,6 +766,14 @@
       "kind": "request",
       "method": "mcp.server.set_enabled",
       "params": "McpServerSetEnabledParams",
+      "params_role": "command",
+      "result": "McpServerMutationResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "mcp.server.update",
+      "params": "McpServerEditParams",
       "params_role": "command",
       "result": "McpServerMutationResult"
     },
@@ -812,7 +820,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "notifications.changed",
+      "method": "notification.changed",
       "params": "NotificationsChangedNotification",
       "params_role": "information",
       "result": null
@@ -820,7 +828,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "notifications.get",
+      "method": "notification.get",
       "params": "NotificationsGetParams",
       "params_role": "command",
       "result": "NotificationsGetResult"
@@ -828,7 +836,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "notifications.subscribe",
+      "method": "notification.subscribe",
       "params": "NotificationsSubscribeParams",
       "params_role": "command",
       "result": "NotificationsSubscribeResult"
@@ -836,7 +844,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "notifications.test",
+      "method": "notification.test",
       "params": "NotificationsTestParams",
       "params_role": "command",
       "result": "NotificationsTestResult"
@@ -844,7 +852,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "notifications.unsubscribe",
+      "method": "notification.unsubscribe",
       "params": "NotificationsUnsubscribeParams",
       "params_role": "command",
       "result": "NotificationsUnsubscribeResult"
@@ -876,7 +884,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "plugins.changed",
+      "method": "plugin.changed",
       "params": "PluginsChangedNotification",
       "params_role": "information",
       "result": null
@@ -884,7 +892,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "plugins.list",
+      "method": "plugin.list",
       "params": "PluginsListParams",
       "params_role": "command",
       "result": "PluginsListResult"
@@ -892,7 +900,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "plugins.restart",
+      "method": "plugin.restart",
       "params": "PluginsRestartParams",
       "params_role": "command",
       "result": "PluginsRestartResult"
@@ -900,7 +908,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "plugins.settings.get",
+      "method": "plugin.settings.get",
       "params": "PluginsSettingsGetParams",
       "params_role": "command",
       "result": "PluginsSettingsGetResult"
@@ -908,10 +916,18 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "plugins.settings.set",
+      "method": "plugin.settings.set",
       "params": "PluginsSettingsSetParams",
       "params_role": "command",
       "result": "PluginsSettingsSetResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "project.changed",
+      "params": "ProjectsChangedNotification",
+      "params_role": "information",
+      "result": null
     },
     {
       "direction": "to_daemon",
@@ -940,26 +956,18 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "project.update",
-      "params": "ProjectUpdateParams",
+      "method": "project.list",
+      "params": "ProjectsListParams",
       "params_role": "command",
-      "result": "ProjectResult"
-    },
-    {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "projects.changed",
-      "params": "ProjectsChangedNotification",
-      "params_role": "information",
-      "result": null
+      "result": "ProjectsListResult"
     },
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "projects.list",
-      "params": "ProjectsListParams",
+      "method": "project.update",
+      "params": "ProjectUpdateParams",
       "params_role": "command",
-      "result": "ProjectsListResult"
+      "result": "ProjectResult"
     },
     {
       "direction": "to_daemon",
@@ -1034,33 +1042,9 @@
       "result": "RunToolBackgroundResult"
     },
     {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "runtime.changed",
-      "params": "RuntimeChangedNotification",
-      "params_role": "information",
-      "result": null
-    },
-    {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtime.snapshot.get",
-      "params": "RuntimeSnapshotGetParams",
-      "params_role": "command",
-      "result": "RuntimeSnapshotResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "runtimes.agents.list",
-      "params": "RuntimesAgentsListParams",
-      "params_role": "command",
-      "result": "RuntimesAgentsResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "runtimes.agents.remove",
+      "method": "runtime.agent.delete",
       "params": "RuntimesAgentsRemoveParams",
       "params_role": "command",
       "result": "RuntimesAgentsResult"
@@ -1068,7 +1052,15 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.agents.rename",
+      "method": "runtime.agent.list",
+      "params": "RuntimesAgentsListParams",
+      "params_role": "command",
+      "result": "RuntimesAgentsResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "runtime.agent.rename",
       "params": "RuntimesAgentsRenameParams",
       "params_role": "command",
       "result": "RuntimesAgentsRenameResult"
@@ -1076,7 +1068,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.agents.set",
+      "method": "runtime.agent.set",
       "params": "RuntimesAgentsSetParams",
       "params_role": "command",
       "result": "RuntimesAgentsResult"
@@ -1084,7 +1076,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "runtimes.changed",
+      "method": "runtime.changed",
       "params": "RuntimesChangedNotification",
       "params_role": "information",
       "result": null
@@ -1092,7 +1084,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.connect",
+      "method": "runtime.connect",
       "params": "RuntimesConnectParams",
       "params_role": "command",
       "result": "RuntimesConnectResult"
@@ -1100,7 +1092,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.disconnect",
+      "method": "runtime.disconnect",
       "params": "RuntimesConnectParams",
       "params_role": "command",
       "result": "RuntimesConnectResult"
@@ -1108,7 +1100,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.groups",
+      "method": "runtime.groups",
       "params": "RuntimeGroupsParams",
       "params_role": "command",
       "result": "RuntimeGroupsResult"
@@ -1116,7 +1108,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.list",
+      "method": "runtime.list",
       "params": "RuntimesListParams",
       "params_role": "command",
       "result": "RuntimesListResult"
@@ -1124,7 +1116,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "runtimes.reconnect",
+      "method": "runtime.reconnect",
       "params": "RuntimesReconnectParams",
       "params_role": "command",
       "result": "RuntimesReconnectResult"
@@ -1140,7 +1132,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "session.background.forget",
+      "method": "session.background.delete",
       "params": "SessionBackgroundForgetParams",
       "params_role": "command",
       "result": "SessionBackgroundForgetResult"
@@ -1160,6 +1152,14 @@
       "params": "SessionBackgroundStopParams",
       "params_role": "command",
       "result": "SessionBackgroundStopResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
+      "method": "session.changed",
+      "params": "SessionsChangedNotification",
+      "params_role": "information",
+      "result": null
     },
     {
       "direction": "to_daemon",
@@ -1284,6 +1284,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "session.permission.set_mode",
+      "params": "SessionSetPermissionModeParams",
+      "params_role": "command",
+      "result": "SessionSetPermissionModeResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "session.pin.set",
       "params": "SessionPinSetParams",
       "params_role": "command",
@@ -1348,7 +1356,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "session.runtimes.list",
+      "method": "session.runtime.list",
       "params": "SessionRuntimesListParams",
       "params_role": "command",
       "result": "RuntimesListResult"
@@ -1360,14 +1368,6 @@
       "params": "SessionSelectModelParams",
       "params_role": "command",
       "result": "SessionSelectModelResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "session.set_permission_mode",
-      "params": "SessionSetPermissionModeParams",
-      "params_role": "command",
-      "result": "SessionSetPermissionModeResult"
     },
     {
       "direction": "to_daemon",
@@ -1404,14 +1404,6 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "session.tree_usage",
-      "params": "SessionUsageParams",
-      "params_role": "command",
-      "result": "SessionTreeUsageResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
       "method": "session.unread.set",
       "params": "SessionUnreadSetParams",
       "params_role": "command",
@@ -1426,26 +1418,10 @@
       "result": "SessionUsageResult"
     },
     {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "session_share.create",
-      "params": "SessionShareCreateParams",
-      "params_role": "command",
-      "result": "SessionShareResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "session_share.update",
-      "params": "SessionShareUpdateParams",
-      "params_role": "command",
-      "result": "SessionShareResult"
-    },
-    {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "sessions.changed",
-      "params": "SessionsChangedNotification",
+      "method": "share.changed",
+      "params": "SharesChangedNotification",
       "params_role": "information",
       "result": null
     },
@@ -1460,10 +1436,26 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "share.list",
+      "params": "SharesListParams",
+      "params_role": "command",
+      "result": "SharesListResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "share.revoke",
       "params": "ShareRevokeParams",
       "params_role": "command",
       "result": "ShareRevokeResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "share.revoke_all",
+      "params": "SharesRevokeAllParams",
+      "params_role": "command",
+      "result": "SharesRevokeAllResult"
     },
     {
       "direction": "to_daemon",
@@ -1474,41 +1466,9 @@
       "result": "ShareUpdateResult"
     },
     {
-      "direction": "from_daemon",
-      "kind": "notification",
-      "method": "shares.changed",
-      "params": "SharesChangedNotification",
-      "params_role": "information",
-      "result": null
-    },
-    {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "shares.list",
-      "params": "SharesListParams",
-      "params_role": "command",
-      "result": "SharesListResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "shares.revoke_all",
-      "params": "SharesRevokeAllParams",
-      "params_role": "command",
-      "result": "SharesRevokeAllResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "skills.get",
-      "params": "SkillsGetParams",
-      "params_role": "command",
-      "result": "SkillsGetResult"
-    },
-    {
-      "direction": "to_daemon",
-      "kind": "request",
-      "method": "skills.list",
+      "method": "skill.list",
       "params": "SkillsListParams",
       "params_role": "command",
       "result": "SkillsListResult"
@@ -1516,7 +1476,15 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "skills.update",
+      "method": "skill.read",
+      "params": "SkillsGetParams",
+      "params_role": "command",
+      "result": "SkillsGetResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "skill.update",
       "params": "SkillsUpdateParams",
       "params_role": "command",
       "result": "SkillsUpdateResult"
@@ -1580,7 +1548,7 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
-      "method": "webhooks.changed",
+      "method": "webhook.changed",
       "params": "WebhooksChangedNotification",
       "params_role": "information",
       "result": null
@@ -1588,7 +1556,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.create",
+      "method": "webhook.create",
       "params": "WebhookCreateParams",
       "params_role": "command",
       "result": "WebhookResult"
@@ -1596,7 +1564,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.delete",
+      "method": "webhook.delete",
       "params": "WebhookDeleteParams",
       "params_role": "command",
       "result": "WebhookDeleteResult"
@@ -1604,7 +1572,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.event",
+      "method": "webhook.event",
       "params": "WebhookEventParams",
       "params_role": "command",
       "result": "WebhookEventResult"
@@ -1612,7 +1580,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.list",
+      "method": "webhook.list",
       "params": "WebhooksListParams",
       "params_role": "command",
       "result": "WebhooksListResult"
@@ -1620,7 +1588,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.rotate",
+      "method": "webhook.rotate",
       "params": "WebhookRotateParams",
       "params_role": "command",
       "result": "WebhookResult"
@@ -1628,7 +1596,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.secret",
+      "method": "webhook.secret",
       "params": "WebhookSecretParams",
       "params_role": "command",
       "result": "WebhookSecretResult"
@@ -1636,7 +1604,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.test",
+      "method": "webhook.test",
       "params": "WebhookTestParams",
       "params_role": "command",
       "result": "WebhookTestResult"
@@ -1644,7 +1612,7 @@
     {
       "direction": "to_daemon",
       "kind": "request",
-      "method": "webhooks.update",
+      "method": "webhook.update",
       "params": "WebhookUpdateParams",
       "params_role": "command",
       "result": "WebhookResult"

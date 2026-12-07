@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.ops`: the operations running, and those that ended in the last\nhour.",
+  "description": "`file.op.list`: the operations running, and those that ended in the last\nhour.",
   "title": "FilesOpsParams",
   "type": "object"
 }

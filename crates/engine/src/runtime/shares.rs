@@ -1,13 +1,12 @@
 //! The engine's share link requests (`docs/site/specs/share-links.md`): the
-//! client methods `shares.list`, `share.create`, `share.update`,
-//! `share.revoke`, and `shares.revoke_all`, what the daemon's `/s/` route
+//! client methods `share.list`, `share.create`, `share.update`,
+//! `share.revoke`, and `share.revoke_all`, what the daemon's `/s/` route
 //! asks of a link, and the links' removal with their assets.
 
 use cookie_agent_protocol::{
-    Asset, AssetStore, ForwardShare, ForwardShareCreateParams, ForwardShareResult, RunId,
-    SHARE_DEFAULT_LABEL, SessionId, SessionOrigin, SessionShare, SessionShareCreateParams,
-    SessionShareResult, SessionShareUpdateParams, Share, ShareCreateParams, ShareCreateResult,
-    ShareCreated, ShareId, ShareRevokeParams, ShareRevokeResult, ShareUpdateParams,
+    AnyShare, Asset, AssetStore, ForwardShare, RunId, SHARE_DEFAULT_LABEL, SessionId,
+    SessionOrigin, SessionShare, Share, ShareCreateParams, ShareCreateResult, ShareCreated,
+    ShareId, ShareRevokeParams, ShareRevokeResult, ShareTarget as WireTarget, ShareUpdateParams,
     ShareUpdateResult, SharesListParams, SharesListResult, SharesRevokeAllParams,
     SharesRevokeAllResult, is_share_label,
 };
@@ -122,7 +121,7 @@ impl Engine {
             id: record.id.clone(),
             path: format!("{}{}", cookie_agent_protocol::SHARE_PATH_PREFIX, record.id),
             url: base.map(|base| cookie_agent_protocol::share_url(base, &record.id)),
-            session_id: *session,
+            session: *session,
             title: meta.title.map(|title| title.as_str().to_owned()),
             label: label.clone(),
             can_send: *can_send,
@@ -157,7 +156,7 @@ impl Engine {
             .map_err(|error| ShareError::Store(format!("the request did not finish: {error}")))?
     }
 
-    /// `shares.list`: the live links, newest first. A link whose asset is
+    /// `share.list`: the live links, newest first. A link whose asset is
     /// gone is removed here.
     pub async fn list_shares(
         &self,
@@ -194,7 +193,7 @@ impl Engine {
                         && let Some(share) = engine.session_share(&record, base.as_deref())
                         && params
                             .session
-                            .is_none_or(|session| session == share.session_id)
+                            .is_none_or(|session| session == share.session)
                     {
                         sessions.push(share);
                     }
@@ -233,40 +232,72 @@ impl Engine {
         &self,
         params: ShareCreateParams,
     ) -> Result<ShareCreateResult, EngineError> {
+        let now = jiff::Timestamp::now();
+        let expires_at = cookie_agent_protocol::share_expiry(params.expires_in_hours, now)
+            .map_err(|_| ShareError::InvalidExpiry)?;
         let created = ShareCreated {
-            at: jiff::Timestamp::now(),
+            at: now,
             session: None,
             agent: None,
         };
-        self.shares_blocking(move |engine| engine.make_share(params, created))
-            .await
+        let reuse = params.reuse;
+        match params.target {
+            WireTarget::Asset { store, asset } => self
+                .shares_blocking(move |engine| {
+                    engine.make_share(&store, asset, expires_at, reuse, created)
+                })
+                .await
+                .map(|(share, created)| ShareCreateResult {
+                    share: AnyShare::Asset(share),
+                    created,
+                }),
+            WireTarget::Forward { forward } => self
+                .make_forward_share(forward, expires_at, reuse, created)
+                .await
+                .map(|(share, created)| ShareCreateResult {
+                    share: AnyShare::Forward(share),
+                    created,
+                }),
+            WireTarget::Session {
+                session,
+                label,
+                can_send,
+            } => {
+                if reuse {
+                    return Err(ShareError::Inapplicable("reuse").into());
+                }
+                self.shares_blocking(move |engine| {
+                    engine.make_session_share(session, label, can_send, expires_at, created)
+                })
+                .await
+                .map(|share| ShareCreateResult {
+                    share: AnyShare::Session(share),
+                    created: true,
+                })
+            }
+        }
     }
 
-    /// Makes a link for `params`, or with `reuse` returns the asset's
-    /// newest live one. Blocking.
+    /// Makes a link to asset `asset` of `store`, or with `reuse` returns
+    /// the asset's newest live one, and whether it is new. Blocking.
     pub(crate) fn make_share(
         &self,
-        params: ShareCreateParams,
+        store: &AssetStore,
+        asset: cookie_agent_protocol::AssetId,
+        expires_at: Option<jiff::Timestamp>,
+        reuse: bool,
         created: ShareCreated,
-    ) -> Result<ShareCreateResult, EngineError> {
+    ) -> Result<(Share, bool), EngineError> {
         if !self.shares_enabled() {
             return Err(ShareError::Disabled.into());
         }
-        let asset = self.inner.assets.get(&params.store, params.asset)?;
+        let asset = self.inner.assets.get(store, asset)?;
         let base = self.share_base();
         let now = jiff::Timestamp::now();
-        if params.reuse
-            && let Some(record) = self.inner.shares.newest_of(asset.id, now)?
-        {
+        if reuse && let Some(record) = self.inner.shares.newest_of(asset.id, now)? {
             let share = Self::share(&record, &asset, base.as_deref())
                 .ok_or(ShareError::OtherKind(record.id))?;
-            return Ok(ShareCreateResult {
-                share,
-                created: false,
-            });
-        }
-        if params.expiry.at().is_some_and(|at| at <= now) {
-            return Err(ShareError::PastExpiry.into());
+            return Ok((share, false));
         }
         let record = ShareRecord {
             id: new_share_id()?,
@@ -276,58 +307,100 @@ impl Engine {
                 title: asset.title.clone(),
             },
             created,
-            expires_at: params.expiry.at(),
+            expires_at,
             views: 0,
             last_viewed: None,
         };
         self.inner.shares.insert(record.clone())?;
         let share = Self::share(&record, &asset, base.as_deref())
             .ok_or_else(|| ShareError::OtherKind(record.id.clone()))?;
-        Ok(ShareCreateResult {
-            share,
-            created: true,
-        })
+        Ok((share, true))
     }
 
-    /// `share.update`.
+    /// `share.update`: what `params` names is checked against the link's
+    /// kind before anything changes.
     pub async fn update_share(
         &self,
         params: ShareUpdateParams,
     ) -> Result<ShareUpdateResult, EngineError> {
+        let now = jiff::Timestamp::now();
+        let expires_at = params
+            .expires_in_hours
+            .map(|hours| cookie_agent_protocol::share_expiry(hours, now))
+            .transpose()
+            .map_err(|_| ShareError::InvalidExpiry)?;
+        if params
+            .label
+            .as_deref()
+            .is_some_and(|label| !is_share_label(label))
+        {
+            return Err(ShareError::InvalidLabel.into());
+        }
         self.shares_blocking(move |engine| {
-            let now = jiff::Timestamp::now();
-            if params
-                .expiry
-                .as_ref()
-                .and_then(cookie_agent_protocol::ShareExpiry::at)
-                .is_some_and(|at| at <= now)
-            {
-                return Err(ShareError::PastExpiry.into());
-            }
             let current = engine
                 .inner
                 .shares
                 .get(&params.share, now)?
                 .ok_or_else(|| ShareError::NotFound(params.share.clone()))?;
-            if !matches!(current.target, ShareTarget::Asset { .. }) {
-                return Err(ShareError::OtherKind(params.share).into());
+            match current.target {
+                ShareTarget::Asset { .. } | ShareTarget::Forward { .. } => {
+                    if params.label.is_some() {
+                        return Err(ShareError::Inapplicable("label").into());
+                    }
+                    if params.can_send.is_some() {
+                        return Err(ShareError::Inapplicable("can_send").into());
+                    }
+                }
+                ShareTarget::Session { .. } => {
+                    if params.title.is_some() {
+                        return Err(ShareError::Inapplicable("title").into());
+                    }
+                }
             }
             let record = engine.inner.shares.update(&params.share, now, |record| {
-                if let (Some(new), ShareTarget::Asset { title, .. }) =
-                    (params.title, &mut record.target)
-                {
-                    *title = new;
+                match &mut record.target {
+                    ShareTarget::Asset { title, .. } | ShareTarget::Forward { title, .. } => {
+                        if let Some(new) = params.title {
+                            *title = new;
+                        }
+                    }
+                    ShareTarget::Session {
+                        label, can_send, ..
+                    } => {
+                        if let Some(new) = params.label {
+                            *label = new;
+                        }
+                        if let Some(new) = params.can_send {
+                            *can_send = new;
+                        }
+                    }
                 }
-                if let Some(expiry) = &params.expiry {
-                    record.expires_at = expiry.at();
+                if let Some(expires_at) = expires_at {
+                    record.expires_at = expires_at;
                 }
             })?;
-            let Some(asset) = engine.shared_asset(&record)? else {
-                engine.inner.shares.remove(|gone| gone.id == record.id)?;
-                return Err(ShareError::NotFound(record.id).into());
-            };
-            let share = Self::share(&record, &asset, engine.share_base().as_deref())
-                .ok_or_else(|| ShareError::OtherKind(record.id.clone()))?;
+            let base = engine.share_base();
+            let share =
+                match &record.target {
+                    ShareTarget::Asset { .. } => {
+                        let Some(asset) = engine.shared_asset(&record)? else {
+                            engine.inner.shares.remove(|gone| gone.id == record.id)?;
+                            return Err(ShareError::NotFound(record.id).into());
+                        };
+                        AnyShare::Asset(
+                            Self::share(&record, &asset, base.as_deref())
+                                .ok_or_else(|| ShareError::OtherKind(record.id.clone()))?,
+                        )
+                    }
+                    ShareTarget::Session { .. } => AnyShare::Session(
+                        engine
+                            .session_share(&record, base.as_deref())
+                            .ok_or_else(|| ShareError::NotFound(record.id.clone()))?,
+                    ),
+                    ShareTarget::Forward { forward, title } => AnyShare::Forward(
+                        Self::forward_share(&record, forward, title, base.as_deref()),
+                    ),
+                };
             Ok(ShareUpdateResult { share })
         })
         .await
@@ -354,41 +427,25 @@ impl Engine {
         }
     }
 
-    /// `forward_share.create`, the user's: no rule is checked.
-    pub async fn create_forward_share(
-        &self,
-        params: ForwardShareCreateParams,
-    ) -> Result<ForwardShareResult, EngineError> {
-        self.make_forward_share(
-            params,
-            ShareCreated {
-                at: jiff::Timestamp::now(),
-                session: None,
-                agent: None,
-            },
-        )
-        .await
-    }
-
-    /// A link to web forward `params.forward`, made by `created`.
+    /// A link to web forward `forward`, made by `created`, or with `reuse`
+    /// its newest live one, and whether it is new.
     pub(crate) async fn make_forward_share(
         &self,
-        params: ForwardShareCreateParams,
+        forward: String,
+        expires_at: Option<jiff::Timestamp>,
+        reuse: bool,
         created: ShareCreated,
-    ) -> Result<ForwardShareResult, EngineError> {
+    ) -> Result<(ForwardShare, bool), EngineError> {
         self.shares_blocking(move |engine| {
             if !engine.shares_enabled() {
                 return Err(ShareError::Disabled.into());
             }
             let now = jiff::Timestamp::now();
-            if params.expiry.at().is_some_and(|at| at <= now) {
-                return Err(ShareError::PastExpiry.into());
-            }
             let forward = engine
-                .web_forward(&params.forward)
-                .ok_or_else(|| crate::forwards::ForwardError::NotFound(params.forward.clone()))?;
+                .web_forward(&forward)
+                .ok_or_else(|| crate::forwards::ForwardError::NotFound(forward.clone()))?;
             let base = engine.share_base();
-            if params.reuse {
+            if reuse {
                 let newest = engine
                     .inner
                     .shares
@@ -401,10 +458,10 @@ impl Engine {
                 if let Some(record) = newest
                     && let ShareTarget::Forward { forward, title } = &record.target
                 {
-                    return Ok(ForwardShareResult {
-                        share: Self::forward_share(&record, forward, title, base.as_deref()),
-                        created: false,
-                    });
+                    return Ok((
+                        Self::forward_share(&record, forward, title, base.as_deref()),
+                        false,
+                    ));
                 }
             }
             let title = forward
@@ -418,119 +475,54 @@ impl Engine {
                     title: title.clone(),
                 },
                 created,
-                expires_at: params.expiry.at(),
+                expires_at,
                 views: 0,
                 last_viewed: None,
             };
             engine.inner.shares.insert(record.clone())?;
-            Ok(ForwardShareResult {
-                share: Self::forward_share(&record, &forward.handle, &title, base.as_deref()),
-                created: true,
-            })
+            Ok((
+                Self::forward_share(&record, &forward.handle, &title, base.as_deref()),
+                true,
+            ))
         })
         .await
     }
 
-    /// `session_share.create`, the user's: no rule is checked.
-    pub async fn create_session_share(
+    /// A conversation share of root session `session`. Blocking.
+    fn make_session_share(
         &self,
-        params: SessionShareCreateParams,
-    ) -> Result<SessionShareResult, EngineError> {
-        self.shares_blocking(move |engine| {
-            if !engine.shares_enabled() {
-                return Err(ShareError::Disabled.into());
-            }
-            let now = jiff::Timestamp::now();
-            if params.expiry.at().is_some_and(|at| at <= now) {
-                return Err(ShareError::PastExpiry.into());
-            }
-            let label = params
-                .label
-                .unwrap_or_else(|| SHARE_DEFAULT_LABEL.to_owned());
-            if !is_share_label(&label) {
-                return Err(ShareError::InvalidLabel.into());
-            }
-            let meta = engine.session_meta(params.session)?;
-            if !matches!(meta.origin, SessionOrigin::Root) {
-                return Err(ShareError::NotRoot(params.session).into());
-            }
-            let record = ShareRecord {
-                id: new_share_id()?,
-                target: ShareTarget::Session {
-                    session: params.session,
-                    label,
-                    can_send: params.can_send,
-                },
-                created: ShareCreated {
-                    at: now,
-                    session: None,
-                    agent: None,
-                },
-                expires_at: params.expiry.at(),
-                views: 0,
-                last_viewed: None,
-            };
-            engine.inner.shares.insert(record.clone())?;
-            let share = engine
-                .session_share(&record, engine.share_base().as_deref())
-                .ok_or_else(|| ShareError::NotFound(record.id.clone()))?;
-            Ok(SessionShareResult { share })
-        })
-        .await
-    }
-
-    /// `session_share.update`.
-    pub async fn update_session_share(
-        &self,
-        params: SessionShareUpdateParams,
-    ) -> Result<SessionShareResult, EngineError> {
-        self.shares_blocking(move |engine| {
-            let now = jiff::Timestamp::now();
-            if params
-                .expiry
-                .as_ref()
-                .and_then(cookie_agent_protocol::ShareExpiry::at)
-                .is_some_and(|at| at <= now)
-            {
-                return Err(ShareError::PastExpiry.into());
-            }
-            if params
-                .label
-                .as_deref()
-                .is_some_and(|label| !is_share_label(label))
-            {
-                return Err(ShareError::InvalidLabel.into());
-            }
-            let current = engine
-                .inner
-                .shares
-                .get(&params.share, now)?
-                .ok_or_else(|| ShareError::NotFound(params.share.clone()))?;
-            if !matches!(current.target, ShareTarget::Session { .. }) {
-                return Err(ShareError::OtherKind(params.share).into());
-            }
-            let record = engine.inner.shares.update(&params.share, now, |record| {
-                if let ShareTarget::Session {
-                    label, can_send, ..
-                } = &mut record.target
-                {
-                    if let Some(new) = params.label {
-                        *label = new;
-                    }
-                    if let Some(new) = params.can_send {
-                        *can_send = new;
-                    }
-                }
-                if let Some(expiry) = &params.expiry {
-                    record.expires_at = expiry.at();
-                }
-            })?;
-            let share = engine
-                .session_share(&record, engine.share_base().as_deref())
-                .ok_or_else(|| ShareError::NotFound(record.id.clone()))?;
-            Ok(SessionShareResult { share })
-        })
-        .await
+        session: SessionId,
+        label: Option<String>,
+        can_send: bool,
+        expires_at: Option<jiff::Timestamp>,
+        created: ShareCreated,
+    ) -> Result<SessionShare, EngineError> {
+        if !self.shares_enabled() {
+            return Err(ShareError::Disabled.into());
+        }
+        let label = label.unwrap_or_else(|| SHARE_DEFAULT_LABEL.to_owned());
+        if !is_share_label(&label) {
+            return Err(ShareError::InvalidLabel.into());
+        }
+        let meta = self.session_meta(session)?;
+        if !matches!(meta.origin, SessionOrigin::Root) {
+            return Err(ShareError::NotRoot(session).into());
+        }
+        let record = ShareRecord {
+            id: new_share_id()?,
+            target: ShareTarget::Session {
+                session,
+                label,
+                can_send,
+            },
+            created,
+            expires_at,
+            views: 0,
+            last_viewed: None,
+        };
+        self.inner.shares.insert(record.clone())?;
+        self.session_share(&record, self.share_base().as_deref())
+            .ok_or_else(|| ShareError::NotFound(record.id.clone()).into())
     }
 
     /// `share.revoke`.
@@ -548,7 +540,7 @@ impl Engine {
         .await
     }
 
-    /// `shares.revoke_all`.
+    /// `share.revoke_all`.
     pub async fn revoke_all_shares(
         &self,
         _params: SharesRevokeAllParams,
@@ -768,6 +760,21 @@ impl Engine {
             .write(store, write, &std::collections::HashSet::new())
             .expect("the test asset is written")
             .0
+    }
+
+    /// Moves link `id`'s expiry to `at`, which `share.update` counts in whole
+    /// hours, for tests outside the engine. Blocking.
+    pub fn set_share_expiry_for_test(
+        &self,
+        id: &ShareId,
+        at: jiff::Timestamp,
+    ) -> Result<(), EngineError> {
+        self.inner
+            .shares
+            .update(id, jiff::Timestamp::now(), |record| {
+                record.expires_at = Some(at);
+            })?;
+        Ok(())
     }
 
     /// Changes the running configuration in place, for tests outside the

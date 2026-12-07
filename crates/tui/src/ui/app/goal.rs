@@ -90,7 +90,9 @@ impl App {
                             GoalCommand::Objective(_) => unreachable!(),
                         };
                         let goal = client
-                            .get_session_goal(SessionGoalGetParams { session: session_id })
+                            .get_session_goal(SessionGoalGetParams {
+                                session: session_id,
+                            })
                             .await
                             .map_err(|error| error.to_string())?
                             .goal

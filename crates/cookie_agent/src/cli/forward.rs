@@ -9,8 +9,8 @@ use cookie_agent_client_state::{
     shares::{ShareLifetime, link_address},
 };
 use cookie_agent_protocol::{
-    Forward, ForwardCreateParams, ForwardKind, ForwardListen, ForwardShareCreateParams,
-    ForwardTarget, ForwardUpdateParams,
+    Forward, ForwardCreateParams, ForwardKind, ForwardListen, ForwardTarget, ForwardUpdateParams,
+    ShareCreateParams, ShareTarget,
 };
 use cookie_agent_protocol_transport::Client;
 use jiff::Timestamp;
@@ -212,23 +212,26 @@ pub(crate) async fn run_forward_with<I: MemoryIo>(
             return io.write_line(&forward_line(&changed.forward, page, now));
         }
         ForwardCommand::Share { forward, expires } => {
-            let made = client
-                .create_forward_share(ForwardShareCreateParams {
-                    forward,
-                    expiry: expires.expiry(now),
+            let share = client
+                .create_share(ShareCreateParams {
+                    target: ShareTarget::Forward { forward },
+                    expires_in_hours: expires.hours(),
                     reuse: false,
                 })
                 .await
-                .map_err(anyhow::Error::new)?;
-            let ends = made.share.expires_at.map_or_else(
+                .map_err(anyhow::Error::new)?
+                .share
+                .into_forward()
+                .context("the daemon answered with another kind of link")?;
+            let ends = share.expires_at.map_or_else(
                 || "never expires".to_owned(),
                 |at| format!("ends {}", cookie_agent_client_state::cron::until(at, now)),
             );
             return io.write_line(&format!(
                 "{}  {}  {ends}  {}",
-                made.share.id,
-                made.share.forward,
-                link_address(made.share.url.as_deref(), &made.share.path, page)
+                share.id,
+                share.forward,
+                link_address(share.url.as_deref(), &share.path, page)
             ));
         }
         ForwardCommand::Delete { forward } => {

@@ -228,7 +228,7 @@ the error), and how that run ended. The clients show it newest first.
 
 ### Running a job now
 
-You can fire a job at once from any client (`crons.run`): it is delivered as
+You can fire a job at once from any client (`cron.run`): it is delivered as
 its schedule would deliver it, a new root session for a new-session job (its
 current thread for one with a thread key), and
 recorded as `run now`. A run now counts toward neither `max_runs` nor the

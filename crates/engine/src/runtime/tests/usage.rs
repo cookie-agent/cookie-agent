@@ -621,7 +621,7 @@ async fn session_tree_usage_aggregates_nested_and_evicted_children() {
     let tree = reopened
         .session_tree_usage(root.session_id)
         .expect("tree usage");
-    assert_eq!(tree.session_count, 3);
+    assert_eq!(tree.session_count, Some(3));
     assert_eq!(tree.usage.request_count, expected_requests);
     assert_eq!(tree.usage.input_tokens, expected_input);
     assert_eq!(tree.usage.output_tokens, expected_output);

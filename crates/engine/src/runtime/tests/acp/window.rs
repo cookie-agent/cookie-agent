@@ -399,7 +399,7 @@ async fn a_long_scripted_session_holds_one_turn_and_answers_as_its_file() {
         engine
             .submit_input(
                 cookie_agent_protocol::SessionSubmitInputParams {
-                    session: session,
+                    session,
                     content: text.into(),
                     mode: delivery,
                     selection: None,
@@ -577,7 +577,7 @@ async fn a_switch_to_a_native_agent_and_back_reads_the_log_whole_and_windows_it_
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new("native").unwrap(),
                 selection: RunSelection {
                     agent: cookie_agent_protocol::AgentId::new("native").unwrap(),
@@ -644,7 +644,7 @@ async fn native_turn(engine: &Engine, session: SessionId, key: &str, text: &str)
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new(key).unwrap(),
                 selection: RunSelection {
                     agent: cookie_agent_protocol::AgentId::new("native").unwrap(),

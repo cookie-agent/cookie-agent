@@ -1,8 +1,8 @@
-//! `/skills`: the session's skills (`skills.list`), searched, and run with
-//! their arguments: `skills.get` checks the skill, then the encoded skill
+//! `/skills`: the session's skills (`skill.list`), searched, and run with
+//! their arguments: `skill.read` checks the skill, then the encoded skill
 //! submission is sent as the TUI sends it. And the Skills view: the
 //! daemon's skills, or the open session's, and refreshing the official
-//! ones (`skills.update`).
+//! ones (`skill.update`).
 
 use cookie_agent_protocol::{InputDelivery, SkillsGetParams, SkillsListParams};
 use leptos::{prelude::*, task::spawn_local};
@@ -106,7 +106,9 @@ impl Workspace {
             .flatten();
         spawn_local(async move {
             let result = client
-                .list_skills(SkillsListParams { session: session_id })
+                .list_skills(SkillsListParams {
+                    session: session_id,
+                })
                 .await
                 .map(|result| result.skills)
                 .map_err(|error| crate::errors::describe_full(&error));

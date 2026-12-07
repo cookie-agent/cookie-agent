@@ -357,7 +357,7 @@ impl Engine {
         self.inner.webhooks.subscribe()
     }
 
-    /// `webhooks.list`: every webhook, in creation order.
+    /// `webhook.list`: every webhook, in creation order.
     #[must_use]
     pub fn list_webhooks(&self) -> WebhooksListResult {
         WebhooksListResult {
@@ -367,7 +367,7 @@ impl Engine {
         }
     }
 
-    /// `webhooks.create` as you.
+    /// `webhook.create` as you.
     pub async fn create_webhook(
         &self,
         params: WebhookCreateParams,
@@ -375,7 +375,7 @@ impl Engine {
         self.create_webhook_as(CronRequester::User, params).await
     }
 
-    /// `webhooks.update` as you.
+    /// `webhook.update` as you.
     pub async fn update_webhook(
         &self,
         params: WebhookUpdateParams,
@@ -383,7 +383,7 @@ impl Engine {
         self.update_webhook_as(CronRequester::User, params).await
     }
 
-    /// `webhooks.delete`.
+    /// `webhook.delete`.
     pub async fn delete_webhook(&self, id: WebhookId) -> Result<(), EngineError> {
         self.webhooks_blocking(move |_, webhooks| {
             let before = webhooks.len();
@@ -396,7 +396,7 @@ impl Engine {
         .await
     }
 
-    /// `webhooks.rotate`: a new URL token, or a new signing secret.
+    /// `webhook.rotate`: a new URL token, or a new signing secret.
     pub async fn rotate_webhook(
         &self,
         id: WebhookId,
@@ -436,7 +436,7 @@ impl Engine {
         })
     }
 
-    /// `webhooks.secret`: the signing secret, or bearer token.
+    /// `webhook.secret`: the signing secret, or bearer token.
     pub fn webhook_secret(&self, id: &WebhookId) -> Result<Option<String>, EngineError> {
         let webhook = self
             .inner
@@ -449,7 +449,7 @@ impl Engine {
             .map(|verify| verify.secret().to_owned()))
     }
 
-    /// `webhooks.event`: one event with its request.
+    /// `webhook.event`: one event with its request.
     pub async fn webhook_event(
         &self,
         params: WebhookEventParams,
@@ -499,7 +499,7 @@ impl Engine {
         })
     }
 
-    /// `webhooks.test`: an event that skips the checks, the filter, and the
+    /// `webhook.test`: an event that skips the checks, the filter, and the
     /// limits, delivered as any other.
     pub async fn test_webhook(
         &self,

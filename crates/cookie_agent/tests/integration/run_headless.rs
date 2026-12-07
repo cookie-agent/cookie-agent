@@ -1721,10 +1721,7 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
     // Simulate a connected client submitting its stale A draft. The server must
     // enforce the remembered suffix without depending on the CLI's draft update.
     async fn start(engine: &Engine, params: RunStartParams) -> cookie_agent_protocol::RunId {
-        let cursor = engine
-            .get_session(params.session)
-            .unwrap()
-            .last_event_seq;
+        let cursor = engine.get_session(params.session).unwrap().last_event_seq;
         let (_, mut receiver) = engine
             .subscribe(params.session, Some(cursor))
             .await
@@ -1767,7 +1764,7 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
     }
     let second_params = RunStartParams {
         reset_fallback: false,
-        session: session,
+        session,
         client_run_id: ClientRunId::new("sticky-second").unwrap(),
         selection: original.clone(),
         content: "second turn".into(),

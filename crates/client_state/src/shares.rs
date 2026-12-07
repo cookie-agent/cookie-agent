@@ -2,7 +2,7 @@
 //! the expiries the user picks from, a link's
 //! address, and whether that address looks reachable only privately.
 
-use cookie_agent_protocol::{Share, ShareExpiry};
+use cookie_agent_protocol::Share;
 
 /// How long a link the user makes lasts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -46,17 +46,15 @@ impl ShareLifetime {
             .find(|lifetime| lifetime.code() == code)
     }
 
-    /// The expiry of a link made at `now` with this lifetime.
+    /// How many hours a link with this lifetime lasts, as `share.create`
+    /// and `share.update` take it: 0 for never.
     #[must_use]
-    pub fn expiry(self, now: jiff::Timestamp) -> ShareExpiry {
-        let days = match self {
-            Self::Day => 1,
-            Self::Week => 7,
-            Self::Month => 30,
-            Self::Never => return ShareExpiry::Never,
-        };
-        ShareExpiry::At {
-            at: now + jiff::SignedDuration::from_hours(24 * days),
+    pub const fn hours(self) -> i64 {
+        match self {
+            Self::Day => 24,
+            Self::Week => 7 * 24,
+            Self::Month => 30 * 24,
+            Self::Never => 0,
         }
     }
 }
@@ -150,21 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lifetimes_are_days_from_now_or_never() {
-        let now: jiff::Timestamp = "2026-11-03T12:00:00Z".parse().unwrap();
-        assert_eq!(
-            ShareLifetime::Week.expiry(now),
-            ShareExpiry::At {
-                at: "2026-11-10T12:00:00Z".parse().unwrap()
-            }
-        );
-        assert_eq!(
-            ShareLifetime::Day.expiry(now),
-            ShareExpiry::At {
-                at: "2026-11-04T12:00:00Z".parse().unwrap()
-            }
-        );
-        assert_eq!(ShareLifetime::Never.expiry(now), ShareExpiry::Never);
+    fn lifetimes_are_days_or_never() {
+        assert_eq!(ShareLifetime::Week.hours(), 168);
+        assert_eq!(ShareLifetime::Day.hours(), 24);
+        assert_eq!(ShareLifetime::Never.hours(), 0);
         for lifetime in ShareLifetime::ALL {
             assert_eq!(ShareLifetime::from_code(lifetime.code()), Some(lifetime));
         }

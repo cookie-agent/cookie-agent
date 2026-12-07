@@ -825,7 +825,10 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let update = match client
-                .recall_input(SessionRecallInputParams { session: session_id, seq })
+                .recall_input(SessionRecallInputParams {
+                    session: session_id,
+                    seq,
+                })
                 .await
             {
                 Ok(SessionRecallInputResult::Recalled { content }) => RpcUpdate::SteerRecalled {
@@ -1385,7 +1388,10 @@ impl App {
         };
         self.status = match self
             .client
-            .compact_session(SessionCompactParams { session: session_id, focus })
+            .compact_session(SessionCompactParams {
+                session: session_id,
+                focus,
+            })
             .await
         {
             Ok(result) if result.compacted => "context compacted".into(),

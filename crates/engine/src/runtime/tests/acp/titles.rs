@@ -88,7 +88,7 @@ async fn an_untitled_acp_session_gets_a_generated_title_and_the_agents_later_one
     engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session: session,
+                session,
                 client_rename_id: cookie_agent_protocol::ClientRenameId::new("rename-1").unwrap(),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: cookie_agent_protocol::SessionTitle::new("Mine").unwrap(),
@@ -144,7 +144,7 @@ async fn a_title_between_runs_does_not_replace_the_users() {
     engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session: session,
+                session,
                 client_rename_id: cookie_agent_protocol::ClientRenameId::new("rename-1").unwrap(),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: cookie_agent_protocol::SessionTitle::new("Mine").unwrap(),

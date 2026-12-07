@@ -97,7 +97,7 @@ use cookie_agent_protocol::{
     SessionRecallInputParams, SessionRecallInputResult, SessionRevertParams,
     SessionSetPermissionModeParams, SessionStatus, SessionSubmitInputParams,
     SessionSubmitInputResult, SessionTitle, SessionTitleChange, SessionTree, SessionTreeParams,
-    SessionTreeUsageResult, SessionUsageParams, SessionUsageResult, StoredEvent, VariantId,
+    SessionUsageParams, SessionUsageResult, StoredEvent, VariantId,
 };
 use crossterm::{
     event::{
@@ -852,7 +852,7 @@ pub struct App {
     /// Where the daemon's web page is, which figures link to.
     pub(in crate::ui) page_url: Option<String>,
     /// The home directory each runtime reported, which its paths show
-    /// under as `~/…`; empty before `runtimes.list` answers.
+    /// under as `~/…`; empty before `runtime.list` answers.
     pub(in crate::ui) runtime_homes: cookie_agent_client_state::paths::RuntimeHomes,
     /// Each runtime's machine, which labels tool calls; `None` before a
     /// listing answers.
@@ -866,7 +866,7 @@ pub struct App {
     /// revision chain: another such notification while it is on its way
     /// may be newer than what it read, so it reads once more.
     pub(super) runtime_resync: ListingRefresh,
-    /// `runtimes.list` read for the runtimes' homes alone.
+    /// `runtime.list` read for the runtimes' homes alone.
     pub(super) runtime_homes_refresh: ListingRefresh,
     /// Redials the daemon when its connection drops (`cookie attach`);
     /// `None` when the daemon lives and dies with this process.
@@ -912,7 +912,7 @@ pub struct App {
     /// The selected session's tool groups and skills with their states
     /// (`session.tools.get`), read when `/skills` or `/runtime` opens.
     pub(super) session_tools: Option<cookie_agent_protocol::SessionToolsGetResult>,
-    /// The `skills.list` reads: only the newest one's answer is installed.
+    /// The `skill.list` reads: only the newest one's answer is installed.
     pub(super) skills_reads: cookie_agent_client_state::refresh::Latest,
     /// The session permission reads and changes on their way, each of which
     /// answers with the whole list.
@@ -947,7 +947,7 @@ pub struct App {
     pub(super) owned_sessions: HashSet<SessionId>,
     pub(super) ownership_classifications: HashMap<SessionId, u64>,
     pub(super) next_ownership_classification: u64,
-    /// Each session's `events.subscribe` state on this connection, and the
+    /// Each session's `event.subscribe` state on this connection, and the
     /// recently viewed trees whose sessions stay subscribed.
     pub(super) subscriptions: cookie_agent_client_state::subscriptions::Subscriptions,
     /// Becomes `true` once the subscribe in flight for a session has
@@ -1071,7 +1071,7 @@ pub struct App {
     pub(super) session_delete: Option<session_delete::SessionDeletePrompt>,
     /// The picker's title field for the highlighted session (Ctrl+R).
     pub(super) session_rename: Option<session_rename::SessionRenamePrompt>,
-    /// `projects.list`, in name order (empty from a daemon without
+    /// `project.list`, in name order (empty from a daemon without
     /// projects).
     pub(super) projects: Vec<cookie_agent_protocol::ProjectInfo>,
     pub(super) projects_refresh: ListingRefresh,
@@ -1217,7 +1217,7 @@ pub(in crate::ui) enum RpcUpdate {
     ReconnectFailed(String),
     /// The redialed daemon is starting: what it is doing.
     DaemonStarting(cookie_agent_protocol::DaemonStatus),
-    /// `config.get` answered, for the restart banner; `None` when it failed.
+    /// `config.read` answered, for the restart banner; `None` when it failed.
     ConfigStatusFetched(Option<cookie_agent_protocol::ConfigStatus>),
     /// `daemon.restart` answered.
     RestartAnswered(cookie_agent_client_state::restart::RestartOutcome),
@@ -1271,7 +1271,7 @@ pub(in crate::ui) enum RpcUpdate {
         input: crate::state::ComposerInput,
         error: String,
     },
-    /// The current runtime snapshot, fetched after a `runtime.changed`
+    /// The current runtime snapshot, fetched after a `catalog.changed`
     /// notification fell outside the revision chain.
     RuntimeResynced {
         result: Result<Box<cookie_agent_protocol::ModelCatalogView>, String>,
@@ -1330,8 +1330,8 @@ pub(in crate::ui) enum RpcUpdate {
     },
     /// A `session.rename` ended: the session it left.
     SessionRenamed(Box<Result<SessionMeta, ClientError>>),
-    /// A `session_share.create` ended.
-    SessionShared(Box<Result<cookie_agent_protocol::SessionShareResult, ClientError>>),
+    /// A `share.create` of a conversation share ended.
+    SessionShared(Box<Result<cookie_agent_protocol::ShareCreateResult, ClientError>>),
     Tree {
         session_id: SessionId,
         generation: u64,
@@ -1385,7 +1385,7 @@ pub(in crate::ui) enum RpcUpdate {
     RuntimeMcpRefreshed {
         result: Result<cookie_agent_protocol::McpServerListResult, String>,
     },
-    /// `projects.list` answered; `None` when it failed.
+    /// `project.list` answered; `None` when it failed.
     ProjectsRefreshed {
         projects: Option<Vec<cookie_agent_protocol::ProjectInfo>>,
     },
@@ -1398,7 +1398,7 @@ pub(in crate::ui) enum RpcUpdate {
     ProjectCreated {
         result: Box<Result<cookie_agent_protocol::ProjectInfo, ClientError>>,
     },
-    /// `runtimes.list` answered for the runtimes' homes alone; `None` when
+    /// `runtime.list` answered for the runtimes' homes alone; `None` when
     /// it failed.
     RuntimeHomesRefreshed {
         homes: Option<(
@@ -1412,7 +1412,7 @@ pub(in crate::ui) enum RpcUpdate {
         result: Result<Vec<cookie_agent_protocol::RuntimeAgentDeclaration>, String>,
         status: Option<String>,
     },
-    /// `config.get` answered for opening an agent document, `template`
+    /// `config.read` answered for opening an agent document, `template`
     /// when it does not exist yet.
     AgentDocument {
         path: String,
@@ -1423,7 +1423,7 @@ pub(in crate::ui) enum RpcUpdate {
         read: cookie_agent_client_state::refresh::Ticket,
         result: Result<cookie_agent_protocol::MachinesListResult, String>,
     },
-    /// A `machines.*` change answered: what it did and the machines
+    /// A `machine.*` change answered: what it did and the machines
     /// afterwards, or why it failed.
     MachineChanged {
         result: Result<(String, cookie_agent_protocol::MachinesListResult), String>,
@@ -1490,7 +1490,7 @@ pub(in crate::ui) enum RpcUpdate {
     ForwardsListed {
         result: Result<cookie_agent_protocol::ForwardsListResult, String>,
     },
-    /// `machines.list` and `runtimes.list` for the `/files` panel's places.
+    /// `machine.list` and `runtime.list` for the `/files` panel's places.
     FilesMachines {
         result: Result<cookie_agent_protocol::MachinesListResult, String>,
         runtimes: Option<Vec<cookie_agent_protocol::RuntimeListing>>,
@@ -1551,7 +1551,7 @@ pub(in crate::ui) enum RpcUpdate {
     WebhookChanged {
         result: Result<(String, Option<(String, String)>), String>,
     },
-    /// `webhooks.event` answered for the event at `index` of `webhook`.
+    /// `webhook.event` answered for the event at `index` of `webhook`.
     WebhookEventRead {
         webhook: cookie_agent_protocol::WebhookId,
         index: usize,
@@ -1569,7 +1569,7 @@ pub(in crate::ui) enum RpcUpdate {
     PluginsRefreshed {
         result: Result<Vec<cookie_agent_protocol::PluginInfo>, String>,
     },
-    /// `agents.documents` answered.
+    /// `agent.documents` answered.
     AgentDocumentsListed {
         result: Result<Vec<cookie_agent_protocol::AgentDocumentInfo>, String>,
     },
@@ -1633,7 +1633,7 @@ pub(in crate::ui) enum RpcUpdate {
         generation: u64,
         session_id: Option<SessionId>,
         session: Result<Option<SessionUsageResult>, String>,
-        tree: Result<Option<SessionTreeUsageResult>, ClientError>,
+        tree: Result<Option<SessionUsageResult>, ClientError>,
     },
     SessionCostLoaded {
         session_id: SessionId,
@@ -2413,7 +2413,7 @@ pub struct SessionPlacement {
     /// The client's directory: new sessions record it and work in it, and
     /// the session list shows its sessions. Canonical
     /// (`cookie_agent_protocol::paths::canonicalize`), as the daemon records
-    /// a session's directory: the list and `sessions.changed` compare the
+    /// a session's directory: the list and `session.changed` compare the
     /// two as they are.
     pub cwd: Option<String>,
     /// A runtime on this client's machine other than the daemon's `local`,

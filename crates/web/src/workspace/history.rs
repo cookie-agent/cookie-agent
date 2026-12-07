@@ -506,7 +506,10 @@ impl Workspace {
         self.status.set("compacting context…".into());
         spawn_local(async move {
             let status = match client
-                .compact_session(SessionCompactParams { session: session_id, focus })
+                .compact_session(SessionCompactParams {
+                    session: session_id,
+                    focus,
+                })
                 .await
             {
                 Ok(result) if result.compacted => "context compacted".into(),
@@ -532,7 +535,9 @@ impl Workspace {
         };
         spawn_local(async move {
             let status = match client
-                .cancel_compaction(SessionCompactCancelParams { session: session_id })
+                .cancel_compaction(SessionCompactCancelParams {
+                    session: session_id,
+                })
                 .await
             {
                 Ok(result) if result.cancelled => return,

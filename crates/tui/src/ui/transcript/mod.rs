@@ -2798,7 +2798,7 @@ impl App {
 
 impl App {
     /// Read the history a transcript row of history not loaded stands for
-    /// with `events.page`, unless it is being read.
+    /// with `event.page`, unless it is being read.
     pub(super) fn load_history(&mut self, session_id: SessionId, before: u64) {
         let Some(params) = self.store.request_history(session_id, before) else {
             return;

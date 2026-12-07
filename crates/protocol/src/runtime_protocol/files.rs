@@ -74,7 +74,7 @@ pub struct FsPreparePathParams {
 }
 
 /// The largest file whose SHA-256 `fs/prepare_path` reports with
-/// `digest`: as large as `files.write` writes.
+/// `digest`: as large as `file.write` writes.
 pub const MAX_FS_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
 
 /// What `fs/prepare` resolved.

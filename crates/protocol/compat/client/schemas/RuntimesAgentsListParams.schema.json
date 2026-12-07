@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`runtimes.agents.list` (client protocol 1.37.0): the ACP agents a\nruntime's `[runtimes.<id>.acp.agents]` declares.",
+  "description": "`runtime.agent.list` (client protocol 1.37.0): the ACP agents a\nruntime's `[runtimes.<id>.acp.agents]` declares.",
   "properties": {
     "runtime": {
       "maxLength": 32,

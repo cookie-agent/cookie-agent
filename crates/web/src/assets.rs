@@ -22,7 +22,7 @@
 //!
 //! A `doc` card of an asset reads only the start of it.
 //!
-//! `assets.changed` makes every one shown read its asset again: one whose
+//! `asset.changed` makes every one shown read its asset again: one whose
 //! content changed is filled anew and says when it was updated, one deleted
 //! says so.
 
@@ -1214,7 +1214,7 @@ pub fn download_source(workspace: Workspace, source: Source, title: String) {
     });
 }
 
-/// Reads every shown figure's asset again, as `assets.changed` asks.
+/// Reads every shown figure's asset again, as `asset.changed` asks.
 pub fn refresh(workspace: Workspace) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;

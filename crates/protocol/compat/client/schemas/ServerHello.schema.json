@@ -266,14 +266,6 @@
       "description": "The daemon's own version, for display and logs.",
       "type": "string"
     },
-    "features": {
-      "default": [],
-      "description": "What the daemon's configuration enables for clients. None are defined\nyet; a client ignores one it does not know.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "guest": {
       "anyOf": [
         {
@@ -285,7 +277,7 @@
       ],
       "description": "This connection came through a conversation share (client protocol\n1.88.0): it reaches one session and what the link allows."
     },
-    "machine_id": {
+    "machine": {
       "description": "An opaque identity of the daemon's machine\n(`paths::machine_id`), so a client can tell whether it runs on the\nsame machine; absent when the daemon cannot tell.",
       "type": [
         "string",

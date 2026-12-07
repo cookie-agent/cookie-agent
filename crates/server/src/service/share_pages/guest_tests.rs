@@ -5,8 +5,8 @@ use std::{sync::Arc, time::Duration};
 
 use cookie_agent_protocol::{
     RunCancelParams, SessionCreateParams, SessionGetParams, SessionGoalSetParams, SessionId,
-    SessionListParams, SessionSelectModelParams, SessionShareCreateParams,
-    SessionShareUpdateParams, ShareExpiry, ShareId, SharesListParams, guest_label,
+    SessionListParams, SessionSelectModelParams, ShareCreateParams, ShareId, ShareTarget,
+    ShareUpdateParams, SharesListParams, guest_label,
 };
 use cookie_agent_protocol_transport::{Client, ClientDelivery, ClientError};
 use serde_json::json;
@@ -108,18 +108,22 @@ async fn daemon() -> Daemon {
 }
 
 impl Daemon {
-    async fn link(&self, can_send: bool, expiry: ShareExpiry) -> ShareId {
+    async fn link(&self, can_send: bool) -> ShareId {
         self.owner
-            .create_session_share(SessionShareCreateParams {
-                session: self.root,
-                label: Some("Alice".into()),
-                can_send,
-                expiry,
+            .create_share(ShareCreateParams {
+                target: ShareTarget::Session {
+                    session: self.root,
+                    label: Some("Alice".into()),
+                    can_send,
+                },
+                expires_in_hours: 0,
+                reuse: false,
             })
             .await
             .unwrap()
             .share
-            .id
+            .id()
+            .clone()
     }
 
     async fn guest(&self, id: &ShareId) -> Client {
@@ -137,7 +141,7 @@ async fn guest_on(port: u16, id: &ShareId) -> Client {
 #[tokio::test]
 async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let guest = daemon.guest(&id).await;
     let hello = guest.handshake().await.unwrap();
 
@@ -177,11 +181,14 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     ));
     assert!(is_refused(
         guest
-            .create_session_share(SessionShareCreateParams {
-                session: daemon.root,
-                label: None,
-                can_send: true,
-                expiry: ShareExpiry::Never,
+            .create_share(ShareCreateParams {
+                target: ShareTarget::Session {
+                    session: daemon.root,
+                    label: None,
+                    can_send: true,
+                },
+                expires_in_hours: 0,
+                reuse: false,
             })
             .await
     ));
@@ -203,16 +210,17 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
 #[tokio::test]
 async fn a_link_set_to_watch_only_closes_its_guests_and_then_refuses_every_act() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let guest = daemon.guest(&id).await;
     guest.handshake().await.unwrap();
     daemon
         .owner
-        .update_session_share(SessionShareUpdateParams {
+        .update_share(ShareUpdateParams {
             share: id.clone(),
+            title: None,
             label: None,
             can_send: Some(false),
-            expiry: None,
+            expires_in_hours: None,
         })
         .await
         .unwrap();
@@ -247,7 +255,7 @@ async fn a_link_set_to_watch_only_closes_its_guests_and_then_refuses_every_act()
 #[tokio::test]
 async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let guest = daemon.guest(&id).await;
     guest.handshake().await.unwrap();
     let selection: cookie_agent_protocol::RunSelection = serde_json::from_value(json!({
@@ -299,7 +307,7 @@ async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
 #[tokio::test]
 async fn a_guest_cannot_act_on_a_run_of_another_session() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let guest = daemon.guest(&id).await;
     guest.handshake().await.unwrap();
     // No active run has this ID, so it belongs to no session the link names.
@@ -329,7 +337,7 @@ async fn closes(client: &Client) {
 #[tokio::test]
 async fn revoking_a_link_closes_its_guests_and_it_opens_no_more() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let guest = daemon.guest(&id).await;
     guest.handshake().await.unwrap();
     let listed = daemon
@@ -355,7 +363,12 @@ async fn an_expired_link_closes_its_guests() {
     let at = jiff::Timestamp::now()
         .checked_add(jiff::SignedDuration::from_secs(1))
         .unwrap();
-    let id = daemon.link(true, ShareExpiry::At { at }).await;
+    let id = daemon.link(true).await;
+    daemon
+        .harness
+        .engine
+        .set_share_expiry_for_test(&id, at)
+        .unwrap();
     let guest = daemon.guest(&id).await;
     guest.handshake().await.unwrap();
     closes(&guest).await;
@@ -364,7 +377,7 @@ async fn an_expired_link_closes_its_guests() {
 #[tokio::test]
 async fn deleting_the_session_removes_its_link() {
     let daemon = daemon().await;
-    daemon.link(true, ShareExpiry::Never).await;
+    daemon.link(true).await;
     let meta = daemon.harness.engine.get_session(daemon.root).unwrap();
     daemon
         .owner
@@ -387,11 +400,14 @@ async fn a_label_is_checked() {
     let daemon = daemon().await;
     let refused = daemon
         .owner
-        .create_session_share(SessionShareCreateParams {
-            session: daemon.root,
-            label: Some("two\nlines".into()),
-            can_send: true,
-            expiry: ShareExpiry::Never,
+        .create_share(ShareCreateParams {
+            target: ShareTarget::Session {
+                session: daemon.root,
+                label: Some("two\nlines".into()),
+                can_send: true,
+            },
+            expires_in_hours: 0,
+            reuse: false,
         })
         .await;
     assert!(matches!(refused, Err(ClientError::Rpc(_))));
@@ -445,7 +461,7 @@ fn the_guest_page_frames_its_viewers_whatever_its_opaque_origin() {
 #[tokio::test]
 async fn the_guest_page_runs_in_a_sandbox_and_its_files_answer_any_origin() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let port = daemon.running.address().port();
 
     let (status, head, _) = get(port, &format!("/s/{id}")).await;
@@ -470,7 +486,7 @@ async fn the_guest_page_runs_in_a_sandbox_and_its_files_answer_any_origin() {
 #[tokio::test]
 async fn the_share_port_serves_guests_and_still_nothing_else() {
     let daemon = daemon().await;
-    let id = daemon.link(true, ShareExpiry::Never).await;
+    let id = daemon.link(true).await;
     let listener = crate::DaemonListener::new(cookie_agent_engine::status::StatusBoard::new(
         cookie_agent_protocol::DaemonPhase::Starting,
     ));

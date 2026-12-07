@@ -617,7 +617,7 @@
           ]
         },
         "test": {
-          "description": "A test event (`webhooks.test`), which skipped the checks and limits\nand counts toward no failure.",
+          "description": "A test event (`webhook.test`), which skipped the checks and limits\nand counts toward no failure.",
           "type": "boolean"
         },
         "thread_key": {
@@ -890,7 +890,7 @@
       "type": "object"
     },
     "WebhookVerify": {
-      "description": "A webhook's check as commands set it and reads show it. `secret` is\nthe secret, or the bearer token, on a create or an update; the daemon\nmakes one when it is omitted and never returns it here (see\n`webhooks.secret`). `header`, `encoding`, and `prefix` belong to\n`hmac_sha256` only.",
+      "description": "A webhook's check as commands set it and reads show it. `secret` is\nthe secret, or the bearer token, on a create or an update; the daemon\nmakes one when it is omitted and never returns it here (see\n`webhook.secret`). `header`, `encoding`, and `prefix` belong to\n`hmac_sha256` only.",
       "properties": {
         "encoding": {
           "anyOf": [

@@ -640,7 +640,7 @@ pub struct RuntimeFailure {
     pub reason: String,
 }
 
-/// A runtime as `runtimes.list` reports it.
+/// A runtime as `runtime.list` reports it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuntimeTemplateSummary {
     pub runtime_id: String,
@@ -650,7 +650,7 @@ pub struct RuntimeTemplateSummary {
     pub per_session: bool,
 }
 
-/// An instance as `runtimes.list` reports it.
+/// An instance as `runtime.list` reports it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuntimeInstanceSummary {
     pub runtime_id: String,
@@ -1185,7 +1185,7 @@ impl RuntimeRegistry {
     ///
     /// A request for an instance the registry has never recorded records
     /// nothing when it fails: no session uses it, so it does not show in
-    /// `runtimes.list`. One that failed before stays failed with the new
+    /// `runtime.list`. One that failed before stays failed with the new
     /// reason.
     ///
     /// `root` is the root session of the tree that needs the instance: a
@@ -1988,7 +1988,7 @@ impl RuntimeRegistry {
     }
 
     /// Connects template runtime `runtime_id` without opening an instance,
-    /// as `runtimes.connect` does: its process starts and answers
+    /// as `runtime.connect` does: its process starts and answers
     /// `runtime/initialize`. A connected runtime is left as it is.
     pub(crate) async fn connect(&self, runtime_id: &str) -> Result<(), EngineError> {
         let template = self.startable(runtime_id)?;
@@ -2003,7 +2003,7 @@ impl RuntimeRegistry {
         result.map(drop).map_err(EngineError::Runtime)
     }
 
-    /// Disconnects template runtime `runtime_id`, as `runtimes.disconnect`
+    /// Disconnects template runtime `runtime_id`, as `runtime.disconnect`
     /// does: its instances stop, with no reconnect, and opening a session
     /// leaves it down until a run, attachment, new session, or delegation
     /// uses it. Returns the connections for the caller to shut down.
@@ -2177,7 +2177,7 @@ impl RuntimeRegistry {
         connections
     }
 
-    /// How `runtimes.list` reports `instance`.
+    /// How `runtime.list` reports `instance`.
     pub(crate) fn summary(&self, instance: &RuntimeInstance) -> Option<RuntimeInstanceSummary> {
         let key = instance.key();
         let workspace = key

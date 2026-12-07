@@ -759,7 +759,9 @@ impl App {
                 // A daemon without tool groups has no switches.
                 self.session_tools = self
                     .client
-                    .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session: session_id })
+                    .get_session_tools(cookie_agent_protocol::SessionToolsGetParams {
+                        session: session_id,
+                    })
                     .await
                     .ok();
                 true

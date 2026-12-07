@@ -74,7 +74,7 @@ impl SessionSkill {
     }
 }
 
-/// One discovered skill file, as `skills.list` reports it.
+/// One discovered skill file, as `skill.list` reports it.
 struct SessionSkillDiscovery {
     name: String,
     source: cookie_agent_protocol::SkillSource,

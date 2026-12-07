@@ -1690,19 +1690,20 @@ pub(crate) fn usage_loaded_update(
         generation,
         session_id: Some(session_id),
         session: Ok(Some(cookie_agent_protocol::SessionUsageResult {
-            session_id,
+            session: session_id,
             usage: cookie_agent_protocol::UsageRollup {
                 request_count,
                 ..cookie_agent_protocol::UsageRollup::default()
             },
+            session_count: None,
         })),
-        tree: Ok(Some(cookie_agent_protocol::SessionTreeUsageResult {
-            session_id,
+        tree: Ok(Some(cookie_agent_protocol::SessionUsageResult {
+            session: session_id,
             usage: cookie_agent_protocol::UsageRollup {
                 request_count,
                 ..cookie_agent_protocol::UsageRollup::default()
             },
-            session_count: 1,
+            session_count: Some(1),
         })),
     }
 }

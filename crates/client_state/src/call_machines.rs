@@ -2,8 +2,8 @@
 //! (`docs/site/specs/tool-call-machines.md`). A session labels its calls once
 //! its machines come to two or more: those attached now and those its calls
 //! ran on, so detaching back down to one keeps the labels. Machines come from
-//! the listing a client already reads (`runtimes.list`, or
-//! `session.runtimes.list` for a guest); until one answers, nothing is labelled.
+//! the listing a client already reads (`runtime.list`, or
+//! `session.runtime.list` for a guest); until one answers, nothing is labelled.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};

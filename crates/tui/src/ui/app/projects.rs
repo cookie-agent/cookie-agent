@@ -18,7 +18,7 @@ use crate::ui::input::InputState;
 const PROJECT_NAME_HINT: &str = "enter: create · esc: back";
 
 impl App {
-    /// Reads `projects.list` in the background, from a daemon that keeps
+    /// Reads `project.list` in the background, from a daemon that keeps
     /// projects; a change announced while it is on its way reads it again
     /// once it lands.
     pub(in crate::ui) fn poll_projects(&mut self) {
@@ -37,7 +37,7 @@ impl App {
         });
     }
 
-    /// Installs `projects.list`. The draft's project follows a rename, and
+    /// Installs `project.list`. The draft's project follows a rename, and
     /// a project that went away leaves the draft in none.
     pub(in crate::ui) fn install_projects(&mut self, projects: Vec<ProjectInfo>) {
         if let Some(draft) = self.draft_project.as_ref() {
@@ -234,7 +234,7 @@ impl App {
     }
 
     /// Shows how a move ended, with the session's new project in the list
-    /// at once; `sessions.changed` tells every other client.
+    /// at once; `session.changed` tells every other client.
     pub(super) fn finish_session_project_set(
         &mut self,
         label: String,
@@ -287,7 +287,7 @@ impl App {
         match result {
             Ok(project) => {
                 if !self.projects.iter().any(|known| known.id == project.id) {
-                    // The newest project goes last, as `projects.list` has it.
+                    // The newest project goes last, as `project.list` has it.
                     self.projects.push(project.clone());
                     self.note_sessions_changed();
                 }

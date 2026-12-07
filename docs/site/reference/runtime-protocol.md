@@ -277,7 +277,7 @@ are shown and how permission rules name them:
 - **Display.** Clients show a path of the runtime, such as an attachment's
   workspace, as `~` for the home itself and `~/rest` under it, and absolute
   otherwise. A runtime that reports no home is fine: clients show its paths
-  absolute. The daemon passes the home on as `home` in `runtimes.list` (see
+  absolute. The daemon passes the home on as `home` in `runtime.list` (see
   the [protocol reference](protocol.md#runtimes)).
 - **Permission rules.** A rule pattern `~` or `~/…` expands against the home
   of the runtime the tool runs on, so `read: ~/notes/**` means the notes
@@ -367,7 +367,7 @@ published before the restart fails as `operation_changed`. When every
 attempt fails, the instance becomes `failed`, its tools leave the session's
 tool list, and clients are told the reason. A failed instance starts again
 when a session that uses it is created or opened, or on
-`runtimes.reconnect`. A runtime that dials in is not dialed by the daemon:
+`runtime.reconnect`. A runtime that dials in is not dialed by the daemon:
 an attempt succeeds only once the runtime has connected again, and a runtime
 that dials in after its instances failed reopens them. Calls are never retried transparently.
 

@@ -9,7 +9,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "event": {
       "engine_version": "0.3.0",
@@ -34,7 +34,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "event": {
       "engine_version": "0.3.0",
@@ -108,7 +108,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "event": {
       "engine_version": "0.3.0",
@@ -190,7 +190,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "event": {
       "engine_version": "0.3.0",
@@ -219,7 +219,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "event": {
       "engine_version": "0.3.0",
@@ -244,7 +244,7 @@
    "expect": [],
    "message": {
     "jsonrpc": "2.0",
-    "method": "events.subscription",
+    "method": "event.subscription",
     "params": {
      "session_id": "01a152df-88db-7921-a0f0-d2a93176939b",
      "type": "hologram"
@@ -258,7 +258,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "sessions.changed",
+    "method": "session.changed",
     "params": {
      "change": "upserted",
      "session": {
@@ -304,7 +304,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "sessions.changed",
+    "method": "session.changed",
     "params": {
      "change": "teleported",
      "session_id": "01a152df-88db-7921-a0f0-d2a93176939b"
@@ -318,7 +318,7 @@
    ],
    "message": {
     "jsonrpc": "2.0",
-    "method": "runtime.changed",
+    "method": "catalog.changed",
     "params": {
      "observatory": {
       "from": "a newer daemon"
@@ -690,14 +690,14 @@
   {
    "method": "handshake",
    "reads": [
-    "teleportation"
+    "0123456789abcdef0123456789abcdef"
    ],
    "result": {
     "engine_version": "0.3.0",
     "features": [
      "teleportation"
     ],
-    "machine_id": "0123456789abcdef0123456789abcdef",
+    "machine": "0123456789abcdef0123456789abcdef",
     "origin": "client:tui-01a152df88d47fd2b9d332d2ab52badf",
     "protocol_version": "1.0.0",
     "resumable": true

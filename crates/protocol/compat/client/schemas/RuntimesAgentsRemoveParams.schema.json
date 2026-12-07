@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`runtimes.agents.remove` (client protocol 1.37.0).",
+  "description": "`runtime.agent.delete` (client protocol 1.37.0).",
   "properties": {
     "agent": {
       "maxLength": 64,

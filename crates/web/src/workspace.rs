@@ -296,7 +296,7 @@ pub struct Workspace {
     /// The reads change notices start, so only the newest one's answer is
     /// installed.
     reads: StoredValue<reads::Reads>,
-    /// `session.list`'s reads, with the `sessions.changed` that came while
+    /// `session.list`'s reads, with the `session.changed` that came while
     /// one was on its way.
     session_list: StoredValue<crate::session_list::ListReads>,
     /// How far back the session list reaches: as far as the filter's date
@@ -324,7 +324,7 @@ pub struct Workspace {
     pub draft_panel: RwSignal<Option<DraftPanel>>,
     /// The project editor's tool group and skill choices for new sessions.
     pub editor_exposure: RwSignal<cookie_agent_protocol::ToolExposure>,
-    /// What each runtime capability offers (`runtimes.groups`), by
+    /// What each runtime capability offers (`runtime.groups`), by
     /// runtime, capability, and workspace; `None` while it is read.
     pub runtime_groups: RwSignal<
         HashMap<
@@ -349,7 +349,7 @@ pub struct Workspace {
     /// The Assets tab's listing, and how many of its rows it shows.
     pub asset_list: RwSignal<Option<Result<cookie_agent_protocol::AssetsSearchResult, String>>>,
     pub asset_rows: RwSignal<usize>,
-    /// The latest `assets.changed`, which the tab waits a moment after to
+    /// The latest `asset.changed`, which the tab waits a moment after to
     /// list again, once for a burst.
     pub assets_changed_at: StoredValue<u64>,
     /// The Assets tab's search, and the kind it shows.
@@ -387,7 +387,7 @@ pub struct Workspace {
     /// daemon's `[approval] default_mode`, from the handshake.
     pub default_permission_mode: RwSignal<PermissionMode>,
     pub share_page_base: RwSignal<String>,
-    /// The live links, as `shares.list` last answered.
+    /// The live links, as `share.list` last answered.
     pub share_list: RwSignal<Option<Result<cookie_agent_protocol::SharesListResult, String>>>,
     /// The share dialog, while it is open.
     pub share_dialog: RwSignal<Option<shares::ShareDialog>>,
@@ -423,7 +423,7 @@ pub struct Workspace {
     next_draft_file: StoredValue<u64>,
     pub attach_offer: RwSignal<Option<AttachOffer>>,
     offer_bytes: StoredValue<Vec<u8>>,
-    /// `runtimes.list`: read on connect and whenever runtimes or machines
+    /// `runtime.list`: read on connect and whenever runtimes or machines
     /// change, for the runtime cards and every runtime's home.
     pub runtimes: RwSignal<Option<cookie_agent_protocol::RuntimesListResult>>,
     /// Every runtime's home, from `runtimes`: one map every row that shows
@@ -432,7 +432,7 @@ pub struct Workspace {
     /// Each runtime's machine, from `runtimes`, which labels tool calls; `None`
     /// before a listing answers.
     pub runtime_machines: Memo<Option<cookie_agent_client_state::call_machines::RuntimeMachines>>,
-    /// The runtimes a `runtimes.connect` or `runtimes.disconnect` is on its
+    /// The runtimes a `runtime.connect` or `runtime.disconnect` is on its
     /// way for.
     pub connecting: RwSignal<std::collections::BTreeSet<cookie_agent_protocol::RuntimeId>>,
     pub machines: RwSignal<Option<Result<cookie_agent_protocol::MachinesListResult, String>>>,
@@ -442,7 +442,7 @@ pub struct Workspace {
     pub can_sign_in: RwSignal<bool>,
     /// ACP agents may be declared for every runtime, once connected.
     pub shares_acp_agents: RwSignal<bool>,
-    /// `agents.documents`, for the Agents view's panel
+    /// `agent.documents`, for the Agents view's panel
     /// (`docs/site/specs/acp-onboarding.md` section 7); `None` before it.
     pub agent_documents:
         RwSignal<Option<Result<Vec<cookie_agent_protocol::AgentDocumentInfo>, String>>>,
@@ -486,11 +486,11 @@ pub struct Workspace {
     pub plugins: RwSignal<Option<Result<Vec<cookie_agent_protocol::PluginInfo>, String>>>,
     /// Whether cron jobs are offered (not to a guest).
     pub has_crons: RwSignal<bool>,
-    /// `crons.list`: read on connect and on every `crons.changed`.
+    /// `cron.list`: read on connect and on every `cron.changed`.
     pub crons: RwSignal<Option<Result<cookie_agent_protocol::CronsListResult, String>>>,
     /// Whether webhooks are offered (not to a guest).
     pub has_webhooks: RwSignal<bool>,
-    /// `webhooks.list`: read on connect and on every `webhooks.changed`.
+    /// `webhook.list`: read on connect and on every `webhook.changed`.
     pub webhooks: RwSignal<Option<Result<cookie_agent_protocol::WebhooksListResult, String>>>,
     /// The webhook the Webhooks view shows on its page
     /// (docs/site/specs/webhooks-view.md, H2).
@@ -507,7 +507,7 @@ pub struct Workspace {
     /// ID and the secret, or its new URL's note.
     pub webhook_revealed: RwSignal<Option<WebhookRevealed>>,
     /// The event open in the Webhooks view: the webhook, the event, and
-    /// `webhooks.event` once read.
+    /// `webhook.event` once read.
     pub webhook_event: RwSignal<Option<WebhookEventOpen>>,
     /// Whether browsing files is offered (not to a guest).
     pub has_files: RwSignal<bool>,
@@ -528,7 +528,7 @@ pub struct Workspace {
     pub files_drag: RwSignal<Option<files_manage::FilesClip>>,
     /// Whether forwards are offered, once connected.
     pub has_forwards: RwSignal<bool>,
-    /// `forwards.list`: read on connect and on every `forwards.changed`;
+    /// `forward.list`: read on connect and on every `forward.changed`;
     /// a guest's are its session's.
     pub forwards: RwSignal<Option<Result<cookie_agent_protocol::ForwardsListResult, String>>>,
     /// The forward the Forwards view shows on its page, by handle.
@@ -559,7 +559,7 @@ pub struct Workspace {
     delivery_request: StoredValue<u64>,
     /// The session list's select mode and its selection.
     pub picking: selection::Picking,
-    /// `notifications.get`, once read.
+    /// `notification.get`, once read.
     pub notifications:
         RwSignal<Option<Result<cookie_agent_protocol::NotificationsGetResult, String>>>,
     /// What the browser says about push, as last read.
@@ -604,7 +604,7 @@ pub struct Workspace {
     pub desktop: RwSignal<bool>,
     /// Whether projects are offered (not to a guest).
     pub has_projects: RwSignal<bool>,
-    /// `projects.list`, in name order.
+    /// `project.list`, in name order.
     pub projects: RwSignal<Vec<cookie_agent_protocol::ProjectInfo>>,
     /// The project sections folded or opened on this page, by section key;
     /// the browser keeps them.
@@ -1083,7 +1083,7 @@ impl Workspace {
         if reconnected {
             // The daemon may be a new process, which owns none of the
             // sessions the last one did: a session it does not own answers
-            // `events.subscribe` with a snapshot that no tail keeps current.
+            // `event.subscribe` with a snapshot that no tail keeps current.
             // Each is classified (taken) again, as opening it does.
             self.owned.set_value(HashSet::new());
         }
@@ -1475,7 +1475,7 @@ impl Workspace {
         match change {
             SessionsChangedNotification::Upserted { .. } => {
                 // A project's session count follows its sessions, which
-                // `projects.changed` does not announce.
+                // `project.changed` does not announce.
                 // A session announced as the list holds it wakes no row.
                 let mut applied = crate::session_list::Applied::default();
                 self.sessions.maybe_update(|sessions| {
@@ -1597,7 +1597,7 @@ impl Workspace {
 
     /// Deletes the root session `session_id` and its subagents, as the
     /// list showed it when the user confirmed. The list loses it when the
-    /// daemon says `sessions.changed` `removed`; a refusal shows the
+    /// daemon says `session.changed` `removed`; a refusal shows the
     /// daemon's message.
     pub fn delete_session(self, session_id: SessionId) {
         use cookie_agent_client_state::session_delete::{SessionDeleteOutcome, delete_session};
@@ -2758,7 +2758,10 @@ impl Workspace {
         };
         spawn_local(async move {
             match client
-                .recall_input(SessionRecallInputParams { session: session_id, seq })
+                .recall_input(SessionRecallInputParams {
+                    session: session_id,
+                    seq,
+                })
                 .await
             {
                 Ok(SessionRecallInputResult::Recalled { content }) => {
@@ -2845,7 +2848,9 @@ impl Workspace {
         };
         spawn_local(async move {
             match client
-                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams { session: session_id })
+                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams {
+                    session: session_id,
+                })
                 .await
             {
                 Ok(result) if !result.resumed => {
@@ -3047,7 +3052,9 @@ impl Workspace {
         let read = self.begin_read(|reads| reads.permission_modes.entry(session_id).or_default());
         spawn_local(async move {
             if let Ok(result) = client
-                .get_session_permissions(SessionPermissionGetParams { session: session_id })
+                .get_session_permissions(SessionPermissionGetParams {
+                    session: session_id,
+                })
                 .await
                 && let Some(mode) = result.current_mode
                 && self.read_is_current(
@@ -3084,7 +3091,7 @@ impl Workspace {
     }
 
     /// Sets the permission mode: the new session's, or the viewed
-    /// session tree's (`session.set_permission_mode`).
+    /// session tree's (`session.permission.set_mode`).
     pub fn set_permission_mode(self, mode: PermissionMode) {
         if self.new_session.get_untracked() {
             self.new_session_mode.set(Some(mode));
@@ -3105,7 +3112,10 @@ impl Workspace {
         });
         spawn_local(async move {
             if let Err(error) = client
-                .set_permission_mode(SessionSetPermissionModeParams { session: session_id, mode })
+                .set_permission_mode(SessionSetPermissionModeParams {
+                    session: session_id,
+                    mode,
+                })
                 .await
             {
                 self.permission_modes.update(|modes| match previous {
@@ -3143,7 +3153,10 @@ impl Workspace {
                 let read = self.begin_read(|reads| reads.costs.entry(session_id).or_default());
                 spawn_local(async move {
                     if let Ok(result) = client
-                        .session_usage(SessionUsageParams { session: session_id })
+                        .session_usage(SessionUsageParams {
+                            session: session_id,
+                            tree: false,
+                        })
                         .await
                         && let Some(cost) = result.usage.estimated_cost_usd
                         && self.read_is_current(
@@ -3172,14 +3185,20 @@ impl Workspace {
         };
         spawn_local(async move {
             let session = client
-                .session_usage(SessionUsageParams { session: session_id })
+                .session_usage(SessionUsageParams {
+                    session: session_id,
+                    tree: false,
+                })
                 .await
                 .map(|result| result.usage)
                 .map_err(|error| crate::errors::describe_full(&error));
             let tree = client
-                .session_tree_usage(SessionUsageParams { session: session_id })
+                .session_usage(SessionUsageParams {
+                    session: session_id,
+                    tree: true,
+                })
                 .await
-                .map(|result| (result.usage, result.session_count))
+                .map(|result| (result.usage, result.session_count.unwrap_or(1)))
                 .map_err(|error| crate::errors::describe_full(&error));
             if self.read_is_current(|reads| &mut reads.usage, read) {
                 self.usage.set(Some(UsageView { session, tree }));
@@ -3188,7 +3207,7 @@ impl Workspace {
     }
 
     /// Reads the history the viewed session's row of history not loaded
-    /// stands for (`events.page`), unless a page is being read. While the
+    /// stands for (`event.page`), unless a page is being read. While the
     /// page reconnects nothing is read: a row marked loading then would wait
     /// for an answer nothing asked for, and refuse every later read.
     pub fn load_history(self, before: u64) {
@@ -3544,7 +3563,10 @@ impl Workspace {
             return Err("not connected".into());
         };
         client
-            .artifact_manifest(cookie_agent_protocol::ArtifactManifestParams { session: session_id, sha256 })
+            .artifact_manifest(cookie_agent_protocol::ArtifactManifestParams {
+                session: session_id,
+                sha256,
+            })
             .await
             .map_err(|error| crate::errors::describe_full(&error))
     }

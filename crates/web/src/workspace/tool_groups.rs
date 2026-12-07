@@ -13,7 +13,7 @@ use leptos::{prelude::*, task::spawn_local};
 use super::{CardSet, Workspace};
 use crate::cards::Card;
 
-/// What `runtimes.groups` is asked about: a runtime, its capability, and
+/// What `runtime.groups` is asked about: a runtime, its capability, and
 /// the workspace typed on its card.
 pub type GroupsKey = (String, Option<String>, Option<String>);
 
@@ -45,7 +45,9 @@ impl Workspace {
         }
         spawn_local(async move {
             let result = client
-                .get_session_tools(SessionToolsGetParams { session: session_id })
+                .get_session_tools(SessionToolsGetParams {
+                    session: session_id,
+                })
                 .await
                 .map_err(|error| crate::errors::describe_full(&error));
             // Set only when it changed: the Runtimes tab reads it again

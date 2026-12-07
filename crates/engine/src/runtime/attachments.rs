@@ -847,7 +847,7 @@ impl Engine {
 
     /// Retries the instance of `capability` of `runtime_id` (its only
     /// capability when `None`; at `workspace`, when the capability takes
-    /// one) now, as `runtimes.reconnect` and the `/runtime`
+    /// one) now, as `runtime.reconnect` and the `/runtime`
     /// panel do: a failed instance starts again under a new generation, one
     /// that is not running starts, and a ready or reconnecting one is left as
     /// it is. Retrying an instance also retries the failed MCP servers it
@@ -873,13 +873,13 @@ impl Engine {
     }
 
     /// Connects template runtime `runtime_id` without opening an instance
-    /// (`runtimes.connect`), to try that it starts. A connected runtime is
+    /// (`runtime.connect`), to try that it starts. A connected runtime is
     /// left as it is; the error says why it did not connect.
     pub async fn connect_runtime(&self, runtime_id: &str) -> Result<(), EngineError> {
         self.inner.runtimes.connect(runtime_id).await
     }
 
-    /// Disconnects template runtime `runtime_id` (`runtimes.disconnect`):
+    /// Disconnects template runtime `runtime_id` (`runtime.disconnect`):
     /// its instances stop, and opening a session leaves it down until a
     /// run, attachment, new session, or delegation uses it. Refused while
     /// it is busy ([`Self::runtime_activity`]).

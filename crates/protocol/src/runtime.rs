@@ -200,7 +200,7 @@ impl<'de> Deserialize<'de> for ModelCatalogView {
     }
 }
 
-/// `runtime.snapshot.get`: the daemon's current catalog view.
+/// `catalog.get`: the daemon's current catalog view.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RuntimeSnapshotResult {
     pub snapshot: ModelCatalogView,
@@ -227,7 +227,7 @@ crate::open_enum! {
     }
 }
 
-/// `runtime.changed`: the daemon published a new catalog view.
+/// `catalog.changed`: the daemon published a new catalog view.
 #[derive(Clone, Debug, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct RuntimeChangedNotification {
     /// The revision of the view this one follows; null after a `resync`.
@@ -265,8 +265,8 @@ impl<'de> Deserialize<'de> for RuntimeChangedNotification {
     }
 }
 
-pub const RUNTIME_SNAPSHOT_GET_METHOD: &str = "runtime.snapshot.get";
-pub const RUNTIME_CHANGED_METHOD: &str = "runtime.changed";
+pub const CATALOG_GET_METHOD: &str = "catalog.get";
+pub const CATALOG_CHANGED_METHOD: &str = "catalog.changed";
 pub const PROVIDER_CONNECT_METHOD: &str = "provider.connect";
 pub const PROVIDER_DISCONNECT_METHOD: &str = "provider.disconnect";
 pub const PROVIDER_AUTH_BEGIN_METHOD: &str = "provider.auth.begin";

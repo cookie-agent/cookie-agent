@@ -22,7 +22,7 @@
 //!     execution with its detach point and progress, and the shutdown.
 //!   - `client/1.8.0/session.jsonl` and `runtime/1.3.0/coding.jsonl`: the
 //!     same session recorded by client protocol 1.8.0 and runtime protocol
-//!     1.3.0, created in a project (`project.create`, `projects.list`, and
+//!     1.3.0, created in a project (`project.create`, `project.list`, and
 //!     `session.create` with `project`). The recorder writes the runtime's
 //!     host name, the machine name derived from it, and its home directory
 //!     as placeholders too.
@@ -142,7 +142,7 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
     (
         "client",
         "2.0.0",
-        "70bcc2a3cb7acce9ae6b3a8deaf0da079876c4a650992eedec2e22752df8ea71",
+        "4168743a1419ebf2d44ef265f449a197bfdf4326edcbbbc1dfe2f06a8aa69c48",
     ),
     (
         "plugin",

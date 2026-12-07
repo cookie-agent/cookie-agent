@@ -2,7 +2,7 @@
 //! attachments matched to their instances and the MCP servers each hosts,
 //! the runtimes a new-session draft
 //! attaches, what attaching offers and asks for, and the machines view's
-//! rows and changes (`machines.*`).
+//! rows and changes (`machine.*`).
 
 use std::collections::BTreeMap;
 
@@ -147,9 +147,9 @@ pub enum MachineAction {
     Servers,
     /// Opens a runtime's ACP agents, to manage them.
     Agents,
-    /// Connects a runtime the daemon starts (`runtimes.connect`).
+    /// Connects a runtime the daemon starts (`runtime.connect`).
     Connect,
-    /// Disconnects a runtime the daemon starts (`runtimes.disconnect`).
+    /// Disconnects a runtime the daemon starts (`runtime.disconnect`).
     Disconnect,
 }
 
@@ -362,7 +362,7 @@ impl AcpAgentFields {
     }
 }
 
-/// The document of agent `agent`, as `config.get` names it.
+/// The document of agent `agent`, as `config.read` names it.
 #[must_use]
 pub fn agent_document_path(agent: &str) -> String {
     format!("agents/{agent}.md")
@@ -455,7 +455,7 @@ pub enum MachineRequest {
     Forget {
         machine: MachineName,
     },
-    /// Forget where an offline runtime ran (`machines.forget_runtime`).
+    /// Forget where an offline runtime ran (`machine.runtime.delete`).
     ForgetRuntime {
         runtime: RuntimeId,
     },
@@ -534,11 +534,7 @@ pub fn draft_runtime_rows(
                 None => None,
             });
             Some(RuntimeRow {
-                description: capability_description(
-                    listing,
-                    &entry.request.runtime,
-                    &capability,
-                ),
+                description: capability_description(listing, &entry.request.runtime, &capability),
                 attachment: RuntimeAttachment {
                     name: match instance
                         .as_ref()
@@ -626,7 +622,7 @@ pub fn attach_parameters(
     ))
 }
 
-/// The `runtimes.reconnect` request that retries `row`'s instance: its
+/// The `runtime.reconnect` request that retries `row`'s instance: its
 /// workspace goes along exactly when it has one.
 pub fn reconnect_request(
     runtimes: &[RuntimeListing],
@@ -648,7 +644,7 @@ pub fn reconnect_request(
     ))
 }
 
-/// The status line an answered `runtimes.reconnect` gives.
+/// The status line an answered `runtime.reconnect` gives.
 pub fn reconnect_status(runtime_id: &RuntimeId, instance: &RuntimeInstanceInfo) -> String {
     format!(
         "runtime `{runtime_id}` is {}",
@@ -758,7 +754,7 @@ pub fn connection_request(
     }
 }
 
-/// The status line an answered `runtimes.connect` or `runtimes.disconnect`
+/// The status line an answered `runtime.connect` or `runtime.disconnect`
 /// gives.
 #[must_use]
 pub fn connection_status(listing: &RuntimeListing) -> String {

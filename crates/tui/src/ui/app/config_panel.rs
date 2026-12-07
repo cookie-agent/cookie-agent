@@ -56,7 +56,7 @@ impl ConfigAction {
 
 #[derive(Default)]
 pub(in crate::ui) struct ConfigPanelState {
-    /// `None` until `config.get` answers.
+    /// `None` until `config.read` answers.
     pub(in crate::ui) config: Option<ConfigGetResult>,
     pub(in crate::ui) selection: ListState,
     pub(in crate::ui) refresh: super::ListingRefresh,

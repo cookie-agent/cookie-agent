@@ -1,5 +1,5 @@
 //! Machines as the engine serves them: each runtime's machine, the
-//! `machines.*` changes, and the assignment of runtimes as they connect
+//! `machine.*` changes, and the assignment of runtimes as they connect
 //! (`docs/site/specs/memory.md` section 3).
 
 use std::sync::Arc;

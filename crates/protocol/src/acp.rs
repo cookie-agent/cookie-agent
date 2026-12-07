@@ -364,7 +364,7 @@ pub enum AcpBackgroundDropped {
     /// The agent's session it ran in was replaced by another (a new or
     /// forked session), which reports nothing of the old one's commands.
     SessionReplaced,
-    /// The user forgot it (`session.background.forget`).
+    /// The user forgot it (`session.background.delete`).
     #[serde(other)]
     Forgotten,
 }

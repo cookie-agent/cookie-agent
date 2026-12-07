@@ -20,8 +20,8 @@ use cookie_agent_protocol::{
     SessionRecallInputResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
     SessionResumeResult, SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
     SessionSetPermissionModeResult, SessionSubmitInputParams, SessionSubmitInputResult,
-    SessionTreeParams, SessionTreeResult, SessionTreeUsageResult, SessionUsageParams,
-    SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult,
+    SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
+    SkillsGetResult, SkillsListParams, SkillsListResult,
 };
 use cookie_agent_protocol_transport::{ServerContext, ServerFault, ServerProtocol};
 
@@ -183,18 +183,15 @@ impl ServerProtocol for Server {
     }
 
     async fn session_usage(&self, params: SessionUsageParams) -> Result<SessionUsageResult> {
-        self.engine
-            .session_usage(params.session)
-            .map_err(protocol_fault)
-    }
-
-    async fn session_tree_usage(
-        &self,
-        params: SessionUsageParams,
-    ) -> Result<SessionTreeUsageResult> {
-        self.engine
-            .session_tree_usage(params.session)
-            .map_err(|error| RpcFault::session_tree_usage(error).into())
+        if params.tree {
+            self.engine
+                .session_tree_usage(params.session)
+                .map_err(|error| RpcFault::session_tree_usage(error).into())
+        } else {
+            self.engine
+                .session_usage(params.session)
+                .map_err(protocol_fault)
+        }
     }
 
     async fn session_tree(&self, params: SessionTreeParams) -> Result<SessionTreeResult> {
@@ -1412,36 +1409,6 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
-    async fn create_forward_share(
-        &self,
-        params: cookie_agent_protocol::ForwardShareCreateParams,
-    ) -> Result<cookie_agent_protocol::ForwardShareResult> {
-        self.engine
-            .create_forward_share(params)
-            .await
-            .map_err(protocol_fault)
-    }
-
-    async fn create_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareCreateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult> {
-        self.engine
-            .create_session_share(params)
-            .await
-            .map_err(protocol_fault)
-    }
-
-    async fn update_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareUpdateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult> {
-        self.engine
-            .update_session_share(params)
-            .await
-            .map_err(protocol_fault)
-    }
-
     async fn revoke_share(
         &self,
         params: cookie_agent_protocol::ShareRevokeParams,
@@ -1705,7 +1672,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::RuntimesConnectResult> {
         if params.session.is_some() {
             return Err(protocol_fault(cookie_agent_engine::EngineError::Runtime(
-                "`session` names the process `runtimes.disconnect` stops; a runtime connects \
+                "`session` names the process `runtime.disconnect` stops; a runtime connects \
                  without one"
                     .into(),
             )));
@@ -2417,7 +2384,7 @@ impl Server {
         }
     }
 
-    /// The answer of `runtimes.connect` and `runtimes.disconnect`.
+    /// The answer of `runtime.connect` and `runtime.disconnect`.
     fn connect_result(
         &self,
         runtime_id: &cookie_agent_protocol::RuntimeId,
@@ -2462,7 +2429,7 @@ fn forward_view(
     }
 }
 
-/// The answer to `agents.update` for a refresh's `report`. The report
+/// The answer to `agent.update` for a refresh's `report`. The report
 /// keeps a template under `_<name>`, which is no agent ID: templates go in
 /// fields of their own, by name.
 fn update_result(

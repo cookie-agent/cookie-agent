@@ -1313,7 +1313,7 @@ async fn subscribed_sessions(
     expected: usize,
 ) -> std::collections::BTreeSet<String> {
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while recorded_method_count(recorded, "events.subscribe") < expected {
+        while recorded_method_count(recorded, "event.subscribe") < expected {
             tokio::task::yield_now().await;
         }
     })
@@ -1323,13 +1323,8 @@ async fn subscribed_sessions(
         .lock()
         .expect("recorded")
         .iter()
-        .filter(|value| value["method"] == "events.subscribe")
-        .map(|value| {
-            value["params"]["session"]
-                .as_str()
-                .expect("id")
-                .to_owned()
-        })
+        .filter(|value| value["method"] == "event.subscribe")
+        .map(|value| value["params"]["session"].as_str().expect("id").to_owned())
         .collect()
 }
 
@@ -1399,7 +1394,7 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
     app.watch_session(finished);
     app.watch_session(running);
     tokio::task::yield_now().await;
-    assert_eq!(recorded_method_count(&recorded, "events.subscribe"), 4);
+    assert_eq!(recorded_method_count(&recorded, "event.subscribe"), 4);
 }
 
 #[tokio::test]
@@ -1518,17 +1513,17 @@ async fn trees_beyond_the_recent_few_release_settled_subscriptions_but_keep_runn
     for _ in 0..6 {
         app.reroot_tree(SessionId::new_v7());
     }
-    assert_eq!(recorded_method_count(&recorded, "events.unsubscribe"), 0);
+    assert_eq!(recorded_method_count(&recorded, "event.unsubscribe"), 0);
     // Two more push both out of the recent set: only the settled one goes.
     for _ in 0..2 {
         app.reroot_tree(SessionId::new_v7());
     }
-    wait_for_recorded_request(&recorded, "events.unsubscribe", 1).await;
+    wait_for_recorded_request(&recorded, "event.unsubscribe", 1).await;
     assert_eq!(
-        last_request_params(&recorded, "events.unsubscribe")["session"],
+        last_request_params(&recorded, "event.unsubscribe")["session"],
         serde_json::json!(settled)
     );
-    assert_eq!(recorded_method_count(&recorded, "events.unsubscribe"), 1);
+    assert_eq!(recorded_method_count(&recorded, "event.unsubscribe"), 1);
 }
 
 /// A daemon error shows its message and hint in the status line; its

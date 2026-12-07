@@ -89,7 +89,7 @@ impl Engine {
         self.inner.forwards.subscribe()
     }
 
-    /// `forwards.list`.
+    /// `forward.list`.
     pub fn list_forwards(
         &self,
         params: ForwardsListParams,

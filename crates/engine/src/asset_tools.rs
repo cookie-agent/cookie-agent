@@ -156,12 +156,8 @@ impl Default for ShareLifetime {
 }
 
 impl ShareLifetime {
-    fn expiry(self, now: jiff::Timestamp) -> Result<cookie_agent_protocol::ShareExpiry, ToolError> {
-        if self.0 <= 0 {
-            return Ok(cookie_agent_protocol::ShareExpiry::Never);
-        }
-        now.checked_add(jiff::SignedDuration::from_secs(self.0.saturating_mul(3600)))
-            .map(|at| cookie_agent_protocol::ShareExpiry::At { at })
+    fn expiry(self, now: jiff::Timestamp) -> Result<Option<jiff::Timestamp>, ToolError> {
+        cookie_agent_protocol::share_expiry(self.0, now)
             .map_err(|_| refused(format!("expires_in_hours {} is too far away", self.0)))
     }
 }
@@ -856,13 +852,11 @@ impl PreparedExecutor for AssetExecutor {
             }
             AssetCall::ShareForward(handle, lifetime) => {
                 let now = jiff::Timestamp::now();
-                let result = engine
+                let (share, created) = engine
                     .make_forward_share(
-                        cookie_agent_protocol::ForwardShareCreateParams {
-                            forward: handle.clone(),
-                            expiry: lifetime.expiry(now)?,
-                            reuse: true,
-                        },
+                        handle.clone(),
+                        lifetime.expiry(now)?,
+                        true,
                         cookie_agent_protocol::ShareCreated {
                             at: now,
                             session: Some(context.session),
@@ -871,7 +865,6 @@ impl PreparedExecutor for AssetExecutor {
                     )
                     .await
                     .map_err(|error| refused(error.to_string()))?;
-                let share = result.share;
                 let address = share.url.clone().unwrap_or_else(|| {
                     format!(
                         "{} below the address of the daemon's web page (the daemon has no [public] url or [server] page_url, so ask the user for that address)",
@@ -888,11 +881,7 @@ impl PreparedExecutor for AssetExecutor {
                 };
                 let output = format!(
                     "{} {handle}: {address} ({expiry}). Anyone with the link reaches the app, which may have no login of its own.",
-                    if result.created {
-                        "Shared"
-                    } else {
-                        "Already shared"
-                    }
+                    if created { "Shared" } else { "Already shared" }
                 );
                 Ok(text_result(&format!("Shared {handle}"), output, Vec::new()))
             }
@@ -924,23 +913,21 @@ async fn execute_share(
     lifetime: ShareLifetime,
 ) -> Result<ToolCompletion, ToolError> {
     let now = jiff::Timestamp::now();
-    let params = cookie_agent_protocol::ShareCreateParams {
-        store: asset.store.clone(),
-        asset: asset.id,
-        expiry: lifetime.expiry(now)?,
-        reuse: true,
-    };
+    let expires_at = lifetime.expiry(now)?;
     let created = cookie_agent_protocol::ShareCreated {
         at: now,
         session: Some(context.session),
         agent: Some(context.turn_context.agent.clone()),
     };
     let engine_for_call = engine.clone();
-    let result = tokio::task::spawn_blocking(move || engine_for_call.make_share(params, created))
-        .await
-        .map_err(|error| refused(format!("the share request did not finish: {error}")))?
-        .map_err(|error| refused(error.to_string()))?;
-    let share = result.share;
+    let store = asset.store.clone();
+    let id = asset.id;
+    let (share, new) = tokio::task::spawn_blocking(move || {
+        engine_for_call.make_share(&store, id, expires_at, true, created)
+    })
+    .await
+    .map_err(|error| refused(format!("the share request did not finish: {error}")))?
+    .map_err(|error| refused(error.to_string()))?;
     let address = share.url.clone().unwrap_or_else(|| {
         format!(
             "{} below the address of the daemon's web page (the daemon has no [public] url or \
@@ -958,17 +945,9 @@ async fn execute_share(
     };
     let output = format!(
         "{} {}: {address} ({expiry}{}).",
-        if result.created {
-            "Shared"
-        } else {
-            "Already shared"
-        },
+        if new { "Shared" } else { "Already shared" },
         asset.summary(),
-        if result.created {
-            ""
-        } else {
-            ", the existing link"
-        }
+        if new { "" } else { ", the existing link" }
     );
     Ok(text_result(
         &format!("Shared {}", asset.title),

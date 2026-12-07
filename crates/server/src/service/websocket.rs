@@ -1173,7 +1173,7 @@ mod authentication_tests {
             .await
             .expect("a client");
         call(&mut socket, 1, "handshake", hello(None)).await;
-        let reply = call(&mut socket, 2, "machines.runtime_token", json!({})).await;
+        let reply = call(&mut socket, 2, "machine.runtime_token", json!({})).await;
         assert_eq!(
             reply["result"]["token"],
             json!(daemon.runtime_token.as_str()),

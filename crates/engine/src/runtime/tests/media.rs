@@ -186,7 +186,7 @@ fn start(
 ) -> RunStartParams {
     RunStartParams {
         reset_fallback: false,
-        session: session,
+        session,
         client_run_id: ClientRunId::new(key).unwrap(),
         selection: selection.clone(),
         content,

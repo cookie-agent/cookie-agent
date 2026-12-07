@@ -6,8 +6,8 @@ use anyhow::Context as _;
 use clap::Subcommand;
 use cookie_agent_client_state::shares::{ShareLifetime, share_address};
 use cookie_agent_protocol::{
-    Asset, AssetStore, AssetsSearchParams, ProjectId, SessionId, SessionShare,
-    SessionShareCreateParams, Share, ShareCreateParams, ShareId, SharesListParams,
+    Asset, AssetStore, AssetsSearchParams, ProjectId, SessionId, SessionShare, Share,
+    ShareCreateParams, ShareId, ShareTarget, SharesListParams,
 };
 use cookie_agent_protocol_transport::Client;
 use jiff::{Timestamp, tz::TimeZone};
@@ -223,20 +223,26 @@ pub(crate) async fn run_share_with<I: MemoryIo>(
             let asset = find_asset(client, asset.trim(), store.as_ref()).await?;
             let made = client
                 .create_share(ShareCreateParams {
-                    store: asset.store.clone(),
-                    asset: asset.id,
-                    expiry: expires.expiry(Timestamp::now()),
+                    target: ShareTarget::Asset {
+                        store: asset.store.clone(),
+                        asset: asset.id,
+                    },
+                    expires_in_hours: expires.hours(),
                     reuse: !new,
                 })
                 .await
                 .map_err(anyhow::Error::new)?;
+            let share = made
+                .share
+                .into_asset()
+                .context("the daemon answered with another kind of link")?;
             if !made.created {
                 io.write_line(&format!(
                     "{} already has a live link (pass --new for another):",
                     asset.handle
                 ))?;
             }
-            io.write_line(&share_line(&made.share, page, &zone))
+            io.write_line(&share_line(&share, page, &zone))
         }
         ShareCommand::Session {
             session,
@@ -244,16 +250,22 @@ pub(crate) async fn run_share_with<I: MemoryIo>(
             watch_only,
             expires,
         } => {
-            let made = client
-                .create_session_share(SessionShareCreateParams {
-                    session: session,
-                    label,
-                    can_send: !watch_only,
-                    expiry: expires.expiry(Timestamp::now()),
+            let share = client
+                .create_share(ShareCreateParams {
+                    target: ShareTarget::Session {
+                        session,
+                        label,
+                        can_send: !watch_only,
+                    },
+                    expires_in_hours: expires.hours(),
+                    reuse: false,
                 })
                 .await
-                .map_err(anyhow::Error::new)?;
-            io.write_line(&session_share_line(&made.share, page, &zone))
+                .map_err(anyhow::Error::new)?
+                .share
+                .into_session()
+                .context("the daemon answered with another kind of link")?;
+            io.write_line(&session_share_line(&share, page, &zone))
         }
         ShareCommand::Revoke { id: Some(id), .. } => {
             client

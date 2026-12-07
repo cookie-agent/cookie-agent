@@ -164,7 +164,6 @@ decoders!(
     SessionSetPermissionModeResult,
     SessionSubmitInputResult,
     SessionTreeResult,
-    SessionTreeUsageResult,
     SessionUsageResult,
     SkillsGetResult,
     SkillsListResult,
@@ -359,7 +358,7 @@ async fn deliver(
     client
         .subscribe_events(session, None)
         .await
-        .expect("events.subscribe");
+        .expect("event.subscribe");
     for notification in notifications {
         daemon
             .send(MessageFrame::Value(notification))
@@ -396,13 +395,13 @@ fn subscription(file: &CorpusFile) -> (SessionId, BTreeMap<String, Value>, Vec<V
     let subscribe = file
         .messages
         .iter()
-        .find(|message| message.from == "client" && message.method() == Some("events.subscribe"))
+        .find(|message| message.from == "client" && message.method() == Some("event.subscribe"))
         .unwrap_or_else(|| panic!("{}: no subscription", file.name));
-    let session = serde_json::from_value(subscribe.message["params"]["session"].clone())
-        .expect("session ID");
+    let session =
+        serde_json::from_value(subscribe.message["params"]["session"].clone()).expect("session ID");
     let answers = replies(file)
         .into_iter()
-        .filter(|(method, _)| method == "handshake" || method == "events.subscribe")
+        .filter(|(method, _)| method == "handshake" || method == "event.subscribe")
         .collect();
     let notifications = file
         .messages
@@ -422,7 +421,7 @@ async fn recorded_client_notifications_reach_the_client_as_they_were_sent() {
         let (session, answers, notifications) = subscription(&file);
         let live = notifications
             .iter()
-            .filter(|notification| notification["method"] == "events.subscription")
+            .filter(|notification| notification["method"] == "event.subscription")
             .count();
         let delivered = deliver(session, answers.clone(), notifications.clone()).await;
         let unread = delivered

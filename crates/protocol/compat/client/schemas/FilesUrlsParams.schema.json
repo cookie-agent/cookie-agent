@@ -36,7 +36,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.urls`: HTTP addresses of files, under `/m/`.",
+  "description": "`file.urls`: HTTP addresses of files, under `/m/`.",
   "properties": {
     "items": {
       "items": {

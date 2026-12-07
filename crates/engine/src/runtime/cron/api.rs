@@ -381,7 +381,7 @@ impl Engine {
         self.inner.crons.subscribe()
     }
 
-    /// `crons.list`: every job, in creation order.
+    /// `cron.list`: every job, in creation order.
     #[must_use]
     pub fn list_crons(&self) -> CronsListResult {
         CronsListResult {
@@ -396,17 +396,17 @@ impl Engine {
         }
     }
 
-    /// `crons.create` as you.
+    /// `cron.create` as you.
     pub async fn create_cron(&self, params: CronCreateParams) -> Result<CronJob, EngineError> {
         self.create_cron_as(CronRequester::User, params).await
     }
 
-    /// `crons.update` as you.
+    /// `cron.update` as you.
     pub async fn update_cron(&self, params: CronUpdateParams) -> Result<CronJob, EngineError> {
         self.update_cron_as(CronRequester::User, params).await
     }
 
-    /// `crons.run`: fires a job now.
+    /// `cron.run`: fires a job now.
     pub async fn run_cron(
         &self,
         id: CronJobId,
@@ -417,7 +417,7 @@ impl Engine {
         self.run_cron_now(id).await
     }
 
-    /// `crons.delete`.
+    /// `cron.delete`.
     pub async fn delete_cron(&self, id: CronJobId) -> Result<(), EngineError> {
         self.crons_blocking(move |_, jobs| {
             let before = jobs.len();

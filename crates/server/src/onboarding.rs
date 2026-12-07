@@ -7,8 +7,8 @@ use cookie_agent_engine::{
     OnboardingRequirement, OnboardingState,
 };
 use cookie_agent_protocol::{
-    OnboardingModel, OnboardingModelEntry, OnboardingModelField, OnboardingModelInput,
-    OnboardingRunParams, OnboardingRunResult, OnboardingStatus,
+    OnboardingModelEntry, OnboardingModelField, OnboardingRunParams, OnboardingRunResult,
+    OnboardingStatus,
 };
 
 pub(crate) fn requirement_to_wire(
@@ -26,12 +26,6 @@ pub(crate) fn requirement_to_wire(
 }
 
 pub(crate) fn status_to_wire(state: OnboardingState) -> OnboardingStatus {
-    let model = |field: &cookie_agent_engine::OnboardingField| {
-        field
-            .first
-            .clone()
-            .map(|(model, variant)| OnboardingModel { model, variant })
-    };
     let list = |field: &cookie_agent_engine::OnboardingField| {
         field
             .configured
@@ -95,12 +89,9 @@ pub(crate) fn status_to_wire(state: OnboardingState) -> OnboardingStatus {
         default_agent: state.default_agent.clone(),
         missing: state.missing.into_iter().map(requirement_to_wire).collect(),
         providers_connected: state.providers_connected,
-        default_model: state.default_model.as_ref().and_then(model),
-        small_model: state.small_model.as_ref().and_then(model),
-        utility_model: state.utility_model.as_ref().and_then(model),
-        default_model_list: state.default_model.as_ref().map(list),
-        small_model_list: state.small_model.as_ref().map(list),
-        utility_model_list: state.utility_model.as_ref().map(list),
+        default_model: state.default_model.as_ref().map(list),
+        small_model: state.small_model.as_ref().map(list),
+        utility_model: state.utility_model.as_ref().map(list),
     }
 }
 
@@ -121,15 +112,6 @@ fn entry_to_wire(entry: &ConfiguredModel) -> OnboardingModelEntry {
         model,
         field,
         variant: entry.variant.clone(),
-    }
-}
-
-fn model_value(model: OnboardingModelInput) -> serde_json::Value {
-    match model {
-        OnboardingModelInput::Key(key) => serde_json::Value::String(key.to_string()),
-        OnboardingModelInput::Table(table) => {
-            serde_json::to_value(table).expect("a model table serializes")
-        }
     }
 }
 
@@ -154,14 +136,14 @@ fn list_value(name: &str, entries: Vec<OnboardingModelEntry>) -> Result<serde_js
                         OnboardingModelField::SmallModel => ModelField::Small,
                         OnboardingModelField::UtilityModel => ModelField::Utility,
                         OnboardingModelField::Unknown => {
-                            return Err(format!("`{name}_list` names an unknown field"));
+                            return Err(format!("`{name}` names an unknown field"));
                         }
                     };
                     field.expression().to_owned()
                 }
                 _ => {
                     return Err(format!(
-                        "each entry of `{name}_list` has exactly one of `model` and `field`"
+                        "each entry of `{name}` has exactly one of `model` and `field`"
                     ));
                 }
             };
@@ -179,30 +161,15 @@ fn list_value(name: &str, entries: Vec<OnboardingModelEntry>) -> Result<serde_js
 }
 
 /// The engine's request for `params`; a message for `invalid_params` when a
-/// field is given both as one model and as a list, or a list is malformed.
+/// model list is malformed.
 pub(crate) fn request_from_wire(params: OnboardingRunParams) -> Result<OnboardingRequest, String> {
-    let field = |name: &str,
-                 single: Option<OnboardingModelInput>,
-                 list: Option<Vec<OnboardingModelEntry>>| {
-        match (single, list) {
-            (Some(_), Some(_)) => Err(format!("give `{name}` or `{name}_list`, not both")),
-            (Some(single), None) => Ok(Some(model_value(single))),
-            (None, Some(list)) => list_value(name, list).map(Some),
-            (None, None) => Ok(None),
-        }
+    let field = |name: &str, list: Option<Vec<OnboardingModelEntry>>| {
+        list.map(|list| list_value(name, list)).transpose()
     };
     Ok(OnboardingRequest {
-        default_model: field(
-            "default_model",
-            params.default_model,
-            params.default_model_list,
-        )?,
-        small_model: field("small_model", params.small_model, params.small_model_list)?,
-        utility_model: field(
-            "utility_model",
-            params.utility_model,
-            params.utility_model_list,
-        )?,
+        default_model: field("default_model", params.default_model)?,
+        small_model: field("small_model", params.small_model)?,
+        utility_model: field("utility_model", params.utility_model)?,
         acp_agents: params
             .acp_agents
             .unwrap_or_default()

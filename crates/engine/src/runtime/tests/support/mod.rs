@@ -412,7 +412,7 @@ pub(crate) async fn await_projection(
     .await
 }
 
-/// The first `sessions.changed` upsert of `session_id` among `changes`
+/// The first `session.changed` upsert of `session_id` among `changes`
 /// whose metadata satisfies `predicate`.
 pub(crate) async fn await_upserted(
     changes: &mut tokio::sync::broadcast::Receiver<

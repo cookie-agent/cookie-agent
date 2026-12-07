@@ -126,13 +126,13 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
             .unwrap_or_default();
         // The daemon fetches the official agents first when it has none.
         workspace.run_onboarding(OnboardingRunParams {
-            default_model_list: with_models
+            default_model: with_models
                 .then(|| list(default_choice.get_untracked()))
                 .flatten(),
-            small_model_list: with_models
+            small_model: with_models
                 .then(|| list(small_choice.get_untracked()))
                 .flatten(),
-            utility_model_list: with_models
+            utility_model: with_models
                 .then(|| list(utility_choice.get_untracked()))
                 .flatten(),
             mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),

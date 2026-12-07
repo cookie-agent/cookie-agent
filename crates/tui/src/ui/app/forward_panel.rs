@@ -1,7 +1,7 @@
 //! `/forwards` (`docs/site/specs/forwards.md` section 8.2): the daemon's
 //! forwards with their route, status, expiry, and traffic; Open, Delete,
 //! Change expiry, Share, and New (a form in the editor). The listing is
-//! read on connect and on every `forwards.changed`, so the bottom bar can
+//! read on connect and on every `forward.changed`, so the bottom bar can
 //! count the active ones.
 
 use cookie_agent_client_state::{
@@ -13,7 +13,7 @@ use cookie_agent_client_state::{
     shares::{ShareLifetime, link_address},
 };
 use cookie_agent_protocol::{
-    Forward, ForwardKind, ForwardShareCreateParams, ForwardUpdateParams, ForwardsListResult,
+    Forward, ForwardKind, ForwardUpdateParams, ForwardsListResult, ShareCreateParams, ShareTarget,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
@@ -54,7 +54,7 @@ impl App {
         self.poll_forwards();
     }
 
-    /// Fetches `forwards.list`.
+    /// Fetches `forward.list`.
     pub(in crate::ui) fn poll_forwards(&mut self) {
         if !self.forward_panel.refresh.start() {
             return;
@@ -174,15 +174,15 @@ impl App {
         let page = self.page_base().unwrap_or_default();
         self.spawn_rpc(async move {
             let update = match client
-                .create_forward_share(ForwardShareCreateParams {
-                    forward: handle,
-                    expiry: ShareLifetime::Week.expiry(jiff::Timestamp::now()),
+                .create_share(ShareCreateParams {
+                    target: ShareTarget::Forward { forward: handle },
+                    expires_in_hours: ShareLifetime::Week.hours(),
                     reuse: false,
                 })
                 .await
             {
                 Ok(made) => RpcUpdate::ForwardShared {
-                    link: link_address(made.share.url.as_deref(), &made.share.path, &page),
+                    link: link_address(made.share.url(), made.share.path(), &page),
                 },
                 Err(error) => RpcUpdate::failure(&error),
             };

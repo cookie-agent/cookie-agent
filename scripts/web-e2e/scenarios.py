@@ -1099,13 +1099,13 @@ def long_session(browser):
     print("find in page finds and shows a row far above the end")
 
 
-# Holds back the page's events.page requests by arguments[0] ms.
+# Holds back the page's event.page requests by arguments[0] ms.
 DELAY_PAGES = """
 const ms = arguments[0];
 window.__send = window.__send || WebSocket.prototype.send;
 const send = window.__send;
 WebSocket.prototype.send = function (data) {
-    if (typeof data === 'string' && data.includes('events.page')) {
+    if (typeof data === 'string' && data.includes('event.page')) {
         setTimeout(() => send.call(this, data), ms);
     } else {
         send.call(this, data);
@@ -1451,7 +1451,7 @@ def history_reconnect(browser):
     print("a click while reconnecting read nothing; after the reconnect a click read the page")
 
 
-# Holds back the page's events.page requests by arguments[0] ms, and counts
+# Holds back the page's event.page requests by arguments[0] ms, and counts
 # their answers in window.__pageAnswers.
 DELAY_AND_COUNT_PAGES = """
 const ms = arguments[0];
@@ -1459,7 +1459,7 @@ window.__send = window.__send || WebSocket.prototype.send;
 const send = window.__send;
 window.__pageAnswers = 0;
 WebSocket.prototype.send = function (data) {
-    if (typeof data === 'string' && data.includes('events.page')) {
+    if (typeof data === 'string' && data.includes('event.page')) {
         const id = JSON.parse(data).id;
         const answer = (event) => {
             if (typeof event.data === 'string' && JSON.parse(event.data).id === id) {

@@ -14,7 +14,7 @@ use super::{App, Modal, RpcUpdate, centered, paint_panel};
 
 #[derive(Debug, Default)]
 pub(super) struct PluginPanelState {
-    /// `None` until `plugins.list` answers.
+    /// `None` until `plugin.list` answers.
     pub(super) plugins: Option<Vec<PluginInfo>>,
     pub(super) selection: ListState,
     pub(super) refresh: super::ListingRefresh,
@@ -27,7 +27,7 @@ impl App {
         self.poll_plugins();
     }
 
-    /// Refetches `plugins.list` while the panel is open.
+    /// Refetches `plugin.list` while the panel is open.
     pub(super) fn poll_plugins(&mut self) {
         if self.modal != Modal::Plugins || !self.plugin_panel.refresh.start() {
             return;

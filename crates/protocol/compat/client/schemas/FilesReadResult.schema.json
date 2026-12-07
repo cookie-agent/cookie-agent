@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The bytes `files.read` read.",
+  "description": "The bytes `file.read` read.",
   "properties": {
     "data": {
       "description": "Standard base64.",

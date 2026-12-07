@@ -33,7 +33,7 @@ async fn rename_elsewhere(server: &Arc<cookie_agent_server::Server>, session: Se
     client.handshake().await.expect("handshake");
     client
         .rename_session(SessionRenameParams {
-            session: session,
+            session,
             client_rename_id: ClientRenameId::new(format!("rename-{}", uuid::Uuid::now_v7()))
                 .expect("rename ID"),
             change: SessionRenameChange::Set {

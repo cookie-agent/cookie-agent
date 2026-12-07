@@ -62,7 +62,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.upload.begin`: files from the client, into a folder.",
+  "description": "`file.upload.begin`: files from the client, into a folder.",
   "properties": {
     "items": {
       "items": {

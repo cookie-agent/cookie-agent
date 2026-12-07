@@ -162,7 +162,7 @@
           "description": "The guest page's path relative to the share base, `s/<id>`.",
           "type": "string"
         },
-        "session_id": {
+        "session": {
           "description": "The root session it opens.",
           "format": "uuid",
           "type": "string"
@@ -191,7 +191,7 @@
       "required": [
         "id",
         "path",
-        "session_id",
+        "session",
         "label",
         "can_send",
         "created",

@@ -1116,8 +1116,8 @@ rereads files.
 
 ## Subscriptions
 
-`events.subscribe` returns retained events after the optional cursor and
-starts `events.subscription` notifications. With `limit`, it returns at most
+`event.subscribe` returns retained events after the optional cursor and
+starts `event.subscription` notifications. With `limit`, it returns at most
 that many events; when more remain it sets `has_more: true` and starts no
 notifications, and the client asks again with the last returned `seq` as the
 cursor. Only the final page (no `has_more`) subscribes, atomically with its
@@ -1163,7 +1163,7 @@ and goes live like a final page. Its `window` holds:
   since the latest compaction, and inputs still queued. A client folds them
   before the events, so its state ends where a full replay's would;
 - `older_cursor`: the sequence of the answer's first event, which
-  `events.page` takes as `before`, or `null` when the answer starts at the
+  `event.page` takes as `before`, or `null` when the answer starts at the
   beginning of the log;
 - `gap`, when the newest run alone is larger than the budget: the answer
   then holds the run's start through its first input, a gap, and the run's
@@ -1208,8 +1208,8 @@ client that subscribes a session before `session.resume` has answered (to
 show it at once) knows from it whether it already follows the tail or has
 a snapshot to subscribe again once the session is its own.
 
-`events.unsubscribe` ends the connection's live tail for a session: no further
-`events.subscription` or `events.plugin` notification for it is sent, and the
+`event.unsubscribe` ends the connection's live tail for a session: no further
+`event.subscription` or `event.plugin` notification for it is sent, and the
 shared client drops messages already in flight and stops recovering it until it
 subscribes again. A session no connection has a tail on can be evicted from the
 daemon's memory, so a long-lived client releases sessions it no longer shows.

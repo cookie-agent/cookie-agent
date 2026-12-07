@@ -35,8 +35,8 @@ use cookie_agent_protocol::{
     SessionRenameParams, SessionRenameResult, SessionResumeParams, SessionResumeResult,
     SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
     SessionSetPermissionModeResult, SessionTitle, SessionTreeParams, SessionTreeResult,
-    SessionTreeUsageResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
-    SkillsGetResult, SkillsListParams, SkillsListResult, Transport, TransportError,
+    SessionUsageParams, SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams,
+    SkillsListResult, Transport, TransportError,
 };
 
 const OUTBOUND_QUEUE_CAPACITY: usize = 512;
@@ -184,8 +184,7 @@ impl ServerContext {
             protocol_version: cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
             engine_version: about.engine_version.clone(),
             origin,
-            machine_id: cookie_agent_protocol::paths::machine_id(),
-            features: Vec::new(),
+            machine: cookie_agent_protocol::paths::machine_id(),
             status,
             page_url: about.page_url.clone(),
             page_ticket: about.page_ticket.clone(),
@@ -219,7 +218,7 @@ impl ServerContext {
     }
 
     /// Forward a session's live tail to this connection as
-    /// `events.subscription` notifications until the tail or the connection
+    /// `event.subscription` notifications until the tail or the connection
     /// ends.
     ///
     /// The connection holds one tail per session, so the producer must have
@@ -254,7 +253,7 @@ impl ServerContext {
                 };
                 let message = context.display_audience().message(message);
                 if context
-                    .notify("events.subscription", &message)
+                    .notify("event.subscription", &message)
                     .await
                     .is_err()
                 {
@@ -268,7 +267,7 @@ impl ServerContext {
     /// Emit one JSON-RPC notification in connection order.
     ///
     /// A notification from work a request started (for example a live tail
-    /// registered by `events.subscribe`) is held until that request's
+    /// registered by `event.subscribe`) is held until that request's
     /// response is queued, so the client never sees the tail before the
     /// snapshot it continues.
     ///
@@ -323,7 +322,7 @@ impl ServerContext {
     }
 
     /// Stops this connection's live tail for a session: no further
-    /// `events.subscription` or plugin notification for it is sent. Returns
+    /// `event.subscription` or plugin notification for it is sent. Returns
     /// whether the connection was subscribed.
     pub fn unregister_session_subscription(&self, session_id: SessionId) -> bool {
         if let Some(forwarder) = self
@@ -516,10 +515,6 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: SessionUsageParams,
     ) -> Result<SessionUsageResult, ServerFault>;
-    async fn session_tree_usage(
-        &self,
-        params: SessionUsageParams,
-    ) -> Result<SessionTreeUsageResult, ServerFault>;
     async fn session_tree(
         &self,
         params: SessionTreeParams,
@@ -557,7 +552,7 @@ pub trait ServerProtocol: Send + Sync + 'static {
         _params: cookie_agent_protocol::RuntimeGroupsParams,
     ) -> Result<cookie_agent_protocol::RuntimeGroupsResult, ServerFault> {
         Err(ServerFault::method_not_found(
-            cookie_agent_protocol::RUNTIMES_GROUPS_METHOD,
+            cookie_agent_protocol::RUNTIME_GROUPS_METHOD,
         ))
     }
     /// Replaces a session's tool group and skill choices.
@@ -850,7 +845,7 @@ pub trait ServerProtocol: Send + Sync + 'static {
         _params: cookie_agent_protocol::MachinesRuntimeTokenParams,
     ) -> Result<cookie_agent_protocol::MachinesRuntimeTokenResult, ServerFault> {
         Err(ServerFault::method_not_found(
-            cookie_agent_protocol::MACHINES_RUNTIME_TOKEN_METHOD,
+            cookie_agent_protocol::MACHINE_RUNTIME_TOKEN_METHOD,
         ))
     }
     /// Lists memory files.
@@ -1298,20 +1293,8 @@ pub trait ServerProtocol: Send + Sync + 'static {
         params: cookie_agent_protocol::ShareUpdateParams,
     ) -> Result<cookie_agent_protocol::ShareUpdateResult, ServerFault>;
     /// Makes a conversation share.
-    async fn create_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareCreateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ServerFault>;
     /// Makes a link to a web forward.
-    async fn create_forward_share(
-        &self,
-        params: cookie_agent_protocol::ForwardShareCreateParams,
-    ) -> Result<cookie_agent_protocol::ForwardShareResult, ServerFault>;
     /// Changes a conversation share.
-    async fn update_session_share(
-        &self,
-        params: cookie_agent_protocol::SessionShareUpdateParams,
-    ) -> Result<cookie_agent_protocol::SessionShareResult, ServerFault>;
     /// Revokes a share link.
     async fn revoke_share(
         &self,
@@ -1327,89 +1310,89 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::ArtifactReadParams,
     ) -> Result<cookie_agent_protocol::ArtifactReadResult, ServerFault>;
-    /// One folder's entries on a machine (`files.list`).
+    /// One folder's entries on a machine (`file.list`).
     async fn files_list(
         &self,
         params: cookie_agent_protocol::FilesListParams,
     ) -> Result<cookie_agent_protocol::FilesListResult, ServerFault>;
-    /// Bytes of a file on a machine (`files.read`).
+    /// Bytes of a file on a machine (`file.read`).
     async fn files_read(
         &self,
         params: cookie_agent_protocol::FilesReadParams,
     ) -> Result<cookie_agent_protocol::FilesReadResult, ServerFault>;
-    /// Where files of a machine are served over HTTP (`files.urls`).
+    /// Where files of a machine are served over HTTP (`file.urls`).
     async fn files_urls(
         &self,
         params: cookie_agent_protocol::FilesUrlsParams,
     ) -> Result<cookie_agent_protocol::FilesUrlsResult, ServerFault>;
-    /// Makes a folder on a machine (`files.mkdir`).
+    /// Makes a folder on a machine (`file.mkdir`).
     async fn files_mkdir(
         &self,
         params: cookie_agent_protocol::FilesMkdirParams,
     ) -> Result<cookie_agent_protocol::FilesMkdirResult, ServerFault>;
-    /// Saves a file of a machine as an asset (`files.save_asset`).
+    /// Saves a file of a machine as an asset (`file.save_asset`).
     async fn files_save_asset(
         &self,
         params: cookie_agent_protocol::FilesSaveAssetParams,
     ) -> Result<cookie_agent_protocol::FilesSaveAssetResult, ServerFault>;
-    /// Writes a whole file on a machine (`files.write`, client protocol 1.114.0).
+    /// Writes a whole file on a machine (`file.write`, client protocol 1.114.0).
     async fn files_write(
         &self,
         params: cookie_agent_protocol::FilesWriteParams,
     ) -> Result<cookie_agent_protocol::FilesWriteResult, ServerFault>;
-    /// Renames a file or folder on a machine (`files.rename`).
+    /// Renames a file or folder on a machine (`file.rename`).
     async fn files_rename(
         &self,
         params: cookie_agent_protocol::FilesRenameParams,
     ) -> Result<cookie_agent_protocol::FilesRenameResult, ServerFault>;
-    /// Removes files and folders on a machine permanently (`files.remove`).
+    /// Removes files and folders on a machine permanently (`file.delete`).
     async fn files_remove(
         &self,
         params: cookie_agent_protocol::FilesRemoveParams,
     ) -> Result<cookie_agent_protocol::FilesRemoveResult, ServerFault>;
-    /// Copies files and folders into a folder, maybe on another machine (`files.copy`, client protocol 1.115.0).
+    /// Copies files and folders into a folder, maybe on another machine (`file.copy`, client protocol 1.115.0).
     async fn files_copy(
         &self,
         params: cookie_agent_protocol::FilesCopyParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault>;
-    /// Moves files and folders into a folder (`files.move`).
+    /// Moves files and folders into a folder (`file.move`).
     async fn files_move(
         &self,
         params: cookie_agent_protocol::FilesCopyParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesOpResult, ServerFault>;
-    /// Starts an upload of files into a folder (`files.upload.begin`).
+    /// Starts an upload of files into a folder (`file.upload.begin`).
     async fn files_upload_begin(
         &self,
         params: cookie_agent_protocol::FilesUploadBeginParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesUploadBeginResult, ServerFault>;
-    /// An uploaded item's next bytes (`files.upload.chunk`).
+    /// An uploaded item's next bytes (`file.upload.chunk`).
     async fn files_upload_chunk(
         &self,
         params: cookie_agent_protocol::FilesUploadChunkParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
-    /// Puts an uploaded item in place (`files.upload.finish`).
+    /// Puts an uploaded item in place (`file.upload.finish`).
     async fn files_upload_finish(
         &self,
         params: cookie_agent_protocol::FilesUploadFinishParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesUploadItemResult, ServerFault>;
-    /// Answers the conflict an operation waits on (`files.op.resolve`).
+    /// Answers the conflict an operation waits on (`file.op.resolve`).
     async fn files_op_resolve(
         &self,
         params: cookie_agent_protocol::FilesOpResolveParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
-    /// Stops an operation (`files.op.cancel`).
+    /// Stops an operation (`file.op.cancel`).
     async fn files_op_cancel(
         &self,
         params: cookie_agent_protocol::FilesOpRef,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::FilesAck, ServerFault>;
-    /// The operations running and those that ended lately (`files.ops`).
+    /// The operations running and those that ended lately (`file.op.list`).
     async fn files_ops(
         &self,
         params: cookie_agent_protocol::FilesOpsParams,
@@ -2083,7 +2066,6 @@ async fn dispatch<S: ServerProtocol>(
                 .await?,
         ),
         "session.usage" => value(server.session_usage(decode(params)?).await?),
-        "session.tree_usage" => value(server.session_tree_usage(decode(params)?).await?),
         "session.tree" => value(server.session_tree(decode(params)?).await?),
         "session.resume" => value(server.resume_session(decode(params)?).await?),
         "session.rename" => value(
@@ -2091,7 +2073,7 @@ async fn dispatch<S: ServerProtocol>(
                 .rename_session(decode_rename(params)?, context)
                 .await?,
         ),
-        "session.set_permission_mode" => {
+        "session.permission.set_mode" => {
             value(server.set_permission_mode(decode(params)?, context).await?)
         }
         "session.permission.get" => value(server.get_session_permissions(decode(params)?).await?),
@@ -2101,7 +2083,7 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::SESSION_TOOLS_SET_METHOD => {
             value(server.set_session_tools(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::RUNTIMES_GROUPS_METHOD => {
+        cookie_agent_protocol::RUNTIME_GROUPS_METHOD => {
             value(server.runtime_groups(decode(params)?).await?)
         }
         "session.permission.set" => value(
@@ -2117,30 +2099,30 @@ async fn dispatch<S: ServerProtocol>(
         "session.permission.preview" => {
             value(server.preview_session_permissions(decode(params)?).await?)
         }
-        "skills.list" => value(server.list_skills(decode(params)?).await?),
-        "skills.get" => value(server.get_skill(decode(params)?).await?),
-        cookie_agent_protocol::SKILLS_UPDATE_METHOD => {
+        "skill.list" => value(server.list_skills(decode(params)?).await?),
+        "skill.read" => value(server.get_skill(decode(params)?).await?),
+        cookie_agent_protocol::SKILL_UPDATE_METHOD => {
             value(server.update_skills(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_UPDATE_METHOD => {
+        cookie_agent_protocol::AGENT_UPDATE_METHOD => {
             value(server.update_agents(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_DOCUMENTS_METHOD => {
+        cookie_agent_protocol::AGENT_DOCUMENTS_METHOD => {
             value(server.agent_documents(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_CUSTOMIZE_METHOD => {
+        cookie_agent_protocol::AGENT_CUSTOMIZE_METHOD => {
             value(server.customize_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_SET_ENABLED_METHOD => {
+        cookie_agent_protocol::AGENT_SET_ENABLED_METHOD => {
             value(server.set_agent_enabled(decode(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_RESET_METHOD => {
+        cookie_agent_protocol::AGENT_RESET_METHOD => {
             value(server.reset_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_REPLACE_METHOD => {
+        cookie_agent_protocol::AGENT_REPLACE_METHOD => {
             value(server.replace_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::AGENTS_RESOLVED_METHOD => {
+        cookie_agent_protocol::AGENT_RESOLVED_METHOD => {
             value(server.resolved_agent(decode(params)?).await?)
         }
         "session.compact" => value(server.compact_session(decode(params)?, context).await?),
@@ -2159,7 +2141,7 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::SESSION_SELECT_MODEL_METHOD => {
             value(server.select_model(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::EVENTS_UNSUBSCRIBE_METHOD => {
+        cookie_agent_protocol::EVENT_UNSUBSCRIBE_METHOD => {
             value(server.unsubscribe_events(decode(params)?, context).await?)
         }
         cookie_agent_protocol::SESSION_SUBMIT_INPUT_METHOD => {
@@ -2169,7 +2151,7 @@ async fn dispatch<S: ServerProtocol>(
             value(server.recall_input(decode(params)?, context).await?)
         }
         "run.cancel" => value(server.cancel_run(decode(params)?, context).await?),
-        "events.subscribe" => {
+        "event.subscribe" => {
             let params: cookie_agent_protocol::EventsSubscribeParams = decode(params)?;
             let view = params.view;
             let mut page = server.subscribe_events(params, context).await?;
@@ -2187,7 +2169,7 @@ async fn dispatch<S: ServerProtocol>(
             }
             value(page)
         }
-        cookie_agent_protocol::EVENTS_PAGE_METHOD => {
+        cookie_agent_protocol::EVENT_PAGE_METHOD => {
             let params: cookie_agent_protocol::EventsPageParams = decode(params)?;
             let view = params.view;
             let mut page = server.events_page(params).await?;
@@ -2230,55 +2212,55 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::SESSION_RUNTIME_DETACH_METHOD => {
             value(server.detach_runtime(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::RUNTIMES_LIST_METHOD => {
+        cookie_agent_protocol::RUNTIME_LIST_METHOD => {
             value(server.list_runtimes(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::SESSION_RUNTIMES_LIST_METHOD => {
+        cookie_agent_protocol::SESSION_RUNTIME_LIST_METHOD => {
             value(server.list_session_runtimes(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_RECONNECT_METHOD => {
+        cookie_agent_protocol::RUNTIME_RECONNECT_METHOD => {
             value(server.reconnect_runtime(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_CONNECT_METHOD => {
+        cookie_agent_protocol::RUNTIME_CONNECT_METHOD => {
             value(server.connect_runtime(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_DISCONNECT_METHOD => {
+        cookie_agent_protocol::RUNTIME_DISCONNECT_METHOD => {
             value(server.disconnect_runtime(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_AGENTS_LIST_METHOD => {
+        cookie_agent_protocol::RUNTIME_AGENT_LIST_METHOD => {
             value(server.list_runtime_agents(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_AGENTS_SET_METHOD => {
+        cookie_agent_protocol::RUNTIME_AGENT_SET_METHOD => {
             value(server.set_runtime_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_AGENTS_REMOVE_METHOD => {
+        cookie_agent_protocol::RUNTIME_AGENT_DELETE_METHOD => {
             value(server.remove_runtime_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIMES_AGENTS_RENAME_METHOD => {
+        cookie_agent_protocol::RUNTIME_AGENT_RENAME_METHOD => {
             value(server.rename_runtime_agent(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_LIST_METHOD => {
+        cookie_agent_protocol::MACHINE_LIST_METHOD => {
             value(server.list_machines(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_RENAME_METHOD => {
+        cookie_agent_protocol::MACHINE_RENAME_METHOD => {
             value(server.rename_machine(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_ASSIGN_METHOD => {
+        cookie_agent_protocol::MACHINE_ASSIGN_METHOD => {
             value(server.assign_machine(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_UNASSIGN_METHOD => {
+        cookie_agent_protocol::MACHINE_UNASSIGN_METHOD => {
             value(server.unassign_machine(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_MERGE_METHOD => {
+        cookie_agent_protocol::MACHINE_MERGE_METHOD => {
             value(server.merge_machines(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_FORGET_METHOD => {
+        cookie_agent_protocol::MACHINE_DELETE_METHOD => {
             value(server.forget_machine(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_FORGET_RUNTIME_METHOD => {
+        cookie_agent_protocol::MACHINE_RUNTIME_DELETE_METHOD => {
             value(server.forget_machine_runtime(decode(params)?).await?)
         }
-        cookie_agent_protocol::MACHINES_RUNTIME_TOKEN_METHOD => {
+        cookie_agent_protocol::MACHINE_RUNTIME_TOKEN_METHOD => {
             value(server.runtime_token(decode_default(params)?).await?)
         }
         cookie_agent_protocol::MEMORY_LIST_METHOD => {
@@ -2293,7 +2275,7 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::MEMORY_DELETE_METHOD => {
             value(server.delete_memory(decode(params)?).await?)
         }
-        cookie_agent_protocol::PROJECTS_LIST_METHOD => {
+        cookie_agent_protocol::PROJECT_LIST_METHOD => {
             value(server.list_projects(decode_default(params)?).await?)
         }
         cookie_agent_protocol::PROJECT_GET_METHOD => {
@@ -2314,23 +2296,23 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::SESSION_AGENT_OPTION_SET_METHOD => {
             value(server.set_session_agent_option(decode(params)?).await?)
         }
-        cookie_agent_protocol::CRONS_LIST_METHOD => {
+        cookie_agent_protocol::CRON_LIST_METHOD => {
             value(server.list_crons(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::CRONS_CREATE_METHOD => {
+        cookie_agent_protocol::CRON_CREATE_METHOD => {
             value(server.create_cron(decode(params)?).await?)
         }
-        cookie_agent_protocol::CRONS_UPDATE_METHOD => {
+        cookie_agent_protocol::CRON_UPDATE_METHOD => {
             value(server.update_cron(decode(params)?).await?)
         }
-        cookie_agent_protocol::CRONS_DELETE_METHOD => {
+        cookie_agent_protocol::CRON_DELETE_METHOD => {
             value(server.delete_cron(decode(params)?).await?)
         }
-        cookie_agent_protocol::CRONS_RUN_METHOD => value(server.run_cron(decode(params)?).await?),
-        cookie_agent_protocol::WEBHOOKS_LIST_METHOD => {
+        cookie_agent_protocol::CRON_RUN_METHOD => value(server.run_cron(decode(params)?).await?),
+        cookie_agent_protocol::WEBHOOK_LIST_METHOD => {
             value(server.list_webhooks(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::FORWARDS_LIST_METHOD => {
+        cookie_agent_protocol::FORWARD_LIST_METHOD => {
             value(server.list_forwards(decode_default(params)?).await?)
         }
         cookie_agent_protocol::FORWARD_CREATE_METHOD => {
@@ -2342,39 +2324,39 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::FORWARD_DELETE_METHOD => {
             value(server.delete_forward(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_CREATE_METHOD => {
+        cookie_agent_protocol::WEBHOOK_CREATE_METHOD => {
             value(server.create_webhook(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_UPDATE_METHOD => {
+        cookie_agent_protocol::WEBHOOK_UPDATE_METHOD => {
             value(server.update_webhook(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_DELETE_METHOD => {
+        cookie_agent_protocol::WEBHOOK_DELETE_METHOD => {
             value(server.delete_webhook(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_ROTATE_METHOD => {
+        cookie_agent_protocol::WEBHOOK_ROTATE_METHOD => {
             value(server.rotate_webhook(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_SECRET_METHOD => {
+        cookie_agent_protocol::WEBHOOK_SECRET_METHOD => {
             value(server.webhook_secret(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_EVENT_METHOD => {
+        cookie_agent_protocol::WEBHOOK_EVENT_METHOD => {
             value(server.webhook_event(decode(params)?).await?)
         }
-        cookie_agent_protocol::WEBHOOKS_TEST_METHOD => {
+        cookie_agent_protocol::WEBHOOK_TEST_METHOD => {
             value(server.test_webhook(decode(params)?).await?)
         }
-        cookie_agent_protocol::NOTIFICATIONS_GET_METHOD => {
+        cookie_agent_protocol::NOTIFICATION_GET_METHOD => {
             value(server.get_notifications(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::NOTIFICATIONS_SUBSCRIBE_METHOD => value(
+        cookie_agent_protocol::NOTIFICATION_SUBSCRIBE_METHOD => value(
             server
                 .subscribe_notifications(decode(params)?, context)
                 .await?,
         ),
-        cookie_agent_protocol::NOTIFICATIONS_UNSUBSCRIBE_METHOD => {
+        cookie_agent_protocol::NOTIFICATION_UNSUBSCRIBE_METHOD => {
             value(server.unsubscribe_notifications(decode(params)?).await?)
         }
-        cookie_agent_protocol::NOTIFICATIONS_TEST_METHOD => {
+        cookie_agent_protocol::NOTIFICATION_TEST_METHOD => {
             value(server.test_notifications(decode(params)?).await?)
         }
         cookie_agent_protocol::CLIENT_PRESENCE_METHOD => {
@@ -2404,22 +2386,22 @@ async fn dispatch<S: ServerProtocol>(
             }
             value(server.set_session_pinned(params).await?)
         }
-        cookie_agent_protocol::PLUGINS_LIST_METHOD => {
+        cookie_agent_protocol::PLUGIN_LIST_METHOD => {
             value(server.list_plugins(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::PLUGINS_RESTART_METHOD => {
+        cookie_agent_protocol::PLUGIN_RESTART_METHOD => {
             value(server.restart_plugin(decode(params)?).await?)
         }
-        cookie_agent_protocol::PLUGINS_SETTINGS_GET_METHOD => {
+        cookie_agent_protocol::PLUGIN_SETTINGS_GET_METHOD => {
             value(server.get_plugin_settings(decode(params)?).await?)
         }
-        cookie_agent_protocol::PLUGINS_SETTINGS_SET_METHOD => {
+        cookie_agent_protocol::PLUGIN_SETTINGS_SET_METHOD => {
             value(server.set_plugin_settings(decode(params)?).await?)
         }
         cookie_agent_protocol::CONFIG_RELOAD_METHOD => {
             value(server.reload_config(decode_default(params)?).await?)
         }
-        cookie_agent_protocol::CONFIG_GET_METHOD => {
+        cookie_agent_protocol::CONFIG_READ_METHOD => {
             value(server.get_config(decode_default(params)?).await?)
         }
         cookie_agent_protocol::CONFIG_APPLY_METHOD => {
@@ -2448,13 +2430,13 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::SESSION_BACKGROUND_STOP_METHOD => {
             value(server.stop_background(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::SESSION_BACKGROUND_FORGET_METHOD => {
+        cookie_agent_protocol::SESSION_BACKGROUND_DELETE_METHOD => {
             value(server.forget_background(decode(params)?).await?)
         }
         "mcp.server.list" => value(server.list_mcp_servers(decode_default(params)?).await?),
-        "mcp.server.add" => value(server.add_mcp_server(decode(params)?).await?),
-        "mcp.server.edit" => value(server.edit_mcp_server(decode(params)?).await?),
-        "mcp.server.remove" => value(server.remove_mcp_server(decode(params)?).await?),
+        "mcp.server.create" => value(server.add_mcp_server(decode(params)?).await?),
+        "mcp.server.update" => value(server.edit_mcp_server(decode(params)?).await?),
+        "mcp.server.delete" => value(server.remove_mcp_server(decode(params)?).await?),
         "mcp.server.set_enabled" => value(server.set_mcp_server_enabled(decode(params)?).await?),
         cookie_agent_protocol::MCP_SERVER_RENAME_METHOD => {
             value(server.rename_mcp_server(decode(params)?).await?)
@@ -2508,13 +2490,9 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::ASSET_MANIFEST_METHOD => {
             value(server.asset_manifest(decode(params)?).await?)
         }
-        cookie_agent_protocol::FILES_LIST_METHOD => {
-            value(server.files_list(decode(params)?).await?)
-        }
-        cookie_agent_protocol::FILES_READ_METHOD => {
-            value(server.files_read(decode(params)?).await?)
-        }
-        cookie_agent_protocol::FILES_URLS_METHOD => {
+        cookie_agent_protocol::FILE_LIST_METHOD => value(server.files_list(decode(params)?).await?),
+        cookie_agent_protocol::FILE_READ_METHOD => value(server.files_read(decode(params)?).await?),
+        cookie_agent_protocol::FILE_URLS_METHOD => {
             let params: cookie_agent_protocol::FilesUrlsParams = decode(params)?;
             if params.items.len() > cookie_agent_protocol::FILES_URLS_MAX {
                 return Err(ServerFault::invalid_params(format!(
@@ -2524,43 +2502,43 @@ async fn dispatch<S: ServerProtocol>(
             }
             value(server.files_urls(params).await?)
         }
-        cookie_agent_protocol::FILES_MKDIR_METHOD => {
+        cookie_agent_protocol::FILE_MKDIR_METHOD => {
             value(server.files_mkdir(decode(params)?).await?)
         }
-        cookie_agent_protocol::FILES_SAVE_ASSET_METHOD => {
+        cookie_agent_protocol::FILE_SAVE_ASSET_METHOD => {
             value(server.files_save_asset(decode(params)?).await?)
         }
-        cookie_agent_protocol::FILES_COPY_METHOD => {
+        cookie_agent_protocol::FILE_COPY_METHOD => {
             value(server.files_copy(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_MOVE_METHOD => {
+        cookie_agent_protocol::FILE_MOVE_METHOD => {
             value(server.files_move(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_UPLOAD_BEGIN_METHOD => {
+        cookie_agent_protocol::FILE_UPLOAD_BEGIN_METHOD => {
             value(server.files_upload_begin(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_UPLOAD_CHUNK_METHOD => {
+        cookie_agent_protocol::FILE_UPLOAD_CHUNK_METHOD => {
             value(server.files_upload_chunk(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_UPLOAD_FINISH_METHOD => {
+        cookie_agent_protocol::FILE_UPLOAD_FINISH_METHOD => {
             value(server.files_upload_finish(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_OP_RESOLVE_METHOD => {
+        cookie_agent_protocol::FILE_OP_RESOLVE_METHOD => {
             value(server.files_op_resolve(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_OP_CANCEL_METHOD => {
+        cookie_agent_protocol::FILE_OP_CANCEL_METHOD => {
             value(server.files_op_cancel(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_OPS_METHOD => {
+        cookie_agent_protocol::FILE_OP_LIST_METHOD => {
             value(server.files_ops(decode(params)?, context).await?)
         }
-        cookie_agent_protocol::FILES_WRITE_METHOD => {
+        cookie_agent_protocol::FILE_WRITE_METHOD => {
             value(server.files_write(decode(params)?).await?)
         }
-        cookie_agent_protocol::FILES_RENAME_METHOD => {
+        cookie_agent_protocol::FILE_RENAME_METHOD => {
             value(server.files_rename(decode(params)?).await?)
         }
-        cookie_agent_protocol::FILES_REMOVE_METHOD => {
+        cookie_agent_protocol::FILE_DELETE_METHOD => {
             value(server.files_remove(decode(params)?).await?)
         }
         cookie_agent_protocol::ARTIFACT_THUMBNAIL_METHOD => {
@@ -2569,10 +2547,10 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::ATTACHMENT_DELIVERY_METHOD => {
             value(server.attachment_delivery(decode(params)?).await?)
         }
-        cookie_agent_protocol::ASSETS_LIST_METHOD => {
+        cookie_agent_protocol::ASSET_LIST_METHOD => {
             value(server.list_assets(decode(params)?).await?)
         }
-        cookie_agent_protocol::ASSETS_SEARCH_METHOD => {
+        cookie_agent_protocol::ASSET_SEARCH_METHOD => {
             value(server.search_assets(decode(params)?).await?)
         }
         cookie_agent_protocol::ATTACHMENT_DECIDE_METHOD => {
@@ -2608,7 +2586,7 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::ASSET_DELETE_METHOD => {
             value(server.delete_asset(decode(params)?).await?)
         }
-        cookie_agent_protocol::SHARES_LIST_METHOD => {
+        cookie_agent_protocol::SHARE_LIST_METHOD => {
             value(server.list_shares(decode(params)?).await?)
         }
         cookie_agent_protocol::STAR_STATUS_METHOD => {
@@ -2634,22 +2612,13 @@ async fn dispatch<S: ServerProtocol>(
             }
             value(server.update_share(params).await?)
         }
-        cookie_agent_protocol::SESSION_SHARE_CREATE_METHOD => {
-            value(server.create_session_share(decode(params)?).await?)
-        }
-        cookie_agent_protocol::FORWARD_SHARE_CREATE_METHOD => {
-            value(server.create_forward_share(decode(params)?).await?)
-        }
-        cookie_agent_protocol::SESSION_SHARE_UPDATE_METHOD => {
-            value(server.update_session_share(decode(params)?).await?)
-        }
         cookie_agent_protocol::SHARE_REVOKE_METHOD => {
             value(server.revoke_share(decode(params)?).await?)
         }
-        cookie_agent_protocol::SHARES_REVOKE_ALL_METHOD => {
+        cookie_agent_protocol::SHARE_REVOKE_ALL_METHOD => {
             value(server.revoke_all_shares(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD if has_request_id => {
+        cookie_agent_protocol::CATALOG_GET_METHOD if has_request_id => {
             value(server.runtime_snapshot(decode_default(params)?).await?)
         }
         cookie_agent_protocol::PROVIDER_CONNECT_METHOD if has_request_id => {
@@ -2658,7 +2627,7 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::PROVIDER_DISCONNECT_METHOD if has_request_id => {
             value(server.disconnect_provider(decode(params)?).await?)
         }
-        cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD
+        cookie_agent_protocol::CATALOG_GET_METHOD
         | cookie_agent_protocol::PROVIDER_CONNECT_METHOD
         | cookie_agent_protocol::PROVIDER_DISCONNECT_METHOD => Err(ServerFault::from_error(
             cookie_agent_protocol::errors::REQUEST_ID_REQUIRED

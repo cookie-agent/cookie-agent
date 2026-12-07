@@ -1,5 +1,5 @@
 //! Browsing a machine's files (`docs/site/specs/file-browsing.md`
-//! sections 4 and 5): the `files.*` client methods, and the streamed reads
+//! sections 4 and 5): the `file.*` client methods, and the streamed reads
 //! the daemon's `/m/` route serves. A request names a machine, served by a
 //! connected runtime of it that reports `browse`, or one runtime. The user
 //! acts here, so no permission rule applies; the routes that call these
@@ -24,7 +24,7 @@ use cookie_agent_protocol::{
 use super::{Engine, EngineError};
 use crate::runtimes::RuntimeClient;
 
-/// Why a `files.*` request failed.
+/// Why a `file.*` request failed.
 #[derive(Debug, thiserror::Error)]
 pub enum FilesError {
     /// The request does not fit: neither or both of machine and runtime, a
@@ -207,7 +207,7 @@ impl Engine {
         Ok(client)
     }
 
-    /// `files.list`.
+    /// `file.list`.
     pub async fn files_list(
         &self,
         params: FilesListParams,
@@ -246,7 +246,7 @@ impl Engine {
         })
     }
 
-    /// `files.read`.
+    /// `file.read`.
     pub async fn files_read(
         &self,
         params: FilesReadParams,
@@ -286,7 +286,7 @@ impl Engine {
         })
     }
 
-    /// `files.mkdir`.
+    /// `file.mkdir`.
     pub async fn files_mkdir(
         &self,
         params: FilesMkdirParams,
@@ -324,7 +324,7 @@ impl Engine {
         Ok(reached)
     }
 
-    /// `files.write`: the whole file, put in place once it has arrived
+    /// `file.write`: the whole file, put in place once it has arrived
     /// and `expect` still holds.
     pub async fn files_write(
         &self,
@@ -426,7 +426,7 @@ impl Engine {
         })
     }
 
-    /// `files.rename`: a new name in the same folder.
+    /// `file.rename`: a new name in the same folder.
     pub async fn files_rename(
         &self,
         params: FilesRenameParams,
@@ -462,7 +462,7 @@ impl Engine {
         Ok(FilesRenameResult { path: renamed.path })
     }
 
-    /// `files.remove`: each path permanently, what can go going.
+    /// `file.delete`: each path permanently, what can go going.
     pub async fn files_remove(
         &self,
         params: FilesRemoveParams,
@@ -500,7 +500,7 @@ impl Engine {
         Ok(FilesRemoveResult { removed, failed })
     }
 
-    /// `files.save_asset`: the file or folder at `path` saved as an asset of
+    /// `file.save_asset`: the file or folder at `path` saved as an asset of
     /// the session's tree, or of its project. The user's own action: no
     /// rule is checked.
     pub async fn files_save_asset(
@@ -584,7 +584,7 @@ impl Engine {
     }
 
     /// Whether runtime `runtime` can be browsed now, for the `/m/` route
-    /// and `files.urls`.
+    /// and `file.urls`.
     pub async fn files_runtime_id(
         &self,
         machine: Option<&MachineName>,

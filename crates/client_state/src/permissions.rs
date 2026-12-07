@@ -107,7 +107,7 @@ pub fn permission_actions(
     )
 }
 
-/// The runtimes a rule can name, from `runtimes.list`, sorted.
+/// The runtimes a rule can name, from `runtime.list`, sorted.
 pub fn rule_runtimes(listing: &RuntimesListResult) -> Vec<RuntimeId> {
     let mut runtimes: Vec<RuntimeId> = listing
         .runtimes

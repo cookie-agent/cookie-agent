@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`agents.resolved` (client protocol 1.103.0): an agent document after\nevery `inherit` and `{{default_prompt}}`, for reading\n(`docs/site/specs/agent-shortcuts.md` section 4). Names either a\ndocument of the tree by `path`, or an agent as the agents panel lists it\nby `id` and `preset`; exactly one of `path` and `id`.",
+  "description": "`agent.resolved` (client protocol 1.103.0): an agent document after\nevery `inherit` and `{{default_prompt}}`, for reading\n(`docs/site/specs/agent-shortcuts.md` section 4). Names either a\ndocument of the tree by `path`, or an agent as the agents panel lists it\nby `id` and `preset`; exactly one of `path` and `id`.",
   "properties": {
     "agent": {
       "description": "An agent's ID, or a template's `_<name>`.",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What `files.write` put in place.",
+  "description": "What `file.write` put in place.",
   "properties": {
     "modified": {
       "description": "RFC 3339 in UTC.",

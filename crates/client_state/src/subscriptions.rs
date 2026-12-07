@@ -8,7 +8,7 @@
 //! client owns the clock and the requests; this only decides.
 //!
 //! [`Subscriptions`] is the per-connection state machine of every session's
-//! `events.subscribe`. Every subscribe costs a paged history replay, a
+//! `event.subscribe`. Every subscribe costs a paged history replay, a
 //! staged rebuild in the view, and a replacement of the connection's live
 //! tail, so a session is subscribed at most once while that subscription is
 //! healthy. Whether a finished subscription is live depends on ownership,
@@ -164,7 +164,7 @@ pub enum SubscriptionOutcome {
     Failed(String),
 }
 
-/// An `events.subscribe` the client must send for `session_id`: from the
+/// An `event.subscribe` the client must send for `session_id`: from the
 /// view's cursor, or from the start when `from_scratch`. Its outcome goes
 /// back to [`Subscriptions::finish`] with `attempt`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -409,7 +409,7 @@ impl Subscriptions {
     }
 
     /// Ends `session_id`'s subscription. Returns whether it had one, so the
-    /// client sends `events.unsubscribe`.
+    /// client sends `event.unsubscribe`.
     pub fn release(&mut self, session_id: SessionId) -> bool {
         self.states.remove(&session_id).is_some()
     }
@@ -422,7 +422,7 @@ impl Subscriptions {
     /// Records `root` as the most recently viewed tree. Returns the
     /// sessions released because their tree left the recent set and they
     /// are settled, as `root_of` and `settled` tell; the client sends
-    /// `events.unsubscribe` for each. Sessions still running are released
+    /// `event.unsubscribe` for each. Sessions still running are released
     /// once their run ends.
     pub fn note_viewed_tree(
         &mut self,

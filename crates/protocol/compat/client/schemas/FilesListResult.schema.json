@@ -104,7 +104,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What `files.list` found.",
+  "description": "What `file.list` found.",
   "properties": {
     "entries": {
       "description": "Folders and links to folders first, then the rest, by name.",

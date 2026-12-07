@@ -1,5 +1,5 @@
-//! The Webhooks view's calls (`webhooks.*`, client protocol 1.96.0): the
-//! listing, kept fresh by `webhooks.changed`, the webhook form, a
+//! The Webhooks view's calls (`webhook.*`, client protocol 1.96.0): the
+//! listing, kept fresh by `webhook.changed`, the webhook form, a
 //! webhook's actions, the secret shown once, and an event's request. The
 //! view is `crate::views::webhooks`.
 
@@ -71,7 +71,7 @@ pub struct WebhookEventOpen {
 }
 
 impl Workspace {
-    /// Reads `webhooks.list`, when the daemon keeps webhooks.
+    /// Reads `webhook.list`, when the daemon keeps webhooks.
     pub fn poll_webhooks(self) {
         if self.is_guest() || !self.has_webhooks.get_untracked() {
             return;
@@ -164,7 +164,7 @@ impl Workspace {
         names
     }
 
-    /// The daemon's public base, as `webhooks.list` gave it.
+    /// The daemon's public base, as `webhook.list` gave it.
     fn webhook_public_base(self) -> Option<String> {
         self.webhooks.with_untracked(|webhooks| {
             webhooks
@@ -267,8 +267,8 @@ impl Workspace {
         self.webhook_error.set(None);
     }
 
-    /// Sends the form: `webhooks.create` for a new webhook,
-    /// `webhooks.update` with what changed for an edit.
+    /// Sends the form: `webhook.create` for a new webhook,
+    /// `webhook.update` with what changed for an edit.
     pub fn save_webhook(self, draft: WebhookDraft) {
         let Some(client) = self.client() else {
             return;

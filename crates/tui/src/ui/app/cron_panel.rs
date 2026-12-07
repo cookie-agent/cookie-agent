@@ -105,7 +105,7 @@ pub(in crate::ui) struct CronHits {
 
 #[derive(Default)]
 pub(in crate::ui) struct CronPanelState {
-    /// `crons.list`, or why it failed; `None` until it answers.
+    /// `cron.list`, or why it failed; `None` until it answers.
     pub(in crate::ui) listing: Option<Result<CronsListResult, String>>,
     pub(in crate::ui) selection: ListState,
     pub(in crate::ui) refresh: super::ListingRefresh,
@@ -527,7 +527,7 @@ impl App {
         }
     }
 
-    /// Fetches `crons.list`, kept whether or not the panel is open: the
+    /// Fetches `cron.list`, kept whether or not the panel is open: the
     /// bottom bar's clock reads it (docs/site/specs/session-schedules.md,
     /// D4).
     pub(in crate::ui) fn poll_crons(&mut self) {

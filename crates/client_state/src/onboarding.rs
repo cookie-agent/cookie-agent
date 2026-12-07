@@ -134,10 +134,8 @@ impl OnboardingStep {
                 .as_ref()
                 .is_some_and(|paths| paths.acp.complete),
             Self::Tools => !status.mcp_servers.is_empty(),
-            Self::SmallModel => status.small_model_list.is_some() || status.small_model.is_some(),
-            Self::UtilityModel => {
-                status.utility_model_list.is_some() || status.utility_model.is_some()
-            }
+            Self::SmallModel => status.small_model.is_some(),
+            Self::UtilityModel => status.utility_model.is_some(),
         }
     }
 
@@ -438,19 +436,16 @@ pub fn list_label(entries: &[OnboardingModelEntry]) -> String {
         .join(", then ")
 }
 
-/// How a status shows `field`: its list as configured, else the one model a
-/// daemon older than client protocol 1.69.0 reports; `None` when unset.
+/// How a status shows `field`: its list as configured; `None` when unset.
 #[must_use]
 pub fn configured_label(status: &OnboardingStatus, field: OnboardingModelField) -> Option<String> {
-    let (list, single) = match field {
-        OnboardingModelField::DefaultModel => (&status.default_model_list, &status.default_model),
-        OnboardingModelField::SmallModel => (&status.small_model_list, &status.small_model),
-        OnboardingModelField::UtilityModel => (&status.utility_model_list, &status.utility_model),
+    let list = match field {
+        OnboardingModelField::DefaultModel => &status.default_model,
+        OnboardingModelField::SmallModel => &status.small_model,
+        OnboardingModelField::UtilityModel => &status.utility_model,
         OnboardingModelField::Unknown => return None,
     };
-    list.as_deref()
-        .map(list_label)
-        .or_else(|| single.as_ref().map(model_label))
+    list.as_deref().map(list_label)
 }
 
 /// Parses `key[:variant]`, or a field's name such as `default_model`, as
@@ -502,21 +497,6 @@ pub fn skill_origin(skill: &cookie_agent_protocol::SkillDescriptor) -> String {
             Some(version) => format!("official {version}"),
             None => "official".into(),
         },
-    }
-}
-
-/// A model value as a short label: `provider/model` or
-/// `provider/model (variant)`.
-#[must_use]
-pub fn model_label(model: &cookie_agent_protocol::OnboardingModel) -> String {
-    match &model.variant {
-        Some(cookie_agent_protocol::ConfiguredVariantRef::Named(variant)) => {
-            format!("{} ({variant})", model.model)
-        }
-        Some(cookie_agent_protocol::ConfiguredVariantRef::Base) => {
-            format!("{} (base)", model.model)
-        }
-        None => model.model.to_string(),
     }
 }
 
@@ -823,9 +803,6 @@ mod tests {
             default_model: None,
             small_model: None,
             utility_model: None,
-            default_model_list: None,
-            small_model_list: None,
-            utility_model_list: None,
             ..Default::default()
         }
     }
@@ -881,10 +858,11 @@ mod tests {
         };
         assert_eq!(first_step(&models_done), OnboardingStep::SmallModel);
         let chosen = |model: &str| {
-            Some(cookie_agent_protocol::OnboardingModel {
-                model: model.parse().unwrap(),
+            Some(vec![cookie_agent_protocol::OnboardingModelEntry {
+                model: Some(model.parse().unwrap()),
+                field: None,
                 variant: None,
-            })
+            }])
         };
         let all_set = OnboardingStatus {
             small_model: chosen("a/small"),

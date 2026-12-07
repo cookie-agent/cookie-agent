@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`runtimes.connect` and `runtimes.disconnect` (client protocol 1.55.0):\nconnect a runtime the daemon starts (`lifetime: spawned`) without\nopening an instance, to try that it starts, or disconnect it.",
+  "description": "`runtime.connect` and `runtime.disconnect` (client protocol 1.55.0):\nconnect a runtime the daemon starts (`lifetime: spawned`) without\nopening an instance, to try that it starts, or disconnect it.",
   "properties": {
     "runtime": {
       "maxLength": 32,
@@ -10,7 +10,7 @@
       "type": "string"
     },
     "session": {
-      "description": "For `runtimes.disconnect` of a per-session runtime: the root session\nwhose process stops (client protocol 1.102.0). Without it, every\nidle process of the runtime stops. Refused for `runtimes.connect`\nand for a runtime one process serves.",
+      "description": "For `runtime.disconnect` of a per-session runtime: the root session\nwhose process stops (client protocol 1.102.0). Without it, every\nidle process of the runtime stops. Refused for `runtime.connect`\nand for a runtime one process serves.",
       "format": "uuid",
       "type": [
         "string",

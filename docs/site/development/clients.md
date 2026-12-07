@@ -31,9 +31,8 @@ The first request must be `handshake`:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"handshake","params":{
-  "protocol_version":"1.51.0",
-  "client":{"kind":"mytool","instance_id":"0192f3c4-8d1e-7a2b-9c3d-4e5f60718293"},
-  "features":[]}}
+  "protocol_version":"2.0.0",
+  "client":{"kind":"mytool","instance_id":"0192f3c4-8d1e-7a2b-9c3d-4e5f60718293"}}}
 ```
 
 - `protocol_version` is the version your client was written against. The
@@ -46,7 +45,7 @@ The first request must be `handshake`:
 - `token` goes here when you did not send the header.
 
 The reply names the daemon's protocol and engine versions, your `origin`, the
-label your submissions carry, and the daemon's `machine_id`. Until the
+label your submissions carry, and the daemon's `machine`. Until the
 handshake succeeds the daemon answers no other request, and it closes a
 connection that has not authenticated within 10 seconds. See
 [Handshake and authentication](../reference/protocol.md#handshake-and-authentication)
@@ -69,8 +68,8 @@ and `run.cancel` to stop.
 
 ## Follow a session
 
-`events.subscribe` with a `session` and a `cursor`, the last `seq` you
-hold, returns the events after it and starts `events.subscription`
+`event.subscribe` with a `session` and a `cursor`, the last `seq` you
+hold, returns the events after it and starts `event.subscription`
 notifications for that session. Each notification is one of:
 
 - `event`: a stored event, with its `seq`; advance your cursor.
@@ -89,7 +88,7 @@ See [Subscriptions](../reference/events.md#subscriptions),
 [Decoding](../reference/protocol.md#decoding).
 
 Changes outside one session arrive as their own notifications, such as
-`sessions.changed`, `runtimes.changed`, or `memory.changed`, after which you
+`session.changed`, `runtime.changed`, or `memory.changed`, after which you
 refetch the matching list; see
 [Daemon-wide changes](../reference/protocol.md#daemon-wide-changes).
 

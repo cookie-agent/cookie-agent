@@ -76,7 +76,7 @@ async fn run(fixture: &Fixture, session: SessionId, selection: RunSelection, con
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session: session,
+                session,
                 client_run_id: ClientRunId::new(format!("run-{session}")).unwrap(),
                 selection,
                 content: content.into(),

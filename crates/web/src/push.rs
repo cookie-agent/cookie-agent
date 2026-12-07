@@ -49,7 +49,7 @@ pub enum PushOffer {
 }
 
 impl PushContext {
-    /// What to offer, given `daemon_key`, the key `notifications.get`
+    /// What to offer, given `daemon_key`, the key `notification.get`
     /// returned.
     pub fn offer(&self, daemon_key: &str) -> PushOffer {
         if !self.secure {

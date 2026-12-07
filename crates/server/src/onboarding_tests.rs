@@ -11,9 +11,7 @@ use cookie_agent_models::{
     },
     provider_store::ProviderStore,
 };
-use cookie_agent_protocol::{
-    CatalogRevision, OnboardingModelInput, OnboardingRequirement, OnboardingRunParams,
-};
+use cookie_agent_protocol::{CatalogRevision, OnboardingRequirement, OnboardingRunParams};
 use cookie_agent_protocol_transport::ClientDelivery;
 use jiff::Timestamp;
 
@@ -122,19 +120,17 @@ async fn a_plain_client_onboards_through_the_daemon() {
     // Without a default agent the daemon would not be set up: refused, and
     // nothing is written.
     let models = OnboardingRunParams {
-        default_model: Some(OnboardingModelInput::Key(
-            "custom.test/a-model".parse().unwrap(),
-        )),
-        small_model: Some(OnboardingModelInput::Table(
-            cookie_agent_protocol::OnboardingModelTable {
-                model: "custom.test/a-model".parse().unwrap(),
-                variant: Some(serde_json::from_value(serde_json::json!("low")).unwrap()),
-            },
-        )),
+        default_model: Some(vec![cookie_agent_protocol::OnboardingModelEntry {
+            model: Some("custom.test/a-model".parse().unwrap()),
+            field: None,
+            variant: None,
+        }]),
+        small_model: Some(vec![cookie_agent_protocol::OnboardingModelEntry {
+            model: Some("custom.test/a-model".parse().unwrap()),
+            field: None,
+            variant: Some(serde_json::from_value(serde_json::json!("low")).unwrap()),
+        }]),
         utility_model: None,
-        default_model_list: None,
-        small_model_list: None,
-        utility_model_list: None,
         ..OnboardingRunParams::default()
     };
     let refused = client
@@ -175,7 +171,7 @@ async fn a_plain_client_onboards_through_the_daemon() {
     .expect("onboarding.changed");
     assert_eq!(
         serde_json::to_value(&changed.small_model).unwrap(),
-        serde_json::json!({"model": "custom.test/a-model", "variant": "low"})
+        serde_json::json!([{"model": "custom.test/a-model", "variant": "low"}])
     );
     fixture.engine.shutdown().await;
 }
@@ -201,34 +197,25 @@ async fn onboarding_sets_and_reports_fallback_lists() {
         variant: Some(serde_json::from_value(serde_json::json!("low")).unwrap()),
     };
     let params = OnboardingRunParams {
-        default_model: None,
-        small_model: None,
-        utility_model: None,
-        default_model_list: Some(vec![
+        default_model: Some(vec![
             model("custom.test/gone"),
             model("custom.test/a-model"),
         ]),
-        small_model_list: Some(vec![default_field.clone()]),
-        utility_model_list: None,
+        small_model: Some(vec![default_field.clone()]),
+        utility_model: None,
         ..OnboardingRunParams::default()
     };
 
     for refused in [
         OnboardingRunParams {
-            default_model: Some(OnboardingModelInput::Key(
-                "custom.test/a-model".parse().unwrap(),
-            )),
-            ..params.clone()
-        },
-        OnboardingRunParams {
-            small_model_list: Some(vec![OnboardingModelEntry {
+            small_model: Some(vec![OnboardingModelEntry {
                 model: Some("custom.test/a-model".parse().unwrap()),
                 ..default_field.clone()
             }]),
             ..params.clone()
         },
         OnboardingRunParams {
-            small_model_list: Some(Vec::new()),
+            small_model: Some(Vec::new()),
             ..params.clone()
         },
     ] {
@@ -245,21 +232,13 @@ async fn onboarding_sets_and_reports_fallback_lists() {
         "a later model of the list is available"
     );
     assert_eq!(
-        result.status.default_model_list,
+        result.status.default_model,
         Some(vec![
             model("custom.test/gone"),
             model("custom.test/a-model")
         ])
     );
-    assert_eq!(result.status.small_model_list, Some(vec![default_field]));
-    // The single fields report the first model each field reaches.
-    assert_eq!(
-        result
-            .status
-            .small_model
-            .map(|model| model.model.to_string()),
-        Some("custom.test/gone".into())
-    );
+    assert_eq!(result.status.small_model, Some(vec![default_field]));
     let config = std::fs::read_to_string(root.join("config.toml")).expect("config");
     assert!(
         config.contains("${default_model}"),

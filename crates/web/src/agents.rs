@@ -1,4 +1,4 @@
-//! The Agents view's list: the agent documents of `config.get`, the
+//! The Agents view's list: the agent documents of `config.read`, the
 //! shared ones first, then each preset with its agents, and what a row
 //! shows of a document: its description, its mode, and whether it is
 //! enabled, read from the document's frontmatter.

@@ -10,7 +10,7 @@ use super::{BUTTON, ERROR, NOTE, PRIMARY};
 use crate::{app::Connection, icons::Glyph, push::PushOffer, workspace::Workspace};
 
 /// The section: what this browser offers, then the devices. Opening it
-/// reads `notifications.get` ([`Workspace::open_section`]).
+/// reads `notification.get` ([`Workspace::open_section`]).
 pub(crate) fn notifications_section(workspace: Workspace, connection: Connection) -> impl IntoView {
     let offer = move || {
         workspace

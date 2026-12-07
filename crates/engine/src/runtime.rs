@@ -366,7 +366,7 @@ pub enum EngineError {
     /// A forward request was refused or failed.
     #[error(transparent)]
     Forward(#[from] crate::forwards::ForwardError),
-    /// A `files.*` request was refused or failed
+    /// A `file.*` request was refused or failed
     /// (`docs/site/specs/file-browsing.md`).
     #[error(transparent)]
     Files(#[from] files_api::FilesError),
@@ -1607,7 +1607,7 @@ impl Engine {
     /// process changed. It never waits for a runtime change in progress,
     /// such as a catalog refresh recompiling every model, which can take
     /// seconds: it answers with the runtime published now, and the change
-    /// announces its own on `runtime.changed`.
+    /// announces its own on `catalog.changed`.
     pub fn runtime_snapshot(&self) -> Result<RuntimeSnapshotResult, EngineError> {
         let mutation = match self.inner.runtime_mutation.try_lock() {
             Ok(mutation) => Some(mutation),

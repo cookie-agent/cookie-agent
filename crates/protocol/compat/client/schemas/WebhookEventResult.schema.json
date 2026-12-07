@@ -91,7 +91,7 @@
           ]
         },
         "test": {
-          "description": "A test event (`webhooks.test`), which skipped the checks and limits\nand counts toward no failure.",
+          "description": "A test event (`webhook.test`), which skipped the checks and limits\nand counts toward no failure.",
           "type": "boolean"
         },
         "thread_key": {

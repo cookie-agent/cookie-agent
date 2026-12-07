@@ -167,7 +167,7 @@ impl AssetFilter {
         Some(cookie_agent_protocol::AssetScope::Project),
     ];
 
-    /// The `assets.search` that lists it.
+    /// The `asset.search` that lists it.
     #[must_use]
     pub fn params(&self) -> cookie_agent_protocol::AssetsSearchParams {
         cookie_agent_protocol::AssetsSearchParams {

@@ -488,9 +488,9 @@ impl App {
             })
             .unwrap_or_default();
         let params = OnboardingRunParams {
-            default_model_list: models.then(|| list(ModelSlot::Default)).flatten(),
-            small_model_list: models.then(|| list(ModelSlot::Small)).flatten(),
-            utility_model_list: models.then(|| list(ModelSlot::Utility)).flatten(),
+            default_model: models.then(|| list(ModelSlot::Default)).flatten(),
+            small_model: models.then(|| list(ModelSlot::Small)).flatten(),
+            utility_model: models.then(|| list(ModelSlot::Utility)).flatten(),
             mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),
             default_agent: self.onboarding.default_agent.clone(),
             ..Default::default()
@@ -1506,9 +1506,6 @@ pub(in crate::ui) fn sample_status(missing: &[OnboardingRequirement]) -> Onboard
         default_model: None,
         small_model: None,
         utility_model: None,
-        default_model_list: None,
-        small_model_list: None,
-        utility_model_list: None,
         ..Default::default()
     }
 }

@@ -308,30 +308,6 @@
       ],
       "type": "object"
     },
-    "OnboardingModel": {
-      "description": "A model and its variant as the configuration holds them: `variant`\nabsent means the model's default variant, `base` its base variant.",
-      "properties": {
-        "model": {
-          "maxLength": 512,
-          "minLength": 3,
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
-          "type": "string"
-        },
-        "variant": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[a-z0-9._-]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "model"
-      ],
-      "type": "object"
-    },
     "OnboardingModelEntry": {
       "description": "One entry of a model field's fallback list (client protocol 1.69.0):\nexactly one of `model`, a model key, and `field`, another model field\nwhose models the entry stands for. `variant` absent means the model's\ndefault variant; beside `field`, it applies to each of that field's\nmodels that has no variant of its own and has a variant of that name\n(`docs/site/specs/model-fallback-lists.md`).",
       "properties": {
@@ -464,17 +440,7 @@
       ]
     },
     "default_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModel"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "default_model_list": {
-      "description": "`default_model` as configured, a list of one for a single model, its\nreferences to other fields kept; absent when unset (client protocol\n1.69.0). `default_model` above is the first model it reaches.",
+      "description": "`default_model` as configured, in fallback order, a list of one for\na single model, its references to other fields kept; absent when\nunset.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },
@@ -535,17 +501,7 @@
       "type": "boolean"
     },
     "small_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModel"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "small_model_list": {
-      "description": "`small_model` as configured, like `default_model_list`.",
+      "description": "`small_model` as configured, like `default_model`.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },
@@ -557,18 +513,7 @@
       ]
     },
     "utility_model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/OnboardingModel"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "`utility_model` (client protocol 1.56.0)."
-    },
-    "utility_model_list": {
-      "description": "`utility_model` as configured, like `default_model_list`.",
+      "description": "`utility_model` as configured, like `default_model`.",
       "items": {
         "$ref": "#/$defs/OnboardingModelEntry"
       },

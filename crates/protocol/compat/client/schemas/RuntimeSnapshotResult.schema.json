@@ -1505,7 +1505,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`runtime.snapshot.get`: the daemon's current catalog view.",
+  "description": "`catalog.get`: the daemon's current catalog view.",
   "properties": {
     "snapshot": {
       "$ref": "#/$defs/ModelCatalogView"

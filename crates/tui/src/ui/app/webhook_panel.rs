@@ -140,7 +140,7 @@ pub(in crate::ui) struct EventView {
     pub(in crate::ui) webhook: WebhookId,
     /// Its place among the webhook's events, newest first.
     pub(in crate::ui) index: usize,
-    /// `webhooks.event`, or why it failed; `None` until it answers.
+    /// `webhook.event`, or why it failed; `None` until it answers.
     pub(in crate::ui) request: Option<Result<WebhookEventResult, String>>,
     pub(in crate::ui) scroll: u16,
 }
@@ -159,7 +159,7 @@ pub(in crate::ui) struct WebhookHits {
 
 #[derive(Default)]
 pub(in crate::ui) struct WebhookPanelState {
-    /// `webhooks.list`, or why it failed; `None` until it answers.
+    /// `webhook.list`, or why it failed; `None` until it answers.
     pub(in crate::ui) listing: Option<Result<WebhooksListResult, String>>,
     pub(in crate::ui) selection: ListState,
     pub(in crate::ui) refresh: super::ListingRefresh,
@@ -502,7 +502,7 @@ impl App {
         }
     }
 
-    /// Fetches `webhooks.list` for the open panel.
+    /// Fetches `webhook.list` for the open panel.
     pub(super) fn poll_webhooks(&mut self) {
         if self.modal != Modal::Webhooks || !self.webhook_panel.refresh.start() {
             return;

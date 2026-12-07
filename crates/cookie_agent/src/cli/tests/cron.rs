@@ -143,7 +143,7 @@ fn cron_commands_take_ids_targets_and_options() {
 }
 
 /// `cookie cron` creates, lists, shows, edits, disables, enables, runs, and
-/// deletes a running daemon's cron jobs through `crons.*`.
+/// deletes a running daemon's cron jobs through `cron.*`.
 #[tokio::test]
 async fn cookie_cron_manages_the_daemon_jobs() {
     use crate::cli::cron::{CronCommand, parse_job_id, run_cron_with};

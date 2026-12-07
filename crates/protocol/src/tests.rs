@@ -237,14 +237,11 @@ fn event_subscription_paging_fields_are_optional_on_the_wire() {
         Some("2026-10-06T00:00:00Z".parse().unwrap())
     );
     let paged: EventsSubscribeParams =
-        serde_json::from_value(json!({"session": session_id, "cursor": 4, "limit": 2000}))
-            .unwrap();
+        serde_json::from_value(json!({"session": session_id, "cursor": 4, "limit": 2000})).unwrap();
     assert_eq!(paged.limit.map(std::num::NonZeroU32::get), Some(2000));
     assert!(
-        serde_json::from_value::<EventsSubscribeParams>(
-            json!({"session": session_id, "limit": 0})
-        )
-        .is_err(),
+        serde_json::from_value::<EventsSubscribeParams>(json!({"session": session_id, "limit": 0}))
+            .is_err(),
         "a page holds at least one event"
     );
 
@@ -394,17 +391,22 @@ fn run_selection_preset_is_optional_and_uses_the_authored_name_grammar() {
 fn usage_rpc_shapes_are_additive_and_nullable_when_unpriced() {
     let session_id = SessionId::new_v7();
     assert_eq!(
-        serde_json::to_value(SessionUsageParams { session: session_id }).unwrap(),
-        json!({"session": session_id})
+        serde_json::to_value(SessionUsageParams {
+            session: session_id,
+            tree: false,
+        })
+        .unwrap(),
+        json!({"session": session_id, "tree": false})
     );
     let result = SessionUsageResult {
-        session_id,
+        session: session_id,
         usage: UsageRollup {
             input_tokens: 10,
             output_tokens: 2,
             request_count: 1,
             ..UsageRollup::default()
         },
+        session_count: None,
     };
     let value = serde_json::to_value(result).unwrap();
     assert_eq!(value["usage"]["estimated_cost_usd"], json!(null));
@@ -414,19 +416,19 @@ fn usage_rpc_shapes_are_additive_and_nullable_when_unpriced() {
 
 #[test]
 fn session_tree_usage_result_round_trips() {
-    let result = SessionTreeUsageResult {
-        session_id: SessionId::new_v7(),
+    let result = SessionUsageResult {
+        session: SessionId::new_v7(),
         usage: UsageRollup {
             input_tokens: 42,
             request_count: 2,
             ..UsageRollup::default()
         },
-        session_count: 3,
+        session_count: Some(3),
     };
     let value = serde_json::to_value(&result).unwrap();
     assert_eq!(value["session_count"], 3);
     assert_eq!(
-        serde_json::from_value::<SessionTreeUsageResult>(value).unwrap(),
+        serde_json::from_value::<SessionUsageResult>(value).unwrap(),
         result
     );
 }
@@ -561,7 +563,10 @@ fn pending_input_events_and_recall_rpc_round_trip() {
     assert!(runless_admission.validate().is_ok());
     let _ = run_id;
     let session_id = SessionId::new_v7();
-    let recall = SessionRecallInputParams { session: session_id, seq: 4 };
+    let recall = SessionRecallInputParams {
+        session: session_id,
+        seq: 4,
+    };
     assert_eq!(
         serde_json::from_value::<SessionRecallInputParams>(
             serde_json::to_value(recall).expect("serialize recall params")

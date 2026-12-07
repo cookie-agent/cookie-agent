@@ -231,7 +231,7 @@ impl Engine {
             .snapshot_events(session, cursor, cursor_timestamp, limit)?)
     }
 
-    /// The newest-first answer to `events.subscribe` with `from: "tail"`:
+    /// The newest-first answer to `event.subscribe` with `from: "tail"`:
     /// the newest events within `budget` bytes in `view`, the history
     /// window before them, and the live tail, registered where they end.
     /// `SessionOwnedByAnotherProcess` for a session this process does not
@@ -276,7 +276,7 @@ impl Engine {
         Ok(answer)
     }
 
-    /// Older history of `session` (`events.page`), cut from its own log
+    /// Older history of `session` (`event.page`), cut from its own log
     /// alone: no tree load, no opening for writing, no tail.
     pub fn events_page(
         &self,

@@ -625,7 +625,7 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
 
 /// What a root waits on follows its goal and its producers: a background
 /// delegation's registration, an active goal, and nothing once the goal is
-/// paused and the delegation reported. `sessions.changed` announces each
+/// paused and the delegation reported. `session.changed` announces each
 /// change and `session.get` agrees.
 #[tokio::test]
 async fn sessions_changed_announces_what_a_root_waits_on() {

@@ -64,9 +64,7 @@ fn session_goal_and_inspection_rpcs_reject_unknown_missing_and_wrong_fields() {
     let goal_id = GoalId::new_v7();
     strict::<SessionGoalGetParams>(json!({"session": session_id}));
     tolerant::<SessionGoalGetResult>(json!({"goal": null}));
-    strict::<SessionGoalSetParams>(
-        json!({"session": session_id, "objective": "Verify release"}),
-    );
+    strict::<SessionGoalSetParams>(json!({"session": session_id, "objective": "Verify release"}));
     let state = json!({"goal_id": goal_id, "objective": "Verify release", "status": "active", "items": [], "revision": 0});
     tolerant::<GoalState>(state.clone());
     tolerant::<SessionGoalSetResult>(json!({"goal": state}));

@@ -44,7 +44,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A runtime template was registered or an instance's status changed;\nrefetch `runtimes.list`.",
+  "description": "A runtime template was registered or an instance's status changed;\nrefetch `runtime.list`.",
   "properties": {
     "failures": {
       "description": "Instances that failed to start, or dropped and did not reconnect,\nthat sessions this connection subscribes to are attached to. Absent\nwhen the change carries no failure.",

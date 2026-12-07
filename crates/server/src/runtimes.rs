@@ -1,5 +1,5 @@
-//! The `runtimes.list` and `runtimes.reconnect` views of the engine's
-//! runtime registry, and the `machines.list` view of its machines.
+//! The `runtime.list` and `runtime.reconnect` views of the engine's
+//! runtime registry, and the `machine.list` view of its machines.
 
 use cookie_agent_engine::{Engine, RuntimeInstanceStatus, RuntimeInstanceSummary};
 use cookie_agent_protocol::{
@@ -108,8 +108,8 @@ pub(crate) fn instance_info(instance: RuntimeInstanceSummary) -> Option<RuntimeI
 }
 
 impl crate::Server {
-    /// Runtime `runtime_id` as `runtimes.list` reports it, for the answer of
-    /// `runtimes.connect` and `runtimes.disconnect`.
+    /// Runtime `runtime_id` as `runtime.list` reports it, for the answer of
+    /// `runtime.connect` and `runtime.disconnect`.
     pub(crate) fn runtime_listing(&self, runtime_id: &RuntimeId) -> Option<RuntimeListing> {
         runtimes_list(&self.engine)
             .runtimes
@@ -117,7 +117,7 @@ impl crate::Server {
             .find(|runtime| runtime.runtime_id == *runtime_id)
     }
 
-    /// `machines.list`, and the answer of every `machines.*` change.
+    /// `machine.list`, and the answer of every `machine.*` change.
     pub(crate) fn machines_list(&self) -> cookie_agent_protocol::MachinesListResult {
         cookie_agent_protocol::MachinesListResult {
             machines: self.engine.machines(),

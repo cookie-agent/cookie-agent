@@ -158,7 +158,7 @@ fn webhook_commands_take_ids_targets_and_options() {
 
 /// `cookie webhook` creates, lists, shows, edits, disables, enables,
 /// rotates, tests, and deletes a running daemon's webhooks through
-/// `webhooks.*`.
+/// `webhook.*`.
 #[tokio::test]
 async fn cookie_webhook_manages_the_daemon_webhooks() {
     use crate::cli::webhook::run_webhook_with;

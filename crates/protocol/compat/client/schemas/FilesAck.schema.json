@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The answer to `files.upload.chunk`, `files.op.resolve`, and\n`files.op.cancel`.",
+  "description": "The answer to `file.upload.chunk`, `file.op.resolve`, and\n`file.op.cancel`.",
   "title": "FilesAck",
   "type": "object"
 }

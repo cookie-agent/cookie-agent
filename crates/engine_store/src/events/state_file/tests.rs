@@ -673,7 +673,7 @@ fn golden(scenario: &str) -> PathBuf {
 
 /// A pass that ends before what a native window holds, its pinned records
 /// included, gives nothing of what it holds, and a page of it is the page of
-/// what precedes `before`: an `events.page` with a small `before` read
+/// what precedes `before`: an `event.page` with a small `before` read
 /// `events[pinned..0]` (review, 2026-11-08). A range that ends before it starts
 /// gives nothing either, whatever the log holds.
 #[test]

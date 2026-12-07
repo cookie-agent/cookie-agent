@@ -33,7 +33,7 @@ user skill of the same name, and within one directory scope the
 cookie-agent-native root wins over `.agents/skills`. When project skills of two
 attachments share a name, each is offered as `<attachment>_<name>`, for example
 `local_web_deploy` and `labpc_api_deploy`, like colliding tools. Shadowed skills
-remain visible in `skills.list`, but cannot be invoked and are not offered by
+remain visible in `skill.list`, but cannot be invoked and are not offered by
 the TUI. A session without the global runtime has no user skills, and one
 without a coding runtime has no project skills. Skill files are not
 hot-reloaded; restart the engine after changing them.

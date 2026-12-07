@@ -68,7 +68,7 @@ no defaults, the first time the daemon started.
 
 ## Managing projects
 
-`projects.list`, `project.create`, `project.update`, and `project.delete`
+`project.list`, `project.create`, `project.update`, and `project.delete`
 manage projects from any client; `cookie project` does from the command
 line. Every change sends the revision it read, so two clients never overwrite
 each other.

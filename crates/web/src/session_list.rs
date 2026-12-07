@@ -1,5 +1,5 @@
 //! The session list: `session.list` read on connecting and on a resync, and
-//! kept current between reads by `sessions.changed`. A change that lands
+//! kept current between reads by `session.changed`. A change that lands
 //! while a read is on its way may postdate what that read saw, so it is
 //! applied again to the read's answer when that lands; replaying one the
 //! answer already holds is harmless, as every later change follows it.

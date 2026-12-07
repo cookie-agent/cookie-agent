@@ -4,7 +4,7 @@
 //! requests are `crate::workspace::shares`.
 
 use cookie_agent_client_state::shares::ShareLifetime;
-use cookie_agent_protocol::{SessionShare, SessionShareUpdateParams, Share};
+use cookie_agent_protocol::{SessionShare, Share, ShareUpdateParams};
 use leptos::prelude::*;
 
 use super::{BUTTON, ERROR, NOTE, PRIMARY, empty_state, loading};
@@ -406,11 +406,12 @@ fn link_card(
                 })}
                 <span class="flex-1"></span>
                 {send_switch(share.can_send, "Can send", move |can_send| {
-                    workspace.update_session_share(SessionShareUpdateParams {
+                    workspace.update_session_share(ShareUpdateParams {
+                        title: None,
                         share: toggled.clone(),
                         label: None,
                         can_send: Some(can_send),
-                        expiry: None,
+                        expires_in_hours: None,
                     });
                 })}
             </div>
@@ -451,11 +452,12 @@ fn link_card(
                         let asked = asked.clone();
                         view! {
                             {lifetime_select(None, None, move |lifetime| {
-                                workspace.update_session_share(SessionShareUpdateParams {
+                                workspace.update_session_share(ShareUpdateParams {
+                        title: None,
                                     share: changed.clone(),
                                     label: None,
                                     can_send: None,
-                                    expiry: Some(lifetime.expiry(jiff::Timestamp::now())),
+                                    expires_in_hours: Some(lifetime.hours()),
                                 });
                             })}
                             <button
@@ -732,7 +734,7 @@ fn session_share_row(workspace: Workspace, share: SessionShare) -> impl IntoView
     let copied = share.clone();
     let revoked = share.id.clone();
     let changed = share.id.clone();
-    let session_id = share.session_id;
+    let session_id = share.session;
     let title = share
         .title
         .clone()
@@ -776,11 +778,12 @@ fn session_share_row(workspace: Workspace, share: SessionShare) -> impl IntoView
                 {lifetime_select(
                     None,
                     None,
-                    move |lifetime| workspace.update_session_share(SessionShareUpdateParams {
+                    move |lifetime| workspace.update_session_share(ShareUpdateParams {
+                        title: None,
                         share: changed.clone(),
                         label: None,
                         can_send: None,
-                        expiry: Some(lifetime.expiry(jiff::Timestamp::now())),
+                        expires_in_hours: Some(lifetime.hours()),
                     }),
                 )}
                 <span class="flex-1"></span>

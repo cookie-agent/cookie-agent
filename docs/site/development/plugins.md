@@ -343,12 +343,12 @@ A plugin is `starting`, `connected`, `reconnecting`, `failed`, `disabled`,
 or `stopped`. When it exits or its connection drops, the daemon starts it
 again after 1 s, 2 s, and 4 s, and marks it `failed` when every attempt
 fails. A failed plugin stays failed until a client restarts it
-(`plugins.restart`); a restart of a connected plugin stops and starts it.
+(`plugin.restart`); a restart of a connected plugin stops and starts it.
 Each start is a new connection: the plugin answers `plugin/initialize`
 again, and a producing plugin recovers again.
 
-Clients read status with `plugins.list` and are told of changes with
-`plugins.changed` ([client protocol](../reference/protocol.md)). A status
+Clients read status with `plugin.list` and are told of changes with
+`plugin.changed` ([client protocol](../reference/protocol.md)). A status
 carries the plugin's state, why it last failed, its tools and hooks, its
 dropped-notification count, and its standard error tail.
 
@@ -576,7 +576,7 @@ notification: `{ name, bus, reason }`, with `bus` `published`, `dropped`, or
 `interception_timeout_ms` and then resolves as `dropped`.
 
 A published event goes to the other plugins subscribed to the bus and to
-clients subscribed to the session (`events.plugin`); it is not stored and
+clients subscribed to the session (`event.plugin`); it is not stored and
 never reaches a model. Payloads are at most 256 KiB, names 128 control-free
 characters, and a whole event 272 KiB; each plugin may publish 40 events per
 second and 4 MiB per minute per session.

@@ -12,7 +12,7 @@ pub enum View {
     /// The agent documents and their presets.
     Agents,
     /// The skills the daemon offers, and the open session's
-    /// (`skills.list`).
+    /// (`skill.list`).
     Skills,
     /// Every runtime's MCP servers.
     Mcp,

@@ -3,18 +3,18 @@
 //! machine on another, relayed by the daemon over each runtime's connection.
 //!
 //! Clients list, make, change, and delete forwards with the `forward*`
-//! methods and follow `forwards.changed`; agents use the `forwards` tools.
+//! methods and follow `forward.changed`; agents use the `forwards` tools.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{AgentId, SessionId};
 
-pub const FORWARDS_LIST_METHOD: &str = "forwards.list";
+pub const FORWARD_LIST_METHOD: &str = "forward.list";
 pub const FORWARD_CREATE_METHOD: &str = "forward.create";
 pub const FORWARD_UPDATE_METHOD: &str = "forward.update";
 pub const FORWARD_DELETE_METHOD: &str = "forward.delete";
-pub const FORWARDS_CHANGED_METHOD: &str = "forwards.changed";
+pub const FORWARD_CHANGED_METHOD: &str = "forward.changed";
 
 /// How long a forward lives when its maker names nothing (decision 3).
 pub const FORWARD_DEFAULT_HOURS: i64 = 24;
@@ -182,7 +182,7 @@ impl Forward {
     }
 }
 
-/// `forwards.list`: every forward, or a session tree's.
+/// `forward.list`: every forward, or a session tree's.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardsListParams {
@@ -240,7 +240,7 @@ pub struct ForwardDeleteParams {
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct ForwardDeleteResult {}
 
-/// `forwards.changed`: forwards were made, changed, deleted, or their
-/// status or counts moved; read them again with `forwards.list`.
+/// `forward.changed`: forwards were made, changed, deleted, or their
+/// status or counts moved; read them again with `forward.list`.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct ForwardsChangedNotification {}

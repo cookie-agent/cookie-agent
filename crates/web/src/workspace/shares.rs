@@ -1,15 +1,14 @@
 //! Share links (`docs/site/specs/share-links.md` section 7.1): the share
 //! dialog an asset's or an attachment's share button opens, the links the
-//! Sharing view lists (`shares.list`, again on `shares.changed`), and
+//! Sharing view lists (`share.list`, again on `share.changed`), and
 //! making, changing, and revoking them.
 
 use cookie_agent_client_state::shares::{
     ShareLifetime, link_address, looks_private, share_address,
 };
 use cookie_agent_protocol::{
-    AssetId, AssetStore, SessionId, SessionShare, SessionShareCreateParams,
-    SessionShareUpdateParams, Share, ShareCreateParams, ShareId, ShareUpdateParams,
-    SharesListParams,
+    AssetId, AssetStore, SessionId, SessionShare, Share, ShareCreateParams, ShareId, ShareTarget,
+    ShareUpdateParams, SharesListParams,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -44,7 +43,7 @@ pub struct SessionShareDialog {
     pub error: Option<String>,
 }
 
-/// The links of `session` in what `shares.list` last answered, newest first.
+/// The links of `session` in what `share.list` last answered, newest first.
 fn links_of(
     list: Option<&Result<cookie_agent_protocol::SharesListResult, String>>,
     session: SessionId,
@@ -53,7 +52,7 @@ fn links_of(
         Some(Ok(listed)) => listed
             .sessions
             .iter()
-            .filter(|link| link.session_id == session)
+            .filter(|link| link.session == session)
             .cloned()
             .collect(),
         _ => Vec::new(),
@@ -155,7 +154,7 @@ impl Workspace {
     }
 
     /// Makes another link to the panel's session, and calls `made` once it
-    /// has one. It shows at once, before `shares.changed` lists it again.
+    /// has one. It shows at once, before `share.changed` lists it again.
     pub fn create_session_share(
         self,
         label: String,
@@ -175,25 +174,28 @@ impl Workspace {
         let label = label.trim().to_owned();
         spawn_local(async move {
             let result = client
-                .create_session_share(SessionShareCreateParams {
-                    session: dialog.session_id,
-                    label: (!label.is_empty()).then_some(label),
-                    can_send,
-                    expiry: lifetime.expiry(jiff::Timestamp::now()),
+                .create_share(ShareCreateParams {
+                    target: ShareTarget::Session {
+                        session: dialog.session_id,
+                        label: (!label.is_empty()).then_some(label),
+                        can_send,
+                    },
+                    expires_in_hours: lifetime.hours(),
+                    reuse: false,
                 })
-                .await;
+                .await
+                .map(|result| result.share.into_session());
             match result {
-                Ok(result) => {
-                    self.share_list.update(|list| {
-                        if let Some(Ok(listed)) = list
-                            && !listed
-                                .sessions
-                                .iter()
-                                .any(|link| link.id == result.share.id)
-                        {
-                            listed.sessions.insert(0, result.share);
-                        }
-                    });
+                Ok(share) => {
+                    if let Some(share) = share {
+                        self.share_list.update(|list| {
+                            if let Some(Ok(listed)) = list
+                                && !listed.sessions.iter().any(|link| link.id == share.id)
+                            {
+                                listed.sessions.insert(0, share);
+                            }
+                        });
+                    }
                     self.update_session_share_dialog(|dialog| dialog.busy = false);
                     made();
                 }
@@ -207,12 +209,12 @@ impl Workspace {
     }
 
     /// Changes a conversation share.
-    pub fn update_session_share(self, params: SessionShareUpdateParams) {
+    pub fn update_session_share(self, params: ShareUpdateParams) {
         let Some(client) = self.client() else {
             return;
         };
         spawn_local(async move {
-            match client.update_session_share(params).await {
+            match client.update_share(params).await {
                 Ok(_) => self.refresh_shares(),
                 Err(error) => {
                     let error = crate::errors::describe(&error);
@@ -355,9 +357,11 @@ impl Workspace {
         spawn_local(async move {
             let made = client
                 .create_share(ShareCreateParams {
-                    store: dialog.store.clone(),
-                    asset: dialog.asset,
-                    expiry: dialog.lifetime.expiry(jiff::Timestamp::now()),
+                    target: ShareTarget::Asset {
+                        store: dialog.store.clone(),
+                        asset: dialog.asset,
+                    },
+                    expires_in_hours: dialog.lifetime.hours(),
                     reuse: !fresh,
                 })
                 .await;
@@ -367,7 +371,7 @@ impl Workspace {
                         if let Some(open) = open
                             && open.asset == dialog.asset
                         {
-                            open.share = Some(made.share);
+                            open.share = made.share.into_asset();
                             open.busy = false;
                             open.error = None;
                         }
@@ -389,7 +393,9 @@ impl Workspace {
                 .update_share(ShareUpdateParams {
                     share: id.clone(),
                     title: None,
-                    expiry: Some(lifetime.expiry(jiff::Timestamp::now())),
+                    label: None,
+                    can_send: None,
+                    expires_in_hours: Some(lifetime.hours()),
                 })
                 .await
             {
@@ -398,7 +404,7 @@ impl Workspace {
                         if let Some(dialog) = dialog
                             && dialog.share.as_ref().is_some_and(|share| share.id == id)
                         {
-                            dialog.share = Some(updated.share);
+                            dialog.share = updated.share.into_asset();
                             dialog.lifetime = lifetime;
                         }
                     });

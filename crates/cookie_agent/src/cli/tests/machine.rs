@@ -43,7 +43,7 @@ fn machine_commands_take_valid_names_and_runtime_ids() {
 }
 
 /// `cookie machine` lists the daemon's machines and regroups them through
-/// the `machines.*` methods; a refusal is the daemon's error.
+/// the `machine.*` methods; a refusal is the daemon's error.
 #[tokio::test]
 async fn cookie_machine_lists_and_regroups_the_daemon_machines() {
     use crate::cli::machine::{MachineCommand, run_machine_with};

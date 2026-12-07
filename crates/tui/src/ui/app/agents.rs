@@ -1025,7 +1025,10 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .set_permission_mode(SessionSetPermissionModeParams { session: session_id, mode })
+                .set_permission_mode(SessionSetPermissionModeParams {
+                    session: session_id,
+                    mode,
+                })
                 .await
                 .map(|_| ())
                 .map_err(|error| error.to_string());

@@ -18,7 +18,7 @@ one session tree.
 
 Open `/usage` in the TUI to compare the selected session with its session-tree
 totals; the web client's **Usage** sheet shows both too. Programmatic clients
-can call `session.usage` and `session.tree_usage`. Cache hit rate is cache-read
+can call `session.usage`, with `tree: true` for the tree. Cache hit rate is cache-read
 tokens divided by inclusive input tokens (uncached input plus cache reads and
 cache writes), counted over the requests whose provider reported cache reads: a
 request that says nothing about the cache is left out rather than counted as a

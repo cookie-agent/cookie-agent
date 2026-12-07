@@ -21,7 +21,7 @@ impl Drop for ProviderConnectGuard {
 impl Client {
     pub async fn runtime_snapshot(&self) -> Result<RuntimeSnapshotResult, ClientError> {
         self.call(
-            cookie_agent_protocol::RUNTIME_SNAPSHOT_GET_METHOD,
+            cookie_agent_protocol::CATALOG_GET_METHOD,
             &RuntimeSnapshotGetParams {},
         )
         .await

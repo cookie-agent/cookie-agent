@@ -989,7 +989,7 @@ async fn a_failed_first_reviews_turn_does_not_outlive_a_revert_and_a_reopen() {
                 .start_run(
                     RunStartParams {
                         reset_fallback: false,
-                        session: session,
+                        session,
                         client_run_id: ClientRunId::new(id).expect("run ID"),
                         selection,
                         content: content.to_owned().into(),

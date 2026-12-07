@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 use cookie_agent_protocol::{
     EffectivePermissionAction, McpConfigSource, McpOAuthDefinition, McpServerDefinition,
     McpServerInfo, McpServerState, ModelUsageRollup, PermissionAction, PermissionEffect,
-    PermissionRuleSource, SessionId, SessionPermissionGetResult, SessionTreeUsageResult,
-    SessionUsageResult, UsageRollup,
+    PermissionRuleSource, SessionId, SessionPermissionGetResult, SessionUsageResult, UsageRollup,
 };
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -488,13 +487,14 @@ fn usage_panel_renders_both_sections_sorted_models_and_unpriced_values() {
     };
     let panel = super::UsagePanel {
         session: Some(SessionUsageResult {
-            session_id,
+            session: session_id,
             usage: session_usage,
+            session_count: None,
         }),
-        tree: Some(SessionTreeUsageResult {
-            session_id,
+        tree: Some(SessionUsageResult {
+            session: session_id,
             usage: tree_usage,
-            session_count: 3,
+            session_count: Some(3),
         }),
         loading: false,
         ..super::UsagePanel::default()
@@ -532,13 +532,14 @@ fn usage_counts_are_grouped_before_widths_are_computed() {
     };
     let panel = super::UsagePanel {
         session: Some(SessionUsageResult {
-            session_id,
+            session: session_id,
             usage: usage.clone(),
+            session_count: None,
         }),
-        tree: Some(SessionTreeUsageResult {
-            session_id,
+        tree: Some(SessionUsageResult {
+            session: session_id,
             usage: usage.clone(),
-            session_count: 12_345,
+            session_count: Some(12_345),
         }),
         ..super::UsagePanel::default()
     };
@@ -592,13 +593,14 @@ fn usage_panel_degenerate_tree_replaces_totals_with_note() {
     };
     let panel = super::UsagePanel {
         session: Some(SessionUsageResult {
-            session_id,
+            session: session_id,
             usage: usage.clone(),
+            session_count: None,
         }),
-        tree: Some(SessionTreeUsageResult {
-            session_id,
+        tree: Some(SessionUsageResult {
+            session: session_id,
             usage,
-            session_count: 1,
+            session_count: Some(1),
         }),
         ..super::UsagePanel::default()
     };
@@ -675,12 +677,16 @@ fn usage_panel_footer_switches_when_content_scrolls() {
         ..UsageRollup::default()
     };
     let mut fitting = super::UsagePanel {
-        tree: Some(SessionTreeUsageResult {
-            session_id,
+        tree: Some(SessionUsageResult {
+            session: session_id,
             usage: usage.clone(),
-            session_count: 1,
+            session_count: Some(1),
         }),
-        session: Some(SessionUsageResult { session_id, usage }),
+        session: Some(SessionUsageResult {
+            session: session_id,
+            usage,
+            session_count: None,
+        }),
         ..super::UsagePanel::default()
     };
     let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");

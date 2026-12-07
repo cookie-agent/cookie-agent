@@ -61,8 +61,8 @@ async fn webhooks_client(
                 "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
                 "features": []
             })),
-            "webhooks.list" => Ok(sample),
-            "webhooks.create" => {
+            "webhook.list" => Ok(sample),
+            "webhook.create" => {
                 let mut webhook = first;
                 webhook["id"] = json!("n3wh00k0");
                 webhook["target"] = params["target"].clone();
@@ -70,28 +70,28 @@ async fn webhooks_client(
                 let secret = params.get("verify").map(|_| json!("whsec_made"));
                 Ok(json!({ "webhook": webhook, "secret": secret }))
             }
-            "webhooks.update" => {
+            "webhook.update" => {
                 let mut webhook = first;
                 if let Some(enabled) = params.get("enabled") {
                     webhook["enabled"] = enabled.clone();
                 }
                 Ok(json!({ "webhook": webhook }))
             }
-            "webhooks.rotate" => {
+            "webhook.rotate" => {
                 let mut webhook = first;
                 webhook["path"] = json!("/hooks/NewT0ken0000");
                 let secret = (params["what"] == "secret").then(|| json!("s3cret-new"));
                 Ok(json!({ "webhook": webhook, "secret": secret }))
             }
-            "webhooks.secret" => Ok(json!({ "secret": "s3cret-old" })),
-            "webhooks.test" => Ok(json!({ "webhook": first, "event": "e3j8x0pq" })),
-            "webhooks.event" => Ok(json!({
+            "webhook.secret" => Ok(json!({ "secret": "s3cret-old" })),
+            "webhook.test" => Ok(json!({ "webhook": first, "event": "e3j8x0pq" })),
+            "webhook.event" => Ok(json!({
                 "event": first["history"][0].clone(),
                 "method": "POST",
                 "headers": [{"name": "Content-Type", "value": "application/json"}],
                 "body_text": "{\"action\":\"opened\"}"
             })),
-            "webhooks.delete" => Ok(json!({})),
+            "webhook.delete" => Ok(json!({})),
             _ => Err(json!({"code": -32601, "message": "not scripted"})),
         }
     });
@@ -135,7 +135,7 @@ async fn the_panel_lists_webhooks_and_their_urls() {
     app.run_command(SlashCommand::Webhooks).await;
     assert_eq!(app.modal, Modal::Webhooks);
     listed(&mut app).await;
-    assert_eq!(recorded_method_count(&recorded, "webhooks.list"), 1);
+    assert_eq!(recorded_method_count(&recorded, "webhook.list"), 1);
     let rows = frame_rows(&mut app, 160, 50).join("\n");
     // The URL is the public base and the webhook's path.
     assert!(
@@ -192,7 +192,7 @@ async fn webhooks_new_delivers_into_the_session_on_screen() {
     // An unchanged form creates nothing.
     app.finish_webhook_edit(request.clone(), Ok(request.text.clone()));
     assert!(app.webhook_panel.pending.is_none());
-    assert_eq!(recorded_method_count(&recorded, "webhooks.create"), 0);
+    assert_eq!(recorded_method_count(&recorded, "webhook.create"), 0);
 
     // A form that cannot be read is kept to edit again, as it was left.
     let broken = with_field(&request.text, "delivery", "sometimes");
@@ -217,7 +217,7 @@ async fn webhooks_new_delivers_into_the_session_on_screen() {
     let form = with_prompt(&form, "Look at the build.");
     app.finish_webhook_edit(again, Ok(form));
     updates_until(&mut app, |app| app.webhook_panel.secret.is_some()).await;
-    let params = last_request_params(&recorded, "webhooks.create");
+    let params = last_request_params(&recorded, "webhook.create");
     assert_eq!(params["target"], json!({"root": viewed.to_string()}));
     assert_eq!(params["title"], json!("CI"));
     assert_eq!(params["prompt"], json!("Look at the build."));
@@ -274,7 +274,7 @@ async fn a_new_session_webhook_takes_its_thread_key_and_thread_prompt() {
     );
     app.finish_webhook_edit(request, Ok(form));
     updates_until(&mut app, |app| app.webhook_panel.focus.is_some()).await;
-    let params = last_request_params(&recorded, "webhooks.create");
+    let params = last_request_params(&recorded, "webhook.create");
     let template = &params["target"]["new"];
     assert_eq!(template["thread_key"], json!({"json": "/issue/number"}));
     assert_eq!(
@@ -296,11 +296,11 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     let edited = with_field(&request.text, "max_per_hour", "5");
     app.finish_webhook_edit(request, Ok(edited));
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "webhooks.update") == 1
+        recorded_method_count(&recorded, "webhook.update") == 1
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.update"),
+        last_request_params(&recorded, "webhook.update"),
         json!({"webhook": "w7k2m9qa", "max_per_hour": 5})
     );
 
@@ -308,11 +308,11 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     listed(&mut app).await;
     app.handle_key(key(KeyCode::Char('t'))).await;
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "webhooks.update") == 2
+        recorded_method_count(&recorded, "webhook.update") == 2
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.update"),
+        last_request_params(&recorded, "webhook.update"),
         json!({"webhook": "w7k2m9qa", "enabled": false})
     );
 
@@ -326,11 +326,11 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     );
     app.handle_click(test.x, test.y).await;
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "webhooks.test") == 1
+        recorded_method_count(&recorded, "webhook.test") == 1
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.test"),
+        last_request_params(&recorded, "webhook.test"),
         json!({"webhook": "w7k2m9qa"})
     );
 
@@ -347,15 +347,15 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     app.handle_key(key(KeyCode::Esc)).await;
     assert_eq!(app.webhook_panel.confirm, None);
     assert_eq!(app.modal, Modal::Webhooks);
-    assert_eq!(recorded_method_count(&recorded, "webhooks.rotate"), 0);
+    assert_eq!(recorded_method_count(&recorded, "webhook.rotate"), 0);
     app.handle_key(key(KeyCode::Char('u'))).await;
     app.handle_key(key(KeyCode::Char('y'))).await;
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "webhooks.rotate") == 1
+        recorded_method_count(&recorded, "webhook.rotate") == 1
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.rotate"),
+        last_request_params(&recorded, "webhook.rotate"),
         json!({"webhook": "w7k2m9qa", "what": "url"})
     );
     updates_until(&mut app, |app| app.status.contains("/hooks/NewT0ken0000")).await;
@@ -376,11 +376,11 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     let confirm = button(&app, WebhookAction::Confirm);
     app.handle_click(confirm.x, confirm.y).await;
     updates_until(&mut app, |_| {
-        recorded_method_count(&recorded, "webhooks.delete") == 1
+        recorded_method_count(&recorded, "webhook.delete") == 1
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.delete"),
+        last_request_params(&recorded, "webhook.delete"),
         json!({"webhook": "w7k2m9qa"})
     );
 }
@@ -407,7 +407,7 @@ async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
     app.handle_key(key(KeyCode::Char('y'))).await;
     updates_until(&mut app, |app| app.webhook_panel.secret.is_some()).await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.rotate"),
+        last_request_params(&recorded, "webhook.rotate"),
         json!({"webhook": "m7p2r4st", "what": "secret"})
     );
     assert_eq!(
@@ -439,7 +439,7 @@ async fn an_event_opens_to_its_request_and_esc_goes_back() {
     })
     .await;
     assert_eq!(
-        last_request_params(&recorded, "webhooks.event"),
+        last_request_params(&recorded, "webhook.event"),
         json!({"webhook": "w7k2m9qa", "event": "e3j8x0pq"})
     );
     let rows = frame_rows(&mut app, 160, 50).join("\n");
@@ -461,7 +461,7 @@ async fn a_change_announced_while_open_lists_again() {
         ))
         .await
     );
-    assert_eq!(recorded_method_count(&recorded, "webhooks.list"), 0);
+    assert_eq!(recorded_method_count(&recorded, "webhook.list"), 0);
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     app.handle_delivery(ClientDelivery::WebhooksChanged(
@@ -469,7 +469,7 @@ async fn a_change_announced_while_open_lists_again() {
     ))
     .await;
     listed(&mut app).await;
-    assert_eq!(recorded_method_count(&recorded, "webhooks.list"), 2);
+    assert_eq!(recorded_method_count(&recorded, "webhook.list"), 2);
 }
 
 #[tokio::test]

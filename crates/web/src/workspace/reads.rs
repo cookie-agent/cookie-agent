@@ -21,7 +21,7 @@ pub(super) struct Reads {
     pub memory: Latest,
     pub plugins: Latest,
     pub mcp: Latest,
-    /// `runtimes.list` with the `machines.list` read after it.
+    /// `runtime.list` with the `machine.list` read after it.
     pub runtimes: Latest,
     /// How many of those reads are on their way.
     pub runtimes_in_flight: u32,
@@ -30,7 +30,7 @@ pub(super) struct Reads {
     pub config_status: Latest,
     pub runtime: Latest,
     pub onboarding: Latest,
-    /// `notifications.get` with what the browser says of push.
+    /// `notification.get` with what the browser says of push.
     pub notifications: Latest,
     /// The escalated approvals, by root session.
     pub approvals: HashMap<SessionId, Latest>,

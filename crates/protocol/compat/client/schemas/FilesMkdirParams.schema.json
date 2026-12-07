@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.mkdir`: one new folder, whose parent exists.",
+  "description": "`file.mkdir`: one new folder, whose parent exists.",
   "properties": {
     "machine": {
       "maxLength": 32,

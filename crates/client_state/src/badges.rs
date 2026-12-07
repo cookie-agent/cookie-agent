@@ -7,7 +7,7 @@
 //! its own attachments followed by the ones its subagents brought
 //! (`SessionMeta::delegated_attachments`, client protocol 1.10.0;
 //! `docs/site/specs/runtime-delegation.md` section 5.3). The machine comes
-//! from `runtimes.list`; a runtime of no known machine stands for its own
+//! from `runtime.list`; a runtime of no known machine stands for its own
 //! machine, under its runtime ID.
 
 use cookie_agent_protocol::{
@@ -31,7 +31,7 @@ pub fn badge_hue(key: &str) -> u8 {
 }
 
 /// What the colour of `runtime_id` is keyed on: its machine's name, or its
-/// own ID when `runtimes.list` knows no machine for it, so a runtime takes
+/// own ID when `runtime.list` knows no machine for it, so a runtime takes
 /// its machine's colour everywhere (badges, cards, the bottom bar).
 #[must_use]
 pub fn hue_key(listing: Option<&RuntimesListResult>, runtime_id: &str) -> String {
@@ -84,7 +84,7 @@ impl SessionBadge {
     }
 }
 
-/// What `runtimes.list` says of the runtime `runtime_id`.
+/// What `runtime.list` says of the runtime `runtime_id`.
 fn listing_of<'a>(
     listing: Option<&'a RuntimesListResult>,
     runtime_id: &RuntimeId,
@@ -95,7 +95,7 @@ fn listing_of<'a>(
         .find(|runtime| runtime.runtime_id == *runtime_id)
 }
 
-/// The machine `runtime_id` runs on, if `runtimes.list` knows it.
+/// The machine `runtime_id` runs on, if `runtime.list` knows it.
 #[must_use]
 pub fn runtime_machine(
     listing: Option<&RuntimesListResult>,
@@ -108,7 +108,7 @@ pub fn runtime_machine(
 }
 
 /// The machines `session` works on, each once in the order its badges
-/// name them: a runtime's machine when `runtimes.list` knows it, else the
+/// name them: a runtime's machine when `runtime.list` knows it, else the
 /// runtime itself. `global` counts for none.
 #[must_use]
 pub fn session_machines(

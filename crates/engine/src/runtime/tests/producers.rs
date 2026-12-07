@@ -298,7 +298,9 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
     assert_eq!(
         fixture
             .engine
-            .get_session_goal(SessionGoalGetParams { session: session_id })
+            .get_session_goal(SessionGoalGetParams {
+                session: session_id
+            })
             .await
             .expect("empty goal")
             .goal,
@@ -530,7 +532,9 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
     fixture.engine.shutdown().await;
     let reopened = reopen_engine(&fixture);
     let replayed = reopened
-        .get_session_goal(SessionGoalGetParams { session: session_id })
+        .get_session_goal(SessionGoalGetParams {
+            session: session_id,
+        })
         .await
         .expect("replayed goal")
         .goal
@@ -3057,9 +3061,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
     assert!(
         delegation_fixture
             .engine
-            .get_session_goal(SessionGoalGetParams {
-                session: child_id,
-            })
+            .get_session_goal(SessionGoalGetParams { session: child_id })
             .await
             .expect_err("delegated goal get")
             .to_string()

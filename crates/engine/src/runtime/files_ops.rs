@@ -3,7 +3,7 @@
 //! that take time, run in the daemon, and outlive the connection that
 //! started them, except an upload, whose bytes come from its page. Each
 //! item goes into the destination folder under its own name; one whose
-//! name is taken there pauses the operation until `files.op.resolve`
+//! name is taken there pauses the operation until `file.op.resolve`
 //! answers.
 
 use std::{
@@ -26,7 +26,7 @@ use super::files_api::{FilesError, FilesRuntime};
 use super::{Engine, EngineError};
 use crate::runtimes::{FsFault, RuntimeClient};
 
-/// How long an ended operation stays in `files.ops`.
+/// How long an ended operation stays in `file.op.list`.
 const ENDED_KEPT: Duration = Duration::from_secs(60 * 60);
 /// The least time between two progress notices of one operation; a change
 /// of state is announced at once.
@@ -81,7 +81,7 @@ struct UploadItem {
     /// The answer to its conflict, once given.
     choice: Option<FilesConflictChoice>,
     done: bool,
-    /// The writer `files.upload.chunk` fills.
+    /// The writer `file.upload.chunk` fills.
     writer: Option<Arc<tokio::sync::Mutex<ItemWriter>>>,
 }
 
@@ -310,7 +310,7 @@ impl Engine {
         self.inner.files_ops.changed.subscribe()
     }
 
-    /// `files.ops`.
+    /// `file.op.list`.
     pub fn files_ops(&self) -> FilesOpsResult {
         let ops = lock(&self.inner.files_ops.ops);
         let mut listed = ops
@@ -326,7 +326,7 @@ impl Engine {
         FilesOpsResult { ops: listed }
     }
 
-    /// `files.op.cancel`.
+    /// `file.op.cancel`.
     pub fn files_op_cancel(&self, op: &str) -> Result<(), EngineError> {
         let slot = self.inner.files_ops.get(op)?;
         slot.cancel.cancel();
@@ -343,7 +343,7 @@ impl Engine {
         Ok(())
     }
 
-    /// `files.op.resolve`.
+    /// `file.op.resolve`.
     pub fn files_op_resolve(&self, params: FilesOpResolveParams) -> Result<(), EngineError> {
         let slot = self.inner.files_ops.get(&params.op)?;
         let mut state = lock(&slot.state);
@@ -375,7 +375,7 @@ impl Engine {
         Ok(())
     }
 
-    /// `files.copy` and `files.move`: the operation starts, and its items
+    /// `file.copy` and `file.move`: the operation starts, and its items
     /// go one at a time.
     pub async fn files_copy(
         &self,
@@ -762,7 +762,7 @@ impl Engine {
 
     // --- uploads -----------------------------------------------------------
 
-    /// `files.upload.begin`: the operation, for `connection`; the server
+    /// `file.upload.begin`: the operation, for `connection`; the server
     /// makes the items' URLs.
     pub async fn files_upload_begin(
         &self,
@@ -1015,7 +1015,7 @@ impl Engine {
         }
     }
 
-    /// `files.upload.chunk`: the item's next bytes.
+    /// `file.upload.chunk`: the item's next bytes.
     pub async fn files_upload_chunk(
         &self,
         op: &str,
@@ -1069,7 +1069,7 @@ impl Engine {
         Ok(())
     }
 
-    /// `files.upload.finish`: puts the item `files.upload.chunk` filled in
+    /// `file.upload.finish`: puts the item `file.upload.chunk` filled in
     /// place.
     pub async fn files_upload_finish(
         &self,

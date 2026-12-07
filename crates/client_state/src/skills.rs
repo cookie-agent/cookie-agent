@@ -1,6 +1,6 @@
-//! The skills a client lists (`skills.list`): grouped by where they come
+//! The skills a client lists (`skill.list`): grouped by where they come
 //! from, searched by name and description, and what a refresh of the
-//! official skills (`skills.update`) did, in words.
+//! official skills (`skill.update`) did, in words.
 
 use cookie_agent_protocol::{SkillDescriptor, SkillSource, SkillsUpdateResult};
 

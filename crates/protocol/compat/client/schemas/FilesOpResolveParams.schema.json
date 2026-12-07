@@ -23,7 +23,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "`files.op.resolve`: the answer to the conflict an operation waits on.",
+  "description": "`file.op.resolve`: the answer to the conflict an operation waits on.",
   "properties": {
     "all": {
       "default": false,
