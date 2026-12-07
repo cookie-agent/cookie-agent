@@ -2542,7 +2542,7 @@ def permission_rules(browser):
         "return [...document.querySelectorAll(arguments[0])].map(o => o.value)",
         "#permission-action-options option",
     )
-    for action in ("read", "bash", "mcp", "list_runtimes"):
+    for action in ("read", "bash", "mcp", "machine"):
         assert action in options, options
     runtimes = browser.script(
         "return [...document.querySelectorAll(arguments[0])].map(o => o.value)",
