@@ -307,7 +307,9 @@ corpora stay on disk, replayed only by builds of their own major; a
 Format 5 prefixes the stored cron and webhook IDs: `job_id` in
 `CheckpointReason::CacheExpiry` and in cache plans, `job_id`/`webhook_id`
 in session cron and webhook records, and thread prompts' event origins
-(`engine:cron-<id>` and `engine:webhook-<id>` take the prefixed ID). A
+(`engine:cron-<id>` and `engine:webhook-<id>` take the prefixed ID, so an
+origin's slug may hold `_`), and the `cron:<id>` and `webhook:<id>`
+sources of the producer owners the daemon delivers fires and events as. A
 `v4_to_v5` converter rewrites them, with format-5 golden trees; `crons.json`,
 `webhooks.json`, and thread maps store the prefixed IDs too, each store's
 version bumped with the same rewrite at its load (the user's choice of
@@ -362,9 +364,14 @@ Left alone: what plugins and stored history share beyond the IDs
 ### 6.2 Stored data
 
 `crons.json` and `webhooks.json` keep their own stored types (`StoredJob`,
-`StoredWebhook`) and their field names: `name`, `delivery`, bare IDs, and
-`session` stay on disk and are mapped at the wire boundary, as storage
-encodings stay on disk. No store version changes.
+`StoredWebhook`) and their field names: `name`, `delivery`, and `session`
+stay on disk and are mapped at the wire boundary, as storage encodings
+stay on disk. The IDs are the exception (6.1.1): both stores go to version
+2, which stores the prefixed IDs; a daemon reading a version-1 store
+prefixes its bare IDs in memory, renames `webhook-events/<id>/` folders to
+the prefixed ID, and writes version 2 at the store's next change. Thread
+maps live inside the jobs and webhooks they belong to and hold no owner
+ID, so they need nothing more.
 
 ### 6.3 Old names in old sessions
 

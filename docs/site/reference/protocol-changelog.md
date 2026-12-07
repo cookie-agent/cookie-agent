@@ -86,6 +86,18 @@ gates.
   and `share.update`, counted from the call; `ShareExpiry` is gone.
 - The hello's unused `features` is gone from `ClientHello` and
   `ServerHello`, and `ServerHello.machine_id` is `machine`.
+- Cron job IDs carry `cron_` and webhook IDs `wh_`
+  ([tool naming spec](../specs/tool-naming.md) sections 6.1 and 6.1.1):
+  `CronJobId` is `cron_` and eight lowercase letters and digits, `WebhookId`
+  `wh_` and eight, everywhere a client meets them: `CronJob.id`,
+  `Webhook.id`, the `cron` and `webhook` params, `SessionCron.job_id`,
+  `SessionWebhook.webhook_id`, a `cache_expiry` checkpoint's and a planned
+  cache compaction's `job_id`, and a thread prompt's origin
+  (`engine:cron-cron_…`, `engine:webhook-wh_…`). Nothing accepts the bare
+  form; a bare ID is refused with an error that names the prefix. An event
+  origin's slug may hold `_`. Stored sessions are converted
+  ([history format 5](events.md#history-formats)). Plugin protocol 2.0.0
+  carries the same events.
 
 ## 1.119.0
 

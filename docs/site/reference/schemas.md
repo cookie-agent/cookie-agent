@@ -10,10 +10,10 @@ emit only their current version and reject unsupported versions.
 |---|---:|---:|
 | Runtime configuration | unversioned | unversioned current shape |
 | Agent document | unversioned | unversioned current shape |
-| Client protocol | 1.94.0 | 1.x |
-| Plugin protocol | 1.41.0 | 1.x |
-| Runtime protocol | 1.15.0 | 1.x |
-| Session history (events JSONL) | history format 1 | format 1; older formats are converted |
+| Client protocol | 2.0.0 | 2.x |
+| Plugin protocol | 2.0.0 | 2.x |
+| Runtime protocol | 1.21.0 | 1.x |
+| Session history (events JSONL) | history format 5 | format 5; older formats are converted |
 | Session metadata | unversioned | unversioned current shape |
 | Session store layout (`sessions/layout.json`) | 3 | 3; 2 is moved to 3 at daemon start, a newer one is refused |
 | Machine registry (`machines.json`) | 2 | 1 (read with no runtime records), 2 |
@@ -24,17 +24,18 @@ emit only their current version and reject unsupported versions.
 
 The three protocols have semver versions, as the
 [compatibility specification](../specs/compatibility-v1.md) describes: the
-client protocol `CLIENT_PROTOCOL_VERSION` (`1.94.0`), the plugin protocol
-`PLUGIN_PROTOCOL_VERSION` (`1.41.0`), and the runtime protocol
-`RUNTIME_PROTOCOL_VERSION` (`1.15.0`), all in `cookie_agent_protocol`. All
-three froze at `1.0.0`. Each handshake sends its side's version and accepts a
+client protocol `CLIENT_PROTOCOL_VERSION` (`2.0.0`), the plugin protocol
+`PLUGIN_PROTOCOL_VERSION` (`2.0.0`), and the runtime protocol
+`RUNTIME_PROTOCOL_VERSION` (`1.21.0`), all in `cookie_agent_protocol`. All
+three froze at `1.0.0`; the client and plugin protocols went to `2.0.0`
+with the [tool naming](../specs/tool-naming.md) changes. Each handshake sends its side's version and accepts a
 peer of the same major; the two use what the lower minor includes, and the
 patch never matters. No `0.x` build from before the freeze connects to a 1.x
 one. The client protocol's versions are listed in its
 [changelog](protocol-changelog.md).
 
 Session history is versioned apart from the protocols, by the
-`history_format` that `session_created` records (format 2 in this build). It
+`history_format` that `session_created` records (format 5 in this build). It
 bumps only when a change cannot follow the additive rules of
 [Events](events.md#history-formats); a log of a lower format is converted when
 a newer build opens it, and one of a higher format opens only to be viewed.

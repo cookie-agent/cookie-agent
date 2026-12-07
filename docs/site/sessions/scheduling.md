@@ -13,8 +13,8 @@ cron views from an older one, and `cookie cron` refuses it with a message.
 
 ## A job
 
-A job has an ID (eight lowercase letters and digits, which the daemon
-assigns), an optional name (its title) of at most 96 characters, a prompt of up to 32 KiB,
+A job has an ID (`cron_` and eight lowercase letters and digits, which the
+daemon assigns), an optional name (its title) of at most 96 characters, a prompt of up to 32 KiB,
 a schedule, and a target. Lists show the name, or the start of the prompt
 when the job has none.
 
@@ -94,7 +94,7 @@ for nothing, and a job never keeps a session in memory.
 The model sees a fire marked as a scheduled job, never as you:
 
 ```text
-<scheduled_job id="k3v9q2xa" name="Nightly dependency check" fired_at="2026-10-23T03:00:00+02:00">
+<scheduled_job id="cron_k3v9q2xa" name="Nightly dependency check" fired_at="2026-10-23T03:00:00+02:00">
 Check for outdated dependencies and open a summary.
 </scheduled_job>
 ```
@@ -287,7 +287,7 @@ cookie cron create --name "Nightly dependency check" \
   --prompt "Check for outdated dependencies and open a summary." \
   --schedule "0 3 * * *" --max-runs 0 --agent builder
 cookie cron list
-cookie cron run k3v9q2xa
+cookie cron run cron_k3v9q2xa
 ```
 
 `cookie cron` talks to the daemon like `cookie memory`; for a remote one

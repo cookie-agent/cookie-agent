@@ -156,7 +156,7 @@ and sends `plugin/initialize` within `startup_timeout_ms`:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"plugin/initialize","params":{
-  "protocol_version":"1.55.0","engine_version":"0.3.0",
+  "protocol_version":"2.0.0","engine_version":"0.3.0",
   "features":["producer_messaging"],"interception_timeout_ms":2000,
   "ui_base_url":"https://box.example/plugins/issues/"}}
 ```
@@ -173,20 +173,25 @@ version, its features, its capabilities, and its tools:
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocol_version":"1.55.0","name":"issues","version":"1.2.0","features":[],
+  "protocol_version":"2.0.0","name":"issues","version":"1.2.0","features":[],
   "capabilities":{"producer_messaging":false,"subscribe_events":["run_*","tool_call_*"],
     "subscribe_bus":false,"publish_bus":false,
     "intercept":[{"hook":"tool_before_call","on_error":"block"}]},
   "tools":{"tools":[],"prompt_sections":[]}}}
 ```
 
-The protocol version is a semver string, currently `1.55.0`
+The protocol version is a semver string, currently `2.0.0`
 (`PLUGIN_PROTOCOL_VERSION`, which the SDK re-exports). Each end reads the
 other's `protocol_version` from the raw JSON before anything else, and refuses
 an incompatible one with `unsupported_protocol` naming both versions: the
 majors must be equal, so no `0.x` build from before the freeze connects. A
 minor only adds, so the two ends use what the lower minor includes and the
-patch never matters (see [Compatibility](../reference/compatibility.md)). A
+patch never matters (see [Compatibility](../reference/compatibility.md)).
+2.0.0 broke the events plugins receive with client protocol 2.0.0: cron job
+and webhook IDs carry `cron_` and `wh_` (`SessionCron.job_id`,
+`SessionWebhook.webhook_id`, a checkpoint's `job_id`, thread prompts'
+origins, and the `cron:` and `webhook:` producer sources), and an origin's
+slug may hold `_`; a plugin built against 1.x is rebuilt. A
 different name also fails the start. An optional `ui` (since 1.40.0)
 declares the plugin's [pages](#pages), and an optional `settings` (since
 1.41.0) its [settings form](#settings). The one plugin feature is

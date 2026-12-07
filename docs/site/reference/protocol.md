@@ -1217,7 +1217,8 @@ digits>`. A client shows the label on the guest's messages (`guest_label` in
 Since 1.15.0 the daemon keeps cron jobs: prompts it fires on a schedule, into
 an existing session or into a new session per fire (see the
 [cron spec](../specs/cron.md)). A `CronJob` is its daemon-assigned `id`
-(eight lowercase letters and digits), an optional `title` (at most 96
+(`cron_` and eight lowercase letters and digits; since 2.0.0, before which
+it had no prefix), an optional `title` (at most 96
 characters; since 2.0.0, before which it was `name`), the `prompt`, the
 `schedule`, `max_runs`, the `target`, `mode` for an in-session job,
 `permission_mode` for a new-session job, an optional
@@ -1282,8 +1283,9 @@ write `crons.json` `cron_store_failed`.
 
 Since 1.96.0 the daemon serves webhooks: URLs whose requests become
 messages in an existing session or start new sessions ([webhooks
-spec](../specs/webhooks.md)). A `Webhook` is its daemon-assigned `id`,
-optional `title` (at most 96 characters), the `url_token` and `path` (`/hooks/<url_token>`, which a
+spec](../specs/webhooks.md)). A `Webhook` is its daemon-assigned `id`
+(`wh_` and eight lowercase letters and digits; since 2.0.0, before which it
+had no prefix), an optional `title` (at most 96 characters), the `url_token` and `path` (`/hooks/<url_token>`, which a
 client puts after `webhook.list`'s `public_base`, else after the address it
 reached the daemon at), the optional `prompt`, `target`, `mode`,
 `verify`, `filter`, `headers`, `max_per_hour`, `max_concurrent`,

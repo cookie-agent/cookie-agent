@@ -198,6 +198,17 @@ The formats:
   is `web_fetch`, `delegate` is `subagent`, and `attach` is `machine`, and
   a rule whose action is `list_runtimes` is gone from its list, since that
   tool declares no permission. Nothing else changes.
+- **5** prefixes cron job and webhook IDs ([tool naming](../specs/tool-naming.md)
+  section 6.1.1): a bare ID (eight lowercase letters and digits) takes
+  `cron_` in every `job_id` member (`session_created`'s `cron`, a
+  `cache_expiry` checkpoint reason) and `wh_` in every `webhook_id` member
+  (`session_created`'s `webhook`); a producer owner's `source` of
+  `cron:<id>` or `webhook:<id>` becomes `cron:cron_<id>` or
+  `webhook:wh_<id>`; and a thread prompt's envelope `origin`,
+  `engine:cron-<id>` or `engine:webhook-<id>`, becomes
+  `engine:cron-cron_<id>` or `engine:webhook-wh_<id>`. Nothing else
+  changes. `crons.json` and `webhooks.json` go to version 2 with the same
+  rewrite when a daemon reads them.
 
 `crates/engine/tests/fixtures/history/<format>/` holds session trees recorded
 from scripted runs against fake model providers, with snapshots of what the

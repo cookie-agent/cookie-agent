@@ -555,7 +555,8 @@ A writer stamps `"skippable": true` in the envelope of every audit event.
 `session_created` carries `history_format` (1 at the freeze, 2 since
 [session storage v3](session-storage-v3.md), 3 since an ACP tool's images are
 [stored once](history-format-3.md), 4 since permission actions were
-[renamed](tool-naming.md)). A reader handles a log as
+[renamed](tool-naming.md), 5 since cron and webhook IDs carry their
+[prefixes](tool-naming.md)). A reader handles a log as
 follows:
 
 - **No `history_format`:** a pre-1.0 log. It is not converted, and the open

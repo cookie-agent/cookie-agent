@@ -45,9 +45,7 @@ pushed; fix it, or ask the user for an exception and record it in the
 change's spec. `docs/site/specs/tool-naming.md` gives the reasons.
 `built_in_tool_schemas_keep_one_shape` in
 `crates/cookie_agent/tests/integration/tool_reference.rs` enforces the
-schema rules it can; the rest is on the reviewer. Until that spec's
-phase 3 lands, cron and webhook IDs are bare, which breaks rule 6; do not
-copy that.
+schema rules it can; the rest is on the reviewer.
 
 Tool names:
 
