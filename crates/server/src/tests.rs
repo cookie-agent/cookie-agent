@@ -279,7 +279,7 @@ async fn mcp_management_is_reachable_through_protocol() {
     };
     client
         .add_mcp_server(McpServerAddParams {
-            runtime_id: None,
+            runtime: None,
             name: "runtime".into(),
             definition: runtime_definition.clone(),
         })
@@ -324,7 +324,7 @@ async fn mcp_management_is_reachable_through_protocol() {
     edited.args.push("--edited".into());
     client
         .edit_mcp_server(McpServerEditParams {
-            runtime_id: None,
+            runtime: None,
             name: "runtime".into(),
             definition: edited,
         })
@@ -332,7 +332,7 @@ async fn mcp_management_is_reachable_through_protocol() {
         .expect("edit runtime MCP server");
     client
         .remove_mcp_server(McpServerNameParams {
-            runtime_id: None,
+            runtime: None,
             name: "runtime".into(),
         })
         .await
@@ -830,7 +830,7 @@ async fn goal_and_producer_inspection_are_reachable_through_rpc() {
         &mut client,
         4,
         cookie_agent_protocol::SESSION_GOAL_SET_METHOD,
-        json!({"session_id":session_id,"objective":"Verify the goal RPC surface"}),
+        json!({"session":session_id,"objective":"Verify the goal RPC surface"}),
     )
     .await;
     let goal_id = activated["result"]["goal"]["goal_id"]
@@ -845,7 +845,7 @@ async fn goal_and_producer_inspection_are_reachable_through_rpc() {
         5,
         cookie_agent_protocol::SESSION_GOAL_LIFECYCLE_METHOD,
         json!({
-            "session_id":session_id,
+            "session":session_id,
             "goal_id":goal_id,
             "expected_revision":revision,
             "action":"pause"
@@ -858,7 +858,7 @@ async fn goal_and_producer_inspection_are_reachable_through_rpc() {
         &mut client,
         6,
         cookie_agent_protocol::SESSION_GOAL_GET_METHOD,
-        json!({"session_id":session_id}),
+        json!({"session":session_id}),
     )
     .await;
     assert_eq!(goal["result"]["goal"], paused["result"]["goal"]);
@@ -1217,7 +1217,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         &mut client,
         6,
         "session.runtime.attach",
-        json!({ "session_id": session_id, "runtime_id": "global" }),
+        json!({ "session": session_id, "runtime": "global" }),
     )
     .await;
     assert_eq!(
@@ -1228,12 +1228,12 @@ async fn runtime_attachments_are_reachable_through_rpc() {
     for (id, params, detail) in [
         (
             7,
-            json!({ "session_id": session_id, "runtime_id": "labpc" }),
+            json!({ "session": session_id, "runtime": "labpc" }),
             "unknown runtime `labpc`",
         ),
         (
             8,
-            json!({ "session_id": session_id, "runtime_id": "local", "capability": "browse" }),
+            json!({ "session": session_id, "runtime": "local", "capability": "browse" }),
             "runtime `local` offers no capability `browse`",
         ),
     ] {
@@ -1249,7 +1249,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         &mut client,
         9,
         "session.runtime.detach",
-        json!({ "session_id": session_id, "name": "global" }),
+        json!({ "session": session_id, "name": "global" }),
     )
     .await;
     assert!(
@@ -1260,7 +1260,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         &mut client,
         10,
         "session.get",
-        json!({ "session_id": session_id }),
+        json!({ "session": session_id }),
     )
     .await;
     assert!(
@@ -1277,7 +1277,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         &mut client,
         11,
         "runtimes.reconnect",
-        json!({ "runtime_id": "local" }),
+        json!({ "runtime": "local" }),
     )
     .await;
     assert_eq!(
@@ -1289,7 +1289,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         &mut client,
         12,
         "runtimes.reconnect",
-        json!({ "runtime_id": "labpc", "workspace": "~/api" }),
+        json!({ "runtime": "labpc", "workspace": "~/api" }),
     )
     .await;
     assert!(
@@ -1306,7 +1306,7 @@ async fn runtime_attachments_are_reachable_through_rpc() {
         (15, "runtimes.connect", "labpc", "unknown runtime `labpc`"),
     ] {
         let (rejected, _) =
-            request(&mut client, id, method, json!({ "runtime_id": runtime })).await;
+            request(&mut client, id, method, json!({ "runtime": runtime })).await;
         assert!(
             rejected["error"]["data"]["detail"]
                 .as_str()
@@ -1432,7 +1432,7 @@ async fn mcp_connection_failures_reach_clients_viewing_affected_sessions() {
         &mut client,
         5,
         "events.subscribe",
-        json!({ "session_id": session_id }),
+        json!({ "session": session_id }),
     )
     .await;
     assert!(subscribed.get("result").is_some(), "{subscribed}");
@@ -1455,7 +1455,7 @@ async fn mcp_connection_failures_reach_clients_viewing_affected_sessions() {
         &mut client,
         6,
         "events.subscribe",
-        json!({ "session_id": bare_id }),
+        json!({ "session": bare_id }),
     )
     .await;
     assert!(subscribed.get("result").is_some(), "{subscribed}");
@@ -1465,7 +1465,7 @@ async fn mcp_connection_failures_reach_clients_viewing_affected_sessions() {
         &mut client,
         7,
         "session.resume",
-        json!({ "session_id": session_id }),
+        json!({ "session": session_id }),
     )
     .await;
     assert!(resumed.get("result").is_some(), "{resumed}");
@@ -1544,7 +1544,7 @@ async fn media_uploads_and_reads_travel_as_base64_and_end_with_their_connection(
         &mut client,
         4,
         "artifact.upload.begin",
-        json!({"session_id": session_id, "byte_length": PIXEL_PNG.len(), "filename": "pixel.png"}),
+        json!({"session": session_id, "byte_length": PIXEL_PNG.len(), "filename": "pixel.png"}),
     )
     .await;
     assert_eq!(begun["result"]["chunk_bytes"], 1024 * 1024, "{begun}");
@@ -1598,7 +1598,7 @@ async fn media_uploads_and_reads_travel_as_base64_and_end_with_their_connection(
         &mut client,
         9,
         "artifact.read",
-        json!({"session_id": session_id, "sha256": sha256, "offset": 8, "length": 8}),
+        json!({"session": session_id, "sha256": sha256, "offset": 8, "length": 8}),
     )
     .await;
     assert_eq!(
@@ -1611,7 +1611,7 @@ async fn media_uploads_and_reads_travel_as_base64_and_end_with_their_connection(
         &mut client,
         10,
         "artifact.read",
-        json!({"session_id": session_id, "sha256": "0".repeat(64), "offset": 0, "length": 8}),
+        json!({"session": session_id, "sha256": "0".repeat(64), "offset": 0, "length": 8}),
     )
     .await;
     assert_eq!(
@@ -1633,7 +1633,7 @@ async fn media_uploads_and_reads_travel_as_base64_and_end_with_their_connection(
         &mut client,
         12,
         "artifact.upload.begin",
-        json!({"session_id": session_id, "byte_length": 25 * 1024 * 1024 + 1}),
+        json!({"session": session_id, "byte_length": 25 * 1024 * 1024 + 1}),
     )
     .await;
     assert_eq!(large["error"]["data"]["code"], "media_too_large", "{large}");
@@ -1648,7 +1648,7 @@ async fn media_uploads_and_reads_travel_as_base64_and_end_with_their_connection(
         &mut client,
         13,
         "artifact.upload.begin",
-        json!({"session_id": session_id, "byte_length": 100}),
+        json!({"session": session_id, "byte_length": 100}),
     )
     .await;
     assert!(begun.get("result").is_some(), "{begun}");
@@ -2096,7 +2096,7 @@ async fn the_first_page_of_a_paged_history_counts_its_view() {
             id,
             "session.rename",
             json!({
-                "session_id": session["session_id"],
+                "session": session["session_id"],
                 "client_rename_id": format!("rename-{id}"),
                 "change": { "type": "set", "title": title }
             }),
@@ -2105,7 +2105,7 @@ async fn the_first_page_of_a_paged_history_counts_its_view() {
         assert!(renamed.get("result").is_some(), "{renamed}");
     }
     let last = session["last_event_seq"].as_u64().expect("last event seq") + 2;
-    let page = |cursor: u64| json!({ "session_id": session["session_id"], "cursor": cursor, "limit": 1, "view": "full" });
+    let page = |cursor: u64| json!({ "session": session["session_id"], "cursor": cursor, "limit": 1, "view": "full" });
     let (first, _) = request(&mut client, 4, "events.subscribe", page(0)).await;
     assert_eq!(first["result"]["has_more"], json!(true), "{first}");
     assert_eq!(first["result"]["view_events"], json!(last), "{first}");
@@ -2171,7 +2171,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         &mut viewer,
         2,
         "events.subscribe",
-        json!({ "session_id": session_id }),
+        json!({ "session": session_id }),
     )
     .await;
     assert!(subscribed.get("result").is_some(), "{subscribed}");
@@ -2181,7 +2181,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         &mut deleter,
         4,
         "session.delete",
-        json!({ "session_id": session_id, "expected_last_seq": last, "force": true }),
+        json!({ "session": session_id, "expected_last_seq": last, "force": true }),
     )
     .await;
     assert_eq!(code(&unknown), "unknown_field", "{unknown}");
@@ -2189,7 +2189,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         &mut deleter,
         5,
         "session.delete",
-        json!({ "session_id": session_id, "expected_last_seq": last + 1 }),
+        json!({ "session": session_id, "expected_last_seq": last + 1 }),
     )
     .await;
     assert_eq!(code(&stale), "session_changed", "{stale}");
@@ -2200,7 +2200,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         6,
         "session.delete",
         json!({
-            "session_id": "0192f3a4-5b6c-7d8e-9f00-aabbccddeeff",
+            "session": "0192f3a4-5b6c-7d8e-9f00-aabbccddeeff",
             "expected_last_seq": 1
         }),
     )
@@ -2211,7 +2211,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         &mut deleter,
         7,
         "session.delete",
-        json!({ "session_id": session_id, "expected_last_seq": last }),
+        json!({ "session": session_id, "expected_last_seq": last }),
     )
     .await;
     assert_eq!(
@@ -2233,7 +2233,7 @@ async fn a_deleted_session_is_removed_for_every_connection() {
         &mut viewer,
         3,
         "events.unsubscribe",
-        json!({ "session_id": session_id }),
+        json!({ "session": session_id }),
     )
     .await;
     assert_eq!(
@@ -2390,7 +2390,7 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
         &mut client,
         12,
         "session.project.set",
-        json!({ "session_id": outside_id, "project": id }),
+        json!({ "session": outside_id, "project": id }),
     )
     .await;
     assert_eq!(moved["result"]["session"]["project"], id, "{moved}");
@@ -2407,7 +2407,7 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
         &mut client,
         13,
         "session.project.set",
-        json!({ "session_id": outside_id, "project": "0000-none" }),
+        json!({ "session": outside_id, "project": "0000-none" }),
     )
     .await;
     assert_eq!(code(&nowhere), "project_not_found", "{nowhere}");
@@ -2415,7 +2415,7 @@ async fn projects_are_created_changed_and_deleted_and_sessions_move_through_rpc(
         &mut client,
         14,
         "session.project.set",
-        json!({ "session_id": outside_id }),
+        json!({ "session": outside_id }),
     )
     .await;
     assert_eq!(no_member["error"]["code"], -32602, "{no_member}");
@@ -2565,7 +2565,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         &mut viewer,
         3,
         "session.get",
-        json!({ "session_id": session }),
+        json!({ "session": session }),
     )
     .await;
     assert_eq!(
@@ -2578,7 +2578,7 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         &mut client,
         6,
         "crons.update",
-        json!({ "id": id, "title": null, "enabled": false }),
+        json!({ "cron": id, "title": null, "enabled": false }),
     )
     .await;
     let updated = &updated["result"]["job"];
@@ -2588,9 +2588,9 @@ async fn cron_jobs_are_created_listed_changed_and_deleted_through_rpc() {
         updated["disabled_reason"],
         json!({ "kind": "disabled", "by": "user" })
     );
-    let (missing, _) = request(&mut client, 7, "crons.delete", json!({ "id": "zzzzzzzz" })).await;
+    let (missing, _) = request(&mut client, 7, "crons.delete", json!({ "cron": "zzzzzzzz" })).await;
     assert_eq!(code(&missing), "cron_not_found", "{missing}");
-    let (deleted, _) = request(&mut client, 8, "crons.delete", json!({ "id": id })).await;
+    let (deleted, _) = request(&mut client, 8, "crons.delete", json!({ "cron": id })).await;
     assert_eq!(deleted["result"], json!({}), "{deleted}");
     let (listed, _) = request(&mut client, 9, "crons.list", json!({})).await;
     assert_eq!(listed["result"]["jobs"], json!([]), "{listed}");
@@ -2773,11 +2773,11 @@ async fn notifications_are_reachable_through_rpc() {
         &mut client,
         6,
         "notifications.unsubscribe",
-        json!({ "id": id }),
+        json!({ "notification": id }),
     )
     .await;
     assert_eq!(removed["result"], json!({}), "{removed}");
-    let (missing, _) = request(&mut client, 7, "notifications.test", json!({ "id": id })).await;
+    let (missing, _) = request(&mut client, 7, "notifications.test", json!({ "notification": id })).await;
     assert_eq!(
         missing["error"]["data"]["code"], "push_subscription_not_found",
         "{missing}"
@@ -2794,7 +2794,7 @@ async fn session_unread_set_checks_its_ids_and_skips_unknown_sessions() {
         &mut client,
         2,
         "session.unread.set",
-        json!({ "session_ids": [], "unread": true }),
+        json!({ "sessions": [], "unread": true }),
     )
     .await;
     assert_eq!(empty["error"]["code"], -32602, "{empty}");
@@ -2803,7 +2803,7 @@ async fn session_unread_set_checks_its_ids_and_skips_unknown_sessions() {
         &mut client,
         3,
         "session.unread.set",
-        json!({ "session_ids": [unknown], "unread": true }),
+        json!({ "sessions": [unknown], "unread": true }),
     )
     .await;
     assert_eq!(skipped["result"]["changed"], json!([]), "{skipped}");
@@ -2969,7 +2969,7 @@ async fn session_pin_set_checks_its_ids_and_skips_unknown_sessions() {
             &mut client,
             id,
             "session.pin.set",
-            json!({ "session_ids": session_ids, "pinned": true }),
+            json!({ "sessions": session_ids, "pinned": true }),
         )
         .await;
         assert_eq!(refused["error"]["code"], -32602, "{refused}");
@@ -2979,7 +2979,7 @@ async fn session_pin_set_checks_its_ids_and_skips_unknown_sessions() {
         &mut client,
         4,
         "session.pin.set",
-        json!({ "session_ids": [unknown], "pinned": true }),
+        json!({ "sessions": [unknown], "pinned": true }),
     )
     .await;
     assert_eq!(skipped["result"]["changed"], json!([]), "{skipped}");

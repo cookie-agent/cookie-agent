@@ -13,13 +13,13 @@
         "null"
       ]
     },
-    "runtime_id": {
+    "runtime": {
       "maxLength": 32,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]{0,31}$",
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -32,8 +32,8 @@
     }
   },
   "required": [
-    "session_id",
-    "runtime_id"
+    "session",
+    "runtime"
   ],
   "title": "SessionRuntimeAttachParams",
   "type": "object"

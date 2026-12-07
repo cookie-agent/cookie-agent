@@ -818,7 +818,7 @@ async fn attach_and_detach_are_rejected_while_the_session_runs() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("attach-run").unwrap(),
                 selection,
                 content: "hold".into(),
@@ -1022,7 +1022,7 @@ async fn each_coding_attachment_loads_its_own_agent_md() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("agent-md").unwrap(),
                 selection,
                 content: "read the rules".into(),
@@ -1929,7 +1929,7 @@ async fn a_runtime_a_run_uses_cannot_disconnect() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("busy-run").unwrap(),
                 selection,
                 content: "hold".into(),

@@ -496,7 +496,7 @@ async fn a_test_event_skips_the_checks_and_a_large_body_becomes_an_artifact() {
     answer_event(&responses);
     let tested = engine
         .test_webhook(WebhookTestParams {
-            id: webhook.id.clone(),
+            webhook: webhook.id.clone(),
             body: Some(large),
             content_type: None,
             headers: Vec::new(),

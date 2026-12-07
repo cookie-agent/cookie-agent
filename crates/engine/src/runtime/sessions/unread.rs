@@ -26,7 +26,7 @@ impl Engine {
     /// `session.unread.set`: marks the root sessions it names, and says
     /// which it left.
     pub fn set_session_unread(&self, params: SessionUnreadSetParams) -> SessionUnreadSetResult {
-        let (roots, skipped) = self.root_sessions_among(params.session_ids);
+        let (roots, skipped) = self.root_sessions_among(params.sessions);
         SessionUnreadSetResult {
             changed: self.set_unread_announced(&roots, params.unread),
             skipped,

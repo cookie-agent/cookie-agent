@@ -75,7 +75,7 @@ async fn oversized_webfetch_truncation_notice_exposes_full_artifact_for_public_r
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("webfetch-result-readback").unwrap(),
                 selection: selection.clone(),
                 content: "prepare webfetch result history".into(),
@@ -262,7 +262,7 @@ async fn retained_tool_result_artifacts_remain_readable_after_elision_and_revert
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("tool-result-readback").unwrap(),
                 selection: selection.clone(),
                 content: "prepare tool result history".into(),
@@ -638,7 +638,7 @@ async fn a_forked_tree_keeps_its_artifacts_after_the_source_tree_is_deleted() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("fork-artifacts").unwrap(),
                 selection: selection.clone(),
                 content: "prepare tool result history".into(),
@@ -693,7 +693,7 @@ async fn a_forked_tree_keeps_its_artifacts_after_the_source_tree_is_deleted() {
         )
         .await
         .expect("fork the root")
-        .session_id;
+        .session;
     let source_dir = fixture.engine.inner.store.root_dir(session.session_id);
     fixture.engine.shutdown().await;
     fs::remove_dir_all(&source_dir).expect("delete the source tree");
@@ -721,7 +721,7 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("future-history").unwrap(),
                 selection,
                 content: "a run before the newer build".into(),
@@ -800,7 +800,7 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
         )
         .await
         .expect("fork through the newer event")
-        .session_id;
+        .session;
     let fork_log =
         fs::read_to_string(reopened.inner.store.root_dir(fork).join("events.jsonl")).unwrap();
     let copied = fork_log
@@ -862,7 +862,7 @@ async fn a_revert_deletes_artifacts_only_the_reverted_events_referenced() {
                 .start_run(
                     RunStartParams {
                         reset_fallback: false,
-                        session_id: root,
+                        session: root,
                         client_run_id: ClientRunId::new(input).unwrap(),
                         selection,
                         content: input.into(),

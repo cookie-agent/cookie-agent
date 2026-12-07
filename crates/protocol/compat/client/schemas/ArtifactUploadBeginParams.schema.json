@@ -39,13 +39,13 @@
       "$ref": "#/$defs/UploadKind",
       "description": "What the upload is: media a model may take inline (the default), or\na file the model only names, such as an archive, a data file, or\ntext over 1 MiB (client protocol 1.56.0)."
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "byte_length"
   ],
   "title": "ArtifactUploadBeginParams",

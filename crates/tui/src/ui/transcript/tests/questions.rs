@@ -122,7 +122,7 @@ async fn the_keyboard_fills_in_the_form_and_submit_sends_its_values() {
     app.handle_key(key(KeyCode::Enter)).await;
     wait_for_method(&recorded, "elicitation.respond", 1).await;
     let params = last_request_params(&recorded, "elicitation.respond");
-    assert_eq!(params["session_id"], session.to_string());
+    assert_eq!(params["session"], session.to_string());
     assert_eq!(params["action"], "accept");
     assert_eq!(
         params["content"],

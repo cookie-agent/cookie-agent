@@ -532,7 +532,7 @@ pub enum ExposureLayer {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionToolsGetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 /// One group of a session, on one runtime.
@@ -597,7 +597,7 @@ pub struct SessionToolsGetResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionToolsSetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The session's choices afterwards, whole: exact selectors only.
     pub exposure: ToolExposure,
 }
@@ -608,7 +608,7 @@ pub struct SessionToolsSetParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeGroupsParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     /// The capability; the runtime's only one when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<crate::CapabilityName>,

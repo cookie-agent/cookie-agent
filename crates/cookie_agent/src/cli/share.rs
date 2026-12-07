@@ -246,7 +246,7 @@ pub(crate) async fn run_share_with<I: MemoryIo>(
         } => {
             let made = client
                 .create_session_share(SessionShareCreateParams {
-                    session_id: session,
+                    session: session,
                     label,
                     can_send: !watch_only,
                     expiry: expires.expiry(Timestamp::now()),

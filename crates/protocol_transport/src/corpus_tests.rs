@@ -398,7 +398,7 @@ fn subscription(file: &CorpusFile) -> (SessionId, BTreeMap<String, Value>, Vec<V
         .iter()
         .find(|message| message.from == "client" && message.method() == Some("events.subscribe"))
         .unwrap_or_else(|| panic!("{}: no subscription", file.name));
-    let session = serde_json::from_value(subscribe.message["params"]["session_id"].clone())
+    let session = serde_json::from_value(subscribe.message["params"]["session"].clone())
         .expect("session ID");
     let answers = replies(file)
         .into_iter()

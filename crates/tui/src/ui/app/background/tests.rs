@@ -180,7 +180,7 @@ async fn the_panel_stops_the_selected_call_as_the_user() {
     .await
     .expect("stop request");
     assert_eq!(stop["params"]["job"], "job_2");
-    assert_eq!(stop["params"]["session_id"], session.to_string());
+    assert_eq!(stop["params"]["session"], session.to_string());
     app.handle_background_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert_eq!(app.modal, Modal::None);
 }

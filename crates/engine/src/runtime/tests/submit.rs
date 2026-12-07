@@ -25,9 +25,9 @@ fn submit(
     client_run_id: &str,
 ) -> SessionSubmitInputParams {
     SessionSubmitInputParams {
-        session_id,
+        session: session_id,
         content: input.into(),
-        delivery,
+        mode: delivery,
         selection: None,
         client_run_id: ClientRunId::new(client_run_id).unwrap(),
         reset_fallback: false,

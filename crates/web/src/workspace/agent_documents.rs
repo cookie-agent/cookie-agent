@@ -41,7 +41,7 @@ impl AgentOpen {
                 ..AgentsResolvedParams::default()
             },
             None => AgentsResolvedParams {
-                id: Some(self.id.clone()),
+                agent: Some(self.id.clone()),
                 preset: self.preset.clone(),
                 ..AgentsResolvedParams::default()
             },
@@ -181,7 +181,7 @@ impl Workspace {
         };
         spawn_local(async move {
             let params = AgentDocumentParams {
-                id: id.clone(),
+                agent: id.clone(),
                 preset: preset.clone(),
             };
             let result = match action {
@@ -189,7 +189,7 @@ impl Workspace {
                 AgentDocumentAction::Disable | AgentDocumentAction::Enable => {
                     client
                         .set_agent_enabled(AgentsSetEnabledParams {
-                            id: id.clone(),
+                            agent: id.clone(),
                             preset,
                             enabled: action == AgentDocumentAction::Enable,
                         })

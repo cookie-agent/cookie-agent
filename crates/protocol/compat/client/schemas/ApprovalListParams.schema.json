@@ -17,7 +17,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "root_session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -33,7 +33,7 @@
     }
   },
   "required": [
-    "root_session_id"
+    "session"
   ],
   "title": "ApprovalListParams",
   "type": "object"

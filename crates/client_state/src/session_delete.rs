@@ -20,7 +20,7 @@ pub enum SessionDeleteOutcome {
 /// user saw when confirming.
 pub fn delete_params(session: &SessionMeta) -> SessionDeleteParams {
     SessionDeleteParams {
-        session_id: session.session_id,
+        session: session.session_id,
         expected_last_seq: session.last_event_seq,
     }
 }

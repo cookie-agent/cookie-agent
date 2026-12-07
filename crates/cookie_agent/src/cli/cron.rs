@@ -301,7 +301,7 @@ pub(crate) async fn run_cron_with<I: MemoryIo>(
                 .last()
                 .map(cron::fire_outcome)
                 .unwrap_or_else(|| "fired".to_owned());
-            match ran.session_id {
+            match ran.session {
                 Some(session) => {
                     io.write_line(&format!("Ran job {id}: {fire}, in session {session}."))
                 }
@@ -377,7 +377,7 @@ impl JobNames {
             }
             if let Ok(got) = client
                 .get_session(SessionGetParams {
-                    session_id: session,
+                    session: session,
                 })
                 .await
                 && let Some(title) = got.session.title
@@ -512,7 +512,7 @@ pub(crate) fn show_lines(
 async fn is_subagent(client: &Client, session: SessionId) -> anyhow::Result<bool> {
     let got = client
         .get_session(SessionGetParams {
-            session_id: session,
+            session: session,
         })
         .await
         .map_err(anyhow::Error::new)

@@ -1301,7 +1301,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::ShareRevokeResult, ClientError> {
         self.call(
             cookie_agent_protocol::SHARE_REVOKE_METHOD,
-            &cookie_agent_protocol::ShareRevokeParams { id },
+            &cookie_agent_protocol::ShareRevokeParams { share: id },
         )
         .await
     }
@@ -1682,7 +1682,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::SessionBackgroundListResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_BACKGROUND_LIST_METHOD,
-            &cookie_agent_protocol::SessionBackgroundListParams { session_id },
+            &cookie_agent_protocol::SessionBackgroundListParams { session: session_id },
         )
         .await
     }
@@ -1695,7 +1695,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::SessionBackgroundStopResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_BACKGROUND_STOP_METHOD,
-            &cookie_agent_protocol::SessionBackgroundStopParams { session_id, job },
+            &cookie_agent_protocol::SessionBackgroundStopParams { session: session_id, job },
         )
         .await
     }
@@ -1709,7 +1709,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::SessionBackgroundForgetResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_BACKGROUND_FORGET_METHOD,
-            &cookie_agent_protocol::SessionBackgroundForgetParams { session_id, job },
+            &cookie_agent_protocol::SessionBackgroundForgetParams { session: session_id, job },
         )
         .await
     }
@@ -1732,7 +1732,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::RuntimesListResult, ClientError> {
         self.call(
             cookie_agent_protocol::SESSION_RUNTIMES_LIST_METHOD,
-            &cookie_agent_protocol::SessionRuntimesListParams { session_id },
+            &cookie_agent_protocol::SessionRuntimesListParams { session: session_id },
         )
         .await
     }
@@ -2028,7 +2028,7 @@ impl Client {
         self.call(
             cookie_agent_protocol::SESSION_PROJECT_SET_METHOD,
             &cookie_agent_protocol::SessionProjectSetParams {
-                session_id,
+                session: session_id,
                 project,
             },
         )
@@ -2046,7 +2046,7 @@ impl Client {
         self.call(
             cookie_agent_protocol::SESSION_AGENT_OPTION_SET_METHOD,
             &cookie_agent_protocol::SessionAgentOptionSetParams {
-                session_id,
+                session: session_id,
                 option_id,
                 value,
             },
@@ -2088,7 +2088,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::CronDeleteResult, ClientError> {
         self.call(
             cookie_agent_protocol::CRONS_DELETE_METHOD,
-            &cookie_agent_protocol::CronDeleteParams { id },
+            &cookie_agent_protocol::CronDeleteParams { cron: id },
         )
         .await
     }
@@ -2100,7 +2100,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::CronRunResult, ClientError> {
         self.call(
             cookie_agent_protocol::CRONS_RUN_METHOD,
-            &cookie_agent_protocol::CronRunParams { id },
+            &cookie_agent_protocol::CronRunParams { cron: id },
         )
         .await
     }
@@ -2184,7 +2184,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::WebhookDeleteResult, ClientError> {
         self.call(
             cookie_agent_protocol::WEBHOOKS_DELETE_METHOD,
-            &cookie_agent_protocol::WebhookDeleteParams { id },
+            &cookie_agent_protocol::WebhookDeleteParams { webhook: id },
         )
         .await
     }
@@ -2197,7 +2197,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::WebhookResult, ClientError> {
         self.call(
             cookie_agent_protocol::WEBHOOKS_ROTATE_METHOD,
-            &cookie_agent_protocol::WebhookRotateParams { id, what },
+            &cookie_agent_protocol::WebhookRotateParams { webhook: id, what },
         )
         .await
     }
@@ -2209,7 +2209,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::WebhookSecretResult, ClientError> {
         self.call(
             cookie_agent_protocol::WEBHOOKS_SECRET_METHOD,
-            &cookie_agent_protocol::WebhookSecretParams { id },
+            &cookie_agent_protocol::WebhookSecretParams { webhook: id },
         )
         .await
     }
@@ -2222,7 +2222,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::WebhookEventResult, ClientError> {
         self.call(
             cookie_agent_protocol::WEBHOOKS_EVENT_METHOD,
-            &cookie_agent_protocol::WebhookEventParams { id, event },
+            &cookie_agent_protocol::WebhookEventParams { webhook: id, event },
         )
         .await
     }
@@ -2266,7 +2266,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::NotificationsUnsubscribeResult, ClientError> {
         self.call(
             cookie_agent_protocol::NOTIFICATIONS_UNSUBSCRIBE_METHOD,
-            &cookie_agent_protocol::NotificationsUnsubscribeParams { id },
+            &cookie_agent_protocol::NotificationsUnsubscribeParams { notification: id },
         )
         .await
     }
@@ -2278,7 +2278,7 @@ impl Client {
     ) -> Result<cookie_agent_protocol::NotificationsTestResult, ClientError> {
         self.call(
             cookie_agent_protocol::NOTIFICATIONS_TEST_METHOD,
-            &cookie_agent_protocol::NotificationsTestParams { id },
+            &cookie_agent_protocol::NotificationsTestParams { notification: id },
         )
         .await
     }
@@ -2306,7 +2306,7 @@ impl Client {
         self.call(
             cookie_agent_protocol::SESSION_UNREAD_SET_METHOD,
             &cookie_agent_protocol::SessionUnreadSetParams {
-                session_ids,
+                sessions: session_ids,
                 unread,
             },
         )
@@ -2323,7 +2323,7 @@ impl Client {
         self.call(
             cookie_agent_protocol::SESSION_PIN_SET_METHOD,
             &cookie_agent_protocol::SessionPinSetParams {
-                session_ids,
+                sessions: session_ids,
                 pinned,
             },
         )
@@ -2633,7 +2633,7 @@ impl Client {
         }
         self.call(
             cookie_agent_protocol::EVENTS_UNSUBSCRIBE_METHOD,
-            &cookie_agent_protocol::EventsUnsubscribeParams { session_id },
+            &cookie_agent_protocol::EventsUnsubscribeParams { session: session_id },
         )
         .await
     }
@@ -2797,7 +2797,7 @@ async fn request_replay_with_timeout(
         // that also registers the tail.
         let tail = cursor == 0 && replay.reading == HistoryReading::Newest;
         let params = EventsSubscribeParams {
-            session_id: replay.session_id,
+            session: replay.session_id,
             cursor: (!tail).then_some(cursor),
             cursor_timestamp: if tail { None } else { cursor_timestamp.take() },
             limit: (!tail).then_some(REPLAY_PAGE_EVENTS),

@@ -9,7 +9,7 @@
       "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -21,7 +21,7 @@
     }
   },
   "required": [
-    "session_id",
+    "session",
     "through_seq",
     "client_fork_id"
   ],

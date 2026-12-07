@@ -217,7 +217,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .check_acp_agent(AcpCheckParams {
-                    runtime_id: runtime,
+                    runtime: runtime,
                     agent,
                 })
                 .await

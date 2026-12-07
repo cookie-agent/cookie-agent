@@ -277,7 +277,7 @@ impl Workspace {
             match client.run_cron(id).await {
                 Ok(result) => {
                     let title = job_title(&result.job);
-                    self.status.set(match result.session_id {
+                    self.status.set(match result.session {
                         Some(_) => format!("Ran {title} now."),
                         None => format!("{title} did not run: its previous fire still waits."),
                     });

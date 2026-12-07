@@ -364,7 +364,7 @@ async fn bench(target: u64) {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("bench-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start".to_owned().into(),
@@ -443,7 +443,7 @@ async fn bench(target: u64) {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("bench-active").expect("run ID"),
                 selection,
                 content: "continue".to_owned().into(),

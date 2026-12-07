@@ -40,7 +40,7 @@ async fn mid_stream_failure_still_consumes_standard_retries_before_fallback() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("mid-stream-retry-budget").unwrap(),
                 selection,
                 content: "exercise mid-stream retry budget".into(),
@@ -126,7 +126,7 @@ async fn infinite_overload_retry_is_cancelled_during_backoff_without_fallback() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("infinite-overload-cancel").unwrap(),
                 selection,
                 content: "cancel overloaded model".into(),
@@ -205,7 +205,7 @@ async fn interrupted_stream_commits_its_partial_turn_before_the_abandonment() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("interrupted-partial-turn").unwrap(),
                 selection,
                 content: "start a long answer".into(),
@@ -355,7 +355,7 @@ async fn stream_deltas_are_delivered_live_but_never_logged() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("live-deltas").unwrap(),
                 selection: selection.clone(),
                 content: "say hi".into(),
@@ -515,7 +515,7 @@ async fn responses_message_transport_fields_allow_approval_and_summary_checkpoin
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("responses-internal-output").unwrap(),
                 selection,
                 content: "write a test value".into(),
@@ -621,7 +621,7 @@ async fn responses_message_transport_fields_allow_generated_titles() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("responses-title-output").unwrap(),
                 selection,
                 content: "Create a transport title".into(),
@@ -667,7 +667,7 @@ async fn scripted_root_run_completes_through_the_real_adapter_and_reopens() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("scripted-root")
                     .expect("run ID"),
                 selection,
@@ -779,7 +779,7 @@ async fn scripted_read_media_attaches_when_capable_and_fails_cleanly_when_incapa
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(if capable {
                         "media-capable"
                     } else {
@@ -914,7 +914,7 @@ async fn history_media_over_the_model_count_limit_elides_oldest_and_proceeds() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("media-limit").unwrap(),
                 selection,
                 content: "read both images".into(),
@@ -971,7 +971,7 @@ async fn shutdown_joins_in_flight_run_tasks_and_records_run_cancelled() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("shutdown-cancellation").expect("run ID"),
                 selection,
                 content: "stall in the provider stream".into(),
@@ -1056,7 +1056,7 @@ async fn model_tools_are_recorded_once_while_unchanged() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(client_run).unwrap(),
                     selection: selection.clone(),
                     content: format!("run {client_run}").into(),
@@ -1136,7 +1136,7 @@ async fn repeated_write_outputs(loop_warning: bool) -> Vec<String> {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("loop-warning").expect("run ID"),
                 selection,
                 content: "repeat the same write".into(),
@@ -1208,7 +1208,7 @@ async fn a_reader_joining_mid_stream_first_receives_the_output_it_missed() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("late-reader").unwrap(),
                 selection,
                 content: "start a long answer".into(),

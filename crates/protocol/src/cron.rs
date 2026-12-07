@@ -594,7 +594,7 @@ pub struct CronCreateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CronUpdateParams {
-    pub id: CronJobId,
+    pub cron: CronJobId,
     /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(
         default,
@@ -635,7 +635,7 @@ impl CronUpdateParams {
     #[must_use]
     pub const fn new(id: CronJobId) -> Self {
         Self {
-            id,
+            cron: id,
             title: None,
             prompt: None,
             schedule: None,
@@ -659,7 +659,7 @@ pub struct CronJobResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CronDeleteParams {
-    pub id: CronJobId,
+    pub cron: CronJobId,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -671,7 +671,7 @@ pub struct CronDeleteResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CronRunParams {
-    pub id: CronJobId,
+    pub cron: CronJobId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -679,7 +679,7 @@ pub struct CronRunResult {
     pub job: CronJob,
     /// The session the fire went to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<SessionId>,
+    pub session: Option<SessionId>,
 }
 
 /// A job was created, changed, fired, or deleted; refetch `crons.list`.

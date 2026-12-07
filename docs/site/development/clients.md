@@ -69,7 +69,7 @@ and `run.cancel` to stop.
 
 ## Follow a session
 
-`events.subscribe` with a `session_id` and a `cursor`, the last `seq` you
+`events.subscribe` with a `session` and a `cursor`, the last `seq` you
 hold, returns the events after it and starts `events.subscription`
 notifications for that session. Each notification is one of:
 

@@ -150,7 +150,7 @@ impl App {
                 if let Some(server) = self.mcp_panel.selected() {
                     let params = McpServerReconnectParams {
                         name: server.name.clone(),
-                        runtime_id: (!crate::ui::management::is_global(server))
+                        runtime: (!crate::ui::management::is_global(server))
                             .then(|| server.runtime_id.clone()),
                         workspace: server.workspace.clone(),
                     };
@@ -258,7 +258,7 @@ impl App {
                     let entry = entries.remove(index);
                     self.status = format!(
                         "the new session will not attach runtime `{}`",
-                        entry.request.runtime_id
+                        entry.request.runtime
                     );
                 }
             }
@@ -271,7 +271,7 @@ impl App {
                 {
                     entry.opened = None;
                     let entry = entry.clone();
-                    self.status = format!("retrying runtime `{}`...", entry.request.runtime_id);
+                    self.status = format!("retrying runtime `{}`...", entry.request.runtime);
                     self.open_draft_runtime(&entry);
                 }
             }
@@ -405,7 +405,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .reconnect_runtime(cookie_agent_protocol::RuntimesReconnectParams {
-                    runtime_id: runtime_id.clone(),
+                    runtime: runtime_id.clone(),
                     capability: Some(capability),
                     workspace,
                 })
@@ -436,7 +436,7 @@ impl App {
     ) {
         if self.new_session_draft.is_some() {
             self.add_draft_runtime(cookie_agent_protocol::RuntimeAttachRequest {
-                runtime_id,
+                runtime: runtime_id,
                 capability,
                 workspace,
             });
@@ -453,8 +453,8 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .attach_runtime(cookie_agent_protocol::SessionRuntimeAttachParams {
-                    session_id,
-                    runtime_id,
+                    session: session_id,
+                    runtime: runtime_id,
                     capability,
                     workspace,
                 })
@@ -474,7 +474,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .detach_runtime(cookie_agent_protocol::SessionRuntimeDetachParams {
-                    session_id,
+                    session: session_id,
                     name: name.clone(),
                 })
                 .await
@@ -499,7 +499,7 @@ impl App {
             _ => cookie_agent_protocol::CapabilityName::coding(),
         };
         Some(cookie_agent_protocol::RuntimeAttachRequest {
-            runtime_id: cookie_agent_protocol::RuntimeId::new(runtime).ok()?,
+            runtime: cookie_agent_protocol::RuntimeId::new(runtime).ok()?,
             capability: Some(capability),
             workspace: self.cwd.clone(),
         })
@@ -517,7 +517,7 @@ impl App {
                 .ok()
                 .map(|runtime_id| cookie_agent_protocol::RuntimeAttachRequest {
                     capability: Some(cookie_agent_protocol::default_capability(&runtime_id)),
-                    runtime_id,
+                    runtime: runtime_id,
                     workspace: None,
                 });
         for request in global.into_iter().chain(self.default_coding_runtime()) {
@@ -556,12 +556,12 @@ impl App {
         {
             self.status = format!(
                 "the new session already attaches runtime `{}` there",
-                request.runtime_id
+                request.runtime
             );
             return;
         }
         self.runtime_panel.form = None;
-        self.status = format!("opening runtime `{}`...", request.runtime_id);
+        self.status = format!("opening runtime `{}`...", request.runtime);
         let entry = self.push_draft_runtime(request);
         self.open_draft_runtime(&entry);
     }
@@ -575,7 +575,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .reconnect_runtime(cookie_agent_protocol::RuntimesReconnectParams {
-                    runtime_id: request.runtime_id,
+                    runtime: request.runtime,
                     capability: request.capability,
                     workspace: request.workspace,
                 })
@@ -600,10 +600,10 @@ impl App {
         let Some(index) = entries.iter().position(|entry| entry.id == id) else {
             return;
         };
-        let runtime_id = entries[index].request.runtime_id.clone();
+        let runtime_id = entries[index].request.runtime.clone();
         if let Ok(instance) = &result {
             let request = cookie_agent_protocol::RuntimeAttachRequest {
-                runtime_id: instance.runtime_id.clone(),
+                runtime: instance.runtime_id.clone(),
                 capability: Some(instance.capability.clone()),
                 workspace: instance.workspace.clone(),
             };
@@ -671,7 +671,7 @@ impl App {
                 if let Some(old) = renamed {
                     client
                         .rename_mcp_server(cookie_agent_protocol::McpServerRenameParams {
-                            runtime_id: runtime_id.clone(),
+                            runtime: runtime_id.clone(),
                             name: old,
                             new_name: name.clone(),
                         })
@@ -681,7 +681,7 @@ impl App {
                 let mutation = if editing {
                     client
                         .edit_mcp_server(McpServerEditParams {
-                            runtime_id: runtime_id.clone(),
+                            runtime: runtime_id.clone(),
                             name: name.clone(),
                             definition,
                         })
@@ -689,7 +689,7 @@ impl App {
                 } else {
                     client
                         .add_mcp_server(McpServerAddParams {
-                            runtime_id,
+                            runtime: runtime_id,
                             name: name.clone(),
                             definition,
                         })
@@ -714,7 +714,7 @@ impl App {
 
     pub(super) fn dispatch_mcp_remove(&self, server: &McpServerInfo) {
         let params = McpServerNameParams {
-            runtime_id: crate::ui::management::mutation_runtime(server),
+            runtime: crate::ui::management::mutation_runtime(server),
             name: server.name.clone(),
         };
         let client = self.client.clone();
@@ -733,7 +733,7 @@ impl App {
 
     pub(super) fn dispatch_mcp_toggle(&self, server: &McpServerInfo, enabled: bool) {
         let params = McpServerSetEnabledParams {
-            runtime_id: crate::ui::management::mutation_runtime(server),
+            runtime: crate::ui::management::mutation_runtime(server),
             name: server.name.clone(),
             enabled,
         };
@@ -771,7 +771,7 @@ impl App {
             }
         };
         let params = McpServerEditParams {
-            runtime_id: crate::ui::management::mutation_runtime(server),
+            runtime: crate::ui::management::mutation_runtime(server),
             name: server.name.clone(),
             definition,
         };
@@ -1098,7 +1098,7 @@ impl App {
                 client
                     .set_session_permission(SessionPermissionSetParams {
                         runtime,
-                        session_id,
+                        session: session_id,
                         action,
                         resource,
                         effect,
@@ -1107,7 +1107,7 @@ impl App {
                 client
                     .clear_session_permission(SessionPermissionClearParams {
                         runtime: previous_runtime,
-                        session_id,
+                        session: session_id,
                         action: previous_action,
                         resource: previous_resource,
                     })
@@ -1159,7 +1159,7 @@ impl App {
             let result = client
                 .set_session_permission(SessionPermissionSetParams {
                     runtime,
-                    session_id,
+                    session: session_id,
                     action,
                     resource,
                     effect,
@@ -1205,7 +1205,7 @@ impl App {
             let result = client
                 .clear_session_permission(SessionPermissionClearParams {
                     runtime,
-                    session_id,
+                    session: session_id,
                     action,
                     resource,
                 })

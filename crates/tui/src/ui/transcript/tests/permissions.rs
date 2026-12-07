@@ -263,7 +263,7 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
 
     let untouched = client
         .get_session_permissions(cookie_agent_protocol::SessionPermissionGetParams {
-            session_id: existing,
+            session: existing,
         })
         .await
         .expect("existing permissions");
@@ -283,7 +283,7 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
     assert!(app.new_session_draft.is_none());
     let live = client
         .get_session_permissions(cookie_agent_protocol::SessionPermissionGetParams {
-            session_id: created,
+            session: created,
         })
         .await
         .expect("created permissions");

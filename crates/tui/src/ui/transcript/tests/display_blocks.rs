@@ -596,7 +596,7 @@ async fn clicking_the_full_output_row_reads_the_artifact_and_shows_it() {
     assert!(rendered.contains("loading the full output"), "{rendered}");
     wait_for_recorded_request(&recorded, "artifact.read", 1).await;
     let params = last_request_params(&recorded, "artifact.read");
-    assert_eq!(params["session_id"], session.to_string());
+    assert_eq!(params["session"], session.to_string());
     assert_eq!(params["sha256"], full.sha256);
     assert_eq!(params["offset"], 0);
     // At most one chunk is read, however long the artifact is.

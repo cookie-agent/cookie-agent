@@ -46,7 +46,7 @@ impl Engine {
         &self,
         params: AttachmentDeliveryParams,
     ) -> Result<AttachmentDeliveryResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         for artifact in &params.files {
             artifact
                 .validate()

@@ -299,7 +299,7 @@ pub async fn upload(
     }
     let begun = client
         .begin_upload(cookie_agent_protocol::ArtifactUploadBeginParams {
-            session_id,
+            session: session_id,
             byte_length: bytes.len() as u64,
             filename,
             kind,

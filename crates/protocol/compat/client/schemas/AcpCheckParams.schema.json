@@ -10,7 +10,7 @@
       "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
       "type": "string"
     },
-    "runtime_id": {
+    "runtime": {
       "maxLength": 32,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -18,7 +18,7 @@
     }
   },
   "required": [
-    "runtime_id",
+    "runtime",
     "agent"
   ],
   "title": "AcpCheckParams",

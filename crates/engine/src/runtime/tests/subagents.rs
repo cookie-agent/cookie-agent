@@ -41,7 +41,7 @@ async fn delegated_child_uses_description_title_without_title_agent() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("titled-delegation").expect("run ID"),
                 selection,
                 content: "delegate a titled child".into(),
@@ -128,7 +128,7 @@ async fn delegated_child_uses_description_title_without_title_agent() {
         .engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session_id: child_id,
+                session: child_id,
                 client_rename_id: ClientRenameId::new("delegated-user-title").expect("rename ID"),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: SessionTitle::new("User title").expect("user title"),
@@ -258,7 +258,7 @@ async fn background_delegate_returns_session_then_notifies_and_paginates() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("background-delegation").expect("run ID"),
                 selection: selection.clone(),
                 content: "delegate in the background".into(),
@@ -454,7 +454,7 @@ async fn a_fork_leaves_its_source_subagents_behind_and_delegates_its_own() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: source,
+                session: source,
                 client_run_id: ClientRunId::new("source-delegation").expect("run ID"),
                 selection: selection.clone(),
                 content: "delegate in the background".into(),
@@ -521,7 +521,7 @@ async fn a_fork_leaves_its_source_subagents_behind_and_delegates_its_own() {
         )
         .await
         .expect("fork a session that delegated")
-        .session_id;
+        .session;
     let fork_events = fixture.engine.inner.store.log(fork).unwrap().events();
     let omitted_seqs = fork_events
         .iter()
@@ -542,7 +542,7 @@ async fn a_fork_leaves_its_source_subagents_behind_and_delegates_its_own() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: fork,
+                session: fork,
                 client_run_id: ClientRunId::new("fork-delegation").expect("run ID"),
                 selection,
                 content: "delegate in the fork".into(),
@@ -667,7 +667,7 @@ async fn delegation_completion_triggers_configured_subagent_eviction_after_tease
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("automatic-subagent-paging").expect("run ID"),
                 selection,
                 content: "delegate in the background".into(),
@@ -795,7 +795,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("create-capped-child").expect("run ID"),
                 selection,
                 content: "create capped child".into(),
@@ -838,7 +838,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: child,
+                session: child,
                 client_run_id: ClientRunId::new("resume-capped-child").expect("run ID"),
                 selection: child_selection,
                 content: "second capped child task".into(),
@@ -953,7 +953,7 @@ async fn unchanged_instructions_are_not_announced_on_a_report_wake_or_after_a_re
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent,
+                session: parent,
                 client_run_id: ClientRunId::new("start-steady-child").expect("run ID"),
                 selection: selection.clone(),
                 content: "start a steady child".into(),
@@ -1010,7 +1010,7 @@ async fn unchanged_instructions_are_not_announced_on_a_report_wake_or_after_a_re
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent,
+                session: parent,
                 client_run_id: ClientRunId::new("after-restart").expect("run ID"),
                 selection,
                 content: "after the restart".into(),
@@ -1072,7 +1072,7 @@ async fn inherited_context_is_event_backed_and_deterministic_after_restart() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("inherit-context-history").expect("run ID"),
                 selection: selection.clone(),
                 content: "parent history input".into(),
@@ -1116,7 +1116,7 @@ async fn inherited_context_is_event_backed_and_deterministic_after_restart() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("inherit-context-delegate").expect("run ID"),
                 selection,
                 content: "delegate using assembled history".into(),
@@ -1231,7 +1231,7 @@ async fn background_delegate_permission_approval_gates_child_admission() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("approval-gated-background").expect("run ID"),
                 selection,
                 content: "delegate only after approval".into(),
@@ -1352,7 +1352,7 @@ async fn tree_permission_mode_gates_child_and_survives_child_eviction() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("tree-mode-delegation").expect("run ID"),
                 selection,
                 content: "delegate under tree mode".into(),

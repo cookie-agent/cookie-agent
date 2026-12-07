@@ -444,7 +444,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     updates_until(&mut app, |app| app.status.starts_with("Saved")).await;
     assert_eq!(
         last_request_params(&recorded, "crons.update"),
-        json!({"id": "k3v9q2xa", "max_runs": 5})
+        json!({"cron": "k3v9q2xa", "max_runs": 5})
     );
     // A form whose text changed but whose job did not saves nothing.
     let reordered = request.text.replace("# A cron job.", "# A cron job!");
@@ -458,7 +458,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Disabled Nightly check.");
     assert_eq!(
         last_request_params(&recorded, "crons.update"),
-        json!({"id": "k3v9q2xa", "enabled": false})
+        json!({"cron": "k3v9q2xa", "enabled": false})
     );
 
     // The run-now button fires it.
@@ -481,7 +481,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Ran Nightly check now: run now · delivered.");
     assert_eq!(
         last_request_params(&recorded, "crons.run"),
-        json!({"id": "k3v9q2xa"})
+        json!({"cron": "k3v9q2xa"})
     );
 
     // `d` asks first; Esc keeps the job, and the button deletes it.
@@ -510,7 +510,7 @@ async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
     assert_eq!(app.status, "Deleted Nightly check.");
     assert_eq!(
         last_request_params(&recorded, "crons.delete"),
-        json!({"id": "k3v9q2xa"})
+        json!({"cron": "k3v9q2xa"})
     );
 }
 

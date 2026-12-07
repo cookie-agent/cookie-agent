@@ -285,7 +285,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .revert_session(SessionRevertParams {
-                    session_id: menu.session_id,
+                    session: menu.session_id,
                     through_seq,
                     expected_last_seq,
                 })
@@ -355,7 +355,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .fork_session(SessionForkParams {
-                    session_id,
+                    session: session_id,
                     through_seq,
                     client_fork_id: ClientForkId::new(client_run_id().as_str())
                         .expect("a client run id is a valid fork id"),
@@ -363,7 +363,7 @@ impl Workspace {
                 .await
             {
                 Ok(result) => {
-                    let forked = result.session_id;
+                    let forked = result.session;
                     self.owned.update_value(|owned| {
                         owned.insert(forked);
                     });
@@ -506,7 +506,7 @@ impl Workspace {
         self.status.set("compacting context…".into());
         spawn_local(async move {
             let status = match client
-                .compact_session(SessionCompactParams { session_id, focus })
+                .compact_session(SessionCompactParams { session: session_id, focus })
                 .await
             {
                 Ok(result) if result.compacted => "context compacted".into(),
@@ -532,7 +532,7 @@ impl Workspace {
         };
         spawn_local(async move {
             let status = match client
-                .cancel_compaction(SessionCompactCancelParams { session_id })
+                .cancel_compaction(SessionCompactCancelParams { session: session_id })
                 .await
             {
                 Ok(result) if result.cancelled => return,

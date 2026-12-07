@@ -284,7 +284,7 @@ pub struct ProjectsChangedNotification {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionProjectSetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[serde(deserialize_with = "crate::deserialize_required_option")]
     #[schemars(with = "crate::NullableSchema<ProjectId>", required)]
     pub project: Option<ProjectId>,

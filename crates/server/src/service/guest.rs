@@ -79,8 +79,8 @@ fn access(method: &str) -> Access {
         | protocol::ARTIFACT_READ_METHOD
         | protocol::ARTIFACT_MANIFEST_METHOD
         | protocol::ARTIFACT_THUMBNAIL_METHOD
-        | protocol::ATTACHMENT_DELIVERY_METHOD => Access::Read("session_id"),
-        "approval.list" => Access::Read("root_session_id"),
+        | protocol::ATTACHMENT_DELIVERY_METHOD => Access::Read("session"),
+        "approval.list" => Access::Read("session"),
         protocol::FORWARDS_LIST_METHOD => Access::Read("session"),
         protocol::ASSET_GET_METHOD
         | protocol::ASSET_READ_METHOD
@@ -94,12 +94,12 @@ fn access(method: &str) -> Access {
         | protocol::SESSION_HELD_RESUME_METHOD
         | protocol::SESSION_SUBMIT_INPUT_METHOD
         | protocol::SESSION_RECALL_INPUT_METHOD
-        | protocol::ARTIFACT_UPLOAD_BEGIN_METHOD => Access::Act("session_id"),
+        | protocol::ARTIFACT_UPLOAD_BEGIN_METHOD => Access::Act("session"),
         "approval.respond"
         | protocol::ELICITATION_RESPOND_METHOD
         | protocol::ATTACHMENT_DECIDE_METHOD
         | protocol::SESSION_BACKGROUND_STOP_METHOD
-        | protocol::SESSION_BACKGROUND_FORGET_METHOD => Access::ActInTree("session_id"),
+        | protocol::SESSION_BACKGROUND_FORGET_METHOD => Access::ActInTree("session"),
         "run.cancel" | protocol::RUN_TOOL_BACKGROUND_METHOD => Access::ActOnRun,
         protocol::ARTIFACT_UPLOAD_CHUNK_METHOD
         | protocol::ARTIFACT_UPLOAD_FINISH_METHOD
@@ -214,7 +214,7 @@ impl ConnectionGuard for GuestGuard {
         hello.share_url = None;
         hello.default_permission_mode = None;
         hello.guest = Some(GuestHello {
-            session_id: self.root(),
+            session: self.root(),
             label: self.link.label.clone(),
             can_send: self.link.can_send,
             expires_at: self.link.expires_at,

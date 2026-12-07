@@ -1090,7 +1090,7 @@ impl Workspace {
         spawn_local(async move {
             self.refresh_lists().await;
             if !reconnected && let Some(guest) = self.guest.get_untracked() {
-                self.open_session(guest.session_id);
+                self.open_session(guest.session);
             }
             if reconnected && let Some(session_id) = selected {
                 // What the page holds of a settled session is still good, so
@@ -1167,7 +1167,7 @@ impl Workspace {
         use cookie_agent_client_state::session_window::{SessionWindow, holds_nothing_recent};
         if let Some(guest) = self.guest.get_untracked() {
             let params = cookie_agent_protocol::SessionGetParams {
-                session_id: guest.session_id,
+                session: guest.session,
             };
             match client.get_session(params).await {
                 Ok(result) => self.sessions.set(vec![result.session]),
@@ -1878,7 +1878,7 @@ impl Workspace {
                 spawn_local(async move {
                     if let Err(error) = client
                         .select_model(SessionSelectModelParams {
-                            session_id,
+                            session: session_id,
                             selection,
                         })
                         .await
@@ -2315,7 +2315,7 @@ impl Workspace {
         if let Some(allowed) = self.guest.with(|guest| {
             guest
                 .as_ref()
-                .map(|guest| guest.can_send && self.selected.get() == Some(guest.session_id))
+                .map(|guest| guest.can_send && self.selected.get() == Some(guest.session))
         }) && !allowed
         {
             return false;
@@ -2461,9 +2461,9 @@ impl Workspace {
             let result = cookie_agent_client_state::send::submit_input(
                 Some(&client),
                 SessionSubmitInputParams {
-                    session_id,
+                    session: session_id,
                     content,
-                    delivery,
+                    mode: delivery,
                     // A guest's run uses the session's selection: it is the
                     // owner's to change.
                     selection: selection.filter(|_| !self.is_guest()),
@@ -2758,7 +2758,7 @@ impl Workspace {
         };
         spawn_local(async move {
             match client
-                .recall_input(SessionRecallInputParams { session_id, seq })
+                .recall_input(SessionRecallInputParams { session: session_id, seq })
                 .await
             {
                 Ok(SessionRecallInputResult::Recalled { content }) => {
@@ -2845,7 +2845,7 @@ impl Workspace {
         };
         spawn_local(async move {
             match client
-                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams { session_id })
+                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams { session: session_id })
                 .await
             {
                 Ok(result) if !result.resumed => {
@@ -2885,7 +2885,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .list_approvals(ApprovalListParams {
-                    root_session_id,
+                    session: root_session_id,
                     status: Some(ApprovalStatus::Escalated),
                 })
                 .await;
@@ -2973,7 +2973,7 @@ impl Workspace {
             return;
         };
         let params = cookie_agent_protocol::ElicitationRespondParams {
-            session_id: question.session_id,
+            session: question.session_id,
             elicitation_id: question.request.elicitation_id,
             action,
             content,
@@ -3013,7 +3013,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .respond_approval(ApprovalRespondParams {
-                    session_id: approval.session_id,
+                    session: approval.session_id,
                     approval_id: approval.approval_id,
                     request_revision: approval.request_revision,
                     operation_fingerprint: approval.operation_fingerprint,
@@ -3047,7 +3047,7 @@ impl Workspace {
         let read = self.begin_read(|reads| reads.permission_modes.entry(session_id).or_default());
         spawn_local(async move {
             if let Ok(result) = client
-                .get_session_permissions(SessionPermissionGetParams { session_id })
+                .get_session_permissions(SessionPermissionGetParams { session: session_id })
                 .await
                 && let Some(mode) = result.current_mode
                 && self.read_is_current(
@@ -3105,7 +3105,7 @@ impl Workspace {
         });
         spawn_local(async move {
             if let Err(error) = client
-                .set_permission_mode(SessionSetPermissionModeParams { session_id, mode })
+                .set_permission_mode(SessionSetPermissionModeParams { session: session_id, mode })
                 .await
             {
                 self.permission_modes.update(|modes| match previous {
@@ -3143,7 +3143,7 @@ impl Workspace {
                 let read = self.begin_read(|reads| reads.costs.entry(session_id).or_default());
                 spawn_local(async move {
                     if let Ok(result) = client
-                        .session_usage(SessionUsageParams { session_id })
+                        .session_usage(SessionUsageParams { session: session_id })
                         .await
                         && let Some(cost) = result.usage.estimated_cost_usd
                         && self.read_is_current(
@@ -3172,12 +3172,12 @@ impl Workspace {
         };
         spawn_local(async move {
             let session = client
-                .session_usage(SessionUsageParams { session_id })
+                .session_usage(SessionUsageParams { session: session_id })
                 .await
                 .map(|result| result.usage)
                 .map_err(|error| crate::errors::describe_full(&error));
             let tree = client
-                .session_tree_usage(SessionUsageParams { session_id })
+                .session_tree_usage(SessionUsageParams { session: session_id })
                 .await
                 .map(|result| (result.usage, result.session_count))
                 .map_err(|error| crate::errors::describe_full(&error));
@@ -3264,7 +3264,7 @@ impl Workspace {
             let state = FullContentState::of_read(
                 client
                     .read_artifact(ArtifactReadParams {
-                        session_id,
+                        session: session_id,
                         sha256: read.artifact.sha256.clone(),
                         offset: 0,
                         length: read.length,
@@ -3488,7 +3488,7 @@ impl Workspace {
         };
         match client
             .artifact_thumbnail(cookie_agent_protocol::ArtifactThumbnailParams {
-                session_id,
+                session: session_id,
                 sha256,
             })
             .await
@@ -3544,7 +3544,7 @@ impl Workspace {
             return Err("not connected".into());
         };
         client
-            .artifact_manifest(cookie_agent_protocol::ArtifactManifestParams { session_id, sha256 })
+            .artifact_manifest(cookie_agent_protocol::ArtifactManifestParams { session: session_id, sha256 })
             .await
             .map_err(|error| crate::errors::describe_full(&error))
     }
@@ -3558,7 +3558,7 @@ impl Workspace {
         loop {
             let read = client
                 .read_artifact(ArtifactReadParams {
-                    session_id,
+                    session: session_id,
                     sha256: sha256.clone(),
                     offset: bytes.len() as u64,
                     length: cookie_agent_protocol::ARTIFACT_CHUNK_BYTES,

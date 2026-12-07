@@ -254,7 +254,7 @@ async fn a_runtime_shows_its_groups_live_or_as_of_the_last_time_it_ran() {
         fixture
             .engine
             .runtime_groups(cookie_agent_protocol::RuntimeGroupsParams {
-                runtime_id: runtime.parse().unwrap(),
+                runtime: runtime.parse().unwrap(),
                 capability: Some(cookie_agent_protocol::CapabilityName::coding()),
                 workspace,
             })

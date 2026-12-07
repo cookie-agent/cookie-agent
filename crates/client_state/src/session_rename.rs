@@ -86,7 +86,7 @@ pub fn rename_params(
     unique: &str,
 ) -> SessionRenameParams {
     SessionRenameParams {
-        session_id,
+        session: session_id,
         client_rename_id: ClientRenameId::new(format!("rename-{unique}"))
             .unwrap_or_else(|_| ClientRenameId::new("rename").expect("a valid rename id")),
         change,
@@ -149,7 +149,7 @@ mod tests {
     fn each_rename_names_its_session_change_and_key() {
         let session_id = SessionId::new_v7();
         let params = rename_params(session_id, set("Docs"), "0192");
-        assert_eq!(params.session_id, session_id);
+        assert_eq!(params.session, session_id);
         assert_eq!(params.change, set("Docs"));
         assert_eq!(params.client_rename_id.as_str(), "rename-0192");
         let reset = rename_params(session_id, SessionRenameChange::Reset, "0193");

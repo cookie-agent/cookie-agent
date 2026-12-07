@@ -45,7 +45,7 @@ impl Workspace {
         }
         spawn_local(async move {
             let result = client
-                .get_session_tools(SessionToolsGetParams { session_id })
+                .get_session_tools(SessionToolsGetParams { session: session_id })
                 .await
                 .map_err(|error| crate::errors::describe_full(&error));
             // Set only when it changed: the Runtimes tab reads it again
@@ -99,7 +99,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .set_session_tools(SessionToolsSetParams {
-                    session_id,
+                    session: session_id,
                     exposure,
                 })
                 .await
@@ -136,7 +136,7 @@ impl Workspace {
             groups.insert(key.clone(), None);
         });
         let params = RuntimeGroupsParams {
-            runtime_id: card.runtime_id.clone(),
+            runtime: card.runtime_id.clone(),
             capability: card.capability.clone(),
             workspace: key.2.clone(),
         };

@@ -809,7 +809,7 @@
     "job": {
       "$ref": "#/$defs/CronJob"
     },
-    "session_id": {
+    "session": {
       "description": "The session the fire went to.",
       "format": "uuid",
       "type": [

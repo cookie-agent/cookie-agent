@@ -21,13 +21,13 @@
       "minimum": 0,
       "type": "integer"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "model_turn_seq",
     "content_index",
     "ordinal",

@@ -52,7 +52,7 @@ async fn run_turn(engine: &Engine, session: SessionId, selection: &RunSelection,
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new(id).unwrap(),
                 selection: selection.clone(),
                 content: format!("prompt {id}").into(),

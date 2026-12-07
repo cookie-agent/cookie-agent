@@ -114,7 +114,7 @@ async fn menu_revert_is_confirm_guarded_and_targets_seq_minus_one() {
         .cloned()
         .expect("revert request");
     assert_eq!(
-        request["params"]["session_id"].as_str(),
+        request["params"]["session"].as_str(),
         Some(session.to_string().as_str())
     );
     assert_eq!(request["params"]["through_seq"].as_u64(), Some(1));
@@ -178,7 +178,7 @@ async fn menu_fork_leaves_the_message_out_and_edits_it_in_the_fork() {
         .cloned()
         .expect("fork request");
     assert_eq!(
-        request["params"]["session_id"].as_str(),
+        request["params"]["session"].as_str(),
         Some(session.to_string().as_str())
     );
     // The fork cuts where a revert there would: through_seq = seq - 1.

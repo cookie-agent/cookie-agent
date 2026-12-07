@@ -408,7 +408,7 @@ impl App {
         self.spawn_rpc(async move {
             match tokio::time::timeout(
                 TREE_REFRESH_TIMEOUT,
-                client.session_tree(SessionTreeParams { session_id }),
+                client.session_tree(SessionTreeParams { session: session_id }),
             )
             .await
             {
@@ -1292,7 +1292,7 @@ impl App {
             match tokio::time::timeout(
                 TREE_REFRESH_TIMEOUT,
                 self.client
-                    .session_tree(SessionTreeParams { session_id: root }),
+                    .session_tree(SessionTreeParams { session: root }),
             )
             .await
             {
@@ -1856,7 +1856,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_permissions(SessionPermissionGetParams { session_id })
+                .get_session_permissions(SessionPermissionGetParams { session: session_id })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::PermissionsLoaded {
@@ -1874,7 +1874,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_permissions(SessionPermissionGetParams { session_id })
+                .get_session_permissions(SessionPermissionGetParams { session: session_id })
                 .await
                 .map(|result| result.current_mode)
                 .map_err(|error| error.to_string());
@@ -1896,7 +1896,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session_id })
+                .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session: session_id })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::SessionToolsLoaded { session_id, result });
@@ -1913,7 +1913,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .set_session_tools(cookie_agent_protocol::SessionToolsSetParams {
-                    session_id,
+                    session: session_id,
                     exposure,
                 })
                 .await
@@ -1932,7 +1932,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .list_skills(cookie_agent_protocol::SkillsListParams {
-                    session_id: Some(session_id),
+                    session: Some(session_id),
                 })
                 .await
                 .map_err(|error| error.to_string());
@@ -2005,7 +2005,7 @@ impl App {
             let session = async {
                 match session_id {
                     Some(session_id) => client
-                        .session_usage(SessionUsageParams { session_id })
+                        .session_usage(SessionUsageParams { session: session_id })
                         .await
                         .map(Some)
                         .map_err(|error| error.to_string()),
@@ -2015,7 +2015,7 @@ impl App {
             let tree = async {
                 match session_id {
                     Some(session_id) => client
-                        .session_tree_usage(SessionUsageParams { session_id })
+                        .session_tree_usage(SessionUsageParams { session: session_id })
                         .await
                         .map(Some),
                     None => Ok(None),
@@ -2071,7 +2071,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .session_usage(SessionUsageParams { session_id })
+                .session_usage(SessionUsageParams { session: session_id })
                 .await
                 .map_err(|error| error.to_string());
             let _ = updates.send(RpcUpdate::SessionCostLoaded {

@@ -2775,7 +2775,7 @@ async fn remote_tool_run(
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("remote-interrupt").unwrap(),
                 selection,
                 content: "start the call".into(),

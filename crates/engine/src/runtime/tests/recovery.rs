@@ -199,7 +199,7 @@ async fn setup_append_terminal_failure_retains_active_tombstone_until_retry() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("setup-failure-{inject_message}"))
                         .unwrap(),
                     selection,
@@ -262,7 +262,7 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("event-reservation-reopen").expect("run ID"),
                 selection,
                 content: "scripted root input".into(),
@@ -442,7 +442,7 @@ async fn corrupt_delegation_event_is_skipped_without_blocking_other_recovery() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("best-effort-delegations").expect("run ID"),
                 selection,
                 content: "scripted root input".into(),
@@ -658,7 +658,7 @@ async fn a_delegation_whose_records_do_not_verify_is_unrecoverable_alone() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("unrecoverable-delegation").expect("run ID"),
                 selection,
                 content: "scripted root input".into(),
@@ -818,7 +818,7 @@ async fn a_crash_mid_stream_recovers_without_the_live_only_partial_output() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("crash-mid-stream").expect("client run ID"),
                 selection,
                 content: "start a long answer".into(),
@@ -1026,7 +1026,7 @@ async fn a_log_cut_after_a_commit_point_recovers_the_run_as_interrupted() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("crash-cut").expect("client run ID"),
                 selection,
                 content: "start a tool".into(),

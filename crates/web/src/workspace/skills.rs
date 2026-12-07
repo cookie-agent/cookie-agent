@@ -37,7 +37,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .list_skills(SkillsListParams {
-                    session_id: Some(session_id),
+                    session: Some(session_id),
                 })
                 .await
                 .map(|result| result.skills)
@@ -68,7 +68,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .get_skill(SkillsGetParams {
-                    session_id,
+                    session: session_id,
                     name: name.clone(),
                     args: args.clone(),
                 })
@@ -106,7 +106,7 @@ impl Workspace {
             .flatten();
         spawn_local(async move {
             let result = client
-                .list_skills(SkillsListParams { session_id })
+                .list_skills(SkillsListParams { session: session_id })
                 .await
                 .map(|result| result.skills)
                 .map_err(|error| crate::errors::describe_full(&error));

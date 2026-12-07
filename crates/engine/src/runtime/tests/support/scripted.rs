@@ -473,7 +473,7 @@ pub(crate) async fn assert_retry_budget_and_fallback(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new(format!("retry-budget-{status}")).unwrap(),
                 selection,
                 content: "exercise retry budget".into(),

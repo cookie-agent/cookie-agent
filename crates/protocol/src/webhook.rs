@@ -556,7 +556,7 @@ impl WebhookCreateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookUpdateParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
     /// At most [`crate::TITLE_MAX_CHARS`] characters.
     #[serde(
         default,
@@ -618,7 +618,7 @@ impl WebhookUpdateParams {
     #[must_use]
     pub const fn new(id: WebhookId) -> Self {
         Self {
-            id,
+            webhook: id,
             title: None,
             prompt: None,
             target: None,
@@ -648,7 +648,7 @@ pub struct WebhookResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookDeleteParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -667,7 +667,7 @@ pub enum WebhookRotate {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookRotateParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
     pub what: WebhookRotate,
 }
 
@@ -675,7 +675,7 @@ pub struct WebhookRotateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookSecretParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -698,7 +698,7 @@ pub struct WebhookHeader {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookEventParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
     pub event: String,
 }
 
@@ -720,7 +720,7 @@ pub struct WebhookEventResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookTestParams {
-    pub id: WebhookId,
+    pub webhook: WebhookId,
     /// `{}` when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 1_048_576))]

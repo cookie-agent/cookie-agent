@@ -219,7 +219,7 @@ impl cookie_agent_protocol::Transport for CountingStream {
         };
         if value["method"] == "events.subscribe" {
             let params = &value["params"];
-            let session = serde_json::from_value(params["session_id"].clone())
+            let session = serde_json::from_value(params["session"].clone())
                 .expect("subscribed session ID");
             self.log
                 .0
@@ -228,7 +228,7 @@ impl cookie_agent_protocol::Transport for CountingStream {
                 .push((session, params["cursor"].as_u64()));
         }
         if value["method"] == "session.resume"
-            && let Ok(session) = serde_json::from_value(value["params"]["session_id"].clone())
+            && let Ok(session) = serde_json::from_value(value["params"]["session"].clone())
         {
             self.log.1.lock().expect("resume log").push(session);
         }
@@ -686,7 +686,7 @@ async fn fresh_session_selection_discovers_skill_slash_commands() {
         .session;
     setup
         .set_permission_mode(cookie_agent_protocol::SessionSetPermissionModeParams {
-            session_id: session.session_id,
+            session: session.session_id,
             mode: cookie_agent_protocol::PermissionMode::Yolo,
         })
         .await
@@ -802,7 +802,7 @@ async fn events_carry_the_origin_of_the_connection_that_caused_them() {
     runner
         .start_run(cookie_agent_protocol::RunStartParams {
             reset_fallback: false,
-            session_id: session.session_id,
+            session: session.session_id,
             client_run_id: cookie_agent_protocol::ClientRunId::new("origin-run")
                 .expect("client run ID"),
             selection: test_run_selection(),
@@ -851,7 +851,7 @@ async fn every_connection_hears_of_another_clients_sessions_and_permission_mode(
         .session;
     other
         .set_permission_mode(cookie_agent_protocol::SessionSetPermissionModeParams {
-            session_id: session.session_id,
+            session: session.session_id,
             mode: cookie_agent_protocol::PermissionMode::Yolo,
         })
         .await
@@ -929,7 +929,7 @@ async fn an_unsubscribed_session_sends_this_connection_nothing_more() {
     runner
         .start_run(cookie_agent_protocol::RunStartParams {
             reset_fallback: false,
-            session_id: session.session_id,
+            session: session.session_id,
             client_run_id: cookie_agent_protocol::ClientRunId::new("unwatched").unwrap(),
             selection: test_run_selection(),
             content: "nobody is watching".into(),
@@ -975,7 +975,7 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
         .session;
     setup
         .set_permission_mode(cookie_agent_protocol::SessionSetPermissionModeParams {
-            session_id: session.session_id,
+            session: session.session_id,
             mode: cookie_agent_protocol::PermissionMode::Ask,
         })
         .await
@@ -995,7 +995,7 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
     let started = match runner
         .start_run(cookie_agent_protocol::RunStartParams {
             reset_fallback: false,
-            session_id: session.session_id,
+            session: session.session_id,
             client_run_id: cookie_agent_protocol::ClientRunId::new(format!(
                 "approval-e2e-{}",
                 uuid::Uuid::now_v7()
@@ -1060,7 +1060,7 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
     let response = tokio::spawn(async move {
         approver
             .respond_approval(cookie_agent_protocol::ApprovalRespondParams {
-                session_id: session.session_id,
+                session: session.session_id,
                 approval_id: response_request.approval_id(),
                 request_revision,
                 operation_fingerprint: response_request.operation_fingerprint().clone(),

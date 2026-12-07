@@ -497,7 +497,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .attachment_delivery(cookie_agent_protocol::AttachmentDeliveryParams {
-                    session_id,
+                    session: session_id,
                     files,
                     selection,
                 })

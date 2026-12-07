@@ -639,7 +639,7 @@ impl Engine {
         let mut questions = lock(&self.inner.acp.questions.0);
         let Some(waiting) = questions
             .get(&params.elicitation_id)
-            .filter(|waiting| waiting.session == params.session_id)
+            .filter(|waiting| waiting.session == params.session)
         else {
             return Err(EngineError::ElicitationNotPending(params.elicitation_id));
         };

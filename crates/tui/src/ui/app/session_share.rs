@@ -19,7 +19,7 @@ impl App {
         let session_id = self.tree_root.unwrap_or(selected);
         let label = label.trim();
         let params = SessionShareCreateParams {
-            session_id,
+            session: session_id,
             label: (!label.is_empty()).then(|| label.to_owned()),
             can_send: true,
             expiry: ShareLifetime::default().expiry(jiff::Timestamp::now()),

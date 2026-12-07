@@ -67,7 +67,7 @@ pub struct DraftRuntime {
 
 impl DraftRuntime {
     pub fn is_global(&self) -> bool {
-        self.request.runtime_id.as_str() == RuntimeId::GLOBAL
+        self.request.runtime.as_str() == RuntimeId::GLOBAL
     }
 
     /// The opened instance's canonical workspace, else the one requested.
@@ -80,7 +80,7 @@ impl DraftRuntime {
 
     /// Whether `other` names the same instance as this entry.
     pub fn same_instance(&self, other: &RuntimeAttachRequest) -> bool {
-        self.request.runtime_id == other.runtime_id
+        self.request.runtime == other.runtime
             && self.request.capability == other.capability
             && (self.request.workspace == other.workspace
                 || self.workspace() == other.workspace.as_deref())
@@ -504,7 +504,7 @@ pub fn draft_runtime_rows(
             let capability = match (&entry.request.capability, &entry.opened) {
                 (Some(capability), _) => capability.clone(),
                 (None, Some(Ok(instance))) => instance.capability.clone(),
-                (None, _) => cookie_agent_protocol::default_capability(&entry.request.runtime_id),
+                (None, _) => cookie_agent_protocol::default_capability(&entry.request.runtime),
             };
             let workspace = entry.workspace().map(str::to_owned);
             let live = listing.and_then(|listing| {
@@ -512,7 +512,7 @@ pub fn draft_runtime_rows(
                     .instances
                     .iter()
                     .find(|instance| {
-                        instance.runtime_id == entry.request.runtime_id
+                        instance.runtime_id == entry.request.runtime
                             && instance.capability == capability
                             && instance.workspace == workspace
                     })
@@ -521,7 +521,7 @@ pub fn draft_runtime_rows(
             let instance = live.or_else(|| match &entry.opened {
                 Some(Ok(instance)) => Some(instance.clone()),
                 Some(Err(message)) => Some(RuntimeInstanceInfo {
-                    runtime_id: entry.request.runtime_id.clone(),
+                    runtime_id: entry.request.runtime.clone(),
                     owner: None,
                     capability: capability.clone(),
                     attachment_name: None,
@@ -536,7 +536,7 @@ pub fn draft_runtime_rows(
             Some(RuntimeRow {
                 description: capability_description(
                     listing,
-                    &entry.request.runtime_id,
+                    &entry.request.runtime,
                     &capability,
                 ),
                 attachment: RuntimeAttachment {
@@ -545,13 +545,13 @@ pub fn draft_runtime_rows(
                         .and_then(|instance| instance.attachment_name.clone())
                     {
                         Some(name) => name,
-                        None => AttachmentName::new(entry.request.runtime_id.as_str()).ok()?,
+                        None => AttachmentName::new(entry.request.runtime.as_str()).ok()?,
                     },
                     kind: match instance.as_ref().and_then(|instance| instance.kind.clone()) {
                         Some(kind) => kind,
                         None => RuntimeKind::new(capability.as_str()).ok()?,
                     },
-                    runtime_id: entry.request.runtime_id.clone(),
+                    runtime_id: entry.request.runtime.clone(),
                     capability,
                     workspace,
                 },

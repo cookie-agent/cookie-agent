@@ -76,7 +76,7 @@ async fn an_idle_session_compacts_quietly_shortly_before_its_assumed_cache_expir
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("cache-expiry").unwrap(),
                 selection,
                 content: "answer, then go idle".into(),

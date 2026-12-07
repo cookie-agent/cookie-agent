@@ -499,7 +499,7 @@ async fn model_less_delegated_child_first_request_inherits_parent_cache_strategy
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new(
                     "delegated-cache-inheritance",
                 )
@@ -745,7 +745,7 @@ async fn mixed_binding_fallback_preserves_configured_provider_order() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("fallback").unwrap(),
                 selection: selection.clone(),
                 content: "prime".into(),
@@ -878,7 +878,7 @@ async fn model_request_replacement_precedes_cache_and_keep_adjustments_chain() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("intercepted-cache").unwrap(),
                 selection,
                 content: "original user".into(),
@@ -945,7 +945,7 @@ async fn primary_agent_max_output_tokens_caps_model_requests() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("primary-output-cap").expect("run ID"),
                 selection,
                 content: "respond briefly".into(),

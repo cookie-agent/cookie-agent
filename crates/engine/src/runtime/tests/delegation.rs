@@ -94,7 +94,7 @@ async fn wildcard_delegation_pattern_spawns_matching_subagent() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("wildcard-delegation")
                     .unwrap(),
                 selection,
@@ -153,7 +153,7 @@ async fn foreground_delegate_spawns_from_one_turn_run_in_parallel() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("parallel-delegates").expect("client run ID"),
                 selection,
                 content: "start both children".into(),
@@ -295,7 +295,7 @@ async fn rebuilding_registry_strips_foreground_delegation_producer() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("rebuild-foreground-producer")
                     .expect("client run ID"),
                 selection,
@@ -413,7 +413,7 @@ async fn cancelling_the_parent_leaves_foreground_children_running_and_reporting(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("cancel-foreground-delegates").unwrap(),
                 selection,
                 content: "start both children".into(),
@@ -634,7 +634,7 @@ async fn cancelling_the_parent_while_its_child_starts_still_names_the_child() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("cancel-starting-delegate").unwrap(),
                 selection,
                 content: "start one child".into(),
@@ -735,7 +735,7 @@ async fn missing_child_after_reservation_terminalizes_delegation_and_parent_tool
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("missing-child-recovery").expect("run ID"),
                 selection,
                 content: "delegate before crashing".into(),
@@ -905,7 +905,7 @@ async fn delegated_children_inherit_the_root_attachments() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("inheriting").unwrap(),
                 selection,
                 content: "delegate once".into(),
@@ -1038,7 +1038,7 @@ async fn a_pending_foreground_call_without_its_waiter_reports_the_child_once() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent,
+                session: parent,
                 client_run_id: ClientRunId::new("waiterless").unwrap(),
                 selection,
                 content: "start the call".into(),

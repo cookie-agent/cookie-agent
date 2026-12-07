@@ -111,7 +111,7 @@ impl Daemon {
     async fn link(&self, can_send: bool, expiry: ShareExpiry) -> ShareId {
         self.owner
             .create_session_share(SessionShareCreateParams {
-                session_id: self.root,
+                session: self.root,
                 label: Some("Alice".into()),
                 can_send,
                 expiry,
@@ -142,7 +142,7 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     let hello = guest.handshake().await.unwrap();
 
     let about = hello.guest.as_ref().expect("the hello says it is a guest");
-    assert_eq!(about.session_id, daemon.root);
+    assert_eq!(about.session, daemon.root);
     assert_eq!(about.label, "Alice");
     assert!(about.can_send);
     assert_eq!(hello.page_ticket, None);
@@ -151,7 +151,7 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
 
     let session = guest
         .get_session(SessionGetParams {
-            session_id: daemon.root,
+            session: daemon.root,
         })
         .await
         .unwrap();
@@ -160,7 +160,7 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     assert!(is_refused(
         guest
             .get_session(SessionGetParams {
-                session_id: daemon.other,
+                session: daemon.other,
             })
             .await
     ));
@@ -178,7 +178,7 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     assert!(is_refused(
         guest
             .create_session_share(SessionShareCreateParams {
-                session_id: daemon.root,
+                session: daemon.root,
                 label: None,
                 can_send: true,
                 expiry: ShareExpiry::Never,
@@ -189,7 +189,7 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     assert!(is_refused(
         guest
             .select_model(SessionSelectModelParams {
-                session_id: daemon.root,
+                session: daemon.root,
                 selection: serde_json::from_value(json!({
                     "agent": "default",
                     "model": { "model": "openai/gpt-5-mini", "variant": null },
@@ -209,7 +209,7 @@ async fn a_link_set_to_watch_only_closes_its_guests_and_then_refuses_every_act()
     daemon
         .owner
         .update_session_share(SessionShareUpdateParams {
-            id: id.clone(),
+            share: id.clone(),
             label: None,
             can_send: Some(false),
             expiry: None,
@@ -223,14 +223,14 @@ async fn a_link_set_to_watch_only_closes_its_guests_and_then_refuses_every_act()
     assert!(!hello.guest.unwrap().can_send);
     guest
         .get_session(SessionGetParams {
-            session_id: daemon.root,
+            session: daemon.root,
         })
         .await
         .expect("it still reads");
     assert!(is_refused(
         guest
             .compact_session(cookie_agent_protocol::SessionCompactParams {
-                session_id: daemon.root,
+                session: daemon.root,
                 focus: None,
             })
             .await
@@ -258,7 +258,7 @@ async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
 
     guest
         .set_session_goal(SessionGoalSetParams {
-            session_id: daemon.root,
+            session: daemon.root,
             objective: "ship it".into(),
             selection: None,
         })
@@ -267,7 +267,7 @@ async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
     assert!(is_refused(
         guest
             .set_session_goal(SessionGoalSetParams {
-                session_id: daemon.root,
+                session: daemon.root,
                 objective: "ship it another way".into(),
                 selection: Some(selection.clone()),
             })
@@ -276,7 +276,7 @@ async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
     assert!(is_refused(
         guest
             .set_session_goal(SessionGoalSetParams {
-                session_id: daemon.other,
+                session: daemon.other,
                 objective: "in another session".into(),
                 selection: None,
             })
@@ -286,7 +286,7 @@ async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
         .call(
             "run.start",
             &json!({
-                "session_id": daemon.root,
+                "session": daemon.root,
                 "client_run_id": "guest",
                 "selection": selection,
                 "content": "hi",
@@ -369,7 +369,7 @@ async fn deleting_the_session_removes_its_link() {
     daemon
         .owner
         .delete_session(cookie_agent_protocol::SessionDeleteParams {
-            session_id: daemon.root,
+            session: daemon.root,
             expected_last_seq: meta.last_event_seq,
         })
         .await
@@ -388,7 +388,7 @@ async fn a_label_is_checked() {
     let refused = daemon
         .owner
         .create_session_share(SessionShareCreateParams {
-            session_id: daemon.root,
+            session: daemon.root,
             label: Some("two\nlines".into()),
             can_send: true,
             expiry: ShareExpiry::Never,
@@ -483,7 +483,7 @@ async fn the_share_port_serves_guests_and_still_nothing_else() {
 
     let guest = guest_on(port, &id).await;
     let hello = guest.handshake().await.unwrap();
-    assert_eq!(hello.guest.unwrap().session_id, daemon.root);
+    assert_eq!(hello.guest.unwrap().session, daemon.root);
     for path in ["/", "/ws", "/runtime", "/plugins/x/"] {
         assert_eq!(get(port, path).await.0, 404, "{path}");
     }

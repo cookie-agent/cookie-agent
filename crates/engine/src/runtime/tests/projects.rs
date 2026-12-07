@@ -93,7 +93,7 @@ async fn start(
         &fixture.engine,
         RunStartParams {
             reset_fallback: false,
-            session_id: session,
+            session: session,
             client_run_id: ClientRunId::new(id).unwrap(),
             selection: selection.clone(),
             content: input.into(),

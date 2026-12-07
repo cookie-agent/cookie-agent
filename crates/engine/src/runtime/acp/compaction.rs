@@ -52,7 +52,7 @@ impl Engine {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session,
+                    session: session,
                     client_run_id: ClientRunId::new(format!("compact:{}", SessionId::new_v7()))
                         .expect("a compaction's run key is bounded"),
                     selection: self.session_model_selection(session)?,

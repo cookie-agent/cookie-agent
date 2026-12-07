@@ -1260,7 +1260,7 @@ async fn a_slow_request_does_not_hold_up_later_ones() {
     let server = Arc::new(StubServer::default());
     let mut connection = Connection::open(Arc::clone(&server)).await;
     let session_id = cookie_agent_protocol::SessionId::new_v7();
-    connection.send(1, "session.get", json!({ "session_id": session_id }));
+    connection.send(1, "session.get", json!({ "session": session_id }));
     connection.send(2, "session.list", json!({}));
     assert_eq!(
         connection.next().await["id"],
@@ -1275,7 +1275,7 @@ async fn a_slow_request_does_not_hold_up_later_ones() {
 async fn a_request_s_notifications_follow_its_response() {
     let mut connection = Connection::open(Arc::new(StubServer::default())).await;
     let session_id = cookie_agent_protocol::SessionId::new_v7();
-    connection.send(1, "events.subscribe", json!({ "session_id": session_id }));
+    connection.send(1, "events.subscribe", json!({ "session": session_id }));
     let first = connection.next().await;
     assert_eq!(first["id"], 1, "the response precedes its tail: {first}");
     assert_eq!(connection.next().await["method"], "stub.tail");
@@ -1333,7 +1333,7 @@ async fn params_refuse_unknown_members_inside_types_history_reads_tolerantly() {
             1,
             "run.start",
             json!({
-                "session_id": session_id,
+                "session": session_id,
                 "client_run_id": "run-1",
                 "selection": {"agent": "build", "model": selection["model"], "extra": 1},
                 "content": [{"type": "text", "text": "hi"}],
@@ -1343,7 +1343,7 @@ async fn params_refuse_unknown_members_inside_types_history_reads_tolerantly() {
         (
             2,
             "session.select_model",
-            json!({"session_id": session_id, "selection": nested}),
+            json!({"session": session_id, "selection": nested}),
             "selection.model.extra",
         ),
         (
@@ -1356,7 +1356,7 @@ async fn params_refuse_unknown_members_inside_types_history_reads_tolerantly() {
             4,
             "approval.respond",
             json!({
-                "session_id": session_id,
+                "session": session_id,
                 "approval_id": cookie_agent_protocol::ApprovalId::new_v7(),
                 "request_revision": 1,
                 "operation_fingerprint": {"digest": "a".repeat(64), "extra": 1},
@@ -1369,7 +1369,7 @@ async fn params_refuse_unknown_members_inside_types_history_reads_tolerantly() {
             5,
             "session.submit_input",
             json!({
-                "session_id": session_id,
+                "session": session_id,
                 "content": [
                     {"type": "text", "text": "look"},
                     {"type": "file", "artifact": {
@@ -1377,7 +1377,7 @@ async fn params_refuse_unknown_members_inside_types_history_reads_tolerantly() {
                         "media_type": "image/png", "width": 2,
                     }},
                 ],
-                "delivery": "steer",
+                "mode": "steer",
                 "client_run_id": "run-2",
             }),
             "content[1].artifact.width",
@@ -1481,7 +1481,7 @@ async fn a_client_gone_before_its_answer_ends_the_connection_cleanly() {
     // sending it meets a closed transport, which is the client's end, not a
     // failure of the connection.
     let session_id = cookie_agent_protocol::SessionId::new_v7();
-    connection.send(1, "session.get", json!({ "session_id": session_id }));
+    connection.send(1, "session.get", json!({ "session": session_id }));
     let Connection { requests, frames } = connection;
     drop(frames);
     server.release_get.notify_one();

@@ -643,7 +643,7 @@ env = {{ FIXTURE_NAME = "issues", FIXTURE_TOOLS = {}, FIXTURE_TOOL_CALL_FILE = {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("plugin-tool").expect("run ID"),
                 selection,
                 content: "use the plugin".into(),
@@ -803,7 +803,7 @@ async fn immediate_first_run_waits_for_complete_eager_mcp_listing() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("immediate-mcp-run").expect("run ID"),
                 selection,
                 content: "use the available tools".into(),
@@ -840,7 +840,7 @@ async fn immediate_first_run_waits_for_mcp_listing_without_separate_approval() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("project-mcp-run").expect("run ID"),
                 selection,
                 content: "use the project tools".into(),
@@ -901,7 +901,7 @@ async fn an_agent_without_an_mcp_key_is_offered_mcp_tools_that_ask() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("mcp-default-run").expect("run ID"),
                 selection,
                 content: "echo hello".into(),
@@ -1008,7 +1008,7 @@ producer_messaging = true
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("reference-plugin").expect("run ID"),
                 selection,
                 content: "count the words".into(),

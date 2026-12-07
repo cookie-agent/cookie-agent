@@ -667,7 +667,7 @@ impl Engine {
         params: AttachmentDecideParams,
     ) -> Result<AttachmentDecideResult, EngineError> {
         let key = TagKey {
-            session: params.session_id,
+            session: params.session,
             model_turn_seq: params.model_turn_seq,
             content_index: params.content_index,
             ordinal: params.ordinal,
@@ -706,7 +706,7 @@ impl Engine {
         params: AttachmentSaveAssetParams,
     ) -> Result<AttachmentSaveAssetResult, EngineError> {
         let key = TagKey {
-            session: params.session_id,
+            session: params.session,
             model_turn_seq: params.model_turn_seq,
             content_index: params.content_index,
             ordinal: params.ordinal,

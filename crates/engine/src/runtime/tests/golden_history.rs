@@ -1256,7 +1256,7 @@ pub(super) async fn run(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new(key).unwrap(),
                 selection: selection.clone(),
                 content,
@@ -1310,7 +1310,7 @@ async fn answer_approvals(engine: &Engine, session: SessionId, decisions: &[Appr
         engine
             .approval_respond(
                 ApprovalRespondParams {
-                    session_id: approval.session_id,
+                    session: approval.session_id,
                     approval_id: approval.request.approval_id(),
                     request_revision,
                     operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -1544,7 +1544,7 @@ async fn record_revert_and_fork(scenario: &Path) {
         .fork_session(session, first_end, origin(), None)
         .await
         .expect("fork the first run")
-        .session_id;
+        .session;
     run(
         engine,
         fork,
@@ -1683,7 +1683,7 @@ async fn record_reviewer(scenario: &Path) {
         .fork_session(session, grown, origin(), None)
         .await
         .expect("fork after the reviews that started over")
-        .session_id;
+        .session;
     run(
         engine,
         fork,
@@ -1863,7 +1863,7 @@ async fn record_acp(scenario: &Path) {
     .await;
     engine
         .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session_id: session,
+            session: session,
             option_id: "mode".to_owned(),
             value: "plan".to_owned(),
         })
@@ -1937,9 +1937,9 @@ async fn record_acp(scenario: &Path) {
         engine
             .submit_input(
                 SessionSubmitInputParams {
-                    session_id: session,
+                    session: session,
                     content: text.into(),
-                    delivery,
+                    mode: delivery,
                     selection: None,
                     client_run_id: ClientRunId::new(key).unwrap(),
                     reset_fallback: false,
@@ -2065,9 +2065,9 @@ async fn record_acp(scenario: &Path) {
     let queued = engine
         .submit_input(
             SessionSubmitInputParams {
-                session_id: session,
+                session: session,
                 content: "say never".into(),
-                delivery: InputDelivery::Queue,
+                mode: InputDelivery::Queue,
                 selection: None,
                 client_run_id: ClientRunId::new("voided").unwrap(),
                 reset_fallback: false,
@@ -2088,7 +2088,7 @@ async fn record_acp(scenario: &Path) {
         .fork_session(session, first_end, origin(), None)
         .await
         .expect("forked")
-        .session_id;
+        .session;
     turn(engine, fork, "fork-recall", "recall").await;
     quiesce(engine, fork).await;
     run(
@@ -2605,7 +2605,7 @@ async fn record_delegation(scenario: &Path) {
     engine
         .set_session_goal(
             cookie_agent_protocol::SessionGoalSetParams {
-                session_id: root,
+                session: root,
                 objective: "#k:goal Finish the survey checklist".into(),
                 selection: None,
             },
@@ -2662,9 +2662,9 @@ async fn record_delegation(scenario: &Path) {
     engine
         .submit_input(
             SessionSubmitInputParams {
-                session_id: root,
+                session: root,
                 content: user_text("#k:queued Then summarize the session."),
-                delivery: InputDelivery::Queue,
+                mode: InputDelivery::Queue,
                 selection: None,
                 client_run_id: ClientRunId::new("queued").unwrap(),
                 reset_fallback: false,
@@ -2849,7 +2849,7 @@ async fn tolerates_future_data(name: &str) {
                     .fork_session(root, through, origin(), None)
                     .await
                     .expect("fork a tree with future data")
-                    .session_id;
+                    .session;
                 let forked = std::fs::read_to_string(
                     crate::session::root_dir_in(&opened.sessions, fork)
                         .join(crate::session::EVENTS_FILE),
@@ -2880,7 +2880,7 @@ async fn tolerates_future_data(name: &str) {
                     .start_run(
                         RunStartParams {
                             reset_fallback: false,
-                            session_id: root,
+                            session: root,
                             client_run_id: ClientRunId::new("after-the-future").unwrap(),
                             selection,
                             content: user_text("Go on."),
@@ -2992,7 +2992,7 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
             .fork_session(root, tip, origin(), None)
             .await
             .unwrap_or_else(|error| panic!("{opening:?}: fork a session that delegated: {error}"))
-            .session_id;
+            .session;
 
         assert_eq!(tree_bytes(&source_dir), source_bytes, "{opening:?}");
         let fork_events = engine.inner.store.log(fork).unwrap().event_snapshot();
@@ -3122,7 +3122,7 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
                 .fork_session(root, tip, origin(), None)
                 .await
                 .expect("fork again")
-                .session_id;
+                .session;
             let (forked_events, _) = fork_view(&opened.engine, fork).await;
             let reopened = reopen_scenario(opened, vec![root, fork], reopening).await;
             let (events, history) = fork_view(&reopened.engine, fork).await;

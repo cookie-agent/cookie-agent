@@ -74,7 +74,7 @@
         "null"
       ]
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -84,7 +84,7 @@
     }
   },
   "required": [
-    "session_id"
+    "session"
   ],
   "title": "EventsSubscribeParams",
   "type": "object"

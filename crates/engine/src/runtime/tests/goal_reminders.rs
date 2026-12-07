@@ -28,7 +28,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Keep reminder identity durable across restart".into(),
                 selection: None,
             },
@@ -124,7 +124,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -175,7 +175,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
     let resumed = reopened
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: paused.revision,
                 action: GoalLifecycleAction::Resume,
@@ -240,7 +240,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
     let final_paused = reopened
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: resumed.revision,
                 action: GoalLifecycleAction::Pause,
@@ -310,7 +310,7 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Bootstrap after an invalidated admission".into(),
                 selection: None,
             },
@@ -514,7 +514,7 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Introduce a distinct replacement goal".into(),
                 selection: None,
             },
@@ -658,7 +658,7 @@ async fn sessions_changed_announces_what_a_root_waits_on() {
     let goal = engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Report what the session waits on".into(),
                 selection: None,
             },
@@ -698,7 +698,7 @@ async fn sessions_changed_announces_what_a_root_waits_on() {
     engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,

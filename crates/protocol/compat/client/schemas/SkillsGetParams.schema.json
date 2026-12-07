@@ -9,13 +9,13 @@
     "name": {
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "name"
   ],
   "title": "SkillsGetParams",

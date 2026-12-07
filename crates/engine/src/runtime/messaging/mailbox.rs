@@ -284,7 +284,7 @@ impl Engine {
     ) -> Result<cookie_agent_protocol::EventsPageResult, EngineError> {
         let store = Arc::clone(&self.inner.store);
         off_worker(|| {
-            let log = store.readable_log(params.session_id)?;
+            let log = store.readable_log(params.session)?;
             // The client holds the header of what starts at `before`.
             let delta = matches!(params.header, cookie_agent_protocol::PageHeader::Delta);
             let crate::events::OlderPage {
@@ -1473,7 +1473,7 @@ impl Engine {
                 } else {
                     let engine = self.clone();
                     tokio::spawn(async move {
-                        let child_session_id = params.session_id;
+                        let child_session_id = params.session;
                         let mut result = engine
                             .start_run_direct(params, origin, admission, false)
                             .await;

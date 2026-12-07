@@ -648,7 +648,7 @@ async fn check_acp_agent(
         io.write_line(&format!("Checking `{}` on `{runtime_id}`…", agent.id))?;
         let result = client
             .check_acp_agent(AcpCheckParams {
-                runtime_id: runtime_id.clone(),
+                runtime: runtime_id.clone(),
                 agent: agent.id.clone(),
             })
             .await

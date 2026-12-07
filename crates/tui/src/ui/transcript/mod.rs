@@ -2893,7 +2893,7 @@ impl App {
             let result = crate::state::FullContentState::of_read(
                 client
                     .read_artifact(cookie_agent_protocol::ArtifactReadParams {
-                        session_id,
+                        session: session_id,
                         sha256: read.artifact.sha256.clone(),
                         offset: 0,
                         length: read.length,

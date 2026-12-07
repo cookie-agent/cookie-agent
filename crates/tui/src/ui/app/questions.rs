@@ -627,13 +627,13 @@ impl App {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         let params = ElicitationRespondParams {
-            session_id: question.session_id,
+            session: question.session_id,
             elicitation_id: question.request.elicitation_id,
             action,
             content,
         };
         self.spawn_rpc(async move {
-            let session_id = params.session_id;
+            let session_id = params.session;
             let elicitation_id = params.elicitation_id;
             let result = client
                 .respond_elicitation(params)

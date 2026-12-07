@@ -92,7 +92,7 @@ async fn compaction_uses_raw_context_when_it_fits_and_prunes_retry_without_persi
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("raw-first-{expect_elision}"))
                         .expect("run ID"),
                     selection: selection.clone(),
@@ -506,7 +506,7 @@ async fn automatic_compaction_failure_limit_suppresses_after_three_and_resets() 
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("auto-{index}")).unwrap(),
                     selection: selection.clone(),
                     content: "trigger".into(),
@@ -608,7 +608,7 @@ async fn auto_compaction_commits_checkpoint_before_the_attempt_that_uses_it() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("compaction-ordering").unwrap(),
                 selection: selection.clone(),
                 content: format!(
@@ -749,7 +749,7 @@ async fn auto_compaction_triggers_on_the_model_input_limit_not_the_context_windo
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new("input-limit-compaction").unwrap(),
                     selection,
                     content: format!("trigger compaction {}", "context padding ".repeat(1500))
@@ -831,7 +831,7 @@ async fn summary_compaction_retains_recent_tail_across_new_input_and_repeat_comp
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(client_run_id).unwrap(),
                     selection: selection.clone(),
                     content: input.into(),
@@ -938,7 +938,7 @@ async fn summary_compaction_retains_recent_tail_across_new_input_and_repeat_comp
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("new-after-checkpoint").unwrap(),
                 selection: selection.clone(),
                 content: NEW_USER.into(),
@@ -1051,7 +1051,7 @@ async fn compact_cancellation_reason_reaches_the_engine_result() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("compact-cancel-reason").unwrap(),
                 selection,
                 content: "complete before compacting".into(),
@@ -1119,7 +1119,7 @@ async fn compaction_full_history_preserves_eligible_reasoning_and_recent_tail() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("unsigned-compaction-seed").unwrap(),
                 selection: selection.clone(),
                 content: format!("{OLD_PREFIX} {}", "old context ".repeat(1_500)).into(),
@@ -1281,7 +1281,7 @@ async fn compaction_summary_streams_live_deltas_for_its_invocation() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(client_run_id).unwrap(),
                     selection: selection.clone(),
                     content: input.into(),
@@ -1405,7 +1405,7 @@ async fn a_checkpoint_inside_a_run_composes_its_system_prompt_afresh() {
         .session_id;
     let start = |index: usize, content: String| RunStartParams {
         reset_fallback: false,
-        session_id: session,
+        session: session,
         client_run_id: ClientRunId::new(format!("checkpoint-prompt-{index}")).unwrap(),
         selection: selection.clone(),
         content: content.into(),

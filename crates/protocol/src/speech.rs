@@ -63,7 +63,7 @@ pub struct SpeechTranscribeBeginParams {
     pub media_type: String,
     /// The session dictated into, for the daemon's log only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_id: Option<SessionId>,
+    pub session: Option<SessionId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

@@ -213,7 +213,7 @@
       "$ref": "#/$defs/UserContent",
       "description": "As in `run.start`."
     },
-    "delivery": {
+    "mode": {
       "$ref": "#/$defs/InputDelivery"
     },
     "reset_fallback": {
@@ -231,15 +231,15 @@
       ],
       "description": "The selection for a run this input starts, now or after the queue\ndrains. Omitted means the session's current selection."
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "content",
-    "delivery",
+    "mode",
     "client_run_id"
   ],
   "title": "SessionSubmitInputParams",

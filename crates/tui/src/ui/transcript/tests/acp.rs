@@ -243,7 +243,7 @@ async fn options_lists_the_agents_options_and_sets_one() {
     assert_eq!(app.modal, Modal::None);
     wait_for_method(&recorded, "session.agent_option.set", 1).await;
     let params = last_request_params(&recorded, "session.agent_option.set");
-    assert_eq!(params["session_id"], session.to_string());
+    assert_eq!(params["session"], session.to_string());
     assert_eq!(params["option_id"], "mode");
     assert_eq!(params["value"], "plan");
     drop(incoming_guard);

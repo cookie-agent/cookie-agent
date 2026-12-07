@@ -297,7 +297,7 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("frozen-bedrock-run")
                     .expect("run ID"),
                 selection,
@@ -919,7 +919,7 @@ async fn accepted_root_run_keeps_its_exact_manifest_binding_after_runtime_change
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("immutable-run")
                     .expect("run ID"),
                 selection,
@@ -1276,7 +1276,7 @@ async fn run_start_waits_for_a_runtime_change_off_the_async_worker() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: cookie_agent_protocol::ClientRunId::new("mid-change")
                         .expect("run ID"),
                     selection,

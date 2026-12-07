@@ -82,7 +82,7 @@ impl Workspace {
         spawn_local(async move {
             if let Err(error) = client
                 .decide_attachment(cookie_agent_protocol::AttachmentDecideParams {
-                    session_id,
+                    session: session_id,
                     model_turn_seq: key.0,
                     content_index: key.1,
                     ordinal: key.2,
@@ -105,7 +105,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .save_attachment_asset(cookie_agent_protocol::AttachmentSaveAssetParams {
-                    session_id,
+                    session: session_id,
                     model_turn_seq: key.0,
                     content_index: key.1,
                     ordinal: key.2,

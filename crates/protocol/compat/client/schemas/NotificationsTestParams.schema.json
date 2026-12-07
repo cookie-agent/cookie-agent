@@ -3,12 +3,12 @@
   "additionalProperties": false,
   "description": "Sends a test push to one subscription now, whatever presence and\n`[notifications] enabled` say.",
   "properties": {
-    "id": {
+    "notification": {
       "type": "string"
     }
   },
   "required": [
-    "id"
+    "notification"
   ],
   "title": "NotificationsTestParams",
   "type": "object"

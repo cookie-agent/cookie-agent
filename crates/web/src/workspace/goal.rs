@@ -93,7 +93,7 @@ impl Workspace {
             let result = match command {
                 GoalCommand::Objective(objective) => client
                     .set_session_goal(SessionGoalSetParams {
-                        session_id,
+                        session: session_id,
                         objective,
                         selection,
                     })
@@ -123,14 +123,14 @@ async fn lifecycle(
     selection: Option<cookie_agent_protocol::RunSelection>,
 ) -> Result<GoalState, String> {
     let goal = client
-        .get_session_goal(SessionGoalGetParams { session_id })
+        .get_session_goal(SessionGoalGetParams { session: session_id })
         .await
         .map_err(|error| crate::errors::describe_full(&error))?
         .goal
         .ok_or_else(|| "no goal is set for this session".to_owned())?;
     client
         .change_session_goal_lifecycle(SessionGoalLifecycleParams {
-            session_id,
+            session: session_id,
             goal_id: goal.goal_id,
             expected_revision: goal.revision,
             action,

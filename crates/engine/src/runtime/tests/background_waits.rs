@@ -109,7 +109,7 @@ async fn start_child_job() -> ChildJob {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: child,
+                session: child,
                 client_run_id: ClientRunId::new("child-job").expect("client run id"),
                 selection,
                 content: "run the child job".into(),
@@ -286,7 +286,7 @@ async fn a_foreground_delegation_leaves_its_parent_waiting_on_nothing() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent,
+                session: parent,
                 client_run_id: ClientRunId::new("foreground").expect("client run id"),
                 selection,
                 content: "delegate in the foreground".into(),

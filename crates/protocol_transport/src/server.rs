@@ -2382,8 +2382,8 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::SESSION_UNREAD_SET_METHOD => {
             let params: cookie_agent_protocol::SessionUnreadSetParams = decode(params)?;
-            if params.session_ids.is_empty()
-                || params.session_ids.len() > cookie_agent_protocol::MAX_UNREAD_SET_SESSIONS
+            if params.sessions.is_empty()
+                || params.sessions.len() > cookie_agent_protocol::MAX_UNREAD_SET_SESSIONS
             {
                 return Err(ServerFault::invalid_params(format!(
                     "session_ids must name 1 to {} sessions",
@@ -2394,8 +2394,8 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::SESSION_PIN_SET_METHOD => {
             let params: cookie_agent_protocol::SessionPinSetParams = decode(params)?;
-            if params.session_ids.is_empty()
-                || params.session_ids.len() > cookie_agent_protocol::MAX_PIN_SET_SESSIONS
+            if params.sessions.is_empty()
+                || params.sessions.len() > cookie_agent_protocol::MAX_PIN_SET_SESSIONS
             {
                 return Err(ServerFault::invalid_params(format!(
                     "session_ids must name 1 to {} sessions",
@@ -2698,7 +2698,7 @@ fn command_fault(error: cookie_agent_protocol::strict::CommandDecodeError) -> Se
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSessionRenameParams {
-    session_id: SessionId,
+    session: SessionId,
     client_rename_id: ClientRenameId,
     change: RawSessionRenameChange,
 }
@@ -2736,7 +2736,7 @@ fn decode_rename(params: Option<Value>) -> Result<SessionRenameParams, ServerFau
         RawSessionRenameChange::Reset => SessionRenameChange::Reset,
     };
     Ok(SessionRenameParams {
-        session_id: raw.session_id,
+        session: raw.session,
         client_rename_id: raw.client_rename_id,
         change,
     })
@@ -2746,7 +2746,7 @@ fn rename_invalid_title(raw: &RawSessionRenameParams) -> ServerFault {
     ServerFault::from_error(
         cookie_agent_protocol::errors::INVALID_TITLE
             .error()
-            .field("session_id", raw.session_id)
+            .field("session_id", raw.session)
             .build(),
     )
 }

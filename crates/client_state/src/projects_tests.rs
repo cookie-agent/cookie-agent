@@ -210,12 +210,12 @@ fn defaults_attach_when_they_name_runtimes_or_drop_global() {
         requests,
         [
             RuntimeAttachRequest {
-                runtime_id: RuntimeId::new("local").unwrap(),
+                runtime: RuntimeId::new("local").unwrap(),
                 capability: Some(CapabilityName::coding()),
                 workspace: Some("/w".into()),
             },
             RuntimeAttachRequest {
-                runtime_id: RuntimeId::new("box").unwrap(),
+                runtime: RuntimeId::new("box").unwrap(),
                 capability: None,
                 workspace: None,
             },
@@ -235,12 +235,12 @@ fn the_editor_saves_defaults_only_when_they_say_something() {
     let saved = editor_defaults(true, &[], None, None, &exposure).expect("defaults");
     assert_eq!(saved.exposure, exposure);
     let local = RuntimeAttachRequest {
-        runtime_id: RuntimeId::new("local").unwrap(),
+        runtime: RuntimeId::new("local").unwrap(),
         capability: Some(CapabilityName::coding()),
         workspace: Some(" ~/web ".into()),
     };
     let global = RuntimeAttachRequest {
-        runtime_id: RuntimeId::global(),
+        runtime: RuntimeId::global(),
         capability: None,
         workspace: None,
     };

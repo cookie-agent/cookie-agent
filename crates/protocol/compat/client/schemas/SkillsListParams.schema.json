@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "session_id": {
+    "session": {
       "description": "The session whose skills to list; the daemon's own (user and\nofficial skills) when absent (client protocol 1.22.0).",
       "format": "uuid",
       "type": "string"

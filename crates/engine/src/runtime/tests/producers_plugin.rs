@@ -92,7 +92,7 @@ async fn installed_plugin_producer_callbacks_are_durable_and_drive_a_model_turn(
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Remain paused while plugin recovery runs".into(),
                 selection: None,
             },
@@ -105,7 +105,7 @@ async fn installed_plugin_producer_callbacks_are_durable_and_drive_a_model_turn(
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,

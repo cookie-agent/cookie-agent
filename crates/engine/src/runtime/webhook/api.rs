@@ -457,18 +457,18 @@ impl Engine {
         let webhook = self
             .inner
             .webhooks
-            .webhook(&params.id)
-            .ok_or_else(|| WebhookError::NotFound(params.id.clone()))?;
+            .webhook(&params.webhook)
+            .ok_or_else(|| WebhookError::NotFound(params.webhook.clone()))?;
         let stored =
             webhook
                 .event(&params.event)
                 .cloned()
                 .ok_or_else(|| WebhookError::EventNotFound {
-                    id: params.id.clone(),
+                    id: params.webhook.clone(),
                     event: params.event.clone(),
                 })?;
         let store = std::sync::Arc::clone(&self.inner.webhooks);
-        let (id, event) = (params.id.clone(), params.event.clone());
+        let (id, event) = (params.webhook.clone(), params.event.clone());
         let body = tokio::task::spawn_blocking(move || store.read_body(&id, &event))
             .await
             .map_err(|error| WebhookError::Store(error.to_string()))??;
@@ -509,8 +509,8 @@ impl Engine {
         let webhook = self
             .inner
             .webhooks
-            .webhook(&params.id)
-            .ok_or_else(|| WebhookError::NotFound(params.id.clone()))?;
+            .webhook(&params.webhook)
+            .ok_or_else(|| WebhookError::NotFound(params.webhook.clone()))?;
         let mut headers = params
             .headers
             .into_iter()
@@ -626,13 +626,13 @@ impl Engine {
         if matches!(requester, CronRequester::Agent(_)) {
             refuse_client_fields(params.permission_mode.is_some(), params.target.as_ref())?;
         }
-        let id = params.id.clone();
+        let id = params.webhook.clone();
         let (webhook, secret) = self
             .webhooks_blocking(move |engine, webhooks| {
                 let webhook = webhooks
                     .iter_mut()
-                    .find(|webhook| webhook.id == params.id)
-                    .ok_or_else(|| WebhookError::NotFound(params.id.clone()))?;
+                    .find(|webhook| webhook.id == params.webhook)
+                    .ok_or_else(|| WebhookError::NotFound(params.webhook.clone()))?;
                 let target: StoredWebhookTarget = params
                     .target
                     .clone()

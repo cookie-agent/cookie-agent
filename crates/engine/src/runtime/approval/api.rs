@@ -27,11 +27,11 @@ impl Engine {
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&(params.session_id, params.approval_id))
+            .get(&(params.session, params.approval_id))
             .map(|pending| (pending.executor.clone(), pending.permission_overlay_epoch));
         let Some((executor, pending_epoch)) = pending else {
             return self
-                .on_actor(params.session_id, move |engine| {
+                .on_actor(params.session, move |engine| {
                     engine.approval_respond_direct(params)
                 })
                 .await;
@@ -50,7 +50,7 @@ impl Engine {
                 != self
                     .inner
                     .store
-                    .get(params.session_id)?
+                    .get(params.session)?
                     .log
                     .state()
                     .permission_overlay_epoch()
@@ -59,12 +59,12 @@ impl Engine {
         }
         if let Some(invalidation) = invalidation {
             return self
-                .on_actor(params.session_id, move |engine| {
+                .on_actor(params.session, move |engine| {
                     engine.approval_capability_invalid_direct(params, invalidation)
                 })
                 .await;
         }
-        self.on_actor(params.session_id, move |engine| {
+        self.on_actor(params.session, move |engine| {
             engine.approval_respond_direct(params)
         })
         .await

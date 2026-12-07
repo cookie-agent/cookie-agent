@@ -26,7 +26,7 @@ async fn running_subagent_result_is_empty_waits_and_stop_background_stops_its_tu
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("cancellable-delegation").expect("run ID"),
                 selection,
                 content: "start a cancellable child".into(),
@@ -175,7 +175,7 @@ async fn running_subagent_results_are_scoped_to_the_callers_tree() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("running-subagent-steer").expect("run ID"),
                 selection,
                 content: "start a child to steer".into(),
@@ -269,7 +269,7 @@ async fn finished_subagent_woken_by_send_message_reports_running_then_new_turn_t
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("finished-wake").expect("run ID"),
                 selection,
                 content: "start a child that finishes".into(),
@@ -420,7 +420,7 @@ async fn resume_settles_recovered_background_delegations_before_returning() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("recovery-settle").expect("run ID"),
                 selection,
                 content: "start a background child".into(),
@@ -545,7 +545,7 @@ async fn the_user_moves_a_foreground_delegation_to_the_background() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("detach-delegate").expect("run ID"),
                 selection,
                 content: "delegate and wait".into(),

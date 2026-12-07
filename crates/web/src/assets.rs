@@ -2575,7 +2575,7 @@ async fn http_content(asset: &Asset, source: &Source, workspace: Workspace) -> O
     if let Some(guest) = workspace.guest.get_untracked() {
         let label = match source {
             Source::Asset { store, .. } => store_label(store),
-            Source::Artifact { .. } => format!("a_{}", guest.session_id),
+            Source::Artifact { .. } => format!("a_{}", guest.session),
         };
         let main = asset.folder.as_ref().map(|folder| folder.main.clone());
         let name = asset.filename.clone().unwrap_or_else(|| "file".to_owned());
@@ -2591,7 +2591,7 @@ async fn http_content(asset: &Asset, source: &Source, workspace: Workspace) -> O
             asset: *asset,
         },
         Source::Artifact { sha256, name, .. } => cookie_agent_protocol::ContentTarget::Artifact {
-            session_id: workspace.selected.get_untracked()?,
+            session: workspace.selected.get_untracked()?,
             sha256: sha256.clone(),
             name: Some(name.clone()).filter(|name| !name.is_empty()),
         },

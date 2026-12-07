@@ -2199,7 +2199,7 @@ impl App {
                 (Some(entries), _) => entries
                     .iter()
                     .map(|entry| RuntimeLabelEntry {
-                        runtime_id: entry.request.runtime_id.to_string(),
+                        runtime_id: entry.request.runtime.to_string(),
                         name: match &entry.opened {
                             Some(Ok(instance)) => {
                                 instance.attachment_name.as_ref().map(ToString::to_string)
@@ -2207,7 +2207,7 @@ impl App {
                             _ => None,
                         },
                         workspace: entry.workspace().map(str::to_owned),
-                        home: self.home_of(entry.request.runtime_id.as_str()),
+                        home: self.home_of(entry.request.runtime.as_str()),
                     })
                     .collect::<Vec<_>>(),
                 // A project whose defaults name attachments: the daemon
@@ -2237,8 +2237,8 @@ impl App {
                 .chain(
                     self.default_coding_runtime()
                         .map(|request| RuntimeLabelEntry {
-                            home: self.home_of(request.runtime_id.as_str()),
-                            runtime_id: request.runtime_id.to_string(),
+                            home: self.home_of(request.runtime.as_str()),
+                            runtime_id: request.runtime.to_string(),
                             name: None,
                             workspace: request.workspace,
                         }),

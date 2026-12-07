@@ -816,7 +816,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
                 .iter()
                 .any(|request| {
                     request["method"] == "session.set_permission_mode"
-                        && request["params"]["session_id"] == serde_json::json!(root)
+                        && request["params"]["session"] == serde_json::json!(root)
                         && request["params"]["mode"] == "yolo"
                 })
             {
@@ -834,7 +834,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
             .iter()
             .any(|request| {
                 request["method"] == "session.set_permission_mode"
-                    && request["params"]["session_id"] == serde_json::json!(root)
+                    && request["params"]["session"] == serde_json::json!(root)
                     && request["params"]["mode"] == "yolo"
             })
     );
@@ -888,7 +888,7 @@ async fn selecting_a_child_loads_the_tree_permission_mode_from_the_root() {
             .iter()
             .any(|request| {
                 request["method"] == "session.permission.get"
-                    && request["params"]["session_id"] == serde_json::json!(root)
+                    && request["params"]["session"] == serde_json::json!(root)
             })
     );
     incoming

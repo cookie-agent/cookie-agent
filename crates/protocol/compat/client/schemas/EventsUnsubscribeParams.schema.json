@@ -3,13 +3,13 @@
   "additionalProperties": false,
   "description": "Ends this connection's live tail for a session.",
   "properties": {
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id"
+    "session"
   ],
   "title": "EventsUnsubscribeParams",
   "type": "object"

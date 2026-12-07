@@ -25,7 +25,7 @@ impl Engine {
         params: SessionSubmitInputParams,
         origin: EventOrigin,
     ) -> Result<SessionSubmitInputResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         self.ensure_appendable(session)?;
         self.ensure_session_owned(session)?;
         for attempt in 0..SUBMIT_ATTEMPTS {
@@ -36,7 +36,7 @@ impl Engine {
             // rather than failing.
             self.wait_for_compaction(session).await;
             if let Some(run_id) = self.running_run(session)? {
-                match params.delivery {
+                match params.mode {
                     InputDelivery::Steer => {
                         #[cfg(test)]
                         self.pause_before_submit_steer().await;
@@ -77,7 +77,7 @@ impl Engine {
                 .start_run(
                     RunStartParams {
                         reset_fallback: params.reset_fallback,
-                        session_id: session,
+                        session: session,
                         client_run_id: params.client_run_id.clone(),
                         selection,
                         content: params.content.clone(),
@@ -252,7 +252,7 @@ impl Engine {
                 .start_run(
                     RunStartParams {
                         reset_fallback: false,
-                        session_id: session,
+                        session: session,
                         client_run_id: head.client_run_id,
                         selection: head.selection,
                         content: head.content,
@@ -312,7 +312,7 @@ impl Engine {
         params: &SessionSubmitInputParams,
         origin: EventOrigin,
     ) -> Result<Option<u64>, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         let selection = match &params.selection {
             Some(selection) => selection.clone(),
             None => self.current_selection(session)?,

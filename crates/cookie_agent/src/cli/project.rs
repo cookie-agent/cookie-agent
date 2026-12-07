@@ -171,7 +171,7 @@ pub(crate) async fn run_project_with<I: MemoryIo>(
             let project = find_project(client, &name).await?;
             let session = client
                 .get_session(cookie_agent_protocol::SessionGetParams {
-                    session_id: from_session,
+                    session: from_session,
                 })
                 .await
                 .map_err(anyhow::Error::new)?;

@@ -77,7 +77,7 @@ impl App {
         self.spawn_rpc(async move {
             let update = match client
                 .decide_attachment(cookie_agent_protocol::AttachmentDecideParams {
-                    session_id,
+                    session: session_id,
                     model_turn_seq: key.model_turn_seq,
                     content_index: key.content_index,
                     ordinal: key.ordinal,

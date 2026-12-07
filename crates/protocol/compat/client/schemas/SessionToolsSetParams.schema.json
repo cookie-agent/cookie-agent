@@ -102,13 +102,13 @@
       "$ref": "#/$defs/ToolExposure",
       "description": "The session's choices afterwards, whole: exact selectors only."
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "exposure"
   ],
   "title": "SessionToolsSetParams",

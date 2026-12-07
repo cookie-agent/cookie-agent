@@ -144,7 +144,7 @@ pub(crate) async fn agents_with(
         }
         AgentsCommand::Customize { id, preset } => {
             let result = client
-                .customize_agent(cookie_agent_protocol::AgentDocumentParams { id, preset })
+                .customize_agent(cookie_agent_protocol::AgentDocumentParams { agent: id, preset })
                 .await
                 .context("agents.customize failed")?;
             lines.push(format!(
@@ -156,7 +156,7 @@ pub(crate) async fn agents_with(
             let enabled = enabling;
             let result = client
                 .set_agent_enabled(cookie_agent_protocol::AgentsSetEnabledParams {
-                    id: id.clone(),
+                    agent: id.clone(),
                     preset,
                     enabled,
                 })
@@ -171,7 +171,7 @@ pub(crate) async fn agents_with(
         AgentsCommand::Reset { id, preset } => {
             let result = client
                 .reset_agent(cookie_agent_protocol::AgentDocumentParams {
-                    id: id.clone(),
+                    agent: id.clone(),
                     preset,
                 })
                 .await
@@ -184,7 +184,7 @@ pub(crate) async fn agents_with(
         AgentsCommand::Replace { id, preset } => {
             let result = client
                 .replace_agent(cookie_agent_protocol::AgentDocumentParams {
-                    id: id.clone(),
+                    agent: id.clone(),
                     preset,
                 })
                 .await

@@ -684,7 +684,7 @@ async fn cancelled_finalized_opt_out_reads_preserve_pages_without_retention() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new("opt-out-cancel").unwrap(),
                     selection,
                     content: "read one page".into(),
@@ -1443,7 +1443,7 @@ async fn skill_grant_allows_explicit_ask_bash_for_one_turn_only() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new(uuid::Uuid::now_v7().to_string())
                     .expect("client run ID"),
                 selection: RunSelection {
@@ -1722,11 +1722,11 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
     // enforce the remembered suffix without depending on the CLI's draft update.
     async fn start(engine: &Engine, params: RunStartParams) -> cookie_agent_protocol::RunId {
         let cursor = engine
-            .get_session(params.session_id)
+            .get_session(params.session)
             .unwrap()
             .last_event_seq;
         let (_, mut receiver) = engine
-            .subscribe(params.session_id, Some(cursor))
+            .subscribe(params.session, Some(cursor))
             .await
             .unwrap();
         let run = engine
@@ -1767,7 +1767,7 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
     }
     let second_params = RunStartParams {
         reset_fallback: false,
-        session_id: session,
+        session: session,
         client_run_id: ClientRunId::new("sticky-second").unwrap(),
         selection: original.clone(),
         content: "second turn".into(),
@@ -2701,7 +2701,7 @@ async fn start_run_admission_failures_map_to_one() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("already-running").expect("client run ID"),
                 selection: session.creation_selection,
                 content: "keep running".into(),

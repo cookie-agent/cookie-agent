@@ -32,7 +32,7 @@ pub(super) async fn run_session_tools(
         cookie_agent_protocol_transport::Client::connect_websocket_with_token(url, token).await?;
     super::handshake_ready(&client, super::client_identity("cli")).await?;
     let tools = client
-        .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session_id })
+        .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session: session_id })
         .await
         .context("session.tools.get failed")?;
     for line in session_tools_lines(&tools) {

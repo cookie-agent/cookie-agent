@@ -44,7 +44,7 @@ async fn anthropic_prompt_caching_records_wire_markers_usage_and_rollup() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("anthropic-cache-{index}")).unwrap(),
                     selection: selection.clone(),
                     content: format!("turn {index}").into(),
@@ -139,7 +139,7 @@ async fn openai_adapter_cache_write_usage_reaches_events_and_rollup() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("openai-cache-write-usage").unwrap(),
                 selection,
                 content: "exercise cache accounting".into(),
@@ -195,7 +195,7 @@ async fn openai_chat_qwen_usage_reaches_events_and_rollup() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: cached_session.session_id,
+                session: cached_session.session_id,
                 client_run_id: ClientRunId::new("qwen-cached-usage").unwrap(),
                 selection: selection.clone(),
                 content: "cached usage".into(),
@@ -236,7 +236,7 @@ async fn openai_chat_qwen_usage_reaches_events_and_rollup() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: uncached_session.session_id,
+                session: uncached_session.session_id,
                 client_run_id: ClientRunId::new("qwen-uncached-usage").unwrap(),
                 selection,
                 content: "uncached usage".into(),
@@ -305,7 +305,7 @@ async fn anthropic_cache_markers_survive_real_checkpoint_reopen() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("anthropic-before-checkpoint").unwrap(),
                 selection: selection.clone(),
                 content: "old context ".repeat(300).into(),
@@ -358,7 +358,7 @@ async fn anthropic_cache_markers_survive_real_checkpoint_reopen() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("anthropic-after-checkpoint").unwrap(),
                 selection,
                 content: "new live turn".into(),
@@ -429,7 +429,7 @@ async fn anthropic_prompt_caching_disabled_emits_no_markers_or_cache_usage() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("anthropic-cache-disabled").unwrap(),
                 selection,
                 content: "baseline".into(),
@@ -537,7 +537,7 @@ async fn session_tree_usage_aggregates_nested_and_evicted_children() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: root.session_id,
+                session: root.session_id,
                 client_run_id: ClientRunId::new("tree-usage-root").unwrap(),
                 selection: selection.clone(),
                 content: "build nested tree".into(),
@@ -559,7 +559,7 @@ async fn session_tree_usage_aggregates_nested_and_evicted_children() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: unrelated.session_id,
+                session: unrelated.session_id,
                 client_run_id: ClientRunId::new("tree-usage-unrelated").unwrap(),
                 selection,
                 content: "not part of the tree".into(),

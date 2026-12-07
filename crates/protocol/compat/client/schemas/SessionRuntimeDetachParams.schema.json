@@ -9,13 +9,13 @@
       "pattern": "^[a-z][a-z0-9_]{0,39}$",
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "name"
   ],
   "title": "SessionRuntimeDetachParams",

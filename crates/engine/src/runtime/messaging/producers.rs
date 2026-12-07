@@ -639,7 +639,7 @@ impl Engine {
             engine.wait_for_producer_wake_hook().await;
             let params = RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new(format!(
                     "producer:{}",
                     ProducerMessageId::new_v7()
@@ -812,7 +812,7 @@ impl Engine {
         &self,
         params: SessionGoalGetParams,
     ) -> Result<SessionGoalGetResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         self.on_actor(session, move |engine| {
             engine.require_root_goal(session)?;
             Ok(SessionGoalGetResult {
@@ -827,7 +827,7 @@ impl Engine {
         params: SessionGoalSetParams,
         origin: EventOrigin,
     ) -> Result<SessionGoalSetResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         if params.selection.is_some() {
             self.reconcile_provider_store_off_worker().await?;
         }
@@ -842,7 +842,7 @@ impl Engine {
         params: SessionGoalLifecycleParams,
         origin: EventOrigin,
     ) -> Result<SessionGoalLifecycleResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         if params.selection.is_some() {
             self.reconcile_provider_store_off_worker().await?;
         }
@@ -890,7 +890,7 @@ impl Engine {
     pub async fn goal_get(&self, session: SessionId) -> Result<GoalGetResult, EngineError> {
         let result = self
             .get_session_goal(SessionGoalGetParams {
-                session_id: session,
+                session: session,
             })
             .await?;
         Ok(GoalGetResult { goal: result.goal })

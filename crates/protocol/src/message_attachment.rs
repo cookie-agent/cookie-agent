@@ -290,7 +290,7 @@ fn unescape(value: &str) -> String {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentDecideParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub model_turn_seq: u64,
     pub content_index: u32,
     pub ordinal: u32,
@@ -304,7 +304,7 @@ pub struct AttachmentDecideResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentSaveAssetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub model_turn_seq: u64,
     pub content_index: u32,
     pub ordinal: u32,

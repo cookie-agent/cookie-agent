@@ -1650,7 +1650,7 @@ pub(crate) async fn approve_once(
     engine
         .approval_respond(
             ApprovalRespondParams {
-                session_id: approval.session_id,
+                session: approval.session_id,
                 approval_id: approval.request.approval_id(),
                 request_revision,
                 operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -1707,7 +1707,7 @@ pub(crate) async fn start_run_when_idle(
     loop {
         match engine.start_run(params.clone(), origin.clone()).await {
             Err(EngineError::SessionRunning(session)) if tokio::time::Instant::now() < deadline => {
-                debug_assert_eq!(session, params.session_id);
+                debug_assert_eq!(session, params.session);
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
             other => return other,
@@ -1804,7 +1804,7 @@ pub(crate) async fn reject_approval(
     engine
         .approval_respond(
             ApprovalRespondParams {
-                session_id: approval.session_id,
+                session: approval.session_id,
                 approval_id: approval.request.approval_id(),
                 request_revision,
                 operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -2217,7 +2217,7 @@ pub(crate) async fn start_streaming_bash_test_run(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new(format!("streaming-{command}"))
                     .expect("client run id"),
                 selection,
@@ -2270,7 +2270,7 @@ pub(crate) async fn run_replay_test_turn(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new(id).unwrap(),
                 selection: selection.clone(),
                 content: id.into(),

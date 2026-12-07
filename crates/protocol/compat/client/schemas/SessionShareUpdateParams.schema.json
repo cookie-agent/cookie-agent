@@ -55,13 +55,6 @@
         }
       ]
     },
-    "id": {
-      "description": "A share link's ID: 22 base64url characters.",
-      "maxLength": 22,
-      "minLength": 1,
-      "pattern": "^[A-Za-z0-9_-]{22}$",
-      "type": "string"
-    },
     "label": {
       "maxLength": 30,
       "minLength": 1,
@@ -69,10 +62,17 @@
         "string",
         "null"
       ]
+    },
+    "share": {
+      "description": "A share link's ID: 22 base64url characters.",
+      "maxLength": 22,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]{22}$",
+      "type": "string"
     }
   },
   "required": [
-    "id"
+    "share"
   ],
   "title": "SessionShareUpdateParams",
   "type": "object"

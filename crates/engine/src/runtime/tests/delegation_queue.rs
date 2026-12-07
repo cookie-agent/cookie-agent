@@ -31,7 +31,7 @@ async fn background_startup_failure_releases_capacity_and_notifies() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("startup-failure-delegation").expect("run ID"),
                 selection,
                 content: "start five children with one injected failure".into(),
@@ -111,7 +111,7 @@ async fn fifth_background_delegate_queues_and_starts_when_a_slot_frees() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-delegation").expect("run ID"),
                 selection,
                 content: "launch five background children".into(),
@@ -179,7 +179,7 @@ async fn a_queued_background_delegate_call_succeeds_through_the_real_tool() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-real-delegation").expect("run ID"),
                 selection,
                 content: "launch five background children".into(),
@@ -256,7 +256,7 @@ async fn background_delegation_rejects_when_four_x_queue_is_full() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("full-delegation-queue").expect("run ID"),
                 selection,
                 content: "fill the background delegation queue".into(),

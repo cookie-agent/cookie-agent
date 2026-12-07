@@ -141,7 +141,7 @@ async fn an_accepted_file_uploads_in_chunks_shows_a_chip_and_is_sent_as_a_file_p
 
     let begin = requests(&recorded, "artifact.upload.begin");
     assert_eq!(begin.len(), 1);
-    assert_eq!(begin[0]["session_id"], session.to_string());
+    assert_eq!(begin[0]["session"], session.to_string());
     assert_eq!(begin[0]["byte_length"], bytes.len());
     assert_eq!(begin[0]["filename"], "shot.png");
     // Two chunks of at most 1 MiB, in order, then the digest.

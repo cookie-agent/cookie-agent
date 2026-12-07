@@ -271,7 +271,7 @@ pub(super) async fn start_job_run(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("background-call").expect("client run id"),
                 selection,
                 content: "run the job".into(),

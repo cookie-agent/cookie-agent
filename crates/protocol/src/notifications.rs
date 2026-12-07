@@ -83,7 +83,7 @@ pub struct NotificationsSubscribeResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NotificationsUnsubscribeParams {
-    pub id: String,
+    pub notification: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -94,7 +94,7 @@ pub struct NotificationsUnsubscribeResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NotificationsTestParams {
-    pub id: String,
+    pub notification: String,
 }
 
 crate::open_enum! {
@@ -140,7 +140,7 @@ pub struct ClientPresenceResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionUnreadSetParams {
-    pub session_ids: Vec<SessionId>,
+    pub sessions: Vec<SessionId>,
     pub unread: bool,
 }
 
@@ -181,7 +181,7 @@ pub struct SessionUnreadSkip {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionPinSetParams {
-    pub session_ids: Vec<SessionId>,
+    pub sessions: Vec<SessionId>,
     pub pinned: bool,
 }
 

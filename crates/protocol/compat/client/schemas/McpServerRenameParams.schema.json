@@ -9,7 +9,7 @@
     "new_name": {
       "type": "string"
     },
-    "runtime_id": {
+    "runtime": {
       "description": "The runtime whose `[runtimes.<id>]` table holds the server (client\nprotocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.",
       "maxLength": 32,
       "minLength": 1,

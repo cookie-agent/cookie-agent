@@ -6,7 +6,7 @@
     "option_id": {
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -16,7 +16,7 @@
     }
   },
   "required": [
-    "session_id",
+    "session",
     "option_id",
     "value"
   ],

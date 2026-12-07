@@ -3,13 +3,13 @@
   "additionalProperties": false,
   "description": "`agents.set_enabled`: turns an agent on or off in its document of the\nuser's.",
   "properties": {
-    "enabled": {
-      "type": "boolean"
-    },
-    "id": {
+    "agent": {
       "maxLength": 64,
       "minLength": 1,
       "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
     },
     "preset": {
       "maxLength": 64,
@@ -22,7 +22,7 @@
     }
   },
   "required": [
-    "id",
+    "agent",
     "enabled"
   ],
   "title": "AgentsSetEnabledParams",

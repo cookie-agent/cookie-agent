@@ -90,7 +90,7 @@ impl ServerProtocol for Server {
                 requests
                     .into_iter()
                     .map(|request| cookie_agent_engine::SessionRuntimeRequest {
-                        runtime_id: request.runtime_id.into_string(),
+                        runtime_id: request.runtime.into_string(),
                         capability: request.capability.map(CapabilityName::into_string),
                         workspace: request.workspace.map(std::path::PathBuf::from),
                     })
@@ -147,7 +147,7 @@ impl ServerProtocol for Server {
     async fn get_session(&self, params: SessionGetParams) -> Result<SessionGetResult> {
         let session = self
             .engine
-            .session_meta(params.session_id)
+            .session_meta(params.session)
             .map_err(protocol_fault)?;
         let runtimes = self.attachments_of(&session)?;
         Ok(SessionGetResult { session, runtimes })
@@ -184,7 +184,7 @@ impl ServerProtocol for Server {
 
     async fn session_usage(&self, params: SessionUsageParams) -> Result<SessionUsageResult> {
         self.engine
-            .session_usage(params.session_id)
+            .session_usage(params.session)
             .map_err(protocol_fault)
     }
 
@@ -193,13 +193,13 @@ impl ServerProtocol for Server {
         params: SessionUsageParams,
     ) -> Result<SessionTreeUsageResult> {
         self.engine
-            .session_tree_usage(params.session_id)
+            .session_tree_usage(params.session)
             .map_err(|error| RpcFault::session_tree_usage(error).into())
     }
 
     async fn session_tree(&self, params: SessionTreeParams) -> Result<SessionTreeResult> {
         self.engine
-            .tree(params.session_id)
+            .tree(params.session)
             .map(|tree| SessionTreeResult { tree })
             .map_err(protocol_fault)
     }
@@ -207,12 +207,12 @@ impl ServerProtocol for Server {
     async fn resume_session(&self, params: SessionResumeParams) -> Result<SessionResumeResult> {
         let session = self
             .engine
-            .resume(params.session_id)
+            .resume(params.session)
             .await
             .map_err(protocol_fault)?;
         let runtimes = self
             .engine
-            .session_runtimes(params.session_id)
+            .session_runtimes(params.session)
             .map_err(protocol_fault)?;
         Ok(SessionResumeResult { session, runtimes })
     }
@@ -234,7 +234,7 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<SessionSetPermissionModeResult> {
         self.engine
-            .set_permission_mode(params.session_id, params.mode, context.client_origin())
+            .set_permission_mode(params.session, params.mode, context.client_origin())
             .await
             .map_err(protocol_fault)?;
         Ok(SessionSetPermissionModeResult {})
@@ -245,7 +245,7 @@ impl ServerProtocol for Server {
         params: SessionPermissionGetParams,
     ) -> Result<SessionPermissionGetResult> {
         self.engine
-            .get_session_permissions(params.session_id)
+            .get_session_permissions(params.session)
             .map_err(protocol_fault)
     }
 
@@ -254,7 +254,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::SessionToolsGetParams,
     ) -> Result<cookie_agent_protocol::SessionToolsGetResult> {
         self.engine
-            .get_session_tools(params.session_id)
+            .get_session_tools(params.session)
             .map_err(protocol_fault)
     }
 
@@ -271,7 +271,7 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionToolsGetResult> {
         self.engine
-            .set_session_tools(params.session_id, params.exposure, context.client_origin())
+            .set_session_tools(params.session, params.exposure, context.client_origin())
             .await
             .map_err(protocol_fault)
     }
@@ -283,7 +283,7 @@ impl ServerProtocol for Server {
     ) -> Result<SessionPermissionMutationResult> {
         self.engine
             .set_session_permission(
-                params.session_id,
+                params.session,
                 &params.action,
                 params.runtime,
                 params.resource,
@@ -301,7 +301,7 @@ impl ServerProtocol for Server {
     ) -> Result<SessionPermissionMutationResult> {
         self.engine
             .clear_session_permission(
-                params.session_id,
+                params.session,
                 &params.action,
                 params.runtime,
                 &params.resource,
@@ -323,7 +323,7 @@ impl ServerProtocol for Server {
     }
 
     async fn list_skills(&self, params: SkillsListParams) -> Result<SkillsListResult> {
-        match params.session_id {
+        match params.session {
             Some(session_id) => self.engine.list_skills(session_id).map_err(protocol_fault),
             None => Ok(self.engine.list_daemon_skills()),
         }
@@ -373,7 +373,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::AgentDocumentResult> {
         let path = self
             .engine
-            .customize_agent(&params.id, params.preset.as_deref())
+            .customize_agent(&params.agent, params.preset.as_deref())
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::AgentDocumentResult { path })
@@ -385,7 +385,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::AgentDocumentResult> {
         let path = self
             .engine
-            .set_agent_enabled(&params.id, params.preset.as_deref(), params.enabled)
+            .set_agent_enabled(&params.agent, params.preset.as_deref(), params.enabled)
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::AgentDocumentResult { path })
@@ -397,7 +397,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::AgentDocumentResult> {
         let path = self
             .engine
-            .reset_agent(&params.id, params.preset.as_deref())
+            .reset_agent(&params.agent, params.preset.as_deref())
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::AgentDocumentResult { path })
@@ -409,7 +409,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::AgentDocumentResult> {
         let path = self
             .engine
-            .replace_agent(&params.id, params.preset.as_deref())
+            .replace_agent(&params.agent, params.preset.as_deref())
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::AgentDocumentResult { path })
@@ -423,7 +423,7 @@ impl ServerProtocol for Server {
             .engine
             .resolved_agent(
                 params.path.as_deref(),
-                params.id.as_deref(),
+                params.agent.as_deref(),
                 params.preset.as_deref(),
             )
             .await
@@ -487,7 +487,7 @@ impl ServerProtocol for Server {
 
     async fn get_skill(&self, params: SkillsGetParams) -> Result<SkillsGetResult> {
         self.engine
-            .get_skill(params.session_id, &params.name, &params.args)
+            .get_skill(params.session, &params.name, &params.args)
             .map_err(protocol_fault)
     }
 
@@ -498,7 +498,7 @@ impl ServerProtocol for Server {
     ) -> Result<SessionCompactResult> {
         self.engine
             .compact_session_result(
-                params.session_id,
+                params.session,
                 params.focus.as_ref().map(|focus| focus.as_str()),
                 context.client_origin(),
             )
@@ -513,7 +513,7 @@ impl ServerProtocol for Server {
     ) -> Result<SessionRevertResult> {
         self.engine
             .revert_session(
-                params.session_id,
+                params.session,
                 params.through_seq,
                 context.client_origin(),
                 Some(params.expected_last_seq),
@@ -528,7 +528,7 @@ impl ServerProtocol for Server {
         _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionDeleteResult> {
         self.engine
-            .delete_session(params.session_id, params.expected_last_seq)
+            .delete_session(params.session, params.expected_last_seq)
             .await
             .map(|deleted| cookie_agent_protocol::SessionDeleteResult { deleted })
             .map_err(protocol_fault)
@@ -540,7 +540,7 @@ impl ServerProtocol for Server {
         _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionCompactCancelResult> {
         Ok(cookie_agent_protocol::SessionCompactCancelResult {
-            cancelled: self.engine.cancel_compaction(params.session_id),
+            cancelled: self.engine.cancel_compaction(params.session),
         })
     }
 
@@ -550,7 +550,7 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionHeldResumeResult> {
         self.engine
-            .resume_held_session(params.session_id, context.client_origin())
+            .resume_held_session(params.session, context.client_origin())
             .await
             .map(|resumed| cookie_agent_protocol::SessionHeldResumeResult { resumed })
             .map_err(protocol_fault)
@@ -563,7 +563,7 @@ impl ServerProtocol for Server {
     ) -> Result<SessionForkResult> {
         self.engine
             .fork_session(
-                params.session_id,
+                params.session,
                 params.through_seq,
                 context.client_origin(),
                 Some(params.client_fork_id),
@@ -584,12 +584,12 @@ impl ServerProtocol for Server {
         {
             Ok(result) => Ok(result),
             Err(EngineError::RunIdempotencyConflict) => Err(RpcFault::run_idempotency_conflict(
-                params.session_id,
+                params.session,
                 &params.client_run_id,
             )
             .into()),
             Err(EngineError::SessionRunning(_)) => {
-                Err(RpcFault::session_running(params.session_id, &params.client_run_id).into())
+                Err(RpcFault::session_running(params.session, &params.client_run_id).into())
             }
             Err(error) => Err(engine_fault(error).into()),
         }
@@ -600,7 +600,7 @@ impl ServerProtocol for Server {
         params: SessionSubmitInputParams,
         context: &ServerContext,
     ) -> Result<SessionSubmitInputResult> {
-        let session_id = params.session_id;
+        let session_id = params.session;
         let client_run_id = params.client_run_id.clone();
         match self
             .engine
@@ -624,7 +624,7 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<SessionRecallInputResult> {
         self.engine
-            .recall_input(params.session_id, params.seq, context.client_origin())
+            .recall_input(params.session, params.seq, context.client_origin())
             .await
             .map_err(protocol_fault)
     }
@@ -654,13 +654,13 @@ impl ServerProtocol for Server {
         let subscribed = match params.from {
             Some(cookie_agent_protocol::EventsFrom::Tail) => {
                 self.engine
-                    .subscribe_tail(params.session_id, params.view, budget, owner)
+                    .subscribe_tail(params.session, params.view, budget, owner)
                     .await
             }
             None => {
                 self.engine
                     .subscribe_page(
-                        params.session_id,
+                        params.session,
                         params.cursor,
                         params.cursor_timestamp,
                         params.limit,
@@ -677,12 +677,12 @@ impl ServerProtocol for Server {
                 return match params.from {
                     Some(cookie_agent_protocol::EventsFrom::Tail) => {
                         self.engine
-                            .snapshot_tail(params.session_id, params.view, budget)
+                            .snapshot_tail(params.session, params.view, budget)
                     }
                     None => self
                         .engine
                         .snapshot_events(
-                            params.session_id,
+                            params.session,
                             params.cursor,
                             params.cursor_timestamp,
                             params.limit,
@@ -703,9 +703,9 @@ impl ServerProtocol for Server {
         let Some(receiver) = receiver else {
             return Ok(result);
         };
-        context.register_session_subscription(params.session_id);
-        context.forward_session_tail(params.session_id, receiver);
-        self.replay_connection_failures(context, params.session_id);
+        context.register_session_subscription(params.session);
+        context.forward_session_tail(params.session, receiver);
+        self.replay_connection_failures(context, params.session);
         Ok(EventsSubscribeResult {
             live: true,
             ..result
@@ -724,7 +724,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::EventReadParams,
     ) -> Result<cookie_agent_protocol::EventReadResult> {
         self.engine
-            .read_event(params.session_id, params.seq)
+            .read_event(params.session, params.seq)
             .map(|event| cookie_agent_protocol::EventReadResult { event })
             .map_err(protocol_fault)
     }
@@ -735,7 +735,7 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionSelectModelResult> {
         self.engine
-            .select_model(params.session_id, params.selection, context.client_origin())
+            .select_model(params.session, params.selection, context.client_origin())
             .await
             .map(|changed| cookie_agent_protocol::SessionSelectModelResult { changed })
             .map_err(protocol_fault)
@@ -748,10 +748,10 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::EventsUnsubscribeResult> {
         // The forwarder goes first so nothing more for the session reaches
         // the connection, then the engine forgets the tail.
-        let forwarded = context.unregister_session_subscription(params.session_id);
+        let forwarded = context.unregister_session_subscription(params.session);
         let tailed = self
             .engine
-            .unsubscribe(params.session_id, TailOwner(context.connection_id()));
+            .unsubscribe(params.session, TailOwner(context.connection_id()));
         Ok(cookie_agent_protocol::EventsUnsubscribeResult {
             unsubscribed: forwarded || tailed,
         })
@@ -771,7 +771,7 @@ impl ServerProtocol for Server {
     async fn list_approvals(&self, params: ApprovalListParams) -> Result<ApprovalListResult> {
         Ok(self
             .engine
-            .list_approvals(params.root_session_id, params.status)
+            .list_approvals(params.session, params.status)
             .map_err(protocol_fault)?)
     }
 
@@ -828,8 +828,8 @@ impl ServerProtocol for Server {
         let attachment = self
             .engine
             .attach_runtime(
-                params.session_id,
-                params.runtime_id.as_str(),
+                params.session,
+                params.runtime.as_str(),
                 params.capability.as_ref().map(CapabilityName::as_str),
                 params.workspace.map(std::path::PathBuf::from),
                 context.client_origin(),
@@ -838,7 +838,7 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)?;
         let runtimes = self
             .engine
-            .session_runtimes(params.session_id)
+            .session_runtimes(params.session)
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::SessionRuntimeAttachResult {
             attachment,
@@ -852,12 +852,12 @@ impl ServerProtocol for Server {
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionRuntimeDetachResult> {
         self.engine
-            .detach_runtime(params.session_id, params.name, context.client_origin())
+            .detach_runtime(params.session, params.name, context.client_origin())
             .await
             .map_err(protocol_fault)?;
         let runtimes = self
             .engine
-            .session_runtimes(params.session_id)
+            .session_runtimes(params.session)
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::SessionRuntimeDetachResult { runtimes })
     }
@@ -1013,7 +1013,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::SessionProjectSetParams,
     ) -> Result<cookie_agent_protocol::SessionProjectSetResult> {
         self.engine
-            .set_session_project(params.session_id, params.project)
+            .set_session_project(params.session, params.project)
             .await
             .map(|session| cookie_agent_protocol::SessionProjectSetResult { session })
             .map_err(protocol_fault)
@@ -1097,7 +1097,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::NotificationsUnsubscribeParams,
     ) -> Result<cookie_agent_protocol::NotificationsUnsubscribeResult> {
         self.push
-            .unsubscribe(&params.id)
+            .unsubscribe(&params.notification)
             .map(|()| cookie_agent_protocol::NotificationsUnsubscribeResult {})
             .map_err(|error| RpcFault::push(error).into())
     }
@@ -1107,7 +1107,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::NotificationsTestParams,
     ) -> Result<cookie_agent_protocol::NotificationsTestResult> {
         self.push
-            .test(&params.id)
+            .test(&params.notification)
             .await
             .map_err(|error| RpcFault::push(error).into())
     }
@@ -1149,7 +1149,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::CronDeleteParams,
     ) -> Result<cookie_agent_protocol::CronDeleteResult> {
         self.engine
-            .delete_cron(params.id)
+            .delete_cron(params.cron)
             .await
             .map(|()| cookie_agent_protocol::CronDeleteResult {})
             .map_err(protocol_fault)
@@ -1160,7 +1160,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::CronRunParams,
     ) -> Result<cookie_agent_protocol::CronRunResult> {
         self.engine
-            .run_cron(params.id)
+            .run_cron(params.cron)
             .await
             .map_err(protocol_fault)
     }
@@ -1225,7 +1225,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::WebhookDeleteParams,
     ) -> Result<cookie_agent_protocol::WebhookDeleteResult> {
         self.engine
-            .delete_webhook(params.id)
+            .delete_webhook(params.webhook)
             .await
             .map(|()| cookie_agent_protocol::WebhookDeleteResult {})
             .map_err(protocol_fault)
@@ -1236,7 +1236,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::WebhookRotateParams,
     ) -> Result<cookie_agent_protocol::WebhookResult> {
         self.engine
-            .rotate_webhook(params.id, params.what)
+            .rotate_webhook(params.webhook, params.what)
             .await
             .map_err(protocol_fault)
     }
@@ -1246,7 +1246,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::WebhookSecretParams,
     ) -> Result<cookie_agent_protocol::WebhookSecretResult> {
         self.engine
-            .webhook_secret(&params.id)
+            .webhook_secret(&params.webhook)
             .map(|secret| cookie_agent_protocol::WebhookSecretResult { secret })
             .map_err(protocol_fault)
     }
@@ -1635,7 +1635,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::AcpCheckResult> {
         Ok(self
             .engine
-            .check_acp_agent(&params.runtime_id, &params.agent)
+            .check_acp_agent(&params.runtime, &params.agent)
             .await)
     }
 
@@ -1668,7 +1668,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::RuntimesListResult> {
         let session = self
             .engine
-            .session_meta(params.session_id)
+            .session_meta(params.session)
             .map_err(protocol_fault)?;
         let mut attachments = self.attachments_of(&session)?;
         attachments.extend(session.delegated_attachments);
@@ -1685,7 +1685,7 @@ impl ServerProtocol for Server {
         let instance = self
             .engine
             .reconnect_runtime(
-                params.runtime_id.as_str(),
+                params.runtime.as_str(),
                 params.capability.as_ref().map(CapabilityName::as_str),
                 params.workspace.map(std::path::PathBuf::from),
             )
@@ -1711,10 +1711,10 @@ impl ServerProtocol for Server {
             )));
         }
         self.engine
-            .connect_runtime(params.runtime_id.as_str())
+            .connect_runtime(params.runtime.as_str())
             .await
             .map_err(protocol_fault)?;
-        self.connect_result(&params.runtime_id)
+        self.connect_result(&params.runtime)
     }
 
     async fn disconnect_runtime(
@@ -1722,10 +1722,10 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::RuntimesConnectParams,
     ) -> Result<cookie_agent_protocol::RuntimesConnectResult> {
         self.engine
-            .disconnect_runtime(params.runtime_id.as_str(), params.session)
+            .disconnect_runtime(params.runtime.as_str(), params.session)
             .await
             .map_err(protocol_fault)?;
-        self.connect_result(&params.runtime_id)
+        self.connect_result(&params.runtime)
     }
 
     async fn list_runtime_agents(
@@ -1733,7 +1733,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::RuntimesAgentsListParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult> {
         Ok(cookie_agent_protocol::RuntimesAgentsResult {
-            agents: self.engine.runtime_agent_declarations(&params.runtime_id),
+            agents: self.engine.runtime_agent_declarations(&params.runtime),
         })
     }
 
@@ -1742,7 +1742,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::RuntimesAgentsSetParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult> {
         self.engine
-            .set_runtime_agent(params.runtime_id, params.agent, params.definition)
+            .set_runtime_agent(params.runtime, params.agent, params.definition)
             .await
             .map(|agents| cookie_agent_protocol::RuntimesAgentsResult { agents })
             .map_err(protocol_fault)
@@ -1753,7 +1753,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::RuntimesAgentsRemoveParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsResult> {
         self.engine
-            .remove_runtime_agent(params.runtime_id, params.agent)
+            .remove_runtime_agent(params.runtime, params.agent)
             .await
             .map(|agents| cookie_agent_protocol::RuntimesAgentsResult { agents })
             .map_err(protocol_fault)
@@ -1764,7 +1764,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::RuntimesAgentsRenameParams,
     ) -> Result<cookie_agent_protocol::RuntimesAgentsRenameResult> {
         self.engine
-            .rename_runtime_agent(params.runtime_id, params.agent, params.new_agent)
+            .rename_runtime_agent(params.runtime, params.agent, params.new_agent)
             .await
             .map(|(agents, moved, stale_templates)| {
                 cookie_agent_protocol::RuntimesAgentsRenameResult {
@@ -1791,7 +1791,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::SessionBackgroundListParams,
     ) -> Result<cookie_agent_protocol::SessionBackgroundListResult> {
         Ok(cookie_agent_protocol::SessionBackgroundListResult {
-            calls: self.engine.background_calls(params.session_id),
+            calls: self.engine.background_calls(params.session),
         })
     }
 
@@ -1801,7 +1801,7 @@ impl ServerProtocol for Server {
         _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionBackgroundStopResult> {
         self.engine
-            .stop_background_as_user(params.session_id, &params.job)
+            .stop_background_as_user(params.session, &params.job)
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::SessionBackgroundStopResult {})
@@ -1812,7 +1812,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::SessionBackgroundForgetParams,
     ) -> Result<cookie_agent_protocol::SessionBackgroundForgetResult> {
         self.engine
-            .forget_agent_command(params.session_id, &params.job)
+            .forget_agent_command(params.session, &params.job)
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::SessionBackgroundForgetResult {})
@@ -1825,7 +1825,7 @@ impl ServerProtocol for Server {
     }
 
     async fn add_mcp_server(&self, params: McpServerAddParams) -> Result<McpServerMutationResult> {
-        match table_runtime(params.runtime_id) {
+        match table_runtime(params.runtime) {
             Some(runtime) => {
                 self.engine
                     .add_runtime_mcp_server(runtime, params.name, params.definition)
@@ -1845,7 +1845,7 @@ impl ServerProtocol for Server {
         &self,
         params: McpServerEditParams,
     ) -> Result<McpServerMutationResult> {
-        match table_runtime(params.runtime_id) {
+        match table_runtime(params.runtime) {
             Some(runtime) => {
                 self.engine
                     .edit_runtime_mcp_server(runtime, params.name, params.definition)
@@ -1865,7 +1865,7 @@ impl ServerProtocol for Server {
         &self,
         params: McpServerNameParams,
     ) -> Result<McpServerMutationResult> {
-        match table_runtime(params.runtime_id) {
+        match table_runtime(params.runtime) {
             Some(runtime) => {
                 self.engine
                     .remove_runtime_mcp_server(runtime, params.name)
@@ -1882,7 +1882,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::McpServerRenameParams,
     ) -> Result<McpServerMutationResult> {
         self.engine
-            .rename_mcp_server(params.runtime_id, params.name, params.new_name)
+            .rename_mcp_server(params.runtime, params.name, params.new_name)
             .await
             .map(|server| McpServerMutationResult { server })
             .map_err(protocol_fault)
@@ -1892,7 +1892,7 @@ impl ServerProtocol for Server {
         &self,
         params: McpServerSetEnabledParams,
     ) -> Result<McpServerMutationResult> {
-        match table_runtime(params.runtime_id) {
+        match table_runtime(params.runtime) {
             Some(runtime) => {
                 self.engine
                     .set_runtime_mcp_server_enabled(runtime, params.name, params.enabled)
@@ -1913,7 +1913,7 @@ impl ServerProtocol for Server {
         params: McpServerReconnectParams,
     ) -> Result<McpServerMutationResult> {
         let runtime_id = params
-            .runtime_id
+            .runtime
             .as_ref()
             .map_or(cookie_agent_protocol::RuntimeId::GLOBAL, |id| id.as_str());
         self.engine
@@ -1943,7 +1943,7 @@ impl ServerProtocol for Server {
             .engine
             .begin_upload_of_kind(
                 context.connection_id(),
-                params.session_id,
+                params.session,
                 params.byte_length,
                 params.filename,
                 params.kind,
@@ -1999,7 +1999,7 @@ impl ServerProtocol for Server {
                 context.connection_id(),
                 params.byte_length,
                 &params.media_type,
-                params.session_id,
+                params.session,
             )
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::SpeechTranscribeBeginResult {
@@ -2073,7 +2073,7 @@ impl ServerProtocol for Server {
         let (data, total_bytes, media_type) = self
             .engine
             .read_artifact_range(
-                params.session_id,
+                params.session,
                 &params.sha256,
                 params.path.as_deref(),
                 params.offset,
@@ -2303,7 +2303,7 @@ impl ServerProtocol for Server {
     ) -> Result<cookie_agent_protocol::FolderManifestResult> {
         let manifest = self
             .engine
-            .artifact_manifest(params.session_id, &params.sha256)
+            .artifact_manifest(params.session, &params.sha256)
             .await
             .map_err(protocol_fault)?;
         Ok(cookie_agent_protocol::FolderManifestResult::of(
@@ -2316,7 +2316,7 @@ impl ServerProtocol for Server {
         params: cookie_agent_protocol::ArtifactThumbnailParams,
     ) -> Result<cookie_agent_protocol::AssetThumbnailResult> {
         self.engine
-            .artifact_thumbnail(params.session_id, &params.sha256)
+            .artifact_thumbnail(params.session, &params.sha256)
             .await
             .map_err(protocol_fault)
     }
@@ -2529,7 +2529,7 @@ fn count_view_events(
     if !page.has_more || params.cursor.unwrap_or(0) != 0 {
         return Ok(page);
     }
-    let view_events = engine.view_event_count(params.session_id, params.view)?;
+    let view_events = engine.view_event_count(params.session, params.view)?;
     Ok(EventsSubscribeResult {
         view_events: Some(view_events),
         ..page
@@ -2547,7 +2547,7 @@ impl Server {
         use cookie_agent_engine::{ContentEntry, ContentStore};
         let (store, sha256, name) = match target {
             cookie_agent_protocol::ContentTarget::Artifact {
-                session_id,
+                session: session_id,
                 sha256,
                 name,
             } => {

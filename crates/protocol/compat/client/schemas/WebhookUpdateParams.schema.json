@@ -446,13 +446,6 @@
         "null"
       ]
     },
-    "id": {
-      "description": "A webhook's ID: eight lowercase ASCII letters and digits.",
-      "maxLength": 8,
-      "minLength": 1,
-      "pattern": "^[a-z0-9]{8}$",
-      "type": "string"
-    },
     "max_concurrent": {
       "format": "int64",
       "type": [
@@ -528,10 +521,17 @@
           "type": "null"
         }
       ]
+    },
+    "webhook": {
+      "description": "A webhook's ID: eight lowercase ASCII letters and digits.",
+      "maxLength": 8,
+      "minLength": 1,
+      "pattern": "^[a-z0-9]{8}$",
+      "type": "string"
     }
   },
   "required": [
-    "id"
+    "webhook"
   ],
   "title": "WebhookUpdateParams",
   "type": "object"

@@ -659,7 +659,7 @@ async fn agent_presets_materialize_effective_registries_and_persist_selection() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: created.session_id,
+                session: created.session_id,
                 client_run_id: ClientRunId::new("unavailable-preset-agent").expect("run ID"),
                 selection: RunSelection {
                     preset: Some("no-root".into()),
@@ -747,7 +747,7 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("shared-before-preset").expect("run ID"),
                 selection: shared_selection.clone(),
                 content: "complete the shared run".into(),
@@ -767,7 +767,7 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("preset-delegation-run").expect("run ID"),
                 selection: preset_selection,
                 content: "delegate after switching presets".into(),
@@ -971,7 +971,7 @@ async fn history_selections_fall_back_best_effort_and_explicit_ones_stay_strict(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("explicit-missing-agent").expect("run ID"),
                 selection: gone_agent,
                 content: "explicit".into(),

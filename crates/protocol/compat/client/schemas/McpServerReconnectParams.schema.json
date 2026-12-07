@@ -6,7 +6,7 @@
     "name": {
       "type": "string"
     },
-    "runtime_id": {
+    "runtime": {
       "description": "The hosting runtime; `global` when absent.",
       "maxLength": 32,
       "minLength": 1,

@@ -78,7 +78,7 @@ async fn approval_batch_blocks_auto_allowed_tools_and_serializes_asks() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("approval-batch").expect("client run ID"),
                 selection,
                 content: "run approval batch".into(),
@@ -206,7 +206,7 @@ async fn cancellation_during_approval_terminates_batch_without_execution() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("approval-cancellation").expect("client run ID"),
                 selection,
                 content: "start approval batch".into(),
@@ -282,7 +282,7 @@ async fn internal_agent_ask_transaction_persists_escalation_and_pending_approval
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("ask-transaction")
                     .expect("run ID"),
                 selection,
@@ -407,7 +407,7 @@ async fn tool_output_is_subscribable_while_the_call_awaits_approval() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("output-before-approval").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -466,7 +466,7 @@ async fn overlay_epoch_change_rejects_pending_tree_grant_commit() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("overlay-epoch").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -498,7 +498,7 @@ async fn overlay_epoch_change_rejects_pending_tree_grant_commit() {
         .engine
         .approval_respond(
             ApprovalRespondParams {
-                session_id: session.session_id,
+                session: session.session_id,
                 approval_id: approval.request.approval_id(),
                 request_revision,
                 operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -627,7 +627,7 @@ async fn repeated_approvals_build_one_append_only_reviewer_conversation() {
     let start = |engine: &crate::Engine, key: &str, text: &str| {
         let params = RunStartParams {
             reset_fallback: false,
-            session_id: session.session_id,
+            session: session.session_id,
             client_run_id: ClientRunId::new(key).expect("run ID"),
             selection: selection.clone(),
             content: text.to_owned().into(),
@@ -875,7 +875,7 @@ async fn a_failed_first_review_is_read_on_from_rather_than_passed_over_again() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("failing").expect("run ID"),
                 selection,
                 content: "three writes".to_owned().into(),
@@ -989,7 +989,7 @@ async fn a_failed_first_reviews_turn_does_not_outlive_a_revert_and_a_reopen() {
                 .start_run(
                     RunStartParams {
                         reset_fallback: false,
-                        session_id: session,
+                        session: session,
                         client_run_id: ClientRunId::new(id).expect("run ID"),
                         selection,
                         content: content.to_owned().into(),
@@ -1087,7 +1087,7 @@ async fn ask_permission_mode_escalates_without_starting_internal_approval_agent(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("ask-mode").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -1151,7 +1151,7 @@ async fn the_user_window_starts_at_the_escalation() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("approval-window").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -1255,7 +1255,7 @@ async fn yolo_permission_mode_durably_approves_and_executes_without_escalation()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("yolo-mode")
                     .expect("run ID"),
                 selection,
@@ -1351,7 +1351,7 @@ async fn auto_approve_n_rejects_classifier_escalation_with_feedback_without_prom
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("auto-n-mode").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -1451,7 +1451,7 @@ async fn auto_approve_y_approves_classifier_escalation_once_without_prompting() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("auto-y-mode").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -1538,7 +1538,7 @@ async fn auto_approve_y_rechecks_identical_calls_without_creating_a_tree_grant()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("auto-y-identical-calls").expect("run ID"),
                 selection,
                 content: "request two identical writes".into(),
@@ -1648,7 +1648,7 @@ async fn auto_approve_n_and_y_preserve_classifier_allow_and_deny() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!(
                         "mode-agent-{mode:?}-{should_execute}"
                     ))
@@ -1727,7 +1727,7 @@ async fn yolo_permission_mode_does_not_override_hard_deny_rules() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("yolo-deny")
                     .expect("run ID"),
                 selection,
@@ -1803,7 +1803,7 @@ async fn yolo_permission_mode_still_triggers_the_doom_loop_guard() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("yolo-doom-loop")
                     .expect("run ID"),
                 selection,
@@ -1874,7 +1874,7 @@ async fn permission_mode_change_applies_to_the_next_operation_only() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("live-mode-change")
                     .expect("run ID"),
                 selection,
@@ -1966,7 +1966,7 @@ async fn malformed_internal_approval_output_falls_back_to_escalation_transaction
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("malformed-approval")
                     .expect("run ID"),
                 selection,
@@ -2021,7 +2021,7 @@ async fn internal_agent_ask_escalates_to_user_approval_then_executes_tool() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("approval-e2e")
                     .expect("run ID"),
                 selection,
@@ -2110,7 +2110,7 @@ async fn session_resume_does_not_sweep_approvals_of_a_live_running_run() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("live-resume").expect("run ID"),
                 selection,
                 content: "request the write tool".to_owned().into(),
@@ -2358,7 +2358,7 @@ async fn finalized_approval_during_internal_evaluation_yields_clean_denial() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("late-evaluation").expect("run ID"),
                 selection,
                 content: "request the write tool".to_owned().into(),
@@ -2481,7 +2481,7 @@ async fn escalated_approval_finalized_externally_still_wakes_the_waiter() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("terminal-race").expect("run ID"),
                 selection,
                 content: "request the write tool".to_owned().into(),
@@ -2583,7 +2583,7 @@ async fn built_in_approval_agent_request_inherits_the_parent_run_output_cap() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("inherited-output-cap").expect("run ID"),
                 selection,
                 content: "request the write tool".to_owned().into(),
@@ -2654,7 +2654,7 @@ async fn a_failed_review_escalates_under_auto_approve_y_and_is_rejected_under_n(
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new("failed-review").expect("run ID"),
                     selection,
                     content: "request the write tool".into(),
@@ -2718,7 +2718,7 @@ async fn a_reviewer_denial_names_the_reviewer() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("reviewer-denial").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),
@@ -2788,7 +2788,7 @@ async fn the_permission_mode_survives_a_restart() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("mode-restart").expect("run ID"),
                 selection,
                 content: "request the write tool".into(),

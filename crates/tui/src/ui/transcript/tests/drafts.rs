@@ -536,7 +536,7 @@ async fn new_from_delegated_session_renders_and_submits_root_agent_candidates() 
     assert_eq!(
         request["params"]["runtimes"],
         serde_json::json!([{
-            "runtime_id": "client_laptop",
+            "runtime": "client_laptop",
             "capability": "coding",
             "workspace": "/home/me/repo",
         }])
@@ -551,7 +551,7 @@ async fn a_chosen_runtime_attaches_its_own_workspace_capability() {
     app.client_capability = Some(shell());
     // Without a chosen runtime, `local`'s `coding` serves the directory.
     let local = app.default_coding_runtime().expect("default runtime");
-    assert_eq!(local.runtime_id.as_str(), "local");
+    assert_eq!(local.runtime.as_str(), "local");
     assert_eq!(
         local.capability,
         Some(cookie_agent_protocol::CapabilityName::coding())
@@ -559,7 +559,7 @@ async fn a_chosen_runtime_attaches_its_own_workspace_capability() {
 
     app.client_runtime = Some("laptop".into());
     let chosen = app.default_coding_runtime().expect("chosen runtime");
-    assert_eq!(chosen.runtime_id.as_str(), "laptop");
+    assert_eq!(chosen.runtime.as_str(), "laptop");
     assert_eq!(chosen.capability, Some(shell()));
     assert_eq!(chosen.workspace.as_deref(), Some("/home/me/repo"));
 

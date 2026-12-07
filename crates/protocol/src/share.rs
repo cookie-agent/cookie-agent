@@ -195,7 +195,7 @@ pub struct ForwardShareResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionShareCreateParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// Who the link is for; [`SHARE_DEFAULT_LABEL`] when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
@@ -209,7 +209,7 @@ pub struct SessionShareCreateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionShareUpdateParams {
-    pub id: ShareId,
+    pub share: ShareId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = SHARE_LABEL_MAX_BYTES))]
     pub label: Option<String>,
@@ -228,7 +228,7 @@ pub struct SessionShareResult {
 /// 1.88.0): a client with this in its hello is a guest in one session.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct GuestHello {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub label: String,
     pub can_send: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -328,7 +328,7 @@ pub struct ShareCreateResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShareUpdateParams {
-    pub id: ShareId,
+    pub share: ShareId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = crate::TITLE_MAX_CHARS))]
     pub title: Option<String>,
@@ -345,7 +345,7 @@ pub struct ShareUpdateResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShareRevokeParams {
-    pub id: ShareId,
+    pub share: ShareId,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

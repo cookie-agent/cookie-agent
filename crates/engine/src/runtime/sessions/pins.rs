@@ -11,7 +11,7 @@ impl Engine {
     /// `session.pin.set`: pins or unpins the root sessions it names, tells
     /// every client of those that changed, and says which it left.
     pub fn set_session_pinned(&self, params: SessionPinSetParams) -> SessionPinSetResult {
-        let (roots, skipped) = self.root_sessions_among(params.session_ids);
+        let (roots, skipped) = self.root_sessions_among(params.sessions);
         let changed = self.inner.store.set_pinned(&roots, params.pinned);
         for root in &changed {
             self.inner.store.announce_live_waiting(*root);

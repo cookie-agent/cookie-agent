@@ -1080,7 +1080,7 @@ fn parse_permission_mode(code: &str) -> Option<PermissionMode> {
 
 /// Whether `update` changes anything.
 pub fn update_changes_anything(update: &WebhookUpdateParams) -> bool {
-    *update != WebhookUpdateParams::new(update.id.clone())
+    *update != WebhookUpdateParams::new(update.webhook.clone())
 }
 
 /// When `at` is, to the minute, in `zone`; the same reading cron uses.

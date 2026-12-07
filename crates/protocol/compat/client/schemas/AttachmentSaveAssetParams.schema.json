@@ -33,13 +33,13 @@
       "default": "session",
       "description": "The session tree's own (the default), or the project's."
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "model_turn_seq",
     "content_index",
     "ordinal"

@@ -225,7 +225,7 @@ async fn a_daemon_on_another_machine_gets_a_dial_in_runtime_for_the_directory() 
         .create_session(cookie_agent_protocol::SessionCreateParams {
             cwd: Some(directory.clone()),
             runtimes: Some(vec![cookie_agent_protocol::RuntimeAttachRequest {
-                runtime_id: cookie_agent_protocol::RuntimeId::new(own).unwrap(),
+                runtime: cookie_agent_protocol::RuntimeId::new(own).unwrap(),
                 capability: Some(cookie_agent_protocol::CapabilityName::coding()),
                 workspace: Some(directory.clone()),
             }]),

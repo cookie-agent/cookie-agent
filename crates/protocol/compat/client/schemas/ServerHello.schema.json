@@ -131,13 +131,13 @@
         "label": {
           "type": "string"
         },
-        "session_id": {
+        "session": {
           "format": "uuid",
           "type": "string"
         }
       },
       "required": [
-        "session_id",
+        "session",
         "label",
         "can_send"
       ],

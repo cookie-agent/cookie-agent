@@ -987,7 +987,7 @@ impl App {
         self.spawn_rpc(async move {
             let connected = client
                 .connect_runtime(RuntimesConnectParams {
-                    runtime_id: runtime.clone(),
+                    runtime: runtime.clone(),
                     session: None,
                 })
                 .await

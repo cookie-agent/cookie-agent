@@ -61,7 +61,7 @@ pub(crate) async fn skills_with(
     match command {
         SkillsCommand::List => {
             let skills = client
-                .list_skills(SkillsListParams { session_id: None })
+                .list_skills(SkillsListParams { session: None })
                 .await
                 .context("skills.list failed")?
                 .skills;

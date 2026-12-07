@@ -367,7 +367,7 @@ shutdown_grace_ms = 2000
             .engine
             .start_run(
                 RunStartParams {
-                    session_id: session,
+                    session: session,
                     client_run_id: ClientRunId::new(uuid::Uuid::now_v7().to_string())
                         .expect("client run ID"),
                     selection: Self::selection(),
@@ -1464,7 +1464,7 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     let saved = fixture
         .engine
         .save_attachment_asset(cookie_agent_protocol::AttachmentSaveAssetParams {
-            session_id: session,
+            session: session,
             model_turn_seq,
             content_index: 0,
             ordinal: 0,
@@ -1783,7 +1783,7 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
     fixture
         .engine
         .decide_attachment(cookie_agent_protocol::AttachmentDecideParams {
-            session_id: session,
+            session: session,
             model_turn_seq: secret_turn,
             content_index: 0,
             ordinal: 0,
@@ -1803,7 +1803,7 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
         fixture
             .engine
             .decide_attachment(cookie_agent_protocol::AttachmentDecideParams {
-                session_id: session,
+                session: session,
                 model_turn_seq: secret_turn,
                 content_index: 0,
                 ordinal: 0,

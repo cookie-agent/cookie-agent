@@ -97,7 +97,7 @@ pub async fn transcribe(
         .begin_transcription(SpeechTranscribeBeginParams {
             byte_length: bytes.len() as u64,
             media_type: media_type.to_owned(),
-            session_id,
+            session: session_id,
         })
         .await?;
     let id = started.transcription_id;

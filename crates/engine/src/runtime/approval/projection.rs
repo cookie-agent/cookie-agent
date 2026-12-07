@@ -295,13 +295,13 @@ impl Engine {
         &self,
         params: ApprovalRespondParams,
     ) -> Result<ApprovalRespondResult, EngineError> {
-        let projection = self.inner.store.get(params.session_id)?;
+        let projection = self.inner.store.get(params.session)?;
         let state = projection.log.state();
         if let Some(recorded) = state.response(&params.client_response_id) {
             let (recorded_approval_id, recorded_decision, recorded_feedback) =
                 (recorded.approval_id, recorded.decision, &recorded.feedback);
             let Some((request, _)) =
-                approval_with_run(&projection.log, params.session_id, recorded_approval_id)?
+                approval_with_run(&projection.log, params.session, recorded_approval_id)?
             else {
                 return Err(approval_response_failure(
                     &params,
@@ -328,7 +328,7 @@ impl Engine {
         }
 
         let Some((record, record_run)) =
-            approval_with_run(&projection.log, params.session_id, params.approval_id)?
+            approval_with_run(&projection.log, params.session, params.approval_id)?
         else {
             return Err(approval_response_failure(
                 &params,
@@ -349,14 +349,14 @@ impl Engine {
         let run_id = record_run.ok_or(EngineError::ApprovalConflict)?;
         if approval_deadline_exhausted(approval_constraints(&record.request).expires_at) {
             self.approval_terminal_direct(
-                params.session_id,
+                params.session,
                 run_id,
                 params.approval_id,
                 ApprovalTerminal::Expired,
             )?;
             let current = approval_with_run(
-                &self.inner.store.get(params.session_id)?.log,
-                params.session_id,
+                &self.inner.store.get(params.session)?.log,
+                params.session,
                 params.approval_id,
             )?
             .map(|(record, _)| record);
@@ -424,7 +424,7 @@ impl Engine {
                 .pending
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get(&(params.session_id, params.approval_id))
+                .get(&(params.session, params.approval_id))
                 .map(|pending| pending.permission_overlay_epoch)
                 .ok_or(EngineError::ApprovalConflict)?;
             if pending_epoch != state.permission_overlay_epoch() {
@@ -436,7 +436,7 @@ impl Engine {
             }
         }
         self.append_direct(
-            params.session_id,
+            params.session,
             Some(run_id),
             crate::runtime::event_origin("user"),
             Event::approval_step(
@@ -449,7 +449,7 @@ impl Engine {
                 },
             ),
         )?;
-        let root = root_id(&projection.meta.origin, params.session_id);
+        let root = root_id(&projection.meta.origin, params.session);
         let grant = if params.decision == ApprovalUserDecision::ApproveTree {
             let grant = TreeApprovalGrant {
                 grant_id: cookie_agent_protocol::TreeApprovalGrantId::new_v7(),
@@ -470,7 +470,7 @@ impl Engine {
         };
         if let Some(grant) = &grant {
             self.append_direct(
-                params.session_id,
+                params.session,
                 Some(run_id),
                 crate::runtime::event_origin("engine:approvals"),
                 Event::TreeApprovalGrantCommitted {
@@ -502,7 +502,7 @@ impl Engine {
             ),
         };
         self.append_direct(
-            params.session_id,
+            params.session,
             Some(run_id),
             crate::runtime::event_origin("engine:approvals"),
             Event::approval_finalized(
@@ -524,7 +524,7 @@ impl Engine {
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&(params.session_id, params.approval_id))
+            .remove(&(params.session, params.approval_id))
         {
             let _ = pending.sender.send(ApprovalOutcome {
                 approved,
@@ -536,8 +536,8 @@ impl Engine {
             });
         }
         let (approval, _) = approval_with_run(
-            &self.inner.store.get(params.session_id)?.log,
-            params.session_id,
+            &self.inner.store.get(params.session)?.log,
+            params.session,
             params.approval_id,
         )?
         .ok_or(EngineError::ApprovalConflict)?;
@@ -552,7 +552,7 @@ impl Engine {
         params: ApprovalRespondParams,
         invalidation: PreparedApprovalInvalidation,
     ) -> Result<ApprovalRespondResult, EngineError> {
-        let projection = self.inner.store.get(params.session_id)?;
+        let projection = self.inner.store.get(params.session)?;
         if projection
             .log
             .state()
@@ -562,7 +562,7 @@ impl Engine {
             return self.approval_respond_direct(params);
         }
         let Some((record, record_run)) =
-            approval_with_run(&projection.log, params.session_id, params.approval_id)?
+            approval_with_run(&projection.log, params.session, params.approval_id)?
         else {
             return Err(approval_response_failure(
                 &params,
@@ -599,7 +599,7 @@ impl Engine {
             }
         };
         self.append_direct(
-            params.session_id,
+            params.session,
             Some(run_id),
             crate::runtime::event_origin("engine:approvals"),
             Event::approval_finalized(
@@ -613,7 +613,7 @@ impl Engine {
             .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&(params.session_id, params.approval_id))
+            .remove(&(params.session, params.approval_id))
         {
             let _ = pending.sender.send(ApprovalOutcome {
                 approved: false,
@@ -629,8 +629,8 @@ impl Engine {
             });
         }
         let current = approval_with_run(
-            &self.inner.store.get(params.session_id)?.log,
-            params.session_id,
+            &self.inner.store.get(params.session)?.log,
+            params.session,
             params.approval_id,
         )?
         .map(|(record, _)| record);
@@ -739,7 +739,7 @@ pub(in crate::runtime) fn approval_response_failure(
 ) -> EngineError {
     EngineError::ApprovalResponse(Box::new(ApprovalRespondFailure {
         code,
-        session_id: params.session_id,
+        session_id: params.session,
         approval_id: params.approval_id,
         client_response_id: params.client_response_id.to_string(),
         current_status: current.map(|record| record.status),

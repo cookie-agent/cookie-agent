@@ -443,7 +443,7 @@ pub(crate) async fn run_webhook_with<I: MemoryIo>(
             };
             let tested = client
                 .test_webhook(WebhookTestParams {
-                    id: id.clone(),
+                    webhook: id.clone(),
                     body,
                     content_type,
                     headers,
@@ -538,7 +538,7 @@ impl HookNames {
             }
             if let Ok(got) = client
                 .get_session(SessionGetParams {
-                    session_id: session,
+                    session: session,
                 })
                 .await
                 && let Some(title) = got.session.title
@@ -665,7 +665,7 @@ fn show_lines(hook: &Webhook, url: &str, names: &HookNames, zone: &TimeZone) -> 
 async fn is_subagent(client: &Client, session: SessionId) -> anyhow::Result<bool> {
     let got = client
         .get_session(SessionGetParams {
-            session_id: session,
+            session: session,
         })
         .await
         .map_err(anyhow::Error::new)

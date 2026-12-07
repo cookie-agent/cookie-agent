@@ -331,18 +331,18 @@
   "additionalProperties": false,
   "description": "Change a job. Only the members present change; `null` clears an\noptional one. A new schedule or enabling the job computes its next fire\nfrom now; enabling it also resets its failure count.",
   "properties": {
-    "enabled": {
-      "type": [
-        "boolean",
-        "null"
-      ]
-    },
-    "id": {
+    "cron": {
       "description": "A cron job's ID: eight lowercase ASCII letters and digits.",
       "maxLength": 8,
       "minLength": 1,
       "pattern": "^[a-z0-9]{8}$",
       "type": "string"
+    },
+    "enabled": {
+      "type": [
+        "boolean",
+        "null"
+      ]
     },
     "max_consecutive_failures": {
       "format": "uint32",
@@ -428,7 +428,7 @@
     }
   },
   "required": [
-    "id"
+    "cron"
   ],
   "title": "CronUpdateParams",
   "type": "object"

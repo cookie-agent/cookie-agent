@@ -138,7 +138,7 @@ impl Workspace {
                 .into_iter()
                 .map(|request| {
                     let workspace = request.workspace.filter(|workspace| !workspace.is_empty());
-                    (request.runtime_id, workspace)
+                    (request.runtime, workspace)
                 })
                 .collect()
         })

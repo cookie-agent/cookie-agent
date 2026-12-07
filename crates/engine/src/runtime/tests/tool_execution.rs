@@ -44,7 +44,7 @@ async fn normalized_tool_call_name_is_refused_before_execution() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("normalized-alias").expect("client run id"),
                 selection,
                 content: "call the aliased tool".into(),
@@ -189,7 +189,7 @@ async fn parallel_tools_start_in_model_order_and_terminate_in_completion_order()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("parallel-order").expect("client run ID"),
                 selection,
                 content: "run the batch".into(),
@@ -355,7 +355,7 @@ async fn opt_out_completion_never_allocates_capture_files_or_waits_for_publicati
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("no-capture-page").unwrap(),
                 selection,
                 content: "read the page".into(),
@@ -459,7 +459,7 @@ async fn cancellation_after_successful_finalization_is_reconciled_at_terminal_co
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("commit-race").unwrap(),
                 selection: selection.clone(),
                 content: "finish then cancel".into(),
@@ -633,7 +633,7 @@ async fn plugin_named_output_contract_reaches_capture_manifest_and_model_history
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("plugin-named-output").unwrap(),
                 selection,
                 content: "produce named output".into(),
@@ -769,7 +769,7 @@ async fn cancelling_parallel_tools_terminates_every_started_call_once() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("parallel-cancellation").expect("client run ID"),
                 selection: selection.clone(),
                 content: "start cancellable tools".into(),
@@ -934,7 +934,7 @@ async fn same_file_write_and_edit_serialize_while_distinct_files_overlap() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("mutation-{suffix}"))
                         .expect("client run ID"),
                     selection,
@@ -1007,7 +1007,7 @@ async fn same_key_parallel_calls_prepare_as_batch_and_execute_in_call_order() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("batch-ordering").expect("client run ID"),
                 selection,
                 content: "run ordered batch".into(),
@@ -1069,7 +1069,7 @@ async fn named_output_streams_publish_readable_manifests_without_display_leaking
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new("named-output").unwrap(),
                     selection,
                     content: "produce output".into(),
@@ -1276,7 +1276,7 @@ async fn tool_before_hooks_run_only_after_permission_and_approval() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: denied_session.session_id,
+                session: denied_session.session_id,
                 client_run_id: ClientRunId::new("denied-hook").expect("run ID"),
                 selection: denied_selection,
                 content: "try denied write".into(),
@@ -1322,7 +1322,7 @@ async fn tool_before_hooks_run_only_after_permission_and_approval() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("{marker_name}-hook")).expect("run ID"),
                     selection,
                     content: "try approved write".into(),
@@ -1394,7 +1394,7 @@ async fn validated_tool_modification_reprepares_before_the_next_hook() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("validated-hook-chain").expect("run ID"),
                 selection,
                 content: "run write".into(),
@@ -1439,7 +1439,7 @@ async fn registered_external_tool_must_declare_resource_and_cannot_bypass_deny()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("zero-resource-run").expect("run ID"),
                 selection,
                 content: "attempt the write tool".into(),
@@ -1507,7 +1507,7 @@ async fn unconditional_tools_are_published_and_run_under_a_denying_agent() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("unconditional-run").expect("run ID"),
                 selection,
                 content: "call the unconditional tool".into(),
@@ -1577,7 +1577,7 @@ async fn tools_start_only_after_one_sync_covers_their_starts() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("sync-order").expect("client run ID"),
                 selection,
                 content: "run the tools".into(),

@@ -82,7 +82,7 @@ pub(super) async fn projects_client() -> (
             "features": []
         })),
         "session.project.set" => {
-            let session_id = params["session_id"].as_str().unwrap().parse().unwrap();
+            let session_id = params["session"].as_str().unwrap().parse().unwrap();
             let mut meta = titled_meta(session_id, "moved", 1);
             meta.project = params["project"]
                 .as_str()
@@ -194,7 +194,7 @@ async fn the_picker_moves_the_loaded_session_and_keeps_its_attachments() {
     let sent = requests(&recorded, "session.project.set");
     assert_eq!(
         sent,
-        [json!({"session_id": viewed.to_string(), "project": "api1"})]
+        [json!({"session": viewed.to_string(), "project": "api1"})]
     );
     assert_eq!(app.status, "Moved the session to api.");
     let line = bar(&mut app);

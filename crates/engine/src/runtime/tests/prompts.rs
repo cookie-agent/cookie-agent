@@ -57,7 +57,7 @@ async fn tool_prompt_sections_are_ordered_fingerprinted_and_frozen() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("tool-prompt-{index}")).unwrap(),
                     selection: selection.clone(),
                     content: input.into(),
@@ -206,7 +206,7 @@ async fn tool_prompt_sections_precede_skills_and_plugin_addenda() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("tool-prompt-order").unwrap(),
                 selection,
                 content: "check composition order".into(),
@@ -281,7 +281,7 @@ async fn one_runtime_gives_the_prompt_its_working_directory() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("working-directory").unwrap(),
                 selection,
                 content: "report the working directory".into(),
@@ -429,7 +429,7 @@ async fn invalid_tool_prompt_sections_fail_run_admission() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("tool-prompt-error-{name}")).unwrap(),
                     selection,
                     content: "must not reach the model".into(),
@@ -475,7 +475,7 @@ async fn invalid_tool_prompt_sections_fail_run_admission() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("tool-prompt-composed-limit").unwrap(),
                 selection,
                 content: "must not reach the model".into(),
@@ -667,7 +667,7 @@ async fn agent_document_can_opt_out_of_agent_md() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("agent-md-opt-out").unwrap(),
                 selection,
                 content: "run without AGENTS.md".into(),
@@ -721,7 +721,7 @@ async fn consecutive_root_runs_keep_the_agent_md_they_started_with() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("agent-md-first").unwrap(),
                 selection: selection.clone(),
                 content: "first agent-md run".into(),
@@ -738,7 +738,7 @@ async fn consecutive_root_runs_keep_the_agent_md_they_started_with() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("agent-md-second").unwrap(),
                 selection,
                 content: "second agent-md run".into(),
@@ -813,7 +813,7 @@ async fn root_run_persists_and_replays_agent_md_as_a_user_turn() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("agent-md-replay").unwrap(),
                 selection,
                 content: "run with AGENTS.md context".into(),

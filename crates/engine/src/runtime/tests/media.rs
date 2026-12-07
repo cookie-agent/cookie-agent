@@ -186,7 +186,7 @@ fn start(
 ) -> RunStartParams {
     RunStartParams {
         reset_fallback: false,
-        session_id: session,
+        session: session,
         client_run_id: ClientRunId::new(key).unwrap(),
         selection: selection.clone(),
         content,
@@ -860,9 +860,9 @@ async fn an_uploaded_image_reaches_the_model_forks_with_its_session_and_goes_aft
     let started = engine
         .submit_input(
             SessionSubmitInputParams {
-                session_id: session.session_id,
+                session: session.session_id,
                 content: with_file("what is this?", &artifact),
-                delivery: InputDelivery::Steer,
+                mode: InputDelivery::Steer,
                 selection: None,
                 client_run_id: ClientRunId::new("with-image").unwrap(),
                 reset_fallback: false,
@@ -921,7 +921,7 @@ async fn an_uploaded_image_reaches_the_model_forks_with_its_session_and_goes_aft
         .fork_session(session.session_id, tip, origin(), None)
         .await
         .unwrap()
-        .session_id;
+        .session;
     let root_path = engine
         .inner
         .artifacts

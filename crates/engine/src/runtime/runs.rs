@@ -107,7 +107,7 @@ impl Engine {
         params: RunStartParams,
         origin: EventOrigin,
     ) -> Result<RunStartResult, EngineError> {
-        let session = params.session_id;
+        let session = params.session;
         self.ensure_appendable(session)?;
         // A run that names no runtime for the session's ACP agent keeps the
         // one the session chose (a client older than client protocol

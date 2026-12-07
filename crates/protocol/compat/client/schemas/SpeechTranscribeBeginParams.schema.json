@@ -15,7 +15,7 @@
       "minLength": 1,
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "description": "The session dictated into, for the daemon's log only.",
       "format": "uuid",
       "type": [

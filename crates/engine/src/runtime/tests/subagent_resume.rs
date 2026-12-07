@@ -58,7 +58,7 @@ async fn terminal_child_resume_reuses_identity_refreshes_link_and_notifies_again
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-terminal-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "create a resumable child".into(),
@@ -166,7 +166,7 @@ async fn terminal_child_resume_reuses_identity_refreshes_link_and_notifies_again
         &fixture.engine,
         RunStartParams {
             reset_fallback: false,
-            session_id: parent.session_id,
+            session: parent.session_id,
             client_run_id: ClientRunId::new("resume-terminal-second").expect("run ID"),
             selection,
             content: "resume the existing child".into(),
@@ -376,7 +376,7 @@ async fn terminal_resume_obeys_the_same_background_slot_and_queue_accounting() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-resume-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "create the resume target".into(),
@@ -414,7 +414,7 @@ async fn terminal_resume_obeys_the_same_background_slot_and_queue_accounting() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-resume-second").expect("run ID"),
                 selection,
                 content: "fill the slot then resume the terminal child".into(),
@@ -536,7 +536,7 @@ async fn queued_terminal_resume_cancel_is_durable() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-cancel-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "create terminal cancellation target".into(),
@@ -574,7 +574,7 @@ async fn queued_terminal_resume_cancel_is_durable() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("queued-cancel-second").expect("run ID"),
                 selection,
                 content: "queue then cancel the terminal resume".into(),
@@ -674,7 +674,7 @@ async fn concurrent_running_resume_redelivery_reuses_admission_monitor_and_compl
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("running-resume-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start the long-running child".into(),
@@ -736,7 +736,7 @@ async fn concurrent_running_resume_redelivery_reuses_admission_monitor_and_compl
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("running-resume-second").expect("run ID"),
                 selection,
                 content: "attach to the active child".into(),
@@ -974,7 +974,7 @@ async fn running_resume_completion_before_actor_admission_keeps_the_old_owner_te
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-handoff-race-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start the race child".into(),
@@ -1020,7 +1020,7 @@ async fn running_resume_completion_before_actor_admission_keeps_the_old_owner_te
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-handoff-race-second").expect("run ID"),
                 selection,
                 content: "race completion against resume admission".into(),
@@ -1097,7 +1097,7 @@ async fn interleaved_steer_then_running_resume_rollback_recalls_only_resume_prom
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("cancel-resume-admission-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start child for cancelled resume".into(),
@@ -1150,7 +1150,7 @@ async fn interleaved_steer_then_running_resume_rollback_recalls_only_resume_prom
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("cancel-resume-admission-second").expect("run ID"),
                 selection,
                 content: "cancel while resume is admitting".into(),
@@ -1357,7 +1357,7 @@ async fn running_resume_monitor_install_failure_never_admits_the_prompt() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-monitor-failure-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start child for monitor failure".into(),
@@ -1408,7 +1408,7 @@ async fn running_resume_monitor_install_failure_never_admits_the_prompt() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-monitor-failure-second").expect("run ID"),
                 selection,
                 content: "resume with failed monitor installation".into(),
@@ -1477,7 +1477,7 @@ async fn cancellation_between_run_attachment_and_publication_terminalizes_invoca
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-attachment-cancel-first").expect("run ID"),
                 selection: selection.clone(),
                 content: "start child for attachment cancellation".into(),
@@ -1523,7 +1523,7 @@ async fn cancellation_between_run_attachment_and_publication_terminalizes_invoca
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("resume-attachment-cancel-second").expect("run ID"),
                 selection,
                 content: "cancel after durable run attachment".into(),

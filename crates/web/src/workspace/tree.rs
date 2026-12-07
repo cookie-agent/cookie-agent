@@ -162,7 +162,7 @@ impl Workspace {
                     return Some(session_id);
                 };
                 spawn_local(async move {
-                    let root = match client.get_session(SessionGetParams { session_id }).await {
+                    let root = match client.get_session(SessionGetParams { session: session_id }).await {
                         Ok(result) => match result.session.origin {
                             SessionOrigin::Delegated {
                                 root_session_id, ..
@@ -215,7 +215,7 @@ impl Workspace {
         }
         spawn_local(async move {
             let result = client
-                .session_tree(SessionTreeParams { session_id: root })
+                .session_tree(SessionTreeParams { session: root })
                 .await;
             let again = self
                 .tree_refresh
@@ -461,7 +461,7 @@ impl Workspace {
         let counts = self.listed(root).as_ref().map(row_tree_counts);
         spawn_local(async move {
             let result = client
-                .session_tree(SessionTreeParams { session_id: root })
+                .session_tree(SessionTreeParams { session: root })
                 .await;
             let again = self
                 .row_tree_reads

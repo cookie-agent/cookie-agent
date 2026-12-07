@@ -68,13 +68,13 @@
       "format": "uuid",
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "elicitation_id",
     "action"
   ],

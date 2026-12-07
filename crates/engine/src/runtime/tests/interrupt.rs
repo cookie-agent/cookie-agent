@@ -65,7 +65,7 @@ async fn start_tool_run(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("interrupt").unwrap(),
                 selection,
                 content: "start the call".into(),

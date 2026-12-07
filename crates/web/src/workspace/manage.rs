@@ -197,7 +197,7 @@ impl Workspace {
         if let Some(guest) = self.guest.get_untracked() {
             let read = self.begin_read(|reads| &mut reads.runtimes);
             spawn_local(async move {
-                let listing = client.list_session_runtimes(guest.session_id).await;
+                let listing = client.list_session_runtimes(guest.session).await;
                 if self.read_is_current(|reads| &mut reads.runtimes, read)
                     && let Ok(listing) = listing
                 {
@@ -286,8 +286,8 @@ impl Workspace {
         spawn_local(async move {
             let status = match client
                 .attach_runtime(SessionRuntimeAttachParams {
-                    session_id,
-                    runtime_id,
+                    session: session_id,
+                    runtime: runtime_id,
                     capability,
                     workspace,
                 })
@@ -310,7 +310,7 @@ impl Workspace {
         spawn_local(async move {
             let status = match client
                 .detach_runtime(SessionRuntimeDetachParams {
-                    session_id,
+                    session: session_id,
                     name: name.clone(),
                 })
                 .await
@@ -344,7 +344,7 @@ impl Workspace {
         spawn_local(async move {
             let status = match client
                 .reconnect_runtime(RuntimesReconnectParams {
-                    runtime_id: runtime_id.clone(),
+                    runtime: runtime_id.clone(),
                     capability: Some(capability),
                     workspace,
                 })
@@ -391,7 +391,7 @@ impl Workspace {
         });
         spawn_local(async move {
             let params = RuntimesConnectParams {
-                runtime_id: runtime_id.clone(),
+                runtime: runtime_id.clone(),
                 session: None,
             };
             let result = if connect {
@@ -605,7 +605,7 @@ impl Workspace {
                 if let Some(old) = renamed {
                     client
                         .rename_mcp_server(McpServerRenameParams {
-                            runtime_id: runtime_id.clone(),
+                            runtime: runtime_id.clone(),
                             name: old,
                             new_name: name.clone(),
                         })
@@ -615,7 +615,7 @@ impl Workspace {
                 let mutation = if editing.is_some() {
                     client
                         .edit_mcp_server(McpServerEditParams {
-                            runtime_id,
+                            runtime: runtime_id,
                             name: name.clone(),
                             definition,
                         })
@@ -623,7 +623,7 @@ impl Workspace {
                 } else {
                     client
                         .add_mcp_server(McpServerAddParams {
-                            runtime_id,
+                            runtime: runtime_id,
                             name: name.clone(),
                             definition,
                         })
@@ -650,7 +650,7 @@ impl Workspace {
             return;
         };
         let params = McpServerNameParams {
-            runtime_id: mutation_runtime(server),
+            runtime: mutation_runtime(server),
             name: server.name.clone(),
         };
         spawn_local(async move {
@@ -668,7 +668,7 @@ impl Workspace {
             return;
         };
         let params = McpServerSetEnabledParams {
-            runtime_id: mutation_runtime(server),
+            runtime: mutation_runtime(server),
             name: server.name.clone(),
             enabled,
         };
@@ -696,7 +696,7 @@ impl Workspace {
             return;
         };
         let params = McpServerEditParams {
-            runtime_id: mutation_runtime(server),
+            runtime: mutation_runtime(server),
             name: server.name.clone(),
             definition,
         };
@@ -720,7 +720,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .list_runtime_agents(RuntimesAgentsListParams {
-                    runtime_id: runtime.clone(),
+                    runtime: runtime.clone(),
                 })
                 .await
                 .map(|result| result.agents)
@@ -750,7 +750,7 @@ impl Workspace {
                 if let Some(old) = renamed {
                     let renamed = client
                         .rename_runtime_agent(RuntimesAgentsRenameParams {
-                            runtime_id: runtime.clone(),
+                            runtime: runtime.clone(),
                             agent: old.clone(),
                             new_agent: agent.clone(),
                         })
@@ -760,7 +760,7 @@ impl Workspace {
                 }
                 client
                     .set_runtime_agent(RuntimesAgentsSetParams {
-                        runtime_id: runtime.clone(),
+                        runtime: runtime.clone(),
                         agent,
                         definition,
                     })
@@ -787,7 +787,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .remove_runtime_agent(RuntimesAgentsRemoveParams {
-                    runtime_id: runtime.clone(),
+                    runtime: runtime.clone(),
                     agent,
                 })
                 .await
@@ -846,7 +846,7 @@ impl Workspace {
         };
         let params = McpServerReconnectParams {
             name: server.name.clone(),
-            runtime_id: (!is_global(server)).then(|| server.runtime_id.clone()),
+            runtime: (!is_global(server)).then(|| server.runtime_id.clone()),
             workspace: server.workspace.clone(),
         };
         spawn_local(async move {

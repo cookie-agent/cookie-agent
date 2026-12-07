@@ -85,13 +85,13 @@
       "minimum": 1,
       "type": "integer"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "approval_id",
     "request_revision",
     "operation_fingerprint",

@@ -33,7 +33,7 @@ impl Workspace {
         };
         let session = self
             .guest
-            .with_untracked(|guest| guest.as_ref().map(|guest| guest.session_id));
+            .with_untracked(|guest| guest.as_ref().map(|guest| guest.session));
         let read = self.begin_read(|reads| &mut reads.forwards);
         spawn_local(async move {
             let result = client

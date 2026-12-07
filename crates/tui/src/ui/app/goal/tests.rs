@@ -281,7 +281,7 @@ async fn goal_activation_uses_exact_set_request_without_starting_a_run() {
     assert_eq!(requests[0]["method"], "session.goal.set");
     assert_eq!(
         requests[0]["params"],
-        json!({"session_id": session_id, "objective": "finish  the parser", "selection": selection})
+        json!({"session": session_id, "objective": "finish  the parser", "selection": selection})
     );
     assert!(!app.goal_notices.contains_key(&session_id));
 }
@@ -352,7 +352,7 @@ async fn palette_goal_step_prompts_for_the_objective_and_leaves_the_draft_alone(
     assert_eq!(requests.len(), 1);
     assert_eq!(
         requests[0]["params"],
-        json!({"session_id": session_id, "objective": "finish the parser", "selection": selection})
+        json!({"session": session_id, "objective": "finish the parser", "selection": selection})
     );
     assert_eq!(app.input.as_str(), "half-written message");
 }
@@ -446,7 +446,7 @@ async fn lifecycle_buttons_fetch_fresh_identity_and_revision() {
         assert_eq!(requests[0]["method"], "session.goal.get");
         assert_eq!(requests[1]["method"], "session.goal.lifecycle");
         let mut params = json!({
-            "session_id": session_id, "goal_id": current.goal_id,
+            "session": session_id, "goal_id": current.goal_id,
             "expected_revision": 7, "action": action,
         });
         if action == "resume" {

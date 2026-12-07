@@ -5240,7 +5240,7 @@ impl Engine {
         &self,
         params: cookie_agent_protocol::SessionAgentOptionSetParams,
     ) -> Result<cookie_agent_protocol::SessionAgentOptionSetResult, EngineError> {
-        let projection = self.inner.store.get(params.session_id)?;
+        let projection = self.inner.store.get(params.session)?;
         let agent_id = projection
             .log
             .state()
@@ -5257,11 +5257,11 @@ impl Engine {
             .ok_or_else(|| {
                 EngineError::Acp(format!(
                     "session {} does not run an ACP agent",
-                    params.session_id
+                    params.session
                 ))
             })?;
         let offers = resolved.acp.clone().expect("filtered to ACP agents");
-        let agent = self.place_acp_agent(params.session_id, &offers)?;
+        let agent = self.place_acp_agent(params.session, &offers)?;
         let (process, _use) = self
             .inner
             .acp
@@ -5269,13 +5269,13 @@ impl Engine {
             .acquire(
                 &self.inner,
                 &agent,
-                Some(self.root_session_of(params.session_id)),
+                Some(self.root_session_of(params.session)),
             )
             .await
             .map_err(EngineError::Acp)?;
         let mut live = self
             .acp_session(
-                params.session_id,
+                params.session,
                 None,
                 &agent,
                 &resolved.document,
@@ -5313,7 +5313,7 @@ impl Engine {
             .await
             .map_err(EngineError::Acp)?;
         self.append(
-            params.session_id,
+            params.session,
             None,
             origin(),
             Event::AcpSessionUpdated {

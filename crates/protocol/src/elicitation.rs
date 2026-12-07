@@ -261,7 +261,7 @@ pub struct ElicitationResolution {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ElicitationRespondParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub elicitation_id: ElicitationId,
     pub action: ElicitationAction,
     /// The form's values, for `accept` of a form; ignored otherwise.

@@ -741,7 +741,7 @@ impl App {
                 }
                 WebhookChange::Test { title, id } => client
                     .test_webhook(WebhookTestParams {
-                        id,
+                        webhook: id,
                         body: None,
                         content_type: None,
                         headers: Vec::new(),

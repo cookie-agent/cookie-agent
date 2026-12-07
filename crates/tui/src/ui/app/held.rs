@@ -62,7 +62,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let update = match client
-                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams { session_id })
+                .resume_held_session(cookie_agent_protocol::SessionHeldResumeParams { session: session_id })
                 .await
             {
                 Ok(result) if result.resumed => return,

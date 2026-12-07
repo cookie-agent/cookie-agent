@@ -94,13 +94,13 @@
         }
       ]
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "goal_id",
     "expected_revision",
     "action"

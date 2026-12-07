@@ -418,7 +418,7 @@ impl StateStore {
             PageHeader::None
         };
         Some(EventsPageParams {
-            session_id,
+            session: session_id,
             before,
             view: EventsView::Display,
             max_bytes: None,
@@ -491,7 +491,7 @@ impl StateStore {
                 cut.state = CutState::Loading;
             }
         });
-        Some(EventReadParams { session_id, seq })
+        Some(EventReadParams { session: session_id, seq })
     }
 
     /// The answer to [`Self::request_cut_result`]: the whole result

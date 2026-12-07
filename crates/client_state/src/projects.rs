@@ -283,7 +283,7 @@ pub fn defaults_requests(defaults: &ProjectDefaults) -> (bool, Vec<RuntimeAttach
             .runtimes
             .iter()
             .map(|runtime| RuntimeAttachRequest {
-                runtime_id: runtime.runtime_id.clone(),
+                runtime: runtime.runtime_id.clone(),
                 capability: runtime.capability.clone(),
                 workspace: runtime.workspace.clone(),
             })
@@ -306,10 +306,10 @@ pub fn editor_defaults(
     let mut runtimes = Vec::<ProjectRuntime>::new();
     for request in requests
         .iter()
-        .filter(|request| request.runtime_id.as_str() != RuntimeId::GLOBAL)
+        .filter(|request| request.runtime.as_str() != RuntimeId::GLOBAL)
     {
         let runtime = ProjectRuntime {
-            runtime_id: request.runtime_id.clone(),
+            runtime_id: request.runtime.clone(),
             capability: request.capability.clone(),
             workspace: request
                 .workspace

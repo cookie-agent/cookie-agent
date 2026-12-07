@@ -344,7 +344,7 @@ async fn session_metadata_tracks_log_tail_for_create_get_list_tree_and_append() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: created.session_id,
+                session: created.session_id,
                 client_run_id: ClientRunId::new("metadata-persist").expect("client run ID"),
                 selection,
                 content: "persist session".into(),
@@ -413,7 +413,7 @@ async fn unreadable_session_metadata_cache_is_rebuilt_from_events() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("metadata-cache-persist").expect("client run ID"),
                 selection,
                 content: "persist session".into(),
@@ -562,7 +562,7 @@ async fn first_user_message_flushes_complete_ordered_buffer_and_replays_exactly(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("first-persist").expect("client run ID"),
                 selection,
                 content: "first user message".into(),
@@ -681,7 +681,7 @@ async fn session_meta_tracks_user_initiated_activity_only() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("activity-run").expect("client run ID"),
                 selection,
                 content: "do the thing".into(),
@@ -739,7 +739,7 @@ async fn revert_truncates_closes_cut_runs_and_rewinds_live_tails() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id,
+                    session: session_id,
                     client_run_id: ClientRunId::new(run).expect("client run ID"),
                     selection: selection.clone(),
                     content: input.into(),
@@ -851,7 +851,7 @@ async fn revert_truncates_closes_cut_runs_and_rewinds_live_tails() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("revert-cut-third").expect("client run ID"),
                 selection,
                 content: "third input".into(),
@@ -916,7 +916,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("revert-first").expect("client run ID"),
                 selection: selection.clone(),
                 content: "first input".into(),
@@ -943,7 +943,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("revert-second").expect("client run ID"),
                 selection: selection.clone(),
                 content: "second input must disappear".into(),
@@ -1004,7 +1004,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .engine
         .inner
         .store
-        .get(fork.session_id)
+        .get(fork.session)
         .expect("fork projection")
         .log
         .event_snapshot();
@@ -1012,7 +1012,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
     // its title.
     assert_eq!(fork_physical.len(), source_prefix.len() + 1);
     for (source_event, fork_event) in source_prefix.iter().zip(fork_physical.iter()) {
-        assert_eq!(fork_event.session_id, fork.session_id);
+        assert_eq!(fork_event.session_id, fork.session);
         assert_eq!(fork_event.engine_version, source_event.engine_version);
         assert_eq!(fork_event.run_id, source_event.run_id);
         assert_eq!(fork_event.seq, source_event.seq);
@@ -1056,7 +1056,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session_id: session.session_id,
+                session: session.session_id,
                 client_rename_id: ClientRenameId::new("branch-title").expect("rename ID"),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: SessionTitle::new("temporary branch").expect("title"),
@@ -1090,7 +1090,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .engine
         .inner
         .store
-        .get(fork.session_id)
+        .get(fork.session)
         .expect("first fork")
         .log
         .event_snapshot()
@@ -1102,7 +1102,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .engine
         .inner
         .store
-        .get(fork_after_revert.session_id)
+        .get(fork_after_revert.session)
         .expect("fork after revert")
         .log
         .event_snapshot()
@@ -1136,7 +1136,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("revert-branch").expect("client run ID"),
                 selection,
                 content: "branch input".into(),
@@ -1165,7 +1165,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .len();
     let fork_meta = fixture
         .engine
-        .get_session(fork.session_id)
+        .get_session(fork.session)
         .expect("fork meta");
     assert!(
         fork_meta
@@ -1176,7 +1176,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session_id: fork.session_id,
+                session: fork.session,
                 client_rename_id: ClientRenameId::new("fork-independent").expect("rename ID"),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: SessionTitle::new("independent fork").expect("title"),
@@ -1241,7 +1241,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
     )));
     assert_eq!(
         reopened
-            .get_session(fork.session_id)
+            .get_session(fork.session)
             .expect("reopened fork")
             .title
             .expect("fork title")
@@ -1488,7 +1488,7 @@ async fn paging_and_renames_skip_producer_reconciliation() {
         .engine
         .rename_session(
             cookie_agent_protocol::SessionRenameParams {
-                session_id,
+                session: session_id,
                 client_rename_id: ClientRenameId::new("no-reconcile").expect("rename ID"),
                 change: cookie_agent_protocol::SessionRenameChange::Set {
                     title: SessionTitle::new("renamed").expect("title"),
@@ -1651,7 +1651,7 @@ async fn a_session_with_an_unknown_state_event_is_render_only() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id,
+                    session: session_id,
                     client_run_id: ClientRunId::new("render-only").unwrap(),
                     selection,
                     content: "hello".into(),
@@ -1755,7 +1755,7 @@ async fn a_tail_subscription_answers_the_newest_events_and_goes_live() {
         let page = fixture
             .engine
             .events_page(cookie_agent_protocol::EventsPageParams {
-                session_id,
+                session: session_id,
                 before,
                 view: cookie_agent_protocol::EventsView::Display,
                 max_bytes: std::num::NonZeroU32::new(2_500),

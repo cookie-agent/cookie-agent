@@ -162,7 +162,7 @@ impl RpcFault {
             }
             _ => return engine_fault(error),
         };
-        Self::of(builder.field("session_id", request.session_id))
+        Self::of(builder.field("session_id", request.session))
     }
 
     pub(crate) fn approval(request: &ApprovalRespondParams, error: EngineError) -> Self {
@@ -204,7 +204,7 @@ impl RpcFault {
             }
             ApprovalRespondErrorCode::IdempotencyConflict => {
                 builder = builder
-                    .field("session_id", request.session_id)
+                    .field("session_id", request.session)
                     .field("client_response_id", &request.client_response_id);
             }
             _ => {}
@@ -222,7 +222,7 @@ impl RpcFault {
         let client_response_id = ClientResponseId::new(failure.client_response_id.clone())
             .unwrap_or_else(|_| request.client_response_id.clone());
         let request = ApprovalRespondParams {
-            session_id: failure.session_id,
+            session: failure.session_id,
             approval_id: failure.approval_id,
             client_response_id,
             ..request.clone()

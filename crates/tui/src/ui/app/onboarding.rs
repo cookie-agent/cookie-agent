@@ -629,7 +629,7 @@ impl App {
             self.spawn_rpc(async move {
                 let line = match client
                     .check_acp_agent(AcpCheckParams {
-                        runtime_id: runtime_id.clone(),
+                        runtime: runtime_id.clone(),
                         agent: agent.clone(),
                     })
                     .await

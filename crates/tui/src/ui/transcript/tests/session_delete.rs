@@ -52,7 +52,7 @@ async fn picker_app(version: &str) -> (App, SessionId, SessionId, Arc<Mutex<Vec<
         })),
         "session.tree" => Ok(json!({ "tree": {
             "session": serde_json::to_value(titled_meta(
-                params["session_id"].as_str().unwrap().parse().unwrap(),
+                params["session"].as_str().unwrap().parse().unwrap(),
                 "tree",
                 1,
             ))
@@ -63,9 +63,9 @@ async fn picker_app(version: &str) -> (App, SessionId, SessionId, Arc<Mutex<Vec<
                 "children": []
             }]
         }})),
-        "session.delete" => Ok(json!({ "deleted": [params["session_id"]] })),
-        "session.unread.set" => Ok(json!({ "changed": params["session_ids"] })),
-        "session.pin.set" => Ok(json!({ "changed": params["session_ids"] })),
+        "session.delete" => Ok(json!({ "deleted": [params["session"]] })),
+        "session.unread.set" => Ok(json!({ "changed": params["sessions"] })),
+        "session.pin.set" => Ok(json!({ "changed": params["sessions"] })),
         "session.list" => Ok(json!({ "sessions": [] })),
         _ => Err(json!({"code": -32601, "message": "not scripted"})),
     });
@@ -143,7 +143,7 @@ async fn deleting_asks_first_and_sends_the_guard_the_picker_showed() {
     }
     assert_eq!(
         requests(&recorded, "session.delete"),
-        [json!({ "session_id": other, "expected_last_seq": shown })]
+        [json!({ "session": other, "expected_last_seq": shown })]
     );
     assert!(
         app.sessions
@@ -305,7 +305,7 @@ async fn an_unread_session_shows_a_dot_and_ctrl_k_marks_it_read() {
     assert_eq!(app.status, "Marked 1 session read.");
     assert_eq!(
         requests(&recorded, "session.unread.set"),
-        [json!({ "session_ids": [other], "unread": false })]
+        [json!({ "sessions": [other], "unread": false })]
     );
 }
 
@@ -323,7 +323,7 @@ async fn ctrl_t_pins_the_highlighted_session_and_a_pinned_one_leads() {
     }
     assert_eq!(
         requests(&recorded, "session.pin.set"),
-        [json!({ "session_ids": [other], "pinned": true })]
+        [json!({ "sessions": [other], "pinned": true })]
     );
 
     // The daemon's announcement pins it here too.
@@ -358,7 +358,7 @@ async fn ctrl_t_pins_the_highlighted_session_and_a_pinned_one_leads() {
     }
     assert_eq!(
         requests(&recorded, "session.pin.set")[1],
-        json!({ "session_ids": [other], "pinned": false })
+        json!({ "sessions": [other], "pinned": false })
     );
 }
 

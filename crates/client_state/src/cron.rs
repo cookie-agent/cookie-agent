@@ -1049,7 +1049,7 @@ pub fn model_pin_text(model: &ModelSelection) -> String {
 
 /// Whether `update` changes anything.
 pub fn update_changes_anything(update: &CronUpdateParams) -> bool {
-    *update != CronUpdateParams::new(update.id.clone())
+    *update != CronUpdateParams::new(update.cron.clone())
 }
 
 /// The job with `id` in `jobs`.

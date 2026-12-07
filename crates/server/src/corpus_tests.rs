@@ -372,7 +372,7 @@ async fn drive(client: &Client) {
         .expect("image");
     let upload = client
         .begin_upload(params(json!({
-            "session_id": session, "byte_length": image.len(), "filename": "pixel.png",
+            "session": session, "byte_length": image.len(), "filename": "pixel.png",
         })))
         .await
         .expect("artifact.upload.begin");
@@ -393,7 +393,7 @@ async fn drive(client: &Client) {
         .expect("artifact.upload.finish");
     client
         .start_run(params(json!({
-            "session_id": session,
+            "session": session,
             "client_run_id": "corpus-run",
             "selection": selection,
             "content": [
@@ -411,25 +411,25 @@ async fn drive(client: &Client) {
     .await;
     client
         .submit_input(params(json!({
-            "session_id": session,
+            "session": session,
             "content": [{"type": "text", "text": "Keep it short."}],
-            "delivery": "steer",
+            "mode": "steer",
             "client_run_id": "corpus-steer",
         })))
         .await
         .expect("session.submit_input");
     client
         .submit_input(params(json!({
-            "session_id": session,
+            "session": session,
             "content": [{"type": "text", "text": "One sentence."}],
-            "delivery": "steer",
+            "mode": "steer",
             "client_run_id": "corpus-steer-again",
         })))
         .await
         .expect("session.submit_input");
     let approvals = client
         .list_approvals(params(
-            json!({"root_session_id": session, "status": "escalated"}),
+            json!({"session": session, "status": "escalated"}),
         ))
         .await
         .expect("approval.list");
@@ -439,7 +439,7 @@ async fn drive(client: &Client) {
     let request = serde_json::to_value(&approval.request).expect("approval request");
     client
         .respond_approval(params(json!({
-            "session_id": session,
+            "session": session,
             "approval_id": request["approval_id"],
             "request_revision": request["revision"],
             "operation_fingerprint": request["operation_fingerprint"],
@@ -454,7 +454,7 @@ async fn drive(client: &Client) {
     .await;
 
     client
-        .get_session(params(json!({"session_id": session})))
+        .get_session(params(json!({"session": session})))
         .await
         .expect("session.get");
     client
@@ -463,7 +463,7 @@ async fn drive(client: &Client) {
         .expect("session.list");
     client
         .read_artifact(params(json!({
-            "session_id": session, "sha256": finished.artifact.sha256,
+            "session": session, "sha256": finished.artifact.sha256,
             "offset": 0, "length": 4096,
         })))
         .await

@@ -1079,7 +1079,7 @@ impl Engine {
                 .get(&(session_id, client_fork_id.clone()))
         {
             return if forked_through == through_seq {
-                Ok(SessionForkResult { session_id: forked })
+                Ok(SessionForkResult { session: forked })
             } else {
                 Err(EngineError::ForkIdempotencyConflict)
             };
@@ -1204,7 +1204,7 @@ impl Engine {
                     (requested_through_seq, forked),
                 );
         }
-        Ok(SessionForkResult { session_id: forked })
+        Ok(SessionForkResult { session: forked })
     }
     /// Deletes `forked`, a fork just made that is refused after all, and
     /// the ACP sessions it opened. A failure leaves it behind as a
@@ -1316,7 +1316,7 @@ impl Engine {
         params: SessionRenameParams,
         _origin: EventOrigin,
     ) -> Result<SessionRenameResult, EngineError> {
-        let session_id = params.session_id;
+        let session_id = params.session;
         let reset = matches!(params.change, SessionRenameChange::Reset);
         // A rename appends only `SessionTitleCommitted`, which producer
         // reconciliation never reads.

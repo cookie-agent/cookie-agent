@@ -9,14 +9,14 @@
       "minimum": 1,
       "type": "integer"
     },
-    "session_id": {
+    "session": {
       "description": "A root session. A delegated session is refused with\n`not_a_root_session`: its tree is deleted through its root.",
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "expected_last_seq"
   ],
   "title": "SessionDeleteParams",

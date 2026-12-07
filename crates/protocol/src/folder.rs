@@ -279,7 +279,7 @@ impl FolderManifest {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactManifestParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(length(min = 64, max = 64), regex(pattern = "^[0-9a-f]{64}$"))]
     pub sha256: String,
 }
@@ -324,7 +324,7 @@ pub const CONTENT_URLS_MAX: usize = 64;
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ContentTarget {
     Artifact {
-        session_id: SessionId,
+        session: SessionId,
         #[schemars(length(min = 64, max = 64), regex(pattern = "^[0-9a-f]{64}$"))]
         sha256: String,
         /// The file's name, for the URL's last segment; the daemon ignores

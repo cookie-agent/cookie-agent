@@ -1325,7 +1325,7 @@ async fn subscribed_sessions(
         .iter()
         .filter(|value| value["method"] == "events.subscribe")
         .map(|value| {
-            value["params"]["session_id"]
+            value["params"]["session"]
                 .as_str()
                 .expect("id")
                 .to_owned()
@@ -1525,7 +1525,7 @@ async fn trees_beyond_the_recent_few_release_settled_subscriptions_but_keep_runn
     }
     wait_for_recorded_request(&recorded, "events.unsubscribe", 1).await;
     assert_eq!(
-        last_request_params(&recorded, "events.unsubscribe")["session_id"],
+        last_request_params(&recorded, "events.unsubscribe")["session"],
         serde_json::json!(settled)
     );
     assert_eq!(recorded_method_count(&recorded, "events.unsubscribe"), 1);

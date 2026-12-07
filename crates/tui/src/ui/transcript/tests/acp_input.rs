@@ -153,7 +153,7 @@ async fn a_sessions_model_picker_sets_the_agents_model_option() {
     app.choose_picker_entry(1).await;
     wait_for_method(&recorded, "session.agent_option.set", 1).await;
     let params = last_request_params(&recorded, "session.agent_option.set");
-    assert_eq!(params["session_id"], session.to_string());
+    assert_eq!(params["session"], session.to_string());
     assert_eq!(params["option_id"], "model");
     assert_eq!(params["value"], "opus");
     drop(incoming_guard);

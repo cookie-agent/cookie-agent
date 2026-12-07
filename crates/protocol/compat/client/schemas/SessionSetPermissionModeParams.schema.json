@@ -19,13 +19,13 @@
     "mode": {
       "$ref": "#/$defs/PermissionMode"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "mode"
   ],
   "title": "SessionSetPermissionModeParams",

@@ -6,7 +6,7 @@
     "event": {
       "type": "string"
     },
-    "id": {
+    "webhook": {
       "description": "A webhook's ID: eight lowercase ASCII letters and digits.",
       "maxLength": 8,
       "minLength": 1,
@@ -15,7 +15,7 @@
     }
   },
   "required": [
-    "id",
+    "webhook",
     "event"
   ],
   "title": "WebhookEventParams",

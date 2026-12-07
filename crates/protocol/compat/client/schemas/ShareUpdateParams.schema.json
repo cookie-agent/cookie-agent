@@ -49,7 +49,7 @@
         }
       ]
     },
-    "id": {
+    "share": {
       "description": "A share link's ID: 22 base64url characters.",
       "maxLength": 22,
       "minLength": 1,
@@ -66,7 +66,7 @@
     }
   },
   "required": [
-    "id"
+    "share"
   ],
   "title": "ShareUpdateParams",
   "type": "object"

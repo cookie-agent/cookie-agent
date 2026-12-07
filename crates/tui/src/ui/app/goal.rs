@@ -75,7 +75,7 @@ impl App {
                 match command {
                     GoalCommand::Objective(objective) => client
                         .set_session_goal(SessionGoalSetParams {
-                            session_id,
+                            session: session_id,
                             objective,
                             selection,
                         })
@@ -90,14 +90,14 @@ impl App {
                             GoalCommand::Objective(_) => unreachable!(),
                         };
                         let goal = client
-                            .get_session_goal(SessionGoalGetParams { session_id })
+                            .get_session_goal(SessionGoalGetParams { session: session_id })
                             .await
                             .map_err(|error| error.to_string())?
                             .goal
                             .ok_or_else(|| "no goal is set for this session".to_owned())?;
                         client
                             .change_session_goal_lifecycle(SessionGoalLifecycleParams {
-                                session_id,
+                                session: session_id,
                                 goal_id: goal.goal_id,
                                 expected_revision: goal.revision,
                                 action,

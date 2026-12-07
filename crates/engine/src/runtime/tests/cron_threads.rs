@@ -236,7 +236,7 @@ async fn a_deleted_thread_leaves_the_map_and_a_run_now_uses_the_current_thread()
     // A run now goes into the thread of the moment.
     answer_fire(&responses);
     let run = engine.run_cron(job.id.clone()).await.expect("ran");
-    assert_eq!(run.session_id, Some(thread));
+    assert_eq!(run.session, Some(thread));
     await_job(engine, &job.id, "the run now's end", |job| {
         job.history.len() == 2 && job.history[1].run_end.is_some()
     })

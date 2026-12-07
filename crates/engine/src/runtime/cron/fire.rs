@@ -1059,7 +1059,7 @@ impl Engine {
             .job(&job.id)
             .map(|job| job.wire())
             .unwrap_or_else(|| job.wire());
-        Ok(CronRunResult { job, session_id })
+        Ok(CronRunResult { job, session: session_id })
     }
 
     /// Records the start of an agent's run now of a new-session job, whose

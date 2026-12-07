@@ -164,7 +164,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session_id })
+                .get_session_goal(SessionGoalGetParams { session: session_id })
                 .await
         }
     });
@@ -175,7 +175,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
     );
     assert_eq!(
         request["params"],
-        serde_json::json!({ "session_id": session_id })
+        serde_json::json!({ "session": session_id })
     );
     incoming
         .send(MessageFrame::Value(serde_json::json!({
@@ -194,7 +194,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
         async move {
             client
                 .set_session_goal(SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: "ship phase one".into(),
                     selection: None,
                 })
@@ -209,7 +209,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
     assert_eq!(
         request["params"],
         serde_json::json!({
-            "session_id": session_id,
+            "session": session_id,
             "objective": "ship phase one",
         })
     );
@@ -242,7 +242,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
         async move {
             client
                 .change_session_goal_lifecycle(SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id,
                     expected_revision: 7,
                     action: cookie_agent_protocol::GoalLifecycleAction::Pause,
@@ -259,7 +259,7 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
     assert_eq!(
         request["params"],
         serde_json::json!({
-            "session_id": session_id,
+            "session": session_id,
             "goal_id": goal_id,
             "expected_revision": 7,
             "action": "pause",
@@ -560,7 +560,7 @@ async fn rpc_completes_while_an_unconsumed_replay_backlog_grows() {
 
     let tree = tokio::spawn({
         let client = client.clone();
-        async move { client.session_tree(SessionTreeParams { session_id }).await }
+        async move { client.session_tree(SessionTreeParams { session: session_id }).await }
     });
     let tree_request = request_json(
         tokio::time::timeout(Duration::from_secs(1), sent_rx.recv())
@@ -1403,7 +1403,7 @@ async fn a_malformed_response_fails_only_the_call_it_answers() {
         let client = client.clone();
         tokio::spawn(async move {
             client
-                .get_session_goal(SessionGoalGetParams { session_id })
+                .get_session_goal(SessionGoalGetParams { session: session_id })
                 .await
         })
     };
@@ -1503,7 +1503,7 @@ async fn an_unreadable_notification_is_reported_and_fails_no_call() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session_id })
+                .get_session_goal(SessionGoalGetParams { session: session_id })
                 .await
         }
     });
@@ -1571,7 +1571,7 @@ async fn a_frame_that_is_not_json_rpc_closes_the_connection() {
         let client = client.clone();
         async move {
             client
-                .get_session_goal(SessionGoalGetParams { session_id })
+                .get_session_goal(SessionGoalGetParams { session: session_id })
                 .await
         }
     });
@@ -1707,7 +1707,7 @@ async fn unknown_outcomes_and_methods_fail_only_their_call() {
         async move {
             client
                 .recall_input(cookie_agent_protocol::SessionRecallInputParams {
-                    session_id,
+                    session: session_id,
                     seq: 3,
                 })
                 .await

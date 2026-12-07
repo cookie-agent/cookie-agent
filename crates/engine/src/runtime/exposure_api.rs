@@ -310,7 +310,7 @@ impl Engine {
         &self,
         params: cookie_agent_protocol::RuntimeGroupsParams,
     ) -> Result<cookie_agent_protocol::RuntimeGroupsResult, EngineError> {
-        let runtime = params.runtime_id.as_str();
+        let runtime = params.runtime.as_str();
         let registry = &self.inner.runtimes;
         let template = registry
             .templates()
@@ -341,7 +341,7 @@ impl Engine {
             .or_else(|| {
                 self.inner
                     .machines
-                    .record(&params.runtime_id)
+                    .record(&params.runtime)
                     .and_then(|record| record.home)
             });
         let workspace = params.workspace.as_deref().map(|typed| {
@@ -379,7 +379,7 @@ impl Engine {
             });
         }
         let known_runtime =
-            template.is_some() || self.inner.machines.record(&params.runtime_id).is_some();
+            template.is_some() || self.inner.machines.record(&params.runtime).is_some();
         if !known_runtime {
             self.inner
                 .runtime_groups

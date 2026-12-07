@@ -204,13 +204,13 @@
     "selection": {
       "$ref": "#/$defs/RunSelection"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "client_run_id",
     "selection",
     "content"

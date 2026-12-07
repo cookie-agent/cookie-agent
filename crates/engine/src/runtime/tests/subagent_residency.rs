@@ -65,7 +65,7 @@ async fn foreground_delegate_and_its_fork_page_after_delayed_compaction_releases
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("scripted-delegation")
                     .expect("run ID"),
                 selection,
@@ -178,14 +178,14 @@ async fn foreground_delegate_and_its_fork_page_after_delayed_compaction_releases
         )
         .await
         .expect("fork terminal delegated child");
-    assert!(fixture.engine.inner.store.is_resident(fork.session_id));
-    assert!(!fixture.engine.actor_resident_for_test(fork.session_id));
+    assert!(fixture.engine.inner.store.is_resident(fork.session));
+    assert!(!fixture.engine.actor_resident_for_test(fork.session));
     assert!(matches!(
         fixture
             .engine
             .inner
             .store
-            .get(fork.session_id)
+            .get(fork.session)
             .expect("delegated fork projection")
             .meta
             .origin,
@@ -198,10 +198,10 @@ async fn foreground_delegate_and_its_fork_page_after_delayed_compaction_releases
         .expect("foreground child and delegated fork paging");
     assert_eq!(evicted.len(), 2);
     assert!(evicted.contains(&child.session_id));
-    assert!(evicted.contains(&fork.session_id));
+    assert!(evicted.contains(&fork.session));
     assert!(!fixture.engine.inner.store.is_resident(child.session_id));
-    assert!(!fixture.engine.inner.store.is_resident(fork.session_id));
-    assert!(!fixture.engine.actor_resident_for_test(fork.session_id));
+    assert!(!fixture.engine.inner.store.is_resident(fork.session));
+    assert!(!fixture.engine.actor_resident_for_test(fork.session));
     assert!(fixture.engine.inner.store.is_resident(parent.session_id));
     let entries = fixture.engine.inner.delegation_events.entries();
     assert_eq!(entries.len(), 1);
@@ -294,7 +294,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: parent.session_id,
+                    session: parent.session_id,
                     client_run_id: ClientRunId::new(format!("paging-parent-{index}"))
                         .expect("run ID"),
                     selection: selection.clone(),
@@ -879,7 +879,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("paging-resume-parent").expect("run ID"),
                 selection,
                 content: "resume the evicted paging child".into(),
@@ -991,7 +991,7 @@ async fn delegate_idle_child(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent,
+                session: parent,
                 client_run_id: ClientRunId::new(format!("parent-{label}")).expect("run ID"),
                 selection: selection.clone(),
                 content: parent_input.into(),
@@ -1139,7 +1139,7 @@ async fn idle_root_trees_page_out_when_unwatched_and_reload_on_view() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: root,
+                session: root,
                 client_run_id: ClientRunId::new("idle-root").expect("run ID"),
                 selection,
                 content: "delegate before idling".to_owned().into(),
@@ -1257,7 +1257,7 @@ async fn an_evicted_tree_leaves_no_session_state_and_reloads_its_delegations() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: root,
+                session: root,
                 client_run_id: ClientRunId::new("evicted-tree").expect("run ID"),
                 selection,
                 content: "delegate before paging out".to_owned().into(),
@@ -1416,7 +1416,7 @@ async fn a_command_to_a_cold_session_parses_it_before_taking_any_lock() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("cold-reopen").expect("run ID"),
                 selection,
                 content: "say hello".to_owned().into(),

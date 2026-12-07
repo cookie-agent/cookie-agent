@@ -49,7 +49,7 @@ async fn rename_app() -> (App, SessionId, SessionId, Arc<Mutex<Vec<Value>>>) {
     app.tree_root = Some(viewed);
     let (client, recorded) = answering_client(move |method, params| match method {
         "session.rename" => {
-            let session_id = params["session_id"].as_str().unwrap().parse().unwrap();
+            let session_id = params["session"].as_str().unwrap().parse().unwrap();
             let title = params["change"]["title"]
                 .as_str()
                 .unwrap_or("generated title");
@@ -95,7 +95,7 @@ async fn rename_with_a_title_sets_it_and_auto_resets_it() {
     renamed(&mut app).await;
     let sent = renames(&recorded);
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["session_id"], viewed.to_string());
+    assert_eq!(sent[0]["session"], viewed.to_string());
     assert_eq!(
         sent[0]["change"],
         json!({"type": "set", "title": "Fix The Parser"})
@@ -197,7 +197,7 @@ async fn ctrl_r_in_the_picker_renames_the_highlighted_session() {
     assert_eq!(app.modal, Modal::Sessions);
     renamed(&mut app).await;
     let sent = renames(&recorded);
-    assert_eq!(sent[0]["session_id"], other.to_string());
+    assert_eq!(sent[0]["session"], other.to_string());
     assert_eq!(sent[0]["change"], json!({"type": "reset"}));
     assert_eq!(title_of(&app, other).as_deref(), Some("generated title"));
 }

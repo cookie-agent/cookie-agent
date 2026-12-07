@@ -433,7 +433,7 @@ impl App {
         match self
             .client
             .set_session_tools(cookie_agent_protocol::SessionToolsSetParams {
-                session_id,
+                session: session_id,
                 exposure,
             })
             .await
@@ -750,7 +750,7 @@ impl App {
         match self
             .client
             .list_skills(cookie_agent_protocol::SkillsListParams {
-                session_id: Some(session_id),
+                session: Some(session_id),
             })
             .await
         {
@@ -759,7 +759,7 @@ impl App {
                 // A daemon without tool groups has no switches.
                 self.session_tools = self
                     .client
-                    .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session_id })
+                    .get_session_tools(cookie_agent_protocol::SessionToolsGetParams { session: session_id })
                     .await
                     .ok();
                 true

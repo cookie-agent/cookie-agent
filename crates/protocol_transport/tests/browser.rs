@@ -237,7 +237,7 @@ async fn a_reconnect_replays_what_happened_across_the_gap() {
     let title = "Renamed across the gap";
     other
         .rename_session(SessionRenameParams {
-            session_id,
+            session: session_id,
             client_rename_id: ClientRenameId::new("browser-test-rename").expect("rename id"),
             change: SessionRenameChange::Set {
                 title: SessionTitle::new(title).expect("title"),

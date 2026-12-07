@@ -62,10 +62,10 @@ fn item() -> GoalItem {
 fn session_goal_and_inspection_rpcs_reject_unknown_missing_and_wrong_fields() {
     let session_id = SessionId::new_v7();
     let goal_id = GoalId::new_v7();
-    strict::<SessionGoalGetParams>(json!({"session_id": session_id}));
+    strict::<SessionGoalGetParams>(json!({"session": session_id}));
     tolerant::<SessionGoalGetResult>(json!({"goal": null}));
     strict::<SessionGoalSetParams>(
-        json!({"session_id": session_id, "objective": "Verify release"}),
+        json!({"session": session_id, "objective": "Verify release"}),
     );
     let state = json!({"goal_id": goal_id, "objective": "Verify release", "status": "active", "items": [], "revision": 0});
     tolerant::<GoalState>(state.clone());
@@ -74,21 +74,21 @@ fn session_goal_and_inspection_rpcs_reject_unknown_missing_and_wrong_fields() {
     strict::<GoalUpdateResult>(json!({"goal": state}));
     for action in ["pause", "resume", "cancel"] {
         strict::<SessionGoalLifecycleParams>(
-            json!({"session_id": session_id, "goal_id": goal_id, "expected_revision": 0, "action": action}),
+            json!({"session": session_id, "goal_id": goal_id, "expected_revision": 0, "action": action}),
         );
     }
     strict::<SessionProducersParams>(json!({"session_id": session_id}));
     tolerant::<SessionProducersResult>(json!({"producers": [], "sources": []}));
-    assert!(serde_json::from_value::<SessionGoalLifecycleParams>(json!({"session_id": session_id, "goal_id": goal_id, "expected_revision": -1, "action": "pause"})).is_err());
+    assert!(serde_json::from_value::<SessionGoalLifecycleParams>(json!({"session": session_id, "goal_id": goal_id, "expected_revision": -1, "action": "pause"})).is_err());
     assert!(
         serde_json::from_value::<SessionGoalSetParams>(
-            json!({"session_id": session_id, "objective": "Verify release", "selection": true})
+            json!({"session": session_id, "objective": "Verify release", "selection": true})
         )
         .is_err()
     );
     assert!(
         serde_json::from_value::<SessionGoalLifecycleParams>(json!({
-            "session_id": session_id,
+            "session": session_id,
             "goal_id": goal_id,
             "expected_revision": 0,
             "action": "pause",
@@ -98,7 +98,7 @@ fn session_goal_and_inspection_rpcs_reject_unknown_missing_and_wrong_fields() {
     );
     assert!(
         serde_json::from_value::<SessionGoalSetParams>(
-            json!({"session_id": session_id, "objective": 42})
+            json!({"session": session_id, "objective": 42})
         )
         .is_err()
     );
@@ -116,9 +116,9 @@ fn goal_rpc_selection_is_optional_nullable_and_round_trips_when_explicit() {
         "agent": "primary",
         "model": {"model": "custom.test/model", "variant": null}
     });
-    let set_base = json!({"session_id": session_id, "objective": "Verify release"});
+    let set_base = json!({"session": session_id, "objective": "Verify release"});
     let lifecycle_base = json!({
-        "session_id": session_id,
+        "session": session_id,
         "goal_id": goal_id,
         "expected_revision": 0,
         "action": "pause",

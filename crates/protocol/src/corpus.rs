@@ -142,7 +142,7 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
     (
         "client",
         "2.0.0",
-        "f478c13b83011b3a0b1c1170dba09c9ad5e075eebf148efc018dbc8ecd9e4cd1",
+        "70bcc2a3cb7acce9ae6b3a8deaf0da079876c4a650992eedec2e22752df8ea71",
     ),
     (
         "plugin",

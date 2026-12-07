@@ -224,10 +224,10 @@ fn event_subscription_paging_fields_are_optional_on_the_wire() {
     let session_id = SessionId::new_v7();
     assert_eq!(
         serde_json::to_value(EventsSubscribeParams::after(session_id, Some(4))).unwrap(),
-        json!({"session_id": session_id, "cursor": 4})
+        json!({"session": session_id, "cursor": 4})
     );
     let checked: EventsSubscribeParams = serde_json::from_value(json!({
-        "session_id": session_id,
+        "session": session_id,
         "cursor": 4,
         "cursor_timestamp": "2026-10-06T00:00:00Z",
     }))
@@ -237,12 +237,12 @@ fn event_subscription_paging_fields_are_optional_on_the_wire() {
         Some("2026-10-06T00:00:00Z".parse().unwrap())
     );
     let paged: EventsSubscribeParams =
-        serde_json::from_value(json!({"session_id": session_id, "cursor": 4, "limit": 2000}))
+        serde_json::from_value(json!({"session": session_id, "cursor": 4, "limit": 2000}))
             .unwrap();
     assert_eq!(paged.limit.map(std::num::NonZeroU32::get), Some(2000));
     assert!(
         serde_json::from_value::<EventsSubscribeParams>(
-            json!({"session_id": session_id, "limit": 0})
+            json!({"session": session_id, "limit": 0})
         )
         .is_err(),
         "a page holds at least one event"
@@ -394,8 +394,8 @@ fn run_selection_preset_is_optional_and_uses_the_authored_name_grammar() {
 fn usage_rpc_shapes_are_additive_and_nullable_when_unpriced() {
     let session_id = SessionId::new_v7();
     assert_eq!(
-        serde_json::to_value(SessionUsageParams { session_id }).unwrap(),
-        json!({"session_id": session_id})
+        serde_json::to_value(SessionUsageParams { session: session_id }).unwrap(),
+        json!({"session": session_id})
     );
     let result = SessionUsageResult {
         session_id,
@@ -561,7 +561,7 @@ fn pending_input_events_and_recall_rpc_round_trip() {
     assert!(runless_admission.validate().is_ok());
     let _ = run_id;
     let session_id = SessionId::new_v7();
-    let recall = SessionRecallInputParams { session_id, seq: 4 };
+    let recall = SessionRecallInputParams { session: session_id, seq: 4 };
     assert_eq!(
         serde_json::from_value::<SessionRecallInputParams>(
             serde_json::to_value(recall).expect("serialize recall params")
@@ -585,14 +585,14 @@ fn pending_input_events_and_recall_rpc_round_trip() {
         );
     }
     let submit = json!({
-        "session_id": session_id,
+        "session": session_id,
         "content": [{"type": "text", "text": "after this"}],
-        "delivery": "queue",
+        "mode": "queue",
         "client_run_id": "queued-1",
     });
     let decoded = serde_json::from_value::<SessionSubmitInputParams>(submit.clone())
         .expect("selection and reset_fallback are optional");
-    assert_eq!(decoded.delivery, InputDelivery::Queue);
+    assert_eq!(decoded.mode, InputDelivery::Queue);
     assert_eq!(decoded.selection, None);
     assert!(!decoded.reset_fallback);
     assert_eq!(serde_json::to_value(&decoded).unwrap(), submit);
@@ -1629,7 +1629,7 @@ fn transient_payloads_travel_only_as_transient_events() {
 fn session_revert_and_fork_rpc_types_round_trip() {
     let session_id = SessionId::new_v7();
     let revert = SessionRevertParams {
-        session_id,
+        session: session_id,
         through_seq: 1,
         expected_last_seq: 6,
     };
@@ -1647,7 +1647,7 @@ fn session_revert_and_fork_rpc_types_round_trip() {
         .is_err()
     );
     let fork = SessionForkParams {
-        session_id,
+        session: session_id,
         through_seq: 1,
         client_fork_id: ClientForkId::new("fork-1").unwrap(),
     };
@@ -3748,10 +3748,10 @@ fn project_wire_types_round_trip_and_commands_stay_strict() {
     // Moving a session names the project, or null; never nothing.
     let session = SessionId::new_v7();
     let moved: SessionProjectSetParams =
-        serde_json::from_value(json!({"session_id": session, "project": null})).unwrap();
+        serde_json::from_value(json!({"session": session, "project": null})).unwrap();
     assert_eq!(moved.project, None);
     assert!(
-        serde_json::from_value::<SessionProjectSetParams>(json!({"session_id": session})).is_err()
+        serde_json::from_value::<SessionProjectSetParams>(json!({"session": session})).is_err()
     );
 }
 

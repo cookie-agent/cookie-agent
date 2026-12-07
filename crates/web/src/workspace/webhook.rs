@@ -353,7 +353,7 @@ impl Workspace {
             return;
         };
         let params = WebhookTestParams {
-            id,
+            webhook: id,
             body: Some("{\"test\": true}".to_owned()),
             content_type: Some("application/json".to_owned()),
             headers: Vec::new(),

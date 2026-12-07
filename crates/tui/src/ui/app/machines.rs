@@ -115,7 +115,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let params = RuntimesConnectParams {
-                runtime_id: runtime.clone(),
+                runtime: runtime.clone(),
                 session: None,
             };
             let result = if connect {
@@ -308,7 +308,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .list_runtime_agents(RuntimesAgentsListParams {
-                    runtime_id: runtime.clone(),
+                    runtime: runtime.clone(),
                 })
                 .await
                 .map(|result| result.agents)
@@ -340,7 +340,7 @@ impl App {
                 if let Some(old) = renamed {
                     let renamed = client
                         .rename_runtime_agent(RuntimesAgentsRenameParams {
-                            runtime_id: runtime.clone(),
+                            runtime: runtime.clone(),
                             agent: old.clone(),
                             new_agent: agent.clone(),
                         })
@@ -359,7 +359,7 @@ impl App {
                 }
                 client
                     .set_runtime_agent(RuntimesAgentsSetParams {
-                        runtime_id: runtime.clone(),
+                        runtime: runtime.clone(),
                         agent: agent.clone(),
                         definition,
                     })
@@ -384,7 +384,7 @@ impl App {
             let status = format!("ACP agent `{agent}` removed; its documents stay");
             let result = client
                 .remove_runtime_agent(RuntimesAgentsRemoveParams {
-                    runtime_id: runtime.clone(),
+                    runtime: runtime.clone(),
                     agent,
                 })
                 .await

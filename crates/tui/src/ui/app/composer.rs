@@ -466,9 +466,9 @@ impl App {
             // bookkeeping and a failure's owed text come back here.
             let result = client
                 .submit_input(SessionSubmitInputParams {
-                    session_id,
+                    session: session_id,
                     content,
-                    delivery,
+                    mode: delivery,
                     selection,
                     client_run_id: submitted_id.clone(),
                     reset_fallback,
@@ -825,7 +825,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let update = match client
-                .recall_input(SessionRecallInputParams { session_id, seq })
+                .recall_input(SessionRecallInputParams { session: session_id, seq })
                 .await
             {
                 Ok(SessionRecallInputResult::Recalled { content }) => RpcUpdate::SteerRecalled {
@@ -1032,7 +1032,7 @@ impl App {
         self.spawn_rpc(async move {
             let message = match client
                 .revert_session(SessionRevertParams {
-                    session_id,
+                    session: session_id,
                     through_seq,
                     expected_last_seq,
                 })
@@ -1067,7 +1067,7 @@ impl App {
         self.spawn_rpc(async move {
             let message = match client
                 .fork_session(SessionForkParams {
-                    session_id,
+                    session: session_id,
                     through_seq,
                     client_fork_id: cookie_agent_protocol::ClientForkId::new(
                         client_run_id().as_str(),
@@ -1078,7 +1078,7 @@ impl App {
             {
                 Ok(result) => {
                     let _ = updates.send(RpcUpdate::Forked {
-                        forked: result.session_id,
+                        forked: result.session,
                         text,
                     });
                     return;
@@ -1356,7 +1356,7 @@ impl App {
         match self
             .client
             .get_skill(cookie_agent_protocol::SkillsGetParams {
-                session_id,
+                session: session_id,
                 name: name.clone(),
                 args: args.clone(),
             })
@@ -1385,7 +1385,7 @@ impl App {
         };
         self.status = match self
             .client
-            .compact_session(SessionCompactParams { session_id, focus })
+            .compact_session(SessionCompactParams { session: session_id, focus })
             .await
         {
             Ok(result) if result.compacted => "context compacted".into(),

@@ -176,7 +176,7 @@ impl Workspace {
         spawn_local(async move {
             let result = client
                 .create_session_share(SessionShareCreateParams {
-                    session_id: dialog.session_id,
+                    session: dialog.session_id,
                     label: (!label.is_empty()).then_some(label),
                     can_send,
                     expiry: lifetime.expiry(jiff::Timestamp::now()),
@@ -314,7 +314,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .save_attachment_asset(cookie_agent_protocol::AttachmentSaveAssetParams {
-                    session_id,
+                    session: session_id,
                     model_turn_seq: key.0,
                     content_index: key.1,
                     ordinal: key.2,
@@ -387,7 +387,7 @@ impl Workspace {
         spawn_local(async move {
             match client
                 .update_share(ShareUpdateParams {
-                    id: id.clone(),
+                    share: id.clone(),
                     title: None,
                     expiry: Some(lifetime.expiry(jiff::Timestamp::now())),
                 })

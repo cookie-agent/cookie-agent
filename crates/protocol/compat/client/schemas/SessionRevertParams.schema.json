@@ -8,7 +8,7 @@
       "minimum": 1,
       "type": "integer"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -19,7 +19,7 @@
     }
   },
   "required": [
-    "session_id",
+    "session",
     "through_seq",
     "expected_last_seq"
   ],

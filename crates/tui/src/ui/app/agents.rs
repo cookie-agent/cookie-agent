@@ -250,7 +250,7 @@ impl App {
             }
             (None, Some(entries)) => {
                 for entry in entries {
-                    add(&entry.request.runtime_id);
+                    add(&entry.request.runtime);
                 }
             }
             (None, None) => {
@@ -762,7 +762,7 @@ impl App {
         self.spawn_rpc(async move {
             if let Err(error) = client
                 .select_model(cookie_agent_protocol::SessionSelectModelParams {
-                    session_id,
+                    session: session_id,
                     selection,
                 })
                 .await
@@ -1025,7 +1025,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let result = client
-                .set_permission_mode(SessionSetPermissionModeParams { session_id, mode })
+                .set_permission_mode(SessionSetPermissionModeParams { session: session_id, mode })
                 .await
                 .map(|_| ())
                 .map_err(|error| error.to_string());

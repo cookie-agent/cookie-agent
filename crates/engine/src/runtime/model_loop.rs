@@ -257,11 +257,11 @@ impl Engine {
         self.reconcile_provider_store_off_worker().await?;
         self.inner.mcp.await_eager_ready().await;
         self.inner.plugins.await_eager_ready().await;
-        self.ensure_session_runtimes_logged(params.session_id).await;
+        self.ensure_session_runtimes_logged(params.session).await;
         // The servers the session wants connect now, if they have not.
         self.refresh_mcp_wanted();
         self.inner.mcp.await_eager_ready().await;
-        self.await_session_mcp(params.session_id).await;
+        self.await_session_mcp(params.session).await;
         if let Some((invocation_id, generation)) = admission
             && !self.admission_generation_live(invocation_id, generation)
         {
@@ -269,12 +269,12 @@ impl Engine {
                 "delegate admission was abandoned or superseded".into(),
             ));
         }
-        let session = self.inner.store.get(params.session_id)?;
+        let session = self.inner.store.get(params.session)?;
         let mut original_input = if producer_start {
             None
         } else {
             match self
-                .intercept_user_input(params.session_id, params.content)
+                .intercept_user_input(params.session, params.content)
                 .await?
             {
                 UserInputInterception::Accepted { content, original } => {
@@ -286,7 +286,7 @@ impl Engine {
                 }
             }
         };
-        let staged_skill = self.pending_child_skill(params.session_id);
+        let staged_skill = self.pending_child_skill(params.session);
         let direct_skill = (staged_skill.is_none())
             .then(|| {
                 params
@@ -304,7 +304,7 @@ impl Engine {
         original_input = original_input.filter(|original| original != &params.content);
         // A skill the user cannot invoke is refused before the run starts.
         if let Some((name, args)) = &direct_skill {
-            self.prepare_user_skill_invocation(params.session_id, name, args)?;
+            self.prepare_user_skill_invocation(params.session, name, args)?;
         }
         if let Some(run) = session
             .runs
@@ -337,12 +337,12 @@ impl Engine {
             return Ok(RunStartResult { run_id: run.id });
         }
         if session.status == SessionStatus::Running {
-            return Err(EngineError::SessionRunning(params.session_id));
+            return Err(EngineError::SessionRunning(params.session));
         }
-        self.resolve_interrupted_direct(params.session_id).await?;
+        self.resolve_interrupted_direct(params.session).await?;
         let result_limits = policy::ResultLimits::from_config(&self.inner.config.load().runtime);
         let is_root = matches!(session.meta.origin, SessionOrigin::Root);
-        let memory_variables = self.memory_variables(params.session_id);
+        let memory_variables = self.memory_variables(params.session);
         let remembered = session.log.state().model().clone();
         let mut run_policy = match &session.meta.origin {
             SessionOrigin::Root => {
@@ -399,14 +399,14 @@ impl Engine {
         // own prompt.
         let acp = run_policy.acp_agent().is_some();
         if let Some(offers) = run_policy.acp_agent() {
-            self.place_acp_agent(params.session_id, offers)?;
+            self.place_acp_agent(params.session, offers)?;
         }
         // The run's model takes the input's files, or nothing is recorded.
         let _input_artifacts = if producer_start || acp {
             None
         } else {
             Some(
-                self.admit_input_media(params.session_id, &params.content)
+                self.admit_input_media(params.session, &params.content)
                     .await?,
             )
         };
@@ -431,7 +431,7 @@ impl Engine {
                         &plugin,
                         cookie_agent_protocol::PLUGIN_INTERCEPT_MODEL_BEFORE_SELECT_METHOD,
                         &cookie_agent_protocol::ExtensionModelBeforeSelectParams {
-                            session_id: params.session_id,
+                            session_id: params.session,
                             context_id: context_id.clone(),
                             from: from_model.clone(),
                             to: params.selection.model.clone(),
@@ -441,7 +441,7 @@ impl Engine {
                                 cookie_agent_protocol::ExtensionModelSelectSource::Config
                             },
                         },
-                        Some(params.session_id),
+                        Some(params.session),
                         Some(&context_id),
                     )
                     .await;
@@ -454,7 +454,7 @@ impl Engine {
                             .reason
                             .unwrap_or_else(|| format!("model selection blocked by {plugin}"));
                         self.record_plugin_diagnostic(
-                            params.session_id,
+                            params.session,
                             plugin,
                             PluginDiagnosticKind::HookBlocked,
                             reason.clone(),
@@ -464,7 +464,7 @@ impl Engine {
                     Ok(_) => {}
                     Err(error) => {
                         if let Some(failure) = self.hook_failed(
-                            params.session_id,
+                            params.session,
                             &hooked,
                             ExtensionInterceptionHook::ModelBeforeSelect,
                             error,
@@ -478,7 +478,7 @@ impl Engine {
         // The context before the conversation is the previous run's until a
         // refresh point (frozen context spec, section 6).
         let composition = self.context_composition(
-            params.session_id,
+            params.session,
             &run_policy,
             params.selection.preset.as_deref(),
             acp,
@@ -491,7 +491,7 @@ impl Engine {
                 .get(&run_policy.agent.agent)
                 .and_then(|agent| agent.document.frontmatter.agent_md);
             self.load_agent_md(
-                params.session_id,
+                params.session,
                 params.selection.preset.as_deref(),
                 agent_override,
             )
@@ -504,20 +504,20 @@ impl Engine {
         // prefix spec, section 6.3).
         let prompt_blocks_live = composition.frozen().is_none();
         if prompt_blocks_live && !acp {
-            self.compose_runtimes_prompt(&mut run_policy, params.session_id);
-            self.compose_attachments_prompt(&mut run_policy, params.session_id);
+            self.compose_runtimes_prompt(&mut run_policy, params.session);
+            self.compose_attachments_prompt(&mut run_policy, params.session);
             super::prompt_blocks::compose_no_reply_prompt(
                 &mut run_policy,
-                self.is_delegated_session(params.session_id),
+                self.is_delegated_session(params.session),
             );
-            self.compose_tool_prompt_sections(&mut run_policy, params.session_id)?;
-            self.compose_skill_listing(params.session_id, &mut run_policy)?;
+            self.compose_tool_prompt_sections(&mut run_policy, params.session)?;
+            self.compose_skill_listing(params.session, &mut run_policy)?;
         }
         let hooked = if acp {
             AgentPromptHooks::default()
         } else {
             self.agent_prompt_hooks(
-                params.session_id,
+                params.session,
                 &mut run_policy,
                 (!producer_start).then(|| params.content.clone()),
             )
@@ -559,7 +559,7 @@ impl Engine {
         // later. A cancellation that came first is seen here, before the
         // run exists.
         if let Some((invocation_id, generation)) = admission {
-            self.publish_admission_run(invocation_id, generation, params.session_id, run_id)?;
+            self.publish_admission_run(invocation_id, generation, params.session, run_id)?;
             if !self.admission_generation_live(invocation_id, generation) {
                 self.retract_admission_run(invocation_id, generation, run_id);
                 return Err(EngineError::ToolFailed(
@@ -568,13 +568,13 @@ impl Engine {
             }
         }
         let appended = if producer_start {
-            let session = params.session_id;
+            let session = params.session;
             self.on_actor_unreconciled(session, move |engine| {
                 engine.commit_producer_start(session, run_id, run_started)
             })
             .await
         } else {
-            self.append(params.session_id, Some(run_id), origin.clone(), run_started)
+            self.append(params.session, Some(run_id), origin.clone(), run_started)
                 .await
         };
         if let Err(error) = appended {
@@ -606,7 +606,7 @@ impl Engine {
                 || self
                     .inner
                     .store
-                    .get(params.session_id)?
+                    .get(params.session)?
                     .log
                     .state()
                     .goal_open_at_run_start());
@@ -617,7 +617,7 @@ impl Engine {
             SessionOrigin::Root => None,
         };
         let active = Arc::new(ActiveRun {
-            session: params.session_id,
+            session: params.session,
             parent,
             policy: Arc::new(run_policy),
             cancellation: CancellationToken::new(),
@@ -659,7 +659,7 @@ impl Engine {
             if !loaded.entries.is_empty()
                 && let Err(error) = self
                     .append(
-                        params.session_id,
+                        params.session,
                         Some(run_id),
                         event_origin("engine:agent-md"),
                         Event::AgentMdLoaded {
@@ -678,7 +678,7 @@ impl Engine {
             for skip in loaded.skipped {
                 if let Err(error) = self
                     .append(
-                        params.session_id,
+                        params.session,
                         Some(run_id),
                         event_origin("engine:agent-md"),
                         Event::agent_md_skipped(&skip, &loaded.attachment),
@@ -698,7 +698,7 @@ impl Engine {
         if composition.frozen().is_some()
             && let Err(error) = self
                 .add_attached_context(
-                    params.session_id,
+                    params.session,
                     run_id,
                     params.selection.preset.as_deref(),
                     is_root
@@ -725,7 +725,7 @@ impl Engine {
             false
         } else {
             match self
-                .refresh_memory_snapshot(params.session_id, run_id, &active.policy, memory_mode)
+                .refresh_memory_snapshot(params.session, run_id, &active.policy, memory_mode)
                 .await
             {
                 Ok(changed) => changed,
@@ -743,7 +743,7 @@ impl Engine {
         } = composition
             && let Err(error) = self
                 .record_refresh(
-                    params.session_id,
+                    params.session,
                     run_id,
                     super::frozen_context::Refresh {
                         reason,
@@ -763,7 +763,7 @@ impl Engine {
         for message in injected_messages {
             if let Err(error) = self
                 .append(
-                    params.session_id,
+                    params.session,
                     Some(run_id),
                     event_origin("engine:model-loop"),
                     Event::MessageInjected {
@@ -784,7 +784,7 @@ impl Engine {
             }
             if let Some(original_content) = original_input {
                 self.append(
-                    params.session_id,
+                    params.session,
                     Some(run_id),
                     origin.clone(),
                     Event::UserInputTransformed {
@@ -795,7 +795,7 @@ impl Engine {
                 .await?;
             }
             self.append(
-                params.session_id,
+                params.session,
                 Some(run_id),
                 origin,
                 Event::UserInputSubmitted {
@@ -810,11 +810,11 @@ impl Engine {
                 .terminalize_run_setup_failure(&active, run_id, error)
                 .await);
         }
-        self.clear_skill_turn_state(params.session_id);
+        self.clear_skill_turn_state(params.session);
         if staged_skill.is_some()
-            && let Some(plan) = self.take_pending_child_skill(params.session_id)
+            && let Some(plan) = self.take_pending_child_skill(params.session)
             && let Err(error) = self
-                .install_prepared_skill(params.session_id, Some(run_id), &plan)
+                .install_prepared_skill(params.session, Some(run_id), &plan)
                 .await
         {
             return Err(self
@@ -824,7 +824,7 @@ impl Engine {
         // A sweeper, or a stop, may have terminalized this durable run before
         // its loop started. Never resurrect a cancelled run with a live loop,
         // but tell an ACP agent: its own work may be running.
-        if self.run_cancelled_recorded(params.session_id, run_id)? {
+        if self.run_cancelled_recorded(params.session, run_id)? {
             self.inner
                 .sessions
                 .active
@@ -832,12 +832,12 @@ impl Engine {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&run_id);
             if active.policy.acp_agent().is_some() {
-                self.cancel_live_acp_session(params.session_id).await;
+                self.cancel_live_acp_session(params.session).await;
             }
             return Ok(RunStartResult { run_id });
         }
         let engine = self.clone();
-        let session_id = params.session_id;
+        let session_id = params.session;
         // Held until the task has started the session's queued input, so a
         // waiting restart does not fall between this run and the next.
         let restart_hold = self.hold_restart();

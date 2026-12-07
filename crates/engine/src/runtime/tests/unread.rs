@@ -43,7 +43,7 @@ async fn roots_are_marked_unread_and_read_and_forgotten_with_their_tree() {
 
     // Only an existing root is marked; the rest are skipped, saying why.
     let result = engine.set_session_unread(SessionUnreadSetParams {
-        session_ids: vec![root, child, unknown],
+        sessions: vec![root, child, unknown],
         unread: true,
     });
     assert_eq!(result.changed, [root]);
@@ -63,7 +63,7 @@ async fn roots_are_marked_unread_and_read_and_forgotten_with_their_tree() {
     assert_eq!(announced_unread(&mut changes, root), Some(true));
     // Marking it again changes nothing and announces nothing.
     let again = engine.set_session_unread(SessionUnreadSetParams {
-        session_ids: vec![root],
+        sessions: vec![root],
         unread: true,
     });
     assert!(again.changed.is_empty() && again.skipped.is_empty());
@@ -100,7 +100,7 @@ async fn unread_and_busy_roots_are_listed_whatever_the_window() {
         .session_id;
     let busy = engine.create_session(selection).expect("busy").session_id;
     engine.set_session_unread(SessionUnreadSetParams {
-        session_ids: vec![unread],
+        sessions: vec![unread],
         unread: true,
     });
     engine

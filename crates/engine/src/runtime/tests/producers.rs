@@ -298,7 +298,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
     assert_eq!(
         fixture
             .engine
-            .get_session_goal(SessionGoalGetParams { session_id })
+            .get_session_goal(SessionGoalGetParams { session: session_id })
             .await
             .expect("empty goal")
             .goal,
@@ -309,7 +309,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: "   ".into(),
                     selection: None,
                 },
@@ -325,7 +325,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Ship phase two".into(),
                 selection: None,
             },
@@ -373,7 +373,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: activated.goal_id,
                     expected_revision: 0,
                     action: GoalLifecycleAction::Pause,
@@ -391,7 +391,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: activated.goal_id,
                 expected_revision: 1,
                 action: GoalLifecycleAction::Pause,
@@ -418,7 +418,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: activated.goal_id,
                 expected_revision: 2,
                 action: GoalLifecycleAction::Resume,
@@ -434,7 +434,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: activated.goal_id,
                 expected_revision: resumed.revision,
                 action: GoalLifecycleAction::Pause,
@@ -467,7 +467,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: activated.goal_id,
                     expected_revision: completed.revision,
                     action: GoalLifecycleAction::Resume,
@@ -499,7 +499,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Verify replacement".into(),
                 selection: None,
             },
@@ -514,7 +514,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: replacement.goal_id,
                 expected_revision: 0,
                 action: GoalLifecycleAction::Cancel,
@@ -530,7 +530,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
     fixture.engine.shutdown().await;
     let reopened = reopen_engine(&fixture);
     let replayed = reopened
-        .get_session_goal(SessionGoalGetParams { session_id })
+        .get_session_goal(SessionGoalGetParams { session: session_id })
         .await
         .expect("replayed goal")
         .goal
@@ -561,7 +561,7 @@ async fn explicit_goal_selection_is_durable_and_changes_with_lifecycle_atomicall
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Keep the selected goal model durable".into(),
                 selection: Some(selection.clone()),
             },
@@ -591,7 +591,7 @@ async fn explicit_goal_selection_is_durable_and_changes_with_lifecycle_atomicall
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -655,7 +655,7 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Apply serialized model updates".into(),
                 selection: None,
             },
@@ -714,7 +714,7 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: second_result.revision,
                 action: GoalLifecycleAction::Cancel,
@@ -728,7 +728,7 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Receive the previously built model update".into(),
                 selection: None,
             },
@@ -780,7 +780,7 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal_b.goal_id,
                 expected_revision: updated_goal_b.revision,
                 action: GoalLifecycleAction::Cancel,
@@ -811,7 +811,7 @@ async fn completing_shared_view_update_rejects_the_following_update() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Complete in actor order".into(),
                 selection: None,
             },
@@ -875,7 +875,7 @@ async fn active_steer_and_queue_preserve_authority_dedup_and_model_run_boundarie
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("producer-active-run").expect("client run ID"),
                 selection: selection.clone(),
                 content: "initial producer request".into(),
@@ -1262,7 +1262,7 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Deliver the complete release candidate".into(),
                 selection: None,
             },
@@ -1456,7 +1456,7 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -1660,7 +1660,7 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Publish the signed candidate".into(),
                 selection: None,
             },
@@ -1674,7 +1674,7 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("active-goal-cancel").expect("cancel run ID"),
                 selection,
                 content: "begin signed candidate work".into(),
@@ -1711,7 +1711,7 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Cancel,
@@ -1892,7 +1892,7 @@ async fn idle_goal_pause_and_cancel_notify_live_producer_before_its_later_result
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: format!("Idle lifecycle objective {index}"),
                     selection: None,
                 },
@@ -1905,7 +1905,7 @@ async fn idle_goal_pause_and_cancel_notify_live_producer_before_its_later_result
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: goal.goal_id,
                     expected_revision: goal.revision,
                     action,
@@ -2041,7 +2041,7 @@ async fn fully_idle_goal_pause_and_cancel_emit_no_control_or_run() {
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: format!("Fully idle lifecycle objective {index}"),
                     selection: None,
                 },
@@ -2054,7 +2054,7 @@ async fn fully_idle_goal_pause_and_cancel_emit_no_control_or_run() {
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: goal.goal_id,
                     expected_revision: goal.revision,
                     action,
@@ -2114,7 +2114,7 @@ async fn pending_message_without_registration_is_goal_control_audience() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Notify pending work without its registration".into(),
                 selection: None,
             },
@@ -2145,7 +2145,7 @@ async fn pending_message_without_registration_is_goal_control_audience() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -2230,7 +2230,7 @@ async fn accepted_pause_control_survives_cancelled_run_and_wakes_without_registr
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Retain control across run cancellation".into(),
                 selection: None,
             },
@@ -2244,7 +2244,7 @@ async fn accepted_pause_control_survives_cancelled_run_and_wakes_without_registr
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("pause-old-run").expect("old run ID"),
                 selection,
                 content: "hold the old run in flight".into(),
@@ -2269,7 +2269,7 @@ async fn accepted_pause_control_survives_cancelled_run_and_wakes_without_registr
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -2315,7 +2315,7 @@ async fn accepted_pause_control_survives_cancelled_run_and_wakes_without_registr
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("pause-next-run").expect("next run ID"),
                 selection: fixture
                     .engine
@@ -2425,7 +2425,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("goal-tools-none").expect("no-goal run ID"),
                 selection: selection.clone(),
                 content: "request before goal activation".into(),
@@ -2449,7 +2449,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Exercise frozen goal tools".into(),
                 selection: None,
             },
@@ -2471,7 +2471,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("goal-tools-active").expect("active run ID"),
                 selection: selection.clone(),
                 content: "request admitted with active goal".into(),
@@ -2494,7 +2494,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -2531,7 +2531,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         &fixture.engine,
         RunStartParams {
             reset_fallback: false,
-            session_id,
+            session: session_id,
             client_run_id: ClientRunId::new("goal-tools-paused").expect("paused run ID"),
             selection,
             content: "request admitted with paused goal".into(),
@@ -2555,7 +2555,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: paused.revision,
                 action: GoalLifecycleAction::Cancel,
@@ -2679,7 +2679,7 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Draft the plan".into(),
                 selection: None,
             },
@@ -2784,7 +2784,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id: root_id,
+                session: root_id,
                 objective: "Preserve branch checklist".into(),
                 selection: None,
             },
@@ -2810,7 +2810,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id: root_id,
+                session: root_id,
                 goal_id: revised.goal_id,
                 expected_revision: revised.revision,
                 action: GoalLifecycleAction::Pause,
@@ -2833,7 +2833,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: root_id,
+                session: root_id,
                 client_run_id: ClientRunId::new("paused-goal-fork-boundary")
                     .expect("fork boundary run ID"),
                 selection,
@@ -2903,11 +2903,11 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .await
         .expect("fork paused goal");
     assert_eq!(
-        producer_projection(&fixture.engine, fork.session_id).goal,
+        producer_projection(&fixture.engine, fork.session).goal,
         Some(paused.clone())
     );
     assert_eq!(
-        producer_projection(&fixture.engine, fork.session_id).messages,
+        producer_projection(&fixture.engine, fork.session).messages,
         boundary_projection.messages
     );
     assert_eq!(
@@ -2926,7 +2926,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         fixture
             .engine
             .session_producers(SessionProducersParams {
-                session_id: fork.session_id,
+                session_id: fork.session,
             })
             .await
             .expect("fork registry")
@@ -2938,7 +2938,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id: root_id,
+                session: root_id,
                 goal_id: paused.goal_id,
                 expected_revision: paused.revision,
                 action: GoalLifecycleAction::Resume,
@@ -3019,7 +3019,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id: parent.session_id,
+                session: parent.session_id,
                 objective: "Parent-only goal".into(),
                 selection: None,
             },
@@ -3032,7 +3032,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("delegated-goal-boundary")
                     .expect("delegation run ID"),
                 selection,
@@ -3058,7 +3058,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         delegation_fixture
             .engine
             .get_session_goal(SessionGoalGetParams {
-                session_id: child_id,
+                session: child_id,
             })
             .await
             .expect_err("delegated goal get")
@@ -3070,7 +3070,7 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id: child_id,
+                    session: child_id,
                     objective: "Child goal must fail".into(),
                     selection: None,
                 },
@@ -3133,7 +3133,7 @@ async fn producer_projection_folds_once_per_log_tip() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Fold once per tip".into(),
                 selection: None,
             },

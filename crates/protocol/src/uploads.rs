@@ -95,7 +95,7 @@ impl JsonSchema for UploadId {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactUploadBeginParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The upload's size; at most the largest attachment cap (25 MiB).
     #[schemars(range(min = 1))]
     pub byte_length: u64,
@@ -202,7 +202,7 @@ pub struct ArtifactUploadCancelResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactReadParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(length(min = 64, max = 64), regex(pattern = "^[0-9a-f]{64}$"))]
     pub sha256: String,
     /// A path in a folder (client protocol 1.104.0): read that file of
@@ -233,7 +233,7 @@ pub struct ArtifactReadResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactThumbnailParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(length(min = 64, max = 64), regex(pattern = "^[0-9a-f]{64}$"))]
     pub sha256: String,
 }
@@ -245,7 +245,7 @@ pub struct ArtifactThumbnailParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttachmentDeliveryParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(length(max = 64))]
     pub files: Vec<ArtifactRef>,
     pub selection: crate::RunSelection,

@@ -219,7 +219,7 @@ async fn queued_message_can_be_discarded_after_unregister_by_its_stable_owner() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("producer-discard-queued").unwrap(),
                 selection,
                 content: "hold the first user request".into(),
@@ -320,7 +320,7 @@ async fn admitted_message_added_after_request_snapshot_can_still_be_discarded() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("producer-discard-admitted").unwrap(),
                 selection,
                 content: "snapshot before trusted admission".into(),
@@ -390,7 +390,7 @@ async fn inflight_steer_is_too_late_once_claimed_and_after_commit() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("producer-discard-claimed").unwrap(),
                 selection,
                 content: "hold before claimed steer".into(),
@@ -563,7 +563,7 @@ async fn cancelling_a_claimed_request_releases_only_that_request_lease() {
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: cookie_agent_protocol::ClientRunId::new("after-stop").unwrap(),
                 selection,
                 content: "go on".into(),
@@ -763,7 +763,7 @@ async fn recovery_releases_stale_claim_before_owner_discard() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("producer-discard-recovery").unwrap(),
                 selection,
                 content: "hold stale claim run".into(),
@@ -937,7 +937,7 @@ async fn installed_plugin_callback_discards_after_unregister_and_repeats_success
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new("plugin-discard-callback").unwrap(),
                 selection,
                 content: "ordinary user request held at the model".into(),

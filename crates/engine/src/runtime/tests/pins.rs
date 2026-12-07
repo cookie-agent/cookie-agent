@@ -63,7 +63,7 @@ async fn roots_are_pinned_and_unpinned_and_forgotten_with_their_tree() {
 
     // Only an existing root is pinned; the rest are skipped, saying why.
     let result = engine.set_session_pinned(SessionPinSetParams {
-        session_ids: vec![root, child, unknown],
+        sessions: vec![root, child, unknown],
         pinned: true,
     });
     assert_eq!(result.changed, [root]);
@@ -84,7 +84,7 @@ async fn roots_are_pinned_and_unpinned_and_forgotten_with_their_tree() {
     assert_eq!(announced_pinned(&mut changes, root), Some(true));
     // Pinning it again changes nothing and announces nothing.
     let again = engine.set_session_pinned(SessionPinSetParams {
-        session_ids: vec![root],
+        sessions: vec![root],
         pinned: true,
     });
     assert!(again.changed.is_empty() && again.skipped.is_empty());
@@ -95,7 +95,7 @@ async fn roots_are_pinned_and_unpinned_and_forgotten_with_their_tree() {
     assert!(listed_pinned(engine, root));
 
     let unpinned = engine.set_session_pinned(SessionPinSetParams {
-        session_ids: vec![root],
+        sessions: vec![root],
         pinned: false,
     });
     assert_eq!(unpinned.changed, [root]);
@@ -104,7 +104,7 @@ async fn roots_are_pinned_and_unpinned_and_forgotten_with_their_tree() {
 
     // A deleted tree leaves the file.
     engine.set_session_pinned(SessionPinSetParams {
-        session_ids: vec![root],
+        sessions: vec![root],
         pinned: true,
     });
     let last = engine.get_session(root).expect("root").last_event_seq;
@@ -136,7 +136,7 @@ async fn pinned_and_cron_woken_roots_are_listed_whatever_the_window() {
         .expect("disabled")
         .session_id;
     engine.set_session_pinned(SessionPinSetParams {
-        session_ids: vec![pinned],
+        sessions: vec![pinned],
         pinned: true,
     });
     let job = |target, enabled| CronCreateParams {

@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "description": "`artifact.manifest`: the files of a folder artifact in the store of\n`session_id`'s tree.",
   "properties": {
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     },
@@ -15,7 +15,7 @@
     }
   },
   "required": [
-    "session_id",
+    "session",
     "sha256"
   ],
   "title": "ArtifactManifestParams",

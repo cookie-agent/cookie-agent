@@ -571,7 +571,7 @@ async fn prepare_run(
                     || args.variant.is_some()
                     || args.agent.is_some()
                     || args.preset.is_some(),
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new(Uuid::now_v7().to_string())
                     .expect("UUID is a valid client run ID"),
                 selection,
@@ -1159,7 +1159,7 @@ async fn reject_escalated(
         engine
             .approval_respond(
                 ApprovalRespondParams {
-                    session_id: approval.session_id,
+                    session: approval.session_id,
                     approval_id,
                     request_revision,
                     operation_fingerprint: approval.request.operation_fingerprint().clone(),

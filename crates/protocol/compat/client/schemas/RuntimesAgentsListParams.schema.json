@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "description": "`runtimes.agents.list` (client protocol 1.37.0): the ACP agents a\nruntime's `[runtimes.<id>.acp.agents]` declares.",
   "properties": {
-    "runtime_id": {
+    "runtime": {
       "maxLength": 32,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -11,7 +11,7 @@
     }
   },
   "required": [
-    "runtime_id"
+    "runtime"
   ],
   "title": "RuntimesAgentsListParams",
   "type": "object"

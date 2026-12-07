@@ -647,7 +647,7 @@ impl Workspace {
                 }
                 let answer = client
                     .attachment_delivery(cookie_agent_protocol::AttachmentDeliveryParams {
-                        session_id,
+                        session: session_id,
                         files,
                         selection,
                     })

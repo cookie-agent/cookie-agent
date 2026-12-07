@@ -524,7 +524,7 @@ impl SessionCreateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeAttachRequest {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     /// The capability to attach; the runtime's only capability when
     /// omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -599,7 +599,7 @@ pub struct RunToolBackgroundResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionBackgroundListParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -611,7 +611,7 @@ pub struct SessionBackgroundListResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionBackgroundStopParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub job: String,
 }
 
@@ -628,7 +628,7 @@ pub struct SessionBackgroundStopResult {}
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionBackgroundForgetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub job: String,
 }
 
@@ -681,8 +681,8 @@ pub enum BackgroundActor {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRuntimeAttachParams {
-    pub session_id: SessionId,
-    pub runtime_id: RuntimeId,
+    pub session: SessionId,
+    pub runtime: RuntimeId,
     /// The capability to attach; the runtime's only capability when
     /// omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -704,7 +704,7 @@ pub struct SessionRuntimeAttachResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRuntimeDetachParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub name: AttachmentName,
 }
 
@@ -726,7 +726,7 @@ pub struct RuntimesListParams {}
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRuntimesListParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 /// The runtimes sessions can attach and the capability instances this
@@ -743,7 +743,7 @@ pub struct RuntimesListResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesReconnectParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     /// The instance's capability; the runtime's only capability when
     /// omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -766,7 +766,7 @@ pub struct RuntimesReconnectResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesConnectParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     /// For `runtimes.disconnect` of a per-session runtime: the root session
     /// whose process stops (client protocol 1.102.0). Without it, every
     /// idle process of the runtime stops. Refused for `runtimes.connect`
@@ -786,7 +786,7 @@ pub struct RuntimesConnectResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesAgentsListParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
 }
 
 /// The runtime's ACP agent declarations, in key order, as the daemon's
@@ -869,7 +869,7 @@ pub struct AcpAgentDefinition {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesAgentsSetParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     pub agent: AgentId,
     pub definition: AcpAgentDefinition,
 }
@@ -878,7 +878,7 @@ pub struct RuntimesAgentsSetParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesAgentsRemoveParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     pub agent: AgentId,
 }
 
@@ -888,7 +888,7 @@ pub struct RuntimesAgentsRemoveParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimesAgentsRenameParams {
-    pub runtime_id: RuntimeId,
+    pub runtime: RuntimeId,
     pub agent: AgentId,
     pub new_agent: AgentId,
 }
@@ -1350,7 +1350,7 @@ pub struct SessionListResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionGetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SessionGetResult {
@@ -1362,7 +1362,7 @@ pub struct SessionGetResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionGoalGetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1375,7 +1375,7 @@ pub struct SessionGoalGetResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionGoalSetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub objective: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<RunSelection>,
@@ -1389,7 +1389,7 @@ pub struct SessionGoalSetResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionGoalLifecycleParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub goal_id: GoalId,
     pub expected_revision: u64,
     pub action: GoalLifecycleAction,
@@ -1491,7 +1491,7 @@ pub struct UsageObservations {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionUsageParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -1540,7 +1540,7 @@ pub struct SessionTree {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionTreeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SessionTreeResult {
@@ -1549,7 +1549,7 @@ pub struct SessionTreeResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionResumeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SessionResumeResult {
@@ -1561,7 +1561,7 @@ pub struct SessionResumeResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionSetPermissionModeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub mode: PermissionMode,
 }
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1599,7 +1599,7 @@ pub struct EffectivePermissionAction {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionPermissionGetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1612,7 +1612,7 @@ pub struct SessionPermissionGetResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionPermissionSetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub action: PermissionAction,
     /// Runtime selector; absent for a rule that applies everywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1624,7 +1624,7 @@ pub struct SessionPermissionSetParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionPermissionClearParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub action: PermissionAction,
     /// Runtime selector of the rule to clear; absent for an unqualified rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1696,7 +1696,7 @@ pub struct SkillsListParams {
     /// official skills) when absent (client protocol 1.22.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "SessionId")]
-    pub session_id: Option<SessionId>,
+    pub session: Option<SessionId>,
 }
 
 pub const SKILLS_UPDATE_METHOD: &str = "skills.update";
@@ -1877,7 +1877,7 @@ pub struct AgentDocumentInfo {
 #[serde(deny_unknown_fields)]
 pub struct AgentDocumentParams {
     #[schemars(length(min = 1, max = 64))]
-    pub id: String,
+    pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::agent::AgentPresetNameSchema>")]
     pub preset: Option<String>,
@@ -1889,7 +1889,7 @@ pub struct AgentDocumentParams {
 #[serde(deny_unknown_fields)]
 pub struct AgentsSetEnabledParams {
     #[schemars(length(min = 1, max = 64))]
-    pub id: String,
+    pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::agent::AgentPresetNameSchema>")]
     pub preset: Option<String>,
@@ -1919,7 +1919,7 @@ pub struct AgentsResolvedParams {
     /// An agent's ID, or a template's `_<name>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 64))]
-    pub id: Option<String>,
+    pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::agent::AgentPresetNameSchema>")]
     pub preset: Option<String>,
@@ -2003,7 +2003,7 @@ pub struct SkillsListResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillsGetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub name: String,
     #[serde(default)]
     pub args: String,
@@ -2047,7 +2047,7 @@ pub fn decode_skill_submission(input: &str) -> Option<(String, String, Option<St
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionCompactParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[serde(deserialize_with = "crate::deserialize_required_option")]
     #[schemars(with = "crate::NullableSchema<SafeDisplayText>", required)]
     pub focus: Option<SafeDisplayText>,
@@ -2064,7 +2064,7 @@ pub const SESSION_HELD_RESUME_METHOD: &str = "session.held.resume";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionHeldResumeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionHeldResumeResult {
@@ -2076,7 +2076,7 @@ pub const SESSION_COMPACT_CANCEL_METHOD: &str = "session.compact.cancel";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionCompactCancelParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionCompactCancelResult {
@@ -2088,7 +2088,7 @@ pub struct SessionCompactCancelResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRevertParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(range(min = 1))]
     pub through_seq: u64,
     /// The session's last event seq the client saw. A revert of a session
@@ -2112,7 +2112,7 @@ pub const SESSION_DELETE_METHOD: &str = "session.delete";
 pub struct SessionDeleteParams {
     /// A root session. A delegated session is refused with
     /// `not_a_root_session`: its tree is deleted through its root.
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The root's `last_event_seq` the user saw before confirming. A root
     /// whose last event is now another one is refused with
     /// `session_changed`, so a delete never removes what the user has not
@@ -2129,7 +2129,7 @@ pub struct SessionDeleteResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionForkParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The last event the fork copies. A run the prefix would leave with
     /// nothing but its `run_started` is left out, as a revert leaves it,
     /// so a fork to just before a message leaves out the run it starts;
@@ -2142,7 +2142,7 @@ pub struct SessionForkParams {
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionForkResult {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2155,7 +2155,7 @@ pub enum SessionRenameChange {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRenameParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub client_rename_id: ClientRenameId,
     pub change: SessionRenameChange,
 }
@@ -2184,7 +2184,7 @@ impl SessionRenameRecord {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunStartParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub client_run_id: ClientRunId,
     pub selection: RunSelection,
     /// The user's input: text and file parts, each file an artifact of the
@@ -2222,7 +2222,7 @@ pub const SESSION_SELECT_MODEL_METHOD: &str = "session.select_model";
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionSelectModelParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub selection: RunSelection,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2236,7 +2236,7 @@ pub const EVENTS_UNSUBSCRIBE_METHOD: &str = "events.unsubscribe";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventsUnsubscribeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct EventsUnsubscribeResult {
@@ -2327,10 +2327,10 @@ pub enum InputDelivery {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionSubmitInputParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// As in `run.start`.
     pub content: UserContent,
-    pub delivery: InputDelivery,
+    pub mode: InputDelivery,
     /// The selection for a run this input starts, now or after the queue
     /// drains. Omitted means the session's current selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2368,7 +2368,7 @@ crate::open_enum!(tagged SessionSubmitInputResult, tag = "outcome", tags = [
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionRecallInputParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The seq of the pending `user_input_admitted` or the queued
     /// `user_input_queued` event to take back.
     #[schemars(range(min = 1))]
@@ -2404,7 +2404,7 @@ pub struct RunCancelResult {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventsSubscribeParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<u64>,
     /// Timestamp of the event at `cursor` as the caller received it. When the
@@ -2444,7 +2444,7 @@ impl EventsSubscribeParams {
     #[must_use]
     pub const fn after(session_id: SessionId, cursor: Option<u64>) -> Self {
         Self {
-            session_id,
+            session: session_id,
             cursor,
             cursor_timestamp: None,
             limit: None,
@@ -2680,7 +2680,7 @@ pub const EVENTS_PAGE_METHOD: &str = "events.page";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventsPageParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     /// The page holds events before this sequence.
     #[schemars(range(min = 1))]
     pub before: u64,
@@ -2722,7 +2722,7 @@ pub const EVENT_READ_METHOD: &str = "event.read";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventReadParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     #[schemars(range(min = 1))]
     pub seq: u64,
 }
@@ -2737,7 +2737,7 @@ pub struct EventReadResult {
 #[derive(Clone, Debug, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalRespondParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub approval_id: ApprovalId,
     #[schemars(range(min = 1))]
     pub request_revision: u64,
@@ -2788,7 +2788,7 @@ impl<'de> Deserialize<'de> for ApprovalRespondParams {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Wire {
-            session_id: SessionId,
+            session: SessionId,
             approval_id: ApprovalId,
             request_revision: u64,
             operation_fingerprint: OperationFingerprint,
@@ -2800,7 +2800,7 @@ impl<'de> Deserialize<'de> for ApprovalRespondParams {
         }
         let wire = Wire::deserialize(deserializer)?;
         let value = Self {
-            session_id: wire.session_id,
+            session: wire.session,
             approval_id: wire.approval_id,
             request_revision: wire.request_revision,
             operation_fingerprint: wire.operation_fingerprint,
@@ -2866,7 +2866,7 @@ impl ApprovalRespondErrorCode {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalListParams {
-    pub root_session_id: SessionId,
+    pub session: SessionId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<ApprovalStatus>,
 }
@@ -3064,7 +3064,7 @@ pub struct McpServerAddParams {
     /// The runtime whose `[runtimes.<id>]` table holds the server (client
     /// protocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     pub name: String,
     pub definition: McpServerDefinition,
 }
@@ -3075,7 +3075,7 @@ pub struct McpServerEditParams {
     /// The runtime whose `[runtimes.<id>]` table holds the server (client
     /// protocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     pub name: String,
     pub definition: McpServerDefinition,
 }
@@ -3086,7 +3086,7 @@ pub struct McpServerNameParams {
     /// The runtime whose `[runtimes.<id>]` table holds the server (client
     /// protocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     pub name: String,
 }
 
@@ -3098,7 +3098,7 @@ pub struct McpServerRenameParams {
     /// The runtime whose `[runtimes.<id>]` table holds the server (client
     /// protocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     pub name: String,
     pub new_name: String,
 }
@@ -3112,7 +3112,7 @@ pub struct McpServerReconnectParams {
     pub name: String,
     /// The hosting runtime; `global` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     /// The hosting instance's workspace, when its runtime has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
@@ -3124,7 +3124,7 @@ pub struct McpServerSetEnabledParams {
     /// The runtime whose `[runtimes.<id>]` table holds the server (client
     /// protocol 1.37.0); `global`'s top-level `[mcp]` servers when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_id: Option<RuntimeId>,
+    pub runtime: Option<RuntimeId>,
     pub name: String,
     pub enabled: bool,
 }

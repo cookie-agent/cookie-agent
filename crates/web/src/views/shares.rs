@@ -407,7 +407,7 @@ fn link_card(
                 <span class="flex-1"></span>
                 {send_switch(share.can_send, "Can send", move |can_send| {
                     workspace.update_session_share(SessionShareUpdateParams {
-                        id: toggled.clone(),
+                        share: toggled.clone(),
                         label: None,
                         can_send: Some(can_send),
                         expiry: None,
@@ -452,7 +452,7 @@ fn link_card(
                         view! {
                             {lifetime_select(None, None, move |lifetime| {
                                 workspace.update_session_share(SessionShareUpdateParams {
-                                    id: changed.clone(),
+                                    share: changed.clone(),
                                     label: None,
                                     can_send: None,
                                     expiry: Some(lifetime.expiry(jiff::Timestamp::now())),
@@ -777,7 +777,7 @@ fn session_share_row(workspace: Workspace, share: SessionShare) -> impl IntoView
                     None,
                     None,
                     move |lifetime| workspace.update_session_share(SessionShareUpdateParams {
-                        id: changed.clone(),
+                        share: changed.clone(),
                         label: None,
                         can_send: None,
                         expiry: Some(lifetime.expiry(jiff::Timestamp::now())),

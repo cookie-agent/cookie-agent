@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "description": "An agent (or a template's `_<name>`) in a preset, or the shared ones.",
   "properties": {
-    "id": {
+    "agent": {
       "maxLength": 64,
       "minLength": 1,
       "type": "string"
@@ -19,7 +19,7 @@
     }
   },
   "required": [
-    "id"
+    "agent"
   ],
   "title": "AgentDocumentParams",
   "type": "object"

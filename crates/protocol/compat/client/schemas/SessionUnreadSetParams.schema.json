@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "description": "Marks the root sessions `session_ids` (1 to\n[`MAX_UNREAD_SET_SESSIONS`]) unread or read (client protocol 1.51.0,\n`docs/site/specs/unread-sessions.md` section 5).",
   "properties": {
-    "session_ids": {
+    "sessions": {
       "items": {
         "format": "uuid",
         "type": "string"
@@ -15,7 +15,7 @@
     }
   },
   "required": [
-    "session_ids",
+    "sessions",
     "unread"
   ],
   "title": "SessionUnreadSetParams",

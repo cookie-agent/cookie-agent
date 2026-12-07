@@ -30,7 +30,7 @@ async fn revert_needs_the_current_tip_and_a_retried_fork_returns_the_same_fork()
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new("only").unwrap(),
                 selection,
                 content: "question".into(),
@@ -68,14 +68,14 @@ async fn revert_needs_the_current_tip_and_a_retried_fork_returns_the_same_fork()
         .fork_session(session.session_id, message, origin(), Some(key.clone()))
         .await
         .expect("fork")
-        .session_id;
+        .session;
     assert_eq!(
         fixture
             .engine
             .fork_session(session.session_id, message, origin(), Some(key.clone()))
             .await
             .expect("retried fork")
-            .session_id,
+            .session,
         forked
     );
     assert!(matches!(
@@ -114,7 +114,7 @@ async fn a_fork_before_a_message_leaves_out_the_run_it_starts() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(format!("run-{index}")).unwrap(),
                     selection: selection.clone(),
                     content: content.into(),
@@ -166,7 +166,7 @@ async fn a_fork_before_a_message_leaves_out_the_run_it_starts() {
         .fork_session(session.session_id, messages[1] - 1, origin(), None)
         .await
         .expect("fork before the second message")
-        .session_id;
+        .session;
     let payloads = forked_log(forked);
     let runs = |payloads: &[EventPayload]| {
         payloads
@@ -185,7 +185,7 @@ async fn a_fork_before_a_message_leaves_out_the_run_it_starts() {
         .fork_session(session.session_id, messages[0] - 1, origin(), None)
         .await
         .expect("fork before the first message")
-        .session_id;
+        .session;
     let payloads = forked_log(forked);
     assert_eq!(runs(&payloads), 0);
     assert!(
@@ -232,7 +232,7 @@ async fn a_manual_compaction_can_be_cancelled_and_input_waits_for_it() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session.session_id,
+                    session: session.session_id,
                     client_run_id: ClientRunId::new(client_run_id).unwrap(),
                     selection: selection.clone(),
                     content: input.into(),
@@ -262,9 +262,9 @@ async fn a_manual_compaction_can_be_cancelled_and_input_waits_for_it() {
         engine
             .submit_input(
                 SessionSubmitInputParams {
-                    session_id,
+                    session: session_id,
                     content: "after".into(),
-                    delivery: InputDelivery::Steer,
+                    mode: InputDelivery::Steer,
                     selection: None,
                     client_run_id: ClientRunId::new("after").unwrap(),
                     reset_fallback: false,

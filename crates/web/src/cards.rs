@@ -442,7 +442,7 @@ impl Selection {
                 .as_ref()
                 .and_then(|name| CapabilityName::new(name.clone()).ok());
             let request = |workspace: Option<String>| RuntimeAttachRequest {
-                runtime_id: runtime_id.clone(),
+                runtime: runtime_id.clone(),
                 capability: capability.clone(),
                 workspace,
             };
@@ -575,7 +575,7 @@ impl Selection {
             .filter(|card| !card.is_global() && self.selected(card))
         {
             let request = |workspace: Option<String>| RuntimeAttachRequest {
-                runtime_id: card.runtime_id.clone(),
+                runtime: card.runtime_id.clone(),
                 capability: card.capability.clone(),
                 workspace,
             };
@@ -603,7 +603,7 @@ impl Selection {
 pub fn failing_request(message: &str, requests: &[KeyedRequest]) -> Option<(String, usize)> {
     let named = requests
         .iter()
-        .filter(|(_, _, request)| message.contains(&format!("`{}`", request.runtime_id)))
+        .filter(|(_, _, request)| message.contains(&format!("`{}`", request.runtime)))
         .collect::<Vec<_>>();
     named
         .iter()
@@ -750,7 +750,7 @@ mod tests {
             key.to_owned(),
             index,
             RuntimeAttachRequest {
-                runtime_id: RuntimeId::new(runtime).unwrap(),
+                runtime: RuntimeId::new(runtime).unwrap(),
                 capability: None,
                 workspace: workspace.map(str::to_owned),
             },
@@ -878,7 +878,7 @@ mod tests {
             .map(|request| {
                 format!(
                     "{}:{}",
-                    request.runtime_id,
+                    request.runtime,
                     request.workspace.as_deref().unwrap()
                 )
             })
@@ -1058,7 +1058,7 @@ mod tests {
         assert!(!global);
         let shown = requests
             .iter()
-            .map(|request| (request.runtime_id.as_str(), request.workspace.as_deref()))
+            .map(|request| (request.runtime.as_str(), request.workspace.as_deref()))
             .collect::<Vec<_>>();
         // A runtime no card offers keeps its place.
         assert_eq!(

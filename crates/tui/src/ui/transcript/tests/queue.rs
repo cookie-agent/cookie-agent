@@ -1090,7 +1090,7 @@ async fn clicking_a_strip_entry_recalls_and_restores_the_returned_text() {
     let id = wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
     assert_eq!(
         last_request_params(&recorded, "session.recall_input"),
-        serde_json::json!({ "session_id": session, "seq": 1 })
+        serde_json::json!({ "session": session, "seq": 1 })
     );
     incoming
         .send(MessageFrame::Value(serde_json::json!({
@@ -1376,7 +1376,7 @@ async fn alt_enter_queues_while_enter_steers_and_ctrl_enter_adds_a_line() {
         .await;
     wait_for_recorded_request(&recorded, "session.submit_input", 1).await;
     let params = last_request_params(&recorded, "session.submit_input");
-    assert_eq!(params["delivery"], "queue");
+    assert_eq!(params["mode"], "queue");
     assert_eq!(
         params["content"],
         serde_json::json!([{ "type": "text", "text": "later" }])
@@ -1386,7 +1386,7 @@ async fn alt_enter_queues_while_enter_steers_and_ctrl_enter_adds_a_line() {
         .await;
     wait_for_recorded_request(&recorded, "session.submit_input", 2).await;
     let params = last_request_params(&recorded, "session.submit_input");
-    assert_eq!(params["delivery"], "steer");
+    assert_eq!(params["mode"], "steer");
     assert_eq!(
         params["content"],
         serde_json::json!([{ "type": "text", "text": "now" }])

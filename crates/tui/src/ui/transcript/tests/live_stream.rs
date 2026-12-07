@@ -273,7 +273,7 @@ async fn start_reply_elsewhere(
         .session_id;
     let run = runner
         .start_run(RunStartParams {
-            session_id: session,
+            session: session,
             client_run_id: ClientRunId::new(format!("live-stream-{}", uuid::Uuid::now_v7()))
                 .expect("client run ID"),
             selection: crate::tests::test_run_selection(),
@@ -610,9 +610,9 @@ async fn durable_input_mid_reply_keeps_each_delta_once() {
     let tip = app.store.sessions[&session].last_seq;
     let steer = runner
         .submit_input(cookie_agent_protocol::SessionSubmitInputParams {
-            session_id: session,
+            session: session,
             content: "also this".into(),
-            delivery: cookie_agent_protocol::InputDelivery::Steer,
+            mode: cookie_agent_protocol::InputDelivery::Steer,
             selection: None,
             client_run_id: ClientRunId::new(format!("live-steer-{}", uuid::Uuid::now_v7()))
                 .expect("client run id"),

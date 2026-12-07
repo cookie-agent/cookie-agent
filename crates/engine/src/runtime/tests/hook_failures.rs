@@ -159,7 +159,7 @@ async fn start(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session.session_id,
+                session: session.session_id,
                 client_run_id: ClientRunId::new(name).expect("run ID"),
                 selection: selection.clone(),
                 content: "check this".into(),

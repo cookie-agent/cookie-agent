@@ -514,8 +514,8 @@ impl Engine {
         self.crons_blocking(move |engine, jobs| {
             let job = jobs
                 .iter_mut()
-                .find(|job| job.id == params.id)
-                .ok_or_else(|| CronError::NotFound(params.id.clone()))?;
+                .find(|job| job.id == params.cron)
+                .ok_or_else(|| CronError::NotFound(params.cron.clone()))?;
             let target: StoredTarget = params
                 .target
                 .clone()

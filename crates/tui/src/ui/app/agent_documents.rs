@@ -279,7 +279,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let params = AgentDocumentParams {
-                id: info.id.clone(),
+                agent: info.id.clone(),
                 preset: info.preset.clone(),
             };
             let result = match action {
@@ -287,7 +287,7 @@ impl App {
                 AgentDocumentAction::Disable | AgentDocumentAction::Enable => {
                     client
                         .set_agent_enabled(AgentsSetEnabledParams {
-                            id: info.id.clone(),
+                            agent: info.id.clone(),
                             preset: info.preset.clone(),
                             enabled: action == AgentDocumentAction::Enable,
                         })

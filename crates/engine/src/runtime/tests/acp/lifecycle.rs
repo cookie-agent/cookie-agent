@@ -73,7 +73,7 @@ async fn fork(engine: &Engine, session: SessionId, through_seq: u64) -> SessionI
         .fork_session(session, through_seq, origin(), None)
         .await
         .expect("forked")
-        .session_id
+        .session
 }
 
 async fn revert(engine: &Engine, session: SessionId, through_seq: u64) {
@@ -466,7 +466,7 @@ async fn a_resume_after_another_agents_session_sends_its_own_context() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("second").unwrap(),
                 selection: selected,
                 content: "say from second".into(),

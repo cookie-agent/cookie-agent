@@ -41,7 +41,7 @@ async fn answer(engine: &crate::Engine, text: &str) -> String {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("first").unwrap(),
                 selection,
                 content: text.into(),

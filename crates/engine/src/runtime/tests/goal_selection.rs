@@ -248,7 +248,7 @@ async fn explicit_goal_selection_is_durable_and_drives_reopened_goal_run() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Resume with the explicitly selected model".into(),
                 selection: Some(selection_b.clone()),
             },
@@ -338,7 +338,7 @@ async fn assert_active_run_keeps_selection(change: SelectionChange) {
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: "Resume on selection B".into(),
                     selection: None,
                 },
@@ -351,7 +351,7 @@ async fn assert_active_run_keeps_selection(change: SelectionChange) {
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: goal.goal_id,
                     expected_revision: goal.revision,
                     action: GoalLifecycleAction::Pause,
@@ -388,7 +388,7 @@ async fn assert_active_run_keeps_selection(change: SelectionChange) {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id,
+                session: session_id,
                 client_run_id: ClientRunId::new(match change {
                     SelectionChange::Set => "active-during-goal-set",
                     SelectionChange::Resume => "active-during-goal-resume",
@@ -421,7 +421,7 @@ async fn assert_active_run_keeps_selection(change: SelectionChange) {
                 .engine
                 .set_session_goal(
                     SessionGoalSetParams {
-                        session_id,
+                        session: session_id,
                         objective: "Set selection B during an active A run".into(),
                         selection: Some(selection_b.clone()),
                     },
@@ -435,7 +435,7 @@ async fn assert_active_run_keeps_selection(change: SelectionChange) {
                 .engine
                 .change_session_goal_lifecycle(
                     SessionGoalLifecycleParams {
-                        session_id,
+                        session: session_id,
                         goal_id: paused.goal_id,
                         expected_revision: paused.revision,
                         action: GoalLifecycleAction::Resume,
@@ -523,7 +523,7 @@ async fn none_and_terminal_goal_choices_preserve_ordinary_selection_fallbacks() 
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id: none_goal.session_id,
+                session: none_goal.session_id,
                 objective: "Use the legacy selection fallback".into(),
                 selection: None,
             },
@@ -611,7 +611,7 @@ async fn none_and_terminal_goal_choices_preserve_ordinary_selection_fallbacks() 
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id: terminal.session_id,
+                session: terminal.session_id,
                 objective: "Do not leak this choice to generic work".into(),
                 selection: Some(selection_b),
             },
@@ -696,7 +696,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
             .engine
             .set_session_goal(
                 SessionGoalSetParams {
-                    session_id,
+                    session: session_id,
                     objective: format!("Reject invalid {name}"),
                     selection: Some(selection),
                 },
@@ -716,7 +716,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
         .engine
         .set_session_goal(
             SessionGoalSetParams {
-                session_id,
+                session: session_id,
                 objective: "Validate lifecycle selection".into(),
                 selection: None,
             },
@@ -730,7 +730,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: goal.goal_id,
                     expected_revision: goal.revision,
                     action,
@@ -753,7 +753,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: goal.goal_id,
                 expected_revision: goal.revision,
                 action: GoalLifecycleAction::Pause,
@@ -769,7 +769,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
             .engine
             .change_session_goal_lifecycle(
                 SessionGoalLifecycleParams {
-                    session_id,
+                    session: session_id,
                     goal_id: paused.goal_id,
                     expected_revision: paused.revision,
                     action: GoalLifecycleAction::Resume,
@@ -793,7 +793,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: paused.goal_id,
                 expected_revision: paused.revision,
                 action: GoalLifecycleAction::Resume,
@@ -808,7 +808,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: resumed_with_b.goal_id,
                 expected_revision: resumed_with_b.revision,
                 action: GoalLifecycleAction::Pause,
@@ -823,7 +823,7 @@ async fn invalid_and_non_resume_selections_are_rejected_before_goal_events() {
         .engine
         .change_session_goal_lifecycle(
             SessionGoalLifecycleParams {
-                session_id,
+                session: session_id,
                 goal_id: paused_again.goal_id,
                 expected_revision: paused_again.revision,
                 action: GoalLifecycleAction::Resume,

@@ -52,7 +52,7 @@ async fn start_with(
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new(key).unwrap(),
                 selection: selection.clone(),
                 content: content.into(),
@@ -146,9 +146,9 @@ async fn an_idle_restart_waits_for_the_runs_started_meanwhile_and_refuses_new_on
     let queued = engine
         .submit_input(
             SessionSubmitInputParams {
-                session_id: busy,
+                session: busy,
                 content: "queued meanwhile".into(),
-                delivery: InputDelivery::Queue,
+                mode: InputDelivery::Queue,
                 selection: None,
                 client_run_id: ClientRunId::new("queued").unwrap(),
                 reset_fallback: false,

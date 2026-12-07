@@ -189,7 +189,7 @@ pub(super) async fn start(engine: &Engine, session: SessionId, key: &str, text: 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new(key).unwrap(),
                 selection: selection(),
                 content: text.into(),
@@ -477,7 +477,7 @@ async fn the_mode_option_starts_in_auto_and_an_option_can_be_set() {
     }));
     let result = engine
         .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session_id: session,
+            session: session,
             option_id: "mode".to_owned(),
             value: "plan".to_owned(),
         })
@@ -491,7 +491,7 @@ async fn the_mode_option_starts_in_auto_and_an_option_can_be_set() {
     assert_eq!(mode.current_value, "plan");
     let refused = engine
         .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session_id: session,
+            session: session,
             option_id: "model".to_owned(),
             value: "huge".to_owned(),
         })
@@ -545,7 +545,7 @@ async fn a_resumed_session_gets_back_the_options_it_had() {
     ] {
         engine
             .set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-                session_id: session,
+                session: session,
                 option_id: id.to_owned(),
                 value: value.to_owned(),
             })
@@ -692,7 +692,7 @@ async fn idle_commands_are_accepted_the_moment_an_acp_run_ends() {
             .start_run(
                 RunStartParams {
                     reset_fallback: false,
-                    session_id: session,
+                    session: session,
                     client_run_id: ClientRunId::new("next").unwrap(),
                     selection: selection(),
                     content: "say again".into(),
@@ -1114,7 +1114,7 @@ async fn without_its_runtime_attached_a_session_or_run_is_refused() {
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: session,
+                session: session,
                 client_run_id: ClientRunId::new("detached").unwrap(),
                 selection: selection(),
                 content: "say hi".into(),
@@ -1523,7 +1523,7 @@ async fn a_rejections_note_is_steered_into_the_agents_turn() {
     engine
         .approval_respond(
             cookie_agent_protocol::ApprovalRespondParams {
-                session_id: session,
+                session: session,
                 approval_id: approval.request.approval_id(),
                 request_revision,
                 operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -1595,7 +1595,7 @@ async fn an_acp_agents_approval_answers_with_the_option_the_user_chose() {
             engine
                 .approval_respond(
                     cookie_agent_protocol::ApprovalRespondParams {
-                        session_id: session,
+                        session: session,
                         approval_id: approval.request.approval_id(),
                         request_revision,
                         operation_fingerprint: approval.request.operation_fingerprint().clone(),
@@ -3245,7 +3245,7 @@ async fn a_boolean_option_is_a_toggle_set_with_a_boolean() {
     );
     let set = |value: &str| {
         engine.set_session_agent_option(cookie_agent_protocol::SessionAgentOptionSetParams {
-            session_id: session,
+            session: session,
             option_id: "fast".to_owned(),
             value: value.to_owned(),
         })
@@ -3425,7 +3425,7 @@ fn respond(
     content: Option<serde_json::Value>,
 ) -> cookie_agent_protocol::ElicitationRespondParams {
     cookie_agent_protocol::ElicitationRespondParams {
-        session_id: session,
+        session: session,
         elicitation_id: question.elicitation_id,
         action,
         content: content.map(|content| serde_json::from_value(content).expect("content")),

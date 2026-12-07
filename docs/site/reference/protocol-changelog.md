@@ -11,7 +11,7 @@ The first major since the freeze: clients of 1.x no longer connect, and
 every 2.x peer has everything 1.x added, so clients drop their 1.x version
 gates.
 
-- Removed `run.steer`; `session.submit_input` with `delivery: "steer"`
+- Removed `run.steer`; `session.submit_input` with `mode: "steer"`
   steers a running run.
 - Removed `session.children` (`session.tree` lists a session's tree) and
   `session.producers`.
@@ -40,6 +40,19 @@ gates.
   titles (were 80), new-session template titles, asset titles and forward
   titles (were 200), and `<attach title>` (was 200). Writers hold to it;
   longer titles already stored still read.
+- One name per concept in client params
+  ([tool naming spec](../specs/tool-naming.md) section 6.1.2): a param
+  naming a session is `session` (was `session_id`; `approval.list`'s
+  `root_session_id` too), several are `sessions` (was `session_ids`, in
+  `session.unread.set` and `session.pin.set`), and one naming a runtime is
+  `runtime` (was `runtime_id`), in `RuntimeAttachRequest`, a guest's hello,
+  and `content.urls`' artifact targets as well. Params that named a cron
+  job, webhook, agent, share, or push subscription by a bare `id` name it
+  `cron`, `webhook`, `agent`, `share`, or `notification`.
+  `session.submit_input` takes `mode` (was `delivery`), and
+  `session.fork` and `crons.run` answer the new session as `session`.
+  Event payloads, and records' own IDs (`SessionMeta.session_id`,
+  `CronJob.id`, …), keep their names.
 
 ## 1.119.0
 

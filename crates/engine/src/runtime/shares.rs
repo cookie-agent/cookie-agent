@@ -307,12 +307,12 @@ impl Engine {
             let current = engine
                 .inner
                 .shares
-                .get(&params.id, now)?
-                .ok_or_else(|| ShareError::NotFound(params.id.clone()))?;
+                .get(&params.share, now)?
+                .ok_or_else(|| ShareError::NotFound(params.share.clone()))?;
             if !matches!(current.target, ShareTarget::Asset { .. }) {
-                return Err(ShareError::OtherKind(params.id).into());
+                return Err(ShareError::OtherKind(params.share).into());
             }
-            let record = engine.inner.shares.update(&params.id, now, |record| {
+            let record = engine.inner.shares.update(&params.share, now, |record| {
                 if let (Some(new), ShareTarget::Asset { title, .. }) =
                     (params.title, &mut record.target)
                 {
@@ -450,14 +450,14 @@ impl Engine {
             if !is_share_label(&label) {
                 return Err(ShareError::InvalidLabel.into());
             }
-            let meta = engine.session_meta(params.session_id)?;
+            let meta = engine.session_meta(params.session)?;
             if !matches!(meta.origin, SessionOrigin::Root) {
-                return Err(ShareError::NotRoot(params.session_id).into());
+                return Err(ShareError::NotRoot(params.session).into());
             }
             let record = ShareRecord {
                 id: new_share_id()?,
                 target: ShareTarget::Session {
-                    session: params.session_id,
+                    session: params.session,
                     label,
                     can_send: params.can_send,
                 },
@@ -504,12 +504,12 @@ impl Engine {
             let current = engine
                 .inner
                 .shares
-                .get(&params.id, now)?
-                .ok_or_else(|| ShareError::NotFound(params.id.clone()))?;
+                .get(&params.share, now)?
+                .ok_or_else(|| ShareError::NotFound(params.share.clone()))?;
             if !matches!(current.target, ShareTarget::Session { .. }) {
-                return Err(ShareError::OtherKind(params.id).into());
+                return Err(ShareError::OtherKind(params.share).into());
             }
-            let record = engine.inner.shares.update(&params.id, now, |record| {
+            let record = engine.inner.shares.update(&params.share, now, |record| {
                 if let ShareTarget::Session {
                     label, can_send, ..
                 } = &mut record.target
@@ -539,7 +539,7 @@ impl Engine {
         params: ShareRevokeParams,
     ) -> Result<ShareRevokeResult, EngineError> {
         self.shares_blocking(move |engine| {
-            let id = params.id;
+            let id = params.share;
             if engine.inner.shares.remove(|record| record.id == id)? == 0 {
                 return Err(ShareError::NotFound(id).into());
             }

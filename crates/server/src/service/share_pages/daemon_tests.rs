@@ -240,7 +240,7 @@ async fn every_link_that_does_not_work_gets_the_same_answer() {
     harness
         .engine
         .revoke_share(ShareRevokeParams {
-            id: revoked.id.clone(),
+            share: revoked.id.clone(),
         })
         .await
         .unwrap();

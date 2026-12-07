@@ -28,7 +28,7 @@ async fn staged_skill_child_recovers_after_reservation_before_install_restart() 
         .start_run(
             RunStartParams {
                 reset_fallback: false,
-                session_id: parent.session_id,
+                session: parent.session_id,
                 client_run_id: ClientRunId::new("staged-restart-parent").expect("run ID"),
                 selection,
                 content: "delegate staged restart".into(),

@@ -1046,7 +1046,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .respond_approval(ApprovalRespondParams {
-                    session_id: approval.session_id,
+                    session: approval.session_id,
                     approval_id: approval.approval_id,
                     request_revision: approval.request_revision,
                     operation_fingerprint: approval.operation_fingerprint,
@@ -1121,7 +1121,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .list_approvals(ApprovalListParams {
-                    root_session_id,
+                    session: root_session_id,
                     status: Some(ApprovalStatus::Escalated),
                 })
                 .await
@@ -1290,7 +1290,7 @@ impl App {
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
             let update = match client
-                .cancel_compaction(cookie_agent_protocol::SessionCompactCancelParams { session_id })
+                .cancel_compaction(cookie_agent_protocol::SessionCompactCancelParams { session: session_id })
                 .await
             {
                 Ok(result) if result.cancelled => return,

@@ -79,7 +79,7 @@ impl Engine {
         };
         let Some(template) = template else {
             let result = self.run_cron_now(id.clone()).await.map_err(refused)?;
-            let output = match result.session_id {
+            let output = match result.session {
                 Some(session) => {
                     let handle = self
                         .inner

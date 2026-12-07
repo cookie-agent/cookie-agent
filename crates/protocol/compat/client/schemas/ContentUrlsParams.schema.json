@@ -69,7 +69,7 @@
                 "null"
               ]
             },
-            "session_id": {
+            "session": {
               "format": "uuid",
               "type": "string"
             },
@@ -86,7 +86,7 @@
           },
           "required": [
             "type",
-            "session_id",
+            "session",
             "sha256"
           ],
           "type": "object"

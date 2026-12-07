@@ -6,7 +6,7 @@
     "pinned": {
       "type": "boolean"
     },
-    "session_ids": {
+    "sessions": {
       "items": {
         "format": "uuid",
         "type": "string"
@@ -15,7 +15,7 @@
     }
   },
   "required": [
-    "session_ids",
+    "sessions",
     "pinned"
   ],
   "title": "SessionPinSetParams",

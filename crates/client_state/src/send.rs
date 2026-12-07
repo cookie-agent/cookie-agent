@@ -51,9 +51,9 @@ mod tests {
 
     fn params() -> SessionSubmitInputParams {
         SessionSubmitInputParams {
-            session_id: SessionId::new_v7(),
+            session: SessionId::new_v7(),
             content: "say afterwards".into(),
-            delivery: InputDelivery::Steer,
+            mode: InputDelivery::Steer,
             selection: None,
             client_run_id: ClientRunId::new("client-run").unwrap(),
             reset_fallback: false,

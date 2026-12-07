@@ -514,7 +514,7 @@ impl AcpSessionUpdate {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionAgentOptionSetParams {
-    pub session_id: SessionId,
+    pub session: SessionId,
     pub option_id: String,
     /// One of the option's `values`: `true` or `false` for a boolean
     /// option.

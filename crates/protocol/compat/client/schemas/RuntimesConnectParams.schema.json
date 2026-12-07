@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "description": "`runtimes.connect` and `runtimes.disconnect` (client protocol 1.55.0):\nconnect a runtime the daemon starts (`lifetime: spawned`) without\nopening an instance, to try that it starts, or disconnect it.",
   "properties": {
-    "runtime_id": {
+    "runtime": {
       "maxLength": 32,
       "minLength": 1,
       "pattern": "^[a-z][a-z0-9_]{0,31}$",
@@ -19,7 +19,7 @@
     }
   },
   "required": [
-    "runtime_id"
+    "runtime"
   ],
   "title": "RuntimesConnectParams",
   "type": "object"

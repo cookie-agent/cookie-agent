@@ -301,7 +301,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.update"),
-        json!({"id": "w7k2m9qa", "max_per_hour": 5})
+        json!({"webhook": "w7k2m9qa", "max_per_hour": 5})
     );
 
     // `t` disables the enabled webhook.
@@ -313,7 +313,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.update"),
-        json!({"id": "w7k2m9qa", "enabled": false})
+        json!({"webhook": "w7k2m9qa", "enabled": false})
     );
 
     // The test button sends a test event.
@@ -331,7 +331,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.test"),
-        json!({"id": "w7k2m9qa"})
+        json!({"webhook": "w7k2m9qa"})
     );
 
     // A new URL asks first; Esc keeps the old one, `y` rotates it.
@@ -356,7 +356,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.rotate"),
-        json!({"id": "w7k2m9qa", "what": "url"})
+        json!({"webhook": "w7k2m9qa", "what": "url"})
     );
     updates_until(&mut app, |app| app.status.contains("/hooks/NewT0ken0000")).await;
 
@@ -381,7 +381,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.delete"),
-        json!({"id": "w7k2m9qa"})
+        json!({"webhook": "w7k2m9qa"})
     );
 }
 
@@ -408,7 +408,7 @@ async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
     updates_until(&mut app, |app| app.webhook_panel.secret.is_some()).await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.rotate"),
-        json!({"id": "m7p2r4st", "what": "secret"})
+        json!({"webhook": "m7p2r4st", "what": "secret"})
     );
     assert_eq!(
         app.webhook_panel
@@ -440,7 +440,7 @@ async fn an_event_opens_to_its_request_and_esc_goes_back() {
     .await;
     assert_eq!(
         last_request_params(&recorded, "webhooks.event"),
-        json!({"id": "w7k2m9qa", "event": "e3j8x0pq"})
+        json!({"webhook": "w7k2m9qa", "event": "e3j8x0pq"})
     );
     let rows = frame_rows(&mut app, 160, 50).join("\n");
     // The JSON body is pretty-printed.

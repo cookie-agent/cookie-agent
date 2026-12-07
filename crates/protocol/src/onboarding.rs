@@ -263,7 +263,7 @@ pub struct OnboardingMcpServerInput {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AcpCheckParams {
-    pub runtime_id: crate::RuntimeId,
+    pub runtime: crate::RuntimeId,
     /// The declaration's key on the runtime.
     pub agent: crate::AgentId,
 }

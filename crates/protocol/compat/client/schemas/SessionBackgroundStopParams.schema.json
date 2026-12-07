@@ -6,13 +6,13 @@
     "job": {
       "type": "string"
     },
-    "session_id": {
+    "session": {
       "format": "uuid",
       "type": "string"
     }
   },
   "required": [
-    "session_id",
+    "session",
     "job"
   ],
   "title": "SessionBackgroundStopParams",
