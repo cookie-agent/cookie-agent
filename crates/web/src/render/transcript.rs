@@ -568,6 +568,12 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
     if let TranscriptItem::ProducerMessage { .. } = item {
         (view.minimum_level == EventLevel::Debug).hash(&mut hasher);
     }
+    // A message from another agent names it the parent or not.
+    if let TranscriptItem::ProducerMessage { .. } | TranscriptItem::AgentSessionMessage { .. } =
+        item
+    {
+        view.state.parent_session.hash(&mut hasher);
+    }
     if let TranscriptItem::AgentBackgroundEnded { seq, ended_at, .. } = item {
         view.state
             .background_settling(*seq, *ended_at, view.now)
@@ -623,14 +629,7 @@ fn item_html_in(
                     )
                 })
                 .unwrap_or_default();
-            let bubble = if markdown.as_str().trim().is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "<div class=\"min-w-0 max-w-full rounded-2xl rounded-tr-sm bg-sunken px-3 py-2\" data-bubble><div class=\"markdown\">{}</div></div>",
-                    document_html(markdown)
-                )
-            };
+            let bubble = message_bubble_html(markdown);
             let guest = view
                 .state
                 .guest_labels
@@ -793,6 +792,12 @@ fn item_html_in(
             )
         }
         TranscriptItem::AgentSessionMessage { message, .. } => {
+            if let Some(prompt) = cookie_agent_client_state::rows::session_message_bubble(
+                message,
+                view.state.parent_session,
+            ) {
+                return Some(agent_bubble_html(&prompt, &message.text));
+            }
             let key = block_key(item).unwrap_or_default();
             let icon = if message.direction == AcpMessageDirection::Sent {
                 icondata::LuArrowUp
@@ -1003,6 +1008,15 @@ fn item_html_in(
             // show yet, as in the TUI.
             ProducerMessageStatus::Pending | ProducerMessageStatus::Admitted => return None,
             ProducerMessageStatus::Claimed | ProducerMessageStatus::Consumed => {
+                // Another agent's message shows as the user message it is
+                // to the model, sent via that agent.
+                if let Some(prompt) = cookie_agent_client_state::rows::producer_bubble(
+                    producer_owner,
+                    summary.as_deref(),
+                    view.state.parent_session,
+                ) {
+                    return Some(agent_bubble_html(&prompt, body));
+                }
                 let key = block_key(item).unwrap_or_default();
                 let state = if *status == ProducerMessageStatus::Claimed {
                     "claimed"
@@ -1036,6 +1050,43 @@ fn item_html_in(
             ProducerMessageStatus::Discarded => return None,
         },
     })
+}
+
+/// A user message's bubble: its text as markdown, nothing for no text.
+fn message_bubble_html(markdown: &cookie_agent_client_state::markdown::MarkdownDocument) -> String {
+    if markdown.as_str().trim().is_empty() {
+        return String::new();
+    }
+    format!(
+        "<div class=\"min-w-0 max-w-full rounded-2xl rounded-tr-sm bg-sunken px-3 py-2\" data-bubble><div class=\"markdown\">{}</div></div>",
+        document_html(markdown)
+    )
+}
+
+/// A message another agent sent the session, `text` as the model reads it,
+/// tags and all: a user message under the label of the agent it came via,
+/// which opens the agent's session when the page knows it.
+fn agent_bubble_html(
+    prompt: &cookie_agent_client_state::rows::MessageBubble,
+    text: &str,
+) -> String {
+    let label = escape(&prompt.label);
+    let label = match prompt.sender {
+        Some(session) => format!(
+            "<button type=\"button\" data-action=\"open-session\" data-session=\"{session}\" class=\"mb-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent hover:underline\" title=\"Open the agent's session\" data-bubble-source>{label}</button>"
+        ),
+        None => format!(
+            "<div class=\"mb-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent\" data-bubble-source>{label}</div>"
+        ),
+    };
+    let markdown =
+        cookie_agent_client_state::markdown::MarkdownDocument::new(text.to_owned()).finished();
+    format!(
+        // Not a `user-row`: it has no menu, so a touch screen keeps its
+        // text selectable.
+        "<div class=\"flex flex-col items-end\" data-agent-message>{label}<div class=\"ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\">{}</div></div>",
+        message_bubble_html(&markdown)
+    )
 }
 
 /// One part of an assistant reply as the page draws it, under the part's

@@ -416,7 +416,24 @@ impl Engine {
             invocation.sender_session_id, invocation.sender_run_id, invocation.sender_tool_call_id
         ))
         .expect("agent message idempotency key fits the producer key bound");
-        let description = producer_description("Agent message from ", &sender_agent_type);
+        // Where it came from, as the recipient's transcript labels it.
+        let source = match self.message_relationship(
+            invocation.sender_session_id,
+            invocation.recipient_session_id,
+        )? {
+            "child" => cookie_agent_protocol::MessageSource::Parent,
+            "sibling" => cookie_agent_protocol::MessageSource::Sibling,
+            "parent" | "*" => cookie_agent_protocol::MessageSource::Tree,
+            _ => cookie_agent_protocol::MessageSource::OtherTree,
+        };
+        let description = producer_description(
+            cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX,
+            &cookie_agent_protocol::message_source(
+                source,
+                sender.meta.short_id.as_deref(),
+                invocation.sender_session_id,
+            ),
+        );
         let recipient = invocation.recipient_session_id;
         let mode = invocation.mode;
         let message_id = self

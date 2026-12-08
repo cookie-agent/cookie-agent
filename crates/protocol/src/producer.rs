@@ -6,6 +6,53 @@ use crate::{
     ProducerSource, SessionId, ToolCallId,
 };
 
+/// What the description of a message another agent sent a session starts
+/// with: an `agent` producer message's, and an `acp_agent` one's whose body
+/// is the task the ACP agent's subagent got from its parent. Where it came
+/// from follows: `parent agent <short_id>`, `sibling agent <short_id>`,
+/// `agent <short_id>` for another session of the tree, or `another session
+/// <uuid>`. Clients show such a message as a message bubble labelled
+/// `from …`.
+pub const AGENT_MESSAGE_DESCRIPTION_PREFIX: &str = "Message from ";
+
+/// The description an `agent` producer message had before
+/// [`AGENT_MESSAGE_DESCRIPTION_PREFIX`], the sender's agent type following.
+pub const LEGACY_AGENT_MESSAGE_DESCRIPTION_PREFIX: &str = "Agent message from ";
+
+/// The description an `acp_agent` producer message holding a subagent's
+/// task had before [`AGENT_MESSAGE_DESCRIPTION_PREFIX`].
+pub const LEGACY_ACP_TASK_DESCRIPTION: &str = "Started with a task";
+
+/// Where a message to a session came from, relative to that session, as
+/// its description names it after [`AGENT_MESSAGE_DESCRIPTION_PREFIX`].
+#[must_use]
+pub fn message_source(
+    relationship: MessageSource,
+    short_id: Option<&str>,
+    session: SessionId,
+) -> String {
+    let name = short_id.map_or_else(|| session.to_string(), str::to_owned);
+    match relationship {
+        MessageSource::Parent => format!("parent agent {name}"),
+        MessageSource::Sibling => format!("sibling agent {name}"),
+        MessageSource::Tree => format!("agent {name}"),
+        MessageSource::OtherTree => format!("another session {session}"),
+    }
+}
+
+/// How the sender of a message stands to the session it went to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MessageSource {
+    /// The session's parent.
+    Parent,
+    /// Another child of the session's parent.
+    Sibling,
+    /// Another session of the session's tree.
+    Tree,
+    /// A session of another tree.
+    OtherTree,
+}
+
 /// Stable identity used with session + idempotency key for durable deduplication.
 /// External identifies a producer outside the daemon, a plugin or a runtime:
 /// the engine derives `source` from the authenticated connection, never from

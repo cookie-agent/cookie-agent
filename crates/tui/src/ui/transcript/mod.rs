@@ -410,6 +410,12 @@ pub(super) enum BlockId {
         call_id: cookie_agent_protocol::ToolCallId,
         block: u32,
     },
+    /// The label of a message another agent sent, item `item`, that opens
+    /// the sending agent's session.
+    SenderSession {
+        item: u64,
+        session: SessionId,
+    },
     /// A row of a call's display that opens the session it refers to.
     ToolSession {
         call_id: cookie_agent_protocol::ToolCallId,
@@ -862,6 +868,7 @@ impl LayoutCache {
                                 | BlockId::ToolCut(_)
                                 | BlockId::History(_)
                                 | BlockId::ToolSession { .. }
+                                | BlockId::SenderSession { .. }
                                 | BlockId::ToolMemory { .. }
                                 | BlockId::AttachmentOpen(_)
                                 | BlockId::UserFile { .. }
@@ -2735,7 +2742,7 @@ impl App {
                 self.load_history(session_id, before);
                 return;
             }
-            BlockId::ToolSession { session, .. } => {
+            BlockId::ToolSession { session, .. } | BlockId::SenderSession { session, .. } => {
                 self.watch_session(session);
                 return;
             }
@@ -3585,6 +3592,7 @@ pub(super) fn block_hit_at<'a>(
                 | BlockId::ToolCut(_)
                 | BlockId::History(_)
                 | BlockId::ToolSession { .. }
+                | BlockId::SenderSession { .. }
                 | BlockId::ToolMemory { .. }
                 | BlockId::AttachmentAllow(_)
                 | BlockId::AttachmentDeny(_)

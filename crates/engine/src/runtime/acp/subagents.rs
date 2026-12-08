@@ -311,10 +311,31 @@ impl Engine {
                 .or(meta.short_id);
         }
         let projection = self.inner.store.get(session).ok()?;
-        projection
-            .log
-            .is_acp_subagent()
-            .then(|| "parent".to_owned())
+        projection.log.is_acp_subagent().then(|| {
+            // `parent`, then the parent's handle: clients label a message
+            // from it `from parent agent <short_id>`.
+            match self.acp_parent_short_id(session) {
+                Some(short_id) => format!("parent agent {short_id}"),
+                None => "parent".to_owned(),
+            }
+        })
+    }
+
+    /// The handle of `session`'s parent, when it has one.
+    pub(super) fn acp_parent_short_id(&self, session: SessionId) -> Option<String> {
+        match self.inner.store.get(session).ok()?.meta.origin {
+            SessionOrigin::Delegated {
+                parent_session_id, ..
+            } => self
+                .inner
+                .store
+                .get(parent_session_id)
+                .ok()?
+                .meta
+                .short_id
+                .clone(),
+            SessionOrigin::Root => None,
+        }
     }
 
     /// Names the subagent's session as the agent titles it, unless the

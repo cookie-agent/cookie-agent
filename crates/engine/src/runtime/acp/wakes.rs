@@ -324,6 +324,29 @@ impl Engine {
             if running {
                 return Ok(());
             }
+            // A task comes from the subagent's parent, which its label names.
+            let description = match &task {
+                Some(_) => {
+                    let parent = engine.acp_parent_short_id(session);
+                    let parent_session = match engine.inner.store.get(session)?.meta.origin {
+                        cookie_agent_protocol::SessionOrigin::Delegated {
+                            parent_session_id,
+                            ..
+                        } => parent_session_id,
+                        cookie_agent_protocol::SessionOrigin::Root => session,
+                    };
+                    format!(
+                        "{}{}",
+                        cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX,
+                        cookie_agent_protocol::message_source(
+                            cookie_agent_protocol::MessageSource::Parent,
+                            parent.as_deref(),
+                            parent_session,
+                        )
+                    )
+                }
+                None => "Woke on its own".to_owned(),
+            };
             engine.append_direct(
                 session,
                 None,
@@ -336,12 +359,13 @@ impl Engine {
                         ProducerMessageId::new_v7().to_string(),
                     )
                     .expect("UUID idempotency key"),
-                    description: SafeDisplayText::new(if task.is_some() {
-                        "Started with a task"
-                    } else {
-                        "Woke on its own"
-                    })
-                    .expect("static description"),
+                    description: SafeDisplayText::new(
+                        description
+                            .chars()
+                            .take(SafeDisplayText::MAX_BYTES / 4)
+                            .collect::<String>(),
+                    )
+                    .expect("control-free bounded description"),
                     body: UserContent::text(task.as_deref().unwrap_or(WAKE_BODY)),
                     reminder: None,
                     agent_hop: None,

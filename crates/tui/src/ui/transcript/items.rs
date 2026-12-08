@@ -461,9 +461,15 @@ pub(super) fn transcript_item_layout(
         TranscriptItem::AgentCompaction { seq, summary, .. } => {
             agent_compaction_layout(*seq, summary.as_deref(), context)
         }
-        TranscriptItem::AgentSessionMessage { seq, message, .. } => {
-            agent_session_message_layout(*seq, message, context)
-        }
+        TranscriptItem::AgentSessionMessage {
+            id, seq, message, ..
+        } => match cookie_agent_client_state::rows::session_message_bubble(
+            message,
+            state.parent_session,
+        ) {
+            Some(prompt) => agent_bubble_layout(*id, &prompt, &message.text, context),
+            None => agent_session_message_layout(*seq, message, context),
+        },
         TranscriptItem::AgentBackgroundEnded {
             seq,
             ended_at,
@@ -522,6 +528,7 @@ pub(super) fn transcript_item_layout(
             user_seq: None,
         },
         TranscriptItem::ProducerMessage {
+            id,
             message_id,
             producer_owner,
             mode,
@@ -530,6 +537,18 @@ pub(super) fn transcript_item_layout(
             status,
             ..
         } => match status {
+            // Another agent's message shows as the user message it is to
+            // the model, sent via that agent.
+            crate::state::ProducerMessageStatus::Claimed
+            | crate::state::ProducerMessageStatus::Consumed
+                if let Some(prompt) = cookie_agent_client_state::rows::producer_bubble(
+                    producer_owner,
+                    summary.as_deref(),
+                    state.parent_session,
+                ) =>
+            {
+                agent_bubble_layout(*id, &prompt, body, context)
+            }
             // A claim means the running request already carries the message,
             // so it shows before the response streams in, not after the turn
             // commits. Claims leave the queue before the request starts, and
@@ -559,5 +578,56 @@ pub(super) fn transcript_item_layout(
             }
             crate::state::ProducerMessageStatus::Discarded => ItemLayout::default(),
         },
+    }
+}
+
+/// A message another agent sent the session, `text` as the model reads it,
+/// tags and all: a user message under the label of the agent it came via,
+/// whose `↗ open` opens that agent's session when the client knows it.
+fn agent_bubble_layout(
+    item: u64,
+    prompt: &cookie_agent_client_state::rows::MessageBubble,
+    text: &str,
+    context: &mut TranscriptRenderContext<'_>,
+) -> ItemLayout {
+    let width = context.width;
+    let theme = context.theme;
+    let mut lines = role_block(Role::User, Vec::new(), width, theme);
+    let mut regions = Vec::new();
+    let label = Span::styled(prompt.label.clone(), theme.muted());
+    match prompt.sender {
+        Some(session) => {
+            let start_line = lines.len();
+            lines.push(Line::from(vec![
+                label,
+                Span::raw("  "),
+                Span::styled(super::files::OPEN_LINK, theme.link()),
+            ]));
+            regions.push(BlockRegion {
+                id: BlockId::SenderSession { item, session },
+                start_line,
+                end_line: lines.len(),
+                header_lines: None,
+                header_gutter: None,
+            });
+        }
+        None => lines.push(Line::from(label)),
+    }
+    let markdown =
+        cookie_agent_client_state::markdown::MarkdownDocument::new(text.to_owned()).finished();
+    lines.extend(
+        crate::markdown::render_markdown_lines_width(
+            &markdown,
+            theme,
+            context.highlighter,
+            markdown_body_width(width),
+        )
+        .into_iter()
+        .flat_map(|line| markdown_body_line(line, width, theme.user())),
+    );
+    ItemLayout {
+        lines,
+        regions,
+        user_seq: None,
     }
 }

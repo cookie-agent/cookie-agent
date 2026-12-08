@@ -1419,6 +1419,10 @@ pub struct SessionState {
     /// including the exact frozen fallback chain. Delegated draft
     /// projections derive only from this, never from live descriptors.
     pub creation_agent: Option<Box<cookie_agent_protocol::AgentSnapshot>>,
+    /// The session this one was delegated from, from `SessionCreated`:
+    /// its messages show as user messages sent via the parent agent
+    /// ([`rows::producer_bubble`]).
+    pub parent_session: Option<cookie_agent_protocol::SessionId>,
     /// The complete frozen snapshot of the latest accepted `RunStarted`.
     pub run_snapshot: Option<Box<cookie_agent_protocol::AgentSnapshot>>,
     /// Tool names of the latest `ModelToolsPublished`: what the model was

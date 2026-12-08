@@ -39,6 +39,103 @@ pub fn producer_summary(
     )
 }
 
+/// A message another agent sent the session, which clients show as a
+/// message bubble labelled with where it came from rather than as a row of
+/// its own: a `send_message` call's, the task an ACP agent's subagent
+/// started with, or a message the ACP agent's subagent got from its parent.
+/// Subagent reports stay rows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MessageBubble {
+    /// The sending session, when the client knows it: the label opens it.
+    pub sender: Option<cookie_agent_protocol::SessionId>,
+    /// Where it came from: `from parent agent explore_1a2b3c4d`, `from
+    /// sibling agent …`, `from agent …` (elsewhere in the tree), or `from
+    /// another session <uuid>`.
+    pub label: String,
+}
+
+/// The `from …` label of a description that starts with
+/// [`cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX`].
+fn source_label(description: &str) -> Option<String> {
+    let source = description
+        .strip_prefix(cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX)?
+        .trim();
+    (!source.is_empty()).then(|| format!("from {source}"))
+}
+
+/// The [`MessageBubble`] a producer message of `owner` is, in a session
+/// whose parent is `parent`; `None` for any other producer message, which
+/// shows as a row of its own.
+#[must_use]
+pub fn producer_bubble(
+    owner: &ProducerOwner,
+    description: Option<&str>,
+    parent: Option<cookie_agent_protocol::SessionId>,
+) -> Option<MessageBubble> {
+    match owner {
+        ProducerOwner::Agent { session_id } => {
+            let label = description.and_then(source_label).unwrap_or_else(|| {
+                // Before the label named the sender: its agent type.
+                if parent == Some(*session_id) {
+                    return "from parent agent".to_owned();
+                }
+                description
+                    .and_then(|text| {
+                        text.strip_prefix(
+                            cookie_agent_protocol::LEGACY_AGENT_MESSAGE_DESCRIPTION_PREFIX,
+                        )
+                    })
+                    .map(str::trim)
+                    .filter(|agent| !agent.is_empty())
+                    .map_or_else(
+                        || "from another agent".to_owned(),
+                        |agent| format!("from agent {agent}"),
+                    )
+            });
+            Some(MessageBubble {
+                sender: Some(*session_id),
+                label,
+            })
+        }
+        ProducerOwner::AcpAgent { .. } => {
+            let label = description.and_then(source_label).or_else(|| {
+                (description == Some(cookie_agent_protocol::LEGACY_ACP_TASK_DESCRIPTION))
+                    .then(|| "from parent agent".to_owned())
+            })?;
+            Some(MessageBubble {
+                sender: parent,
+                label,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The [`MessageBubble`] a message between an ACP agent's sessions is, in a
+/// session whose parent is `parent`: one it received from its parent. What
+/// it got from its own subagents, their reports, stays a row.
+#[must_use]
+pub fn session_message_bubble(
+    message: &cookie_agent_protocol::AcpSessionMessage,
+    parent: Option<cookie_agent_protocol::SessionId>,
+) -> Option<MessageBubble> {
+    if message.direction == cookie_agent_protocol::AcpMessageDirection::Sent {
+        return None;
+    }
+    let peer = message.peer.as_deref().map(str::trim)?;
+    let rest = peer.strip_prefix("parent")?;
+    if !rest.is_empty() && !rest.starts_with(' ') {
+        return None;
+    }
+    Some(MessageBubble {
+        sender: parent,
+        label: match rest.trim() {
+            "" => "from parent agent".to_owned(),
+            named => format!("from parent {named}"),
+        },
+    })
+}
+
 /// The one-line summary of a message between an ACP agent's sessions:
 /// which way it went, and the other session.
 pub fn agent_session_message_summary(message: &cookie_agent_protocol::AcpSessionMessage) -> String {
@@ -51,6 +148,8 @@ pub fn agent_session_message_summary(message: &cookie_agent_protocol::AcpSession
     match (received, peer.as_deref()) {
         (true, Some("parent")) => "message from the parent session".to_owned(),
         (false, Some("parent")) => "message to the parent session".to_owned(),
+        (true, Some(peer)) if peer.starts_with("parent agent ") => format!("message from {peer}"),
+        (false, Some(peer)) if peer.starts_with("parent agent ") => format!("message to {peer}"),
         (true, Some(peer)) => format!("message from subagent {peer}"),
         (false, Some(peer)) => format!("message to subagent {peer}"),
         (true, None) => "message from another of the agent's sessions".to_owned(),

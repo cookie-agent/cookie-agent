@@ -73,7 +73,9 @@ async fn the_agents_subagent_is_a_child_session_with_its_own_work() {
             description,
             body,
             ..
-        } if description.as_str() == "Started with a task"
+        } if description
+            .as_str()
+            .starts_with("Message from parent agent ")
             && body.as_plain_text() == "check the tests"
     )));
     assert!(logged.iter().any(|event| matches!(

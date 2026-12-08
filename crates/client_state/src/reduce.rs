@@ -1733,8 +1733,15 @@ pub(super) fn reduce_event_from(
         EventPayload::SessionCreated {
             cwd_identity,
             creation_agent,
+            origin,
             ..
         } => {
+            state.parent_session = match origin {
+                cookie_agent_protocol::SessionOrigin::Delegated {
+                    parent_session_id, ..
+                } => Some(parent_session_id),
+                cookie_agent_protocol::SessionOrigin::Root => None,
+            };
             // Before any run starts, attempts (for example title generation)
             // attribute to the creation agent's frozen identity.
             if state.run_agent.is_none() {

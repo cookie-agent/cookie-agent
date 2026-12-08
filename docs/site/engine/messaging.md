@@ -36,3 +36,14 @@ by non-positive and zero values respectively, so operators can opt out of each
 guard independently. `max_body_bytes` and `max_pending_per_session` boundaries
 are enforced at send time; no value here is validated at load time beyond its
 type.
+
+In the TUI and the web client, mail shows in the recipient's transcript as a
+message bubble, as the model reads it, `<agent_message>` tags and all, under
+a label that says where it came from: *from parent agent
+`explore_1a2b3c4d`*, *from sibling agent …* (another child of the same
+parent), *from agent …* (any other session of the tree), or *from another
+session `<uuid>`* (a session of another tree). The user's own messages have
+no label. Clicking the label (in the TUI, its `↗ open`) opens the sender's
+session. An ACP agent's own subagent shows its task, and any later message
+from its parent, the same way, *from parent agent …*. Subagent reports stay
+rows of their own.
