@@ -39,6 +39,8 @@ pub struct TreeRow {
     /// The short handle the model refers to it by.
     pub handle: Option<String>,
     pub status: SessionStatus,
+    /// What its mark shows, as a session row's does.
+    pub activity: cookie_agent_client_state::activity::SessionActivity,
     pub has_children: bool,
     pub collapsed: bool,
     /// Shown only to place a running subagent under it: it does not run
@@ -78,6 +80,7 @@ fn row(tree: &SessionTree, depth: usize, collapsed: bool, dimmed: bool) -> TreeR
         task: task(&tree.session),
         handle: tree.session.short_id.clone(),
         status: tree.session.status,
+        activity: cookie_agent_client_state::activity::session_activity(&tree.session),
         has_children: !tree.children.is_empty(),
         collapsed,
         dimmed,

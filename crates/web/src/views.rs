@@ -1951,11 +1951,12 @@ fn Subagents(
                     .map(|row| {
                         let session_id = row.session_id;
                         let current = move || workspace.selected.get() == Some(session_id);
-                        // Every subagent shows its status, a finished one
-                        // too: whether it is done or went wrong is what a
-                        // glance at the tree is for. It sits inline before
-                        // the agent's name, with no slot of its own.
-                        let mark = icons::session_status(row.status);
+                        // A subagent shows the mark a session row would:
+                        // what waits for the user, a run, a hold, a wait, or
+                        // a problem with its last run; a finished or idle
+                        // one shows none. It sits inline before the agent's
+                        // name, with no slot of its own.
+                        let mark = icons::row_status(&row.activity);
                         let indent = format!("{}rem", 1.375 + 1.0 * (row.depth - 1) as f64);
                         // As on the root's row, the chevron that folds a
                         // subagent's own sits before its task, so rows with
@@ -1990,10 +1991,12 @@ fn Subagents(
                                     on:click=move |_| workspace.open_session(session_id)
                                 >
                                     <span class="flex w-full min-w-0 items-center gap-1.5 text-sm">
-                                        <span class="inline-flex shrink-0" data-session-activity=mark.label title=mark.label>
-                                            <Glyph icon=mark.icon class=mark.class("text-xs") />
-                                        </span>
-                                        <span class="sr-only">{format!("{}: ", mark.label)}</span>
+                                        {mark.map(|mark| view! {
+                                            <span class="inline-flex shrink-0" data-session-activity=mark.label title=mark.label>
+                                                <Glyph icon=mark.icon class=mark.class("text-xs") />
+                                            </span>
+                                            <span class="sr-only">{format!("{}: ", mark.label)}</span>
+                                        })}
                                         // The handle gives way before the agent's name.
                                         <span class="max-w-[75%] shrink-0 truncate font-semibold">{row.agent.clone()}</span>
                                         {row.handle.clone().map(|handle| view! {

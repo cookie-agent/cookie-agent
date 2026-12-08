@@ -2088,8 +2088,8 @@ def session_depth(browser):
     click_row(browser, open_row(browser))
     browser.wait("the expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, nested) == 1)
     assert browser.script("return document.querySelector(arguments[0]).getAttribute('aria-expanded')", open_row(browser)) == "true"
-    # A finished subagent still shows its status mark.
-    assert count(browser, nested + " [data-session-activity=completed]") == 1, "a finished subagent shows no status mark"
+    # A finished subagent shows no mark, as a finished session's row does.
+    assert count(browser, nested + " [data-session-activity]") == 0, "a finished subagent shows a status mark"
     browser.shot("subagent-tree")
     root_title = browser.text("#session-title")
     root = browser.script("return document.querySelector(arguments[0]).dataset.session", open_row(browser))

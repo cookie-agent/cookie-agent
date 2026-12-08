@@ -542,8 +542,9 @@ buttons.
   - **Expanded:** the whole hierarchy, finished subagents included; the
     chevron before a subagent's task folds its own.
 
-  Each subagent's status mark (running, done, failed, and so on) sits
-  inline before its agent's name.
+  A subagent shows the mark a session row would, inline before its
+  agent's name: waiting for you, running, held, waiting, or a problem
+  with its last run. A finished or idle subagent shows none.
 - **Transcript.** Markdown is rendered with any HTML in it shown as text.
   Links open in a new tab, but only `http`, `https`, and `mailto` links;
   images show as links.
