@@ -986,3 +986,87 @@ async fn a_revert_deletes_artifacts_only_the_reverted_events_referenced() {
     );
     fixture.engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_model_reads_a_stream_manifest_as_sections_but_the_client_still_reads_bytes() {
+    use cookie_agent_protocol::{RetainedToolStream, ToolOutputManifest};
+
+    let (endpoint, responses, _) = scripted_channel_server(2).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let engine = &fixture.engine;
+    engine.register_base_layer().unwrap();
+    let session = engine.create_session(selection.clone()).unwrap().session_id;
+    let store = &engine.inner.artifacts;
+    let streams = [("stdout", "first\nlast\n", 2), ("stderr", "warning\n", 1)]
+        .into_iter()
+        .map(|(name, text, line_count)| {
+            let (reference, digest) = store.retain(session, text.as_bytes()).unwrap();
+            RetainedToolStream {
+                name: Some(name.into()),
+                reference: Some(reference),
+                sha256: Some(Sha256Digest::new(digest).unwrap()),
+                line_count,
+                byte_length: text.len() as u64,
+                truncated: false,
+                next_offset: None,
+                dropped_bytes: 0,
+            }
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&ToolOutputManifest { streams }).unwrap();
+    let (_, digest) = store.retain(session, &bytes).unwrap();
+    let (raw, _, _) = engine
+        .read_artifact_range(session, &digest, None, 0, bytes.len() as u64)
+        .await
+        .unwrap();
+    assert_eq!(raw, bytes);
+
+    responses
+        .send(MatchedScriptedResponse::last_message_role(
+            "user",
+            scripted_tool_body(
+                "read-streams",
+                "read_artifact",
+                serde_json::json!({"artifact": &digest[..8], "offset": -1}),
+            ),
+        ))
+        .unwrap();
+    responses
+        .send(MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_text_body("read"),
+        ))
+        .unwrap();
+    let run = engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session,
+                client_run_id: ClientRunId::new("read-streams").unwrap(),
+                selection,
+                content: "Read the last line of each stream.".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .unwrap();
+    wait_for_run_inactive(engine, run.run_id).await;
+    let projection = engine.inner.store.get(session).unwrap();
+    let events = projection.log.events();
+    let result = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::ToolCallTerminated { termination } => termination.result.as_ref(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(result.metadata["artifact"], digest);
+    assert_eq!(result.metadata["streams"][0]["offset"], 2);
+    assert_eq!(result.metadata["streams"][1]["offset"], 1);
+    assert!(result.metadata.get("offset").is_none());
+    assert!(
+        result
+            .output
+            .contains("[stdout]\n2: last\n\n[stderr]\n1: warning")
+    );
+}

@@ -1,7 +1,7 @@
 # Reading every stream, and listing background calls
 
-Status: **approved** (2026-12-08), with the user's decisions in
-[section 8](#8-decisions); not yet implemented.
+Status: **phase 1 implemented** (2026-12-08); phase 2 pending.
+The user's decisions are in [section 8](#8-decisions).
 
 Builds on [tool output streams](tool-output-streams.md),
 [live tool output](live-tool-output.md), and
@@ -237,3 +237,16 @@ Decided by the user on 2026-12-08.
 | D7 | `list_background`'s scope | The calling session's calls and its subagents' running turns, as the client panel lists them |
 | D8 | List ended calls? | No: running calls only |
 | D9 | Name | `list_background`, next to `stop_background`; `stop_background` keeps its name |
+
+## 9. Implementation notes
+
+- Manifest detection probes blobs up to 2 MiB, the existing tree store's
+  bound for recognizing manifests. Capture-generated stream manifests are
+  far smaller; a hand-authored manifest padded past this bound is treated
+  as an ordinary blob by unnamed reads and transfers.
+- If a capture ends incomplete because the spill could not be written for a
+  cut stream, but another stream was retained, the manifest stores the
+  surviving preview of that stream with a marker for the unavailable output.
+- The client `artifact.read` route takes a digest and a byte range, not a
+  `stream` argument. It stays unchanged: clients select a stream by reading
+  its digest from the manifest.

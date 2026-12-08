@@ -57,7 +57,7 @@ struct ReadArtifactArgs {
 }
 
 /// What the model reads about `read_artifact`.
-const DESCRIPTION: &str = "Read retained tool output by line, as `read` reads a file, or the output of a call running in the background. An image, PDF, audio, or video artifact the model takes comes back as the file itself, as `read` returns one. A truncated result names the artifact (and stream) to read in a `read_artifact` hint, with the 1-based `offset` of the first line it left out: read from there. Elided history names the artifact to read from its first line. `artifact` is the digest a hint names, or its first 8 or more hex digits, or a background call's job ID, such as `job_1a2b3c4d`. Given only a job ID, it returns the call's output so far as its result would show it if it ended now; with a `stream`, `offset`, or `limit`, it pages that output as it stands. A job ID keeps reading for a while after the call ends. A folder artifact, as a `[folder …]` label names one, lists its files; `path` reads one of them. Lines come back numbered, `N: text`, counting from 1. `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000). A line longer than 4 KiB is cut and ends with `... [line truncated: N more bytes]`, and a page stops before it passes the result size limit (about 2 MiB). A page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`: read again from that offset. An offset past the last line is an error.";
+const DESCRIPTION: &str = "Read retained tool output by line, as `read` reads a file, or the output of a call running in the background. An image, PDF, audio, or video artifact the model takes comes back as the file itself, as `read` returns one. A truncated result names the artifact (and stream) to read in a `read_artifact` hint, with the 1-based `offset` of the first line it left out: read from there. Elided history names the artifact to read from its first line. `artifact` is the digest a hint names, or its first 8 or more hex digits, or a background call's job ID, such as `job_1a2b3c4d`. Given only a job ID, it returns the call's output so far as its result would show it if it ended now; with a `stream`, `offset`, or `limit`, it pages that output as it stands. Without a `stream`, output with several streams comes back with every stream, each under its `[name]` header; `offset` and `limit` then apply to each stream on its own, so `offset=-50` reads the last 50 lines of each. A job ID keeps reading for a while after the call ends. A folder artifact, as a `[folder …]` label names one, lists its files; `path` reads one of them. Lines come back numbered, `N: text`, counting from 1. `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000). A line longer than 4 KiB is cut and ends with `... [line truncated: N more bytes]`, and a page stops before it passes the result size limit (about 2 MiB). A page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`: read again from that offset. An offset past the last line of every stream is an error.";
 
 impl ReadArtifactArgs {
     /// Checks the artifact and stream the call names; the executor finds
@@ -477,13 +477,10 @@ impl ReadArtifactExecutor {
             )],
             None => cookie_agent_runtime_api::bounded_tool_display(&read.output),
         };
-        Ok(ToolResult {
-            title: safe_title(format!("Read {shown}")),
-            output: read.output,
-            display,
-            background: None,
-            retained_output: None,
-            metadata: serde_json::json!({
+        let metadata = if let Some(streams) = read.streams {
+            serde_json::json!({"job": job, "running": read.running, "streams": streams})
+        } else {
+            serde_json::json!({
                 "job": job,
                 "stream": self.stream,
                 "running": read.running,
@@ -491,7 +488,15 @@ impl ReadArtifactExecutor {
                 "limit": read.page.as_ref().map(|_| self.request.limit()),
                 "total_lines": read.page.as_ref().map(|page| page.total_lines),
                 "next_offset": read.page.as_ref().and_then(|page| page.next_offset),
-            }),
+            })
+        };
+        Ok(ToolResult {
+            title: safe_title(format!("Read {shown}")),
+            output: read.output,
+            display,
+            background: None,
+            retained_output: None,
+            metadata,
             attachments: Vec::new(),
             additional_messages: Vec::new(),
             loaded_tools: Vec::new(),
@@ -601,6 +606,35 @@ impl PreparedExecutor for ReadArtifactExecutor {
             return Ok(cookie_agent_runtime_api::ToolCompletion::single(result));
         }
         let request = self.request;
+        // Only the model tool expands unnamed stream manifests. The client
+        // protocol and runtime context keep their single-page read API.
+        if stream.is_none()
+            && let Some(engine) = self.engine
+        {
+            use crate::runtime::artifacts::reads;
+            if let Some(pages) = reads::read_manifest_pages_async(
+                engine.inner.artifacts.clone(),
+                self.session,
+                target.clone(),
+                request,
+            )
+            .await?
+            {
+                return Ok(cookie_agent_runtime_api::ToolCompletion::single(
+                    ToolResult {
+                        title: safe_title(format!("Read artifact {shown}")),
+                        display: cookie_agent_runtime_api::bounded_tool_display(&pages.text),
+                        output: pages.text,
+                        background: None,
+                        retained_output: None,
+                        metadata: serde_json::json!({"artifact": artifact, "streams": pages.streams, "source": "artifact"}),
+                        attachments: Vec::new(),
+                        additional_messages: Vec::new(),
+                        loaded_tools: Vec::new(),
+                    },
+                ));
+            }
+        }
         let read = context.read_artifact(target, request).await?;
         let page = read.page;
         let display = cookie_agent_runtime_api::display::fit_block(

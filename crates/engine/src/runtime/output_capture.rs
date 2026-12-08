@@ -12,7 +12,15 @@ use cookie_agent_protocol::{
 };
 use sha2::{Digest as _, Sha256};
 
-use super::{artifacts::ArtifactRouter, blocking_io};
+use cookie_agent_runtime_api::text_tools::{
+    self, LineRequest, LineWindow, MAX_PAGE_BYTES, NumberedPage,
+};
+
+use super::{
+    artifacts::{ArtifactRouter, reads},
+    blocking_io,
+    stream_pages::{StreamInput, StreamPages, read_stream_pages},
+};
 use crate::{
     ToolCompletion, ToolError, ToolProgress,
     events::OutputHub,
@@ -102,8 +110,7 @@ pub(crate) struct FinishedOutput {
     /// The digest reads name: the single output's artifact, or the
     /// named streams' manifest; `None` when nothing was stored.
     digest: Option<String>,
-    /// Each channel's whole text, when its preview held all of it and it
-    /// has no artifact.
+    /// Each channel's whole text when its preview held all of it.
     whole: Vec<Option<String>>,
 }
 
@@ -125,7 +132,51 @@ enum LiveSource {
         file: Option<(File, u64)>,
         rest: Vec<u8>,
     },
-    Finished(Arc<FinishedOutput>),
+}
+
+impl LiveSource {
+    fn feed(&mut self, mut sink: impl FnMut(&[u8])) -> Result<(), ToolError> {
+        match self {
+            Self::Text(text) => sink(text.as_bytes()),
+            Self::Spilled { file, rest } => {
+                if let Some((file, written)) = file {
+                    file.seek(SeekFrom::Start(0)).map_err(read_error)?;
+                    let mut reader = std::io::BufReader::new(Read::by_ref(file).take(*written));
+                    loop {
+                        let chunk = std::io::BufRead::fill_buf(&mut reader).map_err(read_error)?;
+                        if chunk.is_empty() {
+                            break;
+                        }
+                        sink(chunk);
+                        let consumed = chunk.len();
+                        std::io::BufRead::consume(&mut reader, consumed);
+                    }
+                }
+                sink(rest);
+            }
+        }
+        Ok(())
+    }
+
+    fn count_lines(&mut self) -> Result<usize, ToolError> {
+        let mut counter = text_tools::LineCounter::default();
+        self.feed(|chunk| counter.push(chunk))?;
+        Ok(counter.lines())
+    }
+
+    fn read_page(&mut self, window: LineWindow, budget: usize) -> Result<NumberedPage, ToolError> {
+        let mut pager = text_tools::LinePager::new(window, budget).lossy();
+        self.feed(|chunk| pager.push(chunk).expect("a lossy pager takes any bytes"))?;
+        Ok(pager.finish().expect("a lossy pager takes any bytes"))
+    }
+}
+
+fn unavailable(label: &str) -> ToolError {
+    ToolError::execution(format!("the output of {label} could not be stored"))
+}
+
+fn read_error(error: std::io::Error) -> ToolError {
+    ToolError::execution(error.to_string())
 }
 
 /// One stream's preview as a result renders it.
@@ -342,11 +393,9 @@ impl OutputCapture {
     pub(crate) fn read_page_blocking(
         &self,
         stream: Option<&str>,
-        request: cookie_agent_runtime_api::text_tools::LineRequest,
+        request: LineRequest,
         label: &str,
     ) -> Result<CapturePage, ToolError> {
-        use cookie_agent_runtime_api::text_tools::{self, MAX_PAGE_BYTES};
-
         let names = self.stream_names();
         let Some(index) = names.iter().position(|name| name.as_deref() == stream) else {
             let declared = names.iter().flatten().cloned().collect::<Vec<_>>();
@@ -361,119 +410,120 @@ impl OutputCapture {
                 None => format!("name a stream of {label}: {}", declared.join(", ")),
             }));
         };
-        let finished = || CapturePage {
-            page: text_tools::NumberedPage {
-                text: String::new(),
-                start_line: 1,
-                excerpt: Vec::new(),
-                excerpt_omitted: 0,
-                total_lines: 0,
-                next_offset: None,
-                cut: false,
-            },
-            finished: true,
-        };
-        // What the read needs is taken under the lock; the file is read after.
-        let source = {
-            let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(output) = state.finished.clone() {
-                LiveSource::Finished(output)
-            } else if state.finalized {
-                return Err(ToolError::execution(format!(
-                    "the output of {label} could not be stored"
-                )));
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let finished = state.finished.clone();
+        let page = if let Some(output) = &finished {
+            drop(state);
+            if let Some(text) = &output.whole[index] {
+                text_tools::page_text(text, request.resolve_text(text), MAX_PAGE_BYTES)
             } else {
-                let channel = &state.channels[index];
-                if channel.preview.len() as u64 == channel.bytes {
-                    LiveSource::Text(channel.preview.clone())
-                } else {
-                    let file = match &channel.file {
-                        Some(_) => Some((
-                            self.0
-                                .store
-                                .open_capture_file(self.session(), &channel.temporary)
-                                .map_err(|e| ToolError::execution(e.to_string()))?,
-                            channel.written,
-                        )),
-                        None => None,
-                    };
-                    let mut rest = channel.pending.clone();
-                    if let Some((_, closing)) = self.overflow_closing(channel) {
-                        rest.extend_from_slice(closing.as_bytes());
-                    }
-                    LiveSource::Spilled { file, rest }
-                }
+                let digest = output.digest.as_deref().ok_or_else(|| unavailable(label))?;
+                let target =
+                    ArtifactReadTarget::parse(digest, stream).map_err(ToolError::execution)?;
+                return Ok(CapturePage {
+                    page: reads::read_artifact(&self.0.store, self.session(), &target, request)?
+                        .page,
+                    finished: true,
+                });
             }
+        } else {
+            if state.finalized {
+                return Err(unavailable(label));
+            }
+            let mut source = self.live_source(&state.channels[index])?;
+            drop(state);
+            let window = request.resolve_with(|| source.count_lines())?;
+            source.read_page(window, MAX_PAGE_BYTES)?
         };
-        let page = match source {
-            LiveSource::Text(text) => CapturePage {
-                page: text_tools::page_text(&text, request.resolve_text(&text), MAX_PAGE_BYTES),
-                finished: false,
-            },
-            LiveSource::Spilled { mut file, rest } => {
-                let mut feed = |sink: &mut dyn FnMut(&[u8])| -> std::io::Result<()> {
-                    if let Some((file, written)) = &mut file {
-                        use std::io::Read as _;
-                        file.seek(SeekFrom::Start(0))?;
-                        let mut reader = std::io::BufReader::new(Read::by_ref(file).take(*written));
-                        loop {
-                            let chunk = std::io::BufRead::fill_buf(&mut reader)?;
-                            if chunk.is_empty() {
-                                break;
-                            }
-                            sink(chunk);
-                            let consumed = chunk.len();
-                            std::io::BufRead::consume(&mut reader, consumed);
-                        }
-                    }
-                    sink(&rest);
-                    Ok(())
-                };
-                let read = |error: std::io::Error| ToolError::execution(error.to_string());
-                let window = request
-                    .resolve_with(|| {
-                        let mut counter = text_tools::LineCounter::default();
-                        feed(&mut |chunk| counter.push(chunk)).map(|()| counter.lines())
-                    })
-                    .map_err(read)?;
-                let mut pager = text_tools::LinePager::new(window, MAX_PAGE_BYTES).lossy();
-                feed(&mut |chunk| {
-                    pager.push(chunk).expect("a lossy pager takes any bytes");
+        page.check_in_range(label)?;
+        Ok(CapturePage {
+            page,
+            finished: finished.is_some(),
+        })
+    }
+
+    /// Snapshot all the sources under one lock, then count and read their
+    /// lines after releasing it. A writer can't shift a stream's window
+    /// between counting and paging, or finish halfway through the snapshot.
+    pub(crate) fn read_streams_blocking(
+        &self,
+        request: LineRequest,
+        label: &str,
+    ) -> Result<(StreamPages, bool), ToolError> {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        let finished = state.finished.clone();
+        let sources = if let Some(output) = &finished {
+            drop(state);
+            if let Some(digest) = &output.digest {
+                let target =
+                    ArtifactReadTarget::parse(digest, None).map_err(ToolError::execution)?;
+                let pages = reads::read_manifest_pages(
+                    &self.0.store,
+                    self.session(),
+                    &target,
+                    request,
+                    label,
+                )?
+                .ok_or_else(|| unavailable(label))?;
+                return Ok((pages, true));
+            }
+            self.stream_names()
+                .into_iter()
+                .zip(&output.whole)
+                .map(|(name, text)| {
+                    Ok((
+                        name,
+                        LiveSource::Text(text.clone().ok_or_else(|| unavailable(label))?),
+                    ))
                 })
-                .map_err(read)?;
-                CapturePage {
-                    page: pager.finish().expect("a lossy pager takes any bytes"),
-                    finished: false,
-                }
+                .collect::<Result<Vec<_>, ToolError>>()?
+        } else {
+            if state.finalized {
+                return Err(unavailable(label));
             }
-            LiveSource::Finished(output) => {
-                if let Some(text) = &output.whole[index] {
-                    let mut page = finished();
-                    page.page =
-                        text_tools::page_text(text, request.resolve_text(text), MAX_PAGE_BYTES);
-                    page
-                } else {
-                    let Some(digest) = &output.digest else {
-                        return Err(ToolError::execution(format!(
-                            "the output of {label} could not be stored"
-                        )));
-                    };
-                    let target =
-                        ArtifactReadTarget::parse(digest, stream).map_err(ToolError::execution)?;
-                    let mut page = finished();
-                    page.page = super::artifacts::reads::read_artifact(
-                        &self.0.store,
-                        self.session(),
-                        &target,
-                        request,
-                    )?
-                    .page;
-                    return Ok(page);
-                }
-            }
+            state
+                .channels
+                .iter()
+                .map(|channel| Ok((channel.name.clone(), self.live_source(channel)?)))
+                .collect::<Result<Vec<_>, ToolError>>()?
         };
-        page.page.check_in_range(label)?;
-        Ok(page)
+        let inputs = sources
+            .into_iter()
+            .map(|(name, mut source)| {
+                Ok(StreamInput {
+                    name: name.expect("named capture"),
+                    total_lines: source.count_lines()?,
+                    source: Some(source),
+                })
+            })
+            .collect::<Result<Vec<_>, ToolError>>()?;
+        let pages = read_stream_pages(inputs, request, label, |mut source, window, budget| {
+            source.read_page(window, budget)
+        })?;
+        Ok((pages, finished.is_some()))
+    }
+
+    /// Collect the bytes a live read needs under the capture lock. The file
+    /// length pins the written prefix; writes after this won't affect it.
+    fn live_source(&self, channel: &Channel) -> Result<LiveSource, ToolError> {
+        if channel.preview.len() as u64 == channel.bytes {
+            return Ok(LiveSource::Text(channel.preview.clone()));
+        }
+        let file = match &channel.file {
+            Some(_) => Some((
+                self.0
+                    .store
+                    .open_capture_file(self.session(), &channel.temporary)
+                    .map_err(read_error)?,
+                channel.written,
+            )),
+            None => None,
+        };
+        let mut rest = channel.pending.clone();
+        if let Some((_, closing)) = self.overflow_closing(channel) {
+            rest.extend_from_slice(closing.as_bytes());
+        }
+        Ok(LiveSource::Spilled { file, rest })
     }
 
     /// A capture whose previews keep half of the lines from each end.
@@ -951,11 +1001,12 @@ impl OutputCapture {
         // The first declared stream kept as an artifact, as a cut terminal
         // block names its complete output.
         let mut full = None;
+        let any_spill = state.channels.iter().any(|channel| channel.file.is_some());
         for channel in &state.channels {
             let truncated = channel.preview.len() as u64 != channel.bytes;
-            // Output the preview holds whole is stored nowhere else. A spill
-            // file can be missing only after a failed write of an incomplete
-            // result; the preview is then all that remains.
+            // With no spill, the result holds everything. Once any stream
+            // spills, keep even the streams that fit so the manifest can
+            // resolve the whole output.
             let (reference, sha256) = if truncated && channel.file.is_some() {
                 let sha256 = format!("{:x}", channel.hash.clone().finalize());
                 let reference = self
@@ -975,6 +1026,31 @@ impl OutputCapture {
                     });
                 }
                 (Some(reference), Some(sha256))
+            } else if any_spill {
+                // If capture I/O failed before this stream spilled, only its
+                // preview is guaranteed to survive. Mark that gap in the blob.
+                let partial;
+                let text = if truncated {
+                    partial = format!(
+                        "{}\n[… the remaining output could not be stored]\n",
+                        channel.preview
+                    );
+                    &partial
+                } else {
+                    &channel.preview
+                };
+                let (reference, sha256) = self
+                    .0
+                    .store
+                    .retain(self.session(), text.as_bytes())
+                    .map_err(|e| ToolError::execution(e.to_string()))?;
+                (
+                    Some(reference),
+                    Some(
+                        Sha256Digest::new(sha256)
+                            .map_err(|e| ToolError::execution(e.to_string()))?,
+                    ),
+                )
             } else {
                 (None, None)
             };

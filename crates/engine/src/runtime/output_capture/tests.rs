@@ -105,7 +105,11 @@ async fn named_streams_capture_in_declaration_order_with_independent_previews() 
             .collect::<Vec<_>>(),
         ["results", "diagnostics", "empty"]
     );
-    for (stream, expected) in retained.streams.iter().zip(["abcdef\nnext", "bad\nextra"]) {
+    for (stream, expected) in retained
+        .streams
+        .iter()
+        .zip(["abcdef\nnext", "bad\nextra", ""])
+    {
         assert_eq!(
             store
                 .read_paged(
@@ -119,9 +123,6 @@ async fn named_streams_capture_in_declaration_order_with_independent_previews() 
             expected
         );
     }
-    // The empty stream fits its preview: nothing stands behind it.
-    assert_eq!(retained.streams[2].reference, None);
-    assert_eq!(retained.streams[2].sha256, None);
     let manifest_digest = retained
         .reference
         .as_ref()

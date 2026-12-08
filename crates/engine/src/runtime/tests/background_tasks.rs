@@ -185,10 +185,20 @@ impl PreparedExecutor for JobExecutor {
                 tool_call_id: self.call_id,
                 message: String::new(),
                 display: None,
-                output: vec![cookie_agent_protocol::ToolOutputChunk {
-                    stream: Some("stdout".into()),
-                    text: "job output line\n".into(),
-                }],
+                output: if self.mode == "stream-read" {
+                    [("stdout", "one\ntwo\nthree\n"), ("stderr", "warning\n")]
+                        .into_iter()
+                        .map(|(name, text)| cookie_agent_protocol::ToolOutputChunk {
+                            stream: Some(name.into()),
+                            text: text.into(),
+                        })
+                        .collect()
+                } else {
+                    vec![cookie_agent_protocol::ToolOutputChunk {
+                        stream: Some("stdout".into()),
+                        text: "job output line\n".into(),
+                    }]
+                },
             })
             .await?;
         if self.mode != "quick" {
@@ -332,6 +342,67 @@ pub(super) fn background_result(
             } => Some((owner.clone(), body.as_plain_text().into_owned())),
             _ => None,
         })
+}
+
+#[tokio::test]
+async fn a_job_snapshot_and_window_without_a_stream_read_both_streams() {
+    use cookie_agent_runtime_api::text_tools::LineRequest;
+    let run = start_job_run(
+        serde_json::json!({"command":"stream-read", "background":true}),
+        vec![
+            MatchedScriptedResponse::last_message_role("tool", scripted_text_body("waiting")),
+            MatchedScriptedResponse::last_message_contains(
+                "background_result",
+                scripted_text_body("noted"),
+            ),
+        ],
+        3,
+    )
+    .await;
+    let engine = &run.fixture.engine;
+    wait_for_run_inactive(engine, run.run_id).await;
+    let job = engine.background_calls(run.session_id)[0].job.clone();
+    let read = |request| engine.read_job(run.session_id, &job, None, request);
+    let snapshot = read(None).await.unwrap();
+    assert!(snapshot.running && snapshot.streams.is_none() && snapshot.page.is_none());
+    assert!(
+        snapshot
+            .output
+            .contains("[stdout]\none\ntwo\nthree\n\n[stderr]\nwarning")
+    );
+    let last = read(Some(LineRequest::new(Some(-1), None).unwrap()))
+        .await
+        .unwrap();
+    assert!(
+        last.output
+            .contains("[stdout]\n3: three\n\n[stderr]\n1: warning")
+    );
+    assert!(last.output.contains("stdout 3 lines, stderr 1 line"));
+    assert_eq!(last.streams.unwrap().len(), 2);
+    let partial = read(Some(LineRequest::new(Some(2), Some(1)).unwrap()))
+        .await
+        .unwrap();
+    assert!(partial.output.contains("stream=\"stdout\", offset=3"));
+    assert!(
+        partial
+            .output
+            .contains("stderr: 1 line, all before offset 2")
+    );
+    let error = read(Some(LineRequest::new(Some(4), None).unwrap()))
+        .await
+        .err()
+        .unwrap();
+    assert!(error.message().contains("offset=4 is past the end"));
+    run.control.release.notify_one();
+    await_projection(engine, run.session_id, "background result", |projection| {
+        background_result(projection).is_some()
+    })
+    .await;
+    let ended = read(Some(LineRequest::new(Some(-1), None).unwrap()))
+        .await
+        .unwrap();
+    assert!(!ended.running);
+    assert!(ended.output.contains("3: three\n\n[stderr]\n1: warning"));
 }
 
 #[tokio::test]

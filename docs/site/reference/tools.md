@@ -717,10 +717,10 @@ spec](../specs/background-tools.md) describes:
   the call, and how long it has run, then the output so far rendered as the
   call's result would render it if it ended now, its omission markers naming
   the job (`read_artifact(artifact="job_1a2b3c4d", stream="stdout",
-  offset=21)`). With a `stream`, `offset`, or `limit` it pages one stream of
-  the output as it stands, the same content the finished artifact will hold,
-  and a page of a running call ends with `[job job_1a2b3c4d is still running:
-  N lines so far]`; `offset=-50` reads its newest 50 lines. Once the call
+  offset=21)`). Naming a `stream` pages just that stream; giving only
+  `offset` or `limit` pages each stream separately under its `[name]` heading.
+  For example, `offset=-50` reads the newest 50 lines of each stream. A page
+  of a running call ends with a note giving its line counts so far. Once the call
   ends, its job ID reads the output it published, among the last 64 calls to
   end, until the daemon restarts; after that, the digest its
   `<background_result>` names still reads. The output is the engine's own
@@ -903,7 +903,7 @@ read_artifact(artifact: string, limit?: integer, offset?: integer, path?: string
 Description sent to the model:
 
 ```text
-Read retained tool output by line, as `read` reads a file, or the output of a call running in the background. An image, PDF, audio, or video artifact the model takes comes back as the file itself, as `read` returns one. A truncated result names the artifact (and stream) to read in a `read_artifact` hint, with the 1-based `offset` of the first line it left out: read from there. Elided history names the artifact to read from its first line. `artifact` is the digest a hint names, or its first 8 or more hex digits, or a background call's job ID, such as `job_1a2b3c4d`. Given only a job ID, it returns the call's output so far as its result would show it if it ended now; with a `stream`, `offset`, or `limit`, it pages that output as it stands. A job ID keeps reading for a while after the call ends. A folder artifact, as a `[folder …]` label names one, lists its files; `path` reads one of them. Lines come back numbered, `N: text`, counting from 1. `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000). A line longer than 4 KiB is cut and ends with `... [line truncated: N more bytes]`, and a page stops before it passes the result size limit (about 2 MiB). A page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`: read again from that offset. An offset past the last line is an error.
+Read retained tool output by line, as `read` reads a file, or the output of a call running in the background. An image, PDF, audio, or video artifact the model takes comes back as the file itself, as `read` returns one. A truncated result names the artifact (and stream) to read in a `read_artifact` hint, with the 1-based `offset` of the first line it left out: read from there. Elided history names the artifact to read from its first line. `artifact` is the digest a hint names, or its first 8 or more hex digits, or a background call's job ID, such as `job_1a2b3c4d`. Given only a job ID, it returns the call's output so far as its result would show it if it ended now; with a `stream`, `offset`, or `limit`, it pages that output as it stands. Without a `stream`, output with several streams comes back with every stream, each under its `[name]` header; `offset` and `limit` then apply to each stream on its own, so `offset=-50` reads the last 50 lines of each. A job ID keeps reading for a while after the call ends. A folder artifact, as a `[folder …]` label names one, lists its files; `path` reads one of them. Lines come back numbered, `N: text`, counting from 1. `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000). A line longer than 4 KiB is cut and ends with `... [line truncated: N more bytes]`, and a page stops before it passes the result size limit (about 2 MiB). A page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`: read again from that offset. An offset past the last line of every stream is an error.
 ```
 
 Always, whatever the agent's permission rules: it reads only output retained by the session's own tree.
@@ -974,12 +974,21 @@ ID without requiring durable elision events. Artifacts earlier builds stored
 are read as they are: their non-text content is one line of serialized
 tool-content JSON, of which a page shows the first 4 KiB.
 
-Without `stream`, `read_artifact` reads stored text as-is, including manifest
-JSON; it does not merge streams. `stream` selects a declared name from the generic
-manifest. This is content-based and works for `results`, `diagnostics`, or any
-other valid declared name, not just Bash streams. Unknown names and selection on
-non-manifests are errors. Stored `ArtifactReference` values keep the internal
+When an artifact is a named-stream manifest, `read_artifact` without `stream`
+returns each stream in declared order under its `[name]` heading, applying
+`offset` and `limit` separately to each and sharing the page's byte limit.
+A short stream can end before the requested offset without failing the read;
+an offset past all streams is an error. Empty streams are marked `(empty)`,
+and old manifests that did not store a short stream show a note in its place.
+Continuation notes name the stream to read next. The `streams` metadata gives
+its own `offset`, `total_lines`, and `next_offset` for each stream.
+
+`stream` selects just one declared name, whether `stdout`, `results`, or
+any other valid name. Unknown names and selection on non-manifests are
+errors. Stored `ArtifactReference` values keep the internal
 `artifact://sha256/<digest>` form, which is not a `read_artifact` argument.
+The client protocol's `artifact.read` still reads bytes by digest; clients
+read a stream using that stream's digest.
 
 A page reads as a `read` page of a file does, without the `<path>` wrapper:
 lines numbered from 1 (`N: text`), a 1-based `offset` (default 1, 0 is
@@ -1024,8 +1033,8 @@ from its head, as `artifact.read` does
 `artifact` may instead be the job ID of a call of the session tree running
 in the [background](#background-calls), or one that ended recently. Without
 `stream`, `offset`, or `limit`, the read is a snapshot of its output so far;
-with any of them, a page of one stream (required for a call with named
-streams, such as `bash`'s `stdout` and `stderr`). The metadata adds `job` and
+with any of them, the output is paged, returning every stream if none is
+named. The metadata adds `job` and
 `running`. Job reads are artifact reads to compaction: their output is
 omitted from a pruned retry like any other `read_artifact` output.
 
@@ -2332,7 +2341,7 @@ transfer(from: object | object, overwrite?: boolean, to: object)
 Description sent to the model:
 
 ```text
-Copy a file or folder to a machine of this session: from another of its machines, or from an artifact of this session, such as a file the user sent, whose label names it (`[file report.zip attached to this user message · application/octet-stream · 3.2 MB · artifact 5f2c81d0 · …]`). `from` is `{"machine": "labpc", "path": "~/data"}` or `{"artifact": "5f2c81d0"}` (with `stream` for one stream of retained tool output); `to` is `{"machine": "laptop", "path": "~/Downloads/data"}`, the path the copy will have, not a folder to put it in. Machines are named as the machines block and `list_runtimes` name them; a relative path resolves against that machine's working directory, and `~` against its home. A folder is copied with everything below it. An existing destination is an error unless `overwrite` is true, which replaces a file or merges into a folder. The daemon relays the bytes, so the machines need not reach each other. The source is checked as `read` on its machine and the destination as `write` on its own. The result gives the bytes and files copied and, for a file, its SHA-256.
+Copy a file or folder to a machine of this session: from another of its machines, or from an artifact of this session, such as a file the user sent, whose label names it (`[file report.zip attached to this user message · application/octet-stream · 3.2 MB · artifact 5f2c81d0 · …]`). `from` is `{"machine": "labpc", "path": "~/data"}` or `{"artifact": "5f2c81d0"}` (with `stream` for one stream of retained tool output; without it, every stream, each under its `[name]` header); `to` is `{"machine": "laptop", "path": "~/Downloads/data"}`, the path the copy will have, not a folder to put it in. Machines are named as the machines block and `list_runtimes` name them; a relative path resolves against that machine's working directory, and `~` against its home. A folder is copied with everything below it. An existing destination is an error unless `overwrite` is true, which replaces a file or merges into a folder. The daemon relays the bytes, so the machines need not reach each other. The source is checked as `read` on its machine and the destination as `write` on its own. The result gives the bytes and files copied and, for a file, its SHA-256.
 ```
 
 Only when the session has the `global` runtime and a machine whose runtime takes transfers (runtime protocol 1.13.0) attached, and no `"*": deny` for `write` hides it. The source is checked as `read@<its runtime>` on its path and the destination as `write@<its runtime>` on its own; an artifact source needs no rule. Both machines must be attached to the session.
@@ -2430,8 +2439,11 @@ written to a hidden sibling and put in place once its SHA-256 matches the
 source's, so nobody sees half of it; a stopped or failed transfer leaves
 nothing. `[transfer] max_bytes` limits what one call moves. An artifact
 source is a user's upload, named by its [file label](protocol.md#media), or
-retained tool output; the model can never write the artifact store. Both
-runtimes need runtime protocol 1.13.0 (see
+retained tool output; the model can never write the artifact store. A
+named-stream artifact copies one stream with `stream`, or a combined file
+without it: each stream's stored text under its `[name]` heading, without
+line numbers or a page limit. For older manifests the file notes any stream
+that wasn't stored. Both runtimes need runtime protocol 1.13.0 (see
 [Transfers](runtime-protocol.md#transfers)).
 
 ## Cron tools

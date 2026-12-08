@@ -157,6 +157,7 @@ pub(crate) struct JobRead {
     /// The page read, when the read named a stream or a window rather
     /// than asking for the snapshot.
     pub(crate) page: Option<cookie_agent_runtime_api::text_tools::NumberedPage>,
+    pub(crate) streams: Option<Vec<super::stream_pages::StreamWindow>>,
 }
 
 /// Whether `name` has the shape of a job ID, `job_<8 hex>`.
@@ -705,6 +706,7 @@ impl Engine {
                 output: format!("[job {job}: {what}; {state}]\n\n{body}"),
                 running,
                 page: None,
+                streams: None,
             });
         }
         let request = match request {
@@ -715,6 +717,26 @@ impl Engine {
             Some(stream) => format!("job {job}/{stream}"),
             None => format!("job {job}"),
         };
+        if stream.is_none() && capture.stream_names().iter().any(Option::is_some) {
+            let (mut pages, finished) =
+                super::blocking_io::run(move || capture.read_streams_blocking(request, &label))
+                    .await??;
+            if !finished {
+                if !pages.text.ends_with('\n') {
+                    pages.text.push('\n');
+                }
+                let counts = pages.line_counts();
+                pages
+                    .text
+                    .push_str(&format!("[job {job} is still running: {counts} so far]"));
+            }
+            return Ok(JobRead {
+                output: pages.text,
+                running: !finished,
+                page: None,
+                streams: Some(pages.streams),
+            });
+        }
         let read = super::blocking_io::run(move || {
             capture.read_page_blocking(stream.as_deref(), request, &label)
         })
@@ -733,6 +755,7 @@ impl Engine {
             output,
             running: !read.finished,
             page: Some(read.page),
+            streams: None,
         })
     }
 

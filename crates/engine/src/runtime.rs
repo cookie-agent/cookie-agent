@@ -81,6 +81,7 @@ mod model_loop;
 mod output_capture;
 mod permission_api;
 pub(crate) mod plugin_diagnostics;
+pub(crate) mod stream_pages;
 pub(crate) use memory::projects::EngineMemoryOwners;
 pub(crate) mod prompt_blocks;
 pub(crate) mod push_signals;

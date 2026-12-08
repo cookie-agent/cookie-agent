@@ -697,6 +697,39 @@ impl ArtifactStore {
         })
     }
 
+    /// A verified blob of at most `max_bytes`, for recognizing manifests.
+    fn read_small_verified_blob(
+        &self,
+        digest: &str,
+        max_bytes: u64,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        let Some(file) = self.open_existing(digest)? else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "artifact missing",
+            ));
+        };
+        let size = file.metadata()?.len();
+        if size > max_bytes {
+            return Ok(None);
+        }
+        self.read_verified_inner(digest, false, |file, verified| {
+            let mut bytes = Vec::with_capacity(size as usize);
+            read_verified_file(
+                file,
+                digest,
+                verified,
+                || Ok(()),
+                |chunk| {
+                    if bytes.len() as u64 <= max_bytes {
+                        bytes.extend_from_slice(chunk);
+                    }
+                },
+            )?;
+            Ok((bytes.len() as u64 <= max_bytes).then_some(bytes))
+        })
+    }
+
     /// Runs `read` on a handle of blob `digest`, and keeps the handle for the
     /// next reader. `read` verifies the blob as it reads unless it is handed
     /// a stamp: the handle was verified when kept, and the file has not changed

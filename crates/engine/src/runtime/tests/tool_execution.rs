@@ -704,11 +704,12 @@ async fn plugin_named_output_contract_reaches_capture_manifest_and_model_history
             .text,
         cut_line(1, &full)
     );
-    // Streams that fit their preview are in the output, not in artifacts.
+    // A retained manifest resolves even streams that fit their preview.
     assert!(
-        retained.streams[1..]
+        retained
+            .streams
             .iter()
-            .all(|stream| stream.reference.is_none())
+            .all(|stream| stream.reference.is_some() && stream.sha256.is_some())
     );
     let requests = with_watchdog("captured fixture completion", captured)
         .await
@@ -1142,9 +1143,10 @@ async fn named_output_streams_publish_readable_manifests_without_display_leaking
         );
         assert!(result.output.contains("[diagnostics]\ndiagnostic\n"));
         assert!(
-            retained.streams[1..]
+            retained
+                .streams
                 .iter()
-                .all(|stream| stream.reference.is_none())
+                .all(|stream| stream.reference.is_some() && stream.sha256.is_some())
         );
         assert!(
             result
