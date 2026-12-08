@@ -703,6 +703,7 @@ fn a_live_rows_shown_hash_moves_with_its_label_not_its_clock() {
                 seen: Vec::new(),
                 silent: false,
                 wakeups: 0,
+                partial: false,
             },
             lines: None,
         };

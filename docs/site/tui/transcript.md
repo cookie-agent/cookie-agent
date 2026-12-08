@@ -24,7 +24,11 @@ not a `[transcript]` table.
   run was cancelled or interrupted. Click the row to
   open the work as the full mode shows it. A call waiting for your approval
   shows outside the fold until you answer it. A reply with no thinking or tool
-  calls has no row. When something in the background interrupts a run, such
+  calls has no row. A run longer than the history a session opens with folds
+  what is not loaded yet into its row too (`▸ Worked for 2h 5m · 40+ tool
+  calls`), so the transcript reads older history as you scroll up instead
+  of the run's middle; opening the row shows the row of history not loaded,
+  which reads it once it is in view. When something in the background interrupts a run, such
   as a background command of the agent's ending, the run's work stays one
   row, and the interruption folds into it.
   A [silent reply](../specs/silent-replies.md), an agent's `<no_reply/>`,

@@ -3349,6 +3349,7 @@ mod tests {
                     seen: Vec::new(),
                     silent: false,
                     wakeups: 0,
+                    partial: false,
                 },
                 lines: None,
             };

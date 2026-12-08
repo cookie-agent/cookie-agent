@@ -609,6 +609,12 @@ buttons.
     it is done and reads `Worked for`, and the work after it folds into a
     row of its own. Text of only ellipses (`…`), as Kimi models write
     between calls, folds into the work.
+    A run longer than the history a session opens with folds what is not
+    loaded yet into its row too (`Worked for 2h 5m · 40+ tool calls`), so
+    the page reads older history to fill the view instead of the run's
+    middle; opening the row shows the row of history not loaded, which reads
+    it as you scroll to it. A page of history that only adds to a row does
+    not count against the five pages read in a row with no scroll.
     A [silent reply](../specs/silent-replies.md), an agent's
     `<no_reply/>`, is a folded `No reply` row with its note's first line,
     which opens to the note; in the folded mode it folds into the work

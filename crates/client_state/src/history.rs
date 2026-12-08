@@ -294,6 +294,28 @@ impl HeldHistory {
             if let Some(open) = gap
                 && held.seq() >= open.before_seq
             {
+                // Right after the row of older history, with nothing a
+                // transcript shows between them (a run no message of the
+                // user's started), the two rows would read as one twice:
+                // this row stands for both, as it is read first, and the
+                // older one comes back once it is read.
+                if let Some(older) = state
+                    .transcript
+                    .iter()
+                    .position(|item| matches!(item, TranscriptItem::History { skipped: None, .. }))
+                    && state.transcript[older + 1..].iter().all(|item| {
+                        matches!(item, TranscriptItem::Event { level, .. } if *level < crate::EventLevel::Warning)
+                    })
+                {
+                    let removed = state.transcript.remove(older);
+                    state.busy.removed(&removed);
+                    state.item_times.remove(&removed.id());
+                    for message in state.producer_messages.values_mut() {
+                        if message.transcript_index > older {
+                            message.transcript_index -= 1;
+                        }
+                    }
+                }
                 push_item(&mut state, held.timestamp(), |id| TranscriptItem::History {
                     id,
                     version: 0,

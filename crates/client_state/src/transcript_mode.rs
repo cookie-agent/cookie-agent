@@ -109,6 +109,9 @@ pub struct WorkSummary {
     /// messages that woke them (`docs/site/specs/silent-replies.md`
     /// section 6); 0 for any other work.
     pub wakeups: usize,
+    /// Part of its work is history not loaded yet (a gap inside its run),
+    /// so its counts are the least it did.
+    pub partial: bool,
 }
 
 /// A picture, video, or PDF a call in folded work returned to the agent:
@@ -215,7 +218,7 @@ impl WorkSummary {
         } else {
             format!("Worked for {elapsed}")
         };
-        if self.tool_calls > 0 {
+        if self.tool_calls > 0 || self.partial {
             label.push_str(&format!(" · {}", self.calls_label()));
         }
         if self.silent {
@@ -226,13 +229,16 @@ impl WorkSummary {
 
     /// The calls counted: `1 tool call`, `3 tool calls`, and `No tool
     /// calls yet` at none, which a live row's call line says while no call
-    /// runs.
+    /// runs. Work whose history is not all loaded counts the least it did:
+    /// `3+ tool calls`, or `Earlier calls not loaded` at none loaded.
     #[must_use]
     pub fn calls_label(&self) -> String {
-        match self.tool_calls {
-            0 => "No tool calls yet".to_owned(),
-            1 => "1 tool call".to_owned(),
-            count => format!("{count} tool calls"),
+        match (self.tool_calls, self.partial) {
+            (0, true) => "Earlier calls not loaded".to_owned(),
+            (0, false) => "No tool calls yet".to_owned(),
+            (1, false) => "1 tool call".to_owned(),
+            (count, false) => format!("{count} tool calls"),
+            (count, true) => format!("{count}+ tool calls"),
         }
     }
 
@@ -320,6 +326,7 @@ fn fold_summary<'a>(
             seen: Vec::new(),
             silent: false,
             wakeups: 0,
+            partial: false,
         },
     )
 }
@@ -874,6 +881,21 @@ struct Fold {
     end: FoldEnd,
     /// It folds quiet wake-ups: runs that ended silently and what woke them.
     quiet: bool,
+    /// It holds a gap of its run's history not loaded ([`Gap`]).
+    gap: Option<Gap>,
+}
+
+/// A row of history not loaded inside a run (`TranscriptItem::History`
+/// with `skipped`), which the run's first fold takes in: whatever the gap
+/// holds is the run's work, so the view shows the fold, not the row, and
+/// the row reads the gap once the fold opens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Gap {
+    /// The row's item.
+    row: u64,
+    /// The item before the row, the run's input, whose time the work starts
+    /// at: the events the gap holds came after it.
+    since: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -948,6 +970,9 @@ impl FoldPlan {
         // was open or after a quiet one: they join the next stretch when
         // its run is quiet, as what woke it.
         let mut wakes: Vec<(u64, usize)> = Vec::new();
+        // A gap of history not loaded just before a run's block, with its
+        // position: the stretch the block starts takes it in.
+        let mut gap: Option<(Gap, usize)> = None;
         for (position, item) in state.transcript.iter().enumerate().skip(from) {
             if let TranscriptItem::Assistant { id, children, .. } = item {
                 self.positions.insert(*id, position);
@@ -988,14 +1013,21 @@ impl FoldPlan {
                     self.add(state, done, end);
                 }
                 wakes.clear();
+                let gap = gap.take();
+                let start = lead.first().map_or(position, |(_, at)| *at);
                 stretch = Some(Building {
-                    start: lead.first().map_or(position, |(_, at)| *at),
+                    start: gap.map_or(start, |(_, at)| at.min(start)),
                     run,
                     quiet: is_quiet(run),
                     woken: !lead.is_empty(),
                     blocks: vec![(*id, children)],
-                    rows: lead.into_iter().map(|(row, _)| (row, 0)).collect(),
+                    rows: gap
+                        .map(|(gap, _)| (gap.row, 0))
+                        .into_iter()
+                        .chain(lead.into_iter().map(|(row, _)| (row, 0)))
+                        .collect(),
                     pending: Vec::new(),
+                    gap: gap.map(|(gap, _)| gap),
                 });
             } else if background_row(item) {
                 match stretch.as_mut() {
@@ -1023,6 +1055,25 @@ impl FoldPlan {
                     self.add(state, done, end);
                 }
                 wakes.clear();
+                gap = matches!(
+                    item,
+                    TranscriptItem::History {
+                        skipped: Some(_),
+                        ..
+                    }
+                )
+                .then(|| {
+                    (
+                        Gap {
+                            row: item.id(),
+                            since: position
+                                .checked_sub(1)
+                                .and_then(|before| state.transcript.get(before))
+                                .map(TranscriptItem::id),
+                        },
+                        position,
+                    )
+                });
             }
         }
         if let Some(mut done) = stretch {
@@ -1147,6 +1198,21 @@ impl FoldPlan {
         if !folded {
             return;
         }
+        // The gap is the run's earliest work: its first fold holds it, even
+        // when what came before that fold folded nothing.
+        if let Some(gap) = stretch.gap {
+            let key = match rows.iter().find(|(row, _)| *row == gap.row) {
+                Some((_, key)) => *key,
+                None => {
+                    let key = planned.folds[0];
+                    rows.insert(0, (gap.row, key));
+                    key
+                }
+            };
+            if let Some(fold) = self.folds.get_mut(&key) {
+                fold.gap = Some(gap);
+            }
+        }
         let count = stretch.blocks.len();
         for (index, (id, children)) in stretch.blocks.iter().enumerate() {
             let children = (0..children.len())
@@ -1235,6 +1301,7 @@ impl FoldPlan {
                 children,
                 end,
                 quiet,
+                gap: None,
             },
         );
         Some(key)
@@ -1314,6 +1381,12 @@ impl FoldPlan {
             .then(|| child(key.item, key.child as usize).and_then(|(_, time)| time))
             .flatten()
             .or_else(|| state.item_time(key.item));
+        // Work with a gap started before the gap's events, after the run's
+        // input.
+        let started = match fold.gap.and_then(|gap| gap.since) {
+            Some(since) => state.item_time(since).into_iter().chain(started).min(),
+            None => started,
+        };
         let summary = match fold.end {
             FoldEnd::Text { item, child: index } => {
                 let ended = child(item, index)
@@ -1332,6 +1405,7 @@ impl FoldPlan {
                         seen: Vec::new(),
                         silent: false,
                         wakeups: 0,
+                        partial: false,
                     },
                 )
             }
@@ -1382,6 +1456,8 @@ impl FoldPlan {
                 summary
             }
         };
+        let mut summary = summary;
+        summary.partial = fold.gap.is_some();
         let lines = summary
             .live
             .then(|| work_lines(state, work.iter().copied(), room));
@@ -1404,6 +1480,8 @@ struct Building<'a> {
     blocks: Vec<(u64, &'a [AssistantChild])>,
     rows: Vec<(u64, usize)>,
     pending: Vec<(u64, usize)>,
+    /// The gap of its run's history it starts with.
+    gap: Option<Gap>,
 }
 
 /// Whether `item` is a background row a run's stretch takes in when the run

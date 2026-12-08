@@ -5,7 +5,11 @@
 //! position counting from its end, so pages cannot call for more on their
 //! own. What is left is reading on when the user has nothing to scroll: the
 //! rows do not fill the box, or a page drew nothing. That stops after
-//! [`UNPROMPTED_PAGES`] pages until the user scrolls again.
+//! [`UNPROMPTED_PAGES`] pages that drew rows until the user scrolls again. A
+//! page that drew nothing does not count: in the reduced transcript a run
+//! longer than a page folds every page of it into one work row, and the
+//! view is as empty as before until the page that reaches the run's start.
+//! History running out ends those reads.
 
 use crate::follow::Metrics;
 
@@ -21,6 +25,8 @@ pub struct HistoryScroll {
     reading: Option<i32>,
     /// The pages read since the user last scrolled.
     unprompted: u32,
+    /// The next read follows a page that drew nothing, so it is not counted.
+    free: bool,
 }
 
 impl HistoryScroll {
@@ -46,6 +52,7 @@ impl HistoryScroll {
     /// scroll follows.
     pub fn prompted(&mut self) {
         self.unprompted = 0;
+        self.free = false;
     }
 
     /// A page started reading over `height` of content.
@@ -55,7 +62,9 @@ impl HistoryScroll {
 
     /// A read started with no scroll from the user.
     pub fn counted(&mut self) {
-        self.unprompted += 1;
+        if !std::mem::take(&mut self.free) {
+            self.unprompted += 1;
+        }
     }
 
     /// The rows drew, at `at`, with a page being read or not: whether to read
@@ -68,7 +77,11 @@ impl HistoryScroll {
             .reading
             .take()
             .is_some_and(|height| at.height <= height);
-        (drew_nothing || !at.overflows()) && self.unprompted < UNPROMPTED_PAGES
+        if drew_nothing {
+            self.free = true;
+            return true;
+        }
+        !at.overflows() && self.unprompted < UNPROMPTED_PAGES
     }
 }
 
