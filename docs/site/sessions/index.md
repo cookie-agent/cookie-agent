@@ -169,8 +169,7 @@ The clients revert, and fork, at these points:
   that started before the next run. Settings changed after the reply, such
   as the model, the permission mode, or the tool groups, stay. The last reply has nothing
   after it to revert; a fork there copies the whole session.
-- **A text the agent wrote inside a finished run** (the web client's
-  long-press menu only),
+- **A text the agent wrote inside a finished run** (web client only),
   before its reply, such as between tool calls. The cut keeps the text
   and the rest of the model turn that wrote it, and drops what came
   after; the run ends there as interrupted, and so do the tool calls that
@@ -183,8 +182,8 @@ The clients revert, and fork, at these points:
 In the TUI, click a past user message, or the `⋯` that ends a reply's
 footer, choose **Revert** or **Fork**, and confirm it; a compaction's
 row ends in a `[revert]` button. In the web client, icons under each
-message and finished reply copy, revert, and fork, a revert or a fork
-after asking (on a touch screen, a long press on a message, a reply, or
+message, finished reply, and text of the agent's in a finished run copy,
+revert, and fork, a revert or a fork after asking (on a touch screen, a long press on a message, a reply, or
 another text of the agent's opens them as a menu), and a compaction's row
 has a **Revert** button.
 

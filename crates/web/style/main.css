@@ -138,6 +138,26 @@ html.dark {
 .user-row:focus-within :is([data-message-actions], [data-hover-only]) {
   opacity: 1;
 }
+/* Under any other text of the agent's, its icons (copy, and revert and
+   fork once its run finished) open only while a mouse or pen is over the
+   text or them (the page marks their part `pointer-over`) or the keyboard
+   is in them; otherwise they take no room, nor does the gap before them. */
+[data-text-actions] {
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+[data-part]:has(> [data-text-actions]) {
+  margin-top: -0.25rem;
+}
+:is([data-part].pointer-over, [data-part]:focus-within) > [data-text-actions] {
+  height: auto;
+  overflow: visible;
+  opacity: 1;
+}
+:is([data-part].pointer-over, [data-part]:focus-within):has(> [data-text-actions]) {
+  margin-top: 0;
+}
 #transcript[data-read-only] :is([data-action$="-revert"], [data-action$="-fork"]) {
   display: none;
 }
@@ -146,10 +166,11 @@ html.dark {
   display: none;
 }
 @media (pointer: coarse) {
-  :is([data-message-actions]:not([data-always]), [data-hover-only]) {
+  :is([data-message-actions]:not([data-always]), [data-text-actions], [data-hover-only]) {
     display: none;
   }
   .user-row [data-bubble],
+  [data-agent-message] [data-bubble],
   [data-reply-block] :is(.markdown[data-part], [data-reply-footer]) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;

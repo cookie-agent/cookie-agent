@@ -696,8 +696,13 @@ buttons.
     shown: **copy** the reply's text, **revert** to the end of the reply
     (every later turn is removed; the last reply has nothing after it), or
     **fork** a new session that ends with it. A
-    [silent reply](../specs/silent-replies.md) and a text between tool
-    calls have no icons.
+    [silent reply](../specs/silent-replies.md) has none.
+  - Every other text the agent wrote (between its tool calls, or while its
+    run goes on) has a **copy** icon, and once the run finished **revert**
+    and **fork**: they keep the conversation up to that text, with the rest
+    of the model turn that wrote it, and the turn ends there as
+    interrupted. Its icons open under it only while the mouse is over the
+    text or them, and take no room otherwise.
   - A message's icons show only while the mouse is over it (or the
     keyboard is in it). A revert or a fork asks first, in a popover at
     its icon; a revert is refused when another client added to the session
@@ -706,10 +711,10 @@ buttons.
     touch screen shows no icons or times under your messages: a long press
     on a message or a finished reply's text (about half a second; moving or
     scrolling cancels it) opens the same actions in a menu, with when it
-    was sent and a reply's metrics, and one on any other text of the
-    agent's opens a menu that copies that text, and reverts or forks at it
-    once the run finished: the cut keeps the text, with the rest of the
-    model turn that wrote it, and the turn ends there as interrupted.
+    was sent and a reply's metrics; one on any other text of the agent's
+    opens a menu that copies that text, and reverts or forks at it once
+    the run finished; one on a message another agent sent (such as a
+    subagent's task) opens a menu that copies it.
     Reply text is not selectable there; the menu's **copy** takes the
     whole reply. See
     [Revert](../sessions/index.md#revert).

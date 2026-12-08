@@ -216,6 +216,49 @@ impl Workspace {
         Some((session_id, point))
     }
 
+    /// Runs a revert or fork icon under the text `text` of the viewed
+    /// session's assistant block `item_id`, asking at the icon (`anchor`).
+    pub fn text_action(self, item_id: u64, text: u64, action: PointAction, anchor: MenuAnchor) {
+        let Some((session_id, point)) = self.text_point(item_id, text) else {
+            self.status
+                .set("message is no longer in the visible branch".into());
+            return;
+        };
+        self.point_action(session_id, point, action, anchor);
+    }
+
+    /// Opens the menu that copies the message another agent sent the viewed
+    /// session as its row `item_id`, which a touch screen's long press on it
+    /// opens.
+    pub fn open_agent_message_menu(self, item_id: u64) {
+        let Some(session_id) = self.selected.get_untracked() else {
+            return;
+        };
+        let text = self.store.with_value(|store| {
+            store
+                .sessions
+                .get(&session_id)?
+                .transcript
+                .iter()
+                .find_map(|item| match item {
+                    TranscriptItem::ProducerMessage { id, body, .. } if *id == item_id => {
+                        Some(body.clone())
+                    }
+                    TranscriptItem::AgentSessionMessage { id, message, .. } if *id == item_id => {
+                        Some(message.text.clone())
+                    }
+                    _ => None,
+                })
+        });
+        let Some(text) = text else {
+            self.status.set("the message is no longer shown".into());
+            return;
+        };
+        self.user_menu.set(None);
+        self.text_menu.set(Some(text));
+        self.panel.set(Some(Panel::Message));
+    }
+
     /// Copies the text of the open text menu.
     pub fn copy_menu_text(self) {
         if let Some(text) = self.text_menu.get_untracked() {

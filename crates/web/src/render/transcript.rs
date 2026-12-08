@@ -532,6 +532,12 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
             .map(|point| point.revertible())
             .hash(&mut hasher);
         (pass.latest_reply == Some(*id)).hash(&mut hasher);
+        // Its texts are points to revert or fork at once its run finished.
+        view.state
+            .assistant_runs
+            .get(id)
+            .is_some_and(|run| view.state.run_finishes.contains_key(run))
+            .hash(&mut hasher);
         view.state
             .interrupted_assistant_items
             .contains(id)
@@ -816,7 +822,7 @@ fn item_html_in(
                 message,
                 view.state.parent_session,
             ) {
-                return Some(agent_bubble_html(&prompt, &message.text));
+                return Some(agent_bubble_html(&prompt, &message.text, item.id()));
             }
             let key = block_key(item).unwrap_or_default();
             let icon = if message.direction == AcpMessageDirection::Sent {
@@ -1035,7 +1041,7 @@ fn item_html_in(
                     summary.as_deref(),
                     view.state.parent_session,
                 ) {
-                    return Some(agent_bubble_html(&prompt, body));
+                    return Some(agent_bubble_html(&prompt, body, item.id()));
                 }
                 let key = block_key(item).unwrap_or_default();
                 let state = if *status == ProducerMessageStatus::Claimed {
@@ -1083,12 +1089,14 @@ fn message_bubble_html(markdown: &cookie_agent_client_state::markdown::MarkdownD
     )
 }
 
-/// A message another agent sent the session, `text` as the model reads it,
-/// tags and all: a user message under the label of the agent it came via,
-/// which opens the agent's session when the page knows it.
+/// A message another agent sent the session (the row `item_id`), `text` as
+/// the model reads it, tags and all: a user message under the label of the
+/// agent it came via, which opens the agent's session when the page knows
+/// it.
 fn agent_bubble_html(
     prompt: &cookie_agent_client_state::rows::MessageBubble,
     text: &str,
+    item_id: u64,
 ) -> String {
     let label = escape(&prompt.label);
     let label = match prompt.sender {
@@ -1102,9 +1110,9 @@ fn agent_bubble_html(
     let markdown =
         cookie_agent_client_state::markdown::MarkdownDocument::new(text.to_owned()).finished();
     format!(
-        // Not a `user-row`: it has no menu, so a touch screen keeps its
-        // text selectable.
-        "<div class=\"flex flex-col items-end\" data-agent-message>{label}<div class=\"ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\">{}</div></div>",
+        // Not a `user-row`: it is no point to revert or fork at. A touch
+        // screen's long press on it opens a menu that copies it.
+        "<div class=\"flex flex-col items-end\" data-agent-message=\"{item_id}\">{label}<div class=\"ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\">{}</div></div>",
         message_bubble_html(&markdown)
     )
 }
@@ -1546,6 +1554,30 @@ fn reply_parts(
                 keys.push(key);
                 (id, html)
             });
+            if let AssistantChild::Text { id, markdown, .. } = child
+                && copy_icon(pass.view.state, item_id, children, index, footer)
+                && !markdown.as_str().trim().is_empty()
+                && transcript_mode::no_reply_note(pass.view.state, item_id, *id, markdown.as_str())
+                    .is_none()
+            {
+                // Its HTML depends on the IDs and whether the text is a
+                // point to revert or fork at: drawn once, and kept.
+                let cut = pass.view.state.text_point(item_id, *id).is_some();
+                let key = foldhash::fast::FixedState::default().hash_one((10u8, item_id, *id, cut));
+                let html = used
+                    .get(&key)
+                    .or_else(|| cache.parts.get(&key))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        PartHtml::Html(Arc::from(text_actions_html(item_id, *id, cut)))
+                    });
+                used.insert(key, html.clone());
+                keys.push(key);
+                parts.push((
+                    foldhash::fast::FixedState::default().hash_one((10u8, *id)),
+                    html,
+                ));
+            }
         }
     }
     // Drawn with its row, whose key holds what it shows; folded, only on a
@@ -1931,7 +1963,50 @@ fn silent_reply(state: &SessionState, item_id: u64) -> bool {
         .unwrap_or(false)
 }
 
-/// An icon under a message or a reply that runs `action` on what `target`'s
+/// Whether the text `children[index]` of the assistant block `item_id`
+/// gets a copy icon of its own: every text does but the last of a block
+/// whose footer (`footer`) holds the reply's icons, which copy it.
+fn copy_icon(
+    state: &SessionState,
+    item_id: u64,
+    children: &[AssistantChild],
+    index: usize,
+    footer: bool,
+) -> bool {
+    let last_text = children
+        .iter()
+        .rposition(|child| matches!(child, AssistantChild::Text { .. }));
+    !(footer && last_text == Some(index) && state.reply_point(item_id).is_some())
+}
+
+/// The icons under an assistant text, `text` of the block `item_id`: copy,
+/// and when it is a point of a finished run (`cut`), revert and fork.
+fn text_actions_html(item_id: u64, text: u64, cut: bool) -> String {
+    let target = format!("data-item=\"{item_id}\" data-text=\"{text}\"");
+    let mut icons = action_button(
+        "text-copy",
+        &target,
+        icondata::LuCopy,
+        ("Copy this text", true),
+    );
+    if cut {
+        icons.push_str(&action_button(
+            "text-revert",
+            &target,
+            icondata::LuRotateCcw,
+            ("Revert to this message", true),
+        ));
+        icons.push_str(&action_button(
+            "text-fork",
+            &target,
+            icondata::LuGitBranch,
+            ("Fork a new session from this message", true),
+        ));
+    }
+    format!("<div class=\"-ml-1.5 flex items-center gap-0.5\" data-text-actions>{icons}</div>")
+}
+
+/// An icon under a message or a text that runs `action` on what `target`'s
 /// attributes name, with its tooltip and whether it is enabled.
 fn action_button(action: &str, target: &str, icon: Icon, (tip, enabled): (&str, bool)) -> String {
     format!(
@@ -4734,9 +4809,10 @@ mod tests {
             )
         };
         let (before_key, before) = draw(&state, &mut cache);
+        // The reply's parts and its text's copy icon, while the run goes on.
         assert_eq!(
             reply_parts(&before).len(),
-            3,
+            4,
             "no footer before the run ends"
         );
         // The run ends and the usage arrives without the reply's version
