@@ -258,6 +258,9 @@ pub(super) async fn run_daemon(
     println!("cookie daemon ready");
     // Phones with push notifications hear the daemon is up again.
     runtime.server.announce_started();
+    // Sessions the last restart cut off are held (or resumed) now, not when
+    // someone first opens them.
+    runtime.engine.spawn_restart_scan();
     let exit = tokio::select! {
         () = signals.recv() => DaemonExit::Stopped,
         () = restart.cancelled() => DaemonExit::Restart,

@@ -286,6 +286,8 @@ pub fn producer_owner_label(owner: &ProducerOwner) -> String {
         ProducerOwner::Tool { tool_call_id } => format!("background call {tool_call_id}"),
         ProducerOwner::Subagent { session_id } => format!("subagent {session_id}"),
         ProducerOwner::AcpAgent { agent } => format!("{agent}, on its own"),
+        ProducerOwner::Restart {} => "daemon restart".to_owned(),
+        ProducerOwner::Unknown => "unknown producer".to_owned(),
     }
 }
 

@@ -178,7 +178,7 @@ Ctrl-C stops waiting; the restart stays scheduled. See
 
 | Option | Meaning |
 |---|---|
-| `--now` | Restart at once; running turns end as interrupted. Also turns a restart already waiting into an immediate one. |
+| `--now` | Restart at once; running turns end, and their sessions are held until resumed (see [Restart recovery](../engine/restart_recovery.md)). Also turns a restart already waiting into an immediate one. |
 | `--url <URL>` | The daemon's client URL (see [Reaching a daemon](#reaching-a-daemon)). |
 | `--token <TOKEN>` | The daemon's token (see [Reaching a daemon](#reaching-a-daemon)). |
 

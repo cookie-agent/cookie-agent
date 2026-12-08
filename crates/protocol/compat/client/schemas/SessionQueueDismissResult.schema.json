@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dismissed": {
+      "description": "Whether the notice was waiting and is now dismissed; false when a\nrun already took it, or it was dismissed before.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "dismissed"
+  ],
+  "title": "SessionQueueDismissResult",
+  "type": "object"
+}

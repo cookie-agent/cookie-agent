@@ -24,7 +24,7 @@ use crate::session::projection;
 /// agent's turns came before it. Version 15: the golden logs of history
 /// format 5, whose cron and webhook IDs carry their prefixes.
 const RECORDED_DIGEST: (u32, &str) = (
-    15,
+    16,
     "9038858345449f170ce65b479991f59533f2e53a6a7be5e01e62be458aedfc7c",
 );
 

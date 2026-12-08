@@ -76,7 +76,7 @@ pub(super) async fn projects_client() -> (
 ) {
     let (client, recorded) = answering_client(move |method, params| match method {
         "handshake" => Ok(json!({
-            "protocol_version": "2.0.0",
+            "protocol_version": "3.0.0",
             "engine_version": "0.3.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []

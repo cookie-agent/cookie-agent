@@ -2785,12 +2785,70 @@ pub enum HeldReason {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<SafeErrorMessage>,
     },
+    /// A daemon restart cut its run off (`docs/site/specs/restart-recovery.md`,
+    /// client protocol 3.0.0): the run ended `interrupted` by a crash, or
+    /// `cancelled` by a clean shutdown. `background_calls` and `subagents`
+    /// count what the restart ended with it. A session list answers this
+    /// with `how: unknown` and no counts for a root whose list entry still
+    /// says running while no run of it is live, before the daemon repaired
+    /// it.
+    Restarted {
+        how: RestartHow,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        background_calls: u32,
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        subagents: u32,
+    },
 }
 
 crate::open_enum!(tagged HeldReason, tag = "type", {
     Stopped => "stopped",
     Failing => "failing",
+    Restarted => "restarted",
 });
+
+crate::open_enum! {
+    /// How a daemon restart ended a run (client protocol 3.0.0). An unknown
+    /// value reads as `unknown`.
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RestartHow {
+        /// The daemon stopped without ending the run: a crash, a kill, or
+        /// a shutdown whose wait for the run ran out. The run ended
+        /// `interrupted`.
+        Crash,
+        /// A clean shutdown cancelled the run.
+        Shutdown,
+    }
+}
+
+/// The reason `run_finished` records for a run a daemon restart left open,
+/// which the next daemon closes as `interrupted`.
+pub const RESTART_INTERRUPT_REASON: &str = "daemon restart";
+
+/// The origin of the `run_finished` a clean shutdown records for a run it
+/// cancelled.
+pub const SHUTDOWN_CANCEL_ORIGIN: &str = "engine:shutdown";
+
+/// How a daemon restart ended the run whose `run_finished` has `origin` and
+/// `outcome`, or `None` when no restart ended it
+/// (`docs/site/specs/restart-recovery.md` section 3): `interrupted` with the
+/// reason [`RESTART_INTERRUPT_REASON`] is a crash, `cancelled` under
+/// [`SHUTDOWN_CANCEL_ORIGIN`] a clean shutdown.
+#[must_use]
+pub fn restart_end(origin: Option<&EventOrigin>, outcome: &Open<RunOutcome>) -> Option<RestartHow> {
+    match outcome {
+        Open::Known(RunOutcome::Interrupted {
+            reason: Some(reason),
+        }) if reason.as_str() == RESTART_INTERRUPT_REASON => Some(RestartHow::Crash),
+        Open::Known(RunOutcome::Cancelled { .. })
+            if origin.is_some_and(|origin| origin.as_str() == SHUTDOWN_CANCEL_ORIGIN) =>
+        {
+            Some(RestartHow::Shutdown)
+        }
+        _ => None,
+    }
+}
 
 /// How a run ended: the `outcome` of [`EventPayload::RunFinished`].
 ///

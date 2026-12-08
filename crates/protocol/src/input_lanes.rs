@@ -5,6 +5,10 @@
 //! entry's `client_run_id`. The queue empties on any failed, cancelled, or
 //! interrupted run, and on `user_input_queue_voided`. Voided entries go back
 //! to their authors, who restore the text for editing.
+//!
+//! A run a daemon restart ended ([`crate::restart_end`]) voids nothing: the
+//! queue is carried, and the next run that starts takes all of it, whatever
+//! its `client_run_id` (`docs/site/specs/restart-recovery.md` section 5).
 
 use std::borrow::Borrow;
 
@@ -27,6 +31,10 @@ pub struct QueuedInput {
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct QueuedInputs {
     entries: Vec<QueuedInput>,
+    /// A daemon restart ended the latest run while entries waited: the next
+    /// run takes them all.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    carried: bool,
 }
 
 impl QueuedInputs {
@@ -72,18 +80,29 @@ impl QueuedInputs {
                 queued_at: timestamp,
             }),
             EventPayload::RunStarted { client_run_id, .. } => {
-                self.entries
-                    .retain(|entry| &entry.client_run_id != client_run_id);
+                if std::mem::take(&mut self.carried) {
+                    self.entries.clear();
+                } else {
+                    self.entries
+                        .retain(|entry| &entry.client_run_id != client_run_id);
+                }
             }
             EventPayload::UserInputQueueRecalled { queued_seq } => {
                 self.entries.retain(|entry| entry.queued_seq != *queued_seq);
             }
             EventPayload::RunFinished { outcome }
+                if crate::restart_end(origin, outcome).is_some() =>
+            {
+                self.carried = !self.entries.is_empty();
+            }
+            EventPayload::RunFinished { outcome }
                 if outcome.status() != crate::SessionStatus::Completed =>
             {
+                self.carried = false;
                 return std::mem::take(&mut self.entries);
             }
             EventPayload::UserInputQueueVoided {} => {
+                self.carried = false;
                 return std::mem::take(&mut self.entries);
             }
             _ => {}
@@ -94,6 +113,13 @@ impl QueuedInputs {
     #[must_use]
     pub fn entries(&self) -> &[QueuedInput] {
         &self.entries
+    }
+
+    /// Whether a daemon restart ended the latest run while these entries
+    /// waited: the next run takes them all, rather than one run each.
+    #[must_use]
+    pub fn carried(&self) -> bool {
+        self.carried
     }
 
     #[must_use]
@@ -226,5 +252,62 @@ mod tests {
         completed.run_id = Some(RunId::new_v7());
         assert!(queue.apply(&completed).is_empty());
         assert_eq!(queue.entries().len(), 1);
+    }
+
+    /// A recorded `run_started`, whose `client_run_id` no queued entry has.
+    fn recorded_run_started() -> StoredEvent {
+        include_str!(
+            "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
+        )
+        .lines()
+        .map(|line| serde_json::from_str::<StoredEvent>(line).unwrap())
+        .find(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
+        .unwrap()
+    }
+
+    /// A run a restart ended keeps the queue, by crash and by clean
+    /// shutdown alike, and the next run takes all of it whatever its
+    /// `client_run_id`; a plain interruption or a cancel by anyone else
+    /// voids it as before.
+    #[test]
+    fn a_restart_carries_the_queue_into_the_next_run() {
+        let crash = (
+            crate::EventOrigin::new("engine:recovery").unwrap(),
+            EventPayload::run_finished(crate::RunOutcome::Interrupted {
+                reason: Some(
+                    crate::SafeErrorMessage::new(crate::RESTART_INTERRUPT_REASON).unwrap(),
+                ),
+            }),
+        );
+        let shutdown = (
+            crate::EventOrigin::new(crate::SHUTDOWN_CANCEL_ORIGIN).unwrap(),
+            EventPayload::run_finished(crate::RunOutcome::Cancelled { reason: None }),
+        );
+        for (origin, terminal) in [crash, shutdown] {
+            let mut queue = QueuedInputs::default();
+            queue.apply(&queued(1, "client:tui-a", "first"));
+            queue.apply(&queued(2, "client:tui-b", "second"));
+            let mut terminal = event(3, origin.as_str(), terminal);
+            terminal.run_id = Some(RunId::new_v7());
+            assert!(queue.apply(&terminal).is_empty());
+            assert!(queue.carried());
+            assert_eq!(queue.entries().len(), 2);
+            let mut started = recorded_run_started();
+            started.seq = 4;
+            assert!(queue.apply(&started).is_empty());
+            assert!(queue.is_empty());
+            assert!(!queue.carried());
+        }
+        // Another engine cancel is no restart.
+        let mut queue = QueuedInputs::default();
+        queue.apply(&queued(1, "client:tui-a", "first"));
+        let mut cancelled = event(
+            2,
+            "engine:model-loop",
+            EventPayload::run_finished(crate::RunOutcome::Cancelled { reason: None }),
+        );
+        cancelled.run_id = Some(RunId::new_v7());
+        assert_eq!(queue.apply(&cancelled).len(), 1);
+        assert!(!queue.carried());
     }
 }

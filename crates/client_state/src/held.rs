@@ -15,6 +15,7 @@ pub fn reason_label(reason: &Open<HeldReason>) -> String {
             Some(error) => format!("failed {failures} times in a row: {error}"),
             None => format!("failed {failures} times in a row"),
         },
+        Open::Known(HeldReason::Restarted { .. }) => "interrupted by a daemon restart".to_owned(),
         _ => "held".to_owned(),
     }
 }

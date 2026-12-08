@@ -430,6 +430,7 @@ impl Engine {
         {
             return Ok(false);
         }
+        let shutdown = origin.as_str() == cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN;
         match self.append_direct(
             session,
             Some(run_id),
@@ -440,6 +441,23 @@ impl Engine {
         ) {
             Ok(()) => {
                 *committed = true;
+                // A clean shutdown records the restart's hold before the
+                // store closes (`docs/site/specs/restart-recovery.md`
+                // section 3); a failure here leaves it to the next
+                // daemon's adoption.
+                if shutdown
+                    && let Err(error) = self.hold_after_restart_direct(
+                        session,
+                        run_id,
+                        cookie_agent_protocol::RestartHow::Shutdown,
+                        false,
+                    )
+                {
+                    eprintln!(
+                        "session {session} restart hold failed: {}",
+                        error.user_message()
+                    );
+                }
                 Ok(true)
             }
             Err(error) => {

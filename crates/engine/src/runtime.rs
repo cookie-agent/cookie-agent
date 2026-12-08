@@ -86,6 +86,7 @@ pub(crate) mod prompt_blocks;
 pub(crate) mod push_signals;
 mod recovery;
 pub(crate) mod restart;
+pub(crate) mod restart_recovery;
 mod runs;
 mod runtime_notes;
 mod runtime_tables;
@@ -1113,6 +1114,9 @@ pub(crate) struct Inner {
     pub(crate) cache_expiry: cache_expiry::CacheExpiryState,
     /// A restart a client scheduled, and the hook that does it.
     pub(crate) restart: restart::RestartState,
+    /// The startup scan for sessions a restart cut off started
+    /// (`docs/site/specs/restart-recovery.md` section 7).
+    pub(crate) restart_scan_started: AtomicBool,
     /// The daemon's status, which the engine reports its slow work on.
     pub(crate) status: crate::status::StatusBoard,
     provider_ids: Mutex<HashSet<&'static str>>,
@@ -1494,6 +1498,7 @@ impl Engine {
                 webhook_state: webhook::WebhookState::default(),
                 cache_expiry: cache_expiry::CacheExpiryState::default(),
                 restart: restart::RestartState::default(),
+                restart_scan_started: AtomicBool::new(false),
                 status,
                 provider_ids: Mutex::new(provider_ids),
                 mcp,
@@ -2281,6 +2286,12 @@ impl Engine {
             .collect();
         for run in active {
             run.record_cancel_cause(CancelCause::Shutdown);
+            // The cancel it records says a shutdown ended the run, which
+            // holds its root (`docs/site/specs/restart-recovery.md`).
+            run.cancelled_by
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_or_insert_with(|| event_origin(cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN));
             run.cancellation.cancel();
         }
         // Joined here, before the plugin and MCP transports go away and well

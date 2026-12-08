@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `2.0.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.0.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "2.0.0",
+    "protocol_version": "3.0.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "2.0.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.0.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -335,6 +335,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.compact` | `session`, required nullable focus | Whether a checkpoint was committed |
 | `session.compact.cancel` | `session` | Whether a running manual compaction was cancelled |
 | `session.held.resume` | `session` | `resumed`: whether the session was [held](#held-sessions); its pending producer messages then run (since 1.34.0) |
+| `session.queue.dismiss` | `session`, `message` (a producer message ID) | `dismissed`: whether a waiting [restart notice](#restart-recovery) was dismissed; any other message is refused (since 3.0.0) |
 | `session.revert` | `session`, positive `through_seq`, `expected_last_seq` | Updated session metadata |
 | `session.delete` | `session` (a root session), positive `expected_last_seq` | `deleted`: every session removed, the root first (see [Delete](#delete)) |
 | `session.fork` | `session`, positive `through_seq`, `client_fork_id` | New session ID |
@@ -1927,11 +1928,44 @@ parent fails with `send_message:recipient_held`. The engine's own reports
 `SessionMeta.held` carries the reason while it lasts, from the latest
 `automatic_runs_held` event. It ends with `automatic_runs_resumed`, written
 by `session.held.resume` or by the parent's mail to its subagent, or with
-any input the user submits; the failure count starts over then. A run that
-a daemon restart interrupted is neither a stop nor a failure: it resumes as
-before. Clients show the hold and offer **Resume** in place of Send; a
-session held for failures sends a push notification, one the user stopped
-does not.
+any input the user submits; the failure count starts over then, except
+after a `restarted` hold (below). Clients show the hold and offer **Resume**
+in place of Send; a session held for failures sends a push notification, one
+the user stopped does not.
+
+### Restart recovery
+
+Since 3.0.0 a run **ended by a restart**, one that ends `interrupted` with
+reason `daemon restart` (a crash, recorded when the session is adopted) or
+`cancelled` by the origin `engine:shutdown` (a clean shutdown), holds its
+root session with `HeldReason::Restarted { how, background_calls,
+subagents }` ([spec](../specs/restart-recovery.md),
+[guide](../engine/restart_recovery.md)). `how` is `crash`, `shutdown`, or
+`unknown`; the two counts, omitted when zero, are the background calls and
+subagents the restart ended. The hold refuses and keeps producers exactly as
+the `stopped` and `failing` holds do. A subagent is not held.
+
+With the hold the engine records the **restart notice**, a producer message
+owned by `{ "type": "restart" }` whose idempotency key is `restart:<run ID>`,
+so the run gets one notice however often recovery runs. Its body is a
+`<daemon_restarted at how>` block for the model. The run that Resume or the
+user's next input starts admits the notice first, then the other pending
+producer messages, then the queued inputs and the steered inputs the cut-off
+run never admitted (submitted as `user_input_submitted` in the order they
+were sent), then the new input. `session.queue.dismiss` discards a notice
+that has not been admitted yet, recording `producer_message_discarded` under
+the client's origin; it refuses any other message.
+
+A restart's hold and its resume keep the failure count from before it, and
+the run the restart ended counts neither way, so the resumed run's failure
+counts toward `standard_retries` as it would have.
+
+`session.list` cannot know a crashed root's state without opening its log,
+so a root whose list entry says `running` while no run of it is live in the
+daemon is listed `interrupted` with `held` `{ "type": "restarted", "how":
+"unknown" }`; adopting it replaces that with its real state. At startup the
+daemon adopts such roots within `[restart_recovery] scan_window` and, with
+`auto_resume`, resumes them.
 
 ### Where a root's subagents work
 
@@ -1995,7 +2029,10 @@ When a run completes normally, the daemon starts a run with the oldest queued
 input under the origin of the client that queued it; that run's `run_started`
 carries the entry's `client_run_id`, which removes it from the queue. A failed,
 cancelled, or interrupted run voids every queued input, and the daemon appends
-`user_input_queue_voided` when a queued input cannot start at all. Clients
+`user_input_queue_voided` when a queued input cannot start at all. A run a
+daemon restart ended voids nothing (since 3.0.0, see
+[Restart recovery](#restart-recovery)): the queue is carried, and the next run
+that starts, whatever its `client_run_id`, takes every entry. Clients
 reduce the queue with `cookie_agent_protocol::QueuedInputs`, as the daemon does.
 
 `session.recall_input` takes back one pending steered input or one queued input

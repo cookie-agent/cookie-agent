@@ -91,6 +91,7 @@ fn access(method: &str) -> Access {
         | protocol::SESSION_GOAL_SET_METHOD
         | protocol::SESSION_GOAL_LIFECYCLE_METHOD
         | protocol::SESSION_HELD_RESUME_METHOD
+        | protocol::SESSION_QUEUE_DISMISS_METHOD
         | protocol::SESSION_SUBMIT_INPUT_METHOD
         | protocol::SESSION_RECALL_INPUT_METHOD
         | protocol::ARTIFACT_UPLOAD_BEGIN_METHOD => Access::Act("session"),

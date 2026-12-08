@@ -44,6 +44,33 @@
             "failures"
           ],
           "type": "object"
+        },
+        {
+          "description": "A daemon restart cut its run off (`docs/site/specs/restart-recovery.md`,\nclient protocol 3.0.0): the run ended `interrupted` by a crash, or\n`cancelled` by a clean shutdown. `background_calls` and `subagents`\ncount what the restart ended with it. A session list answers this\nwith `how: unknown` and no counts for a root whose list entry still\nsays running while no run of it is live, before the daemon repaired\nit.",
+          "properties": {
+            "background_calls": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "how": {
+              "$ref": "#/$defs/RestartHow"
+            },
+            "subagents": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "restarted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "how"
+          ],
+          "type": "object"
         }
       ],
       "x-open": true
@@ -105,6 +132,22 @@
         "expires_at"
       ],
       "type": "object"
+    },
+    "RestartHow": {
+      "description": "How a daemon restart ended a run (client protocol 3.0.0). An unknown\nvalue reads as `unknown`.",
+      "oneOf": [
+        {
+          "const": "crash",
+          "description": "The daemon stopped without ending the run: a crash, a kill, or\na shutdown whose wait for the run ran out. The run ended\n`interrupted`.",
+          "type": "string"
+        },
+        {
+          "const": "shutdown",
+          "description": "A clean shutdown cancelled the run.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     },
     "RunSelection": {
       "properties": {

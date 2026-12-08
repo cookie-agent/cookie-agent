@@ -72,8 +72,11 @@ pub enum MessageSource {
 /// (`docs/site/specs/acp-v2.md` section 6); the engine derives it from the
 /// live ACP session, and its messages are never sent to the agent.
 /// The owner is durable and participates in `(session, owner, key)` dedup.
+/// It is open (client and plugin protocol 3.0.0): a kind this build does not
+/// know reads as [`ProducerOwner::Unknown`], so a new kind is a minor change.
 #[derive(Clone, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[schemars(extend("x-open" = true))]
 pub enum ProducerOwner {
     /// A plugin's or a runtime's named producer.
     External {
@@ -103,6 +106,17 @@ pub enum ProducerOwner {
     AcpAgent {
         agent: AgentId,
     },
+    /// The engine's restart notice: a daemon restart cut the session's run
+    /// off (`docs/site/specs/restart-recovery.md` section 4, client protocol
+    /// 3.0.0). Its idempotency key names the run, so one run gets one
+    /// notice; it goes first in the run that takes it, and the user may
+    /// dismiss it (`session.queue.dismiss`).
+    Restart {},
+    /// A kind of owner from a newer peer, which this build does not know.
+    /// Readers tolerate it, and the engine never writes it.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 impl ProducerOwner {
@@ -296,11 +310,29 @@ mod tests {
         );
     }
 
+    /// The owner is open: a kind this build does not know, such as a newer
+    /// peer's (or the `plugin` owner from before external owners), reads as
+    /// `Unknown`; a known kind with a malformed body is still an error.
     #[test]
-    fn plugin_owners_from_before_external_owners_are_rejected() {
-        assert!(
-            serde_json::from_value::<ProducerOwner>(json!({"type": "plugin", "plugin": "jobs"}))
-                .is_err()
+    fn an_unknown_owner_kind_reads_as_unknown() {
+        for unknown in [
+            json!({"type": "plugin", "plugin": "jobs"}),
+            json!({"type": "from_a_newer_peer"}),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<ProducerOwner>(unknown).unwrap(),
+                ProducerOwner::Unknown
+            );
+        }
+        for malformed in [
+            json!({"type": "agent", "session_id": "not-a-uuid"}),
+            json!({"type": "external", "source": "runtime:local"}),
+        ] {
+            assert!(serde_json::from_value::<ProducerOwner>(malformed).is_err());
+        }
+        assert_eq!(
+            serde_json::from_value::<ProducerOwner>(json!({"type": "restart"})).unwrap(),
+            ProducerOwner::Restart {}
         );
     }
 

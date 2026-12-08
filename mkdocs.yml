@@ -132,6 +132,7 @@ nav:
       - 'Deferred Tools [deferred_tools]': engine/deferred_tools.md
       - 'Approval [approval]': engine/approval.md
       - 'Model Retry [model_retry]': engine/model_retry.md
+      - 'Restart Recovery [restart_recovery]': engine/restart_recovery.md
       - 'Context Compaction [context_compaction]': engine/context_compaction.md
       - 'Session Title [session_title]': engine/session_title.md
       - 'Delegation [delegation]': engine/delegation.md

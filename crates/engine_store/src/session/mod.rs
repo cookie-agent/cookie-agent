@@ -793,6 +793,19 @@ impl SessionStore {
     #[must_use]
     pub fn for_clients(&self, mut meta: SessionMeta) -> SessionMeta {
         let root = matches!(meta.origin, SessionOrigin::Root);
+        // A root that says it is running while no process here owns it was
+        // cut off by a daemon restart, which its adoption will record
+        // (`docs/site/specs/restart-recovery.md` section 6).
+        if root && meta.status == SessionStatus::Running && !self.is_owned(meta.session_id) {
+            meta.status = SessionStatus::Interrupted;
+            meta.held = Some(cookie_agent_protocol::Open::Known(
+                cookie_agent_protocol::HeldReason::Restarted {
+                    how: cookie_agent_protocol::RestartHow::Unknown,
+                    background_calls: 0,
+                    subagents: 0,
+                },
+            ));
+        }
         meta.unread = root && self.unread.contains(meta.session_id);
         meta.pinned = root && self.pinned.contains(meta.session_id);
         let live = self

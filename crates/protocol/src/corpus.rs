@@ -30,6 +30,9 @@
 //!     protocol 2.0.0, the first of its major. A build replays only the
 //!     client corpora of its own major ([`frozen_versions_of_major`]): a
 //!     peer of another major never connects.
+//!   - `client/3.0.0/session.jsonl`: the same session under client
+//!     protocol 3.0.0, the first of its major (restart recovery's
+//!     `restart` producer owner).
 //!   - `plugin/1.0.0/reference.jsonl`: the scripted conversation of
 //!     `examples/plugins/python/check_reference_plugin.py` with the reference
 //!     plugin: the handshake, producer recovery, a tool call with its hook
@@ -37,6 +40,8 @@
 //!   - `plugin/2.0.0/reference.jsonl`: the same conversation under plugin
 //!     protocol 2.0.0, the first of its major; plugin corpora are replayed
 //!     by builds of their own major only, as client ones are.
+//!   - `plugin/3.0.0/reference.jsonl`: the same conversation under plugin
+//!     protocol 3.0.0, the first of its major.
 //! - **`future/*.json`**: what a newer peer may send: unknown members,
 //!   enum values, event tags, display block kinds, methods, and
 //!   notifications, one file per reader: `client.json` (results and
@@ -148,6 +153,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "5c63f676062ed2f0fec43e9119d93ffe53e09670668ae6e953c821a0b1eaa156",
     ),
     (
+        "client",
+        "3.0.0",
+        "843dc73d12926c13a0ca38dc1e9c839801cd806a3f2201368ca1751b8f97370b",
+    ),
+    (
         "plugin",
         "1.0.0",
         "faf1d3e6fdb93b10ace75fe609801c36ab863399f1188d2da5b6ae0ade79610f",
@@ -156,6 +166,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "plugin",
         "2.0.0",
         "0d56806e4b4e4339f26769697ae871d484d2d8f8c2d8c3ddd19ae5c317b208a4",
+    ),
+    (
+        "plugin",
+        "3.0.0",
+        "91d48c926761ebc9723f0c1adb8ef36003cbae7968feb984def503e9a8d4da41",
     ),
     (
         "runtime",

@@ -2062,6 +2062,25 @@ pub struct SessionHeldResumeResult {
     /// is.
     pub resumed: bool,
 }
+/// Dismisses a message waiting for a session's next run
+/// (`docs/site/specs/restart-recovery.md` section 5, client protocol 3.0.0).
+/// Only the restart notice can be dismissed: the next run goes without it,
+/// and the session's log records the dismissal.
+pub const SESSION_QUEUE_DISMISS_METHOD: &str = "session.queue.dismiss";
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueDismissParams {
+    pub session: SessionId,
+    /// The waiting message: the `message_id` of the restart notice's
+    /// `producer_message_accepted`.
+    pub message: crate::ProducerMessageId,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct SessionQueueDismissResult {
+    /// Whether the notice was waiting and is now dismissed; false when a
+    /// run already took it, or it was dismissed before.
+    pub dismissed: bool,
+}
 pub const SESSION_COMPACT_CANCEL_METHOD: &str = "session.compact.cancel";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

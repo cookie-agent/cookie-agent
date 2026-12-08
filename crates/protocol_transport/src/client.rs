@@ -968,6 +968,16 @@ impl Client {
             .await
     }
 
+    /// Dismiss this session's waiting restart notice
+    /// (`session.queue.dismiss`, client protocol 3.0.0).
+    pub async fn dismiss_queue_item(
+        &self,
+        params: cookie_agent_protocol::SessionQueueDismissParams,
+    ) -> Result<cookie_agent_protocol::SessionQueueDismissResult, ClientError> {
+        self.call(cookie_agent_protocol::SESSION_QUEUE_DISMISS_METHOD, &params)
+            .await
+    }
+
     /// Cancel this session's running manual compaction
     /// (`session.compact.cancel`).
     pub async fn cancel_compaction(

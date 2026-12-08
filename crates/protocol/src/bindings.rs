@@ -320,6 +320,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(SESSION_DELETE_METHOD, ToDaemon, SessionDeleteParams => SessionDeleteResult),
         request!(SESSION_COMPACT_CANCEL_METHOD, ToDaemon, SessionCompactCancelParams => SessionCompactCancelResult),
         request!(SESSION_HELD_RESUME_METHOD, ToDaemon, SessionHeldResumeParams => SessionHeldResumeResult),
+        request!(SESSION_QUEUE_DISMISS_METHOD, ToDaemon, SessionQueueDismissParams => SessionQueueDismissResult),
         request!("session.fork", ToDaemon, SessionForkParams => SessionForkResult),
         request!("run.start", ToDaemon, RunStartParams => RunStartResult),
         request!(SESSION_SELECT_MODEL_METHOD, ToDaemon, SessionSelectModelParams => SessionSelectModelResult),

@@ -6653,6 +6653,33 @@
             "failures"
           ],
           "type": "object"
+        },
+        {
+          "description": "A daemon restart cut its run off (`docs/site/specs/restart-recovery.md`,\nclient protocol 3.0.0): the run ended `interrupted` by a crash, or\n`cancelled` by a clean shutdown. `background_calls` and `subagents`\ncount what the restart ended with it. A session list answers this\nwith `how: unknown` and no counts for a root whose list entry still\nsays running while no run of it is live, before the daemon repaired\nit.",
+          "properties": {
+            "background_calls": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "how": {
+              "$ref": "#/$defs/RestartHow"
+            },
+            "subagents": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "restarted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "how"
+          ],
+          "type": "object"
         }
       ],
       "x-open": true
@@ -8443,7 +8470,7 @@
       "type": "string"
     },
     "ProducerOwner": {
-      "description": "Stable identity used with session + idempotency key for durable deduplication.\nExternal identifies a producer outside the daemon, a plugin or a runtime:\nthe engine derives `source` from the authenticated connection, never from\nsend parameters, and the sender chooses `name` when it registers. The\nconnection epoch that authorizes live sends is runtime-only and never part\nof this durable owner or the deduplication key.\nGoalControl identifies engine-authored lifecycle steering, not a continuation\nreminder; its accepted messages survive goal-controller teardown.\nAgent identifies an in-tree agent mail sender; the session identity is\nengine-derived from the executing tool context, never from model arguments.\nTool identifies the background result of one tool call that ran in the\nbackground; the call identity is engine-derived from the executing tool\ncontext, never from model arguments.\nSubagent identifies a delegated session reporting its finished turns to\nits parent.\nAcpAgent identifies the session's ACP agent starting work on its own\n(`docs/site/specs/acp-v2.md` section 6); the engine derives it from the\nlive ACP session, and its messages are never sent to the agent.\nThe owner is durable and participates in `(session, owner, key)` dedup.",
+      "description": "Stable identity used with session + idempotency key for durable deduplication.\nExternal identifies a producer outside the daemon, a plugin or a runtime:\nthe engine derives `source` from the authenticated connection, never from\nsend parameters, and the sender chooses `name` when it registers. The\nconnection epoch that authorizes live sends is runtime-only and never part\nof this durable owner or the deduplication key.\nGoalControl identifies engine-authored lifecycle steering, not a continuation\nreminder; its accepted messages survive goal-controller teardown.\nAgent identifies an in-tree agent mail sender; the session identity is\nengine-derived from the executing tool context, never from model arguments.\nTool identifies the background result of one tool call that ran in the\nbackground; the call identity is engine-derived from the executing tool\ncontext, never from model arguments.\nSubagent identifies a delegated session reporting its finished turns to\nits parent.\nAcpAgent identifies the session's ACP agent starting work on its own\n(`docs/site/specs/acp-v2.md` section 6); the engine derives it from the\nlive ACP session, and its messages are never sent to the agent.\nThe owner is durable and participates in `(session, owner, key)` dedup.\nIt is open (client and plugin protocol 3.0.0): a kind this build does not\nknow reads as [`ProducerOwner::Unknown`], so a new kind is a minor change.",
       "oneOf": [
         {
           "description": "A plugin's or a runtime's named producer.",
@@ -8596,8 +8623,22 @@
             "agent"
           ],
           "type": "object"
+        },
+        {
+          "description": "The engine's restart notice: a daemon restart cut the session's run\noff (`docs/site/specs/restart-recovery.md` section 4, client protocol\n3.0.0). Its idempotency key names the run, so one run gets one\nnotice; it goes first in the run that takes it, and the user may\ndismiss it (`session.queue.dismiss`).",
+          "properties": {
+            "type": {
+              "const": "restart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
-      ]
+      ],
+      "x-open": true
     },
     "PromptBlockSpan": {
       "description": "Where one prompt block sits in a run's `composed_prompt`, in bytes.",
@@ -8995,6 +9036,22 @@
         "selection_fingerprint"
       ],
       "type": "object"
+    },
+    "RestartHow": {
+      "description": "How a daemon restart ended a run (client protocol 3.0.0). An unknown\nvalue reads as `unknown`.",
+      "oneOf": [
+        {
+          "const": "crash",
+          "description": "The daemon stopped without ending the run: a crash, a kill, or\na shutdown whose wait for the run ran out. The run ended\n`interrupted`.",
+          "type": "string"
+        },
+        {
+          "const": "shutdown",
+          "description": "A clean shutdown cancelled the run.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     },
     "RetainedToolOutput": {
       "properties": {

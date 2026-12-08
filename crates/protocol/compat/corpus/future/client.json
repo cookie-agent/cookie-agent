@@ -1,6 +1,6 @@
 {
  "about": "What a newer daemon may send a client of this build. Each result reads as its method's result (its Debug form holding every `reads` string); each notification, sent to a client subscribed as the client corpus subscribed, produces exactly the `expect` deliveries and no diagnostic.",
- "corpus": "client/2.0.0/session.jsonl",
+ "corpus": "client/3.0.0/session.jsonl",
  "notifications": [
   {
    "about": "an event of a type this build does not know",
@@ -234,6 +234,44 @@
       "seq": 4,
       "session_id": "01a152df-88db-7921-a0f0-d2a93176939b",
       "timestamp": "2026-10-19T06:35:43.837552758Z"
+     },
+     "type": "event"
+    }
+   }
+  },
+  {
+   "about": "a producer message whose owner is of a kind this build does not know",
+   "expect": [
+    "live"
+   ],
+   "message": {
+    "jsonrpc": "2.0",
+    "method": "event.subscription",
+    "params": {
+     "event": {
+      "engine_version": "0.3.0",
+      "origin": "engine:producer",
+      "payload": {
+       "type": "producer_message_accepted",
+       "message_id": "01a152df-88fe-7580-aebe-e7b8febf3020",
+       "producer_owner": {
+        "type": "oracle",
+        "prophecy": 7
+       },
+       "mode": "queue",
+       "idempotency_key": "future-owner",
+       "description": "Foretold",
+       "body": [
+        {
+         "type": "text",
+         "text": "from a newer kind of producer"
+        }
+       ]
+      },
+      "seq": 4,
+      "session_id": "01a152df-88db-7921-a0f0-d2a93176939b",
+      "timestamp": "2026-10-19T06:35:43.837552758Z",
+      "run_id": null
      },
      "type": "event"
     }

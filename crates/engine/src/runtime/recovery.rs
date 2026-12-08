@@ -135,7 +135,56 @@ impl Engine {
             }
         }
         self.interrupt_delegation_accounting(session_id, &interrupted_runs)?;
+        // A run a restart ended holds its root and leaves the agent a notice
+        // (`docs/site/specs/restart-recovery.md` section 3), also when an
+        // earlier adoption closed the run and failed before this.
+        if reason == cookie_agent_protocol::RESTART_INTERRUPT_REASON
+            && let Some((run, how)) = self.restart_hold_owed(session_id)?
+        {
+            self.hold_after_restart_direct(session_id, run, how, true)?;
+        }
         Ok(())
+    }
+
+    /// The latest run of `session` and how a daemon restart ended it, when
+    /// one did and no run started since.
+    pub(super) fn restart_hold_owed(
+        &self,
+        session_id: SessionId,
+    ) -> Result<
+        Option<(
+            cookie_agent_protocol::RunId,
+            cookie_agent_protocol::RestartHow,
+        )>,
+        EngineError,
+    > {
+        let session = self.inner.store.get(session_id)?;
+        let Some(run) = session
+            .log
+            .state()
+            .latest_run_started()
+            .and_then(|started| started.run_id)
+        else {
+            return Ok(None);
+        };
+        let Some(ended) = session.runs.get(&run).and_then(|run| run.ended_seq) else {
+            return Ok(None);
+        };
+        let Some(event) = session
+            .log
+            .history_range(ended..=ended)?
+            .next()
+            .transpose()?
+        else {
+            return Ok(None);
+        };
+        Ok(match &event.payload {
+            Event::RunFinished { outcome } => {
+                cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
+                    .map(|how| (run, how))
+            }
+            _ => None,
+        })
     }
 
     pub(super) fn recover_missing_delegation_children(

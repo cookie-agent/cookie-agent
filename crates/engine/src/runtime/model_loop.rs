@@ -332,7 +332,20 @@ impl Engine {
                     .collect::<Vec<_>>(),
                 params.reset_fallback,
             );
-            if run.input.as_ref() != Some(&params.content) || run.selection != params.selection {
+            // A run a restart's admission started submitted the input it
+            // carried over before this one.
+            let submitted = run.input.as_ref() == Some(&params.content)
+                || session
+                    .log
+                    .history_range(..)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Result::ok)
+                    .any(|event| {
+                        event.run_id == Some(run.id)
+                            && matches!(&event.payload, Event::UserInputSubmitted { content } if content == &params.content)
+                    });
+            if !submitted || run.selection != params.selection {
                 return Err(EngineError::RunIdempotencyConflict);
             }
             return Ok(RunStartResult { run_id: run.id });
@@ -340,6 +353,27 @@ impl Engine {
         if session.status == SessionStatus::Running {
             return Err(EngineError::SessionRunning(params.session));
         }
+        // After a restart, the notice and the waiting producer messages go
+        // before the user's text, and the input the restart carried over
+        // between them (`docs/site/specs/restart-recovery.md` section 3). A
+        // producer's start does this as it admits.
+        let (carried, restart_admission) = if producer_start {
+            (Vec::new(), false)
+        } else {
+            let carried = super::messaging::producers::carried_inputs(&session.log.state());
+            let notice = session
+                .log
+                .state()
+                .producers()
+                .messages
+                .iter()
+                .any(|message| {
+                    super::messaging::producers::pending(message)
+                        && super::messaging::producers::is_restart_notice(message)
+                });
+            let admission = notice || !carried.is_empty();
+            (carried, admission)
+        };
         self.resolve_interrupted_direct(params.session).await?;
         let result_limits = policy::ResultLimits::from_config(&self.inner.config.load().runtime);
         let is_root = matches!(session.meta.origin, SessionOrigin::Root);
@@ -783,6 +817,14 @@ impl Engine {
         let setup_result = async {
             if producer_start {
                 return Ok(());
+            }
+            if restart_admission {
+                let session = params.session;
+                self.on_actor_unreconciled(session, move |engine| {
+                    engine.promote_producer_inputs_direct(session, run_id, true)?;
+                    engine.submit_carried_inputs_direct(session, run_id, carried)
+                })
+                .await?;
             }
             if let Some(original_content) = original_input {
                 self.append(

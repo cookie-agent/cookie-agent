@@ -5,6 +5,36 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.0.0
+
+A major: clients and plugins of 2.x no longer connect, because events gain a
+producer owner they cannot read. Every 3.x peer has everything 2.0 had.
+
+- **Breaking:** `ProducerOwner` (the `producer_owner` of
+  `producer_message_accepted`, `producer_message_discarded`, and
+  `ProducerRegistration`) gains `restart {}`, the engine's restart notice,
+  one per run a daemon restart cut off. `ProducerOwner` was a closed enum,
+  so a 2.x reader fails on the whole event.
+- **`ProducerOwner` is open from now on** (`x-open`): a kind a reader does
+  not know reads as `ProducerOwner::Unknown`, so a new owner kind is a minor
+  change. A known kind with a malformed body is still an error.
+- `HeldReason::Restarted { how, background_calls, subagents }`
+  (`type: "restarted"`; `how` is the open enum `crash`, `shutdown`, or
+  `unknown`): a run a daemon restart ended holds its root session. Its
+  resume keeps the failure count from before the restart.
+- `session.queue.dismiss` `{ session, message }` → `{ dismissed }`:
+  discards a waiting restart notice; any other message is refused.
+- A run that ends `interrupted` with reason `daemon restart`, or
+  `cancelled` by the origin `engine:shutdown`, no longer voids the queued
+  inputs: `QueuedInputs` carries them, and the next run takes them all.
+  `cookie_agent_protocol::restart_end` tells such an end apart.
+- `session.list` lists a root whose entry says `running` with no live run
+  as `interrupted`, held `restarted` with `how: "unknown"`.
+
+See [Restart recovery](protocol.md#restart-recovery) and the
+[spec](../specs/restart-recovery.md) (phase 1). The plugin protocol is 3.0.0
+too, for the same events.
+
 ## 2.0.0
 
 The first major since the freeze: clients of 1.x no longer connect, and
@@ -987,9 +1017,12 @@ gates.
 - Work an ACP agent starts on its own ([ACP v2 spec](../specs/acp-v2.md)
   sections 6 and 7), such as Claude Code's follow-up after a background
   command, is a run started by a producer message of the new owner
-  `acp_agent { agent }` (description "Woke on its own"). An older client
-  reads the `producer_message_accepted` event as an unknown payload. Plugin
-  protocol 1.20.0 carries the owner in events the same way.
+  `acp_agent { agent }` (description "Woke on its own"). Plugin protocol
+  1.20.0 carries the owner in events the same way. *Correction (3.0.0):*
+  this said an older client reads such an event as an unknown payload. It
+  does not: `ProducerOwner` was closed, and a known event whose body a reader
+  cannot read is an error, so a client before 1.38.0 failed on it. The
+  change needed a major; 3.0.0 made `ProducerOwner` open.
 
 ## 1.37.0
 

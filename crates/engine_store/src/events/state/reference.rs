@@ -318,28 +318,74 @@ pub fn doom_loop_repetitions(
     reset_at.unwrap_or(repetitions)
 }
 
-/// How `after_runs` read the latest runs, scanning back from the tip.
+/// How `after_runs` read the latest runs, scanning back from the tip. A
+/// daemon restart's hold, and the resume that cleared one, are passed over:
+/// the failures before them still count.
 #[must_use]
 pub fn run_streak(events: &Events) -> RunStreak {
     let mut streak = RunStreak::default();
+    // Whether the newest hold or resume was seen, which says `held`.
+    let mut held_known = false;
+    // A resume seen whose hold is yet to come, and the failures since that
+    // hold, which count only if it was a restart's.
+    let mut resumed: Option<(u32, Option<cookie_agent_protocol::SafeErrorMessage>)> = None;
+    // A restart hold was passed: a stop before it no longer holds.
+    let mut past_restart_hold = false;
     for event in events.iter().rev() {
         match &event.payload {
-            Event::AutomaticRunsHeld { .. } => {
-                streak.held = true;
-                break;
+            Event::AutomaticRunsHeld { reason } => {
+                let restart = matches!(
+                    reason,
+                    Open::Known(cookie_agent_protocol::HeldReason::Restarted { .. })
+                );
+                if let Some((failures, error)) = resumed.take() {
+                    if !restart {
+                        break;
+                    }
+                    streak.failures += failures;
+                    if streak.last_error.is_none() {
+                        streak.last_error = error;
+                    }
+                    past_restart_hold = true;
+                    continue;
+                }
+                if !held_known {
+                    held_known = true;
+                    streak.held = true;
+                    streak.restart_held = restart;
+                }
+                if !restart {
+                    break;
+                }
+                past_restart_hold = true;
             }
-            Event::AutomaticRunsResumed {} | Event::UserInputSubmitted { .. } => break,
+            Event::AutomaticRunsResumed {} => {
+                if resumed.is_some() {
+                    break;
+                }
+                held_known = true;
+                resumed = Some((0, None));
+            }
+            Event::UserInputSubmitted { .. } => break,
+            Event::RunFinished { outcome }
+                if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome).is_some() => {
+            }
             Event::RunFinished { outcome } => match outcome {
                 Open::Known(RunOutcome::Cancelled { .. })
                     if streak.failures == 0
+                        && resumed.is_none()
                         && event.origin.as_ref().is_some_and(super::stopped_by_user) =>
                 {
-                    streak.stopped = true;
+                    streak.stopped = !past_restart_hold;
                     break;
                 }
                 Open::Known(RunOutcome::Failed { error, .. }) => {
-                    streak.failures += 1;
-                    streak.last_error.get_or_insert_with(|| error.clone());
+                    let (failures, last_error) = match &mut resumed {
+                        Some((failures, last_error)) => (failures, last_error),
+                        None => (&mut streak.failures, &mut streak.last_error),
+                    };
+                    *failures += 1;
+                    last_error.get_or_insert_with(|| error.clone());
                 }
                 Open::Known(RunOutcome::Interrupted { .. }) => {}
                 _ => break,
@@ -629,6 +675,33 @@ pub fn pending_inputs(events: &Events, run: RunId) -> Vec<u64> {
         }
     }
     pending.into_iter().collect()
+}
+
+/// `LogState::carried_inputs`: what the latest run left pending when a
+/// daemon restart ended it, with no run started since.
+#[must_use]
+pub fn carried_inputs(events: &Events) -> Vec<u64> {
+    let Some(start) = events.iter().rposition(|event| {
+        event.run_id.is_some() && matches!(event.payload, Event::RunStarted { .. })
+    }) else {
+        return Vec::new();
+    };
+    let run = events[start].run_id.expect("a started run");
+    let Some(end) = events[start..].iter().position(|event| {
+        event.run_id == Some(run) && matches!(event.payload, Event::RunFinished { .. })
+    }) else {
+        return Vec::new();
+    };
+    let end = start + end;
+    match &events[end].payload {
+        Event::RunFinished { outcome }
+            if cookie_agent_protocol::restart_end(events[end].origin.as_ref(), outcome)
+                .is_some() =>
+        {
+            pending_inputs(&events[..end], run)
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `residency::has_runless_pending_inputs`.
@@ -1166,6 +1239,14 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
             state.last_attempt_model(run) == last_attempt_model(events, run),
         );
     }
+    check(
+        "carried inputs",
+        state
+            .carried_inputs()
+            .iter()
+            .map(|event| event.seq)
+            .eq(carried_inputs(events)),
+    );
     check(
         "runless pending inputs",
         state

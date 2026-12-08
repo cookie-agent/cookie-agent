@@ -241,6 +241,12 @@ impl Engine {
                 return;
             }
             let state = projection.log.state();
+            // A queue a restart carried over goes with the session's next
+            // run, which a resume or the user's next message starts
+            // (`docs/site/specs/restart-recovery.md` section 5).
+            if state.queue().carried() {
+                return;
+            }
             let Some(head) = state.queue().head().cloned() else {
                 return;
             };

@@ -1,7 +1,9 @@
 # Restart recovery and the queue box
 
-Status: **approved** (2026-12-08), with the user's decisions in
-[section 9](#9-decisions); not yet implemented.
+Status: **phase 1 implemented** (2026-12-08; client protocol 3.0.0, plugin
+protocol 3.0.0), with the user's decisions in [section 9](#9-decisions) and
+the implementation notes in [section 10](#10-implementation-notes-phase-1);
+phase 2 (the general queue box and the client UI) is not yet implemented.
 
 ## 1. Problem
 
@@ -260,13 +262,13 @@ resumed automatically.
 
 ## 8. Protocols, history, and tests
 
-- **Client protocol (minor):** `HeldReason::Restarted { how, background_calls,
+- **Client protocol (major, 3.0.0; see section 10):** `HeldReason::Restarted { how, background_calls,
   subagents }` (an open enum, so older clients show "held");
   `ProducerOwner::Restart`; `SessionMeta.queue` and `session.queue.read`
   (section 5); notice dismissal on `session.queue.dismiss`; the listing's interrupted state as
   `SessionMeta.held` set to `restarted` with `how: unknown` before
   adoption.
-- **Plugin protocol (minor):** the same event shapes.
+- **Plugin protocol (major, 3.0.0):** the same event shapes.
 - **History:** additive events (`automatic_runs_held` with the new reason,
   and the notice as a producer message), so the history format does not
   change. Queued messages survive by keeping the existing queued-input
@@ -335,3 +337,93 @@ Decided by the user on 2026-12-08.
 | D9 | Scope of the queue box | Every session, running or held for any reason, lists every input not yet sent to the model, the user's and the producers' alike |
 | D10 | How many sessions auto-resume at once | All of them, no limit |
 | D11 | Discarding waiting producer messages from the box | Left out for now; only the restart notice can be dismissed |
+
+## 10. Implementation notes (phase 1)
+
+Where the implementation differs from the text above, this section wins.
+
+- **Client and plugin protocol 3.0.0, not a minor** (the user, 2026-12-08).
+  `ProducerOwner` was a closed enum, and a reader fails on an event whose
+  known kind holds a value it cannot read, so adding `restart` breaks every
+  2.x client and plugin: the compatibility checker requires a major. The
+  user chose the major and, in the same bump, made `ProducerOwner` open: a
+  kind a reader does not know reads as `ProducerOwner::Unknown` (a
+  `#[serde(other)]` variant, left out of the schema, which carries
+  `x-open`), so later owner kinds are minor changes. The wire fields keep
+  their type rather than becoming `Open<ProducerOwner>`, since no reader
+  passes an owner on that it could not write back; the engine never writes
+  `unknown`. The 1.38.0 changelog entry, which said older clients read
+  `acp_agent` as an unknown payload, is corrected.
+
+- **Phase 0** (two engine tests on the unchanged tree, in place of a
+  scratch daemon; a store left mid-run for the crash, `shutdown()` for the
+  clean path). After a **crash**, the list showed the root `running` until
+  it was opened. Adopting it appended `run_finished` `interrupted` ("daemon
+  restart", origin `engine:recovery`) and held nothing. The fold voided the
+  queued message with no event, and the steered message the run never
+  reached was lost. After a **clean shutdown** mid-run, the run ended
+  `cancelled` under `engine:model-loop` and nothing was held. The queued
+  and steered messages were gone, and the list showed `cancelled`. On
+  adoption the producer claims were released, and the report the run had
+  claimed and one that arrived during it started a new run at once, which
+  completed without the user's messages.
+- **How a restart's end is told apart.** A crash's run ends `interrupted`
+  with reason `daemon restart`, as before. A clean shutdown's cancel is now
+  recorded under the origin `engine:shutdown` (it was `engine:model-loop`),
+  so no event gains a field. `cookie_agent_protocol::restart_end(origin,
+  outcome)` is the one test every reader uses: the queue fold, the run
+  streak, the engine, and `client_state`.
+- **Where the hold is recorded.** A clean shutdown records the hold and the
+  notice right after the cancel, on the session's actor, before the store
+  closes. A crash records them when adoption reconciles the dead run. That
+  step also repairs a clean shutdown whose hold failed to land, since it
+  checks the latest run's end and the notice's idempotency key
+  (`restart:<run ID>`), not how it got there.
+- **The notice's wording.** The shutdown variant says the turn's unfinished
+  tool calls "were interrupted", since a clean shutdown cancels them rather
+  than returning `restart_interrupted`. The subagent line leaves out "each
+  reported to you as interrupted", which the engine cannot promise for every
+  ending. With nothing killed it ends with "Check where you left off before
+  you go on." The background calls named are those whose job the cut-off
+  run's history left open since the previous restart, read from the log.
+  Subagents are the children still running in their log, or whose latest
+  run a restart ended since the parent's run started.
+- **One run, in order.** Producer messages are admitted with the notice
+  sorted first. The carried input then follows as one `user_input_submitted`
+  per message, under the origin of the client that sent it, in the order
+  they were sent (queued and steered interleaved by sequence number). The
+  composer's text comes last. A run a producer starts (Resume) takes the
+  carried input too.
+- **Carrying the queue.** `QueuedInputs` gains a `carried` flag (serde
+  default, so older state files read): a restart's end keeps the entries,
+  and the next `run_started` takes all of them whatever its
+  `client_run_id`. The steered inputs the run never reached are the run
+  fold's pending `user_input_admitted` records, kept on the latest run as
+  `carried`. The state file version rose to 16. `client_state` does the
+  same for the composer rows, so clients neither void nor restore them.
+  While the queue is carried, it does not drain on its own.
+- **A subagent's carried input** is not held, as D7 says, and starts no run
+  on its own: it goes with the run its parent wakes it to.
+- **The run streak.** A restart's hold and the resume that clears it keep
+  the failure count from before them, and the ended run counts neither way,
+  so a failure of the resumed run counts on from there. Any submitted user
+  input still starts the count over, the carried input included.
+- **The listing's guess** lives in `SessionStore::for_clients`, which every
+  list and session read passes through: a root whose entry says `running`
+  and that this process does not own.
+- **The scan** (`Engine::spawn_restart_scan`, started by `cookie daemon`
+  once it is ready) reads the journals of every month from the window's
+  start onward, not only the two the list keeps. Besides the `running`
+  roots it adopts, it collects the roots in the window whose entry is held
+  `restarted`, which a clean shutdown left, so that `auto_resume` resumes
+  those too. Resumes run concurrently with no limit (D10). The scan reads
+  `[restart_recovery]` once per start.
+- **Dismissal.** `session.queue.dismiss { session, message }` →
+  `{ dismissed }`. It records `producer_message_discarded` under the
+  client's origin. It answers `dismissed: false` for a notice already
+  admitted, claimed, or discarded, and refuses any other message with
+  "only the restart notice can be dismissed". The hold stays.
+- **Not in phase 1:** `SessionMeta.queue`, `session.queue.read`, and every
+  client change beyond the held reason's label and the carried composer
+  rows (the banner, the icon, the dismiss control). These are phase 2.
+

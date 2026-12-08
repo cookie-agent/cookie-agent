@@ -59,6 +59,7 @@ mod push_signals;
 mod recovery;
 mod replay;
 mod restart;
+mod restart_recovery;
 mod reviewer_measure;
 mod run_end;
 mod runtime_delegation;

@@ -1475,6 +1475,10 @@ pub struct SessionState {
     /// has not seen yet. Source of the queue strip between the conversation
     /// pane and the composer.
     pub pending_inputs: VecDeque<PendingInput>,
+    /// A daemon restart ended the run `pending_inputs` waited on: they wait
+    /// for the session's next run, which takes them all
+    /// (`docs/site/specs/restart-recovery.md` section 5).
+    pub pending_carried: bool,
     /// Runs whose initial (non-lane) input has already been submitted.
     /// Later submissions for the same run are pending-lane promotions.
     pub initial_input_submitted: HashSet<RunId>,

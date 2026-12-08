@@ -318,12 +318,17 @@ back into your composer for editing, another client's too, or press Up in an
 empty composer to take back your newest one.
 
 Queued messages run only after the current run completes normally. If the run
-fails or is cancelled, or the daemon restarts mid-run, the queue is cleared, and
-each client gets its own unsent messages, steered or queued, back in its
-composer, as it does with steered messages a run never reached. This happens
-only for a run that ends while the TUI is connected; replayed history never
-restores text, so opening or reattaching to an old session leaves the composer
-alone.
+fails or is cancelled, the queue is cleared, and each client gets its own unsent
+messages, steered or queued, back in its composer, as it does with steered
+messages a run never reached. This happens only for a run that ends while the
+TUI is connected; replayed history never restores text, so opening or
+reattaching to an old session leaves the composer alone.
+
+A daemon restart mid-run, by a crash or a clean shutdown, clears nothing: the
+session is [held](../sessions/held.md), and the queued messages and the steered
+ones the run never reached wait for the next run, which Resume or your next
+message starts, after the restart notice (see
+[Restart recovery](../engine/restart_recovery.md)).
 
 ## Selection and clipboard
 

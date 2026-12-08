@@ -398,6 +398,15 @@ impl LogState {
         }
     }
 
+    /// The `user_input_admitted` records the latest run never submitted,
+    /// when a daemon restart ended it: the next run takes them, after the
+    /// queued inputs that came before each
+    /// (`docs/site/specs/restart-recovery.md` section 5).
+    #[must_use]
+    pub fn carried_inputs(&self) -> &[Arc<StoredEvent>] {
+        &self.run.carried
+    }
+
     /// The `user_input_admitted` records outside a run since the latest
     /// run's end that nothing recalled.
     #[must_use]
@@ -847,6 +856,10 @@ struct RunFold {
     attached_since_end: HashSet<AttachmentName>,
     /// The latest run's admitted inputs not yet submitted.
     pending: Vec<Arc<StoredEvent>>,
+    /// What `pending` held when a daemon restart ended the latest run: the
+    /// next run takes it (`docs/site/specs/restart-recovery.md` section 5).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    carried: Vec<Arc<StoredEvent>>,
     /// Whether the latest run's first input went in.
     initial_input_submitted: bool,
     runless: Vec<Arc<StoredEvent>>,
@@ -872,6 +885,7 @@ impl RunFold {
                     self.machines_changed_before_start =
                         self.ended.then_some(self.machines_changed_since_end);
                     self.pending = self.runless.clone();
+                    self.carried.clear();
                     self.initial_input_submitted = false;
                 }
             }
@@ -881,7 +895,12 @@ impl RunFold {
                 self.attached_since_end.clear();
                 self.runless.clear();
                 if own {
-                    self.pending.clear();
+                    if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome).is_some()
+                    {
+                        self.carried = std::mem::take(&mut self.pending);
+                    } else {
+                        self.pending.clear();
+                    }
                 }
                 if event.run_id.is_some() {
                     self.last_end = self.last_end.max(Some(event.timestamp));
@@ -1310,6 +1329,11 @@ pub(crate) fn loop_calls_held(calls: &VecDeque<LoopCall>) -> usize {
 pub struct RunStreak {
     /// The session's automatic runs were held, and nothing cleared that.
     pub held: bool,
+    /// The hold is a daemon restart's, or the resume cleared one: a restart
+    /// hold and its resume keep the failures before them
+    /// (`docs/site/specs/restart-recovery.md` section 3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restart_held: bool,
     /// The user stopped the latest run that did not fail.
     pub stopped: bool,
     /// The runs that failed since.
@@ -1321,14 +1345,32 @@ pub struct RunStreak {
 impl RunStreak {
     fn observe(&mut self, event: &StoredEvent) {
         match &event.payload {
+            // A restart's hold keeps the count: the resumed run's failure
+            // counts toward the retries as it would have.
+            EventPayload::AutomaticRunsHeld {
+                reason: Open::Known(cookie_agent_protocol::HeldReason::Restarted { .. }),
+            } => {
+                self.held = true;
+                self.restart_held = true;
+                self.stopped = false;
+            }
             EventPayload::AutomaticRunsHeld { .. } => {
                 *self = Self {
                     held: true,
                     ..Self::default()
                 };
             }
+            EventPayload::AutomaticRunsResumed {} if self.restart_held => {
+                self.held = false;
+                self.restart_held = false;
+            }
             EventPayload::AutomaticRunsResumed {} | EventPayload::UserInputSubmitted { .. } => {
                 *self = Self::default();
+            }
+            // A run a restart ended neither counts nor clears, as an
+            // interrupted one does not.
+            EventPayload::RunFinished { outcome }
+                if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome).is_some() => {
             }
             EventPayload::RunFinished { outcome } => match outcome {
                 Open::Known(RunOutcome::Cancelled { .. })

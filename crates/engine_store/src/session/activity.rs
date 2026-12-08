@@ -559,6 +559,47 @@ impl SessionStore {
         }
     }
 
+    /// The roots a daemon restart may have cut off, for the startup scan
+    /// (`docs/site/specs/restart-recovery.md` section 7): those whose latest
+    /// list entry, last active at or after `since`, says running or held by
+    /// a restart. Reads the journals of the months that reach `since` and
+    /// nothing else.
+    #[must_use]
+    pub fn restart_candidates(&self, since: Timestamp) -> Vec<SessionMeta> {
+        let floor = Month::of(since);
+        let mut seen = HashMap::<SessionId, Entry>::new();
+        for month in self
+            .activity
+            .months()
+            .into_iter()
+            .filter(|month| *month >= floor)
+        {
+            for (id, entry) in &self.activity.month(month).0 {
+                seen.entry(*id).or_insert_with(|| entry.clone());
+            }
+        }
+        let mut candidates = seen
+            .into_values()
+            .filter_map(|entry| match entry {
+                Entry::Listed(meta) => Some(*meta),
+                Entry::Deleted => None,
+            })
+            .filter(|meta| {
+                matches!(meta.origin, SessionOrigin::Root)
+                    && meta.last_activity >= since
+                    && (meta.status == SessionStatus::Running
+                        || matches!(
+                            meta.held,
+                            Some(cookie_agent_protocol::Open::Known(
+                                cookie_agent_protocol::HeldReason::Restarted { .. }
+                            ))
+                        ))
+            })
+            .collect::<Vec<_>>();
+        candidates.sort_by_key(|meta| meta.session_id);
+        candidates
+    }
+
     /// A pinned root's entry from its own `metadata`: one small read, and
     /// none for a root that is gone.
     /// The root `id`'s list entry as it is now: its projection's while it

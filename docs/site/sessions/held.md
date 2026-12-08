@@ -19,8 +19,15 @@ again and again.
   as long as the failures in a row stay within `[model_retry]
   standard_retries` (3 by default; negative never holds). Past that, the
   session is held, and a push notification says so.
-
-A run that a daemon restart interrupted is neither: it resumes as before.
+- **A daemon restart cut off its run**, by a crash or by a clean shutdown
+  (`cookie daemon restart`, or stopping the daemon). The session is held so
+  that nothing restarts on its own while background calls and subagents the
+  restart killed may have left things half done, and the agent is told what
+  ended with a restart notice. A crash records the hold when the session is
+  next opened, or at startup when the daemon scans for such sessions; a
+  clean shutdown records it before the daemon stops. A subagent the restart
+  cut off is not held: its parent's notice names it, and the parent decides
+  whether to wake it. See [Restart recovery](../engine/restart_recovery.md).
 
 ## While it is held
 
@@ -32,8 +39,9 @@ A run that a daemon restart interrupted is neither: it resumes as before.
   fire into it is skipped (`session held`), and mail from any agent other
   than its parent is refused.
 
-The transcript records why (*Automatic runs held: stopped by you* or
-*failed 4 times in a row: ...*), and the session's line says what waits.
+The transcript records why (*Automatic runs held: stopped by you*,
+*failed 4 times in a row: ...*, or *interrupted by a daemon restart*), and
+the session's line says what waits.
 In the session list a held session sorts with the active ones and shows a
 pause: before its title on the web (red when its runs kept failing, its
 tooltip saying why), and `⏸` after its title in the TUI.
@@ -48,6 +56,13 @@ tooltip saying why), and `⏸` after its title in the TUI.
   with it.
 - **A subagent's parent** resumes it by sending it a message.
 
-Clients use `session.held.resume` (client protocol 1.34.0); see
+After a restart, that run takes the restart notice first, then the
+messages that waited in the order they arrived, then the messages you had
+queued or steered that the cut-off run never reached, then your new text.
+The notice alone can be dismissed before you resume (`session.queue.dismiss`);
+everything else goes with the next run.
+
+Clients use `session.held.resume` (client protocol 1.34.0) and
+`session.queue.dismiss` (client protocol 3.0.0); see
 [Held sessions](../reference/protocol.md#held-sessions) in the protocol
 reference.

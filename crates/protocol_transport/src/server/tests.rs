@@ -230,6 +230,13 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::SessionHeldResumeResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn dismiss_queue_item(
+        &self,
+        _: cookie_agent_protocol::SessionQueueDismissParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionQueueDismissResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn revert_session(
         &self,
         _: cookie_agent_protocol::SessionRevertParams,

@@ -149,8 +149,11 @@ restart the daemon in place:
 
 Each asks first: **when idle**, the default, waits until no turn is running
 in any session and every [background call](../reference/tools.md#background-calls) has
-reported its result; **now** interrupts the running turns, which end as after
-any stop, and ends the background calls without a report. While a restart
+reported its result; **now** interrupts the running turns and ends the
+background calls without a report. The sessions whose turns it ended are
+[held](../sessions/held.md) with a restart notice for their agent, and their
+queued messages wait for the next turn (see
+[Restart recovery](../engine/restart_recovery.md)). While a restart
 waits, everything keeps working: you can send messages, queued input and
 producers' messages start their turns, and cron jobs fire, and the restart
 waits for those turns too. Once nothing runs, the restart is due; a turn

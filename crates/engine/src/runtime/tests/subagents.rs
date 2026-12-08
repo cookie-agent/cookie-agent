@@ -816,6 +816,22 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
         .get_session(child)
         .expect("capped child metadata")
         .creation_selection;
+    // The parent's run that takes the child's report ends before the
+    // restart: a shutdown that ended it would hold the parent (restart
+    // recovery), and the report would wait for a resume this test never
+    // makes.
+    await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "the report's run",
+        |projection| {
+            projection.status != SessionStatus::Running
+                && projection.log.events().iter().any(|event| {
+                    matches!(event.payload, EventPayload::ProducerMessageAdmitted { .. })
+                })
+        },
+    )
+    .await;
 
     fixture.engine.shutdown().await;
     fixture
@@ -824,9 +840,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
         .remove(&AgentId::new("worker").expect("worker agent ID"));
     drop(fixture.engine);
     // The reopened engine registers no `test.delegate` and knows no
-    // `worker`, so the parent's tool instructions really changed: the wake
-    // for the child's report, when it comes after the restart, announces
-    // them, and the server still answers it as a report's wake.
+    // `worker`.
     let engine = reopen_engine_parts(&fixture._directory, &fixture.config, &fixture.manager);
     responses
         .send(MatchedScriptedResponse::last_message_contains(

@@ -553,6 +553,18 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
+    async fn dismiss_queue_item(
+        &self,
+        params: cookie_agent_protocol::SessionQueueDismissParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionQueueDismissResult> {
+        self.engine
+            .dismiss_queue_item(params.session, params.message, context.client_origin())
+            .await
+            .map(|dismissed| cookie_agent_protocol::SessionQueueDismissResult { dismissed })
+            .map_err(protocol_fault)
+    }
+
     async fn fork_session(
         &self,
         params: SessionForkParams,

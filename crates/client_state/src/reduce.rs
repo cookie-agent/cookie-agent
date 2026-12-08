@@ -442,6 +442,10 @@ pub(super) fn reduce_event_from(
             }
         }
         EventPayload::RunStarted { agent, .. } => {
+            // Input a restart carried over goes with this run.
+            if std::mem::take(&mut state.pending_carried) {
+                state.pending_inputs.clear();
+            }
             close_open_assistant(state, timestamp);
             seal_run_assistant(state, timestamp, false);
             state.open_run_assistant = None;
@@ -1341,7 +1345,13 @@ pub(super) fn reduce_event_from(
             state.attempts.clear();
             state.stream_marks.clear();
             state.pending_tool_rows.clear();
-            void_pending_inputs(state);
+            // Input a daemon restart cut the run off from waits for the next
+            // run rather than going back to its authors.
+            if cookie_agent_protocol::restart_end(origin.as_ref(), &outcome).is_some() {
+                state.pending_carried = !state.pending_inputs.is_empty();
+            } else {
+                void_pending_inputs(state);
+            }
             state.approvals.clear();
             state.questions.clear();
             if let Some(run_id) = run_id {

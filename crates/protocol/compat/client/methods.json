@@ -1308,6 +1308,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "session.queue.dismiss",
+      "params": "SessionQueueDismissParams",
+      "params_role": "command",
+      "result": "SessionQueueDismissResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "session.recall_input",
       "params": "SessionRecallInputParams",
       "params_role": "command",

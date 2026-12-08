@@ -2,7 +2,7 @@
  "about": "What a newer plugin or runtime may send the daemon of this build (crates/engine/src/runtimes/remote/corpus_tests.rs). Each handshake must connect, noting only what `notes` lists; each message must read as the daemon reads its method's result (`result`) or params (`params`), a tool/progress replacement losing exactly the blocks of the kinds `drops` lists.",
  "plugin": {
   "initialize": {
-   "protocol_version": "2.1.0", "name": "reference", "version": "2.0.0",
+   "protocol_version": "3.1.0", "name": "reference", "version": "2.0.0",
    "features": ["teleportation"], "homepage": "https://example.invalid",
    "capabilities": {
     "producer_messaging": true, "subscribe_events": ["run_*", "tool_call_*"],

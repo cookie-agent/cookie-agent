@@ -96,7 +96,7 @@ async fn next_update(app: &mut App) {
 
 #[tokio::test]
 async fn deleting_asks_first_and_sends_the_guard_the_picker_showed() {
-    let (mut app, viewed, other, recorded) = picker_app("2.0.0").await;
+    let (mut app, viewed, other, recorded) = picker_app("3.0.0").await;
     highlight(&mut app, other);
     let shown = app
         .sessions
@@ -159,7 +159,7 @@ async fn deleting_asks_first_and_sends_the_guard_the_picker_showed() {
 
 #[tokio::test]
 async fn the_buttons_confirm_and_cancel_like_their_keys() {
-    let (mut app, _, other, _) = picker_app("2.0.0").await;
+    let (mut app, _, other, _) = picker_app("3.0.0").await;
     highlight(&mut app, other);
     let (delete, _) = app
         .hit_map
@@ -188,7 +188,7 @@ async fn the_buttons_confirm_and_cancel_like_their_keys() {
 
 #[tokio::test]
 async fn ctrl_a_lists_every_directory_and_back() {
-    let (mut app, _, _, recorded) = picker_app("2.0.0").await;
+    let (mut app, _, _, recorded) = picker_app("3.0.0").await;
     app.cwd = Some("/workspace".into());
     assert!(
         frame_rows(&mut app, 160, 30)
@@ -227,7 +227,7 @@ async fn ctrl_a_lists_every_directory_and_back() {
 
 #[tokio::test]
 async fn every_directory_rows_name_the_directory() {
-    let (mut app, _, other, _) = picker_app("2.0.0").await;
+    let (mut app, _, other, _) = picker_app("3.0.0").await;
     let mut elsewhere = titled_meta(SessionId::new_v7(), "elsewhere", 1);
     elsewhere.cwd_identity = cookie_agent_protocol::CwdIdentity::new("/srv/lab/project").unwrap();
     elsewhere.attachments = vec![cookie_agent_protocol::RuntimeAttachment {
@@ -264,7 +264,7 @@ async fn every_directory_rows_name_the_directory() {
 
 #[tokio::test]
 async fn a_removed_viewed_session_is_left_for_a_new_session() {
-    let (mut app, viewed, other, _) = picker_app("2.0.0").await;
+    let (mut app, viewed, other, _) = picker_app("3.0.0").await;
     app.modal = Modal::None;
     app.apply_sessions_change(SessionsChangedNotification::Removed { session_id: viewed })
         .await;
@@ -285,7 +285,7 @@ async fn a_removed_viewed_session_is_left_for_a_new_session() {
 
 #[tokio::test]
 async fn an_unread_session_shows_a_dot_and_ctrl_k_marks_it_read() {
-    let (mut app, _, other, recorded) = picker_app("2.0.0").await;
+    let (mut app, _, other, recorded) = picker_app("3.0.0").await;
     app.sessions
         .iter_mut()
         .find(|session| session.session_id == other)
@@ -314,7 +314,7 @@ async fn an_unread_session_shows_a_dot_and_ctrl_k_marks_it_read() {
 /// (`docs/site/specs/session-pins-and-filters.md`).
 #[tokio::test]
 async fn ctrl_t_pins_the_highlighted_session_and_a_pinned_one_leads() {
-    let (mut app, viewed, other, recorded) = picker_app("2.0.0").await;
+    let (mut app, viewed, other, recorded) = picker_app("3.0.0").await;
     highlight(&mut app, other);
     app.status.clear();
     app.handle_key(ctrl('t')).await;
@@ -373,7 +373,7 @@ async fn ctrl_o_adds_older_sessions_while_the_daemon_has_any() {
     let answers = (recent.clone(), older.clone());
     let (client, recorded) = answering_client(move |method, params| match method {
         "handshake" => Ok(json!({
-            "protocol_version": "2.0.0",
+            "protocol_version": "3.0.0",
             "engine_version": "0.4.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []

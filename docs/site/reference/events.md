@@ -277,7 +277,7 @@ never stored.
 | `reviewer_turn_recorded` | state | runless | A turn of the [approval reviewer's own log](#approvals), which only that log holds |
 | `model_turn_committed`, `model_usage_recorded` | state | run | A committed turn and its usage |
 | `native_replay_cut` | state | run | Reasoning at or before `through_seq` is no longer replayed, because the request before it changed since it was made; see [Stale reasoning](#stale-reasoning) |
-| `automatic_runs_held`, `automatic_runs_resumed` | state | runless | A [held session](../specs/held-sessions.md): its automatic runs stopped, and the resume that cleared it |
+| `automatic_runs_held`, `automatic_runs_resumed` | state | runless | A [held session](../specs/held-sessions.md): its automatic runs stopped (`stopped`, `failing`, or, since client protocol 3.0.0, `restarted`, see [Restart recovery](protocol.md#restart-recovery)), and the resume that cleared it |
 | `tool_call_started`, `tool_call_terminated`, `tool_output_elided`, `tool_call_linked` | state | run | A tool call's lifecycle |
 | `delegation_reserved`, `delegation_progressed`, `delegation_finished` | state | run | A [delegation](#delegation) on the parent |
 | `delegate_child_terminated` | state | runless | A delegation ended the child before it ran |
@@ -401,7 +401,11 @@ or a runtime's named producer),
 `subagent { session_id }` (a child's `<subagent_report>`, keyed by its run ID), or
 `acp_agent { agent }` (the session's ACP agent starting work on its own, a
 message recorded to start the run that shows it and never sent to the agent;
-client protocol 1.38.0). It identifies a specific
+client protocol 1.38.0), or `restart {}` (the engine's
+[restart notice](protocol.md#restart-recovery), keyed `restart:<run ID>` by
+the run a daemon restart ended; client protocol 3.0.0). Since 3.0.0 the enum
+is open: a kind a reader does not know reads as `unknown`, and the engine
+never writes that. It identifies a specific
 stable owner, not a volatile registration or merely an owner kind. Accepted events
 are the sole authoritative message body/mode storage, including deferred queue
 sends while a run is active. Registration records are never session events.

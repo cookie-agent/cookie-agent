@@ -693,9 +693,12 @@ fn producer_label(owner: &ProducerOwner, parent: Option<SessionId>) -> Option<St
         }
         // Why the agent's own work started: never the user's word.
         ProducerOwner::AcpAgent { agent } => Some(format!("[{agent} started work on its own]")),
+        // A kind of owner from a newer build: never the user's word.
+        ProducerOwner::Unknown => Some("[message from an unknown producer]".to_owned()),
         ProducerOwner::Delegation { .. }
         | ProducerOwner::Goal { .. }
         | ProducerOwner::GoalControl { .. }
+        | ProducerOwner::Restart {}
         | ProducerOwner::Tool { .. } => None,
     }
 }

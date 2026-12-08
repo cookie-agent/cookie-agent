@@ -418,10 +418,16 @@ impl Engine {
             }
         };
         let projection = self.goal_producer_projection(session)?;
-        let real = projection
-            .messages
-            .iter()
-            .any(|message| pending(message) && message.reminder.is_none());
+        // The user's input a restart carried over starts a root's run as a
+        // producer's message does (`docs/site/specs/restart-recovery.md`).
+        // A subagent's waits for the run its parent wakes it to (D7).
+        let carried = matches!(self.inner.store.origin(session)?, SessionOrigin::Root)
+            && !carried_inputs(&state).is_empty();
+        let real = carried
+            || projection
+                .messages
+                .iter()
+                .any(|message| pending(message) && message.reminder.is_none());
         let user_pending = !self
             .inner
             .store
@@ -489,7 +495,7 @@ impl Engine {
             )?;
         }
         let projection = self.goal_producer_projection(session)?;
-        if !projection.messages.iter().any(pending) {
+        if !carried && !projection.messages.iter().any(pending) {
             return Ok(());
         }
         if !real && user_pending {
@@ -721,10 +727,12 @@ impl Engine {
             ));
         }
         let projection = self.goal_producer_projection(session)?;
-        let real = projection
-            .messages
-            .iter()
-            .any(|message| pending(message) && message.reminder.is_none());
+        let carried = carried_inputs(&self.inner.store.log(session)?.state());
+        let real = !carried.is_empty()
+            || projection
+                .messages
+                .iter()
+                .any(|message| pending(message) && message.reminder.is_none());
         let user_pending = !self
             .inner
             .store
@@ -744,12 +752,15 @@ impl Engine {
                 ));
             }
         }
-        let messages: Vec<_> = projection
+        let mut messages: Vec<_> = projection
             .messages
             .iter()
             .filter(|message| pending(message) && (!real || message.reminder.is_none()))
             .collect();
-        if messages.is_empty() {
+        // The restart notice goes first (`docs/site/specs/restart-recovery.md`
+        // section 3).
+        messages.sort_by_key(|message| !is_restart_notice(message));
+        if messages.is_empty() && carried.is_empty() {
             return Err(EngineError::Producer("no pending producer input".into()));
         }
         self.inner.store.persist_buffered_session(session)?;
@@ -771,6 +782,8 @@ impl Engine {
                 },
             )?;
         }
+        // Then the user's input a restart carried over.
+        self.submit_carried_inputs_direct(session, run, carried)?;
         Ok(())
     }
 
@@ -2035,11 +2048,18 @@ impl Engine {
         }
         let projection = self.goal_producer_projection(session)?;
         let mut promoted = false;
-        for message in projection.messages.iter().filter(|message| {
-            pending(message)
-                && (include_queue
-                    || (message.mode == ProducerDeliveryMode::Steer && message.reminder.is_none()))
-        }) {
+        let mut messages = projection
+            .messages
+            .iter()
+            .filter(|message| {
+                pending(message)
+                    && (include_queue
+                        || (message.mode == ProducerDeliveryMode::Steer
+                            && message.reminder.is_none()))
+            })
+            .collect::<Vec<_>>();
+        messages.sort_by_key(|message| !is_restart_notice(message));
+        for message in messages {
             if message
                 .admission
                 .is_some_and(|(admitted_run, _)| admitted_run == run)
@@ -2296,6 +2316,7 @@ fn held_text(reason: &Open<HeldReason>) -> String {
         Open::Known(HeldReason::Failing { failures, .. }) => {
             format!("its runs failed {failures} times in a row")
         }
+        Open::Known(HeldReason::Restarted { .. }) => "interrupted by a daemon restart".to_owned(),
         _ => "held".to_owned(),
     }
 }
@@ -2472,4 +2493,73 @@ pub(crate) fn is_webhook_owner(owner: &ProducerOwner) -> bool {
     owner
         .source()
         .is_some_and(|source| source.webhook_id().is_some())
+}
+
+/// Whether `message` is the engine's restart notice, which goes first in the
+/// run that takes it.
+pub(crate) fn is_restart_notice(message: &crate::goal_projection::ProducerMessageRecord) -> bool {
+    matches!(message.producer_owner, ProducerOwner::Restart {})
+}
+
+/// One input a daemon restart carried over to the next run: a queued input,
+/// or a steered one the run never reached (`docs/site/specs/restart-recovery.md`
+/// section 5).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CarriedInput {
+    /// The seq of its `user_input_queued` or `user_input_admitted`.
+    pub(crate) seq: u64,
+    pub(crate) origin: EventOrigin,
+    pub(crate) content: UserContent,
+}
+
+/// What the next run of a session takes because a restart ended its last
+/// run: its carried queue and the steered inputs that run never reached, in
+/// submission order.
+pub(crate) fn carried_inputs(state: &crate::events::LogState) -> Vec<CarriedInput> {
+    let mut carried = Vec::new();
+    if state.queue().carried() {
+        carried.extend(state.queue().entries().iter().map(|entry| CarriedInput {
+            seq: entry.queued_seq,
+            origin: entry.origin.clone().unwrap_or_else(|| event_origin("user")),
+            content: entry.content.clone(),
+        }));
+    }
+    carried.extend(
+        state
+            .carried_inputs()
+            .iter()
+            .filter_map(|event| match &event.payload {
+                Event::UserInputAdmitted { content } => Some(CarriedInput {
+                    seq: event.seq,
+                    origin: event.origin.clone().unwrap_or_else(|| event_origin("user")),
+                    content: content.clone(),
+                }),
+                _ => None,
+            }),
+    );
+    carried.sort_by_key(|input| input.seq);
+    carried
+}
+
+impl Engine {
+    /// Submits `carried`, the input a restart carried over, to `run`, each
+    /// under the origin of the client that sent it.
+    pub(in crate::runtime) fn submit_carried_inputs_direct(
+        &self,
+        session: SessionId,
+        run: RunId,
+        carried: Vec<CarriedInput>,
+    ) -> Result<(), EngineError> {
+        for input in carried {
+            self.append_direct(
+                session,
+                Some(run),
+                input.origin,
+                Event::UserInputSubmitted {
+                    content: input.content,
+                },
+            )?;
+        }
+        Ok(())
+    }
 }

@@ -558,3 +558,148 @@ fn a_revert_folds_what_stays_again() {
     );
     reference::assert_every_event(&log.event_snapshot());
 }
+
+fn run_started(run: RunId) -> (Option<RunId>, EventPayload) {
+    (
+        Some(run),
+        EventPayload::RunStarted {
+            client_run_id: cookie_agent_protocol::ClientRunId::new(format!("run-{run}")).unwrap(),
+            selection: run_selection("test"),
+            agent: Box::new(agent_snapshot(
+                "test",
+                cookie_agent_protocol::AgentMode::Primary,
+            )),
+            revisions: None,
+            internal_agents: Vec::new(),
+            input_through_seq: 0,
+        },
+    )
+}
+
+fn finished(
+    run: RunId,
+    outcome: cookie_agent_protocol::RunOutcome,
+) -> (Option<RunId>, EventPayload) {
+    (Some(run), EventPayload::run_finished(outcome))
+}
+
+fn failed() -> cookie_agent_protocol::RunOutcome {
+    cookie_agent_protocol::RunOutcome::Failed {
+        error: cookie_agent_protocol::SafeErrorMessage::new("model failed").unwrap(),
+        model_error: None,
+        resolved_model: None,
+    }
+}
+
+/// `payloads` as a log whose events at `origins` (1-based seq, origin) were
+/// recorded under those origins.
+fn log_with_origins(
+    payloads: Vec<(Option<RunId>, EventPayload)>,
+    origins: &[(u64, &str)],
+) -> Vec<Arc<StoredEvent>> {
+    log(payloads)
+        .into_iter()
+        .map(|event| {
+            let Some((_, origin)) = origins.iter().find(|(seq, _)| *seq == event.seq) else {
+                return event;
+            };
+            let mut event = event.as_ref().clone();
+            event.origin = Some(EventOrigin::new(*origin).unwrap());
+            Arc::new(event)
+        })
+        .collect()
+}
+
+/// A run a restart ended counts for nothing in the streak, and a restart's
+/// hold and its resume keep the failures before them, so the resumed run's
+/// failure counts on from there; the steered input that run never reached
+/// is carried to the next run, which takes it. A clean shutdown's cancel
+/// does the same as a crash's interruption.
+#[test]
+fn a_restart_keeps_the_streak_and_carries_the_unreached_input() {
+    for (end, origin) in [
+        (
+            cookie_agent_protocol::RunOutcome::Interrupted {
+                reason: Some(
+                    cookie_agent_protocol::SafeErrorMessage::new(
+                        cookie_agent_protocol::RESTART_INTERRUPT_REASON,
+                    )
+                    .unwrap(),
+                ),
+            },
+            "engine:recovery",
+        ),
+        (
+            cookie_agent_protocol::RunOutcome::Cancelled { reason: None },
+            cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN,
+        ),
+    ] {
+        let (first, cut, resumed) = (RunId::new_v7(), RunId::new_v7(), RunId::new_v7());
+        let events = log_with_origins(
+            vec![
+                run_started(first),
+                finished(first, failed()),
+                run_started(cut),
+                (
+                    Some(cut),
+                    EventPayload::UserInputAdmitted {
+                        content: "never reached".into(),
+                    },
+                ),
+                finished(cut, end),
+                (
+                    None,
+                    EventPayload::AutomaticRunsHeld {
+                        reason: cookie_agent_protocol::Open::Known(
+                            cookie_agent_protocol::HeldReason::Restarted {
+                                how: cookie_agent_protocol::RestartHow::Crash,
+                                background_calls: 0,
+                                subagents: 0,
+                            },
+                        ),
+                    },
+                ),
+                (None, EventPayload::AutomaticRunsResumed {}),
+                run_started(resumed),
+                finished(resumed, failed()),
+            ],
+            &[(5, origin)],
+        );
+        let held = fold(&events[..6]);
+        assert!(held.run_streak().held);
+        assert_eq!(held.run_streak().failures, 1);
+        assert_eq!(
+            held.carried_inputs()
+                .iter()
+                .map(|event| event.seq)
+                .collect::<Vec<_>>(),
+            [4]
+        );
+        let resumed_state = fold(&events[..8]);
+        assert!(!resumed_state.run_streak().held);
+        assert_eq!(resumed_state.run_streak().failures, 1);
+        assert!(resumed_state.carried_inputs().is_empty());
+        assert_eq!(fold(&events).run_streak().failures, 2);
+    }
+
+    // Another engine cancel ends the streak and carries nothing.
+    let (first, cancelled) = (RunId::new_v7(), RunId::new_v7());
+    let events = log(vec![
+        run_started(first),
+        finished(first, failed()),
+        run_started(cancelled),
+        (
+            Some(cancelled),
+            EventPayload::UserInputAdmitted {
+                content: "dropped".into(),
+            },
+        ),
+        finished(
+            cancelled,
+            cookie_agent_protocol::RunOutcome::Cancelled { reason: None },
+        ),
+    ]);
+    let state = fold(&events);
+    assert_eq!(state.run_streak().failures, 0);
+    assert!(state.carried_inputs().is_empty());
+}
