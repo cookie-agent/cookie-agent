@@ -645,10 +645,11 @@ buttons.
   - **Replies** end with the TUI's footer line, `14:02 · ⚡ 42.1 tps ·
     12.5K ctx · $0.0040`: when it was written, generation speed, the
     context the reply left, and its estimated cost when every request was
-    priced. It shows only while the mouse is over the reply (on a touch
-    screen, in its long-press menu); `interrupted`, when its run was,
-    always shows. Your
-    messages show when you sent them beside their icons, also only while
+    priced, with `· interrupted` when its run was. Only a round's final
+    reply has it, once its run ended, and it always shows; a text between
+    tool calls, a run still going, and a silent reply have none (an
+    interrupted one says `interrupted`). Your
+    messages show when you sent them beside their icons, only while
     the mouse is over them. A time from an earlier day carries its date,
     and its tooltip gives the whole moment. A thinking block's line reads `thinking…` while it
     streams, then how long the model thought, as `thought for 12s`.
@@ -691,30 +692,26 @@ buttons.
     **copy** it, **revert** to before it (it and every later turn are
     removed, and its text comes back into the composer), or **fork** a new
     session that ends before it, with its text in the fork's composer.
-  - **A finished reply** has the same icons under its footer: **copy** the
-    reply's text, **revert** to the end of the reply (every later turn is
-    removed; the last reply has nothing after it), or **fork** a new
-    session that ends with it; a [silent reply](../specs/silent-replies.md)
-    has no **copy**. Every other text the agent wrote (between its tool
-    calls, or while its run goes on) has a **copy** icon of its own, which
-    copies that text as the model wrote it. Once the run finished, it also
-    has **revert** and **fork**: they keep the conversation up to that
-    text, with the rest of the model turn that wrote it, and the turn ends
-    there as interrupted.
-  - The icons show only while the mouse is over the message, the reply,
-    or the text they belong to (or the keyboard is in it): a text between
-    tool calls shows its own, and the reply's last text shows the reply's.
-    A revert or a fork asks first, in a popover at
+  - **A finished reply** has the same icons under its footer, always
+    shown: **copy** the reply's text, **revert** to the end of the reply
+    (every later turn is removed; the last reply has nothing after it), or
+    **fork** a new session that ends with it. A
+    [silent reply](../specs/silent-replies.md) and a text between tool
+    calls have no icons.
+  - A message's icons show only while the mouse is over it (or the
+    keyboard is in it). A revert or a fork asks first, in a popover at
     its icon; a revert is refused when another client added to the session
     since. A **compaction** row's **Revert** reverts to before the
     compaction. A session another client owns offers no revert or fork. A
-    touch screen shows no icons, times, or metrics: a long press on a
-    message or a finished reply's text (about half a second; moving or
+    touch screen shows no icons or times under your messages: a long press
+    on a message or a finished reply's text (about half a second; moving or
     scrolling cancels it) opens the same actions in a menu, with when it
     was sent and a reply's metrics, and one on any other text of the
     agent's opens a menu that copies that text, and reverts or forks at it
-    once the run finished. Reply text is not
-    selectable there; the menu's **copy** takes the whole reply. See
+    once the run finished: the cut keeps the text, with the rest of the
+    model turn that wrote it, and the turn ends there as interrupted.
+    Reply text is not selectable there; the menu's **copy** takes the
+    whole reply. See
     [Revert](../sessions/index.md#revert).
 - **An ACP agent's commands.** In a session of an
   [ACP agent](../extend/acp-agents.md), typing `/` in the composer lists the

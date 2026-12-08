@@ -2250,7 +2250,7 @@ def session_depth(browser):
     idle(browser, "the third run's end")
 
     # Revert to the end of the first reply, from the icon under it, which
-    # shows once the mouse is over the reply; it asks at the icon.
+    # always shows; it asks at the icon.
     close_sheet(browser)
     hover(browser, "#transcript [data-action=reply-revert]")
     browser.wait(
@@ -2805,6 +2805,7 @@ def message_menu(browser):
     browser.script("document.activeElement.blur(); document.querySelector('#oldest-user-row').removeAttribute('id')")
     browser.wait("the blurred icons", lambda: browser.script(MESSAGE_ICONS)[0][1] == 0)
     print("a message's icons show over its row or with focus in it; the bubble stays put")
+
 
 
 def touch_message_menu():

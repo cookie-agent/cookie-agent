@@ -142,6 +142,48 @@ impl Workspace {
         })
     }
 
+    /// The text of the viewed session's assistant block `item_id` whose
+    /// part is `part` ([`crate::render::transcript::text_part_id`]), when
+    /// it is not the block's reply: a text before the last of a block that
+    /// ends a finished round, or any text of another block. `None` for a
+    /// reply's text, an empty one, or a silent reply.
+    pub fn other_text(self, item_id: u64, part: u64) -> Option<u64> {
+        let session_id = self.selected.get_untracked()?;
+        self.store.with_value(|store| {
+            let state = store.sessions.get(&session_id)?;
+            let children = state.transcript.iter().find_map(|item| match item {
+                TranscriptItem::Assistant { id, children, .. } if *id == item_id => Some(children),
+                _ => None,
+            })?;
+            let last = children.iter().rposition(|child| {
+                matches!(
+                    child,
+                    cookie_agent_client_state::AssistantChild::Text { .. }
+                )
+            });
+            children
+                .iter()
+                .enumerate()
+                .find_map(|(index, child)| match child {
+                    cookie_agent_client_state::AssistantChild::Text { id, markdown, .. }
+                        if crate::render::transcript::text_part_id(*id) == part
+                            && !(last == Some(index) && state.reply_point(item_id).is_some())
+                            && !markdown.as_str().trim().is_empty()
+                            && cookie_agent_client_state::transcript_mode::no_reply_note(
+                                state,
+                                item_id,
+                                *id,
+                                markdown.as_str(),
+                            )
+                            .is_none() =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+        })
+    }
+
     /// Opens the menu that copies the text `text` of the viewed session's
     /// assistant block `item_id`, which a touch screen's long press on it
     /// opens.
@@ -172,17 +214,6 @@ impl Workspace {
                 .and_then(|state| state.text_point(item_id, text))
         })?;
         Some((session_id, point))
-    }
-
-    /// Runs a revert or fork icon under the text `text` of the viewed
-    /// session's assistant block `item_id`, asking at the icon (`anchor`).
-    pub fn text_action(self, item_id: u64, text: u64, action: PointAction, anchor: MenuAnchor) {
-        let Some((session_id, point)) = self.text_point(item_id, text) else {
-            self.status
-                .set("message is no longer in the visible branch".into());
-            return;
-        };
-        self.point_action(session_id, point, action, anchor);
     }
 
     /// Copies the text of the open text menu.

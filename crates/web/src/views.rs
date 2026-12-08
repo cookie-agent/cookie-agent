@@ -2922,28 +2922,6 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.reply_action(item, action, anchor);
                 }
             }
-            "text-revert" | "text-fork" => {
-                let action = if action == "text-revert" {
-                    crate::workspace::PointAction::Revert
-                } else {
-                    crate::workspace::PointAction::Fork
-                };
-                if let (Some(item), Some(text)) = (
-                    target
-                        .get_attribute("data-item")
-                        .and_then(|item| item.parse().ok()),
-                    target
-                        .get_attribute("data-text")
-                        .and_then(|text| text.parse().ok()),
-                ) {
-                    workspace.text_action(
-                        item,
-                        text,
-                        action,
-                        crate::workspace::MenuAnchor::of(&target),
-                    );
-                }
-            }
             "text-copy" => {
                 if let (Some(item), Some(text)) = (
                     target
@@ -3751,9 +3729,9 @@ fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blo
     }
 }
 
-/// Shows the icons under the message, reply, or text a mouse or pen is
-/// over (the class `pointer-over` on what holds them, which
-/// style/main.css follows), and under no other.
+/// Shows the icons and the time under the user message a mouse or pen is
+/// over (the class `pointer-over` on its row, which style/main.css
+/// follows), and under no other. A reply's show always.
 fn mark_message_row(
     event: &ev::PointerEvent,
     marked: StoredValue<Option<web_sys::Element>, LocalStorage>,
@@ -3767,56 +3745,16 @@ fn mark_message_row(
     else {
         return;
     };
-    let scope = hover_scope(&target);
-    // Only the scope marked before can show its icons: no other is looked
-    // for.
-    if !marked.with_value(|marked| *marked == scope) {
+    let row = target.closest(".transcript-item").ok().flatten();
+    // Only the row marked before can show its icons: no other is looked for.
+    if !marked.with_value(|marked| *marked == row) {
         unmark_message_row(marked);
     }
-    // Again on the same scope too: a redraw of it may have dropped the
-    // class.
-    if let Some(scope) = &scope {
-        let _ = scope.class_list().add_1("pointer-over");
+    // Again on the same row too: a redraw of it may have dropped the class.
+    if let Some(row) = &row {
+        let _ = row.class_list().add_1("pointer-over");
     }
-    marked.set_value(scope);
-}
-
-/// What holds the icons the pointer on `target` shows. Inside an agent's
-/// block, each text has its own: a text's icons are in the part after it,
-/// and the reply's last text and footer show the footer's. A tool call,
-/// thinking, or a work row shows none. Any other row shows its own.
-fn hover_scope(target: &web_sys::Element) -> Option<web_sys::Element> {
-    let row = target.closest(".transcript-item").ok().flatten()?;
-    let Some(part) = target.closest("[data-part]").ok().flatten() else {
-        return Some(row);
-    };
-    let holds = |part: &web_sys::Element| {
-        part.query_selector(":scope > :is([data-text-actions], [data-reply-footer])")
-            .ok()
-            .flatten()
-            .is_some()
-    };
-    if holds(&part) {
-        return Some(part);
-    }
-    if !part.class_list().contains("markdown") {
-        return None;
-    }
-    if let Some(next) = part.next_element_sibling()
-        && next
-            .query_selector(":scope > [data-text-actions]")
-            .ok()
-            .flatten()
-            .is_some()
-    {
-        return Some(next);
-    }
-    row.query_selector("[data-reply-footer]")
-        .ok()
-        .flatten()?
-        .closest("[data-part]")
-        .ok()
-        .flatten()
+    marked.set_value(row);
 }
 
 /// Hides the icons of the row the pointer was over.
@@ -3910,16 +3848,6 @@ impl MessagePress {
                 .map(Pressed::Message);
         }
         let part = closest(".markdown[data-part], [data-reply-footer]")?;
-        // A text with a copy icon of its own is not the reply's: its menu
-        // copies it.
-        if let Some(copy) = part.next_element_sibling().and_then(|next| {
-            next.query_selector(":scope > [data-text-actions] > [data-action=text-copy]")
-                .ok()
-                .flatten()
-        }) {
-            let id = |name: &str| copy.get_attribute(name)?.parse().ok();
-            return Some(Pressed::Text(id("data-item")?, id("data-text")?));
-        }
         let block = part
             .closest("[data-reply-block]")
             .ok()
@@ -3927,6 +3855,16 @@ impl MessagePress {
             .get_attribute("data-reply-block")?
             .parse()
             .ok()?;
+        // A text that is not the reply's, such as one between tool calls:
+        // its menu copies it. Its element's ID ends with its part's.
+        if let Some(text) = part
+            .id()
+            .rsplit_once('-')
+            .and_then(|(_, part)| u64::from_str_radix(part, 16).ok())
+            .and_then(|part| self.workspace.other_text(block, part))
+        {
+            return Some(Pressed::Text(block, text));
+        }
         self.workspace.reply_end(block).map(Pressed::Reply)
     }
 

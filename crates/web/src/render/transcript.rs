@@ -532,12 +532,6 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
             .map(|point| point.revertible())
             .hash(&mut hasher);
         (pass.latest_reply == Some(*id)).hash(&mut hasher);
-        // Its texts are points to revert or fork at once its run finished.
-        view.state
-            .assistant_runs
-            .get(id)
-            .is_some_and(|run| view.state.run_finishes.contains_key(run))
-            .hash(&mut hasher);
         view.state
             .interrupted_assistant_items
             .contains(id)
@@ -685,8 +679,8 @@ fn item_html_in(
                     &format!("data-seq=\"{seq}\""),
                     "-mr-1 justify-end",
                     latest_user == Some(*seq),
-                    Some(("Copy message", true)),
                     [
+                        ("Copy message", true),
                         ("Revert to before this message, then edit it", true),
                         ("Edit in a new session from here", true),
                     ],
@@ -1161,6 +1155,12 @@ pub fn row_element_id(id: u64) -> String {
 }
 
 /// The DOM ID of the part `part` of the reply in row `row`.
+/// The part ID of the text `text` of an assistant block, which its
+/// element's ID ([`part_element_id`]) holds.
+pub fn text_part_id(text: u64) -> u64 {
+    foldhash::fast::FixedState::default().hash_one((0u8, text))
+}
+
 pub fn part_element_id(row: u64, part: u64) -> String {
     format!("part-{row:x}-{part:x}")
 }
@@ -1259,7 +1259,7 @@ fn row_id(view: &TranscriptView<'_>, item: &TranscriptItem) -> u64 {
 fn part_id(child: &AssistantChild, index: usize) -> u64 {
     let state = foldhash::fast::FixedState::default();
     match child {
-        AssistantChild::Text { id, .. } => state.hash_one((0u8, id)),
+        AssistantChild::Text { id, .. } => text_part_id(*id),
         AssistantChild::Thinking { id, .. } => state.hash_one((1u8, id)),
         AssistantChild::Tool { call_id } => state.hash_one((2u8, call_id)),
         AssistantChild::CommittedTool {
@@ -1546,30 +1546,6 @@ fn reply_parts(
                 keys.push(key);
                 (id, html)
             });
-            if let AssistantChild::Text { id, markdown, .. } = child
-                && copy_icon(pass.view.state, item_id, children, index, footer)
-                && !markdown.as_str().trim().is_empty()
-                && transcript_mode::no_reply_note(pass.view.state, item_id, *id, markdown.as_str())
-                    .is_none()
-            {
-                // Its HTML depends on the IDs and whether the text is a
-                // point to revert or fork at: drawn once, and kept.
-                let cut = pass.view.state.text_point(item_id, *id).is_some();
-                let key = foldhash::fast::FixedState::default().hash_one((10u8, item_id, *id, cut));
-                let html = used
-                    .get(&key)
-                    .or_else(|| cache.parts.get(&key))
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        PartHtml::Html(Arc::from(text_actions_html(item_id, *id, cut)))
-                    });
-                used.insert(key, html.clone());
-                keys.push(key);
-                parts.push((
-                    foldhash::fast::FixedState::default().hash_one((10u8, *id)),
-                    html,
-                ));
-            }
         }
     }
     // Drawn with its row, whose key holds what it shows; folded, only on a
@@ -1882,36 +1858,33 @@ fn agent_header_html(header: &str) -> String {
 /// copy, revert to, and fork from the reply (`latest`: the newest
 /// reply's); a touch screen long-presses the reply's text instead.
 fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option<String> {
-    let metrics = cookie_agent_client_state::reply::assistant_metrics(state, item_id);
     let interrupted = state.interrupted_assistant_items.contains(&item_id);
-    let point = state.reply_point(item_id);
-    if metrics.is_none() && point.is_none() && !interrupted {
-        return None;
-    }
-    // When it was written and its metrics show while the mouse is over the
-    // reply (style/main.css); an interruption always does.
-    let hover = [
+    // Only a round's final reply has the line and the icons: not a block
+    // inside a run, a run still going, or a silent reply.
+    let Some(point) = state
+        .reply_point(item_id)
+        .filter(|_| !silent_reply(state, item_id))
+    else {
+        return interrupted.then(|| {
+            "<div class=\"text-xs text-faint tabular-nums\" data-reply-footer><span>interrupted</span></div>"
+                .to_owned()
+        });
+    };
+    let mut text = [
         state
             .item_time(item_id)
             .map(|at| sent_html(at, jiff::Timestamp::now())),
-        metrics.map(|metrics| escape(&metrics).to_string()),
+        cookie_agent_client_state::reply::assistant_metrics(state, item_id)
+            .map(|metrics| escape(&metrics).to_string()),
+        interrupted.then(|| "interrupted".to_owned()),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    let mut text = String::new();
-    if !hover.is_empty() {
-        text.push_str(&format!("<span data-hover-only>{hover}</span>"));
+    if !text.is_empty() {
+        text = format!("<span>{text}</span>");
     }
-    if interrupted {
-        text.push_str("<span>interrupted</span>");
-    }
-    let Some(point) = point else {
-        return Some(format!(
-            "<div class=\"text-xs text-faint tabular-nums\" data-reply-footer>{text}</div>"
-        ));
-    };
     let revertible = point.revertible();
     Some(format!(
         "<div class=\"flex flex-col items-start\" data-reply-footer><div class=\"flex min-h-5 items-center gap-1 text-xs text-faint tabular-nums\">{text}</div>{}</div>",
@@ -1920,9 +1893,8 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
             &format!("data-item=\"{item_id}\""),
             "-ml-1.5",
             latest,
-            // A silent reply has nothing to copy.
-            (!silent_reply(state, item_id)).then_some(("Copy reply", true)),
             [
+                ("Copy reply", true),
                 (
                     if revertible {
                         "Revert to the end of this reply"
@@ -1959,50 +1931,7 @@ fn silent_reply(state: &SessionState, item_id: u64) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the text `children[index]` of the assistant block `item_id`
-/// gets a copy icon of its own: every text does but the last of a block
-/// whose footer (`footer`) holds the reply's icons, which copy it.
-fn copy_icon(
-    state: &SessionState,
-    item_id: u64,
-    children: &[AssistantChild],
-    index: usize,
-    footer: bool,
-) -> bool {
-    let last_text = children
-        .iter()
-        .rposition(|child| matches!(child, AssistantChild::Text { .. }));
-    !(footer && last_text == Some(index) && state.reply_point(item_id).is_some())
-}
-
-/// The icons under an assistant text, `text` of the block `item_id`: copy,
-/// and when it is a point of a finished run (`cut`), revert and fork.
-fn text_actions_html(item_id: u64, text: u64, cut: bool) -> String {
-    let target = format!("data-item=\"{item_id}\" data-text=\"{text}\"");
-    let mut icons = action_button(
-        "text-copy",
-        &target,
-        icondata::LuCopy,
-        ("Copy this text", true),
-    );
-    if cut {
-        icons.push_str(&action_button(
-            "text-revert",
-            &target,
-            icondata::LuRotateCcw,
-            ("Revert to this message", true),
-        ));
-        icons.push_str(&action_button(
-            "text-fork",
-            &target,
-            icondata::LuGitBranch,
-            ("Fork a new session from this message", true),
-        ));
-    }
-    format!("<div class=\"-ml-1.5 flex items-center gap-0.5\" data-text-actions>{icons}</div>")
-}
-
-/// An icon under a message or a text that runs `action` on what `target`'s
+/// An icon under a message or a reply that runs `action` on what `target`'s
 /// attributes name, with its tooltip and whether it is enabled.
 fn action_button(action: &str, target: &str, icon: Icon, (tip, enabled): (&str, bool)) -> String {
     format!(
@@ -2040,25 +1969,25 @@ pub fn sent_text(at: jiff::Timestamp, now: jiff::Timestamp) -> String {
 
 /// The copy, revert, and fork icons under a user message or a reply
 /// (`kind`: `message` or `reply`, their `data-action` prefix), each with
-/// its tooltip and whether it is enabled; no copy icon when `copy` is
-/// `None`. `target` names what they act on as attributes; `latest` marks
-/// the newest message's or reply's.
+/// its tooltip and whether it is enabled. `target` names what they act on
+/// as attributes; `latest` marks the newest message's or reply's. A
+/// message's show while the mouse is over it, a reply's always
+/// (style/main.css).
 fn point_actions_html(
     kind: &str,
     target: &str,
     class: &str,
     latest: bool,
-    copy: Option<(&str, bool)>,
-    [revert, fork]: [(&str, bool); 2],
+    [copy, revert, fork]: [(&str, bool); 3],
 ) -> String {
     let button = |action: &str, icon: Icon, tip: (&str, bool)| {
         action_button(&format!("{kind}-{action}"), target, icon, tip)
     };
     format!(
-        "<div class=\"mt-0.5 flex items-center gap-0.5 {class}\" data-message-actions{}>{}{}{}</div>",
+        "<div class=\"mt-0.5 flex items-center gap-0.5 {class}\" data-message-actions{}{}>{}{}{}</div>",
         if latest { " data-latest" } else { "" },
-        copy.map(|copy| button("copy", icondata::LuCopy, copy))
-            .unwrap_or_default(),
+        if kind == "reply" { " data-always" } else { "" },
+        button("copy", icondata::LuCopy, copy),
         button("revert", icondata::LuRotateCcw, revert),
         button("fork", icondata::LuGitBranch, fork),
     )
@@ -4805,9 +4734,17 @@ mod tests {
             )
         };
         let (before_key, before) = draw(&state, &mut cache);
-        // The reply's parts and its text's copy icon.
-        assert_eq!(reply_parts(&before).len(), 4, "no footer without metrics");
-        // The usage arrives without the reply's version moving.
+        assert_eq!(
+            reply_parts(&before).len(),
+            3,
+            "no footer before the run ends"
+        );
+        // The run ends and the usage arrives without the reply's version
+        // moving.
+        let run = cookie_agent_protocol::RunId::new_v7();
+        state.assistant_runs.insert(1, run);
+        state.run_finishes.insert(run, state.last_seq);
+        state.run_last_blocks.insert(run, 1);
         let metrics = state.assistant_metrics.entry(1).or_default();
         metrics.timed_output_tokens = 421;
         metrics.generation = std::time::Duration::from_secs(10);
@@ -4815,13 +4752,17 @@ mod tests {
         metrics.context_tokens = Some(12_500);
         metrics.estimated_cost_pico_usd = Some(4_000_000_000);
         let (metrics_key, metrics) = draw(&state, &mut cache);
-        assert_ne!(metrics_key, before_key, "the metrics change the row's key");
+        assert_ne!(
+            metrics_key, before_key,
+            "the run's end changes the row's key"
+        );
         let footer = |rows: &super::Rows| match reply_parts(rows).last() {
             Some((_, super::PartHtml::Html(html))) => html.to_string(),
             other => panic!("no footer: {other:?}"),
         };
         assert!(
-            footer(&metrics).contains("⚡ 42.1 tps · 12.5K ctx · $0.0040</span>"),
+            footer(&metrics).contains("⚡ 42.1 tps · 12.5K ctx · $0.0040</span>")
+                && footer(&metrics).contains("data-action=\"reply-revert\""),
             "{}",
             footer(&metrics)
         );
@@ -4829,7 +4770,7 @@ mod tests {
         let (interrupted_key, interrupted) = draw(&state, &mut cache);
         assert_ne!(interrupted_key, metrics_key);
         assert!(
-            footer(&interrupted).contains("<span>interrupted</span>"),
+            footer(&interrupted).contains("$0.0040 · interrupted</span>"),
             "{}",
             footer(&interrupted)
         );
