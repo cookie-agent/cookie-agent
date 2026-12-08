@@ -35,6 +35,7 @@ mod guards;
 mod held_sessions;
 mod hook_failures;
 mod interception;
+mod internal_agent_retry;
 mod interrupt;
 mod long_session_bench;
 mod mailbox;

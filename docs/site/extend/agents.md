@@ -83,6 +83,12 @@ internal documents declare `0` and inherit.
 a hard error. Internal agents use the configured timeout exactly; zero or an
 omitted value uses the 30-second default. The built-in `compaction` agent has a
 3-minute default, and an authored `compaction.md` can set its own exact timeout.
+The timeout bounds each model of the agent's chain, its retries included: a
+transient failure (a dropped connection, an overload, a retryable 429 or 5xx)
+is retried on the same model with the budgets and backoff of
+[`[model_retry]`](../engine/model_retry.md) while the wait ends before that
+model's timeout, and only then does the agent move to its next model. Other
+failures move on at once.
 
 Tool visibility is derived only from `permissions`. Whatever no rule
 matches asks, so with no `permissions` field every tool is offered and each
@@ -618,7 +624,7 @@ session.
 
 | ID | Role | Default model | Default limits |
 |---|---|---|---|
-| `approval` | The approval reviewer of the `auto_approve` modes, with one cached conversation per session ([The approval reviewer](#the-approval-reviewer)) | `${utility_model}`, then `${parent_model}` | 30 s timeout; window of the model's context; max output tokens inherit the parent run's cap |
+| `approval` | The approval reviewer of the `auto_approve` modes, with one cached conversation per session ([The approval reviewer](#the-approval-reviewer)) | `${utility_model}`, then `${parent_model}` | 60 s timeout; window of the model's context; max output tokens inherit the parent run's cap |
 | `compaction` | Summarizes context into a checkpoint | `${parent_model}` | 3 min timeout; model-derived input budget; max output tokens inherit the parent run's cap |
 | `title` | Generates a concise session title from the opening user messages (the first `session_title.max_input_messages`, default 4) | `${utility_model}`, then `${parent_model}` | 30 s timeout; model-derived input budget; max output tokens inherit the parent run's cap |
 

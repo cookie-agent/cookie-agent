@@ -24,6 +24,12 @@ request succeeds or the run is cancelled.
 | `overload_retries` | signed 64-bit integer | `5` | Separate retry budget for overload errors and retryable HTTP 429/503 responses. |
 | `backoff_ceiling_ms` | integer | `60000` | Positive local ceiling, in milliseconds, for exponential backoff after jitter. |
 
+Internal agents (the approval reviewer, compaction, and titles) retry their
+models under the same budgets, within each model's `limits.timeout_ms`: a
+retry whose wait would end past that timeout falls back instead, so a
+negative budget there is bounded too. See
+[internal agents](../extend/agents.md#internal-agents).
+
 Retries use exponential backoff from one second with 25% jitter, clamped to
 `backoff_ceiling_ms` and a positive minimum of one millisecond. A provider
 `Retry-After` is authoritative when longer and may exceed that local ceiling

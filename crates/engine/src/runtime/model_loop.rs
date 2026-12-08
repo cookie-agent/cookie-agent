@@ -3238,7 +3238,7 @@ impl ReplayEvaluationBase {
     }
 }
 
-fn is_overload_retry(error: &ModelError) -> bool {
+pub(super) fn is_overload_retry(error: &ModelError) -> bool {
     error.kind == oven_sdk::ModelErrorKind::Overload
         || (error.retryable && matches!(error.diagnostics.http_status, Some(429 | 503)))
 }
@@ -3307,7 +3307,7 @@ pub(super) fn retry_budget_allows(configured_retries: i64, retries_completed: u3
     configured_retries < 0 || u64::from(retries_completed) < configured_retries as u64
 }
 
-fn model_retry_delay(
+pub(super) fn model_retry_delay(
     retry_ordinal: u32,
     retry_after: Option<std::time::Duration>,
     jitter_basis: u64,

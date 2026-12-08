@@ -177,52 +177,82 @@ impl Engine {
                 .ok_or(EngineError::NoRunnableModel)?;
             let model = policy::resolve_model(binding, runtime)?;
             let max_output_tokens = internal_agent_output_limit(binding, &policy);
-            let request = internal_model_request(
-                input.history.clone(),
-                input.tools.clone(),
-                max_output_tokens,
-            )
-            .with_header_context(self.model_header_context(session)?);
             let cache_strategy = policy.cache_strategy(binding, session);
-            let request =
-                model.prepare_request_with_cache_strategy(request, cache_strategy.as_ref());
-            let abort = AbortBridge::new(execution.cancellation.child_token());
-            let call_future = async {
-                let mut stream = model.model().stream(request, abort.signal()).await?.stream;
-                let mut accumulator = TurnAccumulator::default();
-                while let Some(part) = futures_util::StreamExt::next(&mut stream).await {
-                    let effect = accumulator.push(part?).map_err(|error| *error)?;
-                    if let (Some(run), Some(text)) = (delta_run, effect.text_delta) {
-                        self.publish_transient(
-                            session,
-                            run,
-                            Event::InternalAgentTextDelta {
-                                invocation_id,
-                                text,
-                            },
-                        );
+            // `limits.timeout_ms` bounds each model's attempts together,
+            // retries and their waits included, so retrying never makes an
+            // internal agent slower than its document allows per model.
+            let deadline =
+                tokio::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+            let mut retries = 0_u32;
+            let result = loop {
+                let request = internal_model_request(
+                    input.history.clone(),
+                    input.tools.clone(),
+                    max_output_tokens,
+                )
+                .with_header_context(self.model_header_context(session)?);
+                let request =
+                    model.prepare_request_with_cache_strategy(request, cache_strategy.as_ref());
+                let abort = AbortBridge::new(execution.cancellation.child_token());
+                let call_future = async {
+                    let mut stream = model.model().stream(request, abort.signal()).await?.stream;
+                    let mut accumulator = TurnAccumulator::default();
+                    while let Some(part) = futures_util::StreamExt::next(&mut stream).await {
+                        let effect = accumulator.push(part?).map_err(|error| *error)?;
+                        if let (Some(run), Some(text)) = (delta_run, effect.text_delta) {
+                            self.publish_transient(
+                                session,
+                                run,
+                                Event::InternalAgentTextDelta {
+                                    invocation_id,
+                                    text,
+                                },
+                            );
+                        }
+                    }
+                    accumulator.finish().map_err(|error| *error)
+                };
+                let result = tokio::select! {
+                    result = tokio::time::timeout_at(deadline, call_future) => match result {
+                        Ok(result) => result,
+                        Err(_) => {
+                            abort.abort();
+                            Err(ModelError::timeout(internal_timeout_message(timeout_ms)))
+                        },
+                    },
+                    _ = execution.cancellation.cancelled() => {
+                        abort.abort();
+                        Err(ModelError::abort("internal agent was cancelled"))
+                    }
+                };
+                if execution.cancellation.is_cancelled() {
+                    abort.abort();
+                    break result;
+                }
+                let Err(error) = &result else {
+                    break result;
+                };
+                // A transient failure is retried on the same model, as a
+                // model turn is (`[model_retry]`), while the model's
+                // deadline leaves room for the wait.
+                let Some(delay) = internal_retry_delay(
+                    error,
+                    retries,
+                    deadline.saturating_duration_since(tokio::time::Instant::now()),
+                    &self.inner.config.load().runtime.model_retry,
+                    (internal_run_id.0.as_u128() as u64).wrapping_add(index as u64),
+                ) else {
+                    break result;
+                };
+                tokio::select! {
+                    _ = self.sleep_before_model_retry(delay) => {}
+                    _ = execution.cancellation.cancelled() => {
+                        break Err(ModelError::abort("internal agent was cancelled"));
                     }
                 }
-                accumulator.finish().map_err(|error| *error)
-            };
-            let result = tokio::select! {
-                result = tokio::time::timeout(
-                    std::time::Duration::from_millis(timeout_ms),
-                    call_future,
-                ) => match result {
-                    Ok(result) => result,
-                    Err(_) => {
-                        abort.abort();
-                        Err(ModelError::timeout(internal_timeout_message(timeout_ms)))
-                    },
-                },
-                _ = execution.cancellation.cancelled() => {
-                    abort.abort();
-                    Err(ModelError::abort("internal agent was cancelled"))
-                }
+                retries += 1;
             };
             if execution.cancellation.is_cancelled() {
-                abort.abort();
                 self.append_internal_agent_event(
                     session,
                     parent_run,
@@ -887,6 +917,37 @@ fn internal_cache_strategies(
         .collect()
 }
 
+/// The wait before retrying `error` on the same model after `retries`
+/// retries, or `None` when it falls back instead: the error is not a
+/// transient one, `[model_retry]`'s budget for its class is spent, or the
+/// wait would not end before the model's deadline, `remaining` from now. A
+/// negative budget is therefore bounded by the deadline too.
+fn internal_retry_delay(
+    error: &ModelError,
+    retries: u32,
+    remaining: std::time::Duration,
+    retry: &cookie_agent_config::ModelRetryConfig,
+    jitter_basis: u64,
+) -> Option<std::time::Duration> {
+    let budget = if super::model_loop::is_overload_retry(error) {
+        retry.overload_retries
+    } else if crate::model_policy::classify(error) == crate::model_policy::ErrorPolicy::RetryEntry {
+        retry.standard_retries
+    } else {
+        return None;
+    };
+    if !super::model_loop::retry_budget_allows(budget, retries) {
+        return None;
+    }
+    let delay = super::model_loop::model_retry_delay(
+        retries,
+        error.diagnostics.retry_after,
+        jitter_basis,
+        std::time::Duration::from_millis(retry.backoff_ceiling_ms),
+    );
+    (delay < remaining).then_some(delay)
+}
+
 fn internal_timeout_ms(configured: u64) -> u64 {
     if configured == 0 {
         DEFAULT_INTERNAL_TIMEOUT_MS
@@ -1057,19 +1118,97 @@ pub(super) fn internal_text_history(
 #[cfg(test)]
 mod tests {
     use super::{
-        internal_model_request, internal_timeout_message, internal_timeout_ms,
-        rejected_internal_output,
+        internal_model_request, internal_retry_delay, internal_timeout_message,
+        internal_timeout_ms, rejected_internal_output,
     };
+    use cookie_agent_config::ModelRetryConfig;
     use oven_sdk::{
         ContentValue, FilePart, FileSource, HistoryTurn, InputPart, ToolContent, ToolMessage,
         ToolResultPart, UserMessage,
     };
+    use oven_sdk::{ModelError, ModelErrorKind};
+    use std::time::Duration;
 
     #[test]
     fn internal_model_requests_are_structurally_toolless() {
         let request = internal_model_request(Vec::new(), Vec::new(), Some(128));
         assert!(request.tools.is_empty());
         assert_eq!(request.inference.max_output_tokens, Some(128));
+    }
+
+    fn retry_config(standard: i64, overload: i64) -> ModelRetryConfig {
+        ModelRetryConfig {
+            standard_retries: standard,
+            overload_retries: overload,
+            backoff_ceiling_ms: 60_000,
+        }
+    }
+
+    #[test]
+    fn transient_internal_failures_retry_within_their_class_budget() {
+        let roomy = Duration::from_secs(60);
+        let transport = ModelError::transport("connection reset");
+        let config = retry_config(2, 4);
+        assert!(internal_retry_delay(&transport, 0, roomy, &config, 0).is_some());
+        assert!(internal_retry_delay(&transport, 1, roomy, &config, 0).is_some());
+        assert!(internal_retry_delay(&transport, 2, roomy, &config, 0).is_none());
+        // Overload and retryable 503s spend the overload budget instead.
+        let overloaded = ModelError::provider("unavailable")
+            .with_retryable(true)
+            .with_http_status(503);
+        assert!(internal_retry_delay(&overloaded, 3, roomy, &config, 0).is_some());
+        assert!(internal_retry_delay(&overloaded, 4, roomy, &config, 0).is_none());
+        // A zero budget disables retries for that class.
+        assert!(internal_retry_delay(&transport, 0, roomy, &retry_config(0, 4), 0).is_none());
+    }
+
+    #[test]
+    fn permanent_internal_failures_fall_back_without_retrying() {
+        let roomy = Duration::from_secs(60);
+        let config = retry_config(3, 5);
+        for error in [
+            ModelError::new(ModelErrorKind::InvalidRequest, "bad request").with_http_status(400),
+            ModelError::new(ModelErrorKind::Auth, "unauthorized").with_http_status(401),
+            ModelError::new(ModelErrorKind::ContextLength, "too long"),
+            ModelError::new(ModelErrorKind::ReasoningPrefixMismatch, "stale reasoning"),
+        ] {
+            assert!(
+                internal_retry_delay(&error, 0, roomy, &config, 0).is_none(),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn internal_retries_never_wait_past_the_model_deadline() {
+        let transport = ModelError::transport("connection reset");
+        let config = retry_config(3, 5);
+        // The first wait is 750 ms to 1250 ms.
+        assert!(
+            internal_retry_delay(&transport, 0, Duration::from_millis(1_300), &config, 0).is_some()
+        );
+        assert!(
+            internal_retry_delay(&transport, 0, Duration::from_millis(700), &config, 0).is_none()
+        );
+        // A Retry-After longer than what is left falls back at once.
+        let limited = ModelError::rate_limited("slow down")
+            .with_http_status(429)
+            .with_retry_after(Duration::from_secs(90));
+        assert!(internal_retry_delay(&limited, 0, Duration::from_secs(60), &config, 0).is_none());
+        assert_eq!(
+            internal_retry_delay(&limited, 0, Duration::from_secs(120), &config, 0),
+            Some(Duration::from_secs(90))
+        );
+        // An unlimited budget is still bounded by the deadline: late waits
+        // reach the 60 s ceiling (45 s at the lowest jitter).
+        let unlimited = retry_config(-1, -1);
+        assert!(
+            internal_retry_delay(&transport, 1_000, Duration::from_secs(30), &unlimited, 0)
+                .is_none()
+        );
+        assert!(
+            internal_retry_delay(&transport, 0, Duration::from_secs(60), &unlimited, 0).is_some()
+        );
     }
 
     #[test]

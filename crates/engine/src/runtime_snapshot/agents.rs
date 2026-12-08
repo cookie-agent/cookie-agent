@@ -867,16 +867,19 @@ fn built_in_internal_documents() -> Result<BTreeMap<AgentId, AgentDocument>, Eng
     // engine's tests ran on built-in ones; daemons get them from the
     // official agents.
     #[cfg(any(test, feature = "test-support"))]
-    for (id, description, body) in [
+    // Their timeouts match the official documents'.
+    for (id, description, body, timeout_ms) in [
         (
             cookie_agent_config::BUILT_IN_APPROVAL_AGENT_ID,
             "Approval reviewer (test builds)",
             include_str!("test_agents/approval.md"),
+            60_000,
         ),
         (
             cookie_agent_config::BUILT_IN_TITLE_AGENT_ID,
             "Session titles (test builds)",
             include_str!("test_agents/title.md"),
+            30_000,
         ),
     ] {
         let document = built_in_internal_document(
@@ -885,7 +888,7 @@ fn built_in_internal_documents() -> Result<BTreeMap<AgentId, AgentDocument>, Eng
             body,
             &[AgentModelRef::UtilityModel, AgentModelRef::ParentModel],
             AgentLimits {
-                timeout_ms: 30_000,
+                timeout_ms,
                 max_output_tokens: 0,
             },
         )?;
