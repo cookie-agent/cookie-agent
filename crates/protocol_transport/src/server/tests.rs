@@ -32,6 +32,7 @@ impl Transport for ChannelTransport {
 #[derive(Default)]
 struct StubServer {
     release_get: Notify,
+    release_unsubscribe: Notify,
 }
 
 #[async_trait]
@@ -269,7 +270,8 @@ impl ServerProtocol for StubServer {
         _: cookie_agent_protocol::EventsUnsubscribeParams,
         _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::EventsUnsubscribeResult, ServerFault> {
-        Err(ServerFault::method_not_found("stub"))
+        self.release_unsubscribe.notified().await;
+        Ok(cookie_agent_protocol::EventsUnsubscribeResult { unsubscribed: true })
     }
     async fn submit_input(
         &self,
@@ -1255,6 +1257,37 @@ async fn a_request_s_notifications_follow_its_response() {
     let first = connection.next().await;
     assert_eq!(first["id"], 1, "the response precedes its tail: {first}");
     assert_eq!(connection.next().await["method"], "stub.tail");
+}
+
+// Time is paused so that the quiet period below is exact: the stub's subscribe
+// takes 50 ms, and a reopen that was not held back would answer within it.
+#[tokio::test(start_paused = true)]
+async fn a_reopened_session_waits_for_the_unsubscribe_before_it() {
+    let server = Arc::new(StubServer::default());
+    let mut connection = Connection::open(Arc::clone(&server)).await;
+    let session = json!({ "session": SessionId::new_v7() });
+    connection.send(1, "event.unsubscribe", session.clone());
+    connection.send(2, "event.subscribe", session);
+    connection.send(
+        3,
+        "event.subscribe",
+        json!({ "session": SessionId::new_v7() }),
+    );
+    assert_eq!(
+        connection.next().await["id"],
+        3,
+        "only the other session's subscribe answers while the unsubscribe runs"
+    );
+    assert_eq!(connection.next().await["method"], "stub.tail");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), connection.frames.recv())
+            .await
+            .is_err(),
+        "the reopen waits for the unsubscribe"
+    );
+    server.release_unsubscribe.notify_one();
+    assert_eq!(connection.next().await["id"], 1);
+    assert_eq!(connection.next().await["id"], 2);
 }
 
 #[tokio::test]

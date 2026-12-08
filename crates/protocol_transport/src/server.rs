@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use tokio::sync::{Semaphore, mpsc, watch};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroize as _;
 
 use cookie_agent_protocol::{
@@ -1699,6 +1699,46 @@ fn daemon_starting(status: &DaemonStatus) -> ServerFault {
     )
 }
 
+/// Orders a connection's changes to each session's live tail. Requests run
+/// concurrently, so a client that drops a session and reopens it at once
+/// could have its `event.unsubscribe` run after the `event.subscribe` that
+/// followed, removing the tail the subscribe had just installed.
+#[derive(Default)]
+struct TailOrder {
+    /// The newest change of each session, cancelled when it ends.
+    newest: HashMap<SessionId, CancellationToken>,
+}
+
+impl TailOrder {
+    /// Takes `incoming`'s place after the session's earlier tail changes,
+    /// in the order the requests were read. The token opens once the change
+    /// before it has ended; the guard ends this one when dropped. Both are
+    /// `None` for a message that changes no tail.
+    fn reserve(&mut self, incoming: &Incoming) -> (Option<CancellationToken>, Option<DropGuard>) {
+        let (Incoming::Request { method, params, .. } | Incoming::Notification { method, params }) =
+            incoming;
+        if !matches!(
+            method.as_str(),
+            "event.subscribe" | cookie_agent_protocol::EVENT_UNSUBSCRIBE_METHOD
+        ) {
+            return (None, None);
+        }
+        // Params without a session fail when decoded, and change nothing.
+        let Some(session) = params
+            .as_ref()
+            .and_then(|params| params.get("session"))
+            .and_then(|session| SessionId::deserialize(session).ok())
+        else {
+            return (None, None);
+        };
+        // Ended changes go here, so the map holds only those in flight.
+        self.newest.retain(|_, done| !done.is_cancelled());
+        let done = CancellationToken::new();
+        let before = self.newest.insert(session, done.clone());
+        (before, Some(done.drop_guard()))
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 async fn serve_within<T, S>(
     gate: Gate<S>,
@@ -1722,6 +1762,7 @@ where
     let context = ServerContext::new(outbound, shutdown, guard.clone());
     let _guard = ConnectionShutdown(context.shutdown());
     let in_flight = Arc::new(Semaphore::new(MAX_IN_FLIGHT_REQUESTS));
+    let mut tail_order = TailOrder::default();
     let mut permit = None;
     let mut handshaken = false;
     // The phase last sent, when the status may go next, and whether a
@@ -1873,10 +1914,20 @@ where
                 let permit = permit.take();
                 let (request_context, response_sent) = context.for_request();
                 let guard = guard.clone();
+                // Reserved here, not in the task, so scheduling cannot reorder it.
+                let (before, tail_done) = tail_order.reserve(&incoming);
                 tokio::spawn(async move {
                     let _permit = permit;
+                    // Lets the session's next tail change start, on every exit.
+                    let _tail_done = tail_done;
                     // Opens the notification gate on every exit, a panic included.
                     let _response_sent = response_sent.drop_guard();
+                    if let Some(before) = before {
+                        tokio::select! {
+                            () = request_context.shutdown.cancelled() => return,
+                            () = before.cancelled() => {}
+                        }
+                    }
                     let response = match admitted(guard.as_deref(), &incoming).await {
                         Admitted::Yes => handle(server.as_ref(), incoming, &request_context).await,
                         Admitted::No(response) => response,
