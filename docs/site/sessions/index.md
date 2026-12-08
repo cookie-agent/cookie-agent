@@ -157,7 +157,7 @@ removed delegations are deleted, together with their own subagents; a revert
 that would delete a running subagent is refused. A revert cannot be undone:
 fork first to keep the current branch.
 
-The clients revert, and fork, at three points:
+The clients revert, and fork, at these points:
 
 - **A user message.** The cut falls just before the message: the run it
   started goes, so the session ends with the reply before it, and the
@@ -169,6 +169,11 @@ The clients revert, and fork, at three points:
   that started before the next run. Settings changed after the reply, such
   as the model, the permission mode, or the tool groups, stay. The last reply has nothing
   after it to revert; a fork there copies the whole session.
+- **A text the agent wrote inside a finished run** (web client only),
+  before its reply, such as between tool calls. The cut keeps the text
+  and the rest of the model turn that wrote it, and drops what came
+  after; the run ends there as interrupted, and so do the tool calls that
+  turn asked for.
 - **A compaction.** The revert drops the compaction, cutting where the
   input it summarized ended, so the model reads the full conversation
   again. A compaction inside a run cuts into the run, which closes as
@@ -177,7 +182,8 @@ The clients revert, and fork, at three points:
 In the TUI, click a past user message, or the `⋯` that ends a reply's
 footer, choose **Revert** or **Fork**, and confirm it; a compaction's
 row ends in a `[revert]` button. In the web client, icons under each
-message and finished reply copy, revert, and fork, a revert or a fork after
+message, finished reply, and text of the agent's in a finished run copy,
+revert, and fork, a revert or a fork after
 asking (on a touch screen, a long press on a message or a reply's **⋯**
 opens them as a menu), and a compaction's row has a **Revert** button.
 

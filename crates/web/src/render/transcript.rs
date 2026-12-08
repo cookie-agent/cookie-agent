@@ -532,6 +532,12 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
             .map(|point| point.revertible())
             .hash(&mut hasher);
         (pass.latest_reply == Some(*id)).hash(&mut hasher);
+        // Its texts are points to revert or fork at once its run finished.
+        view.state
+            .assistant_runs
+            .get(id)
+            .is_some_and(|run| view.state.run_finishes.contains_key(run))
+            .hash(&mut hasher);
         view.state
             .interrupted_assistant_items
             .contains(id)
@@ -679,8 +685,8 @@ fn item_html_in(
                     &format!("data-seq=\"{seq}\""),
                     "-mr-1 justify-end",
                     latest_user == Some(*seq),
+                    Some(("Copy message", true)),
                     [
-                        ("Copy message", true),
                         ("Revert to before this message, then edit it", true),
                         ("Edit in a new session from here", true),
                     ],
@@ -1546,13 +1552,17 @@ fn reply_parts(
                 && transcript_mode::no_reply_note(pass.view.state, item_id, *id, markdown.as_str())
                     .is_none()
             {
-                // Its HTML depends on the IDs alone: drawn once, and kept.
-                let key = foldhash::fast::FixedState::default().hash_one((10u8, item_id, *id));
+                // Its HTML depends on the IDs and whether the text is a
+                // point to revert or fork at: drawn once, and kept.
+                let cut = pass.view.state.text_point(item_id, *id).is_some();
+                let key = foldhash::fast::FixedState::default().hash_one((10u8, item_id, *id, cut));
                 let html = used
                     .get(&key)
                     .or_else(|| cache.parts.get(&key))
                     .cloned()
-                    .unwrap_or_else(|| PartHtml::Html(Arc::from(text_copy_html(item_id, *id))));
+                    .unwrap_or_else(|| {
+                        PartHtml::Html(Arc::from(text_actions_html(item_id, *id, cut)))
+                    });
                 used.insert(key, html.clone());
                 keys.push(key);
                 parts.push((
@@ -1910,8 +1920,9 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
             &format!("data-item=\"{item_id}\""),
             "-ml-1.5",
             latest,
+            // A silent reply has nothing to copy.
+            (!silent_reply(state, item_id)).then_some(("Copy reply", true)),
             [
-                ("Copy reply", true),
                 (
                     if revertible {
                         "Revert to the end of this reply"
@@ -1924,6 +1935,28 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
             ],
         ),
     ))
+}
+
+/// Whether the reply that ends with the assistant block `item_id` is a
+/// silent one: its last text shows as a silent reply's row.
+fn silent_reply(state: &SessionState, item_id: u64) -> bool {
+    state
+        .transcript
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            TranscriptItem::Assistant { id, children, .. } if *id == item_id => {
+                children.iter().rev().find_map(|child| match child {
+                    AssistantChild::Text { id, markdown, .. } => Some(
+                        transcript_mode::no_reply_note(state, item_id, *id, markdown.as_str())
+                            .is_some(),
+                    ),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 /// Whether the text `children[index]` of the assistant block `item_id`
@@ -1942,11 +1975,40 @@ fn copy_icon(
     !(footer && last_text == Some(index) && state.reply_point(item_id).is_some())
 }
 
-/// The copy icon under an assistant text, `text` of the block `item_id`.
-fn text_copy_html(item_id: u64, text: u64) -> String {
+/// The icons under an assistant text, `text` of the block `item_id`: copy,
+/// and when it is a point of a finished run (`cut`), revert and fork.
+fn text_actions_html(item_id: u64, text: u64, cut: bool) -> String {
+    let target = format!("data-item=\"{item_id}\" data-text=\"{text}\"");
+    let mut icons = action_button(
+        "text-copy",
+        &target,
+        icondata::LuCopy,
+        ("Copy this text", true),
+    );
+    if cut {
+        icons.push_str(&action_button(
+            "text-revert",
+            &target,
+            icondata::LuRotateCcw,
+            ("Revert to this message", true),
+        ));
+        icons.push_str(&action_button(
+            "text-fork",
+            &target,
+            icondata::LuGitBranch,
+            ("Fork a new session from this message", true),
+        ));
+    }
+    format!("<div class=\"-ml-1.5 flex items-center gap-0.5\" data-text-actions>{icons}</div>")
+}
+
+/// An icon under a message or a text that runs `action` on what `target`'s
+/// attributes name, with its tooltip and whether it is enabled.
+fn action_button(action: &str, target: &str, icon: Icon, (tip, enabled): (&str, bool)) -> String {
     format!(
-        "<div class=\"-ml-1.5 flex\" data-text-actions><button type=\"button\" data-action=\"text-copy\" data-item=\"{item_id}\" data-text=\"{text}\" aria-label=\"Copy this text\" title=\"Copy this text\" class=\"hit-area inline-flex h-7 min-w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press\">{}</button></div>",
-        svg(icondata::LuCopy, ""),
+        "<button type=\"button\" data-action=\"{action}\" {target} aria-label=\"{tip}\" title=\"{tip}\"{} class=\"hit-area inline-flex h-7 min-w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted\">{}</button>",
+        if enabled { "" } else { " disabled" },
+        svg(icon, ""),
     )
 }
 
@@ -1978,26 +2040,25 @@ pub fn sent_text(at: jiff::Timestamp, now: jiff::Timestamp) -> String {
 
 /// The copy, revert, and fork icons under a user message or a reply
 /// (`kind`: `message` or `reply`, their `data-action` prefix), each with
-/// its tooltip and whether it is enabled. `target` names what they act on
-/// as attributes; `latest` marks the newest message's or reply's.
+/// its tooltip and whether it is enabled; no copy icon when `copy` is
+/// `None`. `target` names what they act on as attributes; `latest` marks
+/// the newest message's or reply's.
 fn point_actions_html(
     kind: &str,
     target: &str,
     class: &str,
     latest: bool,
-    [copy, revert, fork]: [(&str, bool); 3],
+    copy: Option<(&str, bool)>,
+    [revert, fork]: [(&str, bool); 2],
 ) -> String {
-    let button = |action: &str, icon: Icon, (tip, enabled): (&str, bool)| {
-        format!(
-            "<button type=\"button\" data-action=\"{kind}-{action}\" {target} aria-label=\"{tip}\" title=\"{tip}\"{} class=\"hit-area inline-flex h-7 min-w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted\">{}</button>",
-            if enabled { "" } else { " disabled" },
-            svg(icon, ""),
-        )
+    let button = |action: &str, icon: Icon, tip: (&str, bool)| {
+        action_button(&format!("{kind}-{action}"), target, icon, tip)
     };
     format!(
         "<div class=\"mt-0.5 flex items-center gap-0.5 {class}\" data-message-actions{}>{}{}{}</div>",
         if latest { " data-latest" } else { "" },
-        button("copy", icondata::LuCopy, copy),
+        copy.map(|copy| button("copy", icondata::LuCopy, copy))
+            .unwrap_or_default(),
         button("revert", icondata::LuRotateCcw, revert),
         button("fork", icondata::LuGitBranch, fork),
     )

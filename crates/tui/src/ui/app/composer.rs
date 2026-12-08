@@ -1144,6 +1144,12 @@ impl App {
                      message, and its text goes into that session's composer so you can \
                      edit and resend. This session stays as it is.",
                 ),
+                CutPoint::Text { .. } if fork => (
+                    "Fork a new session from this message?",
+                    "A new session starts with the conversation up to this message, \
+                     where its turn ends as interrupted, and opens. This session stays \
+                     as it is.",
+                ),
                 _ if fork => (
                     "Fork a new session from this reply?",
                     "A new session starts with the conversation up to the end of this \
@@ -1159,6 +1165,12 @@ impl App {
                     "Revert to the end of this reply?",
                     "Everything after this reply will be removed from the conversation. \
                      To keep both versions, fork instead.",
+                ),
+                CutPoint::Text { .. } => (
+                    "Revert to this message?",
+                    "Everything after this message will be removed from the \
+                     conversation, and its turn ends here as interrupted. To keep both \
+                     versions, fork instead.",
                 ),
                 CutPoint::Compaction { .. } => (
                     "Revert to before this compaction?",

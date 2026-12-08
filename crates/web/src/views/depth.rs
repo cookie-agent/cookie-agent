@@ -1014,6 +1014,10 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                     "Edit this message in a new session?",
                     "A new session starts with the conversation up to before this message, and its text goes into that session's composer so you can edit and resend. This session stays as it is.",
                 ),
+                CutPoint::Text { .. } => (
+                    "Fork a new session from this message?",
+                    "A new session starts with the conversation up to this message, where its turn ends as interrupted, and opens. This session stays as it is.",
+                ),
                 _ => (
                     "Fork a new session from this reply?",
                     "A new session starts with the conversation up to the end of this reply, and opens. This session stays as it is.",
@@ -1043,6 +1047,10 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                     "Revert to the end of this reply?",
                     "Everything after this reply will be removed from the conversation. To keep both versions, fork instead.",
                 ),
+                CutPoint::Text { .. } => (
+                    "Revert to this message?",
+                    "Everything after this message will be removed from the conversation, and its turn ends here as interrupted. To keep both versions, fork instead.",
+                ),
                 CutPoint::Compaction { .. } => (
                     "Revert to before this compaction?",
                     "The compaction and everything after it will be removed from the conversation, and the model reads the conversation it summarized again.",
@@ -1066,10 +1074,16 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
             let user = matches!(point, CutPoint::UserMessage { .. });
             let revertible = point.revertible();
             let forkable = point.forkable();
+            let text_point = matches!(point, CutPoint::Text { .. });
             let (revert_note, fork_note) = if user {
                 (
                     "remove this message and every later turn; edit and resend it",
                     "edit in a fork: a new session up to before this message, its text in the composer",
+                )
+            } else if text_point {
+                (
+                    "remove everything after this message; its turn ends here",
+                    "a new session with the conversation up to this message",
                 )
             } else {
                 (
@@ -1085,6 +1099,15 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                             "Copy"
                         </span>
                         <span class=format!("pl-6 {NOTE}")>"copy the message text"</span>
+                    </button>
+                </Show>
+                <Show when=move || text_point>
+                    <button type="button" id="text-copy" class=ROW on:click=move |_| workspace.copy_menu_text()>
+                        <span class="flex items-center gap-2 text-sm font-bold">
+                            <Glyph icon=icondata::LuCopy />
+                            "Copy"
+                        </span>
+                        <span class=format!("pl-6 {NOTE}")>"copy the text as the model wrote it"</span>
                     </button>
                 </Show>
                 <Show when=move || writable>
@@ -1110,7 +1133,12 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
             }
                 .into_any()
         };
-        let text = point.text().filter(|_| !direct).map(str::to_owned);
+        // A text's menu shows the text, as a message's does.
+        let text = point
+            .text()
+            .map(str::to_owned)
+            .or_else(|| workspace.text_menu.get())
+            .filter(|_| !direct);
         let info = menu.info.clone().filter(|_| !direct);
         view! {
             {info.map(|info| view! { <p class=format!("tabular-nums {NOTE}") data-menu-info>{info}</p> })}

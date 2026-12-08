@@ -27,6 +27,10 @@ pub enum CutPoint {
     /// after ([`SessionState::reply_cut`]). `at_tip` when nothing came
     /// after, so there is nothing to revert.
     ReplyEnd { through_seq: u64, at_tip: bool },
+    /// A text the agent wrote inside a finished run, before its reply: a
+    /// revert or fork keeps it, with the rest of the model turn that wrote
+    /// it, and drops what came after; the run ends there as interrupted.
+    Text { through_seq: u64 },
     /// A compaction: a revert through `through_seq`
     /// ([`before_compaction`]) drops it.
     Compaction { through_seq: u64 },
@@ -38,7 +42,7 @@ impl CutPoint {
     pub fn through_seq(&self) -> u64 {
         match self {
             Self::UserMessage { seq, .. } => before_user_message(*seq),
-            Self::ReplyEnd { through_seq, .. } => *through_seq,
+            Self::ReplyEnd { through_seq, .. } | Self::Text { through_seq } => *through_seq,
             Self::Compaction { through_seq } => *through_seq,
         }
     }
@@ -48,7 +52,7 @@ impl CutPoint {
     pub fn text(&self) -> Option<&str> {
         match self {
             Self::UserMessage { text, .. } => Some(text),
-            Self::ReplyEnd { .. } | Self::Compaction { .. } => None,
+            Self::ReplyEnd { .. } | Self::Text { .. } | Self::Compaction { .. } => None,
         }
     }
 
@@ -140,6 +144,17 @@ impl SessionState {
                 through_seq,
                 at_tip: through_seq >= self.last_seq,
             })
+    }
+
+    /// The [`CutPoint::Text`] of the text `text_id` of the assistant block
+    /// `item_id`: the end of the model turn that wrote it, once its run
+    /// finished. `None` for a text not committed yet.
+    #[must_use]
+    pub fn text_point(&self, item_id: u64, text_id: u64) -> Option<CutPoint> {
+        let run = self.assistant_runs.get(&item_id)?;
+        let finished = *self.run_finishes.get(run)?;
+        let through_seq = *self.text_commits.get(&text_id)?;
+        (through_seq < finished).then_some(CutPoint::Text { through_seq })
     }
 
     /// The last block of the finished reply the assistant block `item_id`

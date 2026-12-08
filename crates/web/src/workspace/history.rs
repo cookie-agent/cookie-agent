@@ -150,9 +150,39 @@ impl Workspace {
             self.status.set("the text is no longer shown".into());
             return;
         };
-        self.user_menu.set(None);
+        // A text of a finished run is also a point to revert or fork at.
+        match self.text_point(item_id, text) {
+            Some((session_id, point)) => self.open_point_menu(session_id, point, None, None),
+            None => {
+                self.user_menu.set(None);
+                self.panel.set(Some(Panel::Message));
+            }
+        }
         self.text_menu.set(Some(markdown));
-        self.panel.set(Some(Panel::Message));
+    }
+
+    /// The point of the text `text` of the viewed session's assistant block
+    /// `item_id`, once its run finished.
+    fn text_point(self, item_id: u64, text: u64) -> Option<(SessionId, CutPoint)> {
+        let session_id = self.selected.get_untracked()?;
+        let point = self.store.with_value(|store| {
+            store
+                .sessions
+                .get(&session_id)
+                .and_then(|state| state.text_point(item_id, text))
+        })?;
+        Some((session_id, point))
+    }
+
+    /// Runs a revert or fork icon under the text `text` of the viewed
+    /// session's assistant block `item_id`, asking at the icon (`anchor`).
+    pub fn text_action(self, item_id: u64, text: u64, action: PointAction, anchor: MenuAnchor) {
+        let Some((session_id, point)) = self.text_point(item_id, text) else {
+            self.status
+                .set("message is no longer in the visible branch".into());
+            return;
+        };
+        self.point_action(session_id, point, action, anchor);
     }
 
     /// Copies the text of the open text menu.

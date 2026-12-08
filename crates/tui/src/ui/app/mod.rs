@@ -284,6 +284,7 @@ pub(super) fn menu_actions(point: &CutPoint) -> Vec<(MenuAction, &'static str)> 
                     "roll back to before this message; its text returns to the composer"
                 }
                 CutPoint::ReplyEnd { .. } => "roll back to the end of this reply",
+                CutPoint::Text { .. } => "roll back to this message; its turn ends here",
                 CutPoint::Compaction { .. } => "roll back to before this compaction",
             },
         ));
@@ -295,6 +296,7 @@ pub(super) fn menu_actions(point: &CutPoint) -> Vec<(MenuAction, &'static str)> 
                 CutPoint::UserMessage { .. } => {
                     "edit in a fork: a new session up to before this message, its text in the composer"
                 }
+                CutPoint::Text { .. } => "a new session up to this message",
                 _ => "a new session up to the end of this reply",
             },
         ));

@@ -2922,6 +2922,28 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.reply_action(item, action, anchor);
                 }
             }
+            "text-revert" | "text-fork" => {
+                let action = if action == "text-revert" {
+                    crate::workspace::PointAction::Revert
+                } else {
+                    crate::workspace::PointAction::Fork
+                };
+                if let (Some(item), Some(text)) = (
+                    target
+                        .get_attribute("data-item")
+                        .and_then(|item| item.parse().ok()),
+                    target
+                        .get_attribute("data-text")
+                        .and_then(|text| text.parse().ok()),
+                ) {
+                    workspace.text_action(
+                        item,
+                        text,
+                        action,
+                        crate::workspace::MenuAnchor::of(&target),
+                    );
+                }
+            }
             "text-copy" => {
                 if let (Some(item), Some(text)) = (
                     target
@@ -3729,9 +3751,9 @@ fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blo
     }
 }
 
-/// Shows the icons under the message or reply a mouse or pen is over (the
-/// class `pointer-over` on its row, which style/main.css follows), and
-/// under no other.
+/// Shows the icons under the message, reply, or text a mouse or pen is
+/// over (the class `pointer-over` on what holds them, which
+/// style/main.css follows), and under no other.
 fn mark_message_row(
     event: &ev::PointerEvent,
     marked: StoredValue<Option<web_sys::Element>, LocalStorage>,
@@ -3745,16 +3767,56 @@ fn mark_message_row(
     else {
         return;
     };
-    let row = target.closest(".transcript-item").ok().flatten();
-    // Only the row marked before can show its icons: no other is looked for.
-    if !marked.with_value(|marked| *marked == row) {
+    let scope = hover_scope(&target);
+    // Only the scope marked before can show its icons: no other is looked
+    // for.
+    if !marked.with_value(|marked| *marked == scope) {
         unmark_message_row(marked);
     }
-    // Again on the same row too: a redraw of it may have dropped the class.
-    if let Some(row) = &row {
-        let _ = row.class_list().add_1("pointer-over");
+    // Again on the same scope too: a redraw of it may have dropped the
+    // class.
+    if let Some(scope) = &scope {
+        let _ = scope.class_list().add_1("pointer-over");
     }
-    marked.set_value(row);
+    marked.set_value(scope);
+}
+
+/// What holds the icons the pointer on `target` shows. Inside an agent's
+/// block, each text has its own: a text's icons are in the part after it,
+/// and the reply's last text and footer show the footer's. A tool call,
+/// thinking, or a work row shows none. Any other row shows its own.
+fn hover_scope(target: &web_sys::Element) -> Option<web_sys::Element> {
+    let row = target.closest(".transcript-item").ok().flatten()?;
+    let Some(part) = target.closest("[data-part]").ok().flatten() else {
+        return Some(row);
+    };
+    let holds = |part: &web_sys::Element| {
+        part.query_selector(":scope > :is([data-text-actions], [data-reply-footer])")
+            .ok()
+            .flatten()
+            .is_some()
+    };
+    if holds(&part) {
+        return Some(part);
+    }
+    if !part.class_list().contains("markdown") {
+        return None;
+    }
+    if let Some(next) = part.next_element_sibling()
+        && next
+            .query_selector(":scope > [data-text-actions]")
+            .ok()
+            .flatten()
+            .is_some()
+    {
+        return Some(next);
+    }
+    row.query_selector("[data-reply-footer]")
+        .ok()
+        .flatten()?
+        .closest("[data-part]")
+        .ok()
+        .flatten()
 }
 
 /// Hides the icons of the row the pointer was over.
@@ -5123,6 +5185,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                     Some(cookie_agent_client_state::cut_points::CutPoint::Compaction {
                         ..
                     }) => "Compaction",
+                    Some(cookie_agent_client_state::cut_points::CutPoint::Text { .. }) => "Text",
                     None if workspace.text_menu.with(Option::is_some) => "Text",
                     _ => "Message",
                 })

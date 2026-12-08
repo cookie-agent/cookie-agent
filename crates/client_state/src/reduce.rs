@@ -2815,6 +2815,7 @@ pub(super) fn rebuild_committed_children(
             state
                 .text_parts
                 .insert(*id, (model_turn_seq, content_index));
+            state.text_commits.insert(*id, sequence);
         }
     }
     if let Some(TranscriptItem::Assistant {

@@ -1493,6 +1493,10 @@ pub struct SessionState {
     /// `model_turn_seq` and `content_index`, by the child's ID, which its
     /// attachments are keyed by.
     pub text_parts: HashMap<u64, (u64, u32)>,
+    /// The `model_turn_committed` each committed text child came with, by
+    /// the child's ID: where a revert or fork that keeps the text cuts
+    /// ([`SessionState::text_point`]).
+    pub text_commits: HashMap<u64, u64>,
     /// The attachments of each text part (`<attach …/>` tags), by the
     /// part's `model_turn_seq` and `content_index`, then by the tag's
     /// ordinal: each as its latest `assistant_attachment` says.

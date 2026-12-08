@@ -119,11 +119,12 @@ html.dark {
   right: -0.5rem;
 }
 
-/* The copy, revert, and fork icons under a user message or a reply, the
-   copy icon under any other text of the agent's, when a message was sent,
-   and a reply's speed, context, and cost show only while a mouse or pen is
-   over its row (the page marks it `pointer-over`) or the keyboard is in
-   it; their room stays, so nothing moves. A touch screen shows none of
+/* The copy, revert, and fork icons under a user message, a reply, or any
+   other text of the agent's, when a message was sent, and a reply's speed,
+   context, and cost show only while a mouse or pen is over it (the page
+   marks what holds them `pointer-over`: a message's row, a text's icons,
+   a reply's footer) or the keyboard is in that; their room stays, so
+   nothing moves. A touch screen shows none of
    them: a long press on a message's bubble or a reply's text opens a menu
    with the same actions and the time and metrics, and one on any other
    text of the agent's, a menu that copies it, without the browser's
@@ -135,8 +136,9 @@ html.dark {
   opacity: 0;
   transition: opacity 120ms;
 }
-.transcript-item.pointer-over :is([data-message-actions], [data-text-actions], [data-hover-only]),
-.transcript-item:focus-within :is([data-message-actions], [data-text-actions], [data-hover-only]) {
+.pointer-over :is([data-message-actions], [data-text-actions], [data-hover-only]),
+.user-row:focus-within :is([data-message-actions], [data-hover-only]),
+[data-part]:focus-within :is([data-message-actions], [data-text-actions], [data-hover-only]) {
   opacity: 1;
 }
 #transcript[data-read-only] :is([data-action$="-revert"], [data-action$="-fork"]) {

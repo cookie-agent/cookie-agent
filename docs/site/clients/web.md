@@ -694,11 +694,17 @@ buttons.
   - **A finished reply** has the same icons under its footer: **copy** the
     reply's text, **revert** to the end of the reply (every later turn is
     removed; the last reply has nothing after it), or **fork** a new
-    session that ends with it. Every other text the agent wrote (between
-    its tool calls, or while its run goes on) has a **copy** icon of its
-    own, which copies that text as the model wrote it.
-  - The icons show only while the mouse is over the message or reply (or
-    the keyboard is in it). A revert or a fork asks first, in a popover at
+    session that ends with it; a [silent reply](../specs/silent-replies.md)
+    has no **copy**. Every other text the agent wrote (between its tool
+    calls, or while its run goes on) has a **copy** icon of its own, which
+    copies that text as the model wrote it. Once the run finished, it also
+    has **revert** and **fork**: they keep the conversation up to that
+    text, with the rest of the model turn that wrote it, and the turn ends
+    there as interrupted.
+  - The icons show only while the mouse is over the message, the reply,
+    or the text they belong to (or the keyboard is in it): a text between
+    tool calls shows its own, and the reply's last text shows the reply's.
+    A revert or a fork asks first, in a popover at
     its icon; a revert is refused when another client added to the session
     since. A **compaction** row's **Revert** reverts to before the
     compaction. A session another client owns offers no revert or fork. A
@@ -706,7 +712,8 @@ buttons.
     message or a finished reply's text (about half a second; moving or
     scrolling cancels it) opens the same actions in a menu, with when it
     was sent and a reply's metrics, and one on any other text of the
-    agent's opens a menu that copies that text. Reply text is not
+    agent's opens a menu that copies that text, and reverts or forks at it
+    once the run finished. Reply text is not
     selectable there; the menu's **copy** takes the whole reply. See
     [Revert](../sessions/index.md#revert).
 - **An ACP agent's commands.** In a session of an
