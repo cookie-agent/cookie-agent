@@ -308,6 +308,9 @@ pub struct Workspace {
     /// nothing of its own and lists the days up to it instead.
     pub session_rollback: RwSignal<Option<jiff::Timestamp>>,
     pub user_menu: RwSignal<Option<UserMenu>>,
+    /// The text a touch screen's long press on an agent's text opened its
+    /// menu on, to copy.
+    pub text_menu: RwSignal<Option<String>>,
     pub goal_draft: RwSignal<String>,
     pub skills: RwSignal<Option<Result<Vec<cookie_agent_protocol::SkillDescriptor>, String>>>,
     /// The viewed session's tool groups and skills with their states
@@ -796,6 +799,7 @@ impl Workspace {
             has_older_sessions: RwSignal::new(false),
             session_rollback: RwSignal::new(None),
             user_menu: RwSignal::new(None),
+            text_menu: RwSignal::new(None),
             goal_draft: RwSignal::new(String::new()),
             skills: RwSignal::new(None),
             session_tools: RwSignal::new(None),
@@ -1938,6 +1942,7 @@ impl Workspace {
         self.view.set(crate::layout::View::Chat);
         self.usage.set(None);
         self.user_menu.set(None);
+        self.text_menu.set(None);
         let generation = self.begin_ownership_classification(session_id);
         let connection = self.connection.get_value();
         // A root still being asked for is recorded once the daemon

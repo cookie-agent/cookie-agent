@@ -986,7 +986,21 @@ pub fn permissions_sheet(workspace: Workspace) -> impl IntoView {
 pub fn message_sheet(workspace: Workspace) -> impl IntoView {
     move || {
         let Some(menu) = workspace.user_menu.get() else {
-            return ().into_any();
+            // A long press on an agent's text: its text, to copy.
+            return match workspace.text_menu.get() {
+                Some(text) => view! {
+                    <textarea id="message-text" readonly rows="4" class=FIELD>{text}</textarea>
+                    <button type="button" id="text-copy" class=ROW on:click=move |_| workspace.copy_menu_text()>
+                        <span class="flex items-center gap-2 text-sm font-bold">
+                            <Glyph icon=icondata::LuCopy />
+                            "Copy"
+                        </span>
+                        <span class=format!("pl-6 {NOTE}")>"copy the text as the model wrote it"</span>
+                    </button>
+                }
+                .into_any(),
+                None => ().into_any(),
+            };
         };
         let writable = workspace.writable();
         let guest = workspace.is_guest();
@@ -1097,7 +1111,9 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                 .into_any()
         };
         let text = point.text().filter(|_| !direct).map(str::to_owned);
+        let info = menu.info.clone().filter(|_| !direct);
         view! {
+            {info.map(|info| view! { <p class=format!("tabular-nums {NOTE}") data-menu-info>{info}</p> })}
             {text.map(|text| view! {
                 <textarea id="message-text" readonly rows="4" class=FIELD>{text}</textarea>
             })}

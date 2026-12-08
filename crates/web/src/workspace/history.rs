@@ -24,6 +24,9 @@ pub struct UserMenu {
     /// at it, as a popover, and backing out closes it. `None` for the
     /// menu, and for a phone.
     pub anchor: Option<MenuAnchor>,
+    /// When the message was sent, and a reply's speed, context, and cost,
+    /// which a touch screen's menu shows in place of the hover's.
+    pub info: Option<String>,
 }
 
 /// What a menu asks to confirm before it runs.
@@ -93,7 +96,70 @@ impl Workspace {
                 .set("message is no longer in the visible branch".into());
             return;
         };
+        let info = self.store.with_value(|store| {
+            let state = store.sessions.get(&session_id)?;
+            let id = state.transcript.iter().find_map(|item| match item {
+                TranscriptItem::User { id, seq: at, .. } if *at == seq => Some(*id),
+                _ => None,
+            })?;
+            state
+                .item_time(id)
+                .map(|at| crate::render::transcript::sent_text(at, jiff::Timestamp::now()))
+        });
         self.open_point_menu(session_id, CutPoint::UserMessage { seq, text }, None, None);
+        self.set_menu_info(info);
+    }
+
+    /// Puts `info` on the menu just opened.
+    fn set_menu_info(self, info: Option<String>) {
+        self.user_menu.update(|menu| {
+            if let Some(menu) = menu {
+                menu.info = info;
+            }
+        });
+    }
+
+    /// The text `text` of the viewed session's assistant block `item_id`,
+    /// as the model wrote it.
+    fn assistant_text(self, item_id: u64, text: u64) -> Option<String> {
+        let session_id = self.selected.get_untracked()?;
+        self.store.with_value(|store| {
+            store.sessions.get(&session_id).and_then(|state| {
+                state.transcript.iter().find_map(|item| match item {
+                    TranscriptItem::Assistant { id, children, .. } if *id == item_id => {
+                        children.iter().find_map(|child| match child {
+                            cookie_agent_client_state::AssistantChild::Text {
+                                id,
+                                markdown,
+                                ..
+                            } if *id == text => Some(markdown.as_str().to_owned()),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+            })
+        })
+    }
+
+    /// Opens the menu that copies the text `text` of the viewed session's
+    /// assistant block `item_id`, which a touch screen's long press on it
+    /// opens.
+    pub fn open_text_menu(self, item_id: u64, text: u64) {
+        let Some(markdown) = self.assistant_text(item_id, text) else {
+            self.status.set("the text is no longer shown".into());
+            return;
+        };
+        self.user_menu.set(None);
+        self.text_menu.set(Some(markdown));
+        self.panel.set(Some(Panel::Message));
+    }
+
+    /// Copies the text of the open text menu.
+    pub fn copy_menu_text(self) {
+        if let Some(text) = self.text_menu.get_untracked() {
+            self.copy_text(text, "text copied");
+        }
     }
 
     /// The point of the viewed session's user message `seq`, with its
@@ -158,27 +224,7 @@ impl Workspace {
     /// Copies the text `text` of the viewed session's assistant block
     /// `item_id`, as the model wrote it.
     pub fn copy_assistant_text(self, item_id: u64, text: u64) {
-        let Some(session_id) = self.selected.get_untracked() else {
-            return;
-        };
-        let markdown = self.store.with_value(|store| {
-            store.sessions.get(&session_id).and_then(|state| {
-                state.transcript.iter().find_map(|item| match item {
-                    TranscriptItem::Assistant { id, children, .. } if *id == item_id => {
-                        children.iter().find_map(|child| match child {
-                            cookie_agent_client_state::AssistantChild::Text {
-                                id,
-                                markdown,
-                                ..
-                            } if *id == text => Some(markdown.as_str().to_owned()),
-                            _ => None,
-                        })
-                    }
-                    _ => None,
-                })
-            })
-        });
-        match markdown {
+        match self.assistant_text(item_id, text) {
             Some(markdown) => self.copy_text(markdown, "text copied"),
             None => self.status.set("the text is no longer shown".into()),
         }
@@ -238,7 +284,21 @@ impl Workspace {
                 .set("reply is no longer in the visible branch".into());
             return;
         };
+        let info = self.store.with_value(|store| {
+            let state = store.sessions.get(&session_id)?;
+            let parts = [
+                state
+                    .item_time(item_id)
+                    .map(|at| crate::render::transcript::sent_text(at, jiff::Timestamp::now())),
+                cookie_agent_client_state::reply::assistant_footer(state, item_id),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+            (!parts.is_empty()).then(|| parts.join(" · "))
+        });
         self.open_point_menu(session_id, point, None, None);
+        self.set_menu_info(info);
     }
 
     /// Asks, at its button (`anchor`), before reverting the viewed session
@@ -273,7 +333,9 @@ impl Workspace {
             point,
             confirming,
             anchor,
+            info: None,
         }));
+        self.text_menu.set(None);
         self.panel.set(Some(Panel::Message));
     }
 

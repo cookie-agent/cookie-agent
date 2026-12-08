@@ -3771,6 +3771,8 @@ enum Pressed {
     Message(u64),
     /// A finished reply's text or footer, by the reply's last block.
     Reply(u64),
+    /// Any other text of the agent's, by its block and its ID.
+    Text(u64, u64),
 }
 
 /// A touch held on a user message's bubble or a finished reply's text:
@@ -3809,6 +3811,7 @@ impl MessagePress {
                     match on {
                         Pressed::Message(seq) => self.workspace.open_user_menu(seq),
                         Pressed::Reply(block) => self.workspace.open_reply_menu(block),
+                        Pressed::Text(block, text) => self.workspace.open_text_menu(block, text),
                     }
                 }
             },
@@ -3844,7 +3847,18 @@ impl MessagePress {
                 .ok()
                 .map(Pressed::Message);
         }
-        let block = closest(".markdown[data-part], [data-reply-footer]")?
+        let part = closest(".markdown[data-part], [data-reply-footer]")?;
+        // A text with a copy icon of its own is not the reply's: its menu
+        // copies it.
+        if let Some(copy) = part.next_element_sibling().and_then(|next| {
+            next.query_selector(":scope > [data-text-actions] > [data-action=text-copy]")
+                .ok()
+                .flatten()
+        }) {
+            let id = |name: &str| copy.get_attribute(name)?.parse().ok();
+            return Some(Pressed::Text(id("data-item")?, id("data-text")?));
+        }
+        let block = part
             .closest("[data-reply-block]")
             .ok()
             .flatten()?
@@ -5109,6 +5123,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                     Some(cookie_agent_client_state::cut_points::CutPoint::Compaction {
                         ..
                     }) => "Compaction",
+                    None if workspace.text_menu.with(Option::is_some) => "Text",
                     _ => "Message",
                 })
         }

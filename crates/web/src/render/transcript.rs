@@ -612,7 +612,9 @@ fn item_html_in(
             failed,
             ..
         } => history_html(*before, *skipped, *loading, failed.as_deref()),
-        TranscriptItem::User { markdown, seq, .. } => {
+        TranscriptItem::User {
+            id, markdown, seq, ..
+        } => {
             // Its files are cards under the bubble, as a reply's
             // attachments are; the bubble's text no longer names them.
             let files = view
@@ -653,7 +655,16 @@ fn item_html_in(
                 // Under the bubble, its icons, which show while a mouse is
                 // over the row (style/main.css) and keep their room; a
                 // touch screen long-presses the bubble instead.
-                "<div class=\"user-row flex flex-col items-end\" data-seq=\"{seq}\">{guest}{thread}<div class=\"user-message ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\" data-seq=\"{seq}\">{bubble}{files}</div>{}</div>",
+                // When it was sent shows beside them, only while the mouse
+                // is over it.
+                "<div class=\"user-row flex flex-col items-end\" data-seq=\"{seq}\">{guest}{thread}<div class=\"user-message ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\" data-seq=\"{seq}\">{bubble}{files}</div><div class=\"flex items-center gap-2\">{}{}</div></div>",
+                view.state
+                    .item_time(*id)
+                    .map(|at| format!(
+                        "<span class=\"mt-0.5 text-xs text-faint tabular-nums\" data-hover-only>{}</span>",
+                        sent_html(at, jiff::Timestamp::now())
+                    ))
+                    .unwrap_or_default(),
                 point_actions_html(
                     "message",
                     &format!("data-seq=\"{seq}\""),
@@ -1833,18 +1844,34 @@ fn agent_header_html(header: &str) -> String {
 /// The line that closes a reply, as the TUI's footer reads: its generation
 /// speed, the context it left, its cost, and whether it was interrupted.
 /// The last block of a finished run always has one, with the icons that
-/// copy, revert to, and fork from the reply (`latest`: the newest reply's,
-/// which always show); a touch screen long-presses the reply's text
-/// instead.
+/// copy, revert to, and fork from the reply (`latest`: the newest
+/// reply's); a touch screen long-presses the reply's text instead.
 fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option<String> {
-    let footer = cookie_agent_client_state::reply::assistant_footer(state, item_id);
+    let metrics = cookie_agent_client_state::reply::assistant_metrics(state, item_id);
+    let interrupted = state.interrupted_assistant_items.contains(&item_id);
     let point = state.reply_point(item_id);
-    if footer.is_none() && point.is_none() {
+    if metrics.is_none() && point.is_none() && !interrupted {
         return None;
     }
-    let text = footer
-        .map(|footer| format!("<span>{}</span>", escape(&footer)))
-        .unwrap_or_default();
+    // When it was written and its metrics show while the mouse is over the
+    // reply (style/main.css); an interruption always does.
+    let hover = [
+        state
+            .item_time(item_id)
+            .map(|at| sent_html(at, jiff::Timestamp::now())),
+        metrics.map(|metrics| escape(&metrics).to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let mut text = String::new();
+    if !hover.is_empty() {
+        text.push_str(&format!("<span data-hover-only>{hover}</span>"));
+    }
+    if interrupted {
+        text.push_str("<span>interrupted</span>");
+    }
     let Some(point) = point else {
         return Some(format!(
             "<div class=\"text-xs text-faint tabular-nums\" data-reply-footer>{text}</div>"
@@ -1898,10 +1925,36 @@ fn text_copy_html(item_id: u64, text: u64) -> String {
     )
 }
 
+/// When a message was sent, `at`, as of `now`: its time on the day it is,
+/// with its date before that, and the whole moment as its tooltip.
+fn sent_html(at: jiff::Timestamp, now: jiff::Timestamp) -> String {
+    format!(
+        "<time datetime=\"{at}\" title=\"{}\">{}</time>",
+        at.to_zoned(jiff::tz::TimeZone::system())
+            .strftime("%a %b %-d %Y, %H:%M:%S"),
+        sent_text(at, now),
+    )
+}
+
+/// When a message was sent, `at`, as of `now`: its time on the day it is,
+/// with its date before that.
+pub fn sent_text(at: jiff::Timestamp, now: jiff::Timestamp) -> String {
+    let zone = jiff::tz::TimeZone::system();
+    let (at, now) = (at.to_zoned(zone.clone()), now.to_zoned(zone));
+    let format = if at.date() == now.date() {
+        "%H:%M"
+    } else if at.year() == now.year() {
+        "%b %-d, %H:%M"
+    } else {
+        "%b %-d, %Y, %H:%M"
+    };
+    at.strftime(format).to_string()
+}
+
 /// The copy, revert, and fork icons under a user message or a reply
 /// (`kind`: `message` or `reply`, their `data-action` prefix), each with
 /// its tooltip and whether it is enabled. `target` names what they act on
-/// as attributes; `latest` keeps them showing.
+/// as attributes; `latest` marks the newest message's or reply's.
 fn point_actions_html(
     kind: &str,
     target: &str,
@@ -4682,7 +4735,7 @@ mod tests {
             other => panic!("no footer: {other:?}"),
         };
         assert!(
-            footer(&metrics).contains("<span>⚡ 42.1 tps · 12.5K ctx · $0.0040</span>"),
+            footer(&metrics).contains("⚡ 42.1 tps · 12.5K ctx · $0.0040</span>"),
             "{}",
             footer(&metrics)
         );
@@ -4690,7 +4743,7 @@ mod tests {
         let (interrupted_key, interrupted) = draw(&state, &mut cache);
         assert_ne!(interrupted_key, metrics_key);
         assert!(
-            footer(&interrupted).contains("$0.0040 · interrupted</span>"),
+            footer(&interrupted).contains("<span>interrupted</span>"),
             "{}",
             footer(&interrupted)
         );

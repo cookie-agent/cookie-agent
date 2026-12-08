@@ -18,6 +18,16 @@ use crate::{
 /// known end-of-turn context total and at least one timed turn with output
 /// over a positive span.
 pub fn assistant_footer(state: &SessionState, item_id: u64) -> Option<String> {
+    let mut footer = assistant_metrics(state, item_id)?;
+    if state.interrupted_assistant_items.contains(&item_id) {
+        footer.push_str(" · interrupted");
+    }
+    Some(footer)
+}
+
+/// What [`assistant_footer`] says of the block's speed, context, and cost,
+/// without whether it was interrupted.
+pub fn assistant_metrics(state: &SessionState, item_id: u64) -> Option<String> {
     let metrics = state.assistant_metrics.get(&item_id)?;
     let context_tokens = metrics.context_tokens?;
     if metrics.timed_output_tokens == 0 || metrics.generation.is_zero() {
@@ -31,9 +41,6 @@ pub fn assistant_footer(state: &SessionState, item_id: u64) -> Option<String> {
     if let Some(cost) = metrics.estimated_cost_pico_usd {
         footer.push_str(" · ");
         footer.push_str(&format_cost_usd(cost as f64 / 1_000_000_000_000.0));
-    }
-    if state.interrupted_assistant_items.contains(&item_id) {
-        footer.push_str(" · interrupted");
     }
     Some(footer)
 }

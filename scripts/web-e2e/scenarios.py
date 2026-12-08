@@ -2226,7 +2226,8 @@ def session_depth(browser):
     browser.wait("the second answer", lambda: answers(browser) >= 2)
     idle(browser, "the second run's end")
     first = browser.text("#session-title")
-    # The newest message's icons show without a hover.
+    # The newest message's icons show under the mouse.
+    hover(browser, "#transcript [data-latest] [data-action=message-fork]")
     browser.shot("message-icons")
     browser.click("#transcript [data-latest] [data-action=message-fork]")
     browser.wait("the fork guard", lambda: "new session" in browser.text("#sheet"))
@@ -2272,6 +2273,7 @@ def session_depth(browser):
     idle(browser, "the third run's end")
 
     close_sheet(browser)
+    hover(browser, "#transcript [data-latest] [data-action=message-revert]")
     browser.click("#transcript [data-latest] [data-action=message-revert]")
     browser.wait("the revert guard", lambda: "Revert to before" in browser.text("#sheet"))
     browser.click("#revert-confirm")
@@ -2769,13 +2771,13 @@ return [icons(rows[0]), icons(rows[rows.length - 1]), rows.length,
 
 
 def message_menu(browser):
-    """The icons under a user message show while a mouse is over its row
-    or the keyboard is in it, and always under the newest; the bubble never
-    moves for them."""
+    """The icons under a user message show only while a mouse is over its
+    row or the keyboard is in it, the newest's too; the bubble never moves
+    for them."""
     browser.wait("a user message", lambda: count(browser, "#transcript .user-row") > 0)
     hover(browser, "#composer")
     _, newest, rows, _ = browser.script(MESSAGE_ICONS)
-    assert newest == ["flex", 1], "the newest message's icons are hidden: %s" % newest
+    assert newest == ["flex", 0], "the newest message's icons show unhovered: %s" % newest
     if rows < 2:
         send(browser, "another message")
         browser.wait("the second message", lambda: browser.script(MESSAGE_ICONS)[2] >= 2)
@@ -2802,7 +2804,7 @@ def message_menu(browser):
     browser.wait("the focused icons", lambda: browser.script(MESSAGE_ICONS)[0][1] == 1)
     browser.script("document.activeElement.blur(); document.querySelector('#oldest-user-row').removeAttribute('id')")
     browser.wait("the blurred icons", lambda: browser.script(MESSAGE_ICONS)[0][1] == 0)
-    print("a message's icons show over its row, with focus in it, or under the newest message; the bubble stays put")
+    print("a message's icons show over its row or with focus in it; the bubble stays put")
 
 
 def touch_message_menu():

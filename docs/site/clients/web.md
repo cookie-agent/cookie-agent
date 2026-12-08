@@ -641,10 +641,15 @@ buttons.
     outside the fold. Settings › Display switches to the
     full transcript, which shows every thinking block and tool call; the
     choice stays in the browser and applies to its other tabs at once.
-  - **Replies** end with the TUI's footer line, `⚡ 42.1 tps · 12.5K ctx ·
-    $0.0040`: generation speed, the context the reply left, and its
-    estimated cost when every request was priced, then `interrupted` when
-    its run was. A thinking block's line reads `thinking…` while it
+  - **Replies** end with the TUI's footer line, `14:02 · ⚡ 42.1 tps ·
+    12.5K ctx · $0.0040`: when it was written, generation speed, the
+    context the reply left, and its estimated cost when every request was
+    priced. It shows only while the mouse is over the reply (on a touch
+    screen, in its long-press menu); `interrupted`, when its run was,
+    always shows. Your
+    messages show when you sent them beside their icons, also only while
+    the mouse is over them. A time from an earlier day carries its date,
+    and its tooltip gives the whole moment. A thinking block's line reads `thinking…` while it
     streams, then how long the model thought, as `thought for 12s`.
   - **Tool calls** are one line each until you open them, as in the TUI:
     an icon for the kind of tool (from its presentation hint, never its
@@ -691,16 +696,17 @@ buttons.
     session that ends with it. Every other text the agent wrote (between
     its tool calls, or while its run goes on) has a **copy** icon of its
     own, which copies that text as the model wrote it.
-  - The icons show while the mouse is over the message or reply (or the
-    keyboard is in it), and always under the newest of each. A revert or a
-    fork asks first, in a popover at its icon; a revert is refused when
-    another client added to the session since. A **compaction** row's **Revert** reverts
-    to before the compaction. A session another client owns offers no
-    revert or fork. On a touch screen only the copy icons of the agent's
-    other texts show, always: a long press on
-    a message or a finished reply's text (about half a second; moving or
-    scrolling cancels it) opens the same actions in a menu. Reply text is
-    not selectable there; the menu's **copy** takes the whole reply. See
+  - The icons show only while the mouse is over the message or reply (or
+    the keyboard is in it). A revert or a fork asks first, in a popover at
+    its icon; a revert is refused when another client added to the session
+    since. A **compaction** row's **Revert** reverts to before the
+    compaction. A session another client owns offers no revert or fork. A
+    touch screen shows no icons, times, or metrics: a long press on a
+    message or a finished reply's text (about half a second; moving or
+    scrolling cancels it) opens the same actions in a menu, with when it
+    was sent and a reply's metrics, and one on any other text of the
+    agent's opens a menu that copies that text. Reply text is not
+    selectable there; the menu's **copy** takes the whole reply. See
     [Revert](../sessions/index.md#revert).
 - **An ACP agent's commands.** In a session of an
   [ACP agent](../extend/acp-agents.md), typing `/` in the composer lists the
