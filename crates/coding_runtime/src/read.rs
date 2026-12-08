@@ -113,7 +113,13 @@ impl ToolProvider for ReadTool {
         arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
         let permission_name = Self::get_permission_name(name)?;
-        let args: ReadArgs = parse_args("read", arguments.clone())?;
+        // The runtime's prepared arguments carry path evidence for the daemon;
+        // it is not part of the model-facing ReadArgs used by prepare.
+        let mut arguments = arguments.clone();
+        if let Some(object) = arguments.as_object_mut() {
+            object.remove("path_is_canonical");
+        }
+        let args: ReadArgs = parse_args("read", arguments)?;
         if args.file_path.is_empty() {
             return Err(ToolError::execution("`path` must not be empty"));
         }
@@ -192,6 +198,7 @@ impl ToolProvider for ReadTool {
                 fs_cap::prepare_existing(&workspace, std::path::Path::new(&args.file_path))?;
             let normalized_arguments = serde_json::json!({
                 "path": target.display_path,
+                "path_is_canonical": target.is_canonical_route(),
                 "offset": request.offset(),
                 "limit": request.limit(),
             });

@@ -64,11 +64,13 @@ pub(crate) struct InternalAgentTextResult {
     pub(crate) invocation_id: InternalAgentInvocationId,
     pub(crate) internal_run_id: InternalAgentRunId,
     pub(crate) text: String,
+    pub(crate) permission_grant: Option<String>,
     /// The input tokens the provider reported for the request that answered.
     pub(crate) input_tokens: Option<u64>,
 }
 
-pub(crate) struct InternalAgentHistoryInput {
+pub(crate) struct InternalAgentHistoryInput<'a> {
+    pub(crate) reviewed_read: Option<super::approval::temporary::ReadTarget<'a>>,
     pub(crate) history: Vec<oven_sdk::HistoryTurn>,
     pub(crate) summary_source: String,
     pub(crate) tools: Vec<ToolDefinition>,
@@ -97,7 +99,7 @@ impl Engine {
         parent_run: Option<RunId>,
         kind: InternalAgentKind,
         policy: &FrozenInternalAgentPolicy,
-        mut input: InternalAgentHistoryInput,
+        mut input: InternalAgentHistoryInput<'_>,
         execution: InternalAgentExecution<'_>,
     ) -> Result<InternalAgentTextResult, EngineError> {
         let name = match kind {
@@ -178,6 +180,11 @@ impl Engine {
             let model = policy::resolve_model(binding, runtime)?;
             let max_output_tokens = internal_agent_output_limit(binding, &policy);
             let cache_strategy = policy.cache_strategy(binding, session);
+            let tools_available = binding
+                .descriptor
+                .capabilities
+                .features
+                .contains(oven_sdk::Capability::TOOL_CALLING);
             // `limits.timeout_ms` bounds each model's attempts together,
             // retries and their waits included, so retrying never makes an
             // internal agent slower than its document allows per model.
@@ -187,7 +194,11 @@ impl Engine {
             let result = loop {
                 let request = internal_model_request(
                     input.history.clone(),
-                    input.tools.clone(),
+                    if tools_available {
+                        input.tools.clone()
+                    } else {
+                        Vec::new()
+                    },
                     max_output_tokens,
                 )
                 .with_header_context(self.model_header_context(session)?);
@@ -297,8 +308,15 @@ impl Engine {
                         execution.actor_direct,
                     )
                     .await?;
-                    if let Some((code, message)) =
-                        rejected_internal_output(&completed.message.content, input.reject_non_text)
+                    let proposal = (tools_available && kind == InternalAgentKind::Approval)
+                        .then_some(input.reviewed_read)
+                        .flatten()
+                        .and_then(|read| read.proposal(&completed.message.content));
+                    if proposal.is_none()
+                        && let Some((code, message)) = rejected_internal_output(
+                            &completed.message.content,
+                            input.reject_non_text,
+                        )
                     {
                         only_context_failures = false;
                         last_failure = InternalAgentFailure {
@@ -310,15 +328,20 @@ impl Engine {
                         previous_backend = Some(backend);
                         continue;
                     }
-                    let output = completed
-                        .message
-                        .content
-                        .iter()
-                        .filter_map(|part| match part {
-                            oven_sdk::AssistantPart::Text(text) => Some(text.text.as_str()),
-                            _ => None,
-                        })
-                        .collect::<String>();
+                    let output = if let Some(proposal) = &proposal {
+                        serde_json::json!({"decision": "allow", "reason": proposal.reason})
+                            .to_string()
+                    } else {
+                        completed
+                            .message
+                            .content
+                            .iter()
+                            .filter_map(|part| match part {
+                                oven_sdk::AssistantPart::Text(text) => Some(text.text.as_str()),
+                                _ => None,
+                            })
+                            .collect::<String>()
+                    };
                     let output_exceeds_document_limit = max_output_tokens.is_some_and(|limit| {
                         output.len()
                             > usize::try_from(limit)
@@ -373,6 +396,7 @@ impl Engine {
                         invocation_id,
                         internal_run_id,
                         text: output,
+                        permission_grant: proposal.map(|proposal| proposal.path),
                         input_tokens,
                     });
                 }

@@ -2828,3 +2828,132 @@ async fn the_permission_mode_survives_a_restart() {
     captured.abort();
     fixture.engine.shutdown().await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reviewer_temporary_read_grant_reuses_a_directory_only_in_the_current_run() {
+    let (endpoint, responses, captured) = scripted_channel_server(7).await;
+    let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
+        &endpoint,
+        "---\ndescription: Temporary read approval test\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read:\n    'results/denied.txt': deny\n    '*': ask\n---\nRead test results.\n",
+    );
+    let workspace = fixture._directory.path().canonicalize().unwrap();
+    let results = workspace.join("results");
+    std::fs::create_dir(&results).unwrap();
+    for filename in ["first.txt", "second.txt", "denied.txt"] {
+        std::fs::write(results.join(filename), filename).unwrap();
+    }
+    let context = cookie_agent_runtime_api::WorkspaceContext::new(&workspace).unwrap();
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(cookie_agent_coding_runtime::read::ReadTool::new(&context)),
+    );
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let origin = cookie_agent_protocol::EventOrigin::new("client:test").unwrap();
+    fixture
+        .engine
+        .set_permission_mode(session, PermissionMode::AutoApprove, origin)
+        .await
+        .unwrap();
+
+    let read = |id, path| (id, "read", serde_json::json!({"path": path}));
+    for response in [
+        MatchedScriptedResponse::last_message_contains(
+            "first-run",
+            scripted_tool_batch_body(&[read("first", "results/first.txt")]),
+        ),
+        MatchedScriptedResponse::last_message_contains(
+            "Prepared absolute read path:",
+            scripted_tool_batch_body(&[(
+                "permission",
+                "grant_permission",
+                serde_json::json!({"path": results, "reason": "The user wants the generated result files."}),
+            )]),
+        ),
+        MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_tool_batch_body(&[
+                read("second", "results/second.txt"),
+                read("denied", "results/denied.txt"),
+            ]),
+        ),
+        MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_text_body("first run complete"),
+        ),
+        MatchedScriptedResponse::last_message_contains(
+            "fresh-run",
+            scripted_tool_batch_body(&[read("fresh", "results/second.txt")]),
+        ),
+        MatchedScriptedResponse::last_message_contains(
+            "Prepared absolute read path:",
+            scripted_text_body(r#"{"decision":"allow","reason":"Read it once."}"#),
+        ),
+        MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_text_body("fresh run complete"),
+        ),
+    ] {
+        responses.send(response).unwrap();
+    }
+    for prompt in ["first-run", "fresh-run"] {
+        run_replay_test_turn(&fixture, session, &selection, prompt).await;
+    }
+    let events = fixture
+        .engine
+        .inner
+        .store
+        .get(session)
+        .unwrap()
+        .log
+        .events();
+    let outcomes = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ToolCallTerminated { termination } => Some((
+                termination.owner.model_call_id.as_str(),
+                termination.outcome,
+            )),
+            _ => None,
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    for call in ["first", "second", "fresh"] {
+        assert_eq!(outcomes.get(call), Some(&ToolTerminationOutcome::Completed));
+    }
+    assert_eq!(
+        outcomes.get("denied"),
+        Some(&ToolTerminationOutcome::Failed)
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(
+                &event.payload,
+                EventPayload::InternalAgentStarted {
+                    kind: InternalAgentKind::Approval,
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
+    assert_eq!(events.iter().filter(|event| matches!(&event.payload,
+        EventPayload::ApprovalStep { step: cookie_agent_protocol::Open::Known(cookie_agent_protocol::ApprovalStep::Evaluated { decision }), .. }
+            if decision.source == ApprovalDecisionSource::InternalAgent
+                && decision.rationale.as_deref().is_some_and(|reason| reason.contains(results.to_str().unwrap()))
+    )).count(), 2, "the directory is auditable when a grant is created and reused");
+    assert!(!events.iter().any(|event| matches!(
+        event.payload,
+        EventPayload::TreeApprovalGrantCommitted { .. }
+    )));
+    let requests = with_watchdog("temporary grant fixture completion", captured)
+        .await
+        .unwrap();
+    assert!(requests[1].contains("grant_permission"));
+    assert!(!requests[0].contains("grant_permission"));
+    fixture.engine.shutdown().await;
+}

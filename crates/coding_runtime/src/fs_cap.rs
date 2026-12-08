@@ -152,6 +152,10 @@ mod unix {
     }
 
     impl PreparedExisting {
+        pub fn is_canonical_route(&self) -> bool {
+            self.display_path == self.resolved
+        }
+
         pub fn binding_bytes(&self) -> Vec<u8> {
             location_bytes(
                 if self.directory {
@@ -674,6 +678,10 @@ mod windows {
     }
 
     impl PreparedExisting {
+        pub fn is_canonical_route(&self) -> bool {
+            paths_equal(&self.display_path, &self.execution_path)
+        }
+
         pub fn binding_bytes(&self) -> Vec<u8> {
             location_bytes(
                 if self.directory {

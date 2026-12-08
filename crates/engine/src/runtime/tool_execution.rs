@@ -254,6 +254,15 @@ impl Engine {
                         ApprovalToolInput {
                             tool_call_id: prepared_call.call.id,
                             origin: prepared_call.origin(),
+                            reviewed_read: prepared_call.interception.as_ref().and_then(
+                                |context| {
+                                    super::approval::temporary::ReadTarget::of(
+                                        prepared,
+                                        prepared_call.origin(),
+                                        &context.tool,
+                                    )
+                                },
+                            ),
                         },
                     )
                     .await

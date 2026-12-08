@@ -22,6 +22,8 @@ use crate::runtime::{
 use cookie_agent_protocol::InternalAgentKind;
 use cookie_agent_runtime_api::PreparedExecutorCell;
 
+use super::temporary::{self, ReadTarget};
+
 #[derive(Clone, Debug)]
 pub(crate) struct ApprovalOutcome {
     pub(crate) approved: bool,
@@ -86,6 +88,8 @@ pub(crate) enum ReviewOutcome {
         decision: ApprovalInternalDecisionKind,
         reason: Option<String>,
     },
+    /// A matching run-local grant saved another model review.
+    TemporaryRead { path: String },
     /// The reviewer failed: an error, a timeout, an unparseable reply, or
     /// no model. No permission mode approves such a call for the user.
     Failed,
@@ -107,6 +111,7 @@ pub(crate) struct ApprovalToolInput<'a> {
     /// Layer or runtime that owns the tool: the request and any tree grant
     /// made from it belong to that runtime.
     pub(crate) origin: Option<&'a crate::ToolOrigin>,
+    pub(crate) reviewed_read: Option<ReadTarget<'a>>,
 }
 
 pub(crate) struct ModelApprovalInput<'a> {
@@ -151,6 +156,7 @@ pub(crate) struct PendingReviewTurn {
     cuts: u64,
     /// The input tokens the provider reported for the review.
     input_tokens: Option<u64>,
+    permission_grant: Option<String>,
 }
 
 impl Engine {
@@ -414,6 +420,8 @@ impl Engine {
             });
         }
 
+        let reviewed_read = tool.reviewed_read.filter(|read| read.eligible(&request));
+        let overlay_epoch = session.log.state().permission_overlay_epoch();
         let (review, pending_turn) = match permission_mode {
             PermissionMode::Ask => (ReviewOutcome::Unreviewed, None),
             PermissionMode::AutoApprove
@@ -442,25 +450,61 @@ impl Engine {
                 }
                 let approval_policy =
                     self.active_internal_policy(active, InternalAgentKind::Approval)?;
-                self.review_approval(active, run, &session, &approval_policy, &request)
-                    .await
+                self.review_approval(
+                    active,
+                    run,
+                    &session,
+                    &approval_policy,
+                    &request,
+                    reviewed_read.map(|read| (read, overlay_epoch)),
+                )
+                .await
             }
             PermissionMode::Yolo => unreachable!("yolo approvals resolve before prompting"),
         };
         let session = active.session;
-        let cancelled = active.cancellation.is_cancelled();
-        let evaluated = (request.clone(), executor.clone(), review.clone());
+        let cancellation = active.cancellation.clone();
+        let grant_path = pending_turn
+            .as_ref()
+            .and_then(|pending| pending.permission_grant.clone());
+        let grant = reviewed_read
+            .zip(grant_path.as_ref())
+            .map(|(read, path)| read.grant(path.clone(), overlay_epoch));
+        let grants = Arc::clone(&active.temporary_read_grants);
+        let evaluated = (request, executor, review.clone());
         let (transition, evaluated_seq) = self
             .on_actor(session, move |engine| {
-                let (request, executor, review) = evaluated;
-                engine.approval_evaluation_complete_direct(
+                let (request, executor, mut review) = evaluated;
+                let uses_temporary_permission = grant.is_some() || matches!(review, ReviewOutcome::TemporaryRead { .. });
+                let stale = uses_temporary_permission && (engine.permission_mode(root) != permission_mode
+                    || engine.inner.store.log(session)?.state().permission_overlay_epoch() != overlay_epoch);
+                // This approval must not use a grant against a superseded policy.
+                let grant = grant.filter(|_| !stale);
+                if grant.is_some()
+                    && let ReviewOutcome::Verdict { decision: ApprovalInternalDecisionKind::Allow, reason } = &mut review
+                {
+                    let directory = grant_path.as_deref().expect("granted path");
+                    let rationale = format!("Temporary read grant for {directory} (this run). {}", reason.as_deref().unwrap_or_default());
+                    *reason = Some(rationale.trim().chars().take(cookie_agent_protocol::MAX_APPROVAL_RATIONALE_CHARS).collect());
+                }
+                let cancelled = cancellation.is_cancelled();
+                let mut result = engine.approval_evaluation_complete_direct(
                     session,
                     run,
                     request,
                     executor,
                     (permission_mode, review),
-                    cancelled,
-                )
+                    cancelled || stale,
+                )?;
+                if stale && !cancelled && let ApprovalEvaluationTransition::Resolved(outcome) = &mut result.0 {
+                    outcome.feedback = Some("permissions changed during the review; retry under the current rules".into());
+                }
+                if matches!(&result.0, ApprovalEvaluationTransition::Resolved(outcome) if outcome.approved)
+                    && let Some(grant) = grant
+                {
+                    grants.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(grant);
+                }
+                Ok(result)
             })
             .await?;
         if let Some(pending) = pending_turn {
@@ -529,6 +573,7 @@ impl Engine {
     /// session's log only after the last turn's cut, and the whole of it only
     /// for a log's first turn, which a session an earlier build reviewed
     /// starts with.
+    #[allow(clippy::too_many_arguments)]
     async fn review_approval(
         &self,
         active: &ActiveRun,
@@ -536,6 +581,7 @@ impl Engine {
         session: &crate::session::SessionProjection,
         policy: &FrozenInternalAgentPolicy,
         request: &ApprovalRequest,
+        read: Option<(ReadTarget<'_>, u64)>,
     ) -> (ReviewOutcome, Option<PendingReviewTurn>) {
         let gate = Arc::clone(
             self.inner
@@ -547,6 +593,16 @@ impl Engine {
                 .or_default(),
         );
         let guard = gate.lock_owned().await;
+        if let Some((read, epoch)) = read
+            && let Some(path) = active
+                .temporary_read_grants
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .matching(read, epoch)
+        {
+            return (ReviewOutcome::TemporaryRead { path }, None);
+        }
+        let reviewed_read = read.map(|(read, _)| read);
         // A delta the provider refuses as over its context starts an epoch
         // and goes to the same model again, as a model turn compacts and
         // retries (approval reviewer spec section 6).
@@ -555,9 +611,12 @@ impl Engine {
             let Ok(prepared) = self.prepare_review(session, policy, request, force_epoch) else {
                 return (ReviewOutcome::Failed, None);
             };
-            let Some((prepared, create, cuts, system)) = prepared else {
+            let Some((mut prepared, create, cuts, system)) = prepared else {
                 return (ReviewOutcome::Failed, None);
             };
+            if let Some(read) = reviewed_read {
+                prepared.describe_read_grant(read.path);
+            }
             let retry_on_context = !prepared.starts_epoch();
             let history = prepared.conversation.history(system);
             let summary_source = prepared.conversation.request.clone();
@@ -570,7 +629,11 @@ impl Engine {
                     InternalAgentHistoryInput {
                         history,
                         summary_source,
-                        tools: Vec::new(),
+                        tools: reviewed_read
+                            .map(|_| temporary::definition())
+                            .into_iter()
+                            .collect(),
+                        reviewed_read,
                         reject_non_text: true,
                         accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
                         stop_on_context_length: retry_on_context,
@@ -595,6 +658,10 @@ impl Engine {
                 create,
                 cuts,
                 input_tokens,
+                permission_grant: result
+                    .as_ref()
+                    .ok()
+                    .and_then(|result| result.permission_grant.clone()),
             };
             let outcome = match result {
                 Ok(result) => approval_context::parse_verdict(&result.text).map_or(
@@ -768,7 +835,7 @@ impl Engine {
             prepared,
             create,
             cuts,
-            input_tokens: _,
+            ..
         } = pending;
         if !create
             || self
@@ -834,6 +901,7 @@ impl Engine {
             create,
             cuts,
             input_tokens,
+            ..
         } = pending;
         if self
             .inner

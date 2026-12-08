@@ -122,6 +122,7 @@ impl Engine {
                 InternalAgentKind::SessionTitle,
                 internal_policy,
                 InternalAgentHistoryInput {
+                    reviewed_read: None,
                     history: internal_text_history(
                         // The official `title` document's body is the
                         // whole prompt; the output contract stays in the

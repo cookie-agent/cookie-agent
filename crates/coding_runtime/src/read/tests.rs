@@ -762,6 +762,8 @@ async fn workspace_read_label_is_canonical_workspace_relative() {
     fs::write(workspace.path().join("nested/value.txt"), "value").expect("fixture");
     let prepared = prepared(workspace.path(), "nested/value.txt").await;
     assert_eq!(prepared.policy_labels(), [Some("nested/value.txt".into())]);
+    #[cfg(unix)]
+    assert_eq!(prepared.normalized_arguments()["path_is_canonical"], true);
     assert_eq!(
         ReadTool::new(&crate::test_workspace(workspace.path()))
             .get_permission_resource("read", prepared.normalized_arguments())
@@ -853,6 +855,7 @@ async fn symlink_routes_keep_lexical_read_permissions_and_arguments() {
             .expect("prepare symlink read");
         let prepared = crate::identified(&tool, "read", &workspace, prepared);
         let expected_path = workspace.join(requested);
+        assert_eq!(prepared.normalized_arguments()["path_is_canonical"], false);
         assert_eq!(prepared.operation().resources().len(), 1);
         assert_eq!(prepared.policy_labels(), [Some(requested.to_owned())]);
         assert_eq!(

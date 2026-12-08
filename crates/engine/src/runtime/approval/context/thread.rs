@@ -498,6 +498,17 @@ pub(in crate::runtime) struct Prepared {
 }
 
 impl Prepared {
+    pub(in crate::runtime) fn describe_read_grant(&mut self, path: &str) {
+        let request = &mut self.conversation.request;
+        let Some(end) = request.strip_suffix(super::REQUEST_CLOSE).map(str::len) else {
+            return;
+        };
+        let path = serde_json::to_string(path).expect("path is a JSON string");
+        let path = super::escape_untrusted(&path);
+        request.insert_str(end, &format!("Prepared absolute read path: {path}. If grant_permission is available, you may call it instead of returning JSON.\n"));
+        self.turn.request.clone_from(request);
+    }
+
     /// A log's first turn as sent, when its review gave no verdict to
     /// record: what the next review reads on from.
     #[must_use]

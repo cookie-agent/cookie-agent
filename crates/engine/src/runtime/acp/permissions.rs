@@ -598,6 +598,7 @@ impl Engine {
                 executor,
                 true,
                 crate::runtime::approval::flow::ApprovalToolInput {
+                    reviewed_read: None,
                     tool_call_id,
                     origin: None,
                 },
@@ -662,6 +663,7 @@ impl Engine {
                 executor,
                 true,
                 crate::runtime::approval::flow::ApprovalToolInput {
+                    reviewed_read: None,
                     tool_call_id: prepared.call.id,
                     origin: prepared.origin(),
                 },

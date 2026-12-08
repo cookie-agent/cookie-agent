@@ -451,6 +451,7 @@ struct ActiveRun {
     fallback_index: AtomicU64,
     auto_compaction_failures: AtomicU8,
     auto_compaction_diagnostic_emitted: AtomicBool,
+    temporary_read_grants: Arc<Mutex<approval::temporary::ReadGrants>>,
 }
 
 impl ActiveRun {

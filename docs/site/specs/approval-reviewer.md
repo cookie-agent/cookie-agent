@@ -730,3 +730,16 @@ afford. As built:
   started with them); a fork copies its source's turns whose verdicts it keeps, from their latest
   epoch, so its conversation continues as the source's did.
 
+
+### Run-local read grants
+
+When an otherwise `ask` native `read` has a runtime-prepared canonical absolute
+path, a tool-capable reviewer can use `grant_permission { path, reason }` as its
+terminal verdict. The engine accepts only a literal ancestor of the current
+path, not the filesystem root, the runtime's home, or an ancestor of that home.
+It installs the grant only after finalizing the current approval. The grant is
+keyed to the active run, attachment instance and session permission-overlay
+epoch. Later reads still pass the normal policy and loop checks; a matching
+canonical read can skip only the reviewer model call. An explicit denial or
+Ask mode is never bypassed. No permission overlay, tree grant or wire schema
+changes. The existing approval rationale records the path on creation and use.

@@ -616,11 +616,10 @@ the live configuration, falling back to the default agent when it is gone.
 ## Internal agents
 
 The harness runs three internal agents, from the [official agents](#official-agents)
-unless you wrote your own. They are tool-less model calls with a
-strict text-only output contract, and they emit their own event family
+unless you wrote your own. They emit their own event family
 (`internal_agent_started`, `internal_agent_finished`, ...). Compaction and
-title are stateless; the approval reviewer keeps one conversation per
-session.
+title are stateless, text-only calls. The approval reviewer keeps one
+conversation per session and can use a single [read-grant tool](#the-approval-reviewer).
 
 | ID | Role | Default model | Default limits |
 |---|---|---|---|
@@ -712,8 +711,23 @@ the delegation and each ancestor's instructions, since only the root's
 user messages authorise its calls. Text inside any entry cannot open or
 close a block: every `<` in it becomes `&lt;`.
 
-The reviewer answers `{"decision":"allow"|"deny"|"ask","reason":"…"}`. The
-one-sentence reason is recorded on the evaluation as `rationale`, shown to
+For a pending native `read` of a canonical Unix path, a tool-capable reviewer
+can also answer with its private `grant_permission` tool instead of JSON. It supplies a literal absolute
+ancestor directory as `path`, and a one-sentence `reason`. For example, if the
+task calls for inspecting generated files in `/tmp/job-results`, the reviewer
+can allow that directory rather than reviewing each file individually. It may
+do so on the first request if the user's task justifies it.
+
+This approves the current read and covers later canonical reads strictly below
+that directory on the same attached runtime, **only until the run ends**. A
+permission rule change in the session invalidates the grant. It does not apply
+in Ask mode, override an explicit deny, or bypass the loop guard. Writes,
+commands, symlink routes, and files outside the directory keep their usual
+approval checks. The grant is not saved as a permission rule or passed to
+subagents; the approval record notes when it is created and reused.
+
+Otherwise the reviewer answers `{"decision":"allow"|"deny"|"ask","reason":"…"}`.
+The one-sentence reason is recorded on the evaluation as `rationale`, shown to
 you ("The reviewer asks: …" on an escalated call, and in the info row of a
 call resolved without you), and given to the agent on a denial as
 `{"kind":"tool_denied","source":"approval_reviewer","reason":…}`. A missing

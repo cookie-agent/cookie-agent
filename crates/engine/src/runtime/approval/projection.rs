@@ -133,6 +133,16 @@ impl Engine {
                 ApprovalReasonCode::Escalated,
                 reason,
             ),
+            ReviewOutcome::TemporaryRead { path } => (
+                ApprovalInternalDecisionKind::Allow,
+                ApprovalReasonCode::InternalAgentAllowed,
+                Some(
+                    format!("Matched the reviewer's temporary read grant for {path}.")
+                        .chars()
+                        .take(cookie_agent_protocol::MAX_APPROVAL_RATIONALE_CHARS)
+                        .collect(),
+                ),
+            ),
             ReviewOutcome::Unreviewed => (
                 ApprovalInternalDecisionKind::Escalate,
                 ApprovalReasonCode::Escalated,
