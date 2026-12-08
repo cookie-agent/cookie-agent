@@ -119,9 +119,13 @@ pub(in crate::runtime) enum ReplyHint {
     /// Answer with `send_message` to the sender.
     SendMessage,
     /// The sender is the recipient's parent, which gets every turn the
-    /// recipient finishes as its report: the final answer is the reply, and
-    /// a `send_message` reply would arrive twice.
+    /// recipient finishes as its report, and the recipient cannot send
+    /// messages: the final answer is the reply.
     FinalAnswer,
+    /// The sender is the recipient's parent and the recipient can send
+    /// messages: `send_message` answers at once, the final answer at the end
+    /// of the turn.
+    SendMessageOrFinalAnswer,
 }
 
 /// Renders the durable agent-mail envelope, materialized as a user turn at
@@ -143,6 +147,9 @@ pub(in crate::runtime) fn render_agent_message_envelope(
         }
         ReplyHint::FinalAnswer => format!(
             "\n\n[reply in your final answer: it reaches `{sender_label}` when this turn ends]"
+        ),
+        ReplyHint::SendMessageOrFinalAnswer => format!(
+            "\n\n[for an immediate answer you can also use `send_message(to=\"{sender_label}\", content=\"...\")` to respond now; otherwise reply in your final answer: it always reaches `{sender_label}` when this turn ends]"
         ),
     };
     format!(
@@ -378,14 +385,16 @@ impl Engine {
             invocation.recipient_session_id,
         )?;
         let recipient_state = self.agent_recipient_state(invocation.recipient_session_id)?;
-        let reply = if self.parent_of(invocation.recipient_session_id)
-            == Some(invocation.sender_session_id)
-        {
-            ReplyHint::FinalAnswer
-        } else if self.send_message_tool_visible(invocation.recipient_session_id)? {
-            ReplyHint::SendMessage
-        } else {
-            ReplyHint::None
+        let from_parent =
+            self.parent_of(invocation.recipient_session_id) == Some(invocation.sender_session_id);
+        let reply = match (
+            from_parent,
+            self.send_message_tool_visible(invocation.recipient_session_id)?,
+        ) {
+            (true, true) => ReplyHint::SendMessageOrFinalAnswer,
+            (true, false) => ReplyHint::FinalAnswer,
+            (false, true) => ReplyHint::SendMessage,
+            (false, false) => ReplyHint::None,
         };
         let sender = self.messaging_projection(invocation.sender_session_id)?;
         let sender_agent_type = sender.creation_agent.agent.to_string();

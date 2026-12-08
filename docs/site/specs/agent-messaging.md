@@ -69,14 +69,25 @@ Message written by the sending agent
 </agent_message>
 ```
 
-Mail from the recipient's parent carries this hint instead, whether or not
-the recipient can send messages:
+Mail from the recipient's parent, whose every finished turn reaches the
+parent as its report, points at the final answer instead. A recipient that
+cannot send messages gets:
 
 ```xml
 <agent_message from="main">
 Also check the tests
 
 [reply in your final answer: it reaches `main` when this turn ends]
+</agent_message>
+```
+
+A recipient that can send messages may also answer at once:
+
+```xml
+<agent_message from="main">
+Also check the tests
+
+[for an immediate answer you can also use `send_message(to="main", content="...")` to respond now; otherwise reply in your final answer: it always reaches `main` when this turn ends]
 </agent_message>
 ```
 
