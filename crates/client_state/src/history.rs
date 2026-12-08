@@ -27,6 +27,7 @@ use cookie_agent_protocol_transport::{EventsPage, ReplayWindow};
 use crate::{
     Replayed, SessionState, StateStore, TranscriptItem, push_unknown_event_row,
     reduce::{push_item, reduce_event_from, reduce_transient},
+    transcript_mode::{TranscriptMode, shown_rows},
 };
 
 /// A tool result the display view cut: the call shows the result's first
@@ -79,7 +80,29 @@ pub(crate) struct HeldHistory {
     cut: BTreeMap<u64, (ToolCallId, u64)>,
     older_cursor: Option<u64>,
     gap: Option<HistoryGap>,
+    /// The page of history the reduced transcript is reading, which may
+    /// take several reads.
+    page: Option<Page>,
 }
+
+/// A page of history in the reduced transcript: the reads go on until it
+/// shows as many rows as its first read shows in the full mode, a fold's
+/// work counting one row, or [`PAGE_READS`] reads.
+#[derive(Clone, Copy, Debug, Default)]
+struct Page {
+    /// The rows shown in the full mode before the page.
+    full: usize,
+    /// The rows shown in the reduced mode before the page.
+    reduced: usize,
+    /// The rows the page is to show: what its first read showed in the
+    /// full mode, once that read went in.
+    target: Option<usize>,
+    /// Its reads so far.
+    reads: u32,
+}
+
+/// The most reads one page of the reduced transcript takes.
+pub const PAGE_READS: u32 = 8;
 
 impl HeldHistory {
     /// The history a newest-first replay delivered.
@@ -92,6 +115,11 @@ impl HeldHistory {
             header: window.header,
             older_cursor: window.older_cursor,
             gap: window.gap,
+            // The window opens as the first read of a page.
+            page: Some(Page {
+                reads: 1,
+                ..Page::default()
+            }),
             ..Self::default()
         };
         held.extend(events, cut);
@@ -419,11 +447,67 @@ impl StateStore {
     /// `before` stands for: the `event.page` request to send, whose answer
     /// goes to [`Self::apply_history_page`]. `None` when that history is
     /// loaded, or a page is being read.
+    ///
+    /// In the reduced `mode`, this read starts a page that
+    /// [`Self::continue_history`] reads on.
     pub fn request_history(
         &mut self,
         session_id: SessionId,
         before: u64,
+        mode: TranscriptMode,
     ) -> Option<EventsPageParams> {
+        let page = (mode == TranscriptMode::Reduced)
+            .then(|| self.sessions.get(&session_id))
+            .flatten()
+            .map(|state| Page {
+                full: shown_rows(state, TranscriptMode::Full),
+                reduced: shown_rows(state, TranscriptMode::Reduced),
+                target: None,
+                reads: 1,
+            });
+        let params = self.read_history(session_id, before)?;
+        if let Some(held) = self.histories.get_mut(&session_id) {
+            held.page = page;
+        }
+        Some(params)
+    }
+
+    /// The next read of the page of history the reduced transcript of
+    /// `session_id` is reading, when the page shows fewer rows than its
+    /// first read shows in the full mode and history remains; `None`, and
+    /// the page ends, otherwise. A client calls it once a read went in, and
+    /// once a newest-first window did; in the full `mode` a page is one read.
+    pub fn continue_history(
+        &mut self,
+        session_id: SessionId,
+        mode: TranscriptMode,
+    ) -> Option<EventsPageParams> {
+        let held = self.histories.get_mut(&session_id)?;
+        let mut page = held.page.take()?;
+        let state = self.sessions.get(&session_id)?;
+        if state.history.loading.is_some() {
+            held.page = Some(page);
+            return None;
+        }
+        if mode != TranscriptMode::Reduced || state.history.failed.is_some() {
+            return None;
+        }
+        let target = *page.target.get_or_insert_with(|| {
+            shown_rows(state, TranscriptMode::Full).saturating_sub(page.full)
+        });
+        let shown = shown_rows(state, TranscriptMode::Reduced).saturating_sub(page.reduced);
+        if shown >= target || page.reads >= PAGE_READS {
+            return None;
+        }
+        let before = held.gap.map(|gap| gap.before_seq).or(held.older_cursor)?;
+        page.reads += 1;
+        held.page = Some(page);
+        self.read_history(session_id, before)
+    }
+
+    /// Starts the read of the history before `before` (see
+    /// [`Self::request_history`]).
+    fn read_history(&mut self, session_id: SessionId, before: u64) -> Option<EventsPageParams> {
         let held = self.histories.get(&session_id)?;
         let state = self.sessions.get_mut(&session_id)?;
         if !held.wants(before) || state.history.loading.is_some() {

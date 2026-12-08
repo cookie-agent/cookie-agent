@@ -28,7 +28,10 @@ not a `[transcript]` table.
   what is not loaded yet into its row too (`▸ Worked for 2h 5m · 40+ tool
   calls`), so the transcript reads older history as you scroll up instead
   of the run's middle; opening the row shows the row of history not loaded,
-  which reads it once it is in view. When something in the background interrupts a run, such
+  which reads it once it is in view. A page of history here is as many
+  rows as the full mode shows for one read, a folded row counting one: the
+  page reads on, up to eight reads, until the folded transcript shows that
+  many new rows, and the session opens the same way. When something in the background interrupts a run, such
   as a background command of the agent's ending, the run's work stays one
   row, and the interruption folds into it.
   A [silent reply](../specs/silent-replies.md), an agent's `<no_reply/>`,

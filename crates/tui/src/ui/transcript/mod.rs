@@ -2807,9 +2807,22 @@ impl App {
     /// Read the history a transcript row of history not loaded stands for
     /// with `event.page`, unless it is being read.
     pub(super) fn load_history(&mut self, session_id: SessionId, before: u64) {
-        let Some(params) = self.store.request_history(session_id, before) else {
+        let Some(params) =
+            self.store
+                .request_history(session_id, before, self.tui_config.transcript)
+        else {
             return;
         };
+        self.read_history_page(session_id, params);
+    }
+
+    /// Send the `event.page` read `params` asks for.
+    fn read_history_page(
+        &mut self,
+        session_id: SessionId,
+        params: cookie_agent_protocol::EventsPageParams,
+    ) {
+        let before = params.before;
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
@@ -2861,6 +2874,16 @@ impl App {
     /// user scrolled up to.
     /// A row whose read failed waits for a click.
     pub(in crate::ui) fn load_history_in_view(&mut self) {
+        // The reduced transcript reads on a page, a window's or a read's,
+        // until it shows a page's rows.
+        if let Some(session_id) = self.selected
+            && let Some(params) = self
+                .store
+                .continue_history(session_id, self.tui_config.transcript)
+        {
+            self.read_history_page(session_id, params);
+            return;
+        }
         if let Some((session_id, before)) = self.history_in_view.take()
             && self
                 .store

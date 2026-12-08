@@ -3215,22 +3215,60 @@ impl Workspace {
         else {
             return;
         };
-        let Some(params) = self.update_store(|store| store.request_history(session_id, before))
+        let mode = self.transcript.get_untracked();
+        let Some(params) =
+            self.update_store(|store| store.request_history(session_id, before, mode))
         else {
             return;
         };
+        self.read_history_page(session_id, client, params);
+    }
+
+    /// Reads on the page of history the viewed session's reduced
+    /// transcript is reading, when it shows fewer rows than a page does
+    /// in the full mode: after a newest-first window opened it.
+    pub fn continue_history(self) {
+        let (Some(session_id), Some(client)) = (self.selected.get_untracked(), self.client())
+        else {
+            return;
+        };
+        let mode = self.transcript.get_untracked();
+        if let Some(params) = self.update_store(|store| store.continue_history(session_id, mode)) {
+            self.read_history_page(session_id, client, params);
+        }
+    }
+
+    /// Reads the page `params` asks for, and the reads after it that the
+    /// same page of the reduced transcript takes.
+    fn read_history_page(
+        self,
+        session_id: SessionId,
+        client: Client,
+        mut params: cookie_agent_protocol::EventsPageParams,
+    ) {
         spawn_local(async move {
-            let page = client
-                .events_page(params)
-                .await
-                .map_err(|error| crate::errors::describe_full(&error));
-            let arrived =
-                self.update_store(|store| store.apply_history_page(session_id, before, page));
-            // Its rows draw in the next frames. A page that did not go in,
-            // or is for a session no longer shown, draws nothing, and the
-            // transcript shown keeps its anchoring.
-            if arrived && self.selected.get_untracked() == Some(session_id) {
-                crate::browser::page_arriving(before);
+            loop {
+                let before = params.before;
+                let page = client
+                    .events_page(params)
+                    .await
+                    .map_err(|error| crate::errors::describe_full(&error));
+                let arrived =
+                    self.update_store(|store| store.apply_history_page(session_id, before, page));
+                // Its rows draw in the next frames. A page that did not go
+                // in, or is for a session no longer shown, draws nothing,
+                // and the transcript shown keeps its anchoring.
+                if arrived && self.selected.get_untracked() == Some(session_id) {
+                    crate::browser::page_arriving(before);
+                }
+                if !arrived {
+                    break;
+                }
+                let mode = self.transcript.get_untracked();
+                match self.update_store(|store| store.continue_history(session_id, mode)) {
+                    Some(next) => params = next,
+                    None => break,
+                }
             }
         });
     }

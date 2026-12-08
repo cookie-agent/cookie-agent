@@ -107,7 +107,7 @@ fn load(
     budget: usize,
 ) {
     let params = store
-        .request_history(session_id, before)
+        .request_history(session_id, before, TranscriptMode::Full)
         .expect("the history is not loaded");
     assert_eq!(params.before, before);
     let page = page(events, &params, budget);
@@ -303,9 +303,21 @@ fn a_page_nothing_waits_for_is_dropped_and_a_failed_one_shows() {
     let session_id = open(&mut store, &events, window);
     let before = store.next_history(session_id).unwrap();
     // Only one page at a time, and only for history the transcript lacks.
-    assert!(store.request_history(session_id, before + 1).is_none());
-    assert!(store.request_history(session_id, before).is_some());
-    assert!(store.request_history(session_id, before).is_none());
+    assert!(
+        store
+            .request_history(session_id, before + 1, TranscriptMode::Full)
+            .is_none()
+    );
+    assert!(
+        store
+            .request_history(session_id, before, TranscriptMode::Full)
+            .is_some()
+    );
+    assert!(
+        store
+            .request_history(session_id, before, TranscriptMode::Full)
+            .is_none()
+    );
     store.apply_history_page(session_id, before, Err("timed out".into()));
     let state = &store.sessions[&session_id];
     assert_eq!(state.history.failed.as_deref(), Some("timed out"));
@@ -313,7 +325,11 @@ fn a_page_nothing_waits_for_is_dropped_and_a_failed_one_shows() {
     let version = store.sessions[&session_id].version;
     store.apply_history_page(session_id, before, Err("late".into()));
     assert_eq!(store.sessions[&session_id].version, version);
-    assert!(store.request_history(session_id, before).is_some());
+    assert!(
+        store
+            .request_history(session_id, before, TranscriptMode::Full)
+            .is_some()
+    );
 }
 
 #[test]
@@ -324,7 +340,9 @@ fn only_the_page_a_read_waits_for_goes_in() {
     let window = display_view::tail_window(&events, EventsView::Display, budget);
     let session_id = open(&mut store, &events, window);
     let before = store.next_history(session_id).unwrap();
-    let params = store.request_history(session_id, before).unwrap();
+    let params = store
+        .request_history(session_id, before, TranscriptMode::Full)
+        .unwrap();
     // A failure shows on the row; no rows go in.
     assert!(!store.apply_history_page(session_id, before, Err("timed out".into())));
     // Nothing waits for a page now.
@@ -333,7 +351,9 @@ fn only_the_page_a_read_waits_for_goes_in() {
         store.sessions[&session_id].history.older_cursor,
         Some(before)
     );
-    let params = store.request_history(session_id, before).unwrap();
+    let params = store
+        .request_history(session_id, before, TranscriptMode::Full)
+        .unwrap();
     // Nor for one of another session.
     assert!(!store.apply_history_page(
         SessionId::new_v7(),

@@ -57,6 +57,31 @@ impl TranscriptMode {
     }
 }
 
+/// How many rows `state`'s transcript shows in `mode`, the measure of a
+/// page of history: a row for each item, and for each child of an
+/// assistant block; in the reduced mode a fold's work counts one row and
+/// what it folds none. Rows of history not loaded count none.
+#[must_use]
+pub fn shown_rows(state: &SessionState, mode: TranscriptMode) -> usize {
+    let plan = (mode == TranscriptMode::Reduced).then(|| state.fold_plan());
+    state
+        .transcript
+        .iter()
+        .map(
+            |item| match (item, plan.as_ref().and_then(|plan| plan.get(item.id()))) {
+                (TranscriptItem::History { .. }, _) | (_, Some(ItemFold::Row { .. })) => 0,
+                (_, Some(ItemFold::Block(block))) => block
+                    .children
+                    .iter()
+                    .filter(|child| !matches!(child, ChildFold::Work { starts: false, .. }))
+                    .count(),
+                (TranscriptItem::Assistant { children, .. }, None) => children.len(),
+                (_, None) => 1,
+            },
+        )
+        .sum()
+}
+
 /// Where a block's reply starts among its `children`: after its last
 /// thinking part or tool call. Everything before is its work, the text
 /// written between calls included. `None` when the block has no work, so

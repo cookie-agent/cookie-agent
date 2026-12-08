@@ -2798,6 +2798,9 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 return;
             }
             pin();
+            // The reduced transcript reads on the page a window opened
+            // until it shows a page's rows.
+            workspace.continue_history();
             if let Some((element, at)) = metrics()
                 && history
                     .try_update_value(|history| history.read_on(at, reading_history(workspace)))

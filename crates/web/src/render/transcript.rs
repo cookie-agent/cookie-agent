@@ -4985,7 +4985,13 @@ mod tests {
         // A click reads a page, and its answer lands before the next frame
         // draws the rows: no pass sees the row loading.
         let before = store.next_history(session_id).unwrap();
-        let params = store.request_history(session_id, before).unwrap();
+        let params = store
+            .request_history(
+                session_id,
+                before,
+                cookie_agent_client_state::transcript_mode::TranscriptMode::Full,
+            )
+            .unwrap();
         assert_eq!(params.before, before);
         let page = display_view::older_page(&events, before, EventsView::Display, budget);
         store.apply_history_page(
