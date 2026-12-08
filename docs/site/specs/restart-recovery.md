@@ -1,0 +1,337 @@
+# Restart recovery and the queue box
+
+Status: **approved** (2026-12-08), with the user's decisions in
+[section 9](#9-decisions); not yet implemented.
+
+## 1. Problem
+
+When the daemon goes down with a run in flight, the run ends in one of two
+ways:
+
+- **A crash, a kill, or a run still stuck when shutdown's wait ran out.**
+  The next daemon repairs the session when it first opens it for writing
+  (adoption, `Engine::ensure_session_owned` in
+  `crates/engine/src/runtime/messaging/mailbox.rs`). `reconcile_session`
+  (`crates/engine/src/runtime/recovery.rs`) closes the run as `interrupted`
+  ("daemon restart"), closes its tool calls (`restart_interrupted`), cancels
+  waiting approvals (`prepared_capability_lost`), and releases the producer
+  messages the run had claimed. Those messages then start a new run at once
+  ([held sessions](held-sessions.md): "a run interrupted by a daemon restart
+  resumes once").
+- **A clean shutdown** (`cookie daemon restart --now`, an update's restart,
+  `systemctl restart`) cancels the run (`CancelCause::Shutdown`) and records
+  `cancelled`. That is not a user's stop, so the run streak breaks and
+  nothing is held (`run_streak` in
+  `crates/engine_store/src/events/state/reference.rs`).
+
+Both ways have problems:
+
+1. **The agent is never told.** When a released message starts a new run,
+   that run sees cut-off tool calls with `restart_interrupted` errors, but
+   nothing says the daemon restarted, or that its background calls, its
+   subagents, and (for an ACP agent) its own shells and subagents are gone.
+   It may wait for results that will never come, or redo work blindly.
+2. **Whether it resumes depends on chance.** A session resumes only if
+   something opens it and it had claimed producer messages. A run the user's
+   own prompt started just stays interrupted. A session nobody opens is
+   never repaired, so it is not resumed either.
+3. **The user's queued messages are lost.** The TUI docs say it: "if ... the
+   daemon restarts mid-run, the queue is cleared", and the text comes back
+   only to a client that was connected when the run ended. After a crash,
+   none was.
+4. **The session list shows such a session as an ordinary finished
+   session** (the user, 2026-12-08), with none of the marks a held session
+   gets, so nothing tells the user that a restart cut it off.
+
+## 2. Goals
+
+1. A run a restart cut off, by crash or by clean shutdown, holds its
+   session by default. Nothing starts a run until the user resumes.
+2. The engine queues a **restart notice** that tells the agent what
+   happened and what died. It goes with the next run, whether the user
+   resumes or sends a message.
+3. One **queue box** above the composer, in both clients, shows everything
+   that came in for a session and has not reached the model yet: the
+   user's steered and queued messages, and every producer message (the
+   restart notice, subagent reports, background results, agent mail,
+   cron, webhook, and plugin prompts, goal reminders). This holds for any
+   session: running, held for any reason, or idle with a message about to
+   start a run. It is not limited to restarts.
+4. The session list shows these sessions as interrupted, with their own
+   icon, without opening their logs.
+5. A setting can resume them automatically on startup instead. A time
+   window bounds which sessions the startup scan looks at, so a store with
+   years of history costs no extra IO.
+
+Non-goals: resuming a cut-off tool call or model stream exactly where it
+stopped, and restarting killed background calls or subagents on the
+agent's behalf. The agent decides what to redo.
+
+## 3. The rule
+
+A run **ended by a restart** is one that ends `interrupted` with reason
+"daemon restart", or `cancelled` with cause `Shutdown`.
+
+When the run ends this way, its session is held with the new reason
+`HeldReason::Restarted` and the engine queues a restart notice (section 4).
+A crash records the hold during reconciliation. A clean shutdown records it
+when it records the cancel, before the store closes, so the next daemon
+finds the hold already in the log.
+
+While a session is held this way:
+
+- No run starts on its own, and goal reminders stop, as for every hold.
+- New producer messages follow the same rules as the `stopped` and
+  `failing` holds (D3): plugins and runtimes are refused with
+  `producer_rejected`, a cron fire is skipped (`session held`), and mail
+  from any agent other than its parent is refused. Reports from its own
+  subagents, delegations, and background calls are taken and wait, as for
+  every hold.
+- **Resume**, or any message the user sends, clears the hold and starts one
+  run. That run carries the notice first, then the producer messages in
+  arrival order, then the user's queued messages (section 5), then the
+  composer's text, as one run.
+
+A subagent whose run a restart cut off is not held and gets no notice of its
+own (D7). Its parent already gets its `interrupted` report, and the parent's
+notice names it. The parent decides whether to wake it, with
+`send_message` or a `delegate_subagent` resume, and that message tells it
+what happened.
+
+A failure of the resumed run counts toward `[model_retry]
+standard_retries`, as it does today. `interrupted` runs stay skipped in the
+streak.
+
+## 4. The restart notice
+
+The notice is an engine-owned producer message (a new
+`ProducerOwner::Restart`). It is recorded once per cut-off run, with an
+idempotency key from the run ID, so recovery that runs twice does not
+duplicate it. Its body:
+
+```text
+<daemon_restarted at="2026-12-08T14:02:11Z" how="crash">
+The cookie daemon restarted while you were working, and your last turn was
+cut off; its unfinished tool calls returned `restart_interrupted`.
+The restart also ended:
+- background calls: bash `cargo nextest run -p engine` (job bg_7f3c),
+  bash `python train.py --fold 2` (job bg_91aa)
+- subagents: "parity sweep" (s_4be1), "renderer audit" (s_77d0); each
+  reported to you as interrupted
+Nothing of these is running now. Check what they left before you go on.
+</daemon_restarted>
+```
+
+- `how` is `crash` (an `interrupted` run) or `shutdown` (a cancelled one).
+- It names each killed background call by tool, the first line of its
+  command or title, and its job ID. It names each killed subagent by title
+  and handle. Each list stops at 10, with "and N more" (D5).
+- For an ACP agent, one more line: "Your own process restarted too: shells,
+  tasks, and subagents you ran yourself were stopped." The ACP agent's
+  process is a child of the daemon's runtime and dies with it.
+- With nothing killed, the "also ended" list is left out.
+
+The notice is for the model. Clients show it as one row in the queue box
+(section 5) and, once sent, as a folded notice row in the transcript, the
+way goal reminders show.
+
+## 5. The queue box
+
+The queue box is the strip above the composer that today lists steered
+(`⏳`) and queued (`⏭`) user messages on a running session. It becomes
+general (D9): it lists **every input that came in for the session and has
+not been sent to the model yet**, whatever the session's state.
+
+**When it shows.** It shows whenever anything waits:
+
+- **Running:** steered messages waiting for the next tool or completion
+  boundary, queued messages waiting for the run to end, and producer
+  messages that came in during the run and have not been admitted yet. For
+  example, a subagent report that arrived mid-tool-call shows until the
+  boundary steers it in.
+- **Held, for any reason** (`stopped`, `failing`, `restarted`): every pending
+  producer message and the user's queued messages. Today these wait
+  invisibly, and only the session's line says what waits.
+- **Idle:** a message that is about to start a run shows for the moment
+  before the run claims it. A message a cron or retry backoff delays shows
+  until the run starts, with the delay.
+
+It empties as items are sent. An item leaves the box when the run that
+admits it records it: steered in, claimed by a run, or consumed.
+
+**Rows.** One row per item, styled the same way for every kind:
+
+| Row | Label | Take back into the composer |
+| --- | --- | --- |
+| User, steered | the text, `⏳`, as today | Yes, as today |
+| User, queued | the text, `⏭`, as today | Yes, as today |
+| Restart notice | `↻ Daemon restarted · 2 background calls, 2 subagents ended` | No; dismissable (D6) |
+| Subagent report | `↩ Report from "parity sweep" · interrupted` | No |
+| Background result | `⚙ bash job_7f3c finished · exit 0` | No |
+| Agent mail | `✉ From "worker 3"` and the first line | No |
+| Cron, webhook, plugin, runtime | the source and the first line | No |
+| Goal reminder | `◎ Goal reminder` | No |
+
+- Rows show in the order the next run will send them. Discarding waiting
+  producer messages from the box is left out for now (the user,
+  2026-12-08).
+- A row that is not the user's shows who sent it and opens its full body on
+  click or Enter, read on demand. It cannot be taken back into the
+  composer. Only the restart notice can be dismissed (D6).
+- The strip keeps its limit of three rows plus `+N more`. On the web, `+N
+  more` expands the list, and in the TUI it opens a picker.
+- A held session's banner sits above the strip with **Resume**, as today,
+  and says why it is held. For a restart it says *Interrupted by a daemon
+  restart*. On the web, Resume takes the place of Send and Queue. In the
+  TUI it is the banner's *resume*, or Enter in an empty composer.
+- **The user's queued messages survive a restart** (D4). Today the queued
+  lane is cleared when the run ends badly, and the text goes back only to a
+  connected client. With a restart hold, queued messages stay queued,
+  durably, and run after the notice. Steered messages the run never reached
+  join the queue in submission order. A stop or a failure behaves as today.
+- Dismissing the notice removes it from the box. The next run then goes
+  without it, and the transcript records the dismissal.
+
+**Where the rows come from.** The engine already folds both sources: the
+pending producer messages (`goal_producer_projection`) and the user's
+steered and queued lanes. A new live field, `SessionMeta.queue:
+Vec<QueueItem>`, carries them in send order. Each item has its kind, its
+source (client, subagent handle, job, cron, plugin), a one-line label, an
+ID, and whether it can be taken back or dismissed. The field is updated
+when an item arrives or leaves, so every connected client sees the same
+box. `session.queue.read` returns one item's full body. The existing
+pending-input notifications for the user's lanes fold into this one field,
+so clients draw one list from one source.
+
+## 6. The session list
+
+A root whose journal entry says `running` while this daemon has no run of
+it is shown as **interrupted**. The listing decides this from the journal
+and the live set, without reading the log. Once adopted, the session's
+real state (`held: restarted`) replaces that guess.
+
+The icon is a distinct amber *interrupted* mark (Lucide `power`-off style
+on the web, `↻` after the title in the TUI), not the `stopped` and
+`failing` pause (D6). Its tooltip reads *Interrupted by a daemon restart ·
+Resume to continue*. Interrupted sessions sort with the sessions at work,
+as held ones do.
+
+## 7. Configuration and the startup scan
+
+```toml
+[restart_recovery]
+# Resume sessions a restart cut off as soon as the daemon is up, with the
+# restart notice. Off: they wait for Resume or the user's next message.
+auto_resume = false
+# How far back the startup scan looks for sessions a restart cut off, by
+# their last activity.
+scan_window = "1d"
+```
+
+The **startup scan** runs once the daemon is ready, as a status task (see
+[daemon startup](daemon-startup.md)) so that clients show its progress:
+
+1. It reads the activity journals of the months the window covers. The
+   current and previous months are already read for listing.
+2. It picks the roots whose last journal line says `running` and whose
+   `last_activity` falls inside the window. No other session's log is
+   opened.
+3. It adopts each one. Adoption reconciles the session, records the
+   `restarted` hold and the notice, and runs the delegation recovery it
+   already schedules, which settles the tree's subagents.
+4. With `auto_resume = true`, it then resumes each one, as a Resume would.
+   It resumes every such session once per startup, all at once with no
+   limit (the user, 2026-12-08): their number is the number that were
+   running when the daemon stopped.
+
+Sessions outside the window are not touched at startup. They are listed as
+interrupted (section 6) and repaired when first opened, and they then stay
+held whatever `auto_resume` says. A stale session is not resumed
+automatically. With `auto_resume = false`, the scan still adopts the
+sessions in the window, so their holds, their notices, and their
+subagents' reports are in place before anyone looks.
+
+A clean shutdown has already recorded its holds and notices, so for those
+sessions the scan only resumes them when `auto_resume` is on.
+
+`scan_window` takes the duration form the other duration settings use. `0`
+turns the scan off: everything is repaired on first open, and nothing is
+resumed automatically.
+
+## 8. Protocols, history, and tests
+
+- **Client protocol (minor):** `HeldReason::Restarted { how, background_calls,
+  subagents }` (an open enum, so older clients show "held");
+  `ProducerOwner::Restart`; `SessionMeta.queue` and `session.queue.read`
+  (section 5); notice dismissal on `session.queue.dismiss`; the listing's interrupted state as
+  `SessionMeta.held` set to `restarted` with `how: unknown` before
+  adoption.
+- **Plugin protocol (minor):** the same event shapes.
+- **History:** additive events (`automatic_runs_held` with the new reason,
+  and the notice as a producer message), so the history format does not
+  change. Queued messages survive by keeping the existing queued-input
+  records past the run's end, with no new event (the user, 2026-12-08).
+- **Configuration:** `[restart_recovery]`, applied on reload. The scan reads
+  it at startup.
+- **Docs:** `sessions/held.md`, `clients/tui.md` (the "queue is cleared"
+  paragraph), `clients/web.md`, `engine/configuration.md`, a new
+  `engine/restart_recovery.md`, `reference/events.md`, `reference/protocol.md`.
+
+Tests (engine, with a scratch store that is dropped mid-run in place of a
+crash, and with `shutdown()` for the clean path):
+
+- Each ending way holds with `restarted`, queues one notice, and starts no
+  run. Reconciling twice still leaves one notice.
+- The notice names the killed background calls and subagents, and adds the
+  ACP line for an ACP session.
+- Resume and a plain message each start one run carrying, in order, the
+  notice, the producer messages, the queued messages, and the text.
+- Queued and unreached steered messages survive a crash and a clean
+  shutdown. A stop and a failure behave as before.
+- Into a restart-held session, a cron fire is skipped and agent mail and a
+  plugin message are refused, as for a `stopped` hold. A report from its own
+  subagent is taken and waits.
+- The scan adopts only `running` roots inside the window and opens no other
+  log, counted by a test hook on log opens. `auto_resume = true` resumes
+  exactly those sessions, once. With `scan_window = "0"`, nothing is
+  touched.
+- The listing shows a `running` journal entry without a live run as
+  interrupted.
+- `SessionMeta.queue`, in send order, for each state: a running session
+  with a steered message, a queued message, and a subagent report that
+  arrived mid-tool-call; a `stopped` hold and a `failing` hold with a
+  pending report and a queued message; a restart hold with the notice. An
+  item leaves the queue when the run admits it. Two clients see the same
+  queue. Only user items can be taken back, and only the notice can be
+  dismissed.
+- A subagent cut off by the restart is not held and gets no notice, and
+  the parent's notice names it.
+
+Phases:
+
+- **Phase 0:** reproduce today's behaviour with a scratch daemon killed
+  mid-run and restarted with `--now`, as a baseline for the tests.
+- **Phase 1:** the engine and the config: hold, notice, durable queue, scan,
+  auto-resume, and the protocols.
+- **Phase 2:** the general queue box (`SessionMeta.queue`) in the engine
+  and both clients, for every session state; then the restart banner, icon,
+  and dismissal.
+- **Phase 3:** the docs.
+
+## 9. Decisions
+
+Decided by the user on 2026-12-08.
+
+| # | Question | Decision |
+| --- | --- | --- |
+| D1 | Names and defaults | `[restart_recovery] auto_resume = false`, `scan_window = "1d"` |
+| D2 | Does a clean shutdown's cancel count as a restart, like a crash? | Yes: same hold and notice, `how = "shutdown"` |
+| D3 | Does a restart hold refuse new producer messages like other holds? | Yes: refused like the other holds (cron skipped, mail and plugins refused); its own subagents' reports wait |
+| D4 | Do the user's queued and unreached steered messages survive the restart, in the box? | Yes, by keeping the existing queued-input records |
+| D5 | How much the notice names | Each killed background call and subagent, up to 10 per kind |
+| D6 | Can the notice be dismissed, and does it get its own icon? | Dismissable; a distinct amber *interrupted* icon, not the pause |
+| D7 | Are subagents cut off by the restart held, with notices of their own? | No: the parent's notice names them, and the parent decides |
+| D8 | With `auto_resume = true`, are sessions outside the window resumed when first opened? | No: they stay held |
+| D9 | Scope of the queue box | Every session, running or held for any reason, lists every input not yet sent to the model, the user's and the producers' alike |
+| D10 | How many sessions auto-resume at once | All of them, no limit |
+| D11 | Discarding waiting producer messages from the box | Left out for now; only the restart notice can be dismissed |
