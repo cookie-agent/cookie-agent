@@ -2217,9 +2217,37 @@ impl Engine {
         self.inner.plugins.subscribe_changes()
     }
 
+    /// Cancels every active run as a shutdown's: the cancel it records says a
+    /// shutdown ended the run, which holds its root
+    /// (`docs/site/specs/restart-recovery.md`). Idempotent.
+    fn cancel_active_runs_for_shutdown(&self) {
+        let active: Vec<_> = self
+            .inner
+            .sessions
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        for run in active {
+            run.record_cancel_cause(CancelCause::Shutdown);
+            run.cancelled_by
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get_or_insert_with(|| event_origin(cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN));
+            run.cancellation.cancel();
+        }
+    }
+
     /// Stops new session mailbox traffic and cancels active work. Existing
     /// client clones may keep a session mailbox alive.
     pub async fn shutdown(&self) {
+        // Cancelled before admission closes: a run that calls into admission
+        // after it closed fails with `ActorStopped`, and only a run that is
+        // already cancelled then records its `RunCancelled` (and its restart
+        // hold) straight to the log instead of through admission.
+        self.cancel_active_runs_for_shutdown();
         self.inner
             .delegation
             .admission_tasks_closing
@@ -2275,25 +2303,8 @@ impl Engine {
                 eprintln!("admission blocking task stopped during shutdown: {error}");
             }
         }
-        let active: Vec<_> = self
-            .inner
-            .sessions
-            .active
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .values()
-            .cloned()
-            .collect();
-        for run in active {
-            run.record_cancel_cause(CancelCause::Shutdown);
-            // The cancel it records says a shutdown ended the run, which
-            // holds its root (`docs/site/specs/restart-recovery.md`).
-            run.cancelled_by
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get_or_insert_with(|| event_origin(cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN));
-            run.cancellation.cancel();
-        }
+        // Again, for runs an admission task started since the first pass.
+        self.cancel_active_runs_for_shutdown();
         // Joined here, before the plugin and MCP transports go away and well
         // before the actors are cleared: a run task may be mid tool call, and
         // it needs live transports to unwind and a live store to append its

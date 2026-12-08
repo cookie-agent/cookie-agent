@@ -379,6 +379,12 @@ Where the implementation differs from the text above, this section wins.
   step also repairs a clean shutdown whose hold failed to land, since it
   checks the latest run's end and the notice's idempotency key
   (`restart:<run ID>`), not how it got there.
+- **Shutdown cancels runs before it closes admission.** Before, it closed
+  admission first. A run that called into admission in between then failed
+  while it was not yet cancelled, so its end went through the closed
+  admission path and was lost, and the next start repaired it as a crash.
+  Now every active run is cancelled first, then once more after the
+  admission tasks stop.
 - **The notice's wording.** The shutdown variant says the turn's unfinished
   tool calls "were interrupted", since a clean shutdown cancels them rather
   than returning `restart_interrupted`. The subagent line leaves out "each

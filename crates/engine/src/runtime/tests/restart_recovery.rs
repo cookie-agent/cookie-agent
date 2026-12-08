@@ -651,7 +651,10 @@ async fn the_notice_names_the_background_call_the_restart_ended() {
     let run = super::background_tasks::start_job_run(
         serde_json::json!({"command": "finish", "background": true}),
         Vec::new(),
-        2,
+        // A third request that never comes keeps the script server waiting,
+        // so the run's second request stays open until the shutdown ends it
+        // instead of failing the run first.
+        3,
     )
     .await;
     let engine = &run.fixture.engine;
@@ -677,7 +680,15 @@ async fn the_notice_names_the_background_call_the_restart_ended() {
         subagents,
     })) = held(engine, run.session_id)
     else {
-        panic!("held by the restart: {:?}", held(engine, run.session_id));
+        panic!(
+            "held by the restart: {:?}; events: {:#?}",
+            held(engine, run.session_id),
+            events(engine, run.session_id)
+                .into_iter()
+                .map(|event| format!("{:?} {:?}", event.origin, event.payload))
+                .map(|line| line.chars().take(300).collect::<String>())
+                .collect::<Vec<_>>()
+        );
     };
     assert_eq!(
         (how, background_calls, subagents),
