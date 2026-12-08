@@ -247,15 +247,26 @@ pub fn AttachButtons(workspace: Workspace) -> impl IntoView {
         workspace.attach_files(files);
     };
     view! {
+        // The inputs stay mounted whatever the buttons show: a phone's file
+        // picker sends the page to the background, and what it picked comes
+        // back to the input that opened it, as the page reconnects.
+        <input
+            type="file"
+            id=FILE_INPUT
+            class="hidden"
+            multiple
+            accept=accept
+            on:change=on_change
+        />
+        <input
+            type="file"
+            id=CAMERA_INPUT
+            class="hidden"
+            accept=camera_accept
+            capture="environment"
+            on:change=on_change
+        />
         <Show when=move || workspace.accepted_media().is_some()>
-            <input
-                type="file"
-                id=FILE_INPUT
-                class="hidden"
-                multiple
-                accept=accept
-                on:change=on_change
-            />
             <button
                 type="button"
                 id="attach"
@@ -268,14 +279,6 @@ pub fn AttachButtons(workspace: Workspace) -> impl IntoView {
                 <Glyph icon=icondata::LuPaperclip class="text-base" />
             </button>
             <Show when=move || accepts_images(&media.get())>
-                <input
-                    type="file"
-                    id=CAMERA_INPUT
-                    class="hidden"
-                    accept=camera_accept
-                    capture="environment"
-                    on:change=on_change
-                />
                 <button
                     type="button"
                     class=format!("{ATTACH_BUTTON} md:hidden")

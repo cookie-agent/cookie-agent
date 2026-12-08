@@ -249,6 +249,8 @@ pub struct UploadFailure {
     pub too_large: Option<RefusedLimits>,
     /// The user cancelled it: nothing to say.
     pub cancelled: bool,
+    /// The connection it went over dropped: on a new one it may go up.
+    pub disconnected: bool,
 }
 
 impl UploadFailure {
@@ -257,6 +259,10 @@ impl UploadFailure {
             message: upload_refusal(name, error),
             too_large: RefusedLimits::of(error),
             cancelled: false,
+            disconnected: matches!(
+                error,
+                ClientError::Closed | ClientError::Transport(_) | ClientError::WebSocket(_)
+            ),
         }
     }
 
@@ -265,6 +271,7 @@ impl UploadFailure {
             message: format!("cancelled the upload of {name}"),
             too_large: None,
             cancelled: true,
+            disconnected: false,
         }
     }
 }

@@ -824,6 +824,11 @@ buttons.
   finished. A new session's files wait in the page and upload once the
   first message has created the session, their chips showing the upload
   in that session's composer; cancelling one sends the message without it.
+  A file picked while the page is not connected, as when a phone's picker
+  sends the page to the background and its connection drops, keeps its
+  **uploading** chip and goes up once the page has reconnected; an upload
+  whose connection drops mid-way goes up again on the next one, up to three
+  tries.
   - Every file is offered once a model is selected; the camera only for a
     model that takes images.
   - The page reads each file's type from its content, as the daemon does.

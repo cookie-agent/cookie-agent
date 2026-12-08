@@ -117,6 +117,11 @@ impl UploadWatch for ChipWatch {
     }
 }
 
+/// How many times an upload goes up when the connections it goes over
+/// drop: a phone's file picker can leave the page on a connection that is
+/// already gone but not yet noticed.
+const UPLOAD_TRIES: u32 = 3;
+
 /// A file the page cannot attach as it is, and what it offers instead.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttachOffer {
@@ -365,24 +370,17 @@ impl Workspace {
             self.hold_draft_file(name, bytes, kind);
             return;
         }
-        let Some(client) = self.client() else {
-            return;
-        };
         let Some(session_id) = self.selected.get_untracked() else {
             return;
         };
+        // Its chip shows at once, connected or not: a phone's file picker
+        // sends the page to the background, which often drops its
+        // connection, and the file comes back while the page reconnects.
         let watch = self.begin_upload(session_id, &name, bytes.len());
         spawn_local(async move {
-            let uploaded = upload(
-                &client,
-                session_id,
-                &name,
-                Some(name.clone()),
-                &bytes,
-                kind,
-                &watch,
-            )
-            .await;
+            let uploaded = self
+                .upload_when_connected(session_id, &name, &bytes, kind, &watch)
+                .await;
             if !self.end_upload(watch.id) {
                 return;
             }
@@ -401,6 +399,67 @@ impl Workspace {
                 Err(failure) => self.refuse_upload(name, bytes, failure),
             }
         });
+    }
+
+    /// Uploads `bytes` as `name` over the page's connection, waiting for
+    /// one while the page reconnects, and going up again on the next
+    /// connection when the one it used dropped mid-way, up to
+    /// [`UPLOAD_TRIES`] times. Waiting ends when the user cancels its chip.
+    async fn upload_when_connected(
+        self,
+        session_id: SessionId,
+        name: &str,
+        bytes: &[u8],
+        kind: UploadKind,
+        watch: &ChipWatch,
+    ) -> Result<ArtifactRef, UploadFailure> {
+        let mut used = None;
+        let mut tries = 0;
+        loop {
+            let Some((client, connection)) = self.connected_after(used, watch).await else {
+                return Err(UploadFailure {
+                    message: format!("cancelled the upload of {name}"),
+                    too_large: None,
+                    cancelled: true,
+                    disconnected: false,
+                });
+            };
+            tries += 1;
+            match upload(
+                &client,
+                session_id,
+                name,
+                Some(name.to_owned()),
+                bytes,
+                kind,
+                watch,
+            )
+            .await
+            {
+                Err(failure) if failure.disconnected && tries < UPLOAD_TRIES => {
+                    used = Some(connection);
+                }
+                result => return result,
+            }
+        }
+    }
+
+    /// The page's connection and its number once it has one newer than
+    /// `used` (any, for `None`), waiting while the page reconnects; `None`
+    /// once `watch`'s chip is cancelled.
+    async fn connected_after(self, used: Option<u64>, watch: &ChipWatch) -> Option<(Client, u64)> {
+        loop {
+            if watch.cancelled() {
+                return None;
+            }
+            let connection = self.connection.get_value();
+            if used.is_none_or(|used| connection > used)
+                && let Some(client) = self.client()
+            {
+                return Some((client, connection));
+            }
+            gloo_timers::future::TimeoutFuture::new(250).await;
+        }
     }
 
     /// Shows a chip for `name`, `byte_length` bytes going up for
