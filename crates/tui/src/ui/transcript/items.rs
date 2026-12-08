@@ -322,6 +322,9 @@ pub(super) fn chunked_item_layout(
             // A background row an open fold shows is part of its work.
             if let Some(ItemFold::Row { key }) = context.folds.get(item.id())
                 && !layout.lines.is_empty()
+                && context
+                    .expanded
+                    .is_some_and(|blocks| blocks.contains(&BlockId::work(*key)))
             {
                 layout.regions.push(BlockRegion {
                     id: BlockId::work_span(*key),
@@ -342,12 +345,22 @@ pub(super) fn transcript_item_layout(
     context: &mut TranscriptRenderContext<'_>,
 ) -> ItemLayout {
     // A background row inside a folded run's work shows when it opens.
+    // A gap's row that also stands for older history shows that history
+    // while the fold hides the gap.
     if let Some(ItemFold::Row { key }) = context.folds.get(item.id())
         && !context
             .expanded
             .is_some_and(|blocks| blocks.contains(&BlockId::work(*key)))
     {
-        return ItemLayout::default();
+        return match item {
+            TranscriptItem::History {
+                older: Some(older),
+                loading,
+                failed,
+                ..
+            } => super::events::history_layout(*older, None, *loading, failed.as_deref(), context),
+            _ => ItemLayout::default(),
+        };
     }
     match item {
         TranscriptItem::History {

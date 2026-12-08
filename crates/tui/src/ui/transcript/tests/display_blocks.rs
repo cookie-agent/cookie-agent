@@ -743,6 +743,7 @@ fn history_not_loaded_is_a_row_that_reads_it() {
         version: 0,
         before: 40,
         skipped: Some(12),
+        older: None,
         loading: false,
         failed: None,
     });

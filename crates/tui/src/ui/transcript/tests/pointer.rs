@@ -311,6 +311,7 @@ async fn content_app() -> (App, SessionId, ToolCallId) {
                 version: 0,
                 before: 8_000,
                 skipped: Some(3),
+                older: None,
                 loading: false,
                 failed: None,
             });

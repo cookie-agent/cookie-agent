@@ -402,6 +402,14 @@ impl<'a, 'v> Pass<'a, 'v> {
             return true;
         }
         match (self.folds.get(item.id()), item) {
+            // A gap's row that also stands for older history shows that
+            // history while the fold hides the gap.
+            (
+                Some(ItemFold::Row { .. }),
+                TranscriptItem::History {
+                    older: Some(_), ..
+                },
+            ) => false,
             (Some(ItemFold::Row { key }), _) => !self.open(*key),
             (Some(ItemFold::Block(fold)), TranscriptItem::Assistant { children, .. }) => {
                 !fold.first
@@ -555,12 +563,13 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
     if let TranscriptItem::History {
         before,
         skipped,
+        older,
         loading,
         failed,
         ..
     } = item
     {
-        (before, skipped, loading, failed).hash(&mut hasher);
+        (before, skipped, older, loading, failed).hash(&mut hasher);
     }
     if let Some(key) = block_key(item) {
         view.expanded.block(&key).hash(&mut hasher);
@@ -1375,6 +1384,22 @@ pub fn transcript_rows(
                                 work: Arc::new(work),
                             },
                             parts: keys,
+                        }
+                    }
+                    TranscriptItem::History {
+                        older: Some(older),
+                        loading,
+                        failed,
+                        ..
+                    } if matches!(pass.folds.get(item.id()), Some(ItemFold::Row { key }) if !pass.open(*key)) => {
+                        CachedRow {
+                            html: RowHtml::Html(Arc::from(history_html(
+                                *older,
+                                None,
+                                *loading,
+                                failed.as_deref(),
+                            ))),
+                            parts: Vec::new(),
                         }
                     }
                     _ => match item_html_in(view, item, pass.latest_user, pass.event_run(item)) {

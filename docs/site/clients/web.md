@@ -612,7 +612,8 @@ buttons.
     A run longer than the history a session opens with folds what is not
     loaded yet into its row too (`Worked for 2h 5m · 40+ tool calls`), so
     the page reads older history to fill the view instead of the run's
-    middle; opening the row shows the row of history not loaded, which reads
+    middle, from an **Earlier messages** row above the run while its row is
+    closed; opening the row shows the row of history not loaded, which reads
     it as you scroll to it. A page of history here is as many rows as the
     full mode shows for one read, a folded row counting one: the page
     reads on, up to eight reads, until the folded transcript shows that

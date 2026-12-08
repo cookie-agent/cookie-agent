@@ -27,7 +27,8 @@ not a `[transcript]` table.
   calls has no row. A run longer than the history a session opens with folds
   what is not loaded yet into its row too (`▸ Worked for 2h 5m · 40+ tool
   calls`), so the transcript reads older history as you scroll up instead
-  of the run's middle; opening the row shows the row of history not loaded,
+  of the run's middle, from a row of earlier messages above the run while
+  its row is closed; opening the row shows the row of history not loaded,
   which reads it once it is in view. A page of history here is as many
   rows as the full mode shows for one read, a folded row counting one: the
   page reads on, up to eight reads, until the folded transcript shows that

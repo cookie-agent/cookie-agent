@@ -854,7 +854,12 @@ pub enum TranscriptItem {
         /// How many display events a gap left out; `None` for older
         /// history, whose size is not known.
         skipped: Option<u64>,
-        /// Its read is in flight.
+        /// The older history a gap's row also stands for, when nothing a
+        /// transcript shows lies between the two: that history's `before`.
+        /// The reduced mode, whose closed fold hides the gap, shows it as
+        /// its own row.
+        older: Option<u64>,
+        /// A read of it (the gap's or the older history's) is in flight.
         loading: bool,
         /// Why its last read failed.
         failed: Option<String>,

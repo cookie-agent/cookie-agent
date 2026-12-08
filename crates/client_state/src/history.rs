@@ -99,6 +99,10 @@ struct Page {
     target: Option<usize>,
     /// Its reads so far.
     reads: u32,
+    /// It reads the gap inside the newest run, which a fold shows: opened
+    /// to show that work. A page of older history, and the window's, go on
+    /// with older history, the rows the reduced mode shows.
+    gap: bool,
 }
 
 /// The most reads one page of the reduced transcript takes.
@@ -313,6 +317,7 @@ impl HeldHistory {
                 version: 0,
                 before,
                 skipped: None,
+                older: None,
                 loading: false,
                 failed: None,
             });
@@ -327,6 +332,7 @@ impl HeldHistory {
                 // user's started), the two rows would read as one twice:
                 // this row stands for both, as it is read first, and the
                 // older one comes back once it is read.
+                let mut older_before = None;
                 if let Some(older) = state
                     .transcript
                     .iter()
@@ -335,6 +341,7 @@ impl HeldHistory {
                         matches!(item, TranscriptItem::Event { level, .. } if *level < crate::EventLevel::Warning)
                     })
                 {
+                    older_before = self.older_cursor;
                     let removed = state.transcript.remove(older);
                     state.busy.removed(&removed);
                     state.item_times.remove(&removed.id());
@@ -349,6 +356,7 @@ impl HeldHistory {
                     version: 0,
                     before: open.before_seq,
                     skipped: Some(open.skipped),
+                    older: older_before,
                     loading: false,
                     failed: None,
                 });
@@ -456,6 +464,11 @@ impl StateStore {
         before: u64,
         mode: TranscriptMode,
     ) -> Option<EventsPageParams> {
+        let gap = self
+            .histories
+            .get(&session_id)
+            .and_then(|held| held.gap)
+            .is_some_and(|gap| gap.before_seq == before);
         let page = (mode == TranscriptMode::Reduced)
             .then(|| self.sessions.get(&session_id))
             .flatten()
@@ -464,6 +477,7 @@ impl StateStore {
                 reduced: shown_rows(state, TranscriptMode::Reduced),
                 target: None,
                 reads: 1,
+                gap,
             });
         let params = self.read_history(session_id, before)?;
         if let Some(held) = self.histories.get_mut(&session_id) {
@@ -477,6 +491,8 @@ impl StateStore {
     /// first read shows in the full mode and history remains; `None`, and
     /// the page ends, otherwise. A client calls it once a read went in, and
     /// once a newest-first window did; in the full `mode` a page is one read.
+    /// A page that read the gap inside the newest run reads on there; any
+    /// other reads older history, past a gap a fold hides.
     pub fn continue_history(
         &mut self,
         session_id: SessionId,
@@ -499,7 +515,8 @@ impl StateStore {
         if shown >= target || page.reads >= PAGE_READS {
             return None;
         }
-        let before = held.gap.map(|gap| gap.before_seq).or(held.older_cursor)?;
+        let gap = held.gap.filter(|_| page.gap).map(|gap| gap.before_seq);
+        let before = gap.or(held.older_cursor)?;
         page.reads += 1;
         held.page = Some(page);
         self.read_history(session_id, before)
@@ -681,15 +698,19 @@ fn bump_history_row(state: &mut SessionState, before: u64) {
     for item in &mut state.transcript {
         if let TranscriptItem::History {
             before: row,
+            older,
             version,
             loading,
             failed,
             ..
         } = item
-            && *row == before
+            && (*row == before || *older == Some(before))
         {
             *version = version.wrapping_add(1);
-            *loading = state.history.loading == Some(before);
+            *loading = state
+                .history
+                .loading
+                .is_some_and(|reading| reading == *row || Some(reading) == *older);
             failed.clone_from(&state.history.failed);
         }
     }
