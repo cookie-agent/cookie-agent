@@ -495,7 +495,9 @@ that prefix. The full list is the base's full list followed by
 list, which is what a run's first evaluation writes, as does any attempt whose
 model changed or whose earlier decisions changed (compaction, a pinned turn,
 a late tool result). Readers that ignore the field see only new decisions for
-such an attempt.
+such an attempt. If an exact full list or delta exceeds 4,096 entries, the
+engine omits the audit event for that attempt and keeps the last written base.
+This does not change the model request or its replay decisions.
 
 `agent_md_loaded` is a run-scoped root-session event stamped
 `engine:agent-md`. It contains one or two `AGENTS.md` entries a coding runtime

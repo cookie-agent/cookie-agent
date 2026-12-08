@@ -1867,6 +1867,9 @@ pub struct ReplayDecision {
     pub disposition: ReplayDisposition,
 }
 
+/// Maximum number of replay decisions carried in one audit event (full list or delta).
+pub const MAX_REPLAY_DECISIONS_PER_EVENT: usize = 4096;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelErrorStage {
@@ -3514,7 +3517,7 @@ pub enum EventPayload {
         /// The attempt's replay decisions. With `base_attempt_id`, only the
         /// decisions appended after that attempt's list, which is an exact
         /// prefix of this one.
-        #[schemars(length(max = 4096))]
+        #[schemars(length(max = MAX_REPLAY_DECISIONS_PER_EVENT))]
         ordered_decisions: Vec<ReplayDecision>,
         /// An earlier attempt of the same run, with the same resolved model,
         /// whose full decision list this attempt's list extends. Absent means
@@ -4468,7 +4471,7 @@ impl EventPayload {
                 ordered_decisions,
                 ..
             } => {
-                if ordered_decisions.len() > 4096 {
+                if ordered_decisions.len() > MAX_REPLAY_DECISIONS_PER_EVENT {
                     return Err(EventSchemaError::TooManyReplayDecisions);
                 }
                 resolved_model
@@ -5848,7 +5851,9 @@ impl fmt::Display for EventSchemaError {
             Self::InvalidSelectedSuffix => "RunStarted selected suffix is invalid",
             Self::InvalidAttemptOrdinal => "attempt ordinal must be positive",
             Self::InvalidResolvedModel => "event contains an invalid resolved model",
-            Self::TooManyReplayDecisions => "replay decision list exceeds 4096 entries",
+            Self::TooManyReplayDecisions => {
+                return write!(f, "replay decision list exceeds {MAX_REPLAY_DECISIONS_PER_EVENT} entries");
+            }
             Self::InvalidModelTurnCommit => "model turn sequence or warnings are invalid",
             Self::InvalidFallback => {
                 "fallback must advance to a distinct later model after at least one attempt"
