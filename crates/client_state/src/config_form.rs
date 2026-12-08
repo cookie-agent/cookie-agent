@@ -581,6 +581,25 @@ pub const SECTIONS: &[ConfigSection] = &[
         ],
     },
     ConfigSection {
+        id: "restart_recovery",
+        title: "Restart recovery",
+        tables: &["restart_recovery"],
+        fields: &[
+            switch(
+                &["restart_recovery", "auto_resume"],
+                "Resume after a restart",
+                "Resume the sessions a daemon restart cut off as soon as the daemon is up, instead of holding them until you resume them.",
+                false,
+            ),
+            text(
+                &["restart_recovery", "scan_window"],
+                "Startup scan window",
+                "How far back the startup scan looks for sessions a restart cut off, such as 1d or 12h; 0 turns the scan off.",
+                "1d",
+            ),
+        ],
+    },
+    ConfigSection {
         id: "approval",
         title: "Approval",
         tables: &["approval"],

@@ -58,6 +58,7 @@ fn sample(path: &str) -> &'static str {
         "shell_environment.shell" => "/bin/sh",
         "speech.language" => "en",
         "speech.prompt" => "cookie",
+        "restart_recovery.scan_window" => "2d",
         other => panic!("no sample for {other}"),
     }
 }

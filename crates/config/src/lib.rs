@@ -49,11 +49,11 @@ pub use runtime::{
     McpOAuthSettings, McpServerConfig, McpServerScope, MemoryConfig, MessagingConfig, ModelField,
     ModelPricing, ModelRetryConfig, NotificationPreview, NotificationsConfig,
     PRODUCER_MAX_BODY_BYTES, PicoUsdPerMillion, PluginConfig, PluginsConfig, PricingConfig,
-    ProducersConfig, PublicConfig, SPEECH_AUTH_METHODS, SUBAGENT_OUTPUT_MAX_BYTES, ServerConfig,
-    SessionTitleConfig, ShareConfig, ShellEnvironmentConfig, ShellEnvironmentOverride,
-    SkillsConfig, SpeechBackend, SpeechConfig, SpeechRecording, SubagentOutputConfig,
-    ToolOutputConfig, TransferConfig, WebhooksConfig, parse_cache_ttl, valid_daemon_token,
-    valid_daemon_url, valid_page_url,
+    ProducersConfig, PublicConfig, RestartRecoveryConfig, SPEECH_AUTH_METHODS,
+    SUBAGENT_OUTPUT_MAX_BYTES, ScanWindow, ServerConfig, SessionTitleConfig, ShareConfig,
+    ShellEnvironmentConfig, ShellEnvironmentOverride, SkillsConfig, SpeechBackend, SpeechConfig,
+    SpeechRecording, SubagentOutputConfig, ToolOutputConfig, TransferConfig, WebhooksConfig,
+    parse_cache_ttl, valid_daemon_token, valid_daemon_url, valid_page_url,
 };
 pub use runtime_templates::{
     AcpAgentConfig, RuntimeLaunch, RuntimeScope, RuntimeTemplateConfig, SESSION_ID_ENV,

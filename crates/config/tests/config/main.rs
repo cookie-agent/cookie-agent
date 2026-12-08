@@ -26,6 +26,7 @@ mod permission_schema_parity;
 mod plugin_config;
 mod producers;
 mod prompt_caching;
+mod restart_recovery;
 mod runtime_templates;
 mod server_token;
 mod share;

@@ -780,6 +780,10 @@ pub struct EngineConfig {
     /// `[transfer]`: the `transfer` tool's limit.
     #[serde(default)]
     pub transfer: TransferConfig,
+    /// `[restart_recovery]`: what happens to sessions a daemon restart cut
+    /// off.
+    #[serde(default)]
+    pub restart_recovery: RestartRecoveryConfig,
     /// `[mcp] idle_stop_after`: how long an MCP server no session wants
     /// stays connected; `None` keeps it.
     #[serde(skip)]
@@ -848,6 +852,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) skills: Option<SkillsConfig>,
     pub(crate) agents: Option<AgentsConfig>,
     pub(crate) transfer: Option<TransferConfig>,
+    pub(crate) restart_recovery: Option<RestartRecoveryConfig>,
     pub(crate) public: Option<PublicConfig>,
     pub(crate) share: Option<ShareConfig>,
     pub(crate) webhooks: Option<WebhooksConfig>,
@@ -1745,6 +1750,65 @@ impl TransferConfig {
     }
 }
 
+/// `[restart_recovery]`: what happens to the sessions a daemon restart cut
+/// off (`docs/site/specs/restart-recovery.md` section 7).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RestartRecoveryConfig {
+    /// Resume the sessions a restart cut off as soon as the daemon is up,
+    /// rather than waiting for Resume or the user's next message.
+    #[serde(default)]
+    pub auto_resume: bool,
+    /// How far back the startup scan looks for them, by their last
+    /// activity.
+    #[serde(default)]
+    pub scan_window: ScanWindow,
+}
+
+/// `[restart_recovery] scan_window`: a duration such as `"1d"`; `"0"` (or
+/// any zero duration) turns the startup scan off.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScanWindow(Option<Duration>);
+
+impl ScanWindow {
+    /// A window of `duration`; zero turns the scan off.
+    #[must_use]
+    pub fn new(duration: Duration) -> Self {
+        Self((!duration.is_zero()).then_some(duration))
+    }
+
+    /// How far back the scan looks, `None` when it is off.
+    #[must_use]
+    pub const fn window(self) -> Option<Duration> {
+        self.0
+    }
+}
+
+impl Default for ScanWindow {
+    fn default() -> Self {
+        Self::new(Duration::from_secs(24 * 60 * 60))
+    }
+}
+
+impl<'de> Deserialize<'de> for ScanWindow {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        let text = text.trim();
+        if text == "0" {
+            return Ok(Self(None));
+        }
+        parse_duration(text).map(Self::new).ok_or_else(|| {
+            serde::de::Error::custom(
+                "scan_window must be an integer followed by ms, s, m, h, or d, or \"0\" to turn \
+                 the scan off",
+            )
+        })
+    }
+}
+
 /// `[speech]`: voice input's transcription backends
 /// (`docs/site/specs/voice-input.md` section 5).
 #[derive(Clone, Debug, Deserialize)]
@@ -2584,6 +2648,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     }
     if let Some(value) = layer.webhooks {
         runtime.webhooks = value;
+    }
+    if let Some(value) = layer.restart_recovery {
+        runtime.restart_recovery = value;
     }
     if let Some(value) = layer.transfer {
         runtime.transfer = value;

@@ -48,6 +48,7 @@ Every key is optional. Unknown keys, including removed top-level `pricing`, fail
 | `loop_warning` | [Loop Warning](loop_warning.md) |
 | `approval` | [Approval](approval.md) |
 | `model_retry` | [Model Retry](model_retry.md) |
+| `restart_recovery` | [Restart Recovery](restart_recovery.md): `auto_resume`, whether sessions a daemon restart cut off resume on their own, and `scan_window`, how far back the startup scan looks for them |
 | `context_compaction` | [Context Compaction](context_compaction.md) |
 | `session_title` | [Session Title](session_title.md) |
 | `delegation` | [Delegation](delegation.md) |
@@ -162,7 +163,7 @@ error. Applying a configuration does this:
 | `default_model`, `small_model`, `utility_model` | At once for new runs: the agents are recompiled, and every entry naming them follows |
 | `skills` | `official = false` stops refreshing at once; whether the official skills are offered follows at the next start |
 | `agents` | At once: `official = false` stops refreshing and leaves the official agents out; `default` is the agent the next new session starts with |
-| `tool_output`, `subagent_output`, `agent_md`, `loop_warning`, `approval`, `model_retry`, `context_compaction`, `session_title`, `delegation`, `messaging`, `producers`, `memory`, `cron`, `notifications`, `share`, `webhooks`, `public.url` | At once, from each setting's next use; a run keeps the result limits, retry policy, and delegation depth it started with |
+| `tool_output`, `subagent_output`, `agent_md`, `loop_warning`, `approval`, `model_retry`, `restart_recovery`, `context_compaction`, `session_title`, `delegation`, `messaging`, `producers`, `memory`, `cron`, `notifications`, `share`, `webhooks`, `public.url` | At once, from each setting's next use; a run keeps the result limits, retry policy, and delegation depth it started with |
 | Agent documents and presets | At once for new runs; a run in progress keeps its agent, and its delegated children resolve against the agents it started with |
 | `providers`, `headers` | At once: models are recompiled |
 | `mcp` | At once: changed servers restart, removed ones stop; servers added or changed at runtime (`/mcp`) stay on top |
