@@ -611,14 +611,17 @@ impl Engine {
         if !child_agent.document.frontmatter.enabled || !delegable_mode {
             return Err(EngineError::DisabledAgent(invocation.agent_type));
         }
-        if child_agent.acp.is_none()
-            && let Some(error) = crate::policy::unavailable_error(child_agent)
-        {
+        let acp_child = child_agent.acp.is_some();
+        if invocation.inherit_context && (parent_policy.acp_agent().is_some() || acp_child) {
+            return Err(EngineError::ToolFailed(
+                "ACP agents cannot inherit contexts. Consider delegating with a more informative prompt with relevant file or machine references instead".into(),
+            ));
+        }
+        if !acp_child && let Some(error) = crate::policy::unavailable_error(child_agent) {
             return Err(error);
         }
         let fallback_index = active_parent.fallback_index.load(Ordering::Acquire) as usize;
         let inherited = parent_policy.active_suffix(fallback_index);
-        let acp_child = child_agent.acp.is_some();
         let child_selection = child_agent
             .resolved_fallback
             .iter()

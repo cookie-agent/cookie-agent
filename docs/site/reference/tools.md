@@ -1570,6 +1570,9 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
 
 <!-- /generated -->
 
+`inherit_context: true` is rejected if either the caller or the subagent is an ACP agent.
+Put the relevant context and file or machine references in `prompt` instead.
+
 ### `read_subagent_result`
 
 <!-- generated: tool read_subagent_result -->

@@ -1901,6 +1901,33 @@ async fn an_acp_agent_takes_a_delegated_subagent_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_acp_delegation_rejects_inherited_context_without_creating_a_child() {
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\n";
+    let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    let call = format!(
+        "mcp call delegate_subagent {}",
+        serde_json::json!({
+            "description": "Child turn",
+            "prompt": "say from the child",
+            "agent_type": "fixture",
+            "background": true,
+            "inherit_context": true,
+        })
+    );
+    let outcome = turn(engine, session, "delegate", &call).await;
+    let answer = final_text(&outcome);
+    assert!(answer.ends_with("error: True"), "{answer}");
+    assert!(
+        answer.contains("ACP agents cannot inherit contexts"),
+        "{answer}"
+    );
+    assert!(answer.contains("file or machine references"), "{answer}");
+    assert!(engine.children(session).unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_session_with_an_acp_agent_is_refused_while_its_runtime_is_away() {
     let acp = acp_fixture(&[], &[]).await;
     let engine = acp.engine();
