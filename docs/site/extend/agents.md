@@ -383,7 +383,8 @@ parent only. A turn that ends on a [silent reply](../specs/silent-replies.md)
 waiting on the call itself, or reading `read_subagent_result`, still gets
 its text.
 
-Use `read_subagent_result` with the child's handle or UUID and a 1-based
+Use `read_subagent_result` with the child's handle or UUID (or those of any
+other session of the tree) and a 1-based
 `offset` and a `limit` to read the last assistant message of the child's most
 recent turn in pages, numbered from 1 as `read` numbers a file's lines, with
 its 4 KiB line cut and continuation marker; a running child (including one just woken by `send_message`)
@@ -1072,7 +1073,7 @@ Tool providers publish a static permission name and an optional resource label:
 | `write`, `edit` | `write` | Workspace-relative path inside the workspace; absolute path outside it |
 | `bash` | `bash` | Complete command string |
 | `delegate_subagent` | `subagent` | Target `agent_type` |
-| `read_subagent_result` | `subagent` | Owned subagent's `agent_type` |
+| `read_subagent_result` | none | Needs no permission: it reads any session of the caller's tree but its own |
 | `stop_background` | none | Needs no permission |
 | `send_message` | `message` | Recipient's relationship to the sender: `parent`, `child`, `sibling`, `*`, or `other_tree` |
 | `<server>_<tool>` | `mcp` | The complete generated MCP tool name |
@@ -1252,17 +1253,11 @@ page show it), the agent is not among the targets, and delegating to it is
 refused with "no agent `<id>` (its runtime is not connected)". A typo stays
 a diagnostic. A target whose document exists but is disabled or of mode
 `primary` still fails the configuration. This action controls
-`delegate_subagent` and `read_subagent_result`. Both tools use the target
-subagent's agent type as their permission resource.
-Result retains its existing ownership and argument
-validation, and permission evaluation uses that agent type. Their approval
-display still shows the owned `session_id`; display text is independent of the
-permission resource.
-
-This changes existing mapped delegation policies. For example,
-`subagent: {reviewer: allow, "*": deny}` allows `delegate_subagent` targeting
-`reviewer`, but denies `read_subagent_result` for other agent types. Existing tree grants issued for their
-former identities do not carry over.
+`delegate_subagent`, which uses the target subagent's agent type as its
+permission resource. `read_subagent_result` takes no permission: any agent
+of a session tree reads the result of any other session of the tree by its
+handle or UUID, and a subagent that may delegate to nobody still has the
+tool.
 Runtime `delegation.max_depth` defaults to 3 and `max_concurrency` defaults to 4.
 
 `delegate_subagent` replaces the former `delegate` tool name without an alias.

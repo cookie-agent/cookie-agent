@@ -55,7 +55,7 @@ const CAPABILITY_ITEMS: &str = "Each item gives the subagent one runtime capabil
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GetResultArgs {
-    /// One of your subagents, by its session ID, such as
+    /// A subagent of your session tree, by its session ID, such as
     /// `explore_1a2b3c4d`, or full UUID.
     subagent: String,
     /// The 1-based line of the result to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
@@ -146,8 +146,8 @@ impl DelegateToolProvider {
             concurrency: Default::default(),
             result_truncation: result_truncation_policy("read_subagent_result"),
             name: "read_subagent_result".into(),
-            permission_name: Some("subagent".into()),
-            description: "Read the current status and latest result of a subagent you delegated, such as the full output a <subagent_report> cut short. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`. Only your own subagents are visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.".into(),
+            permission_name: None,
+            description: "Read the current status and latest result of a subagent in your session tree, such as the full output a <subagent_report> cut short, or the work of a subagent another agent of the tree delegated. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`; any session of the tree but your own is visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<GetResultArgs>(),
         },
     ]
@@ -295,19 +295,29 @@ impl ToolProvider for DelegateToolProvider {
 
     fn tools_for_session(&self, ctx: &SessionToolContext) -> Result<Vec<ToolSpec>, ToolError> {
         let targets = self.targets(ctx.session)?;
-        Ok(if targets.is_empty() {
-            Vec::new()
-        } else {
-            Self::specs(
+        if !targets.is_empty() {
+            return Ok(Self::specs(
                 &targets.iter().map(AgentId::as_str).collect::<Vec<_>>(),
                 self.capabilities_param(ctx.session)?,
-            )
+            ));
+        }
+        // A subagent that may delegate to nobody still reads the results
+        // of the other subagents of its tree.
+        Ok(if self.engine.is_delegated(ctx.session) {
+            Self::specs(&[], CapabilitiesParam::Absent)
+                .into_iter()
+                .filter(|spec| spec.name == "read_subagent_result")
+                .collect()
+        } else {
+            Vec::new()
         })
     }
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
         match tool_name {
-            "delegate_subagent" | "read_subagent_result" => Ok(Some("subagent")),
+            "delegate_subagent" => Ok(Some("subagent")),
+            // Reading a result in the session's own tree asks no permission.
+            "read_subagent_result" => Ok(None),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -439,15 +449,32 @@ impl ToolProvider for DelegateToolProvider {
                     .resolve_subagent_target(
                         ctx.session,
                         &args.subagent,
-                        crate::SubagentScope::DirectChildren,
+                        crate::SubagentScope::TreePeers,
                     )
                     .map_err(|error| ToolError::execution(error.to_string()))?;
-                let agent_type = self
-                    .engine
-                    .subagent_agent_type(ctx.session, target)
+                // No rule is evaluated; the capability only names the
+                // operation, as `stop_background`'s does.
+                let action = PermissionAction::new("read_subagent_result")
                     .map_err(|error| ToolError::execution(error.to_string()))?;
-                let parts =
-                    Self::operation(&ctx, "read_subagent_result", &args, "read", &agent_type)?;
+                let resource = prepared_resource(
+                    action.clone(),
+                    "session",
+                    target.to_string().as_bytes(),
+                    target.to_string().as_bytes(),
+                    PreparedBindingLifetime::RestartStable,
+                    ApprovalResourceSource::PrimaryOperation,
+                )?;
+                let operation = prepared_operation(
+                    "read_subagent_result",
+                    &args,
+                    vec![(action, "read")],
+                    vec![resource],
+                    &ctx.context_bytes(),
+                )?;
+                let parts = PreparedToolParts {
+                    operation,
+                    policy_label: target.to_string(),
+                };
                 let normalized = serde_json::to_value(&args)
                     .map_err(|error| ToolError::execution(error.to_string()))?;
                 let executor = DelegateExecutor::GetResult {
@@ -678,12 +705,16 @@ mod tests {
 
     #[test]
     fn delegate_permission_metadata_distinguishes_spawn_from_session_tools() {
-        for name in ["delegate_subagent", "read_subagent_result"] {
-            assert_eq!(
-                DelegateToolProvider::get_permission_name(name).expect("permission name"),
-                Some("subagent")
-            );
-        }
+        assert_eq!(
+            DelegateToolProvider::get_permission_name("delegate_subagent")
+                .expect("permission name"),
+            Some("subagent")
+        );
+        assert_eq!(
+            DelegateToolProvider::get_permission_name("read_subagent_result")
+                .expect("permission name"),
+            None
+        );
         assert_eq!(
             delegate_permission_resource(
                 "delegate_subagent",

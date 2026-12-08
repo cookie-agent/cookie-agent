@@ -2352,7 +2352,7 @@ fn fallback_permission_name(tool_name: &str) -> Option<&'static str> {
         "read" => Some("read"),
         "write" | "edit" => Some("write"),
         "bash" => Some("bash"),
-        "delegate_subagent" | "read_subagent_result" => Some("subagent"),
+        "delegate_subagent" => Some("subagent"),
         "web_fetch" => Some("web_fetch"),
         _ => None,
     }
@@ -2634,7 +2634,6 @@ mod tests {
             ("edit", "write"),
             ("bash", "bash"),
             ("delegate_subagent", "subagent"),
-            ("read_subagent_result", "subagent"),
         ] {
             let call = ToolCall {
                 id: ToolCallId::new_v7(),

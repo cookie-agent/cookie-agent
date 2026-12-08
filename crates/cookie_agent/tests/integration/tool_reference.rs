@@ -76,7 +76,9 @@ fn availability(name: &str) -> Option<&'static str> {
              has only `global`. Each runtime it names is checked as `subagent@<runtime>`."
         }
         "read_subagent_result" => {
-            "Only when the agent can delegate to at least one subagent at this depth."
+            "Only when the agent can delegate to at least one subagent at this depth, or is a \
+             subagent itself. It reads any session of the caller's tree but its own, and asks \
+             no permission."
         }
         "goal_read" | "goal_create" | "goal_update" => {
             "Only in a root session. An ACP agent's root session has them only while the \

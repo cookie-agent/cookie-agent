@@ -223,12 +223,14 @@ mod tests {
         assert_eq!(GoalTools::get_permission_name("goal_read").unwrap(), None);
         assert_eq!(GoalTools::get_permission_name("goal_create").unwrap(), None);
         assert_eq!(GoalTools::get_permission_name("goal_update").unwrap(), None);
-        for name in ["delegate_subagent", "read_subagent_result"] {
-            assert_eq!(
-                DelegateToolProvider::get_permission_name(name).unwrap(),
-                Some("subagent")
-            );
-        }
+        assert_eq!(
+            DelegateToolProvider::get_permission_name("delegate_subagent").unwrap(),
+            Some("subagent")
+        );
+        assert_eq!(
+            DelegateToolProvider::get_permission_name("read_subagent_result").unwrap(),
+            None
+        );
     }
 
     #[test]

@@ -2553,6 +2553,14 @@ impl Engine {
         }
     }
 
+    /// Whether `session` was delegated from another session.
+    #[must_use]
+    pub fn is_delegated(&self, session: SessionId) -> bool {
+        self.inner.store.get(session).is_ok_and(|projection| {
+            matches!(projection.meta.origin, SessionOrigin::Delegated { .. })
+        })
+    }
+
     async fn ensure_subagent_owned(
         &self,
         caller_session_id: SessionId,
@@ -2627,13 +2635,10 @@ impl Engine {
         request: cookie_agent_runtime_api::text_tools::LineRequest,
         cancellation: CancellationToken,
     ) -> Result<ToolResult, EngineError> {
-        let child_session_id = self.resolve_subagent_target(
-            caller_session_id,
-            reference,
-            SubagentScope::DirectChildren,
-        )?;
-        self.ensure_subagent_owned(caller_session_id, child_session_id)
-            .await?;
+        // Any session of the caller's tree but its own, not only its own
+        // children: the tree's agents work together.
+        let child_session_id =
+            self.resolve_subagent_target(caller_session_id, reference, SubagentScope::TreePeers)?;
         let mut changes = self.watch_subagent(child_session_id);
         loop {
             #[cfg(test)]

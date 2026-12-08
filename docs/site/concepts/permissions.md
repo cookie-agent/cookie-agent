@@ -12,8 +12,9 @@ Each tool declares a permission *action* and names the *resource* of each call:
 - `read` and `write` (`write` also covers `edit`): the file path;
 - `bash`: the whole command string;
 - `web_fetch`: the URL;
-- `subagent` (`delegate_subagent`, `read_subagent_result`): the subagent's
-  agent ID; `message`: the recipient's relation,
+- `subagent` (`delegate_subagent`): the subagent's agent ID
+  (`read_subagent_result` takes no permission: it reads only sessions of
+  the caller's own tree); `message`: the recipient's relation,
   `parent`, `child`, `sibling`, `*` for another session of the same tree, or
   `other_tree` for a session in another tree;
 - `mcp`: the MCP tool's name;

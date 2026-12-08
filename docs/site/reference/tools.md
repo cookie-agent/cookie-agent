@@ -36,7 +36,7 @@ block under the system prompt in the TUI transcript.
 | [`web_fetch`](#web_fetch) | `web_fetch` |
 | [`skill`](#skill) | *none* |
 | [`delegate_subagent`](#delegate_subagent) | `subagent` |
-| [`read_subagent_result`](#read_subagent_result) | `subagent` |
+| [`read_subagent_result`](#read_subagent_result) | *none* |
 | [`send_message`](#send_message) | `message` |
 | [`goal_read`](#goal_read) | *none* |
 | [`goal_create`](#goal_create) | *none* |
@@ -1581,16 +1581,16 @@ read_subagent_result(limit?: integer, offset?: integer, subagent: string)
 Description sent to the model:
 
 ```text
-Read the current status and latest result of a subagent you delegated, such as the full output a <subagent_report> cut short. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`. Only your own subagents are visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.
+Read the current status and latest result of a subagent in your session tree, such as the full output a <subagent_report> cut short, or the work of a subagent another agent of the tree delegated. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`; any session of the tree but your own is visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.
 ```
 
-Only when the agent can delegate to at least one subagent at this depth.
+Only when the agent can delegate to at least one subagent at this depth, or is a subagent itself. It reads any session of the caller's tree but its own, and asks no permission.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `limit` | `integer` | no | The most lines to return; 0 or less returns as many as fit in one page. Defaults to 2000. Default: `2000`. |
 | `offset` | `integer` | no | The 1-based line of the result to start at; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1. Default: `1`. |
-| `subagent` | `string` | yes | One of your subagents, by its session ID, such as `explore_1a2b3c4d`, or full UUID. |
+| `subagent` | `string` | yes | A subagent of your session tree, by its session ID, such as `explore_1a2b3c4d`, or full UUID. |
 
 ??? note "Parameters JSON Schema"
 
@@ -1611,7 +1611,7 @@ Only when the agent can delegate to at least one subagent at this depth.
           "type": "integer"
         },
         "subagent": {
-          "description": "One of your subagents, by its session ID, such as `explore_1a2b3c4d`, or full UUID.",
+          "description": "A subagent of your session tree, by its session ID, such as `explore_1a2b3c4d`, or full UUID.",
           "type": "string"
         }
       },
