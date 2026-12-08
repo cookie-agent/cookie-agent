@@ -197,9 +197,9 @@ fn parse_models(body: &[u8]) -> Result<Vec<ChatGptModel>, ChatGptError> {
     Ok(models)
 }
 
-/// The built-in provider's catalog row for `models`. Output limits and dates
-/// come from the models.dev `openai` record of the same model when it has
-/// one.
+/// The built-in provider's catalog row for `models`. Output limits, dates
+/// and prices come from the models.dev `openai` record of the same model when
+/// it has one; a model's configured `pricing` still wins over that price.
 #[must_use]
 pub fn provider_entry(
     models: &[ChatGptModel],
@@ -261,7 +261,7 @@ pub fn provider_entry(
                         values: model.efforts.iter().cloned().map(Some).collect(),
                     }]
                 },
-                cost: None,
+                cost: known.and_then(|record| record.cost.clone()),
                 interleaved: None,
                 canonical_provenance: None,
                 dynamically_loaded_tools: Some(true),

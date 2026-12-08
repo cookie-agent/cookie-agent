@@ -325,6 +325,11 @@ out. Requests never send `max_output_tokens`, `temperature`, `top_p`,
 `truncation`, `user`, `service_tier`, or prompt-cache retention, which the
 route refuses; a setting that names one is dropped with a warning.
 
+**Cost.** Usage estimates price each model at the models.dev `openai` rates of the
+same model, unless its [`pricing`](#model-pricing) is configured; a model
+OpenAI's catalog does not list stays unpriced. The plan is not billed per
+token, so these show what the same use would cost on the API.
+
 **Usage limits.** A plan that has reached its limit answers with
 `subscription_sharing_usage_limit_exceeded`, which is not retried. OpenAI
 gives no reset time; ChatGPT's settings show the plan's usage.
