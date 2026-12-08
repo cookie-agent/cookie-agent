@@ -18,12 +18,19 @@ use super::{Panel, Workspace, client_run_id};
 pub struct UserMenu {
     pub session_id: SessionId,
     pub point: CutPoint,
-    /// The revert is waiting for its confirmation.
-    pub confirming_revert: bool,
+    /// The revert or fork waiting for its confirmation.
+    pub confirming: Option<Confirm>,
     /// Where the icon the confirmation was opened from is: the sheet opens
     /// at it, as a popover, and backing out closes it. `None` for the
     /// menu, and for a phone.
     pub anchor: Option<MenuAnchor>,
+}
+
+/// What a menu asks to confirm before it runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Confirm {
+    Revert,
+    Fork,
 }
 
 /// An icon's box, in the window's coordinates.
@@ -86,7 +93,7 @@ impl Workspace {
                 .set("message is no longer in the visible branch".into());
             return;
         };
-        self.open_point_menu(session_id, CutPoint::UserMessage { seq, text }, false, None);
+        self.open_point_menu(session_id, CutPoint::UserMessage { seq, text }, None, None);
     }
 
     /// The point of the viewed session's user message `seq`, with its
@@ -148,6 +155,35 @@ impl Workspace {
         self.point_action(session_id, point, action, anchor);
     }
 
+    /// Copies the text `text` of the viewed session's assistant block
+    /// `item_id`, as the model wrote it.
+    pub fn copy_assistant_text(self, item_id: u64, text: u64) {
+        let Some(session_id) = self.selected.get_untracked() else {
+            return;
+        };
+        let markdown = self.store.with_value(|store| {
+            store.sessions.get(&session_id).and_then(|state| {
+                state.transcript.iter().find_map(|item| match item {
+                    TranscriptItem::Assistant { id, children, .. } if *id == item_id => {
+                        children.iter().find_map(|child| match child {
+                            cookie_agent_client_state::AssistantChild::Text {
+                                id,
+                                markdown,
+                                ..
+                            } if *id == text => Some(markdown.as_str().to_owned()),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+            })
+        });
+        match markdown {
+            Some(markdown) => self.copy_text(markdown, "text copied"),
+            None => self.status.set("the text is no longer shown".into()),
+        }
+    }
+
     fn point_action(
         self,
         session_id: SessionId,
@@ -162,10 +198,13 @@ impl Workspace {
                 }
             }
             PointAction::Revert if point.revertible() => {
-                self.open_point_menu(session_id, point, true, Some(anchor));
+                self.open_point_menu(session_id, point, Some(Confirm::Revert), Some(anchor));
             }
             PointAction::Revert => {}
-            PointAction::Fork => self.fork_point(session_id, point),
+            PointAction::Fork if point.forkable() => {
+                self.open_point_menu(session_id, point, Some(Confirm::Fork), Some(anchor));
+            }
+            PointAction::Fork => {}
         }
     }
 
@@ -199,7 +238,7 @@ impl Workspace {
                 .set("reply is no longer in the visible branch".into());
             return;
         };
-        self.open_point_menu(session_id, point, false, None);
+        self.open_point_menu(session_id, point, None, None);
     }
 
     /// Asks, at its button (`anchor`), before reverting the viewed session
@@ -219,30 +258,31 @@ impl Workspace {
                 .set("compaction is no longer in the visible branch".into());
             return;
         };
-        self.open_point_menu(session_id, point, true, Some(anchor));
+        self.open_point_menu(session_id, point, Some(Confirm::Revert), Some(anchor));
     }
 
     fn open_point_menu(
         self,
         session_id: SessionId,
         point: CutPoint,
-        confirming_revert: bool,
+        confirming: Option<Confirm>,
         anchor: Option<MenuAnchor>,
     ) {
         self.user_menu.set(Some(UserMenu {
             session_id,
             point,
-            confirming_revert,
+            confirming,
             anchor,
         }));
         self.panel.set(Some(Panel::Message));
     }
 
-    /// Asks before a revert, which removes every later turn.
-    pub fn confirm_revert(self, confirming: bool) {
+    /// Asks before a revert, which removes every later turn, or a fork;
+    /// `None` backs out of the question.
+    pub fn confirm(self, confirming: Option<Confirm>) {
         // A confirmation opened from an icon or a compaction's button has
         // no menu behind it: backing out closes it.
-        if !confirming
+        if confirming.is_none()
             && self.user_menu.with_untracked(|menu| {
                 menu.as_ref().is_some_and(|menu| {
                     menu.anchor.is_some() || matches!(menu.point, CutPoint::Compaction { .. })
@@ -255,7 +295,7 @@ impl Workspace {
         }
         self.user_menu.update(|menu| {
             if let Some(menu) = menu {
-                menu.confirming_revert = confirming;
+                menu.confirming = confirming;
             }
         });
     }

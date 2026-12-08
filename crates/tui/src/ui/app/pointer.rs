@@ -499,7 +499,7 @@ impl App {
             PointerTarget::OnboardingTab(step) => self.show_onboarding_step(step),
             PointerTarget::BackgroundStop(index) => self.stop_background_call(index),
             PointerTarget::ConfirmButton(button) => {
-                if self.modal == Modal::RevertConfirm {
+                if matches!(self.modal, Modal::RevertConfirm | Modal::ForkConfirm) {
                     self.answer_revert_confirm(button);
                 } else if self.modal == Modal::Sessions {
                     self.answer_session_delete(button);

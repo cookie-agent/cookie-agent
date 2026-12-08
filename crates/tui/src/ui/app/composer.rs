@@ -967,11 +967,7 @@ impl App {
                 }
             }
             MenuAction::Revert => self.modal = Modal::RevertConfirm,
-            MenuAction::Fork => {
-                self.modal = Modal::None;
-                self.user_menu = None;
-                self.dispatch_session_fork(menu);
-            }
+            MenuAction::Fork => self.modal = Modal::ForkConfirm,
         }
     }
 
@@ -987,9 +983,9 @@ impl App {
         }
     }
 
-    /// Answer the revert guard from its hotkeys or buttons: confirm
-    /// dispatches the revert, cancel backs out to the message menu (a
-    /// compaction's guard, opened from its button, just closes).
+    /// Answer the revert or fork guard from its hotkeys or buttons: confirm
+    /// dispatches the revert or the fork, cancel backs out to the message
+    /// menu (a compaction's guard, opened from its button, just closes).
     pub(super) fn answer_revert_confirm(&mut self, button: ConfirmButton) {
         if button == ConfirmButton::Cancel {
             if self
@@ -1004,9 +1000,14 @@ impl App {
             }
             return;
         }
+        let fork = self.modal == Modal::ForkConfirm;
         self.modal = Modal::None;
         if let Some(menu) = self.user_menu.take() {
-            self.dispatch_session_revert(menu);
+            if fork {
+                self.dispatch_session_fork(menu);
+            } else {
+                self.dispatch_session_revert(menu);
+            }
         }
     }
 
@@ -1134,8 +1135,20 @@ impl App {
             return;
         };
         let theme = &self.theme;
+        let fork = self.modal == Modal::ForkConfirm;
         let body = |width: u16| {
             let (heading, note) = match &menu.target {
+                CutPoint::UserMessage { .. } if fork => (
+                    "Edit this message in a new session?",
+                    "A new session starts with the conversation up to before this \
+                     message, and its text goes into that session's composer so you can \
+                     edit and resend. This session stays as it is.",
+                ),
+                _ if fork => (
+                    "Fork a new session from this reply?",
+                    "A new session starts with the conversation up to the end of this \
+                     reply, and opens. This session stays as it is.",
+                ),
                 CutPoint::UserMessage { .. } => (
                     "Revert to before this message?",
                     "This message and everything after it will be removed from the \
@@ -1162,8 +1175,17 @@ impl App {
             lines.extend(wrapped_line(Line::styled(note, theme.muted_text()), width));
             lines
         };
-        self.hit_map.confirm_buttons =
-            render_confirm_panel(frame, screen, "Revert conversation", body, theme);
+        self.hit_map.confirm_buttons = render_confirm_panel(
+            frame,
+            screen,
+            if fork {
+                "Fork conversation"
+            } else {
+                "Revert conversation"
+            },
+            body,
+            theme,
+        );
     }
 
     pub(in crate::ui) async fn run_command(&mut self, command: SlashCommand) {

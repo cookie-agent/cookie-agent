@@ -175,11 +175,11 @@ The clients revert, and fork, at three points:
   interrupted.
 
 In the TUI, click a past user message, or the `⋯` that ends a reply's
-footer, choose **Revert** or **Fork**, and confirm a revert; a compaction's
+footer, choose **Revert** or **Fork**, and confirm it; a compaction's
 row ends in a `[revert]` button. In the web client, icons under each
-message and finished reply copy, revert, and fork (on a touch screen, a long
-press on a message or a reply's **⋯** opens them as a menu), and a
-compaction's row has a **Revert** button.
+message and finished reply copy, revert, and fork, a revert or a fork after
+asking (on a touch screen, a long press on a message or a reply's **⋯**
+opens them as a menu), and a compaction's row has a **Revert** button.
 
 ## Tool groups and skills
 

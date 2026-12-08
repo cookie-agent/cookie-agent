@@ -2919,6 +2919,18 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.reply_action(item, action, anchor);
                 }
             }
+            "text-copy" => {
+                if let (Some(item), Some(text)) = (
+                    target
+                        .get_attribute("data-item")
+                        .and_then(|item| item.parse().ok()),
+                    target
+                        .get_attribute("data-text")
+                        .and_then(|text| text.parse().ok()),
+                ) {
+                    workspace.copy_assistant_text(item, text);
+                }
+            }
             "compaction-revert" => {
                 if let Some(seq) = target
                     .get_attribute("data-seq")

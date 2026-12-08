@@ -562,7 +562,7 @@ impl App {
             Modal::UserMessage => {
                 self.render_user_menu(frame, centered(frame.area(), 52, 26));
             }
-            Modal::RevertConfirm => {
+            Modal::RevertConfirm | Modal::ForkConfirm => {
                 self.render_revert_confirm(frame, frame.area());
             }
             Modal::RestartConfirm => {

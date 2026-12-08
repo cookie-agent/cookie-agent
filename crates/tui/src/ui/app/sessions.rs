@@ -519,6 +519,7 @@ impl App {
             | Modal::ConnectError
             | Modal::DisconnectConfirm
             | Modal::RevertConfirm
+            | Modal::ForkConfirm
             | Modal::RestartConfirm
             | Modal::AttachConfirm
             | Modal::Config

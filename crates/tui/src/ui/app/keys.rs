@@ -1309,7 +1309,7 @@ impl App {
             Modal::ConnectError => self.handle_connect_error_key(key),
             Modal::DisconnectConfirm => self.handle_disconnect_confirm_key(key),
             Modal::UserMessage => self.handle_user_menu_key(key).await,
-            Modal::RevertConfirm => self.handle_revert_confirm_key(key).await,
+            Modal::RevertConfirm | Modal::ForkConfirm => self.handle_revert_confirm_key(key).await,
             Modal::RestartConfirm => self.handle_restart_confirm_key(key),
             Modal::AttachConfirm => self.handle_attach_offer_key(key).await,
             Modal::Mcp => self.handle_mcp_key(key).await,
@@ -1822,6 +1822,7 @@ impl App {
                     | Modal::ConnectError
                     | Modal::DisconnectConfirm
                     | Modal::RevertConfirm
+                    | Modal::ForkConfirm
                     | Modal::RestartConfirm
                     | Modal::AttachConfirm
                     | Modal::Mcp

@@ -22,7 +22,7 @@ use crate::{
     attach::{accept_attribute, accepts_images, camera_accept_attribute},
     files::{CAMERA_INPUT, FILE_INPUT, files_of, pick_files},
     icons::Glyph,
-    workspace::{PendingUpload, RuleRef, Workspace},
+    workspace::{Confirm, PendingUpload, RuleRef, Workspace},
 };
 
 /// The attach and camera buttons, round inside the composer's box: 36 px
@@ -994,7 +994,32 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
         // Opened from an icon, the confirmation is all there is: Cancel
         // closes it, and the message it acts on is right there.
         let direct = menu.anchor.is_some();
-        let actions = if menu.confirming_revert {
+        let actions = if menu.confirming == Some(Confirm::Fork) {
+            let (question, note) = match &point {
+                CutPoint::UserMessage { .. } => (
+                    "Edit this message in a new session?",
+                    "A new session starts with the conversation up to before this message, and its text goes into that session's composer so you can edit and resend. This session stays as it is.",
+                ),
+                _ => (
+                    "Fork a new session from this reply?",
+                    "A new session starts with the conversation up to the end of this reply, and opens. This session stays as it is.",
+                ),
+            };
+            view! {
+                <p class="text-sm font-bold">{question}</p>
+                <p class=NOTE>{note}</p>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" id="fork-confirm" class=PRIMARY on:click=move |_| workspace.fork()>
+                        <Glyph icon=icondata::LuGitBranch />
+                        "Fork"
+                    </button>
+                    <button type="button" class=BUTTON on:click=move |_| workspace.confirm(None)>
+                        {if direct { "Cancel" } else { "Back" }}
+                    </button>
+                </div>
+            }
+                .into_any()
+        } else if menu.confirming == Some(Confirm::Revert) {
             let (question, note) = match &point {
                 CutPoint::UserMessage { .. } => (
                     "Revert to before this message?",
@@ -1017,7 +1042,7 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                         <Glyph icon=icondata::LuRotateCcw />
                         "Revert"
                     </button>
-                    <button type="button" class=BUTTON on:click=move |_| workspace.confirm_revert(false)>
+                    <button type="button" class=BUTTON on:click=move |_| workspace.confirm(None)>
                         {if direct { "Cancel" } else { "Back" }}
                     </button>
                 </div>
@@ -1050,7 +1075,7 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                 </Show>
                 <Show when=move || writable>
                     <Show when=move || revertible>
-                        <button type="button" id="message-revert" class=ROW on:click=move |_| workspace.confirm_revert(true)>
+                        <button type="button" id="message-revert" class=ROW on:click=move |_| workspace.confirm(Some(Confirm::Revert))>
                             <span class="flex items-center gap-2 text-sm font-bold">
                                 <Glyph icon=icondata::LuRotateCcw />
                                 "Revert"
@@ -1059,7 +1084,7 @@ pub fn message_sheet(workspace: Workspace) -> impl IntoView {
                         </button>
                     </Show>
                     <Show when=move || forkable && !guest>
-                        <button type="button" id="message-fork" class=ROW on:click=move |_| workspace.fork()>
+                        <button type="button" id="message-fork" class=ROW on:click=move |_| workspace.confirm(Some(Confirm::Fork))>
                             <span class="flex items-center gap-2 text-sm font-bold">
                                 <Glyph icon=icondata::LuGitBranch />
                                 "Fork"

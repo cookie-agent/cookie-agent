@@ -178,6 +178,8 @@ pub(super) enum Modal {
     UserMessage,
     /// Confirm guard behind the menu's revert action.
     RevertConfirm,
+    /// Confirm guard behind the menu's fork action.
+    ForkConfirm,
     /// `/restart`: how to restart the daemon.
     RestartConfirm,
     /// The offer to attach a pasted file path.

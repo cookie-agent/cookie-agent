@@ -168,6 +168,9 @@ async fn menu_fork_leaves_the_message_out_and_edits_it_in_the_fork() {
     app.handle_click(hit.rect.x + 2, hit.rect.y).await;
     app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
         .await;
+    assert_eq!(app.modal, Modal::ForkConfirm);
+    app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
+        .await;
     assert_eq!(app.modal, Modal::None);
     let id = wait_for_recorded_request(&recorded, "session.fork", 1).await;
     let request = recorded
@@ -239,6 +242,8 @@ async fn a_reply_footer_reverts_and_forks_at_the_end_of_the_reply() {
     app.handle_click(footer.rect.x + 4, footer.rect.y).await;
     app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
         .await;
+    app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
+        .await;
     assert_eq!(sent_through_seq(&recorded, "session.fork", 1).await, 5);
 }
 
@@ -255,6 +260,8 @@ async fn the_last_reply_forks_the_whole_session_and_has_nothing_to_revert() {
         .await;
     assert_eq!(app.modal, Modal::UserMessage, "no revert to confirm");
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .await;
+    app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
         .await;
     assert_eq!(sent_through_seq(&recorded, "session.fork", 1).await, 11);
     assert_eq!(recorded_method_count(&recorded, "session.revert"), 0);

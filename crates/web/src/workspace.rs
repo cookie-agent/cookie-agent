@@ -77,7 +77,7 @@ pub use cards::CardSet;
 pub use cron::CronForm;
 pub use files::{FilesSort, FilesState, names as files_names, recent_folders};
 pub use forward::ForwardTab;
-pub use history::{MenuAnchor, PointAction, UserMenu};
+pub use history::{Confirm, MenuAnchor, PointAction, UserMenu};
 pub use manage::{ConfigEdit, MemoryChoice, MemoryEdit, MemoryPending, RUNTIMES_POLL};
 pub(crate) use notifications::release_push;
 pub use onboarding::Onboarding;

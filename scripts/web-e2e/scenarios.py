@@ -2229,6 +2229,9 @@ def session_depth(browser):
     # The newest message's icons show without a hover.
     browser.shot("message-icons")
     browser.click("#transcript [data-latest] [data-action=message-fork]")
+    browser.wait("the fork guard", lambda: "new session" in browser.text("#sheet"))
+    browser.shot("fork-guard")
+    browser.click("#fork-confirm")
     browser.wait(
         "the fork",
         lambda: browser.text("#session-title") not in (first, "New session")

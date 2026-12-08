@@ -126,12 +126,13 @@ html.dark {
    on a message's bubble or a reply's text opens the same actions in a
    menu, without the browser's callout or a text selection. A session
    another client owns offers no revert or fork. */
-[data-message-actions] {
+[data-message-actions],
+[data-text-actions] {
   opacity: 0;
   transition: opacity 120ms;
 }
-.transcript-item.pointer-over [data-message-actions],
-.transcript-item:focus-within [data-message-actions],
+.transcript-item.pointer-over :is([data-message-actions], [data-text-actions]),
+.transcript-item:focus-within :is([data-message-actions], [data-text-actions]),
 [data-message-actions][data-latest] {
   opacity: 1;
 }
@@ -145,6 +146,11 @@ html.dark {
 @media (pointer: coarse) {
   [data-message-actions] {
     display: none;
+  }
+  /* The menu's copy takes a whole reply; any other text of the agent's
+     keeps its own copy icon. */
+  [data-text-actions] {
+    opacity: 1;
   }
   .user-row [data-bubble],
   [data-reply-block] :is(.markdown[data-part], [data-reply-footer]) {

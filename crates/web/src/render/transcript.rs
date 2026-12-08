@@ -1437,6 +1437,7 @@ fn reply_parts(
                 || matches!(child, AssistantChild::Tool { call_id } if pass.waiting.contains(call_id))
         }
     };
+    let footer = fold.is_none_or(|fold| fold.last);
     for (index, child) in children.iter().enumerate() {
         if let ChildFold::Work { key, starts: true } = place(index)
             && let Some(row) = pass.row(key)
@@ -1503,12 +1504,31 @@ fn reply_parts(
                 keys.push(key);
                 (id, html)
             });
+            if let AssistantChild::Text { id, markdown, .. } = child
+                && copy_icon(pass.view.state, item_id, children, index, footer)
+                && !markdown.as_str().trim().is_empty()
+                && transcript_mode::no_reply_note(pass.view.state, item_id, *id, markdown.as_str())
+                    .is_none()
+            {
+                // Its HTML depends on the IDs alone: drawn once, and kept.
+                let key = foldhash::fast::FixedState::default().hash_one((10u8, item_id, *id));
+                let html = used
+                    .get(&key)
+                    .or_else(|| cache.parts.get(&key))
+                    .cloned()
+                    .unwrap_or_else(|| PartHtml::Html(Arc::from(text_copy_html(item_id, *id))));
+                used.insert(key, html.clone());
+                keys.push(key);
+                parts.push((
+                    foldhash::fast::FixedState::default().hash_one((10u8, *id)),
+                    html,
+                ));
+            }
         }
     }
     // Drawn with its row, whose key holds what it shows; folded, only on a
     // fold's last block.
-    if let Some(footer) = fold
-        .is_none_or(|fold| fold.last)
+    if let Some(footer) = footer
         .then(|| reply_footer_html(pass.view.state, item_id, pass.latest_reply == Some(item_id)))
         .flatten()
     {
@@ -1852,6 +1872,30 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
             ],
         ),
     ))
+}
+
+/// Whether the text `children[index]` of the assistant block `item_id`
+/// gets a copy icon of its own: every text does but the last of a block
+/// whose footer (`footer`) holds the reply's icons, which copy it.
+fn copy_icon(
+    state: &SessionState,
+    item_id: u64,
+    children: &[AssistantChild],
+    index: usize,
+    footer: bool,
+) -> bool {
+    let last_text = children
+        .iter()
+        .rposition(|child| matches!(child, AssistantChild::Text { .. }));
+    !(footer && last_text == Some(index) && state.reply_point(item_id).is_some())
+}
+
+/// The copy icon under an assistant text, `text` of the block `item_id`.
+fn text_copy_html(item_id: u64, text: u64) -> String {
+    format!(
+        "<div class=\"-ml-1.5 flex\" data-text-actions><button type=\"button\" data-action=\"text-copy\" data-item=\"{item_id}\" data-text=\"{text}\" aria-label=\"Copy this text\" title=\"Copy this text\" class=\"hit-area inline-flex h-7 min-w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg active:bg-press\">{}</button></div>",
+        svg(icondata::LuCopy, ""),
+    )
 }
 
 /// The copy, revert, and fork icons under a user message or a reply
@@ -4622,7 +4666,8 @@ mod tests {
             )
         };
         let (before_key, before) = draw(&state, &mut cache);
-        assert_eq!(reply_parts(&before).len(), 3, "no footer without metrics");
+        // The reply's parts and its text's copy icon.
+        assert_eq!(reply_parts(&before).len(), 4, "no footer without metrics");
         // The usage arrives without the reply's version moving.
         let metrics = state.assistant_metrics.entry(1).or_default();
         metrics.timed_output_tokens = 421;
