@@ -79,7 +79,7 @@ fn access(method: &str) -> Access {
         | protocol::ARTIFACT_MANIFEST_METHOD
         | protocol::ARTIFACT_THUMBNAIL_METHOD
         | protocol::ATTACHMENT_DELIVERY_METHOD => Access::Read("session"),
-        "approval.list" => Access::Read("session"),
+        "approval.list" | protocol::SESSION_QUEUE_READ_METHOD => Access::Read("session"),
         protocol::FORWARD_LIST_METHOD => Access::Read("session"),
         protocol::ASSET_GET_METHOD
         | protocol::ASSET_READ_METHOD

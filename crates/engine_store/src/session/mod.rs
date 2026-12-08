@@ -11,6 +11,7 @@ mod layout;
 mod marks;
 mod needs_you;
 mod publication;
+pub mod queue;
 mod reviewer;
 mod tree_load;
 mod view;
@@ -529,6 +530,12 @@ pub struct SessionStore {
     /// The subagent counts last reported for each root, see
     /// [`Self::announce_subagent_counts`]. Never persisted.
     reported_subagents: Mutex<HashMap<SessionId, SubagentCounts>>,
+    /// When the engine's wake of each session starts, while a retry's
+    /// backoff delays it, see [`Self::record_wake_delay`]. Never persisted.
+    wake_delays: Mutex<HashMap<SessionId, jiff::Timestamp>>,
+    /// The queue last reported for each loaded session, so an append that
+    /// changes it announces the session. Never persisted.
+    reported_queues: Mutex<HashMap<SessionId, Vec<cookie_agent_protocol::QueueItem>>>,
     /// Sessions whose appends are not activity: a compaction before the
     /// prompt cache expires (`docs/site/specs/cache-aware-idle.md` section
     /// 10), see [`Self::set_quiet`].
@@ -835,7 +842,60 @@ impl SessionStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&meta.session_id)
             .cloned();
+        meta.queue = self.queue_now(meta.session_id).unwrap_or_default();
         meta
+    }
+
+    /// `id`'s queue now, from its loaded log, which it also records as
+    /// reported; `None` when its log is not loaded.
+    fn queue_now(&self, id: SessionId) -> Option<Vec<cookie_agent_protocol::QueueItem>> {
+        let resident = self.get_resident(id)?;
+        let delayed_until = self
+            .wake_delays
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .copied();
+        let queue = queue::queue_items(&resident, delayed_until);
+        self.reported_queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, queue.clone());
+        Some(queue)
+    }
+
+    /// Whether `id`'s queue differs from the one last reported.
+    fn queue_changed(&self, id: SessionId) -> bool {
+        let Some(resident) = self.get_resident(id) else {
+            return false;
+        };
+        let delayed_until = self
+            .wake_delays
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .copied();
+        let queue = queue::queue_items(&resident, delayed_until);
+        self.reported_queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .map_or(!queue.is_empty(), |reported| *reported != queue)
+    }
+
+    /// Records when the engine's delayed wake of `id` starts, or that none
+    /// is delayed, and returns whether that changed;
+    /// [`Self::announce_live_waiting`] then tells clients.
+    pub fn record_wake_delay(&self, id: SessionId, until: Option<jiff::Timestamp>) -> bool {
+        let mut delays = self
+            .wake_delays
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = match until {
+            Some(until) => delays.insert(id, until),
+            None => delays.remove(&id),
+        };
+        previous != until
     }
 
     /// What waits for the user's answer in `id` or in any session below
@@ -1003,6 +1063,14 @@ impl SessionStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|id, _| !deleted.contains(id));
+        self.wake_delays
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|id, _| !deleted.contains(id));
+        self.reported_queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|id, _| !deleted.contains(id));
     }
 
     /// Opens the store under `data_root`, first bringing it to this build's
@@ -1052,6 +1120,8 @@ impl SessionStore {
             live_waiting: Mutex::default(),
             needs_you: needs_you::NeedsYouSessions::default(),
             cache_compactions: Mutex::default(),
+            wake_delays: Mutex::default(),
+            reported_queues: Mutex::default(),
             reported_subagents: Mutex::default(),
             quiet: Mutex::default(),
             unread: marks::MarkedSessions::open(data_root, marks::UNREAD_FILE, "unread sessions"),
@@ -2650,6 +2720,11 @@ impl SessionStore {
             if resident.log.is_persisted() {
                 self.journal_root(&resident.meta);
             }
+            Some(resident.meta.clone())
+        } else if self.queue_changed(id)
+            && let Some(resident) = self.get_resident(id)
+        {
+            // What waits for the model changed (`SessionMeta::queue`).
             Some(resident.meta.clone())
         } else {
             None

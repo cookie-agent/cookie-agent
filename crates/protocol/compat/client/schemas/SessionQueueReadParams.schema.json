@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "message": {
+      "description": "The waiting message: a queue item's `message`.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "session": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session",
+    "message"
+  ],
+  "title": "SessionQueueReadParams",
+  "type": "object"
+}

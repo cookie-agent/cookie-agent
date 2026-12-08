@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.0.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.1.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.0.0",
+    "protocol_version": "3.1.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.0.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.1.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -336,6 +336,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.compact.cancel` | `session` | Whether a running manual compaction was cancelled |
 | `session.held.resume` | `session` | `resumed`: whether the session was [held](#held-sessions); its pending producer messages then run (since 1.34.0) |
 | `session.queue.dismiss` | `session`, `message` (a producer message ID) | `dismissed`: whether a waiting [restart notice](#restart-recovery) was dismissed; any other message is refused (since 3.0.0) |
+| `session.queue.read` | `session`, `message` (a [queue item](#the-queue)'s `message`) | `outcome` `read` with the message's `title` and whole `content` while it waits, else `gone` (since 3.1.0) |
 | `session.revert` | `session`, positive `through_seq`, `expected_last_seq` | Updated session metadata |
 | `session.delete` | `session` (a root session), positive `expected_last_seq` | `deleted`: every session removed, the root first (see [Delete](#delete)) |
 | `session.fork` | `session`, positive `through_seq`, `client_fork_id` | New session ID |
@@ -1967,6 +1968,40 @@ daemon is listed `interrupted` with `held` `{ "type": "restarted", "how":
 daemon adopts such roots within `[restart_recovery] scan_window` and, with
 `auto_resume`, resumes them.
 
+### The queue
+
+Since 3.1.0 a `SessionMeta` carries `queue`: every input that came in for
+the session and was not sent to its model yet, in the order the model gets
+it, whatever the session's state ([spec](../specs/restart-recovery.md)
+section 5). Each `QueueItem` has:
+
+- `kind`, an open enum: `user`, `restart_notice`, `subagent_report`,
+  `background_result`, `agent_mail`, `cron`, `webhook`, `plugin`,
+  `runtime`, `goal`, or `acp_agent`;
+- `mode`: `steer` when it goes in at the running run's next step, `queue`
+  when it waits for the next run;
+- `title`: a one-line label of at most 96 characters, the user's text or the
+  producer's description (else its first line);
+- for the user's item `seq`, the `user_input_admitted` or `user_input_queued`
+  event `session.recall_input` takes, and `origin`; for a producer's item
+  `message`, which `session.queue.read` and `session.queue.dismiss` take,
+  and `producer_owner`;
+- `take_back` (the user's steered and queued messages: `session.recall_input`
+  takes them back), `dismiss` (the restart notice only), and `delayed_until`,
+  when a retry's backoff delays the run that takes them.
+
+The order: the restart notice; while a run goes, what its next step takes
+(the user's steered messages and the producers' steered messages, by seq),
+and when none goes every producer message and the user's messages admitted
+outside a run, by seq; while a run goes, the producers' messages that wait
+for its end; then the user's queued messages, with the steered ones a
+restart carried over. An item leaves when a run admits, claims, or consumes
+it, or when it is recalled or dismissed, and `sessions.changed` `upserted`
+reports each change. `queue` is live state: it is empty for a session whose
+log the daemon has not loaded. The events the clients folded the pending
+inputs from before (`user_input_admitted`, `user_input_queued`, and the
+rest) stay as they were.
+
 ### Where a root's subagents work
 
 Since 1.10.0 a root session's `SessionMeta` carries `delegated_attachments`:
@@ -2164,7 +2199,7 @@ notification methods they do not know.
 
 | `change` | Fields | Sent when |
 |---|---|---|
-| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`, since 1.101.0), or whether it is unread (`unread`, since 1.51.0) change |
+| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`, since 1.101.0), what waits for its model (`queue`, since 3.1.0), or whether it is unread (`unread`, since 1.51.0) change |
 | `removed` | `session_id` | A revert deleted a delegated session, or `session.delete` deleted a session of a tree; the connection's subscription to it has ended |
 | `approvals_changed` | `root_session_id`, `session_id` | An approval in any session of the tree was requested, escalated, decided, or cancelled; `approval.list` for the root shows the result |
 | `permission_mode_changed` | `root_session_id`, `mode`, `changed_by` | `session.permission.set_mode` changed the tree's mode; `changed_by` is the caller's origin |

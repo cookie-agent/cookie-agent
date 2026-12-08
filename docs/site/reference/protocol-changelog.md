@@ -5,6 +5,25 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.1.0
+
+- `SessionMeta.queue`: every input that came in for a session and was not
+  sent to its model yet, in the order the model gets it, for every session
+  state: the user's steered and queued messages and every waiting producer
+  message, each a `QueueItem` with its `kind` (an open enum), `mode`,
+  `title`, the `seq` or `message` that names it, who sent it, whether it can
+  be taken back or dismissed, and `delayed_until` while a retry's backoff
+  delays the run that takes it. `sessions.changed` `upserted` reports each
+  change.
+- `session.queue.read` `{ session, message }` → `read` with the waiting
+  message's `title` and `content`, or `gone`.
+- The restart notice's description says what the restart ended (`Daemon
+  restarted · 2 background calls, 1 subagent ended`).
+
+The events clients folded their pending strips from are unchanged; the
+queue replaces that fold, and those clients keep working. See
+[The queue](protocol.md#the-queue). The plugin protocol stays 3.0.0.
+
 ## 3.0.0
 
 A major: clients and plugins of 2.x no longer connect, because events gain a

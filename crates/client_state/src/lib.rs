@@ -45,6 +45,7 @@ pub mod plugins;
 pub mod presence;
 pub mod projects;
 pub mod providers;
+pub mod queue_box;
 mod reduce;
 pub mod refresh;
 pub mod reply;

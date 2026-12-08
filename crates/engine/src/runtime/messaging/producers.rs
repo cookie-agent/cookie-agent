@@ -528,15 +528,29 @@ impl Engine {
             }
             state.wake_scheduled = true;
         }
+        // The queue box shows when a delayed wake starts
+        // (`SessionMeta::queue`, `docs/site/specs/restart-recovery.md`
+        // section 5).
+        if let Some(delay) = wake_delay
+            && let Ok(delay) = jiff::SignedDuration::try_from(delay)
+            && let Ok(until) = jiff::Timestamp::now().checked_add(delay)
+            && self.inner.store.record_wake_delay(session, Some(until))
+        {
+            self.inner.store.announce_live_waiting(session);
+        }
         let engine = self.clone();
         if !self.spawn_admission_task(&runtime, async move {
             if let Some(delay) = wake_delay {
                 engine.sleep_before_model_retry(delay).await;
             }
+            if engine.inner.store.record_wake_delay(session, None) {
+                engine.inner.store.announce_live_waiting(session);
+            }
             let _ = engine
                 .on_actor(session, move |engine| engine.begin_producer_wake(session))
                 .await;
         }) {
+            let _ = self.inner.store.record_wake_delay(session, None);
             self.inner
                 .sessions
                 .producers

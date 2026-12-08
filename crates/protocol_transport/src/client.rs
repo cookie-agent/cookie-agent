@@ -978,6 +978,19 @@ impl Client {
             .await
     }
 
+    /// One waiting producer message's full content (`session.queue.read`,
+    /// client protocol 3.1.0).
+    pub async fn read_queue_item(
+        &self,
+        params: cookie_agent_protocol::SessionQueueReadParams,
+    ) -> Result<cookie_agent_protocol::SessionQueueReadResult, ClientError> {
+        known_outcome(
+            cookie_agent_protocol::SESSION_QUEUE_READ_METHOD,
+            self.call(cookie_agent_protocol::SESSION_QUEUE_READ_METHOD, &params)
+                .await?,
+        )
+    }
+
     /// Cancel this session's running manual compaction
     /// (`session.compact.cancel`).
     pub async fn cancel_compaction(

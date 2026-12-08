@@ -65,6 +65,7 @@ mod run_end;
 mod runtime_delegation;
 mod runtimes;
 mod session_delete;
+mod session_queue;
 mod sessions;
 mod skills;
 mod subagent_control;

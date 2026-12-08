@@ -50,6 +50,31 @@ pub(crate) struct RestartNotice {
 }
 
 impl RestartNotice {
+    /// What the restart ended, after the notice's description: ` · 2
+    /// background calls, 1 subagent ended`, or nothing when it ended
+    /// neither.
+    pub(crate) fn ended(&self) -> String {
+        let count = |count: usize, one: &str, many: &str| {
+            (count > 0).then(|| format!("{count} {}", if count == 1 { one } else { many }))
+        };
+        let parts = [
+            count(
+                self.background_calls.len(),
+                "background call",
+                "background calls",
+            ),
+            count(self.subagents.len(), "subagent", "subagents"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" · {} ended", parts.join(", "))
+        }
+    }
+
     /// The notice's body, for the model.
     pub(crate) fn body(&self) -> String {
         let how = match self.how {
@@ -216,7 +241,7 @@ impl Engine {
             producer_owner: owner,
             mode: ProducerDeliveryMode::Queue,
             idempotency_key: key,
-            description: producer_description("Daemon restarted", ""),
+            description: producer_description(&format!("Daemon restarted{}", notice.ended()), ""),
             body: UserContent::text(notice.body()),
             reminder: None,
             agent_hop: None,

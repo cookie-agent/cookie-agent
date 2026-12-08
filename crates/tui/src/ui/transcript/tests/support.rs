@@ -982,6 +982,7 @@ pub(crate) fn session_meta(id: SessionId) -> SessionMeta {
         needs_you: Vec::new(),
         subagents: 0,
         running_subagents: 0,
+        queue: Vec::new(),
         cron: None,
         webhook: None,
         held: None,

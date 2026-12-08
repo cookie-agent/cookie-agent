@@ -699,3 +699,67 @@ async fn the_notice_names_the_background_call_the_restart_ended() {
     assert!(body.contains("(job "), "{body}");
     run.control.release.notify_one();
 }
+
+/// A restart hold's queue lists the notice first, which reads whole and is
+/// the one item that can be dismissed, then the queued message and the
+/// steered one the run never reached; only the queued one goes back to the
+/// composer, as a recall takes only that one.
+#[tokio::test]
+async fn a_restart_holds_queue_lists_the_notice_then_the_carried_input() {
+    use cookie_agent_protocol::{QueueItemKind, SessionQueueReadResult};
+    let (mut fixture, selection) = custom_fixture();
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    crash_mid_run(&fixture.engine, session, &selection, true);
+    restart(&mut fixture).await;
+    let engine = &fixture.engine;
+    engine.resume(session).await.expect("adopted");
+    let queue = engine.get_session(session).unwrap().queue;
+    assert_eq!(
+        queue
+            .iter()
+            .map(|item| (item.kind, item.mode, item.take_back, item.dismiss))
+            .collect::<Vec<_>>(),
+        [
+            (
+                QueueItemKind::RestartNotice,
+                InputDelivery::Queue,
+                false,
+                true
+            ),
+            (QueueItemKind::User, InputDelivery::Queue, true, false),
+            (QueueItemKind::User, InputDelivery::Queue, false, false),
+        ]
+    );
+    assert_eq!(
+        queue[1..]
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect::<Vec<_>>(),
+        ["queued behind", "steered in"]
+    );
+    let notice = queue[0].message.expect("the notice's message");
+    let SessionQueueReadResult::Read { content, .. } =
+        engine.read_queue_item(session, notice).await.unwrap()
+    else {
+        panic!("the notice reads");
+    };
+    assert!(content.as_plain_text().contains("daemon_restarted"));
+    assert!(
+        engine
+            .dismiss_queue_item(session, notice, client())
+            .await
+            .unwrap()
+    );
+    let queue = engine.get_session(session).unwrap().queue;
+    assert_eq!(queue.len(), 2);
+    assert!(queue.iter().all(|item| item.kind == QueueItemKind::User));
+    assert_eq!(
+        engine.read_queue_item(session, notice).await.unwrap(),
+        SessionQueueReadResult::Gone
+    );
+    fixture.engine.shutdown().await;
+}

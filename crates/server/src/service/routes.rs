@@ -565,6 +565,17 @@ impl ServerProtocol for Server {
             .map_err(protocol_fault)
     }
 
+    async fn read_queue_item(
+        &self,
+        params: cookie_agent_protocol::SessionQueueReadParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionQueueReadResult> {
+        self.engine
+            .read_queue_item(params.session, params.message)
+            .await
+            .map_err(protocol_fault)
+    }
+
     async fn fork_session(
         &self,
         params: SessionForkParams,

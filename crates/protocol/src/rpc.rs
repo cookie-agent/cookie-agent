@@ -2081,6 +2081,33 @@ pub struct SessionQueueDismissResult {
     /// run already took it, or it was dismissed before.
     pub dismissed: bool,
 }
+/// One waiting producer message's full content
+/// (`docs/site/specs/restart-recovery.md` section 5, client protocol 3.1.0):
+/// a `SessionMeta::queue` item shows only its `title`.
+pub const SESSION_QUEUE_READ_METHOD: &str = "session.queue.read";
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionQueueReadParams {
+    pub session: SessionId,
+    /// The waiting message: a queue item's `message`.
+    pub message: crate::ProducerMessageId,
+}
+/// What `session.queue.read` found. A client reads it open: an outcome it
+/// does not know fails the call with
+/// `cookie_agent_protocol_transport::ClientError::UnknownOutcome`.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+#[schemars(extend("x-open" = true))]
+pub enum SessionQueueReadResult {
+    /// The message still waits; `content` is its whole body.
+    Read { title: String, content: UserContent },
+    /// The message no longer waits: a run took it, or it was dismissed.
+    Gone,
+}
+crate::open_enum!(tagged SessionQueueReadResult, tag = "outcome", tags = [
+    "gone",
+    "read",
+]);
 pub const SESSION_COMPACT_CANCEL_METHOD: &str = "session.compact.cancel";
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

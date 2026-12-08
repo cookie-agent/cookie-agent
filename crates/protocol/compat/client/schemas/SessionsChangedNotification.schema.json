@@ -75,6 +75,21 @@
       ],
       "x-open": true
     },
+    "InputDelivery": {
+      "description": "How `session.submit_input` delivers input to a session that is running.\nAn idle session starts a run either way.",
+      "oneOf": [
+        {
+          "const": "steer",
+          "description": "Admit into the running run's pending lane; the model sees it at the\nnext tool or completion boundary.",
+          "type": "string"
+        },
+        {
+          "const": "queue",
+          "description": "Wait for the running run to complete, then start a new run with it.",
+          "type": "string"
+        }
+      ]
+    },
     "NeedsYou": {
       "description": "What waits for the user's answer in a session (client protocol\n1.101.0): what `SessionMeta::needs_you` lists. A value this build\ndoes not know reads as `Unknown`, still something waiting on the\nuser.",
       "oneOf": [
@@ -144,6 +159,312 @@
         "expires_at"
       ],
       "type": "object"
+    },
+    "ProducerOwner": {
+      "description": "Stable identity used with session + idempotency key for durable deduplication.\nExternal identifies a producer outside the daemon, a plugin or a runtime:\nthe engine derives `source` from the authenticated connection, never from\nsend parameters, and the sender chooses `name` when it registers. The\nconnection epoch that authorizes live sends is runtime-only and never part\nof this durable owner or the deduplication key.\nGoalControl identifies engine-authored lifecycle steering, not a continuation\nreminder; its accepted messages survive goal-controller teardown.\nAgent identifies an in-tree agent mail sender; the session identity is\nengine-derived from the executing tool context, never from model arguments.\nTool identifies the background result of one tool call that ran in the\nbackground; the call identity is engine-derived from the executing tool\ncontext, never from model arguments.\nSubagent identifies a delegated session reporting its finished turns to\nits parent.\nAcpAgent identifies the session's ACP agent starting work on its own\n(`docs/site/specs/acp-v2.md` section 6); the engine derives it from the\nlive ACP session, and its messages are never sent to the agent.\nThe owner is durable and participates in `(session, owner, key)` dedup.\nIt is open (client and plugin protocol 3.0.0): a kind this build does not\nknow reads as [`ProducerOwner::Unknown`], so a new kind is a minor change.",
+      "oneOf": [
+        {
+          "description": "A plugin's or a runtime's named producer.",
+          "properties": {
+            "name": {
+              "description": "A producer's label, chosen by its sender at registration.",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            "source": {
+              "description": "Who produces from outside the daemon: `plugin:<name>` or `runtime:<attachment name>`.",
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^[a-z]+:[^\\p{Cc}\\p{Cf}]+$",
+              "type": "string"
+            },
+            "type": {
+              "const": "external",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "invocation_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "delegation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "invocation_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "goal_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "goal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "goal_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "goal_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "goal_control",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "goal_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "session_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "agent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tool_call_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "tool",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tool_call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A delegated session reporting a finished turn to its parent.",
+          "properties": {
+            "session_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": {
+              "const": "subagent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "session_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's ACP agent, starting work no prompt of cookie's started.",
+          "properties": {
+            "agent": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
+              "type": "string"
+            },
+            "type": {
+              "const": "acp_agent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "agent"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The engine's restart notice: a daemon restart cut the session's run\noff (`docs/site/specs/restart-recovery.md` section 4, client protocol\n3.0.0). Its idempotency key names the run, so one run gets one\nnotice; it goes first in the run that takes it, and the user may\ndismiss it (`session.queue.dismiss`).",
+          "properties": {
+            "type": {
+              "const": "restart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-open": true
+    },
+    "QueueItem": {
+      "description": "One input that came in for a session and was not sent to its model yet.\nThe user's items name their event by `seq`; a producer's items name their\nmessage by `message`.",
+      "properties": {
+        "delayed_until": {
+          "description": "When the run that takes it starts, while a retry's backoff delays\nthat run. Absent when nothing delays it.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dismiss": {
+          "description": "Whether `session.queue.dismiss` can drop it: the restart notice only.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/QueueItemKind"
+        },
+        "message": {
+          "description": "A producer's item: its message, which `session.queue.read` and\n`session.queue.dismiss` take.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/InputDelivery",
+          "description": "When it goes in: `steer` at the running run's next step, `queue`\nwith the next run."
+        },
+        "origin": {
+          "description": "The user's item: who sent it.",
+          "pattern": "^(user|(engine|plugin|client):[a-z0-9][a-z0-9_-]{0,63})$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "producer_owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProducerOwner"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A producer's item: who sent it."
+        },
+        "seq": {
+          "description": "The user's item: the seq of its `user_input_admitted` (steered) or\n`user_input_queued` event, which `session.recall_input` takes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "take_back": {
+          "description": "Whether `session.recall_input` can take it back into the composer:\nthe user's steered and queued messages.",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "A one-line label: the user's text, or the producer's description,\nelse its first line. At most 96 characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "mode",
+        "title"
+      ],
+      "type": "object"
+    },
+    "QueueItemKind": {
+      "description": "What a waiting input is, for the row a client draws: its icon and\nwhat a click on it does. A value this build does not know reads as\n`Unknown`, still an input that waits.",
+      "oneOf": [
+        {
+          "const": "user",
+          "description": "The user's message: steered into the running run (`mode` steer)\nor queued behind it (`mode` queue).",
+          "type": "string"
+        },
+        {
+          "const": "restart_notice",
+          "description": "The engine's restart notice (`ProducerOwner::Restart`).",
+          "type": "string"
+        },
+        {
+          "const": "subagent_report",
+          "description": "A subagent's report, or a background delegation's result.",
+          "type": "string"
+        },
+        {
+          "const": "background_result",
+          "description": "A background call's result.",
+          "type": "string"
+        },
+        {
+          "const": "agent_mail",
+          "description": "Another session's agent sent it (`send_message`).",
+          "type": "string"
+        },
+        {
+          "const": "cron",
+          "description": "A cron job's fire.",
+          "type": "string"
+        },
+        {
+          "const": "webhook",
+          "description": "A webhook's event.",
+          "type": "string"
+        },
+        {
+          "const": "plugin",
+          "description": "A plugin's producer.",
+          "type": "string"
+        },
+        {
+          "const": "runtime",
+          "description": "A runtime's producer.",
+          "type": "string"
+        },
+        {
+          "const": "goal",
+          "description": "The goal's reminder or control message.",
+          "type": "string"
+        },
+        {
+          "const": "acp_agent",
+          "description": "The session's ACP agent starting work on its own.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     },
     "RestartHow": {
       "description": "How a daemon restart ended a run (client protocol 3.0.0). An unknown\nvalue reads as `unknown`.",
@@ -422,6 +743,13 @@
           "minLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "type": "string"
+        },
+        "queue": {
+          "description": "What came in for the session and was not sent to its model yet, in\nthe order the model gets it: the user's steered and queued messages\nand every waiting producer message, whatever `status` and `held` say\n(`docs/site/specs/restart-recovery.md` section 5, client protocol\n3.1.0). Live state: never stored. Empty for a session whose log is\nnot loaded, and from an older daemon.",
+          "items": {
+            "$ref": "#/$defs/QueueItem"
+          },
+          "type": "array"
         },
         "recipe_registry_revision": {
           "maxLength": 71,

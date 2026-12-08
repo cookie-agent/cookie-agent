@@ -436,6 +436,14 @@ pub struct SessionMeta {
     /// delegated session and from an older daemon.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub running_subagents: u32,
+    /// What came in for the session and was not sent to its model yet, in
+    /// the order the model gets it: the user's steered and queued messages
+    /// and every waiting producer message, whatever `status` and `held` say
+    /// (`docs/site/specs/restart-recovery.md` section 5, client protocol
+    /// 3.1.0). Live state: never stored. Empty for a session whose log is
+    /// not loaded, and from an older daemon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<QueueItem>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -512,6 +520,8 @@ impl<'de> Deserialize<'de> for SessionMeta {
             subagents: u32,
             #[serde(default)]
             running_subagents: u32,
+            #[serde(default)]
+            queue: Vec<QueueItem>,
         }
         let w = Wire::deserialize(d)?;
         let value = Self {
@@ -547,6 +557,7 @@ impl<'de> Deserialize<'de> for SessionMeta {
             needs_you: w.needs_you,
             subagents: w.subagents,
             running_subagents: w.running_subagents,
+            queue: w.queue,
         };
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)

@@ -317,6 +317,7 @@ impl ProjectionFolds {
                 needs_you: Vec::new(),
                 subagents: 0,
                 running_subagents: 0,
+                queue: Vec::new(),
                 session_id: creation.session_id,
                 origin: origin.clone(),
                 short_id: Some(short_id.clone()),

@@ -1316,6 +1316,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "session.queue.read",
+      "params": "SessionQueueReadParams",
+      "params_role": "command",
+      "result": "SessionQueueReadResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "session.recall_input",
       "params": "SessionRecallInputParams",
       "params_role": "command",

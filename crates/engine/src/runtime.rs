@@ -91,6 +91,7 @@ pub(crate) mod restart_recovery;
 mod runs;
 mod runtime_notes;
 mod runtime_tables;
+mod session_queue;
 pub(crate) mod sessions;
 mod skills;
 mod submit;

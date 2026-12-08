@@ -316,6 +316,7 @@ mod tests {
             needs_you: Vec::new(),
             subagents: 0,
             running_subagents: 0,
+            queue: Vec::new(),
             cron: None,
             webhook: None,
             project: None,

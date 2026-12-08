@@ -641,6 +641,11 @@ pub trait ServerProtocol: Send + Sync + 'static {
         params: cookie_agent_protocol::SessionQueueDismissParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionQueueDismissResult, ServerFault>;
+    async fn read_queue_item(
+        &self,
+        params: cookie_agent_protocol::SessionQueueReadParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionQueueReadResult, ServerFault>;
     async fn revert_session(
         &self,
         params: SessionRevertParams,
@@ -2194,6 +2199,9 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::SESSION_QUEUE_DISMISS_METHOD => {
             value(server.dismiss_queue_item(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::SESSION_QUEUE_READ_METHOD => {
+            value(server.read_queue_item(decode(params)?, context).await?)
         }
         "session.fork" => value(server.fork_session(decode(params)?, context).await?),
         "run.start" => value(server.start_run(decode(params)?, context).await?),
