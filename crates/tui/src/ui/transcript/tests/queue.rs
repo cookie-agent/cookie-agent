@@ -18,7 +18,7 @@ use crate::ui::app::*;
 
 use crate::ui::terminal_layout_with_tree_rows;
 
-use cookie_agent_protocol::{InputDelivery, MessageFrame, QueueItemKind};
+use cookie_agent_protocol::{InputDelivery, MessageFrame, QueueItemKind, SessionMeta};
 
 use cookie_agent_client_state::queue_box::QueueRowAction;
 
@@ -1677,4 +1677,101 @@ async fn a_delayed_item_says_when_its_run_starts() {
     assert!(with.len() > without.len(), "{without:?} / {with:?}");
     // The countdown is part of what redraws with the clock.
     assert_ne!(app.queue_clock_label(), clock);
+}
+
+#[tokio::test]
+async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
+    use cookie_agent_client_state::queue_box::held_banner;
+    use cookie_agent_protocol::{HeldReason, Open, RestartHow, SessionStatus};
+
+    let (mut app, session, _run) = app_with_active_run().await;
+    let restarted = Open::Known(HeldReason::Restarted {
+        how: RestartHow::Crash,
+        background_calls: 2,
+        subagents: 1,
+    });
+    let stopped = Open::Known(HeldReason::Stopped {});
+    {
+        let state = app.store.sessions.get_mut(&session).expect("session");
+        state.active_run = None;
+        state.held = Some(restarted.clone());
+    }
+    set_queue(
+        &mut app,
+        session,
+        vec![queue_producer(
+            QueueItemKind::RestartNotice,
+            "Daemon restarted",
+        )],
+    );
+    let rendered = rendered_frame(&mut app, 100, 24);
+    // The banner says why, the restart's own reason.
+    assert_eq!(app.held_banner_text(), Some(held_banner(&restarted)));
+    assert_ne!(held_banner(&restarted), held_banner(&stopped));
+    assert!(rendered.contains(&held_banner(&restarted)), "{rendered}");
+    assert!(app.hit_map.held_resume.is_some());
+    // The notice waits in the strip below it, dismissable.
+    assert_eq!(app.hit_map.queue_dismiss.len(), 1);
+
+    // The session list: a normal session, a paused one, one a restart
+    // interrupted, and the listing's guess before adoption.
+    let normal = titled_meta(SessionId::new_v7(), "normal", 1);
+    let paused = SessionMeta {
+        held: Some(stopped),
+        ..titled_meta(SessionId::new_v7(), "paused", 1)
+    };
+    let adopted = SessionMeta {
+        held: Some(restarted),
+        ..titled_meta(SessionId::new_v7(), "adopted", 1)
+    };
+    let guessed = SessionMeta {
+        status: SessionStatus::Interrupted,
+        held: Some(Open::Known(HeldReason::Restarted {
+            how: RestartHow::Unknown,
+            background_calls: 0,
+            subagents: 0,
+        })),
+        ..titled_meta(SessionId::new_v7(), "guessed", 1)
+    };
+    let metas = [&normal, &paused, &adopted, &guessed];
+    let rows = crate::ui::pickers::session_search_rows(
+        metas,
+        "",
+        jiff::Timestamp::now(),
+        &jiff::tz::TimeZone::UTC,
+        None,
+        &[],
+    );
+    let row = |meta: &SessionMeta| {
+        rows.iter()
+            .find_map(|row| match row {
+                crate::ui::pickers::SessionSearchRow::Session {
+                    session_id,
+                    label,
+                    interrupted,
+                } if *session_id == meta.session_id => Some((label.clone(), interrupted.clone())),
+                _ => None,
+            })
+            .expect("row")
+    };
+    for interrupted in [&adopted, &guessed] {
+        let (label, mark) = row(interrupted);
+        let mark = mark.expect("an interrupted mark");
+        assert_eq!(&label[mark], crate::ui::app::INTERRUPTED_MARK);
+    }
+    for other in [&normal, &paused] {
+        let (label, mark) = row(other);
+        assert!(mark.is_none());
+        assert!(!label.contains(crate::ui::app::INTERRUPTED_MARK), "{label}");
+    }
+    assert_ne!(
+        crate::ui::pickers::activity_marker(&paused),
+        crate::ui::pickers::activity_marker(&guessed)
+    );
+    assert!(!crate::ui::pickers::activity_marker(&paused).is_empty());
+    // Interrupted sessions sort with the sessions at work, as held ones do.
+    for meta in [&paused, &adopted, &guessed] {
+        assert!(cookie_agent_client_state::rows::session_is_active(meta));
+    }
+    assert!(!cookie_agent_client_state::rows::session_is_active(&normal));
 }

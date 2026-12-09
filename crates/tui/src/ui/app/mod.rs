@@ -27,6 +27,7 @@ pub(in crate::ui) mod memory_panel;
 pub(in crate::ui) mod onboarding;
 mod pickers;
 pub(in crate::ui) mod webhook_panel;
+pub(in crate::ui) use held::INTERRUPTED_MARK;
 pub(in crate::ui) use pickers::layer_label;
 mod plugins;
 mod pointer;

@@ -147,6 +147,9 @@ pub(crate) enum SessionSearchRow {
     Session {
         session_id: SessionId,
         label: String,
+        /// Where `label` holds the mark of a session a daemon restart
+        /// interrupted, which draws in its own colour.
+        interrupted: Option<std::ops::Range<usize>>,
     },
 }
 
@@ -253,14 +256,23 @@ pub(crate) fn session_search_rows<'a>(
         } else {
             String::new()
         };
+        let marker = activity_marker(session);
+        let lead = format!("{unread}{pin}{cron}{title}{degraded}");
+        let interrupted = cookie_agent_client_state::queue_box::interrupted_by_restart(session)
+            .then(|| marker.find(crate::ui::app::INTERRUPTED_MARK))
+            .flatten()
+            .map(|at| {
+                let start = lead.len() + at;
+                start..start + crate::ui::app::INTERRUPTED_MARK.len()
+            });
         rows.push(SessionSearchRow::Session {
             session_id: session.session_id,
             label: format!(
-                "{unread}{pin}{cron}{title}{degraded}{}  ({project}{} · {}{subagents}{directory})",
-                activity_marker(session),
+                "{lead}{marker}  ({project}{} · {}{subagents}{directory})",
                 session.creation_selection.agent,
                 short_id(session)
             ),
+            interrupted,
         });
     }
     rows
@@ -274,7 +286,8 @@ pub(crate) const PIN_MARK: &str = "📌";
 
 /// The marker a session row carries after its title: `✋` while an approval
 /// or a question waits for the user in it or below it, `⏳` while a run is
-/// going, `⏸` while its automatic runs are held, `⏰` while nothing runs but
+/// going, `⏸` while its automatic runs are held, `↻` instead while a daemon
+/// restart interrupted it (`interrupted_by_restart`), `⏰` while nothing runs but
 /// a producer will start the next run (an active goal, a background call, a
 /// subagent, or an external producer), and nothing otherwise. Waiting for
 /// the user takes precedence, then running, then the hold.
@@ -283,6 +296,11 @@ pub(crate) fn activity_marker(session: &SessionMeta) -> &'static str {
     match session_activity(session) {
         SessionActivity::NeedsYou(_) => " ✋",
         SessionActivity::Running => " ⏳",
+        SessionActivity::Held(_)
+            if cookie_agent_client_state::queue_box::interrupted_by_restart(session) =>
+        {
+            " ↻"
+        }
         SessionActivity::Held(_) => " ⏸",
         SessionActivity::Waiting(_) => " ⏰",
         SessionActivity::Problem(_) | SessionActivity::None => "",

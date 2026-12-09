@@ -995,7 +995,24 @@ impl App {
                 if cursor_index == Some(index) {
                     style = style.patch(self.theme.tree_cursor());
                 }
-                Line::from(Span::styled(label, style))
+                // A restart's mark, the status cell's, draws in its own
+                // colour.
+                match label.find(INTERRUPTED_MARK).filter(|_| {
+                    cookie_agent_client_state::queue_box::interrupted_by_restart(&entry.1)
+                }) {
+                    Some(at) => {
+                        let end = at + INTERRUPTED_MARK.len();
+                        Line::from(vec![
+                            Span::styled(label[..at].to_owned(), style),
+                            Span::styled(
+                                label[at..end].to_owned(),
+                                style.patch(self.theme.warning()),
+                            ),
+                            Span::styled(label[end..].to_owned(), style),
+                        ])
+                    }
+                    None => Line::from(Span::styled(label, style)),
+                }
             })
             .collect::<Vec<_>>();
         if entries.is_empty() {
@@ -1047,6 +1064,9 @@ impl App {
             format!("{}{} ", "  ".repeat(depth - 1), marker)
         };
         let status = match session.status {
+            // A daemon restart interrupted it: held, or listed so before
+            // this daemon adopted it.
+            _ if cookie_agent_client_state::queue_box::interrupted_by_restart(session) => "↻ ",
             SessionStatus::Running => "⏳ ",
             SessionStatus::Idle
             | SessionStatus::Completed
@@ -1520,13 +1540,28 @@ impl App {
                         row_area,
                     );
                 }
-                SessionSearchRow::Session { label, .. } => {
+                SessionSearchRow::Session {
+                    label, interrupted, ..
+                } => {
                     let is_selected = selectable_index == selected;
                     let prefix = if is_selected { "> " } else { "  " };
                     // Long titles ellipsize instead of hard-clipping at the
                     // panel edge; the agent/id metadata yields first.
                     let label = truncate_with_ellipsis(label, inner.width.saturating_sub(2).into());
-                    let paragraph = Paragraph::new(format!("{prefix}{label}"));
+                    // A restart's mark draws in its own colour while the
+                    // cut leaves it whole.
+                    let line = match interrupted
+                        .clone()
+                        .filter(|mark| label.get(mark.clone()) == Some(INTERRUPTED_MARK))
+                    {
+                        Some(mark) => Line::from(vec![
+                            Span::raw(format!("{prefix}{}", &label[..mark.start])),
+                            Span::styled(label[mark.clone()].to_owned(), self.theme.warning()),
+                            Span::raw(label[mark.end..].to_owned()),
+                        ]),
+                        None => Line::raw(format!("{prefix}{label}")),
+                    };
+                    let paragraph = Paragraph::new(line);
                     frame.render_widget(
                         if is_selected {
                             paragraph.style(self.theme.selected())

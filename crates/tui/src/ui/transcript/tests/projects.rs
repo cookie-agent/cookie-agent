@@ -324,11 +324,9 @@ async fn the_session_picker_shows_and_filters_by_project() {
     let label = |session: SessionId| {
         rows.iter()
             .find_map(|row| match row {
-                crate::ui::pickers::SessionSearchRow::Session { session_id, label }
-                    if *session_id == session =>
-                {
-                    Some(label.clone())
-                }
+                crate::ui::pickers::SessionSearchRow::Session {
+                    session_id, label, ..
+                } if *session_id == session => Some(label.clone()),
                 _ => None,
             })
             .expect("listed")
