@@ -20,6 +20,10 @@ otherwise the last user text decides.
   task to "delegate in the background" delegates a `helper` of its own in
   the background, whose very slow answer outlasts the delegating turn;
 - containing "sleepy": a `bash` call that sleeps, to move to the background;
+- containing "queue box": three calls at once, so inputs wait for the run's
+  next step: a `bash` call in the background that ends at once, a
+  `helper` delegated in the background that answers at once, and a
+  `helper` that answers at a crawl ("crawl": 60 words over 90 s);
 - containing "chatty": a `bash` call that prints a line, then sleeps, so it
   reports progress while it runs; with "narrate", a line of text first;
 - containing "ticking": a `bash` call that prints a tick every 100 ms for
@@ -107,6 +111,25 @@ def tool_reply(name="bash", arguments=None, say=None):
         "function": {"name": name, "arguments": json.dumps(arguments)},
     }
     yield chunk({"tool_calls": [call]})
+    yield chunk({}, "tool_calls", USAGE)
+
+
+def calls_reply(calls):
+    """Several tool calls in one reply, each `(name, arguments)`."""
+    stamp = time.time_ns()
+    yield chunk(
+        {
+            "tool_calls": [
+                {
+                    "index": index,
+                    "id": "call-%d-%d" % (stamp, index),
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(arguments)},
+                }
+                for index, (name, arguments) in enumerate(calls)
+            ]
+        }
+    )
     yield chunk({}, "tool_calls", USAGE)
 
 
@@ -212,6 +235,27 @@ def reply(request):
             ],
             pause=0.2,
         )
+    if "queue box" in text:
+        return calls_reply(
+            [
+                ("bash", {"command": "printf 'built\\n'", "background": True}),
+                (
+                    "delegate_subagent",
+                    {
+                        "description": "parity sweep",
+                        "prompt": "child task: answer",
+                        "agent_type": "helper",
+                        "background": True,
+                    },
+                ),
+                (
+                    "delegate_subagent",
+                    {"description": "slow sweep", "prompt": "child task: answer at a crawl", "agent_type": "helper"},
+                ),
+            ]
+        )
+    if "crawl" in text:
+        return text_reply(["word%d " % index for index in range(60)], pause=1.5)
     if "delegate in the background" in text:
         return tool_reply(
             "delegate_subagent",

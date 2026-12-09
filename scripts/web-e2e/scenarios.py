@@ -7031,6 +7031,133 @@ def session_restart(browser):
     print("after a daemon restart, the open session shows a new message and its reply")
 
 
+QUEUE = "#queue [data-queue-kind]"
+
+
+def queue_kinds(browser):
+    """The queue box's rows' kinds, in order."""
+    return browser.script(
+        "return [...document.querySelectorAll('#queue [data-queue-kind]')].map(r => r.dataset.queueKind)"
+    )
+
+
+def themed_shots(browser, name):
+    """`name`-light and `name`-dark, by the theme button, which applies at
+    once (SCREENSHOT_DIR only)."""
+    if not SCREENSHOTS:
+        return
+    for theme in ("light", "dark"):
+        for _ in range(3):
+            shown = browser.script(
+                "const b = document.querySelector('button[aria-label=Theme]');"
+                "return b ? (b.getAttribute('data-theme') || b.innerText.trim()) : ''"
+            )
+            if shown.endswith(theme):
+                break
+            browser.script("document.querySelector('button[aria-label=Theme]').click()")
+        time.sleep(0.4)
+        browser.shot("%s-%s" % (name, theme))
+    browser.script("document.querySelector('button[aria-label=Theme]').click()")
+
+
+def queue_box(browser):
+    """The queue box (docs/site/specs/restart-recovery.md section 5): while
+    a run goes, it lists the user's steered and queued messages beside a
+    subagent's report and a background call's result, three rows and a
+    `+N more` that shows the rest; the user's rows take back, the others
+    open whole. A stop with reports waiting holds the session, and they stay
+    listed. A daemon restart holds the session its run was cut off in: its
+    banner and its row's mark say so, and the restart notice is the only
+    row that can be dismissed."""
+    new_session(browser)
+    send(browser, "queue box")
+    browser.wait("the approval", lambda: count(browser, "#approval-dock [data-decision=approve_once]") > 0, timeout=40)
+    browser.click("#approval-dock [data-decision=approve_once]")
+    browser.wait("the composer back", lambda: count(browser, "#composer") == 1)
+    # The background call's result and the background helper's report
+    # wait for the run's next step, which the crawling helper holds off.
+    browser.wait(
+        "the report and the result",
+        lambda: {"SubagentReport", "BackgroundResult"} <= set(queue_kinds(browser)),
+        timeout=60,
+    )
+    send(browser, "steer this way")
+    send(browser, "queued one", ALT + ENTER + NULL)
+    browser.wait("four waiting rows", lambda: count(browser, "#queue [data-queue-more]") == 1, timeout=30)
+    more = int(browser.script("return document.querySelector('#queue [data-queue-more]').dataset.queueMore"))
+    assert more + len(queue_kinds(browser)) == 4, (more, queue_kinds(browser))
+    themed_shots(browser, "queue-running")
+    browser.click("#queue [data-queue-more]")
+    browser.wait("every row", lambda: len(queue_kinds(browser)) == 4)
+    kinds = queue_kinds(browser)
+    assert kinds.count("User") == 2, kinds
+    # The user's rows take back; the others open; none is dismissed.
+    for row in browser.script(
+        "return [...document.querySelectorAll('#queue [data-queue-kind]')].map(r => ["
+        "r.dataset.queueKind, !!r.querySelector('[data-recall]'), !!r.querySelector('[data-queue-open]'),"
+        "!!r.querySelector('[data-queue-dismiss]')])"
+    ):
+        kind, recall, opens, dismiss = row
+        assert recall == (kind == "User") and opens == (kind != "User") and not dismiss, row
+    themed_shots(browser, "queue-expanded")
+    print("a running session's queue box lists steered and queued messages, a report and a result")
+
+    browser.click('#queue [data-queue-kind="SubagentReport"] [data-queue-open]')
+    browser.wait("the report, whole", lambda: count(browser, "#sheet [data-queue-body]") == 1, timeout=20)
+    themed_shots(browser, "queue-open-report")
+    close_sheet(browser)
+    print("a report opens whole")
+
+    # A stop with reports waiting holds the session; they stay listed.
+    browser.click("#stop")
+    browser.wait("the hold", lambda: count(browser, "#held") == 1, timeout=60)
+    browser.wait("what waits", lambda: "User" not in queue_kinds(browser) and len(queue_kinds(browser)) >= 1, timeout=30)
+    assert count(browser, "#queue [data-queue-dismiss]") == 0, "a report offers to be dismissed"
+    browser.wait("resume", lambda: buttons(browser)[-1][0] == "resume")
+    clear_composer(browser)
+    themed_shots(browser, "queue-held-stopped")
+    stopped_row = "aside [data-session-row]:has([aria-current=true])"
+    stopped = browser.script("return document.querySelector(arguments[0]).dataset.sessionRow", stopped_row)
+    print("a stopped session holds what waits, listed")
+
+    # A plain session beside them, then one a daemon restart cuts off.
+    new_session(browser)
+    send(browser, "plain one")
+    browser.wait("the reply", lambda: answers(browser) >= 1, timeout=60)
+    idle(browser, "the plain session's turn")
+    new_session(browser)
+    send(browser, "go very slow")
+    browser.wait("the slow run", lambda: "word2" in browser.text("#transcript"), timeout=60)
+    browser.click("#connection")
+    browser.wait("the connection panel", lambda: shown(browser, "#connection-details"))
+    browser.click("#connection-restart")
+    browser.wait("the confirmation", lambda: shown(browser, "#restart-dialog"))
+    ready_before = restart_marks()
+    browser.click("#restart-now")
+    browser.wait("the connection closed", lambda: count(browser, "#reconnecting") == 1, timeout=60)
+    wait_reconnected(browser, ready_before)
+    browser.wait("the restart's hold", lambda: count(browser, "#held") == 1, timeout=60)
+    browser.wait("the notice", lambda: "RestartNotice" in queue_kinds(browser), timeout=30)
+    assert count(browser, "#queue [data-queue-dismiss]") == 1, "the notice is not dismissable"
+    interrupted = "aside [data-session-row]:has([aria-current=true]) [data-session-activity=restarted]"
+    browser.wait("the row's interrupted mark", lambda: count(browser, interrupted) == 1, timeout=30)
+    held = '[data-session-row="%s"] [data-session-activity=held]' % stopped
+    assert count(browser, held) == 1, "the stopped session lost its pause"
+    themed_shots(browser, "queue-restart-held")
+    print("a restart holds the cut-off session: its banner, its mark, and the notice")
+
+    browser.click('#queue [data-queue-kind="RestartNotice"] [data-queue-open]')
+    browser.wait("the notice, whole", lambda: count(browser, "#sheet [data-queue-body]") == 1, timeout=20)
+    themed_shots(browser, "queue-open-notice")
+    close_sheet(browser)
+    browser.click("#queue [data-queue-dismiss]")
+    browser.wait("the notice dismissed", lambda: "RestartNotice" not in queue_kinds(browser), timeout=30)
+    browser.click("#resume")
+    browser.wait("the resumed session", lambda: count(browser, "#held") == 0, timeout=60)
+    idle(browser, "the resumed run", timeout=120)
+    print("the notice alone is dismissed, and Resume clears the hold")
+
+
 def acp_agents(browser):
     """An ACP agent the daemon's `local` runtime hosts (test-web-page.sh
     declares the scripted fixture, and a disabled one, for this group):
@@ -8037,6 +8164,8 @@ SCENARIOS = [
     # records with a fake microphone.
     ("dictation", dictation, "dictation", []),
     ("session_restart", session_restart, "session_restart", []),
+    # It restarts its daemon.
+    ("queue_box", queue_box, "queue_box", []),
     # It restarts its daemon.
     ("restart_daemon", restart_daemon, "restart", []),
     # It restarts its daemon and holds its start (test-web-page.sh).
