@@ -31,8 +31,9 @@ use cookie_agent_runtime_api::{
     protocol::{AgentMcpOpenResult, AgentRef, method},
     rpc::IncomingRequest,
 };
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::super::{
     ActiveRun, Engine, EngineError, SessionCommand, ToolCallFailureCode, ToolFailure, event_origin,
@@ -1081,6 +1082,37 @@ struct Step {
     message_ids: Vec<String>,
 }
 
+/// Claude Code steers a busy prompt with priority `now`, which can interrupt
+/// foreground tools. Hold the prompt on our side until those tools end and
+/// the bridge has handed off its replies. Neither check waits for background
+/// work: its foreground call ends when the agent starts the background job.
+#[derive(Default)]
+struct SteerToolWait {
+    calls: HashSet<String>,
+    bridge_responses: FuturesUnordered<oneshot::Receiver<()>>,
+}
+
+impl SteerToolWait {
+    fn blocked(&self) -> bool {
+        !self.calls.is_empty() || !self.bridge_responses.is_empty()
+    }
+
+    fn update(&mut self, fields: &ToolCallFields, first_report: bool) {
+        match fields.status.as_deref() {
+            Some("completed" | "failed" | "cancelled") => {
+                self.calls.remove(&fields.tool_call_id);
+            }
+            Some("pending" | "in_progress" | "paused") => {
+                self.calls.insert(fields.tool_call_id.clone());
+            }
+            None if first_report => {
+                self.calls.insert(fields.tool_call_id.clone());
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The state of a run's prompt rounds.
 struct Turn<'a> {
     engine: &'a Engine,
@@ -1123,6 +1155,8 @@ struct Turn<'a> {
     platform: Option<String>,
     /// Calls through the bridge, and questions to the user, still running.
     bridged: Vec<tokio::task::JoinHandle<()>>,
+    /// Only Claude Code needs a client-side tool boundary for steering.
+    steer_tool_wait: Option<SteerToolWait>,
     /// What the round has seen of the agent's work.
     round: RoundState,
     /// The agent's terminals, by ID.
@@ -1392,12 +1426,6 @@ impl Turn<'_> {
     /// round's. A `session/prompt` during the work carries both: v2 answers
     /// it once the agent inserts it. `None` when there was none.
     async fn begin_steer(&mut self) -> Result<Option<PendingSteer>, EngineError> {
-        #[cfg(test)]
-        self.engine
-            .inner
-            .test_hooks
-            .acp_steer_wakes
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         let (session, run, engine) = (self.session(), self.run, self.engine);
         let declined = self.declined_steers.clone();
         let inputs = engine
@@ -1571,7 +1599,11 @@ impl Turn<'_> {
                 call,
                 for_subagent,
                 reply,
+                response_sent,
             } => {
+                if let Some(wait) = &mut self.steer_tool_wait {
+                    wait.bridge_responses.push(response_sent);
+                }
                 self.bridge_call(name, reported, arguments, call, for_subagent, reply)
                     .await?
             }
@@ -2058,6 +2090,11 @@ impl Turn<'_> {
     async fn tool_call(&mut self, update: ToolCallFields) -> Result<(), EngineError> {
         if update.tool_call_id.is_empty() {
             return Ok(());
+        }
+        if let Some(wait) = &mut self.steer_tool_wait {
+            let first_report = !self.calls.contains_key(&update.tool_call_id)
+                && !self.echoes.contains_key(&update.tool_call_id);
+            wait.update(&update, first_report);
         }
         #[cfg(test)]
         if self.engine.acp_subagent_parent(self.session()).is_some() {
@@ -3163,6 +3200,7 @@ impl Engine {
             home,
             platform,
             bridged: Vec::new(),
+            steer_tool_wait: process.init().is_claude_code().then(SteerToolWait::default),
             round: RoundState::default(),
             terminals: HashMap::new(),
             steer_claims: Vec::new(),
@@ -3456,6 +3494,9 @@ impl Engine {
         tokio::pin!(request);
         let mut cancel_deadline: Option<tokio::time::Instant> = None;
         let mut pending_steer: Option<PendingSteer> = None;
+        // Remember a wake while Claude's tools run. No inputs have been
+        // claimed yet, so they remain queued and can still be taken back.
+        let mut steer_waiting = false;
         // The prompt's answer says the agent took it in; the round ends at
         // the `idle` after it, with no steer on its way. A listening round
         // (a wake's) sends no prompt and ends at its work's `idle`.
@@ -3467,6 +3508,10 @@ impl Engine {
             if answered && pending_steer.is_none() && turn.round.ended() {
                 break Some(Ok(()));
             }
+            let can_steer = answered && cancel_deadline.is_none() && pending_steer.is_none();
+            let tool_wait = turn.steer_tool_wait.as_ref();
+            let tool_blocked = tool_wait.is_some_and(SteerToolWait::blocked);
+            let bridge_pending = tool_wait.is_some_and(|wait| !wait.bridge_responses.is_empty());
             // Biased, cancellation first: an agent that streams without a
             // pause keeps the update branch ready, and a cancel accepted
             // meanwhile must still reach it at the next turn of the loop.
@@ -3522,9 +3567,41 @@ impl Engine {
                     Some(event) => turn.take_event(event, cancel_deadline.is_some()).await?,
                     None => break None,
                 },
-                () = steer_wake.notified(),
-                    if answered && cancel_deadline.is_none() && pending_steer.is_none() => {
+                _ = async {
+                    if let Some(wait) = &mut turn.steer_tool_wait {
+                        // A forwarded reply or a closed bridge both end the wait.
+                        let _ = wait.bridge_responses.next().await;
+                    }
+                }, if bridge_pending => {}
+                () = std::future::ready(()), if can_steer && steer_waiting && !tool_blocked => {
+                    if turn.steer_tool_wait.is_some() {
+                        // Consider tool reports already arriving on ACP before sending.
+                        tokio::select! {
+                            biased;
+                            () = turn.active.cancellation.cancelled() => continue,
+                            () = process.exited.cancelled() => continue,
+                            () = process.flush() => {}
+                        }
+                        while !turn.active.cancellation.is_cancelled() {
+                            let Ok(event) = events.try_recv() else { break };
+                            turn.take_event(event, false).await?;
+                        }
+                        if turn.round.ended()
+                            || turn.active.cancellation.is_cancelled()
+                            || turn.steer_tool_wait.as_ref().is_some_and(SteerToolWait::blocked)
+                        {
+                            continue;
+                        }
+                    }
+                    steer_waiting = false;
                     pending_steer = turn.begin_steer().await?;
+                }
+                () = steer_wake.notified(), if can_steer => {
+                    #[cfg(test)]
+                    self.inner.test_hooks.acp_steer_wakes.fetch_add(
+                        1, std::sync::atomic::Ordering::AcqRel,
+                    );
+                    steer_waiting = true;
                 }
             }
         };
@@ -3635,6 +3712,11 @@ impl Engine {
         }
         turn.end_open_calls(matches!(end, RoundEnd::Cancelled))
             .await?;
+        if let Some(wait) = &mut turn.steer_tool_wait {
+            // Idle ends foreground work even if the adapter left a tool
+            // without a terminal update. Input still queued can go next round.
+            wait.calls.clear();
+        }
         // The process's sightings of the calls the round saw are stale now.
         super::lock(&turn.live.process.bridge_sightings).retain(|known| {
             known.acp_session != turn.live.acp_session_id

@@ -1048,7 +1048,7 @@ def handle(message):
             session_caps["systemPrompt"] = {}
         respond(request_id, {
             "protocolVersion": int(os.environ.get("ACP_FIXTURE_VERSION") or 2),
-            "info": {"name": "fixture-agent", "title": "Fixture Agent", "version": "1.0.0"},
+            "info": {"name": os.environ.get("ACP_FIXTURE_AGENT_NAME", "fixture-agent"), "title": "Fixture Agent", "version": "1.0.0"},
             "capabilities": {"session": session_caps},
             "authMethods": [],
         })

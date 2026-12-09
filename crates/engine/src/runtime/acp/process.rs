@@ -75,6 +75,9 @@ pub(crate) enum SessionEvent {
         /// which it runs here: no report of this session's will claim it.
         for_subagent: bool,
         reply: tokio::sync::oneshot::Sender<Value>,
+        /// Resolves when the bridge hands the response to the runtime, or
+        /// drops if that response cannot be sent.
+        response_sent: tokio::sync::oneshot::Receiver<()>,
     },
     /// An `elicitation/create` to ask the user.
     Elicitation(Box<super::elicitation::Create>, IncomingRequest),

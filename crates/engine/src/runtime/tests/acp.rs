@@ -22,6 +22,7 @@ mod compaction;
 mod lifecycle;
 mod live_state;
 mod rounds;
+mod steering;
 mod subagents;
 mod titles;
 mod wakes;

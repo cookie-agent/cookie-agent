@@ -326,11 +326,18 @@ pub(crate) fn message(engine: Engine, client: RuntimeClient, params: AgentMcpPar
     }
     tokio::spawn(async move {
         let request = params.message.get("params").cloned().unwrap_or(Value::Null);
+        let (sent, response_sent) = tokio::sync::oneshot::channel();
         let answer = match binding {
             None => Err((-32002, "this bridge serves no session".to_owned())),
             Some(binding) => {
                 engine
-                    .mcp_answer(&binding, (&key, params.connection), &method_name, &request)
+                    .mcp_answer(
+                        &binding,
+                        (&key, params.connection),
+                        &method_name,
+                        &request,
+                        response_sent,
+                    )
                     .await
             }
         };
@@ -350,6 +357,7 @@ pub(crate) fn message(engine: Engine, client: RuntimeClient, params: AgentMcpPar
                 },
             )
             .await;
+        let _ = sent.send(());
     });
 }
 
@@ -360,6 +368,7 @@ impl Engine {
         (key, connection): (&(String, String), u64),
         method: &str,
         params: &Value,
+        response_sent: tokio::sync::oneshot::Receiver<()>,
     ) -> Result<Value, (i64, String)> {
         match method {
             "initialize" => {
@@ -392,7 +401,7 @@ impl Engine {
                 Ok(json!({"tools": tools}))
             }
             "tools/call" => {
-                let result = self.bridge_call(binding, params).await;
+                let result = self.bridge_call(binding, params, response_sent).await;
                 // Before the result, so the agent can fetch the new list
                 // before its next step.
                 self.announce_tool_changes(binding.session).await;
@@ -755,7 +764,12 @@ impl Engine {
     /// Runs one `tools/call` as a call of the agent's turn (the runner of
     /// the session's turn records and runs it): a result for the agent, an
     /// error one when the call failed or was refused.
-    async fn bridge_call(&self, binding: &BridgeBinding, params: &Value) -> Value {
+    async fn bridge_call(
+        &self,
+        binding: &BridgeBinding,
+        params: &Value,
+        response_sent: tokio::sync::oneshot::Receiver<()>,
+    ) -> Value {
         let failed = |message: String| json!({"content": [{"type": "text", "text": message}], "isError": true});
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return failed("the call names no tool".to_owned());
@@ -810,6 +824,7 @@ impl Engine {
             call: attribution.call,
             for_subagent: attribution.for_subagent,
             reply,
+            response_sent,
         };
         if live.process.send_to(&live.acp_session_id, event).is_err() {
             return outside_turns();

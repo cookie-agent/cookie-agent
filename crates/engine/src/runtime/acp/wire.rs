@@ -52,6 +52,15 @@ pub(crate) struct InitializeResponse {
     pub meta: Value,
 }
 
+impl InitializeResponse {
+    pub(super) fn is_claude_code(&self) -> bool {
+        matches!(
+            self.info.get("name").and_then(Value::as_str),
+            Some("@agentclientprotocol/claude-agent-acp" | "@zed-industries/claude-code-acp")
+        )
+    }
+}
+
 /// What the agent offers (`capabilities` of its `initialize` answer).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

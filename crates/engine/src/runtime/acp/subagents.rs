@@ -28,21 +28,12 @@ fn origin() -> cookie_agent_protocol::EventOrigin {
     event_origin("engine:acp")
 }
 
-/// The ACP adapters whose subagents get a prompt of their own rather than
-/// the session's system prompt (Claude Code's: a subagent runs on its own
-/// definition), by the name their `initialize` answer gives.
-const OWN_PROMPT_SUBAGENTS: [&str; 2] = [
-    "@agentclientprotocol/claude-agent-acp",
-    "@zed-industries/claude-code-acp",
-];
-
 /// Whether the subagents of the agent that answered `initialize` with
 /// `init` get the session's system prompt: an agent that takes one, and is
 /// not known to give its subagents a prompt of their own (Codex hands its
-/// on to the threads it spawns).
+/// on to the threads it spawns; Claude Code uses the subagent's definition).
 pub(crate) fn subagents_inherit_system_prompt(init: &super::wire::InitializeResponse) -> bool {
-    let name = init.info.get("name").and_then(Value::as_str).unwrap_or("");
-    init.capabilities.session("systemPrompt") && !OWN_PROMPT_SUBAGENTS.contains(&name)
+    init.capabilities.session("systemPrompt") && !init.is_claude_code()
 }
 
 impl Engine {
