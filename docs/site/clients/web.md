@@ -705,8 +705,9 @@ buttons.
     run goes on) has a **copy** icon, and once the run finished **revert**
     and **fork**: they keep the conversation up to that text, with the rest
     of the model turn that wrote it, and the turn ends there as
-    interrupted. Its icons open under it only while the mouse is over the
-    text or them, and take no room otherwise.
+    interrupted. Its icons sit in the gap under it and show only while the
+    mouse is over the text or them; the text has as much room above it, so
+    it sits evenly between the blocks around it.
   - A message's icons show only while the mouse is over it (or the
     keyboard is in it). A revert or a fork asks first, in a popover at
     its icon; a revert is refused when another client added to the session

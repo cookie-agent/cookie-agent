@@ -139,24 +139,21 @@ html.dark {
   opacity: 1;
 }
 /* Under any other text of the agent's, its icons (copy, and revert and
-   fork once its run finished) open only while a mouse or pen is over the
-   text or them (the page marks their part `pointer-over`) or the keyboard
-   is in them; otherwise they take no room, nor does the gap before them. */
+   fork once its run finished) sit in the gap below the text, and show only
+   while a mouse or pen is over the text or them (the page marks their part
+   `pointer-over`) or the keyboard is in them; their room stays, so nothing
+   moves as they show. A text after another block has as much room above
+   it (their row, 1.75rem, and the gap under it), so it sits evenly between
+   the blocks around it. */
 [data-text-actions] {
-  height: 0;
-  overflow: hidden;
   opacity: 0;
-}
-[data-part]:has(> [data-text-actions]) {
-  margin-top: -0.25rem;
+  transition: opacity 120ms;
 }
 :is([data-part].pointer-over, [data-part]:focus-within) > [data-text-actions] {
-  height: auto;
-  overflow: visible;
   opacity: 1;
 }
-:is([data-part].pointer-over, [data-part]:focus-within):has(> [data-text-actions]) {
-  margin-top: 0;
+[data-part] + [data-part]:has(+ [data-part] > [data-text-actions]) {
+  margin-top: 2rem;
 }
 #transcript[data-read-only] :is([data-action$="-revert"], [data-action$="-fork"]) {
   display: none;
@@ -166,8 +163,13 @@ html.dark {
   display: none;
 }
 @media (pointer: coarse) {
-  :is([data-message-actions]:not([data-always]), [data-text-actions], [data-hover-only]) {
+  :is([data-message-actions]:not([data-always]), [data-hover-only]) {
     display: none;
+  }
+  /* A long press opens a text's actions; their room stays, so the text
+     still sits evenly between the blocks around it. */
+  [data-text-actions] {
+    visibility: hidden;
   }
   .user-row [data-bubble],
   [data-agent-message] [data-bubble],
