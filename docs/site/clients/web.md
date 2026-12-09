@@ -274,7 +274,10 @@ buttons.
     background call, a robot for a subagent, a target for its goal, a plug
     for a plugin's or runtime's producer (its tooltip lists them all, such
     as `waiting on: goal, background call`); an amber pause while it is
-    held (`held: stopped by you`), red when its runs kept failing; a red
+    held (`held: stopped by you`), red when its runs kept failing; an
+    amber power switch when a daemon restart interrupted it (*Interrupted
+    by a daemon restart · Resume to continue*), also for a session the
+    restarted daemon lists as interrupted before it has loaded it; a red
     cross when its last run failed, a paused circle when it was
     interrupted; and with none of these, an accent dot when it is unread.
     The others have none. Unread titles are bold, read
@@ -747,6 +750,7 @@ buttons.
   | idle | has text or files | **Send** starts a run |
   | running or compacting | empty | **Stop** cancels it, as Escape does |
   | running | has text or files | **Queue** and **Steer** |
+  | [held](../sessions/held.md) | either | **Resume**, which sends the text too |
 
   Text that starts with `/` is sent like any other message: the page has
   no slash commands (the ⋮ menu has them). Each button's tooltip names
@@ -772,9 +776,32 @@ buttons.
   can already see happen (a cancel, a rename, a reconnect) says nothing
   there; a lost connection has its own banner at the top.
 
-  The strip above the composer lists pending and queued messages; tap one
-  to take it back into your composer, another client's too (a daemon
-  before client protocol 1.31.0 lets only the client that sent it).
+  The **queue box**, the strip at the top of the composer, lists
+  everything that waits for the session's model and was not sent to it
+  yet, in the order the model gets it, whatever the session's state: your
+  steered and queued messages, and what came in for the session (a
+  subagent's report, a background call's result, another agent's mail, a
+  cron job's or webhook's prompt, a plugin's or runtime's message, the
+  goal's reminder, the restart notice). Every row looks the same: a mark
+  and a tag for its kind (in the accent when it goes in at the running
+  run's next step), and its text.
+  - A message of yours, or another client's, has **Edit**, which takes it
+    back into your composer (a daemon before client protocol 1.31.0 lets
+    only the client that sent it).
+  - Anything else opens whole in a sheet (click its text, or its
+    **View**); it cannot be taken back.
+  - Only the restart notice has a **×**, which dismisses it: the next run
+    goes without it. Other waiting messages cannot be discarded.
+  - When a retry's backoff delays the run that takes a row, the row says
+    when it starts (`in 2 minutes`).
+  - The box shows three rows; with more, the third is `+N more`, which
+    shows them all.
+
+  A held session's line at the end of the transcript says why it is held
+  (*Interrupted by a daemon restart* after a restart, with the restart's
+  power switch, or `Held — stopped by you` with a pause), and **Resume**
+  takes the place of Send and Queue until you resume it. The queue box
+  lists what the resumed run will take.
 - **Commands.** The ⋮ menu in the title bar has the session's commands,
   each by name with an icon and a line saying what it does, and each opens
   a sheet with labelled fields and a main button: **Compact context**,
