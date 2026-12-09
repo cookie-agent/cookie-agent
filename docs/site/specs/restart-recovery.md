@@ -1,9 +1,10 @@
 # Restart recovery and the queue box
 
-Status: **phase 1 implemented** (2026-12-08; client protocol 3.0.0, plugin
-protocol 3.0.0), with the user's decisions in [section 9](#9-decisions) and
-the implementation notes in [section 10](#10-implementation-notes-phase-1);
-phase 2 (the general queue box and the client UI) is not yet implemented.
+Status: **implemented** (2026-12-08; phase 1 in client and plugin protocol
+3.0.0, phase 2 in client protocol 3.1.0), with the user's decisions in
+[section 9](#9-decisions) and the implementation notes in
+[section 10](#10-implementation-notes-phase-1) and
+[section 11](#11-implementation-notes-phase-2).
 
 ## 1. Problem
 
@@ -433,3 +434,76 @@ Where the implementation differs from the text above, this section wins.
   client change beyond the held reason's label and the carried composer
   rows (the banner, the icon, the dismiss control). These are phase 2.
 
+## 11. Implementation notes (phase 2)
+
+Where the implementation differs from the text above, this section wins.
+
+- **Client protocol 3.1.0, a minor.** It adds `SessionMeta.queue` and
+  `session.queue.read`. The plugin protocol carries no `SessionMeta` and
+  stays 3.0.0.
+- **The names** follow the naming rules' "one concept, one name":
+  - a `QueueItem`'s label is `title` (at most 96 characters);
+  - when it goes in is `mode` (`steer`, `queue`), the same values as
+    `session.submit_input`;
+  - its kind is the open enum `kind`;
+  - the user's item is named by `seq` (what `session.recall_input` takes),
+    a producer's by `message` (what `session.queue.read` and
+    `session.queue.dismiss` take);
+  - who sent it is `origin` or `producer_owner`, as on events;
+  - the flags are `take_back` and `dismiss`, and the delay is
+    `delayed_until`.
+- **Where the queue is made.** `SessionStore::for_clients` builds it from
+  the loaded log's fold (`engine_store::session::queue`), so every list,
+  read, and `sessions.changed` `upserted` carries the same list. An append
+  that changes it announces the session, compared against the list last
+  reported. It is live state: a session whose log the daemon has not
+  loaded lists an empty queue, so the session list shows none until the
+  session is opened, which loads it.
+- **The order** is the one section 5 asks for:
+  1. the restart notice;
+  2. while a run goes, the user's and the producers' steered items by
+     seq; with no run going, every producer message and the user's
+     messages admitted outside a run, by seq;
+  3. while a run goes, the producers' queue-mode messages;
+  4. the user's queued messages and the steered ones a restart carried
+     over, by seq.
+
+  A producer message leaves the queue when a run admits or claims it, or
+  when it is consumed or dismissed. A steered message leaves when the run
+  submits it.
+- **Take-back.** The steered messages a restart carried over cannot be
+  taken back (`take_back` false): `session.recall_input` reaches only the
+  running run's steers and the queued lane.
+- **The delay** is the producer wake's backoff: the retry delay after
+  failed runs, and an ACP wake after failures. A cron job delays nothing in
+  the queue, because its fire is accepted when it happens.
+- **`session.queue.read`** reads producer messages only, which the queue
+  shows by title. The user's own text comes back whole with a take-back.
+- **The restart notice's description** says what the restart ended
+  (`Daemon restarted · 2 background calls, 1 subagent ended`), which makes
+  it its row's title.
+- **No pending-input notifications existed to fold.** The clients drew
+  their strips from the events (`user_input_admitted`,
+  `user_input_queued`, the recalls, and the producer events). Those events
+  stay, because the transcript and the history need them. What the clients
+  no longer use is their own fold of the pending lanes for the strip: the
+  TUI still reads it for the age of the oldest item in the strip's title
+  and for the status line's count. At the next major, the shared
+  `client_state` lane folds (`pending_inputs`, `queued_inputs`) are a
+  candidate for removal, with those two uses moved to the queue (a
+  timestamp on `QueueItem` would cover the age).
+- **The TUI** opens the full body in the goal-detail panel's read-only
+  view and lists every item in a panel that `+N more` opens, also reachable
+  as `/queue` (alias `/pending`). There, Enter opens or takes back an item
+  and `d` dismisses the notice. A row is the client's own when its origin
+  is the connection's, the rule the composer's restore uses. The `↻` mark
+  also shows in the delegation tree.
+- **The web** reads a delegated session's queue from the latest
+  `sessions.changed` upsert for the viewed tree. It opens the full body in
+  a sheet rendered as markdown; the notice's sheet has Dismiss too. Rows
+  with `delayed_until` count down to the start, and the same power-off mark
+  shows in the tree rows. The opened body is the producer's text as the
+  model gets it, wrapper included (`<subagent_report …>`).
+- **Sorting** needed no change: both clients already sort every held
+  session, restart holds and the listing's guess included, with the
+  sessions at work.

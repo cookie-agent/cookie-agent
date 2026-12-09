@@ -41,10 +41,28 @@ again and again.
 
 The transcript records why (*Automatic runs held: stopped by you*,
 *failed 4 times in a row: ...*, or *interrupted by a daemon restart*), and
-the session's line says what waits.
+the banner above the composer says it too: *Interrupted by a daemon
+restart* for a restart.
+
+**The queue box**, the strip above the composer, lists everything that
+waits, in the order the next run sends it: the restart notice, reports,
+background results, mail, cron, webhook, plugin and runtime messages, goal
+reminders, and your own queued messages. Each row says who sent it. Your
+own messages go back into the composer on a click, as while a run goes; any
+other row opens its whole text. Only the restart notice can be dismissed. The
+box shows three rows and folds the rest into *+N more*, which expands the
+list on the web and opens a picker in the TUI. The box is there whatever
+the session's state: while a run goes it lists what the run takes at its
+next step and what waits for its end, and on an idle session it lists what
+is about to start a run, with when a retry's backoff lets it start.
+
 In the session list a held session sorts with the active ones and shows a
 pause: before its title on the web (red when its runs kept failing, its
-tooltip saying why), and `⏸` after its title in the TUI.
+tooltip saying why), and `⏸` after its title in the TUI. A session a
+restart interrupted shows an amber *interrupted* mark instead: a power-off
+icon on the web, `↻` after its title in the TUI. It shows so even before
+the daemon has looked at the session, when the list only knows it was
+running when the daemon stopped.
 
 ## Resuming
 
@@ -62,7 +80,8 @@ queued or steered that the cut-off run never reached, then your new text.
 The notice alone can be dismissed before you resume (`session.queue.dismiss`);
 everything else goes with the next run.
 
-Clients use `session.held.resume` (client protocol 1.34.0) and
-`session.queue.dismiss` (client protocol 3.0.0); see
+Clients use `session.held.resume` (client protocol 1.34.0),
+`session.queue.dismiss` (client protocol 3.0.0), and `SessionMeta.queue`
+with `session.queue.read` (client protocol 3.1.0); see
 [Held sessions](../reference/protocol.md#held-sessions) in the protocol
 reference.
