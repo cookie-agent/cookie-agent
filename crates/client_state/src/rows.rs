@@ -39,11 +39,11 @@ pub fn producer_summary(
     )
 }
 
-/// A message another agent sent the session, which clients show as a
-/// message bubble labelled with where it came from rather than as a row of
-/// its own: a `send_message` call's, the task an ACP agent's subagent
-/// started with, or a message the ACP agent's subagent got from its parent.
-/// Subagent reports stay rows.
+/// A message the session's parent sent it, which clients show as a user
+/// message bubble labelled with where it came from: a `send_message`
+/// call's, the task an ACP agent's subagent started with, or a message the
+/// ACP agent's subagent got from its parent. Every other agent's message
+/// shows as a [`MessageBlock`], and subagent reports stay rows.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MessageBubble {
     /// The sending session, when the client knows it: the label opens it.
@@ -64,8 +64,9 @@ fn source_label(description: &str) -> Option<String> {
 }
 
 /// The [`MessageBubble`] a producer message of `owner` is, in a session
-/// whose parent is `parent`; `None` for any other producer message, which
-/// shows as a row of its own.
+/// whose parent is `parent`: one its parent sent. `None` for any other
+/// producer message: another agent's shows as a [`MessageBlock`]
+/// ([`received_message`]), anything else as a row of its own.
 #[must_use]
 pub fn producer_bubble(
     owner: &ProducerOwner,
@@ -74,24 +75,13 @@ pub fn producer_bubble(
 ) -> Option<MessageBubble> {
     match owner {
         ProducerOwner::Agent { session_id } => {
-            let label = description.and_then(source_label).unwrap_or_else(|| {
+            if parent != Some(*session_id) {
+                return None;
+            }
+            let label = description
+                .and_then(source_label)
                 // Before the label named the sender: its agent type.
-                if parent == Some(*session_id) {
-                    return "from parent agent".to_owned();
-                }
-                description
-                    .and_then(|text| {
-                        text.strip_prefix(
-                            cookie_agent_protocol::LEGACY_AGENT_MESSAGE_DESCRIPTION_PREFIX,
-                        )
-                    })
-                    .map(str::trim)
-                    .filter(|agent| !agent.is_empty())
-                    .map_or_else(
-                        || "from another agent".to_owned(),
-                        |agent| format!("from agent {agent}"),
-                    )
-            });
+                .unwrap_or_else(|| "from parent agent".to_owned());
             Some(MessageBubble {
                 sender: Some(*session_id),
                 label,
@@ -107,6 +97,167 @@ pub fn producer_bubble(
                 label,
             })
         }
+        _ => None,
+    }
+}
+
+/// A message between agents that shows as a block of its own, out of any
+/// worked-for fold: one the session sent with `send_message`, or one
+/// another agent but its parent sent it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MessageBlock {
+    /// Whether the session sent it.
+    pub sent: bool,
+    /// The other session, when the client knows it.
+    pub peer: Option<cookie_agent_protocol::SessionId>,
+    /// Who it went to or came from: `to explore_1a2b3c4d`, `from subagent
+    /// …`, `from sibling agent …`.
+    pub label: String,
+    /// The message.
+    pub text: String,
+}
+
+impl MessageBlock {
+    /// Its title: `Message to explore_1a2b3c4d`.
+    #[must_use]
+    pub fn title(&self) -> String {
+        format!("Message {}", self.label)
+    }
+
+    /// Its first line with text.
+    #[must_use]
+    pub fn preview(&self) -> &str {
+        self.text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Its header: its [`Self::title`], then its [`Self::preview`].
+    #[must_use]
+    pub fn header(&self) -> String {
+        let preview = self.preview();
+        if preview.is_empty() {
+            format!("Message {}", self.label)
+        } else {
+            format!("Message {}: {preview}", self.label)
+        }
+    }
+}
+
+/// The [`MessageBlock`] a producer message of `owner` is, in a session
+/// whose parent is `parent`: another agent's message, not its parent's
+/// (that one is a [`MessageBubble`]).
+#[must_use]
+pub fn received_message(
+    owner: &ProducerOwner,
+    description: Option<&str>,
+    parent: Option<cookie_agent_protocol::SessionId>,
+    body: &str,
+) -> Option<MessageBlock> {
+    let ProducerOwner::Agent { session_id } = owner else {
+        return None;
+    };
+    if parent == Some(*session_id) {
+        return None;
+    }
+    let label = description.and_then(source_label).unwrap_or_else(|| {
+        // Before the label named the sender: its agent type.
+        description
+            .and_then(|text| {
+                text.strip_prefix(cookie_agent_protocol::LEGACY_AGENT_MESSAGE_DESCRIPTION_PREFIX)
+            })
+            .map(str::trim)
+            .filter(|agent| !agent.is_empty())
+            .map_or_else(
+                || "from another agent".to_owned(),
+                |agent| format!("from agent {agent}"),
+            )
+    });
+    Some(MessageBlock {
+        sent: false,
+        peer: Some(*session_id),
+        label,
+        text: agent_message_body(body).to_owned(),
+    })
+}
+
+/// What an `<agent_message>` says, without its element, and the hint on
+/// how to reply that closes it, without its brackets; any other text whole,
+/// with no hint.
+#[must_use]
+pub fn agent_message_parts(text: &str) -> (&str, Option<&str>) {
+    let Some(inner) = text
+        .trim()
+        .strip_prefix("<agent_message")
+        .and_then(|rest| rest.split_once('\n'))
+        .and_then(|(attributes, rest)| attributes.ends_with('>').then_some(rest))
+        .and_then(|rest| rest.strip_suffix("</agent_message>"))
+    else {
+        return (text, None);
+    };
+    let inner = inner.trim_end();
+    match inner.rsplit_once("\n\n[") {
+        Some((body, hint))
+            if hint.ends_with(']')
+                && [
+                    "use `send_message",
+                    "reply in your final answer",
+                    "for an immediate answer",
+                ]
+                .iter()
+                .any(|start| hint.starts_with(start)) =>
+        {
+            (body, hint.strip_suffix(']'))
+        }
+        _ => (inner, None),
+    }
+}
+
+/// [`agent_message_parts`]' body.
+#[must_use]
+pub fn agent_message_body(text: &str) -> &str {
+    agent_message_parts(text).0
+}
+
+/// The [`MessageBlock`] a call of cookie's `send_message` is, whoever made
+/// it (a native agent, or an ACP agent through cookie's tools): what it
+/// sent, and to whom. `None` for any other call, or one whose arguments do
+/// not read as a message.
+#[must_use]
+pub fn sent_message(tool: &crate::ToolCallState) -> Option<MessageBlock> {
+    let identity = &tool.presentation.tool;
+    if identity.name != "send_message"
+        || !matches!(
+            identity.source,
+            Some(cookie_agent_protocol::Open::Known(
+                cookie_agent_protocol::ToolSource::Base
+            ))
+        )
+    {
+        return None;
+    }
+    let arguments = serde_json::from_str::<serde_json::Value>(&tool.arguments).ok()?;
+    let to = arguments.get("to")?.as_str()?.trim();
+    let text = arguments.get("content")?.as_str()?;
+    Some(MessageBlock {
+        sent: true,
+        peer: to.parse().ok(),
+        label: format!("to {to}"),
+        text: text.to_owned(),
+    })
+}
+
+/// The [`MessageBlock`] the assistant child `child` is: a `send_message`
+/// call's ([`sent_message`]).
+#[must_use]
+pub fn sent_message_child(
+    state: &SessionState,
+    child: &crate::AssistantChild,
+) -> Option<MessageBlock> {
+    match child {
+        crate::AssistantChild::Tool { call_id } => sent_message(state.tools.get(call_id)?),
         _ => None,
     }
 }
@@ -133,6 +284,29 @@ pub fn session_message_bubble(
             "" => "from parent agent".to_owned(),
             named => format!("from parent {named}"),
         },
+    })
+}
+
+/// The [`MessageBlock`] a message between an ACP agent's sessions is,
+/// in a session whose parent is `parent`: any but one from its parent
+/// (that one is a [`MessageBubble`]).
+#[must_use]
+pub fn session_message_block(
+    message: &cookie_agent_protocol::AcpSessionMessage,
+    parent: Option<cookie_agent_protocol::SessionId>,
+) -> Option<MessageBlock> {
+    if session_message_bubble(message, parent).is_some() {
+        return None;
+    }
+    let summary = agent_session_message_summary(message);
+    Some(MessageBlock {
+        sent: message.direction == cookie_agent_protocol::AcpMessageDirection::Sent,
+        peer: None,
+        label: summary
+            .strip_prefix("message ")
+            .unwrap_or(&summary)
+            .to_owned(),
+        text: message.text.clone(),
     })
 }
 

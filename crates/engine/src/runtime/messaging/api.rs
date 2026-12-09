@@ -427,7 +427,8 @@ impl Engine {
         )? {
             "child" => cookie_agent_protocol::MessageSource::Parent,
             "sibling" => cookie_agent_protocol::MessageSource::Sibling,
-            "parent" | "*" => cookie_agent_protocol::MessageSource::Tree,
+            "parent" => cookie_agent_protocol::MessageSource::Child,
+            "*" => cookie_agent_protocol::MessageSource::Tree,
             _ => cookie_agent_protocol::MessageSource::OtherTree,
         };
         let description = producer_description(

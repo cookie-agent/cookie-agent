@@ -242,7 +242,7 @@ impl Workspace {
                 .iter()
                 .find_map(|item| match item {
                     TranscriptItem::ProducerMessage { id, body, .. } if *id == item_id => {
-                        Some(body.clone())
+                        Some(cookie_agent_client_state::rows::agent_message_body(body).to_owned())
                     }
                     TranscriptItem::AgentSessionMessage { id, message, .. } if *id == item_id => {
                         Some(message.text.clone())

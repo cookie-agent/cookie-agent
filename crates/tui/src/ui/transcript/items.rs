@@ -480,8 +480,22 @@ pub(super) fn transcript_item_layout(
             message,
             state.parent_session,
         ) {
-            Some(prompt) => agent_bubble_layout(*id, &prompt, &message.text, context),
-            None => agent_session_message_layout(*seq, message, context),
+            Some(prompt) => agent_bubble_layout(
+                *id,
+                BlockId::AgentSessionMessage(*seq),
+                &prompt,
+                &message.text,
+                context,
+            ),
+            None => match cookie_agent_client_state::rows::session_message_block(
+                message,
+                state.parent_session,
+            ) {
+                Some(block) => {
+                    message_block_layout(BlockId::AgentSessionMessage(*seq), &block, None, context)
+                }
+                None => agent_session_message_layout(*seq, message, context),
+            },
         },
         TranscriptItem::AgentBackgroundEnded {
             seq,
@@ -560,7 +574,25 @@ pub(super) fn transcript_item_layout(
                     state.parent_session,
                 ) =>
             {
-                agent_bubble_layout(*id, &prompt, body, context)
+                agent_bubble_layout(
+                    *id,
+                    BlockId::ProducerMessage(*message_id),
+                    &prompt,
+                    body,
+                    context,
+                )
+            }
+            // Any other agent's message is a block of its own.
+            crate::state::ProducerMessageStatus::Claimed
+            | crate::state::ProducerMessageStatus::Consumed
+                if let Some(block) = cookie_agent_client_state::rows::received_message(
+                    producer_owner,
+                    summary.as_deref(),
+                    state.parent_session,
+                    body,
+                ) =>
+            {
+                message_block_layout(BlockId::ProducerMessage(*message_id), &block, None, context)
             }
             // A claim means the running request already carries the message,
             // so it shows before the response streams in, not after the turn
@@ -599,6 +631,7 @@ pub(super) fn transcript_item_layout(
 /// whose `↗ open` opens that agent's session when the client knows it.
 fn agent_bubble_layout(
     item: u64,
+    hint_block: BlockId,
     prompt: &cookie_agent_client_state::rows::MessageBubble,
     text: &str,
     context: &mut TranscriptRenderContext<'_>,
@@ -626,8 +659,11 @@ fn agent_bubble_layout(
         }
         None => lines.push(Line::from(label)),
     }
+    // What the message says, without its `<agent_message>` element; the
+    // hint on how to reply that closes it folds under it.
+    let (body, hint) = cookie_agent_client_state::rows::agent_message_parts(text);
     let markdown =
-        cookie_agent_client_state::markdown::MarkdownDocument::new(text.to_owned()).finished();
+        cookie_agent_client_state::markdown::MarkdownDocument::new(body.to_owned()).finished();
     lines.extend(
         crate::markdown::render_markdown_lines_width(
             &markdown,
@@ -638,6 +674,41 @@ fn agent_bubble_layout(
         .into_iter()
         .flat_map(|line| markdown_body_line(line, width, theme.user())),
     );
+    if let Some(hint) = hint {
+        let open = context
+            .expanded
+            .is_some_and(|blocks| blocks.contains(&hint_block));
+        let start_line = lines.len();
+        lines.push(Line::styled(
+            if open {
+                "▾ how to reply"
+            } else {
+                "▸ how to reply"
+            },
+            theme.muted(),
+        ));
+        if open {
+            let hint = cookie_agent_client_state::markdown::MarkdownDocument::new(hint.to_owned())
+                .finished();
+            lines.extend(
+                crate::markdown::render_markdown_lines_width(
+                    &hint,
+                    theme,
+                    context.highlighter,
+                    markdown_body_width(width),
+                )
+                .into_iter()
+                .flat_map(|line| markdown_body_line(line, width, theme.muted())),
+            );
+        }
+        regions.push(BlockRegion {
+            id: hint_block,
+            start_line,
+            end_line: lines.len(),
+            header_lines: Some(1),
+            header_gutter: None,
+        });
+    }
     ItemLayout {
         lines,
         regions,

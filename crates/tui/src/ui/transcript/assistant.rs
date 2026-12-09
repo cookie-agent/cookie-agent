@@ -451,8 +451,28 @@ fn push_assistant_child(
             }
         }
         AssistantChild::Tool { call_id } => {
-            let row = cached_tool_row(state, Some(*call_id), *call_id, None, context);
-            layout.push(&row.lines, &row.regions);
+            // A message the agent sent is a block of its own.
+            if let Some(tool) = state.tools.get(call_id)
+                && let Some(block) = cookie_agent_client_state::rows::sent_message(tool)
+            {
+                let status = match tool.status {
+                    ToolStatus::Completed => None,
+                    ToolStatus::Running => Some("sending"),
+                    ToolStatus::Failed | ToolStatus::Cancelled | ToolStatus::Interrupted => {
+                        Some("not sent")
+                    }
+                };
+                let message = super::events::message_block_layout(
+                    BlockId::Tool(*call_id),
+                    &block,
+                    status,
+                    context,
+                );
+                layout.push_layout(message);
+            } else {
+                let row = cached_tool_row(state, Some(*call_id), *call_id, None, context);
+                layout.push(&row.lines, &row.regions);
+            }
         }
         AssistantChild::Attribution { resolved_model } => {
             layout.lines.push_lines(attribution_line(

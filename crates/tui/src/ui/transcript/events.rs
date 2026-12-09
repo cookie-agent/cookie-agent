@@ -648,6 +648,60 @@ fn agent_row_layout(
     }
 }
 
+/// A message between agents as a block of its own: `→ ▸ Message to …: its
+/// first line` for one the session sent, `← ▸ Message from …` for one it
+/// got, opening to the whole message. `status` follows the header (a send
+/// that is not done says so).
+pub(super) fn message_block_layout(
+    block_id: BlockId,
+    block: &cookie_agent_client_state::rows::MessageBlock,
+    status: Option<&str>,
+    context: &TranscriptRenderContext<'_>,
+) -> ItemLayout {
+    let expanded = context
+        .expanded
+        .is_some_and(|blocks| blocks.contains(&block_id));
+    let chevron = if expanded { '▾' } else { '▸' };
+    let arrow = if block.sent { '→' } else { '←' };
+    let mut header = if expanded {
+        format!("{arrow} {chevron} {}", block.title())
+    } else {
+        format!("{arrow} {chevron} {}", block.header())
+    };
+    if let Some(status) = status {
+        header = format!("{header} · {status}");
+    }
+    let mut lines = vec![Line::styled(
+        crate::ui::app::truncate_with_ellipsis(&header, usize::from(context.width)),
+        context.theme.muted(),
+    )];
+    if expanded {
+        for line in bounded_safe_display_text(
+            &block.text,
+            context.theme.muted(),
+            MAX_EXPANDED_BODY_LINES,
+            MAX_EXPANDED_BODY_BYTES,
+        ) {
+            lines.extend(repeated_prefixed_wrapped_line(
+                vec![Span::styled("│ ", context.theme.internal())],
+                line,
+                context.width,
+            ));
+        }
+    }
+    ItemLayout {
+        regions: vec![BlockRegion {
+            id: block_id,
+            start_line: 0,
+            end_line: lines.len(),
+            header_lines: Some(1),
+            header_gutter: None,
+        }],
+        lines,
+        user_seq: None,
+    }
+}
+
 pub(super) fn plugin_message_layout(
     seq: u64,
     role: cookie_agent_protocol::ExtensionMessageRole,

@@ -717,7 +717,7 @@ buttons.
     scrolling cancels it) opens the same actions in a menu, with when it
     was sent and a reply's metrics; one on any other text of the agent's
     opens a menu that copies that text, and reverts or forks at it once
-    the run finished; one on a message another agent sent (such as a
+    the run finished; one on a message the parent agent sent (such as a
     subagent's task) opens a menu that copies it.
     Reply text is not selectable there; the menu's **copy** takes the
     whole reply. See

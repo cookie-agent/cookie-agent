@@ -703,9 +703,10 @@ pub fn silent_reply(children: &[AssistantChild], start: usize) -> bool {
 /// producer message not shown yet) are one stretch of work, those rows
 /// included; any other row ends it, and blocks of different runs never
 /// join. Once the run's work ends, the stretch's last block's trailing text
-/// is its reply. Before it, any text but [`filler`] shows as
-/// the reply does and splits the work around it into folds of their own,
-/// the one before it done. A fold with no thinking or tool call shows as in
+/// is its reply. Before it, any text but [`filler`], and any message the
+/// agent sends ([`crate::rows::sent_message`]), shows as the reply does
+/// and splits the work around it into folds of their own, the one before
+/// it done. A fold with no thinking or tool call shows as in
 /// the full mode, and media always shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FoldPlan {
@@ -925,7 +926,8 @@ struct Gap {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FoldEnd {
-    /// A text broke the work: it ends where that child entered.
+    /// A text or a sent message broke the work: it ends where that child
+    /// entered.
     Text { item: u64, child: usize },
     /// The work ends with the run's block `item`.
     Run { item: u64 },
@@ -1197,7 +1199,8 @@ impl FoldPlan {
         let mut folded = false;
         for at in 0..=reply {
             let breaks = at == reply
-                || matches!(units[at], Unit::Child(_, _, AssistantChild::Text { markdown, .. }) if !filler(markdown.as_str()));
+                || matches!(units[at], Unit::Child(_, _, AssistantChild::Text { markdown, .. }) if !filler(markdown.as_str()))
+                || matches!(units[at], Unit::Child(_, _, child) if crate::rows::sent_message_child(state, child).is_some());
             if !breaks {
                 continue;
             }

@@ -822,9 +822,28 @@ fn item_html_in(
                 message,
                 view.state.parent_session,
             ) {
-                return Some(agent_bubble_html(&prompt, &message.text, item.id()));
+                let key = block_key(item).unwrap_or_default();
+                return Some(agent_bubble_html(
+                    &prompt,
+                    &message.text,
+                    item.id(),
+                    &key,
+                    view.expanded.block(&key),
+                ));
             }
             let key = block_key(item).unwrap_or_default();
+            if let Some(block) = cookie_agent_client_state::rows::session_message_block(
+                message,
+                view.state.parent_session,
+            ) {
+                return Some(message_block_html(
+                    &block,
+                    &MessageToggle::Block(&key),
+                    view.expanded.block(&key),
+                    "",
+                    None,
+                ));
+            }
             let icon = if message.direction == AcpMessageDirection::Sent {
                 icondata::LuArrowUp
             } else {
@@ -1041,9 +1060,31 @@ fn item_html_in(
                     summary.as_deref(),
                     view.state.parent_session,
                 ) {
-                    return Some(agent_bubble_html(&prompt, body, item.id()));
+                    let key = block_key(item).unwrap_or_default();
+                    return Some(agent_bubble_html(
+                        &prompt,
+                        body,
+                        item.id(),
+                        &key,
+                        view.expanded.block(&key),
+                    ));
                 }
                 let key = block_key(item).unwrap_or_default();
+                // Any other agent's message is a block of its own.
+                if let Some(block) = cookie_agent_client_state::rows::received_message(
+                    producer_owner,
+                    summary.as_deref(),
+                    view.state.parent_session,
+                    body,
+                ) {
+                    return Some(message_block_html(
+                        &block,
+                        &MessageToggle::Block(&key),
+                        view.expanded.block(&key),
+                        "",
+                        None,
+                    ));
+                }
                 let state = if *status == ProducerMessageStatus::Claimed {
                     "claimed"
                 } else {
@@ -1089,14 +1130,17 @@ fn message_bubble_html(markdown: &cookie_agent_client_state::markdown::MarkdownD
     )
 }
 
-/// A message another agent sent the session (the row `item_id`), `text` as
-/// the model reads it, tags and all: a user message under the label of the
-/// agent it came via, which opens the agent's session when the page knows
-/// it.
+/// A message the session's parent sent it (the row `item_id`): a user
+/// message under the label of the agent it came via, which opens the
+/// agent's session when the page knows it. It shows what the message says,
+/// without its `<agent_message>` element; the hint on how to reply that
+/// closes it folds under it, the block `key` opening it.
 fn agent_bubble_html(
     prompt: &cookie_agent_client_state::rows::MessageBubble,
     text: &str,
     item_id: u64,
+    key: &str,
+    hint_open: bool,
 ) -> String {
     let label = escape(&prompt.label);
     let label = match prompt.sender {
@@ -1107,13 +1151,168 @@ fn agent_bubble_html(
             "<div class=\"mb-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent\" data-bubble-source>{label}</div>"
         ),
     };
+    let (body, hint) = cookie_agent_client_state::rows::agent_message_parts(text);
     let markdown =
-        cookie_agent_client_state::markdown::MarkdownDocument::new(text.to_owned()).finished();
+        cookie_agent_client_state::markdown::MarkdownDocument::new(body.to_owned()).finished();
+    let hint = hint.map_or_else(String::new, |hint| {
+        let chevron = svg(
+            if hint_open {
+                icondata::LuChevronDown
+            } else {
+                icondata::LuChevronRight
+            },
+            "text-[0.625rem] opacity-70",
+        );
+        let shown = if hint_open {
+            let hint = cookie_agent_client_state::markdown::MarkdownDocument::new(hint.to_owned())
+                .finished();
+            format!(
+                "<div class=\"markdown {NOTE}\" data-reply-hint>{}</div>",
+                document_html(&hint)
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "<div class=\"mt-1 border-t border-line pt-1\"><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{hint_open}\" class=\"inline-flex min-h-8 items-center gap-1 rounded-md px-1 {NOTE} hover:bg-hover active:bg-press\">{chevron}How to reply</button>{shown}</div>",
+            escape(key)
+        )
+    });
+    let bubble = if body.trim().is_empty() && hint.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"min-w-0 max-w-full rounded-2xl rounded-tr-sm bg-sunken px-3 py-2\" data-bubble><div class=\"markdown\">{}</div>{hint}</div>",
+            document_html(&markdown)
+        )
+    };
     format!(
         // Not a `user-row`: it is no point to revert or fork at. A touch
         // screen's long press on it opens a menu that copies it.
-        "<div class=\"flex flex-col items-end\" data-agent-message=\"{item_id}\">{label}<div class=\"ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\">{}</div></div>",
-        message_bubble_html(&markdown)
+        "<div class=\"flex flex-col items-end\" data-agent-message=\"{item_id}\">{label}<div class=\"ml-auto flex w-fit max-w-[80%] flex-col items-end gap-1.5\">{bubble}</div></div>"
+    )
+}
+
+/// What opens and folds a [`message_block_html`]: the tool call that sent
+/// it, or a block key.
+enum MessageToggle<'a> {
+    Tool(&'a str),
+    Block(&'a str),
+}
+
+/// A message between agents as a block of its own
+/// (docs/site/engine/messaging.md): `Message to …` or `Message from …` and its
+/// first line, opening to the whole message. `status` sits at the header's
+/// end; `failure` says why a send failed.
+fn message_block_html(
+    block: &cookie_agent_client_state::rows::MessageBlock,
+    toggle: &MessageToggle<'_>,
+    expanded: bool,
+    status: &str,
+    failure: Option<&str>,
+) -> String {
+    let toggle_attrs = match toggle {
+        MessageToggle::Tool(call) => {
+            format!("data-action=\"toggle-tool\" data-call=\"{}\"", escape(call))
+        }
+        MessageToggle::Block(key) => format!(
+            "data-action=\"toggle-block\" data-block-key=\"{}\"",
+            escape(key)
+        ),
+    };
+    let chevron = svg(
+        if expanded {
+            icondata::LuChevronDown
+        } else {
+            icondata::LuChevronRight
+        },
+        "text-[0.625rem] opacity-60",
+    );
+    let icon = svg(
+        if block.sent {
+            icondata::LuSend
+        } else {
+            icondata::LuInbox
+        },
+        "text-accent",
+    );
+    let preview = if expanded {
+        String::new()
+    } else {
+        format!(
+            "<span class=\"min-w-0 flex-1 truncate text-muted\" data-message-preview>{}</span>",
+            escape(block.preview())
+        )
+    };
+    let open = block.peer.map_or_else(String::new, |session| {
+        format!(
+            "<button type=\"button\" data-action=\"open-session\" data-session=\"{session}\" title=\"Open the agent's session\" aria-label=\"Open the agent's session\" class=\"inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg {NOTE} hover:bg-hover active:bg-press\">{}</button>",
+            svg(icondata::LuArrowUpRight, "")
+        )
+    });
+    let mut html = format!(
+        "<div class=\"rounded-[0.625rem] bg-raised ring-1 {}\" data-message-block=\"{}\" data-expanded=\"{expanded}\"><div class=\"flex items-center\"><button type=\"button\" {toggle_attrs} aria-expanded=\"{expanded}\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-hover active:bg-press\">{chevron}{icon}<span class=\"shrink-0 font-medium\">{}</span>{preview}<span class=\"flex-1\"></span>{status}</button>{open}</div>",
+        if failure.is_some() {
+            "ring-bad/35 hover:ring-bad/50"
+        } else {
+            "ring-line hover:ring-line-2"
+        },
+        if block.sent { "sent" } else { "received" },
+        escape(&block.title()),
+    );
+    if expanded {
+        let markdown =
+            cookie_agent_client_state::markdown::MarkdownDocument::new(block.text.clone())
+                .finished();
+        html.push_str(&format!(
+            "<div class=\"border-t border-line px-3 py-2\" data-message-body><div class=\"markdown\">{}</div></div>",
+            document_html(&markdown)
+        ));
+    }
+    if let Some(failure) = failure {
+        html.push_str(&format!(
+            "<div class=\"border-t border-line px-3 py-2 text-sm text-bad\">{}</div>",
+            escape(failure)
+        ));
+    }
+    html.push_str("</div>");
+    html
+}
+
+/// A `send_message` call as the message it sent: its status while it is
+/// not done, and why it failed.
+fn sent_message_html(
+    view: &TranscriptView<'_>,
+    tool: &ToolCallState,
+    block: &cookie_agent_client_state::rows::MessageBlock,
+) -> String {
+    let mut status = String::new();
+    if view.waiting_approval(tool) {
+        status.push_str(&format!(
+            "<span class=\"inline-flex shrink-0 items-center gap-1.5 rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn\">{}waiting for you</span>",
+            svg(icondata::LuShield, "")
+        ));
+    } else if tool.status != ToolStatus::Completed {
+        let mark = icons::tool_status(&tool.status, tool.backgrounded);
+        status.push_str(&format!(
+            "<span class=\"inline-flex h-5 shrink-0 items-center gap-1 text-xs {}\" title=\"{}\" data-tool-status>{}<span>{}</span></span>",
+            mark.tone,
+            mark.label,
+            svg(mark.icon, if mark.spins { "animate-spin" } else { "" }),
+            mark.label
+        ));
+    }
+    let failure = tool
+        .failure
+        .as_deref()
+        .or_else(|| (tool.status == ToolStatus::Failed).then_some("the message was not sent"));
+    let id = tool.id.to_string();
+    message_block_html(
+        block,
+        &MessageToggle::Tool(&id),
+        view.expanded.tool(&tool.id),
+        &status,
+        failure,
     )
 }
 
@@ -2551,7 +2750,10 @@ fn child_html(view: &TranscriptView<'_>, item_id: u64, child: &AssistantChild) -
             text,
         ),
         AssistantChild::Tool { call_id } => match view.state.tools.get(call_id) {
-            Some(tool) => tool_html(view, tool),
+            Some(tool) => match cookie_agent_client_state::rows::sent_message(tool) {
+                Some(block) => sent_message_html(view, tool, &block),
+                None => tool_html(view, tool),
+            },
             None => String::new(),
         },
         AssistantChild::CommittedTool { name, .. } => format!(

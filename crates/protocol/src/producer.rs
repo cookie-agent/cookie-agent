@@ -9,10 +9,10 @@ use crate::{
 /// What the description of a message another agent sent a session starts
 /// with: an `agent` producer message's, and an `acp_agent` one's whose body
 /// is the task the ACP agent's subagent got from its parent. Where it came
-/// from follows: `parent agent <short_id>`, `sibling agent <short_id>`,
-/// `agent <short_id>` for another session of the tree, or `another session
-/// <uuid>`. Clients show such a message as a message bubble labelled
-/// `from …`.
+/// from follows: `parent agent <short_id>`, `subagent <short_id>`,
+/// `sibling agent <short_id>`, `agent <short_id>` for another session of
+/// the tree, or `another session <uuid>`. Clients show the parent's as a
+/// message bubble labelled `from …`, any other as a block of its own.
 pub const AGENT_MESSAGE_DESCRIPTION_PREFIX: &str = "Message from ";
 
 /// The description an `agent` producer message had before
@@ -34,6 +34,7 @@ pub fn message_source(
     let name = short_id.map_or_else(|| session.to_string(), str::to_owned);
     match relationship {
         MessageSource::Parent => format!("parent agent {name}"),
+        MessageSource::Child => format!("subagent {name}"),
         MessageSource::Sibling => format!("sibling agent {name}"),
         MessageSource::Tree => format!("agent {name}"),
         MessageSource::OtherTree => format!("another session {session}"),
@@ -45,9 +46,12 @@ pub fn message_source(
 pub enum MessageSource {
     /// The session's parent.
     Parent,
+    /// One of the session's children.
+    Child,
     /// Another child of the session's parent.
     Sibling,
-    /// Another session of the session's tree.
+    /// Another session of the session's tree, neither its parent, a child,
+    /// nor a sibling.
     Tree,
     /// A session of another tree.
     OtherTree,
