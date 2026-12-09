@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 
+use cookie_agent_config::AcpSteeringMode;
 use cookie_agent_protocol::{
     AcpCompaction, AcpCompactionState, AcpConfigOption, AcpConfigOptionKind, AcpConfigValue,
     AcpMessageDirection, AcpNotice, AcpNoticeSeverity, AcpSessionMessage, AcpSessionRecord,
@@ -1082,10 +1083,10 @@ struct Step {
     message_ids: Vec<String>,
 }
 
-/// Claude Code steers a busy prompt with priority `now`, which can interrupt
-/// foreground tools. Hold the prompt on our side until those tools end and
-/// the bridge has handed off its replies. Neither check waits for background
-/// work: its foreground call ends when the agent starts the background job.
+/// Fallback for adapters whose steering can interrupt foreground tools.
+/// Hold the prompt until those tools end and the bridge has handed off its
+/// replies. Neither check waits for background work: its foreground call
+/// ends when the agent starts the background job.
 #[derive(Default)]
 struct SteerToolWait {
     calls: HashSet<String>,
@@ -1155,7 +1156,7 @@ struct Turn<'a> {
     platform: Option<String>,
     /// Calls through the bridge, and questions to the user, still running.
     bridged: Vec<tokio::task::JoinHandle<()>>,
-    /// Only Claude Code needs a client-side tool boundary for steering.
+    /// Present when this run uses cookie's client-side steering fallback.
     steer_tool_wait: Option<SteerToolWait>,
     /// What the round has seen of the agent's work.
     round: RoundState,
@@ -3200,7 +3201,9 @@ impl Engine {
             home,
             platform,
             bridged: Vec::new(),
-            steer_tool_wait: process.init().is_claude_code().then(SteerToolWait::default),
+            steer_tool_wait: (self.acp_steering_mode(process.init())
+                == AcpSteeringMode::AfterTools)
+                .then(SteerToolWait::default),
             round: RoundState::default(),
             terminals: HashMap::new(),
             steer_claims: Vec::new(),
@@ -3494,7 +3497,7 @@ impl Engine {
         tokio::pin!(request);
         let mut cancel_deadline: Option<tokio::time::Instant> = None;
         let mut pending_steer: Option<PendingSteer> = None;
-        // Remember a wake while Claude's tools run. No inputs have been
+        // Remember a wake while the foreground tools run. No inputs have been
         // claimed yet, so they remain queued and can still be taken back.
         let mut steer_waiting = false;
         // The prompt's answer says the agent took it in; the round ends at

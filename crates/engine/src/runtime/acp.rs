@@ -18,6 +18,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use cookie_agent_config::AcpSteeringMode;
 use cookie_agent_protocol::{AcpToolSearch, AgentId, RuntimeId, SessionId};
 
 use super::Engine;
@@ -163,6 +164,30 @@ impl Engine {
             .map_or(AcpToolSearch::Cookie, |declaration| {
                 declaration.tool_search_mode()
             })
+    }
+
+    /// Resolve the client-side steering fallback once per run. Other
+    /// adapters keep their own delivery semantics unless configured.
+    fn acp_steering_mode(&self, init: &wire::InitializeResponse) -> AcpSteeringMode {
+        let config = self.inner.config.load();
+        if let Some(mode) = init
+            .adapter_name()
+            .and_then(|name| config.runtime.acp.steering.get(name))
+        {
+            return *mode;
+        }
+        if init.is_claude_code() {
+            // Both names belong to the Claude adapter. Its priority `now`
+            // can interrupt foreground calls; the client cannot request
+            // `next` yet: https://github.com/agentclientprotocol/claude-agent-acp/pull/1350
+            return AcpSteeringMode::AfterTools;
+        }
+        match init.adapter_name() {
+            // A busy prompt aborts Gemini's previous prompt and its tools:
+            // https://github.com/google-gemini/gemini-cli/issues/30048
+            Some("gemini-cli") => AcpSteeringMode::AfterTools,
+            _ => AcpSteeringMode::Adapter,
+        }
     }
 }
 

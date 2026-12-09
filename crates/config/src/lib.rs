@@ -41,8 +41,8 @@ pub use prompt_template::{
     DEFAULT_PROMPT_PLACEHOLDER, FOCUS_PLACEHOLDER, InternalPromptValues, render_internal_prompt,
 };
 pub use runtime::{
-    AcpConfig, AgentMdConfig, AgentsConfig, ApprovalCacheTtl, ApprovalConfig, CacheExpiryConfig,
-    CacheExpiryMode, ConfiguredModel, ConfiguredModelRef, ConfiguredModels,
+    AcpConfig, AcpSteeringMode, AgentMdConfig, AgentsConfig, ApprovalCacheTtl, ApprovalConfig,
+    CacheExpiryConfig, CacheExpiryMode, ConfiguredModel, ConfiguredModelRef, ConfiguredModels,
     ContextCompactionConfig, ContextCompactionTrigger, CronConfig, DEFAULT_ROOT_AGENT_ID,
     DEFERRED_BUILTIN_GROUPS, DefaultPermissionMode, DeferredToolsConfig, DelegationConfig,
     EngineConfig, LoopWarningConfig, MAX_CONFIGURED_MODELS, McpConfig, McpOAuthConfig,

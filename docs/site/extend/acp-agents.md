@@ -824,12 +824,13 @@ not in it.
   takes it in at its next step. Until the agent takes it, the message waits in
   the pending strip, where any client can take it back; once taken, it
   shows in the transcript where the turn stood, as a steered message does
-  for cookie's own agents. With Claude Code, cookie waits for the foreground
-  tool calls it knows about to end and for its MCP bridge to hand off their
-  replies before sending a steer. Background jobs and Stop do not wait on
-  this. A message the agent declines keeps waiting and goes with its next
-  turn. A scheduled job set to `steer` and a subagent's report arrive the
-  same way.
+  for cookie's own agents. With Claude Code and Gemini CLI, cookie waits for
+  the foreground tool calls it knows about to end and for its MCP bridge to
+  hand off their replies before sending a steer. Background jobs and Stop
+  do not wait on this. See [adapter steering policy](../engine/acp.md#steering-while-tools-run)
+  for overrides. A message the agent declines keeps waiting and goes with
+  its next turn. A scheduled job set to `steer` and a subagent's report
+  arrive the same way.
 - **Work the agent starts on its own.** An agent can start work with no
   message of yours, such as Claude Code's follow-up when a command it ran
   in the background ends. Cookie shows it as a run of its own, under a row

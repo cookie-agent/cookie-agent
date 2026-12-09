@@ -53,9 +53,13 @@ pub(crate) struct InitializeResponse {
 }
 
 impl InitializeResponse {
+    pub(super) fn adapter_name(&self) -> Option<&str> {
+        self.info.get("name").and_then(Value::as_str)
+    }
+
     pub(super) fn is_claude_code(&self) -> bool {
         matches!(
-            self.info.get("name").and_then(Value::as_str),
+            self.adapter_name(),
             Some("@agentclientprotocol/claude-agent-acp" | "@zed-industries/claude-code-acp")
         )
     }

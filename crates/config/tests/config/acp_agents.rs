@@ -4,7 +4,7 @@
 
 use std::fs;
 
-use cookie_agent_config::{ConfigError, load_from_user_root};
+use cookie_agent_config::{AcpSteeringMode, ConfigError, load_from_user_root};
 use cookie_agent_identity::{AgentId, RuntimeId};
 
 fn root(config: &str, documents: &[(&str, &str)]) -> tempfile::TempDir {
@@ -302,6 +302,35 @@ fn the_idle_shutdown_is_positive() {
     );
     let error = rejected("[acp]\nidle = 5\n", &[]);
     assert!(error.contains("unknown field"), "{error}");
+}
+
+#[test]
+fn adapter_steering_overrides_are_optional_and_strict() {
+    let default = load("", &[]).expect("default configuration");
+    assert!(default.runtime.acp.steering.is_empty());
+    let configured = load(
+        r#"
+[acp.steering]
+"example-acp" = "after_tools"
+"@agentclientprotocol/claude-agent-acp" = "adapter"
+"#,
+        &[],
+    )
+    .expect("steering overrides");
+    assert_eq!(
+        configured.runtime.acp.steering["example-acp"],
+        AcpSteeringMode::AfterTools
+    );
+    assert_eq!(
+        configured.runtime.acp.steering["@agentclientprotocol/claude-agent-acp"],
+        AcpSteeringMode::Adapter
+    );
+    assert!(matches!(
+        load("[acp.steering]\nexample-acp = 'now'\n", &[]),
+        Err(ConfigError::Toml(_))
+    ));
+    let error = rejected("[acp.steering]\n' ' = 'after_tools'\n", &[]);
+    assert!(error.contains("acp.steering keys"), "{error}");
 }
 
 #[test]

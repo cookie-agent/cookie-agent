@@ -2161,6 +2161,16 @@ const fn default_webhooks_history() -> usize {
     50
 }
 
+/// What cookie does before sending a prompt into a running ACP turn.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum AcpSteeringMode {
+    /// Let the adapter choose when to take the prompt.
+    Adapter,
+    /// Wait on cookie's side for reported foreground calls and MCP replies.
+    AfterTools,
+}
+
 /// `[acp]`: how the daemon runs ACP agents
 /// (`docs/site/specs/acp-agents.md` section 7).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -2170,6 +2180,10 @@ pub struct AcpConfig {
     /// is stopped.
     #[serde(default = "default_acp_idle_shutdown_ms")]
     pub idle_shutdown_ms: u64,
+    /// `[acp.steering]`: override the daemon's steering mode by the adapter
+    /// name reported in its initialize response, not by its agent ID.
+    #[serde(default)]
+    pub steering: BTreeMap<String, AcpSteeringMode>,
     /// `[acp.agents.<agent>]`: the ACP agents every runtime offers (all but
     /// `global`), each run on the runtime's machine. A runtime's own
     /// `[runtimes.<id>.acp.agents.<agent>]` of the same key replaces it
@@ -2185,6 +2199,7 @@ impl Default for AcpConfig {
     fn default() -> Self {
         Self {
             idle_shutdown_ms: default_acp_idle_shutdown_ms(),
+            steering: BTreeMap::new(),
             agents: BTreeMap::new(),
             authored_agents: BTreeMap::new(),
         }
@@ -2198,7 +2213,13 @@ impl AcpConfig {
     }
 
     fn invalid_reason(&self) -> Option<&'static str> {
-        (self.idle_shutdown_ms == 0).then_some("acp.idle_shutdown_ms must be positive")
+        if self.idle_shutdown_ms == 0 {
+            return Some("acp.idle_shutdown_ms must be positive");
+        }
+        self.steering
+            .keys()
+            .any(|name| name.is_empty() || name.trim() != name || name.chars().any(char::is_control))
+            .then_some("acp.steering keys must be nonempty adapter names without surrounding whitespace or control characters")
     }
 }
 const fn default_acp_idle_shutdown_ms() -> u64 {

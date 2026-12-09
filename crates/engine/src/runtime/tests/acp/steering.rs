@@ -7,15 +7,10 @@ use tokio::sync::oneshot;
 use super::*;
 use crate::runtime::acp::{process::SessionEvent, runner::LiveSession};
 
-async fn running_claude() -> (AcpFixture, SessionId, RunId, LiveSession) {
-    let acp = acp_fixture(
-        &[(
-            "ACP_FIXTURE_AGENT_NAME",
-            "@agentclientprotocol/claude-agent-acp",
-        )],
-        &[],
-    )
-    .await;
+const CLAUDE_ADAPTER: &str = "@agentclientprotocol/claude-agent-acp";
+
+async fn running_adapter(name: &str, config: &str) -> (AcpFixture, SessionId, RunId, LiveSession) {
+    let acp = acp_fixture_with(&[("ACP_FIXTURE_AGENT_NAME", name)], &[], config).await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
     let run = start(engine, session, "wait", "steer-wait 120").await;
@@ -68,7 +63,7 @@ async fn remains_queued(engine: &Engine, session: SessionId, claim: &mut oneshot
 
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_steering_waits_for_every_foreground_tool() {
-    let (acp, session, run, live) = running_claude().await;
+    let (acp, session, run, live) = running_adapter(CLAUDE_ADAPTER, "").await;
     let engine = acp.engine();
     tool_report(&live, "first", "in_progress");
     tool_report(&live, "second", "pending");
@@ -122,8 +117,41 @@ async fn claude_steering_waits_for_every_foreground_tool() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn gemini_cli_waits_for_a_foreground_tool_by_default() {
+    let (acp, session, run, live) = running_adapter("gemini-cli", "").await;
+    let engine = acp.engine();
+    tool_report(&live, "active tool", "in_progress");
+    await_event(engine, session, "the active tool", |event| {
+        matches!(&event.payload, EventPayload::ToolCallStarted { start }
+            if start.presentation.title.as_str() == "active tool")
+    })
+    .await;
+    let (mut claim, release) = engine.install_prompt_before_claim_hook_for_test();
+    assert!(
+        engine
+            .steer(run, "after tools".into(), origin())
+            .await
+            .unwrap()
+            .accepted
+    );
+    remains_queued(engine, session, &mut claim).await;
+    assert_eq!(prompts(&acp).len(), 1);
+
+    tool_report(&live, "active tool", "completed");
+    with_watchdog("Gemini's steer claims input after the tool", async {
+        claim.await.expect("steer claim");
+    })
+    .await;
+    release.notify_one();
+    assert_eq!(
+        final_text(&finished(engine, session, run).await),
+        "steered: after tools"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn claude_can_be_stopped_with_a_tool_and_steer_still_pending() {
-    let (acp, session, run, live) = running_claude().await;
+    let (acp, session, run, live) = running_adapter(CLAUDE_ADAPTER, "").await;
     let engine = acp.engine();
     tool_report(&live, "blocked", "in_progress");
     await_event(engine, session, "the blocked tool start", |event| {
@@ -154,8 +182,36 @@ async fn claude_can_be_stopped_with_a_tool_and_steer_still_pending() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn claude_steering_waits_until_the_bridge_hands_off_a_finished_tools_reply() {
-    let (acp, session, run, live) = running_claude().await;
+async fn an_override_can_leave_steering_to_the_adapter_even_with_a_foreground_tool() {
+    let (acp, session, run, live) = running_adapter(
+        CLAUDE_ADAPTER,
+        "[acp.steering]\n'@agentclientprotocol/claude-agent-acp' = 'adapter'\n",
+    )
+    .await;
+    let engine = acp.engine();
+    tool_report(&live, "still running", "in_progress");
+    await_event(engine, session, "the foreground tool start", |event| {
+        matches!(&event.payload, EventPayload::ToolCallStarted { start }
+            if start.presentation.title.as_str() == "still running")
+    })
+    .await;
+    engine
+        .steer(run, "adapter decides".into(), origin())
+        .await
+        .unwrap();
+    assert_eq!(
+        final_text(&finished(engine, session, run).await),
+        "steered: adapter decides"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adapter_can_opt_into_waiting_for_the_bridge_to_hand_off_the_reply() {
+    let (acp, session, run, live) = running_adapter(
+        "example-acp",
+        "[acp.steering]\nexample-acp = 'after_tools'\n",
+    )
+    .await;
     let engine = acp.engine();
     let (reply, finished_tool) = oneshot::channel();
     let (sent, response_sent) = oneshot::channel();
