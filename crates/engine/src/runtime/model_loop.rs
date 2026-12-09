@@ -2324,6 +2324,7 @@ impl Engine {
                     &turn_context.input_media,
                     file_tools,
                 );
+                crate::deferred_tools::drop_undeclared_loads(&mut request);
                 let prompt_fingerprint = request_fingerprint(&request)?;
                 self.record_model_tools(session, run, attempt_id, &request, binding)
                     .await?;

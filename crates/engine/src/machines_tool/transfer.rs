@@ -234,7 +234,11 @@ pub(super) async fn prepare(
             if let Some(error) = end.prepared.size.and_then(too_large) {
                 return Err(error);
             }
-            resources.push(path_resource(PermissionAction::READ, &end.prepared)?);
+            resources.push(path_resource(
+                PermissionAction::READ,
+                &end.machine,
+                &end.prepared,
+            )?);
             labels.push(end.prepared.label.clone());
             scopes.push(endpoint.scope);
             capabilities.push((PermissionAction::READ, "read"));
@@ -290,6 +294,7 @@ pub(super) async fn prepare(
     }
     resources.push(path_resource(
         PermissionAction::WRITE,
+        &destination.machine,
         &destination.prepared,
     )?);
     labels.push(destination.prepared.label.clone());
@@ -324,17 +329,26 @@ pub(super) async fn prepare(
         .with_resource_scopes(scopes)
 }
 
-/// A path end's permission resource: its label, bound to where its route
-/// led, which a restart forgets.
+/// A path end's permission resource: its label, bound to the action, the
+/// machine, and where its route led, which a restart forgets. The action and
+/// the machine are in the binding so that the two ends of a transfer stay
+/// distinct when both name one path.
 fn path_resource(
     action: PermissionAction,
+    machine: &str,
     prepared: &FsPrepareResult,
 ) -> Result<cookie_agent_protocol::PreparedApprovalResource, ToolError> {
+    let mut binding = Vec::new();
+    binding.extend_from_slice(action.as_str().as_bytes());
+    binding.push(0);
+    binding.extend_from_slice(machine.as_bytes());
+    binding.push(0);
+    binding.extend_from_slice(prepared.binding.as_bytes());
     prepared_resource(
         action,
         "path",
         prepared.label.as_bytes(),
-        prepared.binding.as_bytes(),
+        &binding,
         PreparedBindingLifetime::ProcessLocal,
         ApprovalResourceSource::PrimaryOperation,
     )
@@ -677,5 +691,32 @@ mod short_tests {
         .expect("shown");
         assert!(shown.contains(&format!("a{}", "é".repeat(11))));
         assert!(!shown.contains(&"é".repeat(12)));
+    }
+}
+
+#[cfg(test)]
+mod path_resource_tests {
+    use cookie_agent_protocol::{PermissionAction, runtime_protocol::FsPrepareResult};
+
+    fn prepared() -> FsPrepareResult {
+        FsPrepareResult {
+            route: 0,
+            path: "/tmp/x".to_owned(),
+            label: "/tmp/x".to_owned(),
+            binding: "/tmp/x".to_owned(),
+            kind: None,
+            size: None,
+            modified: None,
+            sha256: None,
+        }
+    }
+
+    #[test]
+    fn one_path_on_two_machines_binds_two_resources() {
+        let read = super::path_resource(PermissionAction::READ, "a", &prepared()).expect("read");
+        let write = super::path_resource(PermissionAction::WRITE, "b", &prepared()).expect("write");
+        assert_ne!(read.binding_digest, write.binding_digest);
+        let other = super::path_resource(PermissionAction::READ, "b", &prepared()).expect("other");
+        assert_ne!(read.binding_digest, other.binding_digest);
     }
 }

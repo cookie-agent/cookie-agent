@@ -271,12 +271,17 @@ impl PreparedOperationIdentity {
         }) {
             return Err(ApprovalSchemaError::UnboundResourceCapability);
         }
-        let mut digests = resources
+        let mut bindings = resources
             .iter()
-            .map(|resource| resource.binding_digest.digest().as_str())
+            .map(|resource| {
+                (
+                    resource.capability.as_str(),
+                    resource.binding_digest.digest().as_str(),
+                )
+            })
             .collect::<Vec<_>>();
-        digests.sort_unstable();
-        if digests.windows(2).any(|pair| pair[0] == pair[1]) {
+        bindings.sort_unstable();
+        if bindings.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(ApprovalSchemaError::DuplicateResourceBinding);
         }
         Ok(Self {
@@ -1249,7 +1254,11 @@ impl fmt::Display for ApprovalSchemaError {
             Self::UnboundResourceCapability => {
                 "prepared resource capability is not present in operation capabilities"
             }
-            Self::DuplicateResourceBinding => "prepared resource binding digests must be unique",
+            Self::DuplicateResourceBinding => {
+                "the call names the same target twice for the same kind of access (for \
+                 example one path as both the source and the destination on one machine), \
+                 so it cannot be approved as written; use distinct targets"
+            }
             Self::ZeroRevision => "approval revision must be positive",
             Self::MissingEvaluation => "approval requires at least one evaluation",
             Self::IncompleteEvaluations => {

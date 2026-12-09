@@ -38,6 +38,28 @@ pub(crate) fn is_loader(name: &str) -> bool {
     matches!(name, TOOL_SEARCH | TOOL_CALL | LEGACY_TOOL_LOAD)
 }
 
+/// Drops from `request`'s stored tool loads every name the request does not
+/// declare: a tool renamed or removed since the session loaded it. Oven would
+/// warn about each such name on every request; the tool left the round, as a
+/// tool whose provider is gone does, and `tool_search` finds it again.
+pub(crate) fn drop_undeclared_loads(request: &mut oven_sdk::Request) {
+    let declared: BTreeSet<&str> = request
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect();
+    for turn in &mut request.history {
+        let oven_sdk::HistoryTurn::Tool(message) = turn else {
+            continue;
+        };
+        for result in &mut message.results {
+            if let oven_sdk::ToolContent::LoadTools { names, .. } = &mut result.content {
+                names.retain(|name| declared.contains(name.as_str()));
+            }
+        }
+    }
+}
+
 /// Whether the calls of `name` only load tools, so their results say
 /// nothing once the tools are folded.
 pub(crate) fn loads_tools(name: &str) -> bool {

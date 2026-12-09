@@ -528,3 +528,28 @@ fn a_round_tool_that_left_one_machine_or_every_machine_is_announced_once() {
 fn no_round_no_notice() {
     assert!(availability_announcement(&now(&[]), &DeferralFold::default()).is_none());
 }
+
+#[test]
+fn stored_loads_of_tools_the_request_lacks_are_dropped() {
+    let result = |names: &[&str]| {
+        oven_sdk::ToolResultPart::new(
+            "call".to_owned(),
+            oven_sdk::ToolContent::LoadTools {
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                text: "loaded".to_owned(),
+            },
+        )
+    };
+    let mut request = oven_sdk::Request::new(vec![oven_sdk::HistoryTurn::Tool(
+        oven_sdk::ToolMessage::new(vec![result(&["old_name", "kept"])]),
+    )])
+    .with_tools(vec![definition("kept")]);
+    drop_undeclared_loads(&mut request);
+    let oven_sdk::HistoryTurn::Tool(message) = &request.history[0] else {
+        panic!("tool turn");
+    };
+    let oven_sdk::ToolContent::LoadTools { names, .. } = &message.results[0].content else {
+        panic!("load result");
+    };
+    assert_eq!(names, &["kept".to_owned()]);
+}
