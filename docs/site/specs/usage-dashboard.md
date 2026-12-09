@@ -86,45 +86,72 @@ those sums. Carry the covered-input denominator through every grouping and day
 bucket; never average percentages. No covered input means **—**; explicitly
 zero cache reads with covered input means **0.0%**.
 
-## 4. Collection and access
+## 4. In-memory collection and snapshots
 
-Start recording new activity from rollout. Persist a compact usage projection
-separate from session history, with an earliest collection time the client can
-show. A selected date range earlier than collection must be labeled as such.
-Records need quantities, price provenance, attribution, and a stable key for
-retries, not prompts, tool payloads, transcript text, secrets, or artifacts.
-Collect at completion/commit boundaries and persist retry-safe (no duplicate
-usage from replay or restart); use a storage primitive that is safe across
-processes sharing the same data root. Expose collection failures or gaps
-rather than claiming complete coverage. Usage collection must not prevent
-otherwise successful model work if the separate projection fails.
+**D2 (approved 2026-12-09): Collect only in the persistent daemon.** Ephemeral
+runs neither collect nor read dashboard usage. Start with new activity, at
+live completion boundaries, not by consuming replayed session events. Keep
+in-memory aggregates keyed by **UTC day × project × agent × model**, retaining
+today and the previous 29 UTC days. Keep the token quantities, cache numerator
+and covered denominator, and price amounts, sources and coverage counts. Do
+not retain individual requests, prompts, tool payloads, transcripts, secrets,
+or artifacts for the dashboard. Opening, replaying, forking, or reverting a
+session neither adds to nor subtracts from these aggregates.
+
+**D3 (approved 2026-12-09): Checkpoint the aggregates, not the requests.**
+
+```toml
+[usage]
+snapshot_interval = "1m"
+```
+
+`1m` is the default. `1h`, for example, saves hourly; `0s` runs entirely
+in memory and neither loads nor modifies an existing snapshot. The setting is
+read when the persistent daemon starts. Save only dirty data. On normal
+shutdown, save pending changes after active model work has stopped, unless
+snapshots are disabled. A crash between successful saves can lose the
+unsaved work; coverage is not reconstructed from transcripts.
+
+Use one versioned `usage.json` under the daemon's data root, holding the
+retained daily bins and collection/checkpoint timestamps. Load at most this
+one snapshot at startup and prune expired bins. Write a temporary sibling and
+atomically replace the previous snapshot after a successful write. Only one
+process may own the snapshot at a time; if ownership or loading fails, keep
+normal model work available and fall back to collecting in memory, with a
+visible diagnostic rather than overwriting an unreadable snapshot. A failed
+periodic save leaves the last good snapshot in place and does not fail or
+retry the model request. No SQLite or per-request durable journal.
+
+Show when collection began if it does not cover the chosen dates. If disk
+snapshots are off, show that history starts with this daemon run. Do not
+present reporting coverage as proof that the checkpoint contains every request.
 
 Preserve the [tree-local session loading rules](tree-local-sessions.md): no
 opening other session trees or folding old event logs at startup, while
-listing sessions, or while drawing the dashboard. Queries read only the
-usage data for the requested bounded range. A historical import, if added,
-is a separate explicit action, not a hidden startup migration or part of v1.
+listing sessions, or while drawing the dashboard. A historical import, if
+added, is a separate explicit action, not a hidden startup migration or part
+of v1.
+
+## 5. Access and implementation checks
 
 Serve aggregates through a read-only, additive client RPC on the daemon's
 normal authenticated workspace surface. Do not expose cross-session usage to
 session-share guests, plugins, or agent tools. Any new wire types ship with
-the protocol version, compatibility baselines, and references. Keep this page's
-navigation out of builds/servers that do not provide the endpoint. Use the
+the protocol version, compatibility baselines, and references. Keep the view
+out of clients connected to ephemeral or unsupported daemons. Use the
 existing Quiet Ink client theme, and keep the breakdown and metric controls
 usable on phones and by keyboard. The preview's 30-day chart uses labeled
 five-day buckets; the collection keeps UTC days so this is only a display
 choice.
 
-## 5. Implementation order and checks
-
 1. Define the usage observation and additive arithmetic, with tests for mixed
    pricing, no priced data, zero price, token/price independence, and the
    covered-input cache denominator.
-2. Persist observations and wire native, utility, and ACP completions. Verify
-   replay, duplicated writes, and restarts do not double-count; verify context
-   observations are excluded and faults do not break a turn. Test date and
-   project boundaries and that reading usage neither loads nor locks other
-   session trees.
+2. Implement the bounded in-memory aggregate and snapshot lifecycle. Test
+   retention, zero interval, dirty saves, exclusive ownership, restart/restore,
+   failed writes, and the final save on clean shutdown. Wire native, utility,
+   and ACP completions without using replayed events. Test that context-only
+   ACP observations don't inflate tokens and session loading is unchanged.
 3. Expose the authenticated range query, then implement Workspace → Usage
    with empty, partial, and unpriced states. Browser-test filters, sorting,
    drill-down and narrow layouts, and verify guest access is denied.
