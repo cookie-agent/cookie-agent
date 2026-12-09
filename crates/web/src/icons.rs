@@ -209,7 +209,8 @@ pub fn session_status(status: SessionStatus) -> StatusMark {
 
 /// The mark a session's row shows before its title, if any: a hand raised
 /// while an approval or a question waits for the user in it or below it, a
-/// turning circle while it runs, a pause while it is held, a clock while it waits
+/// turning circle while it runs, a pause while it is held (a power switch
+/// when a daemon restart held it), a clock while it waits
 /// on a producer (an active
 /// goal, a background call, a subagent, or an external producer) to start
 /// its next run, and a mark when its last run failed or was interrupted. A
@@ -227,6 +228,16 @@ pub fn row_status(activity: &SessionActivity) -> Option<StatusMark> {
             spins: false,
         }),
         SessionActivity::Running => Some(session_status(SessionStatus::Running)),
+        // A daemon restart's hold has a mark of its own, amber: a power
+        // switch, not the pause of a stop or of failing runs.
+        SessionActivity::Held(cookie_agent_protocol::Open::Known(
+            cookie_agent_protocol::HeldReason::Restarted { .. },
+        )) => Some(StatusMark {
+            icon: icondata::LuPowerOff,
+            label: "restarted",
+            tone: HELD,
+            spins: false,
+        }),
         // A pause, as the held line in the transcript shows; red when its
         // runs kept failing.
         SessionActivity::Held(reason) => Some(StatusMark {
@@ -346,6 +357,17 @@ mod tests {
         )))
         .expect("a held mark");
         assert_eq!(held.label, "held");
+        // A restart's hold is told apart from the other holds.
+        let restarted = row_status(&SessionActivity::Held(cookie_agent_protocol::Open::Known(
+            cookie_agent_protocol::HeldReason::Restarted {
+                how: cookie_agent_protocol::RestartHow::Unknown,
+                background_calls: 0,
+                subagents: 0,
+            },
+        )))
+        .expect("a restart's mark");
+        assert_ne!(restarted.label, held.label);
+        assert_ne!(restarted.icon, held.icon);
         assert!(row_status(&SessionActivity::Problem(SessionStatus::Failed)).is_some());
         assert!(row_status(&SessionActivity::Problem(SessionStatus::Interrupted)).is_some());
         assert!(row_status(&SessionActivity::Problem(SessionStatus::Cancelled)).is_none());

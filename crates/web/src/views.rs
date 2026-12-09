@@ -1260,6 +1260,11 @@ fn session_row(
         cookie_agent_client_state::activity::SessionActivity::Waiting(kinds) => {
             cookie_agent_client_state::activity::waiting_label(kinds)
         }
+        cookie_agent_client_state::activity::SessionActivity::Held(_)
+            if cookie_agent_client_state::queue_box::interrupted_by_restart(&session) =>
+        {
+            "Interrupted by a daemon restart · Resume to continue".to_owned()
+        }
         cookie_agent_client_state::activity::SessionActivity::Held(reason) => format!(
             "held: {}",
             cookie_agent_client_state::held::reason_label(reason)
