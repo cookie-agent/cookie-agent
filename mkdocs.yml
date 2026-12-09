@@ -225,6 +225,7 @@ nav:
           - Tree-local sessions: specs/tree-local-sessions.md
           - Store lock retention: specs/store-lock-retention.md
       - Drafts and records:
+          - "Workspace Usage: cost, tokens, and caching": specs/usage-dashboard.md
           - "Reading every stream, and listing background calls": specs/stream-reads-and-background-list.md
           - "Restart recovery and the queue box": specs/restart-recovery.md
           - "Consistent tool, parameter, and permission names": specs/tool-naming.md

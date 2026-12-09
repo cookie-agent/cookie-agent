@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Usage · Cookie Agent design preview</title>
+<style>
+:root{color-scheme:light;--bg:#fff;--side:#fafafa;--surface:#fff;--subtle:#f4f4f5;--ink:#18181b;--secondary:#45454e;--muted:#676771;--line:#e9e9ee;--strong-line:#dddee6;--accent:#5b5bd6;--accent-ink:#4e4eb9;--selection:#ededfa;--good:#237659;--good-bg:#ebf5ef;--warn:#885806;--warn-bg:#fbf2df;--a:#6664cf;--b:#9a81cd;--c:#6596b1;--d:#9eabb9;--shadow:0 6px 28px #18183214,0 1px 4px #1818320f;--mono:ui-monospace,'SF Mono',Consolas,monospace}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0e0e10;--side:#0a0a0c;--surface:#151518;--subtle:#1c1c21;--ink:#ededef;--secondary:#c2c2ca;--muted:#a1a1ad;--line:#28282e;--strong-line:#36363e;--accent:#8a88ff;--accent-ink:#acaaFF;--selection:#242241;--good:#81cda9;--good-bg:#192b25;--warn:#edbd69;--warn-bg:#302618;--a:#9189ec;--b:#ac8dd9;--c:#74a8c5;--d:#8e9dac;--shadow:0 8px 32px #0006,0 1px 4px #0005}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased}button,select{font:inherit;color:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{cursor:default}h1,h2,h3,p{margin:0}svg.ico{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}.num{font-variant-numeric:tabular-nums}.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.toolbar,.flex{display:flex;align-items:center;gap:8px}.grow{flex:1}.icon-btn{display:grid;place-items:center;width:34px;height:34px;border:1px solid transparent;border-radius:7px;background:none;color:var(--muted)}.icon-btn:hover{background:var(--subtle);color:var(--ink)}.chip{display:inline-flex;align-items:center;gap:5px;border-radius:5px;background:var(--subtle);color:var(--muted);padding:2px 7px;font-size:11px;font-weight:600;white-space:nowrap}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.good{background:var(--good-bg);color:var(--good)}
+.app{display:grid;min-height:100vh;grid-template-columns:204px minmax(0,1fr)}.sidebar{display:flex;flex-direction:column;position:sticky;top:0;align-self:start;height:100dvh;background:var(--side);border-right:1px solid var(--line);padding:0 11px 12px;color:var(--secondary)}.brand{height:57px;display:flex;align-items:center;gap:9px;padding:0 6px;color:var(--ink);font-weight:680;letter-spacing:-.02em}.logo{display:grid;place-items:center;width:25px;height:25px;background:var(--accent);color:#fff;border-radius:7px}.logo .ico{width:16px;height:16px;stroke-width:1.8}.nav{display:grid;gap:2px}.navline{display:flex;align-items:center;gap:9px;padding:0 8px;min-height:32px;border-radius:7px;font-size:13px}.navline .ico{color:var(--muted);width:16px;height:16px}.navline.active{color:var(--accent-ink);background:var(--selection);font-weight:650}.navline.active .ico{color:inherit}.side-label{font-size:11px;font-weight:620;color:var(--muted);margin:20px 8px 4px}.projectline{height:28px;padding:0 8px;display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}.projectline .ico{color:var(--muted);width:14px;height:14px}.sessionline{padding:5px 8px 5px 28px;line-height:1.32;font-size:12px}.sessionline small{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}.side-foot{margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
+.topbar{min-height:53px;border-bottom:1px solid var(--line);padding:0 25px;display:flex;align-items:center;gap:10px}.crumb{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px}.crumb strong{color:var(--ink);font-weight:630}.crumb .ico{width:14px;height:14px}.mobilebrand{display:none}.content{max-width:1224px;margin:0 auto;padding:27px 26px 24px}.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:20px}.intro h1{font-size:31px;line-height:1.12;letter-spacing:-.045em;font-weight:700}.intro p{font-size:13px;color:var(--muted);margin-top:7px}.control{position:relative;display:flex;align-items:center;gap:6px;border:1px solid var(--strong-line);border-radius:7px;min-height:34px;padding:0 9px;background:var(--surface);white-space:nowrap;font-size:12px;font-weight:530}.control .ico{width:14px;height:14px;color:var(--muted)}.control select{appearance:none;cursor:pointer;background:none;border:0;padding:0 27px 0 31px;min-height:34px;border-radius:6px;width:100%}.control:has(select){padding:0}.control .select-icon{position:absolute;left:9px;pointer-events:none}.control .select-arrow{position:absolute;right:7px;pointer-events:none}.control:hover{border-color:var(--muted)}.filters{flex-wrap:wrap;justify-content:flex-end}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:15px}.card{background:var(--surface);border:1px solid var(--line);border-radius:10px}.stat{padding:12px 13px 11px;min-width:0;position:relative}.stat-head{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--secondary)}.stat-head .ico{width:14px;height:14px;color:var(--accent-ink);margin-right:1px}.stat-value{font-size:26px;letter-spacing:-.052em;line-height:1.15;font-weight:665;margin:7px 0 4px}.stat-note{font-size:11px;color:var(--muted);line-height:1.4}.stat .hint{position:absolute;right:6px;top:6px;width:26px;height:26px}.stat .hint .ico{width:14px;height:14px}.stat.coverage .stat-value{font-size:24px}.stat-unit{font-size:12px;letter-spacing:0;font-weight:500;color:var(--muted)}
+.panel-head{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;padding:13px 15px 8px}.panel-head h2{font-size:15px;font-weight:660;letter-spacing:-.018em}.panel-head p{font-size:11.5px;color:var(--muted);margin-top:2px}.segments{display:inline-flex;align-items:center;gap:2px;padding:2px;background:var(--subtle);border:1px solid var(--line);border-radius:7px;flex:none}.segments button{border:1px solid transparent;background:none;border-radius:5px;font-size:11.5px;font-weight:550;min-height:25px;padding:0 8px;color:var(--muted);white-space:nowrap}.segments button:hover{color:var(--ink)}.segments button[aria-pressed=true]{background:var(--surface);border-color:var(--line);color:var(--ink);box-shadow:0 1px 2px #1111110a}.chart{margin-bottom:15px}.chart-wrap{position:relative;padding:6px 15px 0;display:grid;grid-template-columns:45px minmax(0,1fr)}.axis-y{position:relative;margin:5px 8px 24px 0;color:var(--muted);font:10px var(--mono);text-align:right}.axis-y span{position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}.chart-main{min-width:0;position:relative}.plot{position:relative;margin-top:5px;height:147px}.gridlines,.trend{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.gridlines i{position:absolute;left:0;right:0;border-top:1px solid var(--line)}.buckets,.axis-x{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr))}.buckets{position:absolute;inset:0}.bucket{position:relative;display:flex;align-items:flex-end;justify-content:center;border:0;background:none;border-radius:5px 5px 0 0;padding:0;min-width:0}.bucket:hover,.bucket:focus-visible,.bucket[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 7%,transparent)}.bucket:focus-visible{outline-offset:-2px;z-index:2}.stack{display:flex;flex-direction:column-reverse;justify-content:flex-start;width:68%;max-width:60px;height:100%;pointer-events:none}.piece{min-height:0;display:block}.piece:last-child{border-radius:3px 3px 0 0}.point{position:absolute;width:7px;height:7px;background:var(--accent);border:1px solid var(--surface);border-radius:50%;left:50%;transform:translate(-50%,50%);pointer-events:none}.axis-x{height:24px;align-items:center;color:var(--muted);font:10px var(--mono);text-align:center;white-space:nowrap}.chart-foot{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:8px 14px;font-size:11px;color:var(--muted)}.legend{display:flex;flex-wrap:wrap;gap:8px 13px}.legend item,.legend span{display:inline-flex;align-items:center;gap:5px}.dot{display:inline-block;width:7px;height:7px;border-radius:2px;background:var(--swatch,var(--accent));flex:none}.tooltip{position:absolute;pointer-events:none;z-index:4;top:13px;min-width:148px;border:1px solid var(--strong-line);background:var(--surface);border-radius:8px;padding:8px 10px;box-shadow:var(--shadow);font-size:11px;max-width:calc(100% - 16px)}.tooltip[hidden]{display:none}.tip-title{font-weight:650;margin-bottom:3px}.tip-total{font-size:15px;font-weight:670;letter-spacing:-.025em}.tip-row{display:flex;gap:12px;justify-content:space-between;color:var(--secondary);margin-top:4px}.tip-row span:first-child{display:flex;align-items:center;gap:5px}
+.breakdown .panel-head{padding-bottom:12px}.usage-table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left}.usage-table col:first-child{width:31%}.usage-table col:nth-child(2){width:15%}.usage-table col:nth-child(3){width:23%}.usage-table col:nth-child(4){width:14%}.usage-table col:nth-child(5){width:12%}.usage-table col:nth-child(6){width:5%}.usage-table th,.usage-table td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:middle}.usage-table th{background:var(--side);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}.usage-table :is(th,td):first-child{padding-left:15px}.usage-table :is(th,td):last-child{padding-right:11px}.usage-table tr:last-child td:first-child{border-radius:0 0 0 9px}.usage-table tr:last-child td:last-child{border-radius:0 0 9px 0}.usage-table tbody tr:hover{background:var(--side)}.usage-table tbody td{font-size:12px}.usage-table .row-end{text-align:right}.sort{padding:0;border:0;background:none;white-space:nowrap;font:inherit;color:inherit;display:inline-flex;align-items:center;gap:1px;min-height:22px}.sort .ico{width:12px;height:12px}.sort[aria-pressed=true]{color:var(--ink)}.row-label{display:flex;align-items:center;gap:8px;min-width:0}.avatar{border:1px solid var(--line);background:var(--subtle);width:27px;height:27px;display:grid;place-items:center;border-radius:6px;color:var(--accent-ink);font-weight:650;font-size:11px;flex:none}.row-title{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-weight:620;white-space:nowrap}.row-sub{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.main-num{font-weight:620;display:block;white-space:nowrap}.secondary-num{font-size:10px;color:var(--muted);display:block;white-space:nowrap}.mix{display:inline-flex;width:min(76px,100%);height:4px;background:var(--subtle);overflow:hidden;border-radius:3px;vertical-align:middle;margin-left:5px}.mix i{height:100%;background:var(--a);border-radius:3px}.row-open{border:0;background:none;padding:0;text-align:left;display:block;width:100%}.row-open:hover .row-title{color:var(--accent-ink)}.row-chevron .ico{width:14px;height:14px;color:var(--muted)}.page-foot{font-size:11px;color:var(--muted);padding:10px 1px 0}.text-btn{appearance:none;background:none;border:0;color:var(--accent-ink);padding:0;font-size:inherit;font-weight:600;text-align:left}.text-btn:hover{text-decoration:underline}
+ dialog{color:var(--ink);background:var(--surface);border:1px solid var(--strong-line);box-shadow:var(--shadow);padding:0;border-radius:13px;max-width:calc(100vw - 28px);max-height:calc(100dvh - 28px)}dialog::backdrop{background:#13132353}dialog.info{width:480px}dialog.drawer{width:450px;margin:0 0 0 auto;min-height:100dvh;max-height:100dvh;border-radius:13px 0 0 13px}.dialog-head{position:sticky;top:0;display:flex;align-items:flex-start;gap:10px;justify-content:space-between;padding:17px 17px 12px;background:var(--surface);border-bottom:1px solid var(--line);z-index:2}.dialog-head h2{font-size:18px;letter-spacing:-.02em}.dialog-head p{color:var(--muted);font-size:12px;margin-top:2px}.dialog-head .icon-btn{margin:-4px -5px 0 0;flex:none}.dialog-body{padding:15px 17px 20px}.info-list{padding:0;margin:0;display:grid;gap:14px}.info-list dt,.drawer h3{font-size:13px;font-weight:650}.info-list dd{margin:3px 0 0;color:var(--secondary);font-size:12px}.detail-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden}.detail-metrics div{padding:8px 9px}.detail-metrics div+div{border-left:1px solid var(--line)}.detail-metrics small{color:var(--muted);font-size:11px}.detail-metrics strong{display:block;font-size:17px;letter-spacing:-.025em}.drawer h3{margin:18px 0 6px}.detail-table{border-collapse:collapse;width:100%;font-size:12px}.detail-table td{padding:8px 0;border-top:1px solid var(--line)}.detail-table td+td{text-align:right;padding-left:7px;white-space:nowrap}.detail-table small{display:block;color:var(--muted)}.callout{padding:9px 10px;margin-top:15px;border-radius:7px;background:var(--subtle);color:var(--secondary);font-size:12px}
+@media(max-width:1100px){.app{grid-template-columns:174px minmax(0,1fr)}.content{padding-inline:19px}.topbar{padding-inline:19px}.stat{padding-inline:10px}.mix{display:none}}
+@media(max-width:850px){.app{display:block}.sidebar{display:none}.mobilebrand{display:inline-flex}.crumb .crumb-parent,.crumb .crumb-slash{display:none}.topbar{min-height:49px}.content{padding-top:20px}}
+@media(max-width:560px){.content{padding:17px 12px}.topbar{padding:0 12px}.intro{display:block;margin-bottom:13px}.intro h1{font-size:27px}.intro p{font-size:12px;margin-top:4px}.filters{justify-content:flex-start;margin-top:11px}.control select{min-height:42px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:10px}.stat{padding:9px 10px}.stat-value{font-size:23px;margin-top:5px}.stat.coverage .stat-value{font-size:22px}.stat-note{font-size:10px}.chart{margin-bottom:10px}.panel-head{padding:10px 9px 6px;gap:5px}.panel-head h2{font-size:14px}.panel-head p{font-size:10.5px}.segments button{min-height:36px;padding-inline:6px;font-size:10.5px}.chart-wrap{padding-inline:7px;grid-template-columns:34px minmax(0,1fr)}.plot{height:116px}.axis-x,.axis-y{font-size:8.5px}.chart-foot{padding:7px 9px;flex-wrap:wrap;gap:3px;font-size:10px}.legend{gap:5px 8px}.usage-table col:first-child{width:40%}.usage-table col:nth-child(2){width:19%}.usage-table col:nth-child(3){width:20%}.usage-table col:nth-child(4){width:17%}.usage-table col:nth-child(5),.usage-table col:nth-child(6){width:0}.usage-table th,.usage-table td{padding:5px 4px}.usage-table :is(th,td):first-child{padding-left:8px}.usage-table :is(th,td):nth-child(4){padding-right:6px}.usage-table .desktop{display:none}.usage-table tbody td{font-size:11.5px}.row-label{gap:5px;min-height:43px}.avatar{width:21px;height:21px}.row-sub,.secondary-num{font-size:9.5px}.page-foot{font-size:10.5px}.stat .hint{right:4px;top:4px;width:26px;height:28px}.icon-btn{min-width:40px;min-height:40px}.stat .hint.icon-btn{min-width:26px;min-height:26px}dialog.drawer{max-width:100vw;width:100vw;border-radius:0}}
+@media(max-width:560px){.usage-table col:first-child{width:36%}.usage-table col:nth-child(2){width:22%}.usage-table col:nth-child(3){width:20%}.usage-table col:nth-child(4){width:22%}.usage-table td:nth-child(n+3) .secondary-num{display:none}.sort{min-height:32px}.control select{min-height:44px}}
+@media(max-width:350px){.stat-head{font-size:11px}.stat-head .ico{width:12px;height:12px}.usage-table .avatar{display:none}.usage-table th{font-size:10px}}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol id="cookie" viewBox="0 0 24 24"><path d="M20.9 11.2a4 4 0 0 1-4.7-5.4A8.7 8.7 0 1 0 20.9 11.2Z"/><path d="M8 9h.01M12 13h.01M8 16h.01M16 16h.01" stroke-width="2.9"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-3m5 3V8m5 8V5"/></symbol>
+<symbol id="bubble" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4A8.5 8.5 0 1 1 21 11.5Z"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m-5-5 5 5 5-5"/></symbol>
+<symbol id="arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m-5 5 5-5 5 5"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+<symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8h-4.5a2 2 0 1 0 0 4h3a2 2 0 1 1 0 4H9m3-9v10"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 9 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
+<symbol id="cache" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 15.3A8.7 8.7 0 0 1 8.7 4 8.8 8.8 0 1 0 20 15.3Z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M5 5v14m7-14v14m7-14v14M3 9h4m3 6h4m3-7h4"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<div class="app">
+  <aside class="sidebar" aria-label="Cookie Agent sidebar mockup">
+    <div class="brand"><span class="logo"><svg class="ico" aria-hidden="true"><use href="#cookie"/></svg></span>Cookie Agent</div>
+    <div class="nav">
+      <div class="navline"><svg class="ico" aria-hidden="true"><use href="#plus"/></svg>New session</div>
+      <div class="navline"><svg class="ico" aria-hidden="true"><use href="#search"/></svg>Search sessions</div>
+    </div>
+    <div class="side-label">Workspace</div>
+    <div class="nav">
+      <div class="navline"><svg class="ico" aria-hidden="true"><use href="#bubble"/></svg>Agents</div>
+      <div class="navline"><svg class="ico" aria-hidden="true"><use href="#folder"/></svg>Files</div>
+      <div class="navline active" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#chart"/></svg>Usage</div>
+    </div>
+    <div class="side-label">Sessions</div>
+    <div class="projectline"><svg class="ico"><use href="#down"/></svg>cookie-agent</div>
+    <div class="sessionline">Restart recovery<small>Today</small></div>
+    <div class="sessionline">File browser polish<small>Yesterday</small></div>
+    <div class="projectline"><svg class="ico"><use href="#right"/></svg>unienv-sim</div>
+    <div class="side-foot"><div class="navline"><svg class="ico" aria-hidden="true"><use href="#settings"/></svg>Settings</div></div>
+  </aside>
+  <main>
+    <header class="topbar">
+      <div class="crumb"><span class="logo mobilebrand"><svg class="ico" aria-hidden="true"><use href="#cookie"/></svg></span><span class="crumb-parent">Cookie Agent</span><svg class="ico crumb-slash" aria-hidden="true"><use href="#right"/></svg><strong>Usage</strong></div>
+      <span class="grow"></span><span class="chip">Sample data</span>
+      <button type="button" class="icon-btn" id="theme" aria-label="Switch to dark theme" title="Switch theme"><svg class="ico" aria-hidden="true"><use href="#moon"/></svg></button>
+    </header>
+    <div class="content">
+      <div class="intro">
+        <div><h1>Usage</h1><p>Model costs, tokens, and prompt caching across sessions.</p></div>
+        <div class="toolbar filters" aria-label="Usage filters">
+          <label class="control"><svg class="ico select-icon" aria-hidden="true"><use href="#folder"/></svg><span class="visually-hidden">Project</span><select id="project"><option value="all">All projects</option><option>cookie-agent</option><option>unienv-sim</option><option>Unassigned</option></select><svg class="ico select-arrow" aria-hidden="true"><use href="#down"/></svg></label>
+          <label class="control"><svg class="ico select-icon" aria-hidden="true"><use href="#calendar"/></svg><span class="visually-hidden">Date range</span><select id="range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><svg class="ico select-arrow" aria-hidden="true"><use href="#down"/></svg></label>
+        </div>
+      </div>
+      <section class="stats" aria-label="Usage totals" id="stats"></section>
+      <section class="card chart" aria-labelledby="trend-heading">
+        <div class="panel-head"><div><h2 id="trend-heading">Usage over time</h2><p id="period"></p></div><div class="segments" role="group" aria-label="Trend metric" id="metrics"><button type="button" data-metric="cost" aria-pressed="true">Cost</button><button type="button" data-metric="tokens" aria-pressed="false">Tokens</button><button type="button" data-metric="cache" aria-pressed="false">Cache rate</button></div></div>
+        <div class="chart-wrap" id="chart-host"></div>
+        <div class="chart-foot"><div class="legend" id="legend"></div><span id="chart-note"></span></div>
+      </section>
+      <section class="card breakdown" aria-labelledby="breakdown-heading">
+        <div class="panel-head"><div><h2 id="breakdown-heading">Breakdown</h2><p>Open a row to see its token and cost details.</p></div><div class="segments" role="group" aria-label="Group usage by" id="groups"><button type="button" data-group="agent" aria-pressed="true">By agent</button><button type="button" data-group="model" aria-pressed="false">By model</button></div></div>
+        <table class="usage-table" aria-labelledby="breakdown-heading"><colgroup><col><col><col><col><col class="desktop"><col class="desktop"></colgroup><thead id="table-head"></thead><tbody id="table-body"></tbody></table>
+      </section>
+      <p class="page-foot"><button type="button" class="text-btn" data-accounting>How usage is counted</button> · Totals reflect available usage data, not provider invoices.</p>
+    </div>
+  </main>
+</div>
+<dialog id="accounting" class="info" aria-labelledby="accounting-title">
+  <div class="dialog-head"><div><h2 id="accounting-title">How usage is counted</h2><p>What is included in this preview.</p></div><form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="ico" aria-hidden="true"><use href="#close"/></svg></button></form></div>
+  <div class="dialog-body"><dl class="info-list" id="accounting-body"></dl></div>
+</dialog>
+<dialog id="detail" class="drawer" aria-labelledby="detail-title">
+  <div class="dialog-head"><div><h2 id="detail-title"></h2><p id="detail-subtitle"></p></div><form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="ico" aria-hidden="true"><use href="#close"/></svg></button></form></div>
+  <div class="dialog-body" id="detail-body"></div>
+</dialog>
+<script>
+// Synthetic fixtures only. No session data, network access, or provider APIs.
+const $ = sel => document.querySelector(sel);
+const icon = id => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
+const dateFormat = new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const number = new Intl.NumberFormat('en-US');
+const compact = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1});
+const currency = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const usd = n => n === null ? '—' : n > 0 && n < .01 ? '< $0.01' : currency.format(n);
+const tokens = n => n === null ? '—' : compact.format(n);
+const percent = n => n === null ? '—' : `${(n * 100).toFixed(1)}%`;
+const end = Date.UTC(2026,11,8), day = 86400000;
+const agents = {
+  'cookie': {note:'Native · main agent',letter:'C',color:'--a'},
+  'worker': {note:'Native · subagent',letter:'W',color:'--b'},
+  'explore': {note:'Native · subagent',letter:'E',color:'--c'},
+  'codex': {note:'External · ACP',letter:'X',color:'--d'}
+};
+const models = {
+  'Claude Opus 4.5': {note:'Anthropic',letter:'A',rate:[5,25,.5,6.25]},
+  'GPT-5.2': {note:'OpenAI',letter:'O',rate:[1.75,14,.175,0]},
+  'Claude Haiku 4.5': {note:'Anthropic',letter:'A',rate:[1,5,.1,1.25]},
+  'Unknown model': {note:'Not attributed by agent',letter:'?'}
+};
+const projects = ['cookie-agent','unienv-sim','Unassigned'];
+const profiles = [
+  // agent, model, typical turns/day, fresh, read, write, output tokens/turn
+  ['cookie','Claude Opus 4.5',35,3600,44800,1400,960],
+  ['cookie','GPT-5.2',18,2700,24000,0,800],
+  ['worker','GPT-5.2',31,4700,27700,0,1500],
+  ['explore','Claude Haiku 4.5',32,2800,11200,800,950],
+  ['codex','Unknown model',18,19000,null,null,1300]
+];
+let seed = 7169;
+function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+const fixture = [];
+const intensity = [.69,.92,.84,1.58,.63,.92,1.25];
+for(let offset=-29;offset<=0;offset++){
+  const scale = offset >= -6 ? intensity[offset+6] : .42+rand()*.97;
+  for(const [a,m,d,f,c,w,o] of profiles){
+    for(const [i,project] of projects.entries()){
+      const turns = Math.max(0,Math.round(d * [.62,.28,.1][i] * scale * (.78+rand()*.44)));
+      if(!turns) continue;
+      const reported = a === 'codex' ? Math.floor(turns * (.38+rand()*.32)) : turns;
+      const calc = n => Math.round(n * reported * (.77+rand()*.46));
+      const fresh=calc(f), out=calc(o), read=c===null?null:calc(c), write=w===null?null:calc(w);
+      const input=reported?fresh+(read??0)+(write??0):null;
+      const rates=models[m].rate;
+      const cost=rates && reported?(fresh*rates[0]+out*rates[1]+read*rates[2]+write*rates[3])/1e6:null;
+      fixture.push({agent:a,model:m,project,offset,turns,reported,input,out:reported?out:null,read:reported?read:null,write:reported?write:null,cost});
+    }
+  }
+}
+function total(rows){
+  const z={turns:0,reported:0,cost:null,priced:0,input:null,out:null,read:null,write:null,cacheInput:0,cacheTurns:0};
+  for(const r of rows){
+    z.turns+=r.turns;z.reported+=r.reported;
+    for(const k of ['input','out','read','write','cost']) if(r[k]!==null) z[k]=(z[k]??0)+r[k];
+    if(r.cost!==null) z.priced+=r.reported;
+    if(r.read!==null){z.cacheInput+=r.input;z.cacheTurns+=r.reported;}
+  }
+  z.cache=z.cacheInput?z.read/z.cacheInput:null;
+  z.tokens=z.input===null?null:z.input+z.out;
+  z.coverage=z.turns?z.reported/z.turns:null;
+  return z;
+}
+const state={range:7,project:'all',metric:'cost',group:'agent',sort:'cost',asc:false};
+const selected=()=>fixture.filter(x=>x.offset>=1-state.range && (state.project==='all'||x.project===state.project));
+const dates=(start,last)=>{
+  const a=new Date(end+start*day),b=new Date(end+last*day);
+  return start===last?dateFormat.format(a):dateFormat.formatRange(a,b);
+};
+const swatch = name => `<i class="dot" style="--swatch:var(${agents[name].color})"></i>`;
+const card = (label,id,value,note,extra='') => `<div class="card stat ${extra}"><div class="stat-head">${icon(id)}${label}</div>${extra?`<button type="button" class="icon-btn hint" data-accounting aria-label="How usage coverage is counted">${icon('info')}</button>`:''}<div class="stat-value num">${value}</div><div class="stat-note">${note}</div></div>`;
+function renderSummary(rows){
+  const t=total(rows);
+  $('#stats').innerHTML=[
+    card('Estimated cost','coin',usd(t.cost),t.priced<t.reported?`Priced subtotal · ${number.format(t.reported-t.priced)} unpriced`:'Priced usage · USD'),
+    card('Total tokens','layers',tokens(t.tokens),`${tokens(t.input)} input · ${tokens(t.out)} output`),
+    card('Cache hit rate','cache',percent(t.cache),`${tokens(t.read)} cached input tokens`),
+    card('Usage coverage','check',`${percent(t.coverage)}`,`${number.format(t.reported)} of ${number.format(t.turns)} turns reported`,'coverage')
+  ].join('');
+}
+function niceTop(max){
+  if(!max)return 1;
+  const base = 10**Math.floor(Math.log10(max/4));
+  return 4 * ([1,2,2.5,5,10].find(x=>x*base >= max/4) || 10) * base;
+}
+function renderChart(rows){
+  const {range,metric}=state, step=range===7?1:5, count=range/step;
+  const series = Object.keys(agents).filter(a=>metric!=='cache' && total(rows.filter(r=>r.agent===a))[metric]!==null);
+  const buckets = Array.from({length:count},(_,i)=>{
+    const start=1-range+step*i,last=start+step-1;
+    const bucket = rows.filter(r=>r.offset>=start && r.offset<=last);
+    return {t:total(bucket),s:series.map(a=>total(bucket.filter(r=>r.agent===a))[metric]),start,last};
+  });
+  const max = metric==='cache'?1:niceTop(Math.max(0,...buckets.map(b=>b.t[metric]??0)));
+  const display = metric==='cost'?usd:metric==='cache'?percent:tokens;
+  const axis=n=>metric==='cost'?`$${Number.isInteger(n)?n:n.toFixed(1)}`:metric==='cache'?`${Math.round(n*100)}%`:tokens(n);
+  const ticks=[0,25,50,75,100];
+  $('#period').textContent=`${dates(1-range,0)}, 2026 · ${step===1?'Daily':'5-day buckets'} · UTC`;
+  $('#legend').innerHTML=metric==='cache'?'<span><i class="dot"></i> Weighted cache-read rate</span>':series.map(a=>`<span>${swatch(a)} ${a}</span>`).join('');
+  $('#chart-note').textContent=metric==='cache'?'Only input with cache data':metric==='cost'?'USD · priced usage only':'Input + output tokens';
+  const line = metric==='cache'?`<svg class="trend" viewBox="0 0 ${count*100} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${buckets.map((b,i)=>b.t.cache===null?'':`${i===0||buckets[i-1].t.cache===null?'M':'L'}${i*100+50},${100-100*b.t.cache}`).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`:'';
+  const plot = $('#chart-host');
+  plot.style.setProperty('--count',count);
+  plot.innerHTML=`<div class="axis-y" aria-hidden="true">${ticks.map(t=>`<span style="top:${100-t}%">${axis(max*t/100)}</span>`).join('')}</div><div class="chart-main"><div class="plot"><div class="gridlines" aria-hidden="true">${ticks.map(t=>`<i style="top:${100-t}%"></i>`).join('')}</div>${line}<div class="buckets">${buckets.map((b,i)=>`<button type="button" class="bucket" data-bucket="${i}" aria-pressed="false" aria-label="${dates(b.start,b.last)}: ${b.t[metric]===null?'not reported':display(b.t[metric])}${metric==='tokens'?' tokens':''}">${metric==='cache'?(b.t.cache===null?'':`<i class="point" style="bottom:${b.t.cache*100}%"></i>`):`<span class="stack" aria-hidden="true">${b.s.map((v,j)=>v?`<i class="piece" style="height:${v/max*100}%;background:var(${agents[series[j]].color})"></i>`:'').join('')}</span>`}</button>`).join('')}</div></div><div class="axis-x" aria-hidden="true">${buckets.map(b=>`<span>${dates(b.start,b.start)}</span>`).join('')}</div></div><div class="tooltip" id="tip" hidden></div>`;
+  const tip=$('#tip');
+  let pinned=null;
+  const buttons=Array.from(plot.querySelectorAll('.bucket'));
+  function show(i){
+    if(i===null){tip.hidden=true;return;}
+    const b=buckets[i], v=b.t[metric];
+    tip.innerHTML=`<div class="tip-title">${dates(b.start,b.last)}</div><div class="tip-total num">${display(v)}${metric==='tokens'&&v!==null?' tokens':''}</div>`+(v===null?'<div class="muted">No data reported</div>':metric==='cache'?`<div class="muted">${tokens(b.t.read)} / ${tokens(b.t.cacheInput)} input</div>`:b.s.map((value,j)=>value===null?'':`<div class="tip-row"><span>${swatch(series[j])}${series[j]}</span><span class="num">${display(value)}</span></div>`).join(''));
+    tip.hidden=false;
+    const target=buttons[i].getBoundingClientRect(), bounds=plot.getBoundingClientRect();
+    let x=target.right-bounds.left+4;
+    if(x+tip.offsetWidth+6>bounds.width)x=target.left-bounds.left-tip.offsetWidth-4;
+    tip.style.left=`${Math.max(5,Math.min(x,bounds.width-tip.offsetWidth-5))}px`;
+  }
+  buttons.forEach((b,i)=>{
+    b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')show(i);});
+    b.addEventListener('pointerleave',()=>show(pinned));
+    b.addEventListener('focus',()=>{if(b.matches(':focus-visible'))show(i);});
+    b.addEventListener('blur',()=>show(pinned));
+    b.addEventListener('click',()=>{pinned=pinned===i?null:i;buttons.forEach((el,j)=>el.setAttribute('aria-pressed',j===pinned));show(pinned);});
+    b.addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=null;buttons.forEach(el=>el.setAttribute('aria-pressed','false'));show(null);}});
+  });
+}
+function groups(rows,group){
+  const byKey=new Map();
+  for(const x of rows){const k=x[group];if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(x);}
+  return Array.from(byKey,([key,rs])=>({key,rs,t:total(rs)}));
+}
+function renderTable(rows){
+  const isAgent=state.group==='agent', meta=isAgent?agents:models, all=total(rows);
+  const columns=[['cost','Est. cost'],['tokens','Tokens'],['cache','Cache rate'],['turns','Turns','desktop']];
+  $('#table-head').innerHTML=`<tr><th scope="col">${isAgent?'Agent':'Model'}</th>${columns.map(([field,label,cls=''])=>{const on=state.sort===field;return `<th scope="col" class="${cls}" ${on?`aria-sort="${state.asc?'ascending':'descending'}"`:''}><button class="sort" type="button" data-sort="${field}" aria-pressed="${on}">${label}${on?icon(state.asc?'arrow-up':'arrow-down'):''}</button></th>`;}).join('')}<th class="desktop"><span class="visually-hidden">Details</span></th></tr>`;
+  const list=groups(rows,state.group).sort((a,b)=>{const x=a.t[state.sort],y=b.t[state.sort];if(x===null)return y===null?0:1;if(y===null)return -1;return (state.asc?x-y:y-x)||a.key.localeCompare(b.key);});
+  $('#table-body').innerHTML=list.map(({key,rs,t},i)=>{
+    const m=meta[key], share=t.cost===null||!all.cost?null:t.cost/all.cost;
+    const cross=new Set(rs.map(x=>x[isAgent?'model':'agent'])).size;
+    const sub=`${m.note}${cross>1?' · '+cross+(isAgent?' models':' agents'):''}`;
+    return `<tr><td><button type="button" class="row-open" aria-label="View details for ${key}" data-row="${i}"><span class="row-label"><span class="avatar" ${m.color?`style="color:var(${m.color})"`:''}>${m.letter}</span><span style="min-width:0"><span class="row-title">${key}</span><span class="row-sub">${sub}</span></span></span></button></td><td class="num"><span class="main-num">${usd(t.cost)}</span><span class="secondary-num">${share===null?'Not priced':`${Math.round(share*100)}% <span class="mix" aria-hidden="true"><i style="width:${share*100}%"></i></span>`}</span></td><td class="num"><span class="main-num">${tokens(t.tokens)}</span>${t.input===null?'<span class="secondary-num">Not reported</span>':`<span class="secondary-num">${tokens(t.input)} in · ${tokens(t.out)} out</span>`}</td><td class="num"><span class="main-num">${percent(t.cache)}</span>${t.cache===null?'<span class="secondary-num">No cache data</span>':`<span class="secondary-num">${tokens(t.read)} read</span>`}</td><td class="desktop num"><span class="main-num">${number.format(t.turns)}</span>${t.reported!==t.turns?`<span class="secondary-num">${t.reported} reported</span>`:''}</td><td class="row-end row-chevron desktop">${icon('right')}</td></tr>`;
+  }).join('');
+  $('#table-body').onclick=e=>{const row=e.target.closest('tr');if(row)openDetail(list[row.sectionRowIndex],isAgent);};
+  $('#table-head').onclick=e=>{const b=e.target.closest('button[data-sort]');if(!b)return;const field=b.dataset.sort;state.asc=state.sort===field?!state.asc:false;state.sort=field;renderTable(rows);$(`[data-sort="${field}"]`).focus();};
+}
+function openDetail({key,rs,t},isAgent){
+  $('#detail-title').textContent=key;
+  $('#detail-subtitle').textContent=`${dates(1-state.range,0)}, 2026 · ${state.project==='all'?'All projects':state.project}`;
+  const peer=groups(rs,isAgent?'model':'agent').sort((a,b)=>(b.t.cost??-1)-(a.t.cost??-1));
+  const bits=[['Input, excluding cache reads and writes',t.input===null||t.cacheTurns!==t.reported?null:t.input-t.read-t.write],['Cache reads',t.read],['Cache writes',t.write],['Output',t.out]];
+  $('#detail-body').innerHTML=`<div class="detail-metrics num"><div><small>Estimated cost</small><strong>${usd(t.cost)}</strong></div><div><small>Total tokens</small><strong>${tokens(t.tokens)}</strong></div><div><small>Cache hit rate</small><strong>${percent(t.cache)}</strong></div></div><h3>${isAgent?'Models used':'Agents using this model'}</h3><table class="detail-table num" aria-label="Attribution breakdown">${peer.map(g=>`<tr><td><strong>${g.key}</strong><small>${number.format(g.t.reported)} turns with usage</small></td><td>${tokens(g.t.tokens)} tokens</td><td>${usd(g.t.cost)}</td></tr>`).join('')}</table><h3>Token detail</h3><table class="detail-table num" aria-label="Token detail">${bits.map(([label,v])=>`<tr><td>${label}</td><td>${v===null?'—':number.format(v)}</td></tr>`).join('')}</table><p class="callout"><strong>${number.format(t.reported)} of ${number.format(t.turns)} turns with token data.</strong> ${t.reported!==t.priced?'Unpriced activity is excluded from estimated cost. ':''}${t.cacheTurns!==t.reported?'Some reported tokens have no cache breakdown. ':''}A dash means unavailable, not zero.</p>`;
+  $('#detail').showModal();
+}
+function openAccounting(){
+  const t=total(selected());
+  $('#accounting-body').innerHTML=`<div><dt>Cost is an estimate, not a bill</dt><dd>${number.format(t.reported-t.priced)} turns with token data are unpriced in this selection. They are included in token totals but not in estimated cost.</dd></div><div><dt>Each token is counted once</dt><dd>Total tokens are input plus output. Cached reads and cache writes are part of input, not additional traffic.</dd></div><div><dt>Cache hit rate is weighted by input</dt><dd>Cache-read tokens ÷ total input tokens, only for usage that includes a cache breakdown. ${number.format(t.reported-t.cacheTurns)} reported turns lack cache data here.</dd></div><div><dt>Missing is not zero</dt><dd>${number.format(t.turns-t.reported)} of ${number.format(t.turns)} turns did not report tokens. A native model request and an external agent round each count as a turn here. An external agent’s context-window reading alone does not count as token usage.</dd></div>`;
+  $('#accounting').showModal();
+}
+function render(){const r=selected();renderSummary(r);renderChart(r);renderTable(r);}
+$('#range').onchange=e=>{state.range=Number(e.target.value);render();};
+$('#project').onchange=e=>{state.project=e.target.value;render();};
+for(const [selector,key] of [['#metrics','metric'],['#groups','group']]){
+  $(selector).onclick=e=>{const b=e.target.closest('button');if(!b)return;state[key]=b.dataset[key];$(selector).querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el===b));key==='group'?renderTable(selected()):renderChart(selected());};
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-accounting]'))openAccounting();});
+$('#theme').onclick=()=>{const dark=document.documentElement.dataset.theme==='light';document.documentElement.dataset.theme=dark?'dark':'light';$('#theme').innerHTML=icon(dark?'sun':'moon');$('#theme').setAttribute('aria-label',`Switch to ${dark?'light':'dark'} theme`);};
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target!==d)return;const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close();});
+render();
+</script>
+</body>
+</html>
