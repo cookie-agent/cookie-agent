@@ -423,6 +423,7 @@ impl SessionState {
             cache_clock: seed.cache_clock,
             run_agent: seed.run_agent,
             creation_agent: seed.creation_agent,
+            parent_session: seed.parent_session,
             run_snapshot: seed.run_snapshot,
             model_tools: seed.model_tools,
             model_deferred_tools: seed.model_deferred_tools,

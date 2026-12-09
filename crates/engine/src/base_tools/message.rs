@@ -186,13 +186,20 @@ impl ToolProvider for MessageToolProvider {
             .message_relationship(ctx.session, recipient)
             .map_err(|error| ToolError::execution(error.to_string()))?;
         let cwd = ctx.context_bytes();
+        // The resource's kind names the relationship, as an identity may:
+        // `*` (a session elsewhere in the tree) may not, so it is `tree`.
+        let kind = if relationship == "*" {
+            "tree"
+        } else {
+            relationship
+        };
         let operation = prepared_operation(
             "send_message",
             &args,
             vec![(PermissionAction::MESSAGE, relationship)],
             vec![prepared_resource(
                 PermissionAction::MESSAGE,
-                relationship,
+                kind,
                 relationship.as_bytes(),
                 relationship.as_bytes(),
                 cookie_agent_protocol::PreparedBindingLifetime::RestartStable,
