@@ -53,6 +53,10 @@ into a worked-for row and splits it instead: *Message from subagent …*,
 session of another tree) for one the session got, and *Message to …* for a
 `send_message` call the session made, an ACP agent's through cookie's tools
 included. Its header shows the message's first line, and opening it shows
-the whole message, without its `<agent_message>` tags or reply hint; on the web, its arrow opens the sender's session (and
-the recipient's, when the call named it by its UUID). Subagent reports stay
-rows of their own.
+the whole message, without its `<agent_message>` tags or reply hint; on
+the web, its arrow opens the sender's session (and the recipient's, when the
+call named it by its UUID). A subagent's report, of a turn it finished or of
+a background delegation that ended, is such a block too: *Message from
+subagent `explore_1a2b3c4d`*, with how its turn ended when it did not
+complete (*(failed)*), showing the report without its `<subagent_report>`
+tags or the note for the model that closes it.

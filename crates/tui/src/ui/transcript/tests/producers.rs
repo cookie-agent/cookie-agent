@@ -349,15 +349,13 @@ fn producer_lifecycle_renders_claimed_and_consumed_content_and_debug_discard_dia
         }
     }
 
-    for producer_owner in [
-        ProducerOwner::external(
+    // A plugin's message folds its body (a subagent's report is a message
+    // block, whose header shows its first line).
+    {
+        let producer_owner = ProducerOwner::external(
             cookie_agent_protocol::ProducerSource::plugin("ci").unwrap(),
             cookie_agent_protocol::ProducerName::default_name(),
-        ),
-        ProducerOwner::Delegation {
-            invocation_id: InvocationId::new_v7(),
-        },
-    ] {
+        );
         let message_id = ProducerMessageId::new_v7();
         let state = SessionState {
             transcript: vec![TranscriptItem::ProducerMessage {

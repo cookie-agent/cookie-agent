@@ -1537,14 +1537,18 @@ fn quiet_runs(state: &SessionState) -> std::collections::HashSet<cookie_agent_pr
 
 /// Whether `item` is a message that may have woken a run, which a quiet
 /// wake-up's fold takes in: a producer's message, such as a background
-/// result, a subagent's report, or a cron job's or a webhook's; never the
-/// user's, nor another agent's mail, which shows as a bubble or a block of
-/// its own and ends the fold before it.
+/// result or a cron job's or a webhook's; never the user's, nor another
+/// agent's mail or a subagent's report, which shows as a bubble or a block
+/// of its own and ends the fold before it.
 fn wake_row(state: &SessionState, item: &TranscriptItem) -> bool {
     match item {
-        // Another agent's mail is a bubble or a block, whoever sent it.
+        // Another agent's mail, or a subagent's report, is a bubble or a
+        // block, whoever sent it.
         TranscriptItem::ProducerMessage {
-            producer_owner: ProducerOwner::Agent { .. },
+            producer_owner:
+                ProducerOwner::Agent { .. }
+                | ProducerOwner::Subagent { .. }
+                | ProducerOwner::Delegation { .. },
             ..
         } => false,
         TranscriptItem::ProducerMessage {

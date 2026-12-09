@@ -43,7 +43,7 @@ pub fn producer_summary(
 /// message bubble labelled with where it came from: a `send_message`
 /// call's, the task an ACP agent's subagent started with, or a message the
 /// ACP agent's subagent got from its parent. Every other agent's message
-/// shows as a [`MessageBlock`], and subagent reports stay rows.
+/// shows as a [`MessageBlock`], as do subagent reports.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MessageBubble {
     /// The sending session, when the client knows it: the label opens it.
@@ -148,7 +148,7 @@ impl MessageBlock {
 
 /// The [`MessageBlock`] a producer message of `owner` is, in a session
 /// whose parent is `parent`: another agent's message, not its parent's
-/// (that one is a [`MessageBubble`]).
+/// (that one is a [`MessageBubble`]), or a subagent's report.
 #[must_use]
 pub fn received_message(
     owner: &ProducerOwner,
@@ -156,8 +156,15 @@ pub fn received_message(
     parent: Option<cookie_agent_protocol::SessionId>,
     body: &str,
 ) -> Option<MessageBlock> {
-    let ProducerOwner::Agent { session_id } = owner else {
-        return None;
+    let session_id = match owner {
+        ProducerOwner::Agent { session_id } => session_id,
+        // A subagent's report: of a turn it finished, or of a delegation in
+        // the background that ended.
+        ProducerOwner::Subagent { session_id } => {
+            return Some(subagent_report(Some(*session_id), body));
+        }
+        ProducerOwner::Delegation { .. } => return Some(subagent_report(None, body)),
+        _ => return None,
     };
     if parent == Some(*session_id) {
         return None;
@@ -181,6 +188,53 @@ pub fn received_message(
         label,
         text: agent_message_body(body).to_owned(),
     })
+}
+
+/// The [`MessageBlock`] a subagent's report is (its `<subagent_report>`,
+/// `body`), from the subagent `session` when the client knows it: what it
+/// said, without the element or the note for the model that closes it,
+/// labelled with the subagent's handle and, unless it completed, how its
+/// turn ended.
+fn subagent_report(session: Option<cookie_agent_protocol::SessionId>, body: &str) -> MessageBlock {
+    let parsed = body
+        .trim()
+        .strip_prefix("<subagent_report")
+        .and_then(|rest| rest.split_once('\n'))
+        .and_then(|(attributes, rest)| {
+            let attributes = attributes.strip_suffix('>')?;
+            let inner = rest.strip_suffix("</subagent_report>")?.trim_end();
+            Some((attributes, inner))
+        });
+    let Some((attributes, inner)) = parsed else {
+        return MessageBlock {
+            sent: false,
+            peer: session,
+            label: "from subagent".to_owned(),
+            text: body.to_owned(),
+        };
+    };
+    let attribute = |name: &str| {
+        let start = attributes.find(&format!("{name}=\""))? + name.len() + 2;
+        let end = attributes[start..].find('"')?;
+        Some(&attributes[start..start + end])
+    };
+    let mut label = match attribute("session_id") {
+        Some(handle) => format!("from subagent {handle}"),
+        None => "from subagent".to_owned(),
+    };
+    if let Some(status) = attribute("status").filter(|status| *status != "completed") {
+        label.push_str(&format!(" ({status})"));
+    }
+    let text = match inner.rsplit_once("\n\n[subagent session ") {
+        Some((text, note)) if note.ends_with(']') => text,
+        _ => inner,
+    };
+    MessageBlock {
+        sent: false,
+        peer: session,
+        label,
+        text: text.to_owned(),
+    }
 }
 
 /// What an `<agent_message>` says, without its element, and the hint on
@@ -263,8 +317,8 @@ pub fn sent_message_child(
 }
 
 /// The [`MessageBubble`] a message between an ACP agent's sessions is, in a
-/// session whose parent is `parent`: one it received from its parent. What
-/// it got from its own subagents, their reports, stays a row.
+/// session whose parent is `parent`: one it received from its parent. Any
+/// other is a [`MessageBlock`] ([`session_message_block`]).
 #[must_use]
 pub fn session_message_bubble(
     message: &cookie_agent_protocol::AcpSessionMessage,

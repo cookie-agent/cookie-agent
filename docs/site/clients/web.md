@@ -630,9 +630,9 @@ buttons.
     `<no_reply/>`, is a folded `No reply` row with its note's first line,
     which opens to the note; in the folded mode it folds into the work
     (`· no reply`), and silent runs with the messages that woke them, such
-    as background results and subagent reports, fold into one row
-    (`3 quiet wake-ups · 2m 4s`); another agent's message never folds and
-    splits the row.
+    as background results, fold into one row (`3 quiet wake-ups · 2m 4s`);
+    another agent's message or a subagent's report never folds and splits
+    the row.
     The pictures, videos, and PDFs the agent's calls returned to it
     (`read`, `read_artifact`, MCP tools, an ACP agent's own Read) are
     counted on the row (`· 3 images, 1 video, 1 PDF`) and show under it
