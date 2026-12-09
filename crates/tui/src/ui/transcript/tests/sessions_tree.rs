@@ -630,9 +630,11 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
 async fn tree_navigation_skips_hidden_sessions_and_heals_a_hidden_cursor() {
     let mut app = test_app().await;
     let root = SessionId::new_v7();
-    let first = SessionId::new_v7();
+    // Visible siblings sort newest first. Fix their UUIDv7 timestamps so the
+    // expected order doesn't depend on whether they are made in the same ms.
+    let first: SessionId = "018f0000-0002-7000-8000-000000000001".parse().unwrap();
     let ghost = SessionId::new_v7();
-    let last = SessionId::new_v7();
+    let last: SessionId = "018f0000-0001-7000-8000-000000000002".parse().unwrap();
     let mut ghost_meta = session_meta(ghost);
     ghost_meta.last_event_seq = 1;
     app.tree = Some(SessionTree {
