@@ -154,6 +154,7 @@ Esc in a step returns to the command list with the search intact.
 | `/runtime` (also `runtimes`) | Attach and detach the selected session's runtimes, or choose a new session's before its first prompt; see [Runtimes panel](#runtimes-panel) |
 | `/files [path]` (also `browse`, `ls`) | Browse the files of the selected session's machine, at its first workspace or the path typed after it; see [Files](#files) |
 | `/background` (also `bg`) | List and stop the selected session's background calls; see [Background calls](#background-calls) |
+| `/queue` (also `pending`) | List everything that waits for the selected session's model, to open, take back, or dismiss; see [the pending strip](#steering-queueing-and-the-pending-strip) |
 | `/config` | Edit the daemon's `config.toml` and agent documents in your editor, create and delete agents, reload hand edits (`r` or *Reload from disk*), and restart the daemon (`R` or *Restart daemon*, highlighted while a part waits for a restart); see [config.toml](../engine/configuration.md#changes-while-the-daemon-runs) |
 | `/restart` | Restart the daemon, when idle or now; see [Restarting the daemon](#restarting-the-daemon) |
 | `/onboard` | Set up Cookie: connect a provider and choose the default, small, and utility models; see [Setting up](#setting-up) |
@@ -309,13 +310,36 @@ On an idle session both keys simply start a run. The daemon decides between
 starting, steering, and queueing atomically, so a run that another client starts
 or that ends while you type only changes which of those happens.
 
-The `Pending` strip shows both lanes: `⏳` rows are steered messages and `⏭`
-rows are queued ones. It shows up to three rows and folds additional entries
-into `+N more`. Several clients can share one daemon (see
-[Architecture](../architecture.md)); a message another client sent is labelled
-with that client, such as `· tui-0192f3`. Click a row to take that message
-back into your composer for editing, another client's too, or press Up in an
-empty composer to take back your newest one.
+The `Pending` strip above the composer lists everything that came in for the
+session and has not reached its model yet, in the order the model will get
+it, whatever the session is doing: running, [held](../sessions/held.md), or
+about to start a run
+([the queue box](../specs/restart-recovery.md)). It draws
+the session's live queue, so every client shows the same rows. One row per
+item, each with a mark:
+
+- `⏳` your steered messages and `⏭` your queued ones. Several clients can
+  share one daemon (see [Architecture](../architecture.md)); a message
+  another client sent is labelled with that client, such as
+  `· tui-0192f3`. Click the row to take the message back into your
+  composer for editing, another client's too, or press Up in an empty
+  composer to take back your newest one.
+- The messages producers sent: `↻` the restart notice, `↩` a subagent's
+  report, `⚙` a background call's result, `✉` another agent's mail, `⏰` a
+  cron job's prompt, `⚡` a webhook's event, `◎` a goal reminder, and a
+  plugin's or a runtime's message with its source. Click the row to read
+  the whole message in a panel (Up/Down and PgUp/PgDn scroll it, Enter or
+  Esc closes it). They cannot be taken back into the composer, and only the
+  restart notice can be dismissed, with the **dismiss** control at the end
+  of its row; the next run then goes without it.
+- A row whose run a retry's backoff delays says when that run starts
+  (`· starts in 2m`).
+
+The strip shows up to three rows; with more it shows two and `+N more`.
+Click `+N more`, or type `/queue`, to open a panel listing every item: Up
+and Down choose one, Enter (or a click) takes your message back or opens a
+producer's message, and `d` (or the row's **dismiss**) dismisses the
+restart notice.
 
 Queued messages run only after the current run completes normally. If the run
 fails or is cancelled, the queue is cleared, and each client gets its own unsent
@@ -329,6 +353,11 @@ session is [held](../sessions/held.md), and the queued messages and the steered
 ones the run never reached wait for the next run, which Resume or your next
 message starts, after the restart notice (see
 [Restart recovery](../engine/restart_recovery.md)).
+
+While a session is held, a banner above the strip says why, such as `Held —
+stopped by you`, and after a restart `↻ Interrupted by a daemon restart`.
+Click its **resume**, or press Enter in an empty composer, to resume it;
+the strip below lists what that run will send, the restart notice first.
 
 ## Selection and clipboard
 
@@ -368,7 +397,9 @@ Enter or click a row to open one.
 - After its title a row shows `✋` while an approval or a question waits
   for you in the session or one of its subagents, else `⏳` while a run
   goes, `⏸` while it is held, and `⏰` while something will start its next
-  run.
+  run. A session a daemon restart interrupted shows an amber `↻` instead of
+  the pause, also while the daemon has not opened it since the restart;
+  the delegation tree shows it in the same place as `⏳`.
 - A session a [cron job](#scheduled-prompts) started leads with a clock,
   🕒, before its title, and an unread one with `●`: it finished, or waits
   on an approval or a question, while nobody was there to see it
