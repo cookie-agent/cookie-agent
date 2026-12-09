@@ -64,6 +64,7 @@ mod notifications;
 mod onboarding;
 mod projects;
 mod questions;
+mod queue_box;
 mod restart;
 mod row_menu;
 mod session_id;
@@ -3245,7 +3246,21 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                             role="status"
                             data-held
                         >
-                            <Glyph icon=icondata::LuPause />
+                            // A restart's own mark, as the session list shows it.
+                            <Glyph icon=Signal::derive(move || {
+                                if workspace.held_reason().is_some_and(|reason| {
+                                    matches!(
+                                        reason,
+                                        cookie_agent_protocol::Open::Known(
+                                            cookie_agent_protocol::HeldReason::Restarted { .. },
+                                        )
+                                    )
+                                }) {
+                                    icondata::LuPowerOff
+                                } else {
+                                    icondata::LuPause
+                                }
+                            }) />
                             {move || workspace.held_line().unwrap_or_default()}
                         </div>
                     </Show>
@@ -3988,83 +4003,6 @@ impl MessagePress {
     }
 }
 
-/// The messages waiting for the agent, as the top section of the
-/// composer's card (`#queue`): a steer its run takes at its next step,
-/// then those queued behind it, each taken back into the composer by its
-/// Edit, which shows with the pointer over it (and always on a touch
-/// screen). One another client sent says so when it cannot be taken back.
-#[component]
-fn WaitingRows(workspace: Workspace) -> impl IntoView {
-    let waiting = Memo::new(move |_| workspace.queue());
-    view! {
-        <Show when=move || !waiting.with(Vec::is_empty)>
-            <div id="queue" aria-label="Messages waiting for the agent">
-                <div class="flex max-h-36 flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-1.5">
-                    <For
-                        each=move || waiting.get()
-                        key=|waiting| (waiting.seq, waiting.steer)
-                        children=move |waiting| waiting_row(workspace, waiting)
-                    />
-                </div>
-                <div class="mx-3.5 h-px bg-line" aria-hidden="true"></div>
-            </div>
-        </Show>
-    }
-}
-
-/// One waiting message: what it is, its text, and how to take it back.
-fn waiting_row(workspace: Workspace, waiting: crate::workspace::Waiting) -> impl IntoView {
-    let crate::workspace::Waiting {
-        seq,
-        steer,
-        text,
-        own,
-    } = waiting;
-    let full = text.clone();
-    let (icon, icon_class, tag, tag_class) = if steer {
-        (
-            icondata::LuCornerDownRight,
-            "shrink-0 text-accent",
-            "Steer",
-            "text-accent bg-accent-soft shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_35%,transparent)]",
-        )
-    } else {
-        (
-            icondata::LuClock,
-            "shrink-0 text-muted",
-            "Queued",
-            "text-muted bg-sunken shadow-[inset_0_0_0_1px_var(--color-line-2)]",
-        )
-    };
-    let take_back = view! {
-            <button
-                type="button"
-                class="hit-area inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted opacity-0 transition-opacity hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover/waiting:opacity-100 [@media(hover:none)]:opacity-100"
-                title=if own {
-                    "Take back into the composer"
-                } else {
-                    "Take back into your composer (another client sent it)"
-                }
-                data-recall=seq
-                on:click=move |_| workspace.recall(seq)
-            >
-                <Glyph icon=icondata::LuUndo2 />
-                "Edit"
-            </button>
-    };
-    view! {
-        <div
-            class="group/waiting rise-in flex min-h-8 items-center gap-2 rounded-lg pr-1 pl-2 text-[0.8125rem] text-fg-2 transition-colors hover:bg-hover"
-            data-waiting=if steer { "steer" } else { "queued" }
-        >
-            <Glyph icon=icon class=icon_class />
-            <span class=format!("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-[1.125rem] font-semibold {tag_class}")>{tag}</span>
-            <span class="min-w-0 flex-1 truncate" title=full>{text}</span>
-            {take_back}
-        </div>
-    }
-}
-
 /// A round button inside the composer: 36 px to see, 44 px to hit.
 const COMPOSER_BUTTON: &str = "hit-area inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-40";
 /// The composer's main action: Send, Steer, or Stop.
@@ -4217,7 +4155,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                 class="relative mx-auto flex max-w-[45rem] flex-col rounded-[1.125rem] bg-raised shadow-[0_0_0_1px_var(--color-line-2),0_10px_32px_-12px_rgb(0_0_0/0.16)] transition-shadow duration-200 focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-soft),0_10px_32px_-12px_rgb(0_0_0/0.16)]"
                 class:opacity-60=disabled
             >
-                <WaitingRows workspace=workspace />
+                <queue_box::QueueBox workspace=workspace />
                 <textarea
                     node_ref=textarea
                     id="composer"
@@ -5215,6 +5153,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
         }
         Some(Panel::Runtimes) => "Runtimes",
         Some(Panel::DeferredPrompt) => "Deferred tools prompt",
+        Some(Panel::QueueItem) => "Waiting message",
         Some(Panel::MoveSession) => "Move to project",
         Some(Panel::Project) => {
             if workspace.project_editor.with(|editor| {
@@ -5325,6 +5264,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                             Some(Panel::Message) => message_sheet(workspace).into_any(),
                             Some(Panel::Runtimes) => runtimes_sheet(workspace).into_any(),
                             Some(Panel::DeferredPrompt) => deferred_prompt_sheet(workspace).into_any(),
+                            Some(Panel::QueueItem) => queue_box::queue_item_sheet(workspace).into_any(),
                             Some(Panel::MoveSession) => projects::move_sheet(workspace).into_any(),
                             Some(Panel::Project) => projects::editor_sheet(workspace).into_any(),
                             None => ().into_any(),

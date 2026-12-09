@@ -122,6 +122,8 @@ impl Workspace {
             });
         }
         self.tree_root.set(Some(session_id));
+        // Another tree's subagents' metadata is of no use here.
+        self.live_metas.set(std::collections::HashMap::new());
         self.tree.set(from_row);
         self.refresh_tree();
     }

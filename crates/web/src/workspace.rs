@@ -14,6 +14,7 @@ use cookie_agent_client_state::{
     ComposerInput, DeliveryOutcome, EventLevel, FullContentState, RuntimeState, StateStore,
     model_draft::{DRAFT_PUBLISH_DELAY, DraftPublish, is_foreign_model_pick},
     ownership::{SessionOwnershipOutcome, classify_session},
+    queue_box::{QueueRow, QueueRowAction, queue_rows},
     subscriptions::{
         SUBSCRIPTION_RETRY_DELAY, Subscribe, SubscribeIntent, SubscriptionOutcome, Subscriptions,
     },
@@ -137,6 +138,8 @@ pub enum Panel {
     AgentCommand,
     /// The deferred tools prompt, from the tools row's link.
     DeferredPrompt,
+    /// A waiting producer message, whole ([`Workspace::queue_item`]).
+    QueueItem,
     /// A phone's one sheet for the agent, the model and its level, and the
     /// permission mode (`docs/site/specs/web-polish.md`, P7).
     Composer,
@@ -159,16 +162,27 @@ pub struct UsageView {
     pub tree: Result<(UsageRollup, u64), String>,
 }
 
-/// A message waiting for the agent: a steer its run takes at its next
-/// step, or one queued behind the run.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Waiting {
-    /// Its sequence, which recalling it names.
-    pub seq: u64,
-    pub steer: bool,
-    pub text: String,
-    /// This client sent it.
-    pub own: bool,
+/// A waiting producer message opened whole from the queue box
+/// ([`Panel::QueueItem`]): its row's text until `session.queue.read`
+/// answers, then the message's title and body.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenQueueItem {
+    pub session: SessionId,
+    pub message: cookie_agent_protocol::ProducerMessageId,
+    pub kind: cookie_agent_protocol::QueueItemKind,
+    pub title: String,
+    pub body: QueueItemBody,
+}
+
+/// What [`OpenQueueItem`] shows below its title.
+#[derive(Clone, Debug, PartialEq)]
+pub enum QueueItemBody {
+    Loading,
+    /// The message's text.
+    Read(String),
+    /// A run took it, or it was dismissed, before it was read.
+    Gone,
+    Failed(String),
 }
 
 /// The plugin whose settings are open: its name, and its form and values
@@ -274,6 +288,12 @@ pub struct Workspace {
     pub panel: RwSignal<Option<Panel>>,
     /// The agent's command [`Panel::AgentCommand`] asks the input of.
     pub agent_command: RwSignal<Option<cookie_agent_protocol::AcpCommand>>,
+    /// The waiting message [`Panel::QueueItem`] shows.
+    pub queue_item: RwSignal<Option<OpenQueueItem>>,
+    /// The latest metadata `sessions.changed` announced of the subagents in
+    /// the viewed tree, whose queue box draws from it: the session list
+    /// keeps only roots, and the tree is not read again on every change.
+    live_metas: RwSignal<HashMap<SessionId, SessionMeta>>,
     /// The viewed session's tree (`session.tree` of its root).
     pub tree: RwSignal<Option<cookie_agent_protocol::SessionTree>>,
     pub tree_root: RwSignal<Option<SessionId>>,
@@ -781,6 +801,8 @@ impl Workspace {
             status_live: RwSignal::new(false),
             panel: RwSignal::new(None),
             agent_command: RwSignal::new(None),
+            queue_item: RwSignal::new(None),
+            live_metas: RwSignal::new(HashMap::new()),
             tree: RwSignal::new(None),
             tree_root: RwSignal::new(None),
             tree_expanded: RwSignal::new(false),
@@ -1475,6 +1497,7 @@ impl Workspace {
             } = session.origin
         {
             self.refresh_row_tree(root_session_id);
+            self.note_live_meta(root_session_id, session);
         }
         match change {
             SessionsChangedNotification::Upserted { .. } => {
@@ -1916,6 +1939,7 @@ impl Workspace {
         self.new_session.set(true);
         self.selected.set(None);
         self.tree_root.set(None);
+        self.live_metas.set(HashMap::new());
         self.tree.set(None);
         self.follow_composer_slot();
         self.draft_rules.set(Vec::new());
@@ -2706,51 +2730,138 @@ impl Workspace {
             .set("unsent message restored to the composer".into());
     }
 
-    /// The viewed session's messages waiting for the agent, in order: the
-    /// steers its run takes at its next step, then those queued behind it.
-    pub fn queue(self) -> Vec<Waiting> {
-        let Some(session_id) = self.selected.get() else {
-            return Vec::new();
-        };
-        let client = self.client();
-        let own = client.as_ref().and_then(Client::origin);
-        self.with_store(|store| {
-            let Some(state) = store.sessions.get(&session_id) else {
-                return Vec::new();
-            };
-            state
-                .pending_inputs
+    /// The viewed session's metadata as the daemon last announced it: a
+    /// root's from the session list, a subagent's from `sessions.changed`,
+    /// else from the tree as last read.
+    fn viewed_meta<T>(self, read: impl Fn(&SessionMeta) -> T) -> Option<T> {
+        let session_id = self.selected.get()?;
+        if let Some(value) = self.sessions.with(|sessions| {
+            sessions
                 .iter()
-                .map(|input| Waiting {
-                    seq: input.admission_seq,
-                    steer: true,
-                    text: input.text.clone(),
-                    own: input.origin.as_ref() == own.as_ref(),
-                })
-                .chain(state.queued_inputs.entries().iter().map(|input| Waiting {
-                    seq: input.queued_seq,
-                    steer: false,
-                    text: cookie_agent_client_state::user_content_text(&input.content),
-                    own: input.origin.as_ref() == own.as_ref(),
-                }))
-                .collect()
+                .find(|session| session.session_id == session_id)
+                .map(&read)
+        }) {
+            return Some(value);
+        }
+        if let Some(value) = self
+            .live_metas
+            .with(|metas| metas.get(&session_id).map(&read))
+        {
+            return Some(value);
+        }
+        self.tree.with(|tree| {
+            tree.as_ref()
+                .and_then(|tree| crate::tree::find(tree, session_id))
+                .map(&read)
         })
+    }
+
+    /// Keeps `session`'s announced metadata while it is a subagent of the
+    /// viewed tree (rooted at `root`), forgetting other trees' subagents.
+    fn note_live_meta(self, root: SessionId, session: &SessionMeta) {
+        if self.tree_root.get_untracked() != Some(root) {
+            return;
+        }
+        self.live_metas.update(|metas| {
+            metas.retain(|_, meta| {
+                matches!(
+                    meta.origin,
+                    SessionOrigin::Delegated { root_session_id, .. } if root_session_id == root
+                )
+            });
+            metas.insert(session.session_id, session.clone());
+        });
+    }
+
+    /// The viewed session's queue box (`docs/site/specs/restart-recovery.md`
+    /// section 5): everything that waits for its model, in the order the
+    /// model gets it, from its `SessionMeta::queue`.
+    pub fn queue(self) -> Vec<QueueRow> {
+        let own = self.client().as_ref().and_then(Client::origin);
+        self.viewed_meta(|meta| queue_rows(&meta.queue, own.as_ref()))
+            .unwrap_or_default()
     }
 
     /// Takes back this client's newest pending or queued input.
     pub fn recall_newest(self) {
-        match self
-            .queue()
-            .into_iter()
-            .filter(|waiting| waiting.own)
-            .map(|waiting| waiting.seq)
-            .max()
-        {
+        match newest_own_take_back(&self.queue()) {
             Some(seq) => self.recall(seq),
             None => self
                 .status
                 .set("no pending message of yours to recall".into()),
         }
+    }
+
+    /// Opens waiting producer message `message` whole
+    /// (`session.queue.read`), titled `title` until it is read.
+    pub fn open_queue_item(
+        self,
+        message: cookie_agent_protocol::ProducerMessageId,
+        kind: cookie_agent_protocol::QueueItemKind,
+        title: String,
+    ) {
+        let (Some(client), Some(session)) = (self.client(), self.selected.get_untracked()) else {
+            return;
+        };
+        self.queue_item.set(Some(OpenQueueItem {
+            session,
+            message,
+            kind,
+            title,
+            body: QueueItemBody::Loading,
+        }));
+        self.panel.set(Some(Panel::QueueItem));
+        spawn_local(async move {
+            let read = client
+                .read_queue_item(cookie_agent_protocol::SessionQueueReadParams { session, message })
+                .await;
+            self.queue_item.update(|open| {
+                // The sheet moved on to another message meanwhile.
+                let Some(open) = open
+                    .as_mut()
+                    .filter(|open| open.session == session && open.message == message)
+                else {
+                    return;
+                };
+                open.body = match read {
+                    Ok(cookie_agent_protocol::SessionQueueReadResult::Read { title, content }) => {
+                        if !title.is_empty() {
+                            open.title = title;
+                        }
+                        QueueItemBody::Read(cookie_agent_client_state::user_content_text(&content))
+                    }
+                    Ok(_) => QueueItemBody::Gone,
+                    Err(error) => QueueItemBody::Failed(crate::errors::describe(&error)),
+                };
+            });
+        });
+    }
+
+    /// Dismisses waiting message `message`, the restart notice
+    /// (`session.queue.dismiss`): the next run goes without it.
+    pub fn dismiss_queue_item(self, message: cookie_agent_protocol::ProducerMessageId) {
+        let (Some(client), Some(session)) = (self.client(), self.selected.get_untracked()) else {
+            return;
+        };
+        spawn_local(async move {
+            match client
+                .dismiss_queue_item(cookie_agent_protocol::SessionQueueDismissParams {
+                    session,
+                    message,
+                })
+                .await
+            {
+                Ok(_) => {
+                    if self.queue_item.with_untracked(|open| {
+                        open.as_ref().is_some_and(|open| open.message == message)
+                    }) && self.panel.get_untracked() == Some(Panel::QueueItem)
+                    {
+                        self.panel.set(None);
+                    }
+                }
+                Err(error) => self.status.set(crate::errors::describe(&error)),
+            }
+        });
     }
 
     /// Takes back the pending or queued input `seq` into this client's
@@ -2826,16 +2937,20 @@ impl Workspace {
     }
 
     /// Cancels the viewed session's running run (`run.cancel`).
-    /// Why the viewed session is held and what waits, while it is
-    /// (`docs/site/specs/held-sessions.md`).
-    pub fn held_line(self) -> Option<String> {
+    /// Why the viewed session is held, while it is
+    /// (`docs/site/specs/held-sessions.md`); what waits shows in the queue
+    /// box below it.
+    pub fn held_reason(
+        self,
+    ) -> Option<cookie_agent_protocol::Open<cookie_agent_protocol::HeldReason>> {
         let session_id = self.selected.get()?;
-        self.with_store(|store| {
-            store
-                .sessions
-                .get(&session_id)
-                .and_then(cookie_agent_client_state::held::composer_line)
-        })
+        self.with_store(|store| store.sessions.get(&session_id)?.held.clone())
+    }
+
+    /// The held banner's line ([`Self::held_reason`]).
+    pub fn held_line(self) -> Option<String> {
+        self.held_reason()
+            .map(|reason| cookie_agent_client_state::queue_box::held_banner(&reason))
     }
 
     /// Resume: sends the draft, if any, which clears the hold as any message
@@ -3684,6 +3799,18 @@ async fn newest_older(
         older = page.older;
     }
     None
+}
+
+/// The newest of `rows` this client sent that it can take back: what the
+/// composer's recall key takes.
+pub fn newest_own_take_back(rows: &[QueueRow]) -> Option<u64> {
+    rows.iter()
+        .filter(|row| row.own)
+        .filter_map(|row| match row.action {
+            QueueRowAction::TakeBack(seq) => Some(seq),
+            _ => None,
+        })
+        .max()
 }
 
 #[cfg(test)]
