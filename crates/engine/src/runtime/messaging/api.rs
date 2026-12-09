@@ -17,8 +17,8 @@
 //! disables its guard.
 
 use cookie_agent_protocol::{
-    ProducerDeliveryMode, ProducerId, ProducerIdempotencyKey, ProducerMessageId, ProducerOwner,
-    RunId, SessionId, SessionOrigin, SessionProducersParams, SessionStatus, ToolCallId,
+    ProducerDeliveryMode, ProducerIdempotencyKey, ProducerMessageId, ProducerOwner, RunId,
+    SessionId, SessionOrigin, SessionStatus, ToolCallId,
 };
 
 use super::producers::{ProducerAuthority, producer_description};
@@ -353,9 +353,8 @@ impl Engine {
     /// contract, so re-registration after a process restart is expected and
     /// cheap. The idempotency key derives from `(sender session, run, tool
     /// call)`: a retried call returns the original `message_id` and delivers
-    /// once. The inbox-cap check, the pair-window check, the hop guard, and the
-    /// acceptance run atomically inside the recipient's actor
-    /// (`accept_agent_message_direct`).
+    /// once. Registration, the inbox and chain guards, and durable acceptance
+    /// run in one command on the recipient's actor.
     ///
     /// Chain depth is computed here, from the *sender's* log, because the hop
     /// basis is the sender run's own durable observation of agent mail — a
@@ -416,10 +415,6 @@ impl Engine {
             },
             connection_epoch: None,
         };
-        let producer_id = self
-            .find_or_register_agent_producer(invocation.recipient_session_id, &authority)
-            .await
-            .map_err(map_shutdown)?;
         let key = ProducerIdempotencyKey::new(format!(
             "agent-message:{}:{}:{}",
             invocation.sender_session_id, invocation.sender_run_id, invocation.sender_tool_call_id
@@ -447,6 +442,8 @@ impl Engine {
         let mode = invocation.mode;
         let message_id = self
             .on_actor(recipient, move |engine| {
+                let producer_id =
+                    engine.find_or_register_agent_producer_direct(recipient, &authority)?;
                 engine.accept_agent_message_direct(
                     recipient,
                     &authority,
@@ -483,26 +480,6 @@ impl Engine {
             } => Some(parent_session_id),
             SessionOrigin::Root => None,
         }
-    }
-
-    async fn find_or_register_agent_producer(
-        &self,
-        recipient: SessionId,
-        authority: &ProducerAuthority,
-    ) -> Result<ProducerId, EngineError> {
-        let producers = self
-            .session_producers(SessionProducersParams {
-                session_id: recipient,
-            })
-            .await?;
-        if let Some(registration) = producers
-            .producers
-            .into_iter()
-            .find(|registration| registration.producer_owner == authority.owner)
-        {
-            return Ok(registration.producer_id);
-        }
-        self.register_producer(recipient, authority.clone()).await
     }
 }
 

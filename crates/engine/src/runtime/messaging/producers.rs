@@ -1360,6 +1360,33 @@ impl Engine {
         })
     }
 
+    /// Called on the recipient's actor in the same command that accepts the
+    /// message, so parallel first sends cannot both register the same sender.
+    pub(super) fn find_or_register_agent_producer_direct(
+        &self,
+        recipient: SessionId,
+        authority: &ProducerAuthority,
+    ) -> Result<ProducerId, EngineError> {
+        let existing = self
+            .inner
+            .sessions
+            .producers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&recipient)
+            .and_then(|mailbox| {
+                mailbox
+                    .registrations
+                    .iter()
+                    .find(|registration| &registration.authority == authority)
+                    .map(|registration| registration.id)
+            });
+        match existing {
+            Some(id) => Ok(id),
+            None => self.register_producer_direct(recipient, authority.clone()),
+        }
+    }
+
     fn register_producer_direct(
         &self,
         session: SessionId,

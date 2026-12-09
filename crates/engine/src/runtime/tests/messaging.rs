@@ -1,6 +1,7 @@
 use cookie_agent_protocol::{
     ClientRunId, EventOrigin, EventPayload, InvocationId, PermissionAction, ProducerDeliveryMode,
-    ProducerIdempotencyKey, ProducerOwner, RunId, SessionId, SessionOrigin, ToolCallId,
+    ProducerIdempotencyKey, ProducerOwner, RunId, SessionId, SessionOrigin, SessionProducersParams,
+    ToolCallId,
 };
 
 use crate::runtime::messaging::api::{
@@ -154,6 +155,69 @@ fn ac2_relationship_labels_are_used_for_all_tree_edges() {
         relationship_label(&origin(root), &foreign, child, sibling),
         "other_tree"
     );
+}
+
+#[tokio::test]
+async fn parallel_first_agent_messages_share_one_producer_registration() {
+    let (fixture, selection) = super::support::custom_fixture();
+    let engine = &fixture.engine;
+    let sender = engine.create_session(selection).expect("sender").session_id;
+    let recipient = tree_recipient(engine, sender);
+    let first = invocation(sender, recipient);
+    let mut second = invocation(sender, recipient);
+    second.sender_run_id = first.sender_run_id;
+    second.body = "second message".into();
+
+    let (one, two) = tokio::join!(
+        engine.send_agent_message(first.clone()),
+        engine.send_agent_message(second),
+    );
+    let one = one.expect("first receipt").message_id;
+    let two = two.expect("second receipt").message_id;
+    assert_ne!(one, two);
+    assert_eq!(
+        engine
+            .send_agent_message(first)
+            .await
+            .expect("idempotent retry")
+            .message_id,
+        one
+    );
+
+    let registrations = engine
+        .session_producers(SessionProducersParams {
+            session_id: recipient,
+        })
+        .await
+        .expect("recipient registrations");
+    let same_sender = ProducerOwner::Agent { session_id: sender };
+    assert_eq!(
+        registrations
+            .producers
+            .iter()
+            .filter(|registration| registration.producer_owner == same_sender)
+            .count(),
+        1
+    );
+    let accepted: Vec<_> = engine
+        .inner
+        .store
+        .log(recipient)
+        .expect("recipient log")
+        .events()
+        .into_iter()
+        .filter_map(|event| match event.payload {
+            EventPayload::ProducerMessageAccepted {
+                message_id,
+                producer_owner,
+                ..
+            } if producer_owner == same_sender => Some(message_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(accepted.len(), 2);
+    assert!(accepted.contains(&one) && accepted.contains(&two));
+    engine.shutdown().await;
 }
 
 #[tokio::test]
