@@ -1270,10 +1270,20 @@ fn message_block_html(
         ));
     }
     if let Some(failure) = failure {
-        html.push_str(&format!(
-            "<div class=\"border-t border-line px-3 py-2 text-sm text-bad\">{}</div>",
-            escape(failure)
-        ));
+        // Closed, the reason is its first line on one truncated row: a
+        // reason can list every session of a long tree. Open, all of it.
+        if expanded {
+            html.push_str(&format!(
+                "<div class=\"border-t border-line px-3 py-2 text-sm text-bad whitespace-pre-wrap break-words\" data-message-failure>{}</div>",
+                escape(failure)
+            ));
+        } else {
+            let first = failure.lines().next().unwrap_or_default();
+            html.push_str(&format!(
+                "<div class=\"truncate border-t border-line px-3 py-2 text-sm text-bad\" data-message-failure>{}</div>",
+                escape(first)
+            ));
+        }
     }
     html.push_str("</div>");
     html
@@ -3432,6 +3442,23 @@ mod tests {
     };
 
     use super::{Delegate, Expanded, TranscriptView, child_html, item_html, item_key, tool_html};
+
+    #[test]
+    fn a_long_send_failure_shows_one_line_until_opened() {
+        let block = cookie_agent_client_state::rows::MessageBlock {
+            sent: true,
+            peer: None,
+            label: "to nobody".to_owned(),
+            text: "hello".to_owned(),
+        };
+        let failure = "no such session `x`; candidates:\n- a_1\n- b_2";
+        let toggle = super::MessageToggle::Tool("call");
+        let closed = super::message_block_html(&block, &toggle, false, "", Some(failure));
+        assert!(closed.contains("no such session `x`; candidates:"));
+        assert!(!closed.contains("b_2"));
+        let open = super::message_block_html(&block, &toggle, true, "", Some(failure));
+        assert!(open.contains("b_2"));
+    }
 
     /// The fold that starts the test replies' first block.
     const FIRST_FOLD: cookie_agent_client_state::transcript_mode::WorkKey =
