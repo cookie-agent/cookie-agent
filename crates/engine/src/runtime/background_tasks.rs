@@ -180,6 +180,28 @@ fn duration_text(seconds: i64) -> String {
     }
 }
 
+/// A background call's argument as a compact single-line label.
+fn short_background_display(display: &str) -> String {
+    display
+        .chars()
+        .take(120)
+        .map(|ch| match ch {
+            '\n' | '\r' => ' ',
+            ch => ch,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn background_display_arguments_are_single_line_and_keep_at_most_120_characters() {
+    let input = format!("line one\n{}", "é".repeat(200));
+    let label = short_background_display(&input);
+    assert_eq!(label.chars().count(), 120);
+    assert!(label.starts_with("line one é"));
+    assert!(!label.contains('\n'));
+}
+
 /// The job ID of the background call that came from `tool_call_id`.
 pub(crate) fn job_id(tool_call_id: ToolCallId) -> String {
     let hex = tool_call_id.to_string().replace('-', "");
@@ -480,6 +502,72 @@ impl Engine {
         calls.extend(self.acp_background_calls(session));
         calls.sort_by_key(|call| call.detached_at);
         calls
+    }
+
+    /// The client panel's running-call list, with capture counts for the
+    /// model. Only look up captures for calls owned by this session.
+    pub(crate) fn list_background_text(&self, session: SessionId) -> String {
+        use std::fmt::Write as _;
+
+        let calls = self.background_calls(session);
+        if calls.is_empty() {
+            return "Nothing is running in the background.".to_owned();
+        }
+        let captures = self
+            .inner
+            .background
+            .jobs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter_map(|(id, job)| {
+                if job.session != session || job.ended.is_cancelled() {
+                    return None;
+                }
+                Some((*id, job.capture.clone()?))
+            })
+            .collect::<std::collections::HashMap<_, _>>();
+        let now = jiff::Timestamp::now();
+        let mut output = format!("{} running in the background:\n", calls.len());
+        let mut has_agent_task = false;
+        for call in calls {
+            let is_turn = !call.agent_task && call.job != job_id(call.tool_call_id);
+            let elapsed = duration_text(now.as_second() - call.started_at.as_second());
+            let state = if is_turn { "turn running" } else { "running" };
+            let _ = write!(output, "- {} · {}", call.job, call.tool);
+            if let Some(display) = call
+                .display
+                .as_deref()
+                .filter(|display| !display.is_empty())
+            {
+                let display = short_background_display(display);
+                let _ = write!(output, " · `{display}`");
+            }
+            let _ = write!(output, " · {state} {elapsed}");
+            if call.agent_task || (is_turn && call.tool == "subagent") {
+                output.push_str(" · managed by the ACP harness");
+                has_agent_task |= call.agent_task;
+            } else if !is_turn {
+                output.push_str(match call.by {
+                    BackgroundActor::Model => " · backgrounded by you",
+                    BackgroundActor::User => " · moved to the background by the user",
+                });
+            }
+            if !is_turn
+                && !call.agent_task
+                && let Some(counts) = captures
+                    .get(&call.tool_call_id)
+                    .and_then(OutputCapture::live_line_counts)
+            {
+                let _ = write!(output, " · output so far: {counts}");
+            }
+            output.push('\n');
+        }
+        output.push_str("Read output with `read_artifact(artifact=\"<job>\")`; stop one with `stop_background(job=\"<job or subagent>\")`.");
+        if has_agent_task {
+            output.push_str(" Use the ACP harness's own tools to read or stop its commands.");
+        }
+        output
     }
 
     /// The turns `session`'s direct children are running on their own: every

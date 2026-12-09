@@ -382,6 +382,21 @@ impl OutputCapture {
         )
     }
 
+    /// The line counts so far, without opening or paging the capture files.
+    pub(super) fn live_line_counts(&self) -> Option<String> {
+        let state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        (!state.finalized).then(|| {
+            super::stream_pages::line_counts(state.channels.iter().map(|channel| {
+                let lines =
+                    channel.newlines + u64::from(channel.bytes > 0 && !channel.ends_with_newline);
+                (
+                    channel.name.as_deref(),
+                    usize::try_from(lines).unwrap_or(usize::MAX),
+                )
+            }))
+        })
+    }
+
     /// The declared stream names, in order; `None` for single output.
     pub(crate) fn stream_names(&self) -> Vec<Option<String>> {
         self.0.declaration.channels()

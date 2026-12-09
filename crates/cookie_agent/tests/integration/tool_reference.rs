@@ -55,6 +55,9 @@ fn documented_specs() -> Vec<ToolSpec> {
 /// When the engine publishes a tool, beyond a visible permission.
 fn availability(name: &str) -> Option<&'static str> {
     Some(match name {
+        "list_background" | "stop_background" => {
+            "Only while the model can see a tool that can run in the background."
+        }
         "skill" => "Only when at least one skill is visible to the session.",
         "tool_search" => {
             "Only when a tool is deferred: when an MCP or plugin tool, or a tool of a \

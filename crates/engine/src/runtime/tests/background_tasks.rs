@@ -378,6 +378,9 @@ async fn a_job_snapshot_and_window_without_a_stream_read_both_streams() {
             .contains("[stdout]\n3: three\n\n[stderr]\n1: warning")
     );
     assert!(last.output.contains("stdout 3 lines, stderr 1 line"));
+    let listed = engine.list_background_text(run.session_id);
+    assert!(listed.contains(&job));
+    assert!(listed.contains("stdout 3 lines, stderr 1 line"));
     assert_eq!(last.streams.unwrap().len(), 2);
     let partial = read(Some(LineRequest::new(Some(2), Some(1)).unwrap()))
         .await
@@ -402,6 +405,7 @@ async fn a_job_snapshot_and_window_without_a_stream_read_both_streams() {
         .await
         .unwrap();
     assert!(!ended.running);
+    assert!(!engine.list_background_text(run.session_id).contains(&job));
     assert!(ended.output.contains("3: three\n\n[stderr]\n1: warning"));
 }
 
@@ -561,7 +565,7 @@ async fn a_background_call_is_what_its_session_waits_on_until_it_reports() {
 }
 
 #[tokio::test]
-async fn stop_background_is_published_only_next_to_a_background_capable_tool() {
+async fn background_tools_are_published_only_next_to_a_background_capable_tool() {
     // The agent grants the `job` tool's `bash` permission; no request is sent.
     let (endpoint, _responses, _captured) = scripted_channel_server(0).await;
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(&endpoint, JOB_AGENT);
@@ -596,7 +600,10 @@ async fn stop_background_is_published_only_next_to_a_background_capable_tool() {
             .expect("published tools")
             .tools
     };
-    assert!(!published(&fixture).contains_key("stop_background"));
+    let without_background = published(&fixture);
+    for name in ["list_background", "stop_background"] {
+        assert!(!without_background.contains_key(name));
+    }
     fixture.engine.register_tool_provider(
         crate::ToolLayer::Local,
         Arc::new(JobProvider {
@@ -604,8 +611,13 @@ async fn stop_background_is_published_only_next_to_a_background_capable_tool() {
         }),
     );
     let tools = published(&fixture);
-    assert!(tools.contains_key("stop_background"));
-    assert_eq!(tools["stop_background"].spec.permission_name, None);
+    for name in ["list_background", "stop_background"] {
+        assert_eq!(tools[name].spec.permission_name, None);
+    }
+    assert_eq!(
+        tools["list_background"].spec.concurrency,
+        cookie_agent_runtime_api::ToolConcurrency::Parallel
+    );
     fixture.engine.shutdown().await;
 }
 
@@ -655,6 +667,12 @@ async fn the_user_moves_a_running_call_to_the_background() {
     let listed = run.fixture.engine.background_calls(run.session_id);
     assert_eq!(listed[0].by, cookie_agent_protocol::BackgroundActor::User);
     assert_eq!(listed[0].display.as_deref(), Some("finish"));
+    assert!(
+        run.fixture
+            .engine
+            .list_background_text(run.session_id)
+            .contains("moved to the background by the user")
+    );
     run.control.release.notify_one();
     await_projection(
         &run.fixture.engine,

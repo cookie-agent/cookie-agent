@@ -1328,11 +1328,17 @@ async fn background_bash_returns_at_once_and_reports_when_it_exits() {
     let fixture = Fixture::new().await;
     fixture.server.enqueue(MockResponse::Sse(tool_response(
         "bash",
-        r#"{"command":"sleep 2; echo background-done; echo background-err >&2","background":true}"#,
+        r#"{"command":"until [ -f .release-background-job ]; do sleep 0.05; done; echo background-done; echo background-err >&2","background":true}"#,
     )));
     fixture
         .server
+        .enqueue(MockResponse::Sse(tool_response("list_background", "{}")));
+    fixture
+        .server
         .enqueue(MockResponse::Sse(final_response("started")));
+    fixture
+        .server
+        .enqueue(MockResponse::Sse(tool_response("list_background", "{}")));
     fixture
         .server
         .enqueue(MockResponse::Sse(final_response("noted")));
@@ -1341,14 +1347,13 @@ async fn background_bash_returns_at_once_and_reports_when_it_exits() {
     args.allowed_tools = vec![AllowedTool::Action(
         cookie_agent_protocol::PermissionAction::BASH,
     )];
-    let started = Instant::now();
     let run = fixture.run(args, "").await;
     assert_eq!(run.code, 0, "{}", run.stderr);
     let session_id: SessionId = serde_json::from_value(
         parse_json_lines(&run.stdout).last().expect("summary")["session_id"].clone(),
     )
     .expect("session ID");
-    // The run finished while the job still sleeps.
+    // The run finished while the job still waits for its release file.
     let (replay, _live) = fixture
         .engine
         .subscribe(session_id, None)
@@ -1360,7 +1365,8 @@ async fn background_bash_returns_at_once_and_reports_when_it_exits() {
             .iter()
             .any(|event| matches!(event.payload, EventPayload::ProducerMessageAccepted { .. }))
     );
-    let start_request = fixture.server.requests().pop().expect("second request");
+    let requests = fixture.server.requests();
+    let start_request = &requests[1];
     let job = start_request
         .split_once("Started in the background as job ")
         .and_then(|(_, rest)| rest.split_once('.'))
@@ -1372,9 +1378,20 @@ async fn background_bash_returns_at_once_and_reports_when_it_exits() {
         "start result names the process: {start_request}"
     );
 
+    assert!(
+        requests[2].contains(&format!("{job} · bash")),
+        "{}",
+        requests[2]
+    );
+    assert!(
+        requests[2].contains("backgrounded by you"),
+        "{}",
+        requests[2]
+    );
+    fs::write(fixture.workspace.join(".release-background-job"), "").unwrap();
+
     // The report wraps what the foreground result would have said.
     let (body, retained) = wait_for_background_report(&fixture.engine, session_id).await;
-    assert!(started.elapsed() >= Duration::from_secs(2));
     assert!(
         body.starts_with(&format!(
             "<background_result job=\"{job}\" tool=\"bash\" status=\"completed\">\n"
@@ -1392,10 +1409,14 @@ async fn background_bash_returns_at_once_and_reports_when_it_exits() {
     // The report wakes the finished session for one more turn.
     fixture
         .server
-        .await_requests(3, "the report never woke the session")
+        .await_requests(5, "the report never woke the session and ran the listing")
         .await;
     let woken = fixture.server.requests().pop().expect("woken request");
     assert!(woken.contains(r#"status=\"completed\""#), "{woken}");
+    assert!(
+        woken.contains("Nothing is running in the background."),
+        "{woken}"
+    );
     fixture.shutdown().await;
 }
 

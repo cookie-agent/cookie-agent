@@ -1,6 +1,6 @@
 # Reading every stream, and listing background calls
 
-Status: **phase 1 implemented** (2026-12-08); phase 2 pending.
+Status: **implemented** (2026-12-08).
 The user's decisions are in [section 8](#8-decisions).
 
 Builds on [tool output streams](tool-output-streams.md),
@@ -250,3 +250,7 @@ Decided by the user on 2026-12-08.
 - The client `artifact.read` route takes a digest and a byte range, not a
   `stream` argument. It stays unchanged: clients select a stream by reading
   its digest from the manifest.
+- `list_background` cuts display arguments at 120 characters as specified.
+  The existing no-window job snapshot does not have this cap; it stays
+  unchanged. ACP commands are labeled as harness-owned, with a reminder
+  to use the harness's tools for their output and cancellation.

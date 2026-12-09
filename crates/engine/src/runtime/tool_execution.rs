@@ -1482,12 +1482,16 @@ impl Engine {
                 tool.source.provider.provider_id() != crate::base_tools::LOADER_PROVIDER_ID
             });
         }
-        // `stop_background` only makes sense next to a tool that can run in
-        // the background.
+        // The base-layer background tools are offered only alongside a
+        // tool that can run in the background.
         if !composition.tools.iter().any(|tool| tool.spec.background) {
             composition.tools.retain(|tool| {
                 tool.source.attachment.is_some()
-                    || tool.spec.name != crate::base_tools::STOP_BACKGROUND_TOOL
+                    || !matches!(
+                        tool.spec.name.as_str(),
+                        crate::base_tools::LIST_BACKGROUND_TOOL
+                            | crate::base_tools::STOP_BACKGROUND_TOOL
+                    )
             });
         }
         Ok(composition)

@@ -62,7 +62,7 @@ impl StopBackgroundTool {
     /// The group this provider's tools are announced under when deferred.
     pub const GROUP: cookie_agent_runtime_api::ToolGroup = cookie_agent_runtime_api::ToolGroup::new(
         "background",
-        "Calls running in the background, and stopping them.",
+        "List and stop calls running in the background.",
     );
 }
 #[async_trait]

@@ -42,6 +42,7 @@ block under the system prompt in the TUI transcript.
 | [`goal_create`](#goal_create) | *none* |
 | [`goal_update`](#goal_update) | *none* |
 | [`read_artifact`](#read_artifact) | *none* |
+| [`list_background`](#list_background) | *none* |
 | [`stop_background`](#stop_background) | *none* |
 | [`tool_search`](#tool_search) | *none* |
 | [`tool_call`](#tool_call) | *none* |
@@ -735,6 +736,12 @@ spec](../specs/background-tools.md) describes:
   call reports only after its immediate result is committed; a revert past
   the call, deleting its session, or the daemon stopping kills it without a
   report.
+- **Finding running calls.** `list_background` takes no arguments and lists
+  the calling session's running jobs and subagent turns, oldest first, just
+  like the client's background panel. It includes IDs, time running, and
+  line counts for jobs with a live capture. An ACP harness's own work is
+  marked as such. Ended calls are not listed. The tool needs no permission
+  and is published under the same rule as `stop_background`.
 - **Stopping.** `stop_background` (`job`) stops a background call of the
   session tree and returns once it has ended; it needs no permission and is
   published only while a background-capable tool is. A user stops one with
@@ -753,6 +760,33 @@ spec](../specs/background-tools.md) describes:
   waiting on ends cancelled with the detach note, and the subagent reports
   its turn as if the call had been moved to the background.
 
+### `list_background`
+
+<!-- generated: tool list_background -->
+
+```text
+list_background()
+```
+
+Description sent to the model:
+
+```text
+List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` and stop one with `stop_background`, by that ID.
+```
+
+Only while the model can see a tool that can run in the background.
+
+??? note "Parameters JSON Schema"
+
+    ```json
+    {
+      "additionalProperties": false,
+      "type": "object"
+    }
+    ```
+
+<!-- /generated -->
+
 ### `stop_background`
 
 <!-- generated: tool stop_background -->
@@ -766,6 +800,8 @@ Description sent to the model:
 ```text
 Stop a call running in the background. It returns once the call has ended; its <background_result> still arrives, with status "stopped" and the output it produced. Given a subagent's session ID, it cancels the turn the subagent is running; its <subagent_report> follows with status "cancelled", and the subagent can still be messaged or resumed.
 ```
+
+Only while the model can see a tool that can run in the background.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1100,7 +1136,7 @@ tools instead of in the system prompt.
 | `agents` | [`list_agents`](#list_agents) | yes | The agents this session can delegate to or schedule, and what each is for. |
 | `artifacts` | [`read_artifact`](#read_artifact) | no | Tool output too large for the conversation, kept aside and read back by range. |
 | `assets` | [`asset_write`](#asset_write), [`asset_read`](#asset_read), [`asset_list`](#asset_list), [`asset_delete`](#asset_delete), [`share_link`](#share_link) | yes | Assets: files you give the user, such as charts, diagrams, HTML pages, and reports, shown in the conversation and kept for this session or the project. |
-| `background` | [`stop_background`](#stop_background) | no | Calls running in the background, and stopping them. |
+| `background` | [`list_background`](#list_background), [`stop_background`](#stop_background) | no | List and stop calls running in the background. |
 | `coding` | [`read`](#read), [`write`](#write), [`edit`](#edit), [`bash`](#bash) | no | The workspace: reading, writing, and editing files, and running shell commands. |
 | `cron` | [`cron_create`](#cron_create), [`cron_list`](#cron_list), [`cron_update`](#cron_update), [`cron_delete`](#cron_delete), [`cron_run`](#cron_run) | yes | Scheduled prompts: run a prompt once after a delay or on a cron schedule, in this session, a subagent's, or a new session. |
 | `delegation` | [`delegate_subagent`](#delegate_subagent), [`read_subagent_result`](#read_subagent_result) | no | Subagents: hand a focused task to another agent, and collect its result. |

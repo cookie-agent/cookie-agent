@@ -85,6 +85,16 @@ async fn running_subagent_result_is_empty_waits_and_stop_background_stops_its_tu
             .any(|call| call.job == handle && call.tool == "delegate_subagent"),
         "{calls:?}"
     );
+    let listed = fixture.engine.list_background_text(parent.session_id);
+    assert!(listed.lines().any(|line| line.contains(&handle)
+        && line.contains("delegate_subagent")
+        && line.contains("turn running")));
+    assert!(
+        !fixture
+            .engine
+            .list_background_text(child_session_id)
+            .contains(&handle)
+    );
     // The parent waits on that turn; the child, on nothing of its own.
     await_upserted(
         &mut changes,

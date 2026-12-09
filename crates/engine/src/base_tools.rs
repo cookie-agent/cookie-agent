@@ -14,6 +14,7 @@ use crate::{Engine, EngineError, ToolLayer, ToolProvider, ToolSpec};
 
 pub(crate) mod delegate;
 mod goal;
+mod list_background;
 pub(crate) mod loader;
 mod message;
 mod read_artifact;
@@ -22,6 +23,8 @@ mod stop_background;
 
 use delegate::DelegateToolProvider;
 use goal::GoalTools;
+use list_background::ListBackgroundTool;
+pub(crate) use list_background::TOOL_NAME as LIST_BACKGROUND_TOOL;
 use loader::LoaderTools;
 use message::MessageToolProvider;
 use read_artifact::ReadArtifactTool;
@@ -78,12 +81,13 @@ pub(crate) fn markdown_display(
 impl Engine {
     /// Registers the base layer's providers, in composition order.
     pub(crate) fn register_base_layer(&self) -> Result<(), EngineError> {
-        let providers: [Arc<dyn ToolProvider>; 7] = [
+        let providers: [Arc<dyn ToolProvider>; 8] = [
             Arc::new(DelegateToolProvider::new(self.clone())),
             Arc::new(MessageToolProvider::new(self.clone())),
             Arc::new(SkillTool::new(self.clone())),
             Arc::new(ReadArtifactTool::new(self.clone())),
             Arc::new(GoalTools::new(self.clone())),
+            Arc::new(ListBackgroundTool::new(self.clone())),
             Arc::new(StopBackgroundTool::new(self.clone())),
             Arc::new(LoaderTools::new(self.clone())),
         ];
@@ -123,6 +127,7 @@ pub fn base_layer_tool_specs(delegate_target: &str) -> Vec<ToolSpec> {
     specs.push(GoalTools::set_spec());
     specs.push(GoalTools::update_spec());
     specs.push(ReadArtifactTool::spec());
+    specs.push(ListBackgroundTool::spec());
     specs.push(StopBackgroundTool::spec());
     specs.push(LoaderTools::search_spec());
     specs.push(LoaderTools::call_spec());
@@ -164,7 +169,7 @@ pub fn builtin_tool_groups(
         ),
         (
             StopBackgroundTool::GROUP,
-            names(vec![StopBackgroundTool::spec()]),
+            names(vec![ListBackgroundTool::spec(), StopBackgroundTool::spec()]),
         ),
         (
             crate::memory_tools::MemoryTools::GROUP,
