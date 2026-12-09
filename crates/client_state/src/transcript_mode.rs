@@ -1063,7 +1063,7 @@ impl FoldPlan {
                     }
                     _ => wakes.push((item.id(), position)),
                 }
-            } else if wake_row(item) {
+            } else if wake_row(state, item) {
                 // A message ends a stretch unless a quiet run may follow it.
                 match stretch.take() {
                     Some(building) if building.quiet => {
@@ -1535,11 +1535,26 @@ fn quiet_runs(state: &SessionState) -> std::collections::HashSet<cookie_agent_pr
         .collect()
 }
 
-/// Whether `item` is a message that may have woken a run: a producer's
-/// message, such as a background result, a subagent's report, an agent's
-/// mail, or a cron job's or a webhook's, never the user's.
-fn wake_row(item: &TranscriptItem) -> bool {
-    matches!(item, TranscriptItem::ProducerMessage { .. })
+/// Whether `item` is a message that may have woken a run, which a quiet
+/// wake-up's fold takes in: a producer's message, such as a background
+/// result, a subagent's report, or a cron job's or a webhook's; never the
+/// user's, nor another agent's mail, which shows as a bubble or a block of
+/// its own and ends the fold before it.
+fn wake_row(state: &SessionState, item: &TranscriptItem) -> bool {
+    match item {
+        // Another agent's mail is a bubble or a block, whoever sent it.
+        TranscriptItem::ProducerMessage {
+            producer_owner: ProducerOwner::Agent { .. },
+            ..
+        } => false,
+        TranscriptItem::ProducerMessage {
+            producer_owner,
+            summary,
+            ..
+        } => crate::rows::producer_bubble(producer_owner, summary.as_deref(), state.parent_session)
+            .is_none(),
+        _ => false,
+    }
 }
 
 fn background_row(item: &TranscriptItem) -> bool {

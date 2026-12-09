@@ -40,7 +40,8 @@ not a `[transcript]` table.
   to the note (in both modes); in this mode it folds into the work
   (`· no reply`), and silent runs with the messages that woke them, such as
   background results and subagent reports, fold into one row
-  (`▸ 3 quiet wake-ups · 2m 4s`).
+  (`▸ 3 quiet wake-ups · 2m 4s`); another agent's message never folds and
+  splits the row.
 - **`full`** shows every thinking block and tool call.
 
 `/transcript reduced`, `/transcript full`, and Ctrl-O change the mode in the
