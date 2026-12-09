@@ -222,6 +222,10 @@ pub struct Workspace {
     pub sent: Trigger,
     pub sessions: RwSignal<Vec<SessionMeta>>,
     pub selected: RwSignal<Option<SessionId>>,
+    /// The finished unread session opened in Chat, for list ordering only.
+    pub held_unread: RwSignal<Option<SessionId>>,
+    /// An open whose tree the page must locate by asking the daemon.
+    opening_tree: StoredValue<Option<tree::OpeningTree>>,
     /// Composing a session that does not exist yet: the first message
     /// creates it.
     pub new_session: RwSignal<bool>,
@@ -762,6 +766,8 @@ impl Workspace {
             sent: Trigger::new(),
             sessions: RwSignal::new(Vec::new()),
             selected,
+            held_unread: RwSignal::new(None),
+            opening_tree: StoredValue::new(None),
             new_session: RwSignal::new(true),
             lists_attachments: RwSignal::new(false),
             selection: RwSignal::new(crate::cards::Selection::global_only()),
@@ -1937,6 +1943,8 @@ impl Workspace {
         self.draft_error.set(None);
         self.poll_runtimes();
         self.new_session.set(true);
+        self.clear_unread_hold();
+        self.opening_tree.set_value(None);
         self.selected.set(None);
         self.tree_root.set(None);
         self.live_metas.set(HashMap::new());
@@ -1958,6 +1966,7 @@ impl Workspace {
     /// Opens `session_id`: classifies who owns it, subscribes it, and reads
     /// its approvals and permission mode.
     pub fn open_session(self, session_id: SessionId) {
+        let capture_unread = self.hold_opened_unread(session_id);
         self.new_session.set(false);
         self.selected.set(Some(session_id));
         self.follow_composer_slot();
@@ -1971,7 +1980,7 @@ impl Workspace {
         let connection = self.connection.get_value();
         // A root still being asked for is recorded once the daemon
         // answers, rather than as the tree shown before.
-        if let Some(root) = self.locate_tree(session_id) {
+        if let Some(root) = self.locate_tree(session_id, generation, capture_unread) {
             self.note_viewed(root);
         }
         let owned = self.owned(session_id);

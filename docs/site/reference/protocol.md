@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.1.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.2.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.1.0",
+    "protocol_version": "3.2.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.1.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.2.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -2199,7 +2199,7 @@ notification methods they do not know.
 
 | `change` | Fields | Sent when |
 |---|---|---|
-| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`, since 1.101.0), what waits for its model (`queue`, since 3.1.0), or whether it is unread (`unread`, since 1.51.0) change |
+| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`, since 1.101.0), what waits for its model (`queue`, since 3.1.0), when it last got input from the user or direct parent (`last_incoming_message`, since 3.2.0), or whether it is unread (`unread`, since 1.51.0) change |
 | `removed` | `session_id` | A revert deleted a delegated session, or `session.delete` deleted a session of a tree; the connection's subscription to it has ended |
 | `approvals_changed` | `root_session_id`, `session_id` | An approval in any session of the tree was requested, escalated, decided, or cancelled; `approval.list` for the root shows the result |
 | `permission_mode_changed` | `root_session_id`, `mode`, `changed_by` | `session.permission.set_mode` changed the tree's mode; `changed_by` is the caller's origin |

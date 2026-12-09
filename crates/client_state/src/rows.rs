@@ -527,19 +527,67 @@ pub fn listed_first(session: &SessionMeta) -> bool {
     session.pinned || session_is_active(session)
 }
 
-/// Orders a session list: the pinned sessions, then the active ones
-/// ([`session_is_active`]) not pinned, then the rest, each group newest
-/// [`created_at`] first. Nothing but starting or ending work moves a
-/// session, so a list keeps its order while the user reads it; sessions
-/// that tie keep their order. It knows nothing of how a list is grouped,
-/// so a client orders each group (each project's sessions, say) on its
-/// own. The sessions may be held or borrowed: a client orders references
-/// to the ones it lists without copying them.
+/// The three groups of a session list, in display order.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SessionSortGroup {
+    Pinned,
+    Attention,
+    History,
+}
+
+fn session_finished(session: &SessionMeta) -> bool {
+    use cookie_agent_protocol::SessionStatus;
+    matches!(
+        session.status,
+        SessionStatus::Completed
+            | SessionStatus::Failed
+            | SessionStatus::Cancelled
+            | SessionStatus::Interrupted
+    )
+}
+
+/// Whether a session opened now may keep its finished-unread priority in
+/// this view after it is marked read.
+pub fn is_unread_finished(session: &SessionMeta) -> bool {
+    session.unread && session_finished(session)
+}
+
+/// The incoming message that orders a session near the top of a list. With
+/// no recorded message we use creation, never a newer output or tool event.
+pub fn message_sort_time(session: &SessionMeta) -> jiff::Timestamp {
+    session
+        .last_incoming_message
+        .unwrap_or_else(|| created_at(session))
+}
+
+/// The group and newest-first timestamp for a session, within its list or
+/// among its siblings. `held_unread` identifies the unread finished session a
+/// view opened: going read must not demote it until the view leaves it.
+pub fn session_sort_key(
+    session: &SessionMeta,
+    held_unread: Option<cookie_agent_protocol::SessionId>,
+) -> (SessionSortGroup, std::cmp::Reverse<jiff::Timestamp>) {
+    let group = if session.pinned {
+        SessionSortGroup::Pinned
+    } else if session_is_active(session)
+        || (session_finished(session)
+            && (session.unread || held_unread == Some(session.session_id)))
+    {
+        SessionSortGroup::Attention
+    } else {
+        SessionSortGroup::History
+    };
+    let at = match group {
+        SessionSortGroup::Pinned | SessionSortGroup::Attention => message_sort_time(session),
+        SessionSortGroup::History => session.last_activity,
+    };
+    (group, std::cmp::Reverse(at))
+}
+
+/// Orders a session list with no view-local unread hold. Ties keep their
+/// input order. The sessions may be held or borrowed.
 pub fn order_sessions<S: std::borrow::Borrow<SessionMeta>>(sessions: &mut [S]) {
-    sessions.sort_by_key(|session| {
-        let session = session.borrow();
-        (!session.pinned, order_key(session))
-    });
+    sessions.sort_by_key(|session| session_sort_key(session.borrow(), None));
 }
 
 /// When a session was created: the time its UUIDv7 id carries, else, for
@@ -556,23 +604,21 @@ pub fn created_at(session: &SessionMeta) -> jiff::Timestamp {
         .unwrap_or(session.last_activity)
 }
 
-/// Where a session sorts among its unpinned siblings: active first, then
-/// newest created first.
-pub fn order_key(session: &SessionMeta) -> (bool, std::cmp::Reverse<jiff::Timestamp>) {
-    (
-        !session_is_active(session),
-        std::cmp::Reverse(created_at(session)),
-    )
+/// Orders siblings at every depth using the session list's groups. The
+/// root keeps its place.
+pub fn order_tree(tree: &mut cookie_agent_protocol::SessionTree) {
+    order_tree_with_hold(tree, None);
 }
 
-/// Orders a session tree's subagents as [`order_sessions`] orders a list,
-/// under each session at every depth: the active ones first (running, held,
-/// or waiting on a producer), then the rest, each group newest
-/// [`created_at`] first. The root keeps its place.
-pub fn order_tree(tree: &mut cookie_agent_protocol::SessionTree) {
-    tree.children.sort_by_key(|child| order_key(&child.session));
+/// [`order_tree`] with a view-local hold on a finished session it opened unread.
+pub fn order_tree_with_hold(
+    tree: &mut cookie_agent_protocol::SessionTree,
+    held_unread: Option<cookie_agent_protocol::SessionId>,
+) {
+    tree.children
+        .sort_by_key(|child| session_sort_key(&child.session, held_unread));
     for child in &mut tree.children {
-        order_tree(child);
+        order_tree_with_hold(child, held_unread);
     }
 }
 
@@ -987,20 +1033,67 @@ mod tests {
     }
 
     #[test]
-    fn a_session_keeps_its_place_by_when_it_was_created() {
-        // Both run; the user wrote to `busy` last and it produced output
-        // since, but `asked` was created later, so `asked` stays first.
-        let mut busy = session("busy", "running", "2026-10-20T09:00:00Z");
+    fn attention_uses_incoming_messages_not_output_or_outgoing_delegation() {
+        // The newer output and outgoing delegation on `busy` don't count.
+        let mut busy = session("busy", "running", "2026-10-20T08:00:00Z");
+        busy.last_incoming_message = Some("2026-10-20T09:00:00Z".parse().unwrap());
         busy.last_agent_activity = Some("2026-10-20T12:00:00Z".parse().unwrap());
         busy.last_activity = "2026-10-20T12:30:00Z".parse().unwrap();
-        let asked = session("asked", "running", "2026-10-20T10:00:00Z");
-        let mut sessions = vec![busy, asked];
+        let mut unread = session("unread", "completed", "2026-10-20T07:00:00Z");
+        unread.unread = true;
+        unread.last_incoming_message = Some("2026-10-20T11:00:00Z".parse().unwrap());
+        let mut unknown = session("unknown", "running", "2026-10-20T10:00:00Z");
+        unknown.last_activity = "2026-10-20T13:00:00Z".parse().unwrap();
+        let read = session("read", "completed", "2026-10-20T14:00:00Z");
+        let mut sessions = vec![busy, read, unknown, unread];
         order_sessions(&mut sessions);
-        let names = sessions
+        assert_eq!(names(&sessions), ["unread", "unknown", "busy", "read"]);
+    }
+
+    #[test]
+    fn an_opened_unread_result_keeps_attention_until_the_view_leaves() {
+        let mut result = session("result", "completed", "2026-10-20T08:00:00Z");
+        result.last_incoming_message = Some("2026-10-20T09:00:00Z".parse().unwrap());
+        result.last_activity = "2026-10-20T12:30:00Z".parse().unwrap();
+        result.unread = true;
+        assert!(is_unread_finished(&result));
+        let before_open = session_sort_key(&result, None);
+        result.unread = false;
+        assert!(!is_unread_finished(&result));
+        assert_eq!(
+            session_sort_key(&result, Some(result.session_id)),
+            before_open
+        );
+        assert_eq!(
+            session_sort_key(&result, None),
+            (
+                SessionSortGroup::History,
+                std::cmp::Reverse(result.last_activity)
+            )
+        );
+    }
+
+    #[test]
+    fn pins_ignore_state_and_history_uses_the_last_event() {
+        let mut pinned = session("pin", "completed", "2026-10-20T07:00:00Z");
+        pinned.pinned = true;
+        pinned.last_incoming_message = Some("2026-10-20T11:00:00Z".parse().unwrap());
+        let mut running_pin = session("running pin", "running", "2026-10-20T10:00:00Z");
+        running_pin.pinned = true;
+        running_pin.last_activity = "2026-10-20T12:30:00Z".parse().unwrap();
+        let mut old = session("old", "completed", "2026-10-20T06:00:00Z");
+        old.last_activity = "2026-10-20T14:00:00Z".parse().unwrap();
+        let recent = session("recent", "completed", "2026-10-20T13:00:00Z");
+        let mut sessions = vec![running_pin, old, recent, pinned];
+        order_sessions(&mut sessions);
+        assert_eq!(names(&sessions), ["pin", "running pin", "old", "recent"]);
+    }
+
+    fn names(sessions: &[SessionMeta]) -> Vec<&str> {
+        sessions
             .iter()
-            .map(|session| session.short_id.as_deref().unwrap_or_default())
-            .collect::<Vec<_>>();
-        assert_eq!(names, ["asked", "busy"]);
+            .map(|session| session.short_id.as_deref().unwrap())
+            .collect()
     }
 
     #[test]

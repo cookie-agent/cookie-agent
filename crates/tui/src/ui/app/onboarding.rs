@@ -730,6 +730,9 @@ impl App {
         };
         self.new_session_draft =
             self.draft_selection_for_preset(self.selected_preset.as_deref(), Some(&agent));
+        if self.new_session_draft.is_some() {
+            self.clear_unread_sort_hold();
+        }
         self.modal = Modal::None;
         self.status = format!("New session on {agent}: type the first message.");
     }

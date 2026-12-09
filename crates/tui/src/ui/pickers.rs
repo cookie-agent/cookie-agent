@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use cookie_agent_client_state::rows::{SessionSortGroup, session_sort_key};
 use cookie_agent_protocol::{
     AgentDescriptor, AvailableModelDescriptor, ModelSelection, ProviderDescriptor, SessionId,
     SessionMeta, SessionTree,
@@ -143,7 +144,10 @@ pub(crate) fn session_matches(session: &SessionMeta, query: &str) -> bool {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum SessionSearchRow {
-    Header(String),
+    Header {
+        group: SessionSortGroup,
+        day: SessionSearchDay,
+    },
     Session {
         session_id: SessionId,
         label: String,
@@ -156,20 +160,42 @@ pub(crate) enum SessionSearchRow {
 impl SessionSearchRow {
     pub(crate) fn session_id(&self) -> Option<SessionId> {
         match self {
-            Self::Header(_) => None,
+            Self::Header { .. } => None,
             Self::Session { session_id, .. } => Some(*session_id),
         }
     }
 }
 
-/// Search sessions by title and group matching rows by their local activity day.
-/// Callers pass the sessions the picker may offer (root sessions only).
-/// The picker's rows: the pinned sessions first under a header of their
-/// own, then day headers over the rest, each newest first. With
-/// `homes` (the picker lists every directory's sessions) each row also names
-/// its session's directory, under the home of its runtime (`~/…`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SessionSearchDay {
+    Today,
+    Yesterday,
+    Date(Date),
+}
+
+impl SessionSearchDay {
+    pub(crate) fn heading(self, group: SessionSortGroup) -> String {
+        let group = match group {
+            SessionSortGroup::Pinned => "Pinned",
+            SessionSortGroup::Attention => "Attention",
+            SessionSortGroup::History => "History",
+        };
+        let day = match self {
+            Self::Today => "Today".to_owned(),
+            Self::Yesterday => "Yesterday".to_owned(),
+            Self::Date(date) => date.strftime("%b %-d").to_string(),
+        };
+        format!("{group} · {day}")
+    }
+}
+
+/// Search root sessions by title, using the shared order and its timestamps
+/// for local-day headings within each priority group. With `homes` (the
+/// picker lists every directory's sessions), each row also names its
+/// session's directory under the home of its runtime (`~/…`).
 pub(crate) fn session_search_rows<'a>(
     sessions: impl IntoIterator<Item = &'a SessionMeta>,
+    held_unread: Option<SessionId>,
     query: &str,
     now: Timestamp,
     time_zone: &TimeZone,
@@ -181,30 +207,24 @@ pub(crate) fn session_search_rows<'a>(
     let mut sessions = sessions
         .into_iter()
         .filter(|session| session_matches(session, query))
+        .map(|session| (session_sort_key(session, held_unread), session))
         .collect::<Vec<_>>();
-    // Pinned first, then newest created first, so a busy session keeps
-    // its place.
-    sessions.sort_by_key(|session| {
-        (
-            !session.pinned,
-            std::cmp::Reverse(cookie_agent_client_state::rows::created_at(session)),
-        )
-    });
+    sessions.sort_by_key(|(key, _)| *key);
 
     let mut rows = Vec::new();
-    let mut current_date = None;
-    if sessions.first().is_some_and(|session| session.pinned) {
-        rows.push(SessionSearchRow::Header(PINNED_HEADER.to_owned()));
-    }
-    for session in sessions {
-        let date = cookie_agent_client_state::rows::created_at(session)
-            .to_zoned(time_zone.clone())
-            .date();
-        if !session.pinned && current_date != Some(date) {
-            rows.push(SessionSearchRow::Header(session_day_label(
-                date, today, yesterday,
-            )));
-            current_date = Some(date);
+    let mut current_heading = None;
+    for ((group, stamp), session) in sessions {
+        let date = stamp.0.to_zoned(time_zone.clone()).date();
+        if current_heading != Some((group, date)) {
+            let day = if date == today {
+                SessionSearchDay::Today
+            } else if Some(date) == yesterday {
+                SessionSearchDay::Yesterday
+            } else {
+                SessionSearchDay::Date(date)
+            };
+            rows.push(SessionSearchRow::Header { group, day });
+            current_heading = Some((group, date));
         }
         let title = session
             .title
@@ -278,9 +298,6 @@ pub(crate) fn session_search_rows<'a>(
     rows
 }
 
-/// The header over the pinned sessions, which lead the picker.
-pub(crate) const PINNED_HEADER: &str = "Pinned";
-
 /// What leads a pinned session's row.
 pub(crate) const PIN_MARK: &str = "📌";
 
@@ -304,16 +321,6 @@ pub(crate) fn activity_marker(session: &SessionMeta) -> &'static str {
         SessionActivity::Held(_) => " ⏸",
         SessionActivity::Waiting(_) => " ⏰",
         SessionActivity::Problem(_) | SessionActivity::None => "",
-    }
-}
-
-fn session_day_label(date: Date, today: Date, yesterday: Option<Date>) -> String {
-    if date == today {
-        "Today".to_owned()
-    } else if Some(date) == yesterday {
-        "Yesterday".to_owned()
-    } else {
-        date.strftime("%b %-d").to_string()
     }
 }
 
@@ -484,7 +491,8 @@ pub(crate) fn clamp_tree_view(
     }
 }
 
-/// Depth-first flattening of the delegation tree with each node's depth.
+/// Depth-first flattening of the already ordered delegation tree, with each
+/// visible node's depth.
 pub(crate) fn flatten_tree(
     tree: &SessionTree,
     depth: usize,
@@ -493,11 +501,7 @@ pub(crate) fn flatten_tree(
 ) {
     entries.push((tree.session.session_id, tree.session.clone(), depth));
     if !collapsed.contains(&tree.session.session_id) {
-        // Active subagents first, then newest created first, as in the
-        // session list: only starting or ending work moves one.
-        let mut children = tree.children.iter().collect::<Vec<_>>();
-        children.sort_by_key(|child| cookie_agent_client_state::rows::order_key(&child.session));
-        for child in children {
+        for child in &tree.children {
             flatten_tree(child, depth + 1, collapsed, entries);
         }
     }

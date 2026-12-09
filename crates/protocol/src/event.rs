@@ -346,6 +346,11 @@ pub struct SessionMeta {
     /// sibling sessions without letting a busy one reorder itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_agent_activity: Option<Timestamp>,
+    /// When the user or the direct parent agent last sent input to this
+    /// session (client protocol 3.2.0). Absent before any such input, or
+    /// from a daemon or cached summary that does not report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_incoming_message: Option<Timestamp>,
     pub status: SessionStatus,
     pub skipped_events: Vec<SkippedEvent>,
     /// The session's runtime attachments now, in attach order: the fold of
@@ -491,6 +496,8 @@ impl<'de> Deserialize<'de> for SessionMeta {
             last_activity: Timestamp,
             #[serde(default)]
             last_agent_activity: Option<Timestamp>,
+            #[serde(default)]
+            last_incoming_message: Option<Timestamp>,
             status: SessionStatus,
             #[serde(default)]
             skipped_events: Vec<SkippedEvent>,
@@ -542,6 +549,7 @@ impl<'de> Deserialize<'de> for SessionMeta {
             last_event_seq: w.last_event_seq,
             last_activity: w.last_activity,
             last_agent_activity: w.last_agent_activity,
+            last_incoming_message: w.last_incoming_message,
             status: w.status,
             skipped_events: w.skipped_events,
             attachments: w.attachments,

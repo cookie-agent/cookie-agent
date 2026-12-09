@@ -256,15 +256,8 @@ buttons.
   daemon older than client protocol 1.8 keeps no projects: its list has a
   filter by the session's directory (its first workspace) instead, named
   by its runtime, such as `labpc · ~/api`.
-  - **Rows.** Each session shows its title, how long ago it was created
-    beside it (its tooltip adds its last event), and where it runs as
-    badges on the line below.
-    In each project, active sessions come first (those that run, are
-    [held](../sessions/held.md), or wait on something that will start
-    their next run: an active goal, a background call, a subagent, or a
-    plugin or runtime), then the others, each newest created first. Only
-    starting or ending work moves a session, so the list keeps its order
-    while you read it.
+  - **Rows.** Each session shows its title, the relative time used for
+    ordering, and where it runs as badges on the line below.
     A mark before each title says its state, each a shape of its own: an
     amber raised hand while an approval or a question waits for you in it
     or one of its subagents (`waiting for your approval`), even while its
@@ -281,8 +274,8 @@ buttons.
     cross when its last run failed, a paused circle when it was
     interrupted; and with none of these, an accent dot when it is unread.
     The others have none. Unread titles are bold, read
-    ones quieter. The time beside a title is the time the list orders by
-    (`22h`, `1d`); its tooltip adds the last event's. On hover the time
+    ones quieter. The time's tooltip shows when the session was created
+    and when its last event happened. On hover the time
     gives way to the row's ⋮, whose menu has every action of the row
     (Rename first, then pin, move, mark read or unread, share, and
     Delete… last), and the title ends before it. A daemon
@@ -294,6 +287,18 @@ buttons.
     with its subagent tree. Hover over a row for its status and every
     workspace with its machine, runtime, and path, and over its title for
     the whole title when the row cuts it.
+  - **Order.** Within each project, **No project**, and each set of sibling
+    subagents, pinned sessions come first. Next come active sessions and
+    unread results, together. A session is active if it needs your input,
+    is running or [held](../sessions/held.md), or is waiting on something
+    that will start its next run. Both groups are newest first by the last
+    incoming message from you or the direct parent agent, or by creation
+    time if that message time is unavailable. The remaining sessions are
+    newest first by last activity.
+    Opening a finished unread session clears its unread mark as usual,
+    but the page keeps it in the same priority group until you switch
+    sessions or leave Chat. Its position can still change as other rows
+    move; opening a read session does not change its priority.
   - **Unread.** A session that finished, or that waits on an approval or
     a question, while you were away has a dot before its title, and the
     sidebar button a dot while any session has one and the sidebar is
@@ -527,12 +532,9 @@ buttons.
   subagents, and reads it again as they change; until the first read
   answers, the row says it is reading them. A daemon older than client
   protocol 1.119 does not count a session's subagents, so there only the
-  open session's row shows them. Under each session its subagents come in the session
-  list's order: those that run, are held, or wait first, then the others,
-  each group newest created first. Subagents
-  have no trash: they go with
-  their root. The
-  tree has two states; click a session's chevron, which turns with it, or
+  open session's row shows them. Siblings use the same groups and
+  timestamps as the session list. Subagents have no trash: they go with
+  their root. The tree has two states; click a session's chevron, which turns with it, or
   the open session's own row, to switch between them (clicking another
   session's row still opens it), and the browser remembers the choice for
   each session. A

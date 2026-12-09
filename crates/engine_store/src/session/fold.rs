@@ -226,8 +226,8 @@ pub(super) enum FoldStep<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Observed {
     /// The event was applied. `durable_meta` reports whether it changed the
-    /// metadata beyond its tip (title, status, attachments, project, or an
-    /// active goal), which other processes read from the `metadata` cache.
+    /// metadata beyond its tip, such as title, status, or when a message last
+    /// arrived, which other processes read from the `metadata` cache.
     Applied { durable_meta: bool },
     /// The event cannot be applied in place; the log needs a full fold.
     NeedsRefold,
@@ -268,6 +268,10 @@ pub struct ProjectionFoldState {
     /// Some run left [`ProjectionFolds::runs`]: [`SessionProjection::run_outcome`]
     /// reads the log for one not there.
     runs_let_go: bool,
+    /// Queued sends were already counted at admission. Keep just their
+    /// identities, not their content, to recognize a run that drains one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    queued_sends: BTreeMap<u64, ClientRunId>,
     /// The delegations no record finished yet, by their parent run: a tree load
     /// asks of such a run how it ended.
     #[serde(with = "crate::events::sorted::map")]
@@ -335,6 +339,7 @@ impl ProjectionFolds {
                 last_event_seq: creation.seq,
                 last_activity: creation.timestamp,
                 last_agent_activity: None,
+                last_incoming_message: None,
                 status: SessionStatus::Idle,
                 skipped_events: Vec::new(),
                 attachments: Vec::new(),
@@ -394,6 +399,90 @@ impl ProjectionFolds {
             .collect();
     }
 
+    /// Records arrivals, not delivery to a model. In particular, a run
+    /// starting directly is an arrival, but draining a queue is not, and
+    /// `UserInputSubmitted` also re-emits inputs carried across a restart.
+    fn observe_incoming_message(&mut self, event: &StoredEvent) -> bool {
+        use cookie_agent_protocol::{
+            AGENT_MESSAGE_DESCRIPTION_PREFIX, AcpMessageDirection, LEGACY_ACP_TASK_DESCRIPTION,
+            ProducerOwner,
+        };
+        let origin = event.origin.as_ref().map(|origin| origin.as_str());
+        let from_user =
+            origin.is_none_or(|origin| origin == "user" || origin.starts_with("client:"));
+        let parent = match &self.meta.origin {
+            SessionOrigin::Delegated {
+                parent_session_id, ..
+            } => Some(*parent_session_id),
+            SessionOrigin::Root => None,
+        };
+        let delegated_input = parent.is_some() && origin == Some("engine:delegation");
+        let incoming = match &event.payload {
+            EventPayload::RunStarted { client_run_id, .. } => {
+                let queued = self.fold.queued_sends.len();
+                self.fold.queued_sends.retain(|_, key| key != client_run_id);
+                self.fold.queued_sends.len() == queued
+                    && !client_run_id.as_str().starts_with("compact:")
+                    && (from_user || delegated_input)
+            }
+            EventPayload::UserInputQueued { client_run_id, .. } => {
+                self.fold
+                    .queued_sends
+                    .insert(event.seq, client_run_id.clone());
+                from_user
+            }
+            EventPayload::UserInputQueueRecalled { queued_seq } => {
+                self.fold.queued_sends.remove(queued_seq);
+                false
+            }
+            EventPayload::RunFinished { outcome }
+                if outcome.status() != SessionStatus::Completed =>
+            {
+                // Failure voids the queue. After a restart the next run
+                // takes it instead as carried `UserInputSubmitted` records.
+                self.fold.queued_sends.clear();
+                false
+            }
+            EventPayload::UserInputQueueVoided {} => {
+                self.fold.queued_sends.clear();
+                false
+            }
+            EventPayload::UserInputAdmitted { .. } => from_user || delegated_input,
+            EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::Agent { session_id },
+                ..
+            } => parent == Some(*session_id),
+            EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::AcpAgent { .. },
+                description,
+                ..
+            } => {
+                parent.is_some()
+                    && (description.as_str() == LEGACY_ACP_TASK_DESCRIPTION
+                        || description
+                            .as_str()
+                            .strip_prefix(AGENT_MESSAGE_DESCRIPTION_PREFIX)
+                            .is_some_and(|source| source.starts_with("parent agent ")))
+            }
+            EventPayload::AcpSessionUpdated { update } => {
+                parent.is_some()
+                    && update.session_message.as_ref().is_some_and(|message| {
+                        message.direction == AcpMessageDirection::Received
+                            && message.peer.as_deref().is_some_and(|peer| {
+                                peer == "parent" || peer.starts_with("parent agent ")
+                            })
+                    })
+            }
+            _ => false,
+        };
+        if incoming && self.meta.last_incoming_message != Some(event.timestamp) {
+            self.meta.last_incoming_message = Some(event.timestamp);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Folds one visible event into the projection. The metadata tip is the
     /// caller's: a full fold takes it from the log, an append from the event.
     ///
@@ -407,7 +496,7 @@ impl ProjectionFolds {
     /// readers never see a half-applied projection.
     pub(super) fn observe(&mut self, envelope: &StoredEvent, step: FoldStep<'_>) -> Observed {
         let status_before = self.status;
-        let mut durable_meta = false;
+        let mut durable_meta = self.observe_incoming_message(envelope);
         match &envelope.payload {
             EventPayload::SessionPermissionOverlaySet { overlay } => {
                 self.permission_overlay = overlay.clone();

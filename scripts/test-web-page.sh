@@ -376,6 +376,19 @@ TOML
     # as another cookie process would.
     held_session="$(cd "$allowing/workspace" && HOME="$allowing" "$cookie" run --json "hello from another process" |
         python3 -I -c 'import json, sys; print([json.loads(l) for l in sys.stdin if l.strip()][-1]["session_id"])')"
+    # Keep this fixture among read history so earlier scenarios that switch
+    # to another recent row do not open it before foreign_session locks it.
+    python3 -I - "$allowing/.cookie-agent/unread.json" "$held_session" <<'PYTHON'
+import json
+import pathlib
+import sys
+
+marks = pathlib.Path(sys.argv[1])
+if marks.is_file():
+    state = json.loads(marks.read_text())
+    state["sessions"] = [entry for entry in state["sessions"] if entry["session_id"] != sys.argv[2]]
+    marks.write_text(json.dumps(state))
+PYTHON
     # For the session list's window, sessions last active 45 and 80 days
     # ago, and one 120 days ago that is unread (age-sessions.py); aged.json
     # in the home names their ids.

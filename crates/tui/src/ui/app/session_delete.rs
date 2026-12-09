@@ -252,6 +252,7 @@ impl App {
         self.selected = None;
         self.tree_root = None;
         self.tree = None;
+        self.clear_unread_sort_hold();
         self.tree_cursor = None;
         self.tree_refresh_in_flight = None;
         self.tree_refresh_pending = false;

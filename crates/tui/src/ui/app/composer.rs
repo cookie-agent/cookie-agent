@@ -1016,6 +1016,9 @@ impl App {
                 }
                 self.new_session_draft =
                     self.draft_selection_for_preset(self.selected_preset.as_deref(), None);
+                if self.new_session_draft.is_some() {
+                    self.clear_unread_sort_hold();
+                }
                 self.draft_permissions = DraftPermissions::default();
                 self.draft_agent_options.clear();
                 self.draft_runtimes = None;

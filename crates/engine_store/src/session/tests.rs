@@ -1081,6 +1081,113 @@ fn delegated_origin(root: SessionId, parent: SessionId, depth: u32) -> SessionOr
     }
 }
 
+#[test]
+fn message_time_counts_the_user_send_not_queue_delivery() {
+    let fixtures = private_tempdir();
+    let store = SessionStore::open(fixtures.path(), fixtures.path()).expect("store");
+    let session = persist_test_session(&store);
+    let events = store.get(session).expect("fixture").log.events();
+    let mut folds = super::ProjectionFolds::of_creation(&events[0], None).expect("creation");
+    let mut user_run = events[1].clone();
+    user_run.origin = Some(cookie_agent_protocol::EventOrigin::new("client:tui").unwrap());
+    assert!(folds.observe_read(&user_run));
+    assert_eq!(folds.meta.last_incoming_message, Some(user_run.timestamp));
+    let queued = cookie_agent_protocol::StoredEvent {
+        origin: user_run.origin.clone(),
+        run_id: None,
+        seq: 3,
+        timestamp: "2026-12-08T10:00:00Z".parse().unwrap(),
+        payload: EventPayload::UserInputQueued {
+            content: "next".into(),
+            selection: folds.meta.creation_selection.clone(),
+            client_run_id: ClientRunId::new("next").unwrap(),
+        },
+        ..user_run.clone()
+    };
+    assert!(folds.observe_read(&queued));
+    assert_eq!(folds.meta.last_incoming_message, Some(queued.timestamp));
+
+    let mut drained = user_run;
+    drained.seq = 4;
+    drained.run_id = Some(RunId::new_v7());
+    drained.timestamp = "2026-12-08T10:01:00Z".parse().unwrap();
+    let EventPayload::RunStarted { client_run_id, .. } = &mut drained.payload else {
+        panic!("fixture run start");
+    };
+    *client_run_id = ClientRunId::new("next").unwrap();
+    assert!(folds.observe_read(&drained));
+    let delivered = cookie_agent_protocol::StoredEvent {
+        payload: EventPayload::UserInputSubmitted {
+            content: "next".into(),
+        },
+        seq: 5,
+        ..drained
+    };
+    assert!(folds.observe_read(&delivered));
+    assert_eq!(folds.meta.last_incoming_message, Some(queued.timestamp));
+    assert_eq!(folds.meta.last_activity, delivered.timestamp);
+}
+
+#[test]
+fn a_child_message_time_counts_only_inbound_parent_mail() {
+    use cookie_agent_protocol::{
+        ProducerDeliveryMode, ProducerIdempotencyKey, ProducerMessageId, ProducerOwner,
+    };
+
+    let fixtures = private_tempdir();
+    let store = SessionStore::open(fixtures.path(), fixtures.path()).expect("store");
+    let root = persist_test_session(&store);
+    let parent = SessionId::new_v7();
+    let events = store.get(root).expect("fixture").log.events();
+    let mut creation = events[0].clone();
+    let EventPayload::SessionCreated { origin, .. } = &mut creation.payload else {
+        panic!("fixture creation");
+    };
+    *origin = delegated_origin(root, parent, 2);
+    let mut folds = super::ProjectionFolds::of_creation(&creation, None).expect("creation");
+    let mail = |sender, seq, time: &str| cookie_agent_protocol::StoredEvent {
+        seq,
+        timestamp: time.parse().unwrap(),
+        payload: EventPayload::ProducerMessageAccepted {
+            message_id: ProducerMessageId::new_v7(),
+            producer_owner: ProducerOwner::Agent { session_id: sender },
+            mode: ProducerDeliveryMode::Queue,
+            idempotency_key: ProducerIdempotencyKey::new(format!("key-{seq}")).unwrap(),
+            description: SafeDisplayText::new("Agent message").unwrap(),
+            body: "message".into(),
+            reminder: None,
+            agent_hop: Some(0),
+            retained_output: None,
+        },
+        ..creation.clone()
+    };
+    let initial = cookie_agent_protocol::StoredEvent {
+        origin: Some(cookie_agent_protocol::EventOrigin::new("engine:delegation").unwrap()),
+        ..events[1].clone()
+    };
+    assert!(folds.observe_read(&initial));
+    assert_eq!(folds.meta.last_incoming_message, Some(initial.timestamp));
+    assert!(folds.observe_read(&mail(root, 3, "2026-12-08T10:01:00Z")));
+    assert_eq!(folds.meta.last_incoming_message, Some(initial.timestamp));
+    let parent_message = mail(parent, 4, "2026-12-08T10:02:00Z");
+    assert!(folds.observe_read(&parent_message));
+    assert!(folds.observe_read(&mail(root, 5, "2026-12-08T10:03:00Z")));
+    assert_eq!(
+        folds.meta.last_incoming_message,
+        Some(parent_message.timestamp)
+    );
+    let next_task = cookie_agent_protocol::StoredEvent {
+        seq: 6,
+        timestamp: "2026-12-08T10:04:00Z".parse().unwrap(),
+        payload: EventPayload::UserInputAdmitted {
+            content: "next task".into(),
+        },
+        ..initial
+    };
+    assert!(folds.observe_read(&next_task));
+    assert_eq!(folds.meta.last_incoming_message, Some(next_task.timestamp));
+}
+
 fn test_user_input_seq(store: &SessionStore, id: SessionId) -> u64 {
     store
         .get(id)

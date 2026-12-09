@@ -4351,6 +4351,80 @@ def unread_and_select(browser):
     print("the search showed only the sessions titled", repr(title))
 
 
+def session_list_order(browser):
+    """A finished session goes from history to attention when marked
+    unread. Opening it clears unread, but it keeps its attention sort key
+    until switching transcripts or leaving Chat, then rejoins history."""
+    def row(session):
+        return 'aside [data-session-row="%s"]' % session
+
+    def dot(session):
+        return count(browser, row(session) + " [data-unread]") == 1
+
+    def choose(session, item):
+        button = row(session) + " [data-row-menu]"
+        hover(browser, row(session))
+        browser.wait("the row's menu button", lambda: shown(browser, button))
+        browser.click(button)
+        browser.click("aside [data-row-menu-list] [data-menu-item=%s]" % item)
+
+    def time_of(selector):
+        return browser.script("return document.querySelector(arguments[0])?.dateTime", selector)
+
+    def listed_time(session):
+        return time_of(row(session) + " [data-session-time]")
+
+    new_session(browser)
+    send(browser, "sorting the older session")
+    idle(browser, text="sorting the older session")
+    older = open_session_id(browser)
+    first_message = time_of("#transcript .user-row time")
+    send(browser, "a second message to the older session")
+    idle(browser, text="a second message to the older session")
+    new_session(browser)
+    send(browser, "sorting the newer session")
+    idle(browser, text="sorting the newer session")
+    newer = open_session_id(browser)
+    for session in (older, newer):
+        if dot(session):
+            choose(session, "mark-read")
+            browser.wait("the session marked read", lambda: not dot(session))
+
+    def order():
+        return browser.script(
+            "return [...document.querySelectorAll('aside [data-session-row]')]"
+            ".map((row) => row.dataset.sessionRow).filter((id) => arguments[0].includes(id))",
+            [older, newer],
+        )
+
+    browser.wait("history newest first", lambda: order() == [newer, older])
+    history_time = listed_time(older)
+
+    def open_unread():
+        choose(older, "mark-unread")
+        browser.wait("unread at its incoming message time", lambda: dot(older)
+                     and order() == [older, newer] and listed_time(older) != history_time)
+        incoming = listed_time(older)
+        # Later than the first message, but before the final activity: the
+        # displayed sort time is not the creation or latest event time.
+        stamps = browser.script("return arguments[0].map(Date.parse)", [first_message, incoming, history_time])
+        assert stamps[0] < stamps[1] < stamps[2], stamps
+        click_row(browser, row(older))
+        browser.wait("reading clears the dot but holds attention", lambda: open_session_id(browser) == older
+                     and not dot(older) and order() == [older, newer] and listed_time(older) == incoming)
+
+    open_unread()
+    click_row(browser, row(newer))
+    browser.wait("switching returns the read session to history", lambda: open_session_id(browser) == newer
+                 and order() == [newer, older] and listed_time(older) == history_time)
+    open_unread()
+    view(browser, "machines")
+    view(browser, "chat")
+    browser.wait("leaving Chat releases the hold too", lambda: open_session_id(browser) == older
+                 and order() == [newer, older] and listed_time(older) == history_time)
+    print("finished unread and history rows use their own sort timestamps; only the priority stays on open")
+
+
 def pins_and_filter(browser):
     """A row's ⋮ › Pin pins the session: a pin before its title and the
     row first in its section, until ⋮ › Unpin. The filter opens in place
@@ -4385,7 +4459,10 @@ def pins_and_filter(browser):
     browser.shot("pinned-session")
     choose("unpin")
     browser.wait("the unpinned row", lambda: count(browser, older + " [data-pinned-session]") == 0)
-    browser.wait("the newer row first", lambda: browser.script(section_rows, older)[0] == made[1])
+    # Earlier scenarios may have left unread results above both read rows.
+    browser.wait("the newer read row above the older one", lambda: [
+        session for session in browser.script(section_rows, older) if session in made
+    ] == [made[1], made[0]])
     print("⋮ › Pin put the older session first, and Unpin let it go")
 
     opened = lambda: count(browser, '.session-filter[data-open="true"]') == 1
@@ -8125,6 +8202,7 @@ SCENARIOS = [
     ("session_drafts", session_drafts, "chat", []),
     ("unread_and_select", unread_and_select, "chat", []),
     ("pins_and_filter", pins_and_filter, "chat", []),
+    ("session_list_order", session_list_order, "chat", []),
     ("opens_on_sessions", opens_on_sessions, "chat", ["basics"]),
     ("skills_view", skills_view, "chat", []),
     ("rows_stay_put", rows_stay_put, "chat", []),

@@ -2,7 +2,7 @@ use crate::ui::transcript::*;
 
 use cookie_agent_protocol::{
     EventPayload, ModelSelection, RunSelection, SafeErrorMessage, SessionId, SessionStatus,
-    SessionTitle, SessionTree,
+    SessionTitle, SessionTree, SessionsChangedNotification,
 };
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -157,35 +157,40 @@ async fn agent_tree_rows_are_agent_colon_title() {
 }
 
 #[tokio::test]
-async fn children_order_newest_created_first_whatever_their_activity() {
+async fn a_refreshed_tree_orders_active_siblings_by_incoming_message() {
     let mut app = test_app().await;
     let root = SessionId::new_v7();
-    let created = |seconds| {
-        SessionId(uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
-            uuid::NoContext,
-            seconds,
-            0,
-        )))
-    };
-    let ids = [created(10), created(20), created(30)];
-    let at = |seconds| Some(jiff::Timestamp::new(seconds, 0).expect("timestamp"));
-    let child = |id, title, activity| SessionTree {
+    let ids = [
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+    ];
+    let at = |seconds| jiff::Timestamp::new(seconds, 0).expect("timestamp");
+    let child = |id, title, message, activity| SessionTree {
         session: cookie_agent_protocol::SessionMeta {
-            last_agent_activity: activity,
-            ..titled_meta(id, title, 1)
+            status: SessionStatus::Running,
+            last_incoming_message: Some(at(message)),
+            last_activity: at(activity),
+            ..titled_meta(id, title, 2)
         },
         children: Vec::new(),
     };
     app.tree_root = Some(root);
     app.selected = Some(root);
-    // The oldest had the latest input, which moves nothing.
-    app.tree = Some(SessionTree {
-        session: titled_meta(root, "root", 1),
-        children: vec![
-            child(ids[0], "oldest", at(300)),
-            child(ids[2], "newest", at(100)),
-            child(ids[1], "middle", at(200)),
-        ],
+    app.selection_generation = 7;
+    app.tree_refresh_in_flight = Some((7, 11));
+    app.handle_rpc_update(RpcUpdate::Tree {
+        session_id: root,
+        generation: 7,
+        request_id: 11,
+        tree: Box::new(SessionTree {
+            session: titled_meta(root, "root", 2),
+            children: vec![
+                child(ids[2], "older message, newer output", 100, 600),
+                child(ids[0], "newest message", 300, 400),
+                child(ids[1], "middle message", 200, 500),
+            ],
+        }),
     });
     let order = app
         .tree_entries()
@@ -193,7 +198,7 @@ async fn children_order_newest_created_first_whatever_their_activity() {
         .skip(1)
         .map(|(id, _, _)| id)
         .collect::<Vec<_>>();
-    assert_eq!(order, [ids[2], ids[1], ids[0]]);
+    assert_eq!(order, ids);
 }
 
 #[tokio::test]
@@ -236,6 +241,195 @@ async fn watched_and_cursor_tree_rows_carry_no_marker_glyph() {
         let label = app.tree_row_label(entry);
         assert!(!label.contains(['●', '>']), "{label:?}");
     }
+}
+
+#[tokio::test]
+async fn opening_an_unread_finish_holds_its_priority_not_its_picker_position() {
+    let mut app = test_app().await;
+    let running = SessionId::new_v7();
+    let finished = SessionId::new_v7();
+    let history = SessionId::new_v7();
+    let mut active = session_meta(running);
+    active.status = SessionStatus::Running;
+    active.last_incoming_message = Some("2026-08-06T09:00:00Z".parse().unwrap());
+    let mut result = session_meta(finished);
+    result.status = SessionStatus::Completed;
+    result.unread = true;
+    result.last_incoming_message = Some("2026-08-06T10:00:00Z".parse().unwrap());
+    result.last_activity = "2026-08-06T10:30:00Z".parse().unwrap();
+    app.sessions = vec![session_meta(history), active.clone(), result.clone()];
+
+    app.run_command(SlashCommand::Sessions).await;
+    assert_eq!(app.session_search_ids(), [finished, running, history]);
+    app.choose_picker_entry(0).await;
+    assert_eq!(app.viewed_session(), Some(finished));
+    result.unread = false;
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(result),
+    })
+    .await;
+
+    app.run_command(SlashCommand::Sessions).await;
+    assert_eq!(app.session_search_ids(), [finished, running, history]);
+    active.last_incoming_message = Some("2026-08-06T11:00:00Z".parse().unwrap());
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(active),
+    })
+    .await;
+    assert_eq!(app.session_search_ids(), [running, finished, history]);
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.viewed_session(), Some(finished));
+    assert_eq!(app.session_search_ids(), [running, finished, history]);
+
+    app.run_command(SlashCommand::Sessions).await;
+    app.choose_picker_entry(0).await;
+    assert_eq!(app.viewed_session(), Some(running));
+    assert_eq!(app.session_search_ids(), [running, history, finished]);
+
+    // Reopening it now that it is read does not grant the old hold.
+    app.run_command(SlashCommand::Sessions).await;
+    app.choose_picker_entry(2).await;
+    assert_eq!(app.viewed_session(), Some(finished));
+    assert_eq!(app.session_search_ids(), [running, history, finished]);
+}
+
+#[tokio::test]
+async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_the_watched_node() {
+    let mut app = test_app().await;
+    let root = SessionId::new_v7();
+    let branch = SessionId::new_v7();
+    let pinned = SessionId::new_v7();
+    let running = SessionId::new_v7();
+    let finished = SessionId::new_v7();
+    let history = SessionId::new_v7();
+    let other_root = SessionId::new_v7();
+    let mut root_meta = session_meta(root);
+    root_meta.status = SessionStatus::Completed;
+    root_meta.unread = true;
+    root_meta.last_activity = "2026-08-06T11:00:00Z".parse().unwrap();
+    let mut pin = delegated_meta(pinned, root, "pinned");
+    pin.pinned = true;
+    let mut active = delegated_meta(running, root, "running");
+    active.status = SessionStatus::Running;
+    active.last_incoming_message = Some("2026-08-06T09:00:00Z".parse().unwrap());
+    let mut result = delegated_meta(finished, root, "finished");
+    result.status = SessionStatus::Completed;
+    result.unread = true;
+    result.last_incoming_message = Some("2026-08-06T10:00:00Z".parse().unwrap());
+    result.last_activity = "2026-08-06T10:30:00Z".parse().unwrap();
+    let leaf = |session| SessionTree {
+        session,
+        children: Vec::new(),
+    };
+    let tree = SessionTree {
+        session: root_meta.clone(),
+        children: vec![SessionTree {
+            session: delegated_meta(branch, root, "branch"),
+            children: vec![
+                leaf(delegated_meta(history, root, "history")),
+                leaf(active),
+                leaf(result.clone()),
+                leaf(pin),
+            ],
+        }],
+    };
+    app.sessions = vec![session_meta(other_root), root_meta.clone()];
+    app.tree_root = Some(root);
+    app.client = answering_client(move |method, _| match method {
+        "session.tree" => Ok(serde_json::json!({"tree": tree})),
+        _ => Err(serde_json::json!({"code": -32601, "message": "not scripted"})),
+    })
+    .0;
+    app.refresh_tree().await;
+    let ids = |app: &App| {
+        app.tree_entries()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&app),
+        [root, branch, pinned, finished, running, history]
+    );
+    assert_eq!(app.session_search_ids(), [root, other_root]);
+
+    app.watch_session(finished);
+    root_meta.unread = false;
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(root_meta),
+    })
+    .await;
+    // Being present on the child can mark the root read, but does not hold
+    // that different session up in the picker.
+    assert_eq!(app.session_search_ids(), [other_root, root]);
+    result.unread = false;
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(result),
+    })
+    .await;
+    assert_eq!(
+        ids(&app),
+        [root, branch, pinned, finished, running, history]
+    );
+    assert!(
+        !app.tree_entries()
+            .into_iter()
+            .find(|entry| entry.0 == finished)
+            .unwrap()
+            .1
+            .unread
+    );
+
+    app.watch_session(branch);
+    assert_eq!(app.tree_root, Some(root));
+    assert_eq!(app.tree_cursor, Some(branch));
+    assert_eq!(
+        ids(&app),
+        [root, branch, pinned, running, history, finished]
+    );
+}
+
+#[tokio::test]
+async fn an_uncached_open_reads_its_priority_before_presence_marks_it_read() {
+    let mut app = test_app().await;
+    let session = SessionId::new_v7();
+    let mut result = session_meta(session);
+    result.status = SessionStatus::Completed;
+    result.unread = true;
+    result.last_activity = "2026-08-06T10:30:00Z".parse().unwrap();
+    let tree = SessionTree {
+        session: result.clone(),
+        children: Vec::new(),
+    };
+    let (client, recorded) = answering_client(move |method, _| match method {
+        "session.tree" => Ok(serde_json::json!({"tree": tree})),
+        "client.presence" => Ok(serde_json::json!({})),
+        _ => Err(serde_json::json!({"code": -32601, "message": "not scripted"})),
+    });
+    app.client = client;
+    let other = SessionId::new_v7();
+    app.sessions = vec![session_meta(other)];
+    app.watch_session(session);
+    app.focus_changed(true);
+    wait_for_method(&recorded, "client.presence", 1).await;
+    assert!(last_request_params(&recorded, "client.presence")["session"].is_null());
+
+    updates_until(&mut app, |app| app.tree.is_some()).await;
+    app.report_presence();
+    wait_for_method(&recorded, "client.presence", 2).await;
+    assert_eq!(
+        last_request_params(&recorded, "client.presence")["session"],
+        session.to_string()
+    );
+
+    result.unread = false;
+    app.session_scope_all = true;
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(result),
+    })
+    .await;
+    assert_eq!(app.session_search_ids(), [session, other]);
 }
 
 #[tokio::test]

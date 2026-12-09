@@ -10,7 +10,7 @@ use cookie_agent_protocol::{
 };
 use cookie_agent_protocol_transport::ClientError;
 
-use crate::rows::order_sessions;
+use crate::rows::session_sort_key;
 
 /// What a client calls a session outside every project.
 pub const NO_PROJECT: &str = "no project";
@@ -135,7 +135,7 @@ pub fn section_key(project: Option<&ProjectId>) -> String {
 /// projects were created in, and a new project goes last without moving the
 /// others. "No project" comes last and holds every root session of no
 /// project or of a project that no longer exists. Each section orders its
-/// sessions by [`order_sessions`]. Delegated sessions are left out.
+/// sessions by [`crate::rows::order_sessions`]. Delegated sessions are left out.
 #[must_use]
 pub fn project_sections(projects: &[ProjectInfo], sessions: &[SessionMeta]) -> Vec<ProjectSection> {
     project_sections_borrowed(projects, sessions)
@@ -153,6 +153,17 @@ pub fn project_sections(projects: &[ProjectInfo], sessions: &[SessionMeta]) -> V
 pub fn project_sections_borrowed<'a>(
     projects: &[ProjectInfo],
     sessions: &'a [SessionMeta],
+) -> Vec<ProjectSection<&'a SessionMeta>> {
+    project_sections_borrowed_with_hold(projects, sessions, None)
+}
+
+/// [`project_sections_borrowed`] with a view-local hold on the session it
+/// opened unread and finished.
+#[must_use]
+pub fn project_sections_borrowed_with_hold<'a>(
+    projects: &[ProjectInfo],
+    sessions: &'a [SessionMeta],
+    held_unread: Option<SessionId>,
 ) -> Vec<ProjectSection<&'a SessionMeta>> {
     let mut sections = projects
         .iter()
@@ -180,9 +191,12 @@ pub fn project_sections_borrowed<'a>(
         section.unwrap_or(&mut none).sessions.push(session);
     }
     for section in &mut sections {
-        order_sessions(&mut section.sessions);
+        section
+            .sessions
+            .sort_by_key(|session| session_sort_key(session, held_unread));
     }
-    order_sessions(&mut none.sessions);
+    none.sessions
+        .sort_by_key(|session| session_sort_key(session, held_unread));
     sections.sort_by(|left, right| {
         let left = left.project.as_ref().map(|project| project.id.as_str());
         let right = right.project.as_ref().map(|project| project.id.as_str());

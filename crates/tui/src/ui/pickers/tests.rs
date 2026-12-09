@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use cookie_agent_client_state::rows::SessionSortGroup;
 use cookie_agent_protocol::{
     AgentId, ModelSelection, ProviderDescriptor, RunSelection, SessionId, SessionMeta,
     SessionOrigin, SessionStatus,
@@ -8,8 +9,8 @@ use cookie_agent_protocol::{
 use ratatui::widgets::ListState;
 
 use super::{
-    SessionSearchRow, clamp_tree_view, cycle_selection, flatten_tree, move_selection,
-    provider_matches, session_matches, session_search_rows, short_id,
+    SessionSearchDay, SessionSearchRow, clamp_tree_view, cycle_selection, flatten_tree,
+    move_selection, provider_matches, session_matches, session_search_rows, short_id,
 };
 
 fn provider() -> ProviderDescriptor {
@@ -95,6 +96,7 @@ fn session_meta(session_id: SessionId) -> SessionMeta {
         last_event_seq: 1,
         last_activity: "2026-08-06T12:00:00Z".parse().expect("timestamp"),
         last_agent_activity: None,
+        last_incoming_message: None,
         status: SessionStatus::Idle,
         skipped_events: Vec::new(),
         attachments: Vec::new(),
@@ -113,14 +115,6 @@ fn session_id_at(at: &str) -> SessionId {
         seconds,
         nanos,
     )))
-}
-
-/// A session ID whose UUIDv7 time grows with `ordinal`: a higher one was
-/// created later.
-fn session_id(ordinal: u8) -> SessionId {
-    format!("018f0000-{ordinal:04x}-7000-8000-{ordinal:012x}")
-        .parse()
-        .expect("session ID")
 }
 
 fn tree(
@@ -187,55 +181,87 @@ fn session_filter_matches_title_and_untitled_placeholder_only() {
 }
 
 #[test]
-fn session_search_groups_local_days_and_sorts_newest_first() {
+fn session_search_groups_local_days_by_each_groups_sort_clock() {
     let now = "2026-08-06T12:00:00Z".parse().expect("timestamp");
-    let time_zone = jiff::tz::TimeZone::UTC;
-    let mut today_old = session_meta(session_id_at("2026-08-06T09:00:00Z"));
-    today_old.title = Some(cookie_agent_protocol::SessionTitle::new("today old").expect("title"));
-    today_old.last_activity = "2026-08-06T09:00:00Z".parse().expect("timestamp");
-    let mut today_new = session_meta(session_id_at("2026-08-06T11:00:00Z"));
-    today_new.title = Some(cookie_agent_protocol::SessionTitle::new("today new").expect("title"));
-    today_new.last_activity = "2026-08-06T11:00:00Z".parse().expect("timestamp");
-    let mut yesterday = session_meta(session_id_at("2026-08-05T18:00:00Z"));
-    yesterday.title = Some(cookie_agent_protocol::SessionTitle::new("yesterday").expect("title"));
-    yesterday.last_activity = "2026-08-05T18:00:00Z".parse().expect("timestamp");
-    let mut older = session_meta(session_id_at("2026-08-04T18:00:00Z"));
-    older.title = Some(cookie_agent_protocol::SessionTitle::new("older").expect("title"));
-    older.last_activity = "2026-08-04T18:00:00Z".parse().expect("timestamp");
+    let mut pinned = session_meta(session_id_at("2026-08-02T09:00:00Z"));
+    pinned.pinned = true;
+    pinned.last_incoming_message = Some("2026-08-05T02:00:00Z".parse().expect("timestamp"));
+    let mut pinned_legacy = session_meta(session_id_at("2026-08-04T11:00:00Z"));
+    pinned_legacy.pinned = true;
+    let mut unread = session_meta(session_id_at("2026-08-02T12:00:00Z"));
+    unread.status = SessionStatus::Completed;
+    unread.unread = true;
+    unread.last_incoming_message = Some("2026-08-06T09:00:00Z".parse().expect("timestamp"));
+    let mut active = session_meta(session_id_at("2026-08-05T12:00:00Z"));
+    active.status = SessionStatus::Running;
+    active.last_activity = "2026-08-06T11:00:00Z".parse().expect("timestamp");
+    let mut read = session_meta(session_id_at("2026-08-01T12:00:00Z"));
+    read.status = SessionStatus::Completed;
+    read.last_incoming_message = Some("2026-08-03T12:00:00Z".parse().expect("timestamp"));
+    let mut idle = session_meta(session_id_at("2026-08-04T12:00:00Z"));
+    idle.last_activity = "2026-08-06T10:00:00Z".parse().expect("timestamp");
+    let mut older = session_meta(session_id_at("2026-08-04T13:00:00Z"));
+    older.last_activity = "2026-08-05T12:00:00Z".parse().expect("timestamp");
 
     let rows = session_search_rows(
-        &[today_old, older, today_new, yesterday],
+        [
+            &older,
+            &active,
+            &read,
+            &idle,
+            &pinned_legacy,
+            &pinned,
+            &unread,
+        ],
+        None,
         "",
         now,
-        &time_zone,
+        &jiff::tz::TimeZone::UTC,
         None,
         &[],
     );
-    assert_eq!(rows[0], SessionSearchRow::Header("Today".into()));
-    assert!(
-        matches!(&rows[1], SessionSearchRow::Session { label, .. } if label.starts_with("today new"))
-    );
-    assert!(
-        matches!(&rows[2], SessionSearchRow::Session { label, .. } if label.starts_with("today old"))
-    );
-    assert_eq!(rows[3], SessionSearchRow::Header("Yesterday".into()));
-    assert!(
-        matches!(&rows[4], SessionSearchRow::Session { label, .. } if label.starts_with("yesterday"))
-    );
-    assert_eq!(rows[5], SessionSearchRow::Header("Aug 4".into()));
-    assert!(
-        matches!(&rows[6], SessionSearchRow::Session { label, .. } if label.starts_with("older"))
-    );
-    assert!(rows.iter().filter_map(SessionSearchRow::session_id).count() == 4);
-    assert!(
+    assert_eq!(
         rows.iter()
-            .filter(|row| matches!(row, SessionSearchRow::Header(_)))
-            .all(|row| row.session_id().is_none())
+            .filter_map(SessionSearchRow::session_id)
+            .collect::<Vec<_>>(),
+        [
+            &pinned,
+            &pinned_legacy,
+            &unread,
+            &active,
+            &read,
+            &idle,
+            &older
+        ]
+        .map(|meta| meta.session_id),
+    );
+    let headings = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| match row {
+            SessionSearchRow::Header { group, day } => Some((index, *group, *day)),
+            SessionSearchRow::Session { .. } => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        headings,
+        [
+            (0, SessionSortGroup::Pinned, SessionSearchDay::Yesterday),
+            (
+                2,
+                SessionSortGroup::Pinned,
+                SessionSearchDay::Date("2026-08-04".parse().expect("date"))
+            ),
+            (4, SessionSortGroup::Attention, SessionSearchDay::Today),
+            (6, SessionSortGroup::Attention, SessionSearchDay::Yesterday),
+            (8, SessionSortGroup::History, SessionSearchDay::Today),
+            (11, SessionSortGroup::History, SessionSearchDay::Yesterday),
+        ]
     );
 }
 
-/// A row marks a running session `⏳` and one a producer will wake `⏰`,
-/// running first; an idle, completed, or failed session carries no marker.
+/// A row marks a running session `⏳` and one a producer will wake `⏰`;
+/// an idle, completed, or failed session carries no marker.
 #[test]
 fn session_rows_mark_running_and_waiting_sessions() {
     use cookie_agent_protocol::WaitingOn;
@@ -254,7 +280,15 @@ fn session_rows_mark_running_and_waiting_sessions() {
         titled("goal", SessionStatus::Completed, &[WaitingOn::Goal]),
         titled("job", SessionStatus::Idle, &[WaitingOn::BackgroundCall]),
     ];
-    let rows = session_search_rows(&sessions, "", now, &jiff::tz::TimeZone::UTC, None, &[]);
+    let rows = session_search_rows(
+        &sessions,
+        None,
+        "",
+        now,
+        &jiff::tz::TimeZone::UTC,
+        None,
+        &[],
+    );
     let label = |title: &str| {
         rows.iter()
             .find_map(|row| match row {
@@ -329,30 +363,16 @@ fn picker_rows_ellipsize_and_the_footer_explains_the_keys() {
 }
 
 #[test]
-fn sibling_agents_sort_newest_created_first_with_root_pinned() {
-    let root = session_id(1);
-    let older = session_id(2);
-    let newer = session_id(3);
-    let tree = tree(root, vec![tree(older, Vec::new()), tree(newer, Vec::new())]);
-
-    assert_eq!(flattened(&tree), [(root, 0), (newer, 1), (older, 1)]);
-}
-
-#[test]
-fn grandchildren_sort_only_within_their_parent() {
-    let root = session_id(1);
-    let first_parent = session_id(2);
-    let second_parent = session_id(3);
-    let first_old = session_id(4);
-    let first_new = session_id(5);
-    let second_child = session_id(6);
+fn flattening_retains_the_tree_order_and_depth() {
+    let root = SessionId::new_v7();
+    let first_parent = SessionId::new_v7();
+    let second_parent = SessionId::new_v7();
+    let first_child = SessionId::new_v7();
+    let second_child = SessionId::new_v7();
     let tree = tree(
         root,
         vec![
-            tree(
-                first_parent,
-                vec![tree(first_old, Vec::new()), tree(first_new, Vec::new())],
-            ),
+            tree(first_parent, vec![tree(first_child, Vec::new())]),
             tree(second_parent, vec![tree(second_child, Vec::new())]),
         ],
     );
@@ -360,11 +380,10 @@ fn grandchildren_sort_only_within_their_parent() {
         flattened(&tree),
         [
             (root, 0),
+            (first_parent, 1),
+            (first_child, 2),
             (second_parent, 1),
             (second_child, 2),
-            (first_parent, 1),
-            (first_new, 2),
-            (first_old, 2),
         ]
     );
 }

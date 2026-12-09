@@ -702,6 +702,14 @@
           "minimum": 1,
           "type": "integer"
         },
+        "last_incoming_message": {
+          "description": "When the user or the direct parent agent last sent input to this\nsession (client protocol 3.2.0). Absent before any such input, or\nfrom a daemon or cached summary that does not report it.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "manifest_revision": {
           "maxLength": 71,
           "minLength": 71,

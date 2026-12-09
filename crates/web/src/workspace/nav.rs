@@ -18,6 +18,9 @@ impl Workspace {
         if self.is_guest() {
             return;
         }
+        if view != View::Chat {
+            self.clear_unread_hold();
+        }
         self.panel.set(None);
         self.sidebar_open.set(false);
         // An asset's page closes with its view, and opening the view shows

@@ -1,5 +1,7 @@
 //! Session selection, tree navigation, titles, and search rows.
 
+use cookie_agent_client_state::rows::{is_unread_finished, order_tree_with_hold};
+
 use super::*;
 
 /// Extract an immediate title patch from a `SessionTitleCommitted` event:
@@ -192,6 +194,27 @@ pub(super) fn find_node_mut(
         .find_map(|child| find_node_mut(child, session_id))
 }
 
+/// Open-time sorting priority of this view, independent of the read flag
+/// the daemon announces to other clients. Never retained after leaving.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum UnreadSortHold {
+    #[default]
+    None,
+    /// A direct open outside the picker or tree (such as a cron run) has no
+    /// cached metadata. Read the initial tree before reporting presence.
+    AwaitingMeta(SessionId),
+    Held(SessionId),
+}
+
+impl UnreadSortHold {
+    fn held(self) -> Option<SessionId> {
+        match self {
+            Self::Held(session) => Some(session),
+            _ => None,
+        }
+    }
+}
+
 impl App {
     /// Show a session as the root of its own tree. A session this
     /// connection already follows live is only switched to: its tail has
@@ -247,7 +270,24 @@ impl App {
         // Viewing an existing session ends a pending new-session draft (the
         // one `cookie` starts on, or `/new`): the next prompt belongs to the
         // conversation on screen, not to a root created behind it.
+        let new_view = self.viewed_session() != Some(session_id);
         self.new_session_draft = None;
+        if new_view {
+            let meta = self
+                .sessions
+                .iter()
+                .find(|meta| meta.session_id == session_id)
+                .or_else(|| {
+                    self.tree
+                        .as_ref()
+                        .and_then(|tree| find_session(tree, session_id))
+                });
+            self.set_unread_sort_hold(match meta {
+                Some(meta) if is_unread_finished(meta) => UnreadSortHold::Held(session_id),
+                Some(_) => UnreadSortHold::None,
+                None => UnreadSortHold::AwaitingMeta(session_id),
+            });
+        }
         let changed = self.selected != Some(session_id);
         if changed {
             self.goal_focus = None;
@@ -280,6 +320,47 @@ impl App {
         // Voided inputs (run-end casualties, cross-session recalls) are
         // restored exactly when their session is being viewed.
         self.restore_voided_inputs();
+    }
+
+    fn set_unread_sort_hold(&mut self, hold: UnreadSortHold) {
+        let reordered = self.unread_sort_hold.held() != hold.held();
+        self.unread_sort_hold = hold;
+        if reordered {
+            self.note_sessions_changed();
+            self.reorder_viewed_tree();
+        }
+    }
+
+    pub(super) fn clear_unread_sort_hold(&mut self) {
+        self.set_unread_sort_hold(UnreadSortHold::None);
+    }
+
+    /// A tree result is the first metadata for a directly opened session.
+    /// A failed read ends the wait without granting special priority.
+    pub(super) fn resolve_unread_sort_hold(&mut self, tree: Option<&SessionTree>) {
+        if let UnreadSortHold::AwaitingMeta(session) = self.unread_sort_hold {
+            self.set_unread_sort_hold(
+                if tree
+                    .and_then(|tree| find_session(tree, session))
+                    .is_some_and(is_unread_finished)
+                {
+                    UnreadSortHold::Held(session)
+                } else {
+                    UnreadSortHold::None
+                },
+            );
+        }
+    }
+
+    pub(super) fn held_unread(&self) -> Option<SessionId> {
+        self.unread_sort_hold.held()
+    }
+
+    pub(super) fn reorder_viewed_tree(&mut self) {
+        let held_unread = self.held_unread();
+        if let Some(tree) = &mut self.tree {
+            order_tree_with_hold(tree, held_unread);
+        }
     }
 
     /// Rebind the draft to the newly watched session. A root session drafts
@@ -455,6 +536,7 @@ impl App {
         let rows = session_search_rows(
             self.picker_sessions()
                 .filter(|session| self.session_passes_project_filter(session)),
+            self.held_unread(),
             query,
             now,
             &time_zone,

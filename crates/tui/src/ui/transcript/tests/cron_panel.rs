@@ -528,13 +528,20 @@ async fn a_cron_run_session_shows_a_clock_in_the_session_list() {
     });
     let mut plain = titled_meta(SessionId::new_v7(), "Build fixes", 1);
     plain.last_activity = now;
-    let rows =
-        crate::ui::pickers::session_search_rows([&run, &plain], "", now, &TimeZone::UTC, None, &[]);
+    let rows = crate::ui::pickers::session_search_rows(
+        [&run, &plain],
+        None,
+        "",
+        now,
+        &TimeZone::UTC,
+        None,
+        &[],
+    );
     let labels: Vec<String> = rows
         .iter()
         .filter_map(|row| match row {
             crate::ui::pickers::SessionSearchRow::Session { label, .. } => Some(label.clone()),
-            crate::ui::pickers::SessionSearchRow::Header(_) => None,
+            crate::ui::pickers::SessionSearchRow::Header { .. } => None,
         })
         .collect();
     assert!(

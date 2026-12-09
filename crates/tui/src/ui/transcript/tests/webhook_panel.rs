@@ -488,6 +488,7 @@ async fn a_webhook_session_has_its_own_mark_in_the_session_list() {
     plain.last_activity = now;
     let rows = crate::ui::pickers::session_search_rows(
         [&started, &plain],
+        None,
         "",
         now,
         &TimeZone::UTC,
@@ -498,7 +499,7 @@ async fn a_webhook_session_has_its_own_mark_in_the_session_list() {
         .iter()
         .filter_map(|row| match row {
             crate::ui::pickers::SessionSearchRow::Session { label, .. } => Some(label.clone()),
-            crate::ui::pickers::SessionSearchRow::Header(_) => None,
+            crate::ui::pickers::SessionSearchRow::Header { .. } => None,
         })
         .collect();
     let mark = crate::ui::app::webhook_panel::WEBHOOK_RUN_MARK;

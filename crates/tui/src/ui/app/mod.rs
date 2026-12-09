@@ -61,7 +61,7 @@ use pickers::{agent_picker_row, draft_title, model_picker_row};
 pub(super) use questions::{QuestionFocus, QuestionPanel};
 pub(super) use sessions::status_change_from_event;
 use sessions::{
-    collect_known_statuses, collect_known_titles, collect_live_tree_sessions,
+    UnreadSortHold, collect_known_statuses, collect_known_titles, collect_live_tree_sessions,
     collect_subtree_sessions, collect_tree_session_ids, find_node, find_node_mut, find_session,
     patch_tree_node_statuses, patch_tree_node_titles, title_change_from_event,
 };
@@ -945,6 +945,7 @@ pub struct App {
     agent_panel_mode: AgentPanelMode,
     /// Session the conversation currently shows. Independent of the tree root.
     pub(super) selected: Option<SessionId>,
+    unread_sort_hold: UnreadSortHold,
     /// Stable delegation-tree root; every tree refresh queries this session.
     pub(super) tree_root: Option<SessionId>,
     pub(super) selection_generation: u64,
@@ -1920,6 +1921,7 @@ impl App {
             tree: None,
             agent_panel_mode: AgentPanelMode::Auto,
             selected: None,
+            unread_sort_hold: UnreadSortHold::None,
             tree_root: None,
             selection_generation: 0,
             read_only_sessions: HashSet::new(),

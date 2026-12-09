@@ -22,10 +22,11 @@ use crate::session::projection;
 /// instructions `tool_search` results carried. Version 13: the index keeps the
 /// latest turn's model, which a run of an ACP agent asks whether another
 /// agent's turns came before it. Version 15: the golden logs of history
-/// format 5, whose cron and webhook IDs carry their prefixes.
+/// format 5, whose cron and webhook IDs carry their prefixes. Version 17:
+/// the time of the last incoming message and the queued sends already counted.
 const RECORDED_DIGEST: (u32, &str) = (
-    16,
-    "9038858345449f170ce65b479991f59533f2e53a6a7be5e01e62be458aedfc7c",
+    17,
+    "1b5cefe2169b17c89e734423e1e84a87572b75dcc3daea9a89ba811d1be24903",
 );
 
 fn golden_root() -> PathBuf {

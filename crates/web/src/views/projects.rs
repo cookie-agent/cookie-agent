@@ -7,7 +7,9 @@ use std::collections::HashMap;
 
 use cookie_agent_client_state::{
     badges::project_badges_tooltip,
-    projects::{delete_question, project_label, project_sections_borrowed, validate_emoji},
+    projects::{
+        delete_question, project_label, project_sections_borrowed_with_hold, validate_emoji,
+    },
 };
 use cookie_agent_protocol::{ProjectId, ProjectInfo, SessionId, SessionMeta};
 use leptos::{ev, html, prelude::*};
@@ -107,6 +109,7 @@ pub(super) fn listed_sections(
         }
         let query = search_query(workspace);
         let searching = searching.get();
+        let held_unread = workspace.held_unread.get();
         // A filter by agent or machine leaves out the sections it empties,
         // as a search does.
         let narrowed = workspace
@@ -121,7 +124,7 @@ pub(super) fn listed_sections(
         labels.with(|labels| {
             workspace.projects.with(|projects| {
                 workspace.sessions.with(|sessions| {
-                    project_sections_borrowed(projects, sessions)
+                    project_sections_borrowed_with_hold(projects, sessions, held_unread)
                         .into_iter()
                         .filter_map(|section| {
                             let key = section.key();
@@ -228,9 +231,8 @@ pub(super) fn listed_rows(
 }
 
 /// Whether a folded section still shows `session`'s row: at work (running,
-/// or waiting on a producer), unread, pinned, or `selected`, the root of the session
-/// the page shows, so a row the user just opened stays where they clicked
-/// it.
+/// or waiting on a producer), unread, pinned, or `selected`, the root of
+/// the session the page shows, so that row stays visible.
 fn folded_shows(session: &SessionMeta, selected: Option<SessionId>) -> bool {
     session.unread
         || session.pinned

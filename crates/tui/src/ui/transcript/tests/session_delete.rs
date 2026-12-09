@@ -334,10 +334,13 @@ async fn ctrl_t_pins_the_highlighted_session_and_a_pinned_one_leads() {
         .pinned = true;
     app.note_sessions_changed();
     let rows = app.current_session_search_rows().to_vec();
-    assert_eq!(
+    assert!(matches!(
         rows[0],
-        crate::ui::pickers::SessionSearchRow::Header(crate::ui::pickers::PINNED_HEADER.into())
-    );
+        crate::ui::pickers::SessionSearchRow::Header {
+            group: cookie_agent_client_state::rows::SessionSortGroup::Pinned,
+            ..
+        }
+    ));
     assert_eq!(rows[1].session_id(), Some(other));
     assert!(rows[2..].iter().any(|row| row.session_id() == Some(viewed)));
     let frame = frame_rows(&mut app, 120, 30);

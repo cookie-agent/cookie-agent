@@ -11,6 +11,7 @@ use cookie_agent_client_state::{
     badges::{badges_tooltip, session_badges},
     format::{format_cost, format_count, relative_time},
     permissions::{EFFECTS, effect_label, permission_actions, permission_rows, source_label},
+    rows::{created_at, session_sort_key},
     usage::{CacheHit, models_by_cost},
 };
 use cookie_agent_protocol::{
@@ -369,6 +370,7 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
     let labels = session_rows::search_labels(workspace, searching);
     // The root rows a list without projects shows, in order.
     let shown = Memo::new(move |_| {
+        let held_unread = workspace.held_unread.get();
         let filter = workspace.directory_filter.get();
         let query = search_query(workspace);
         labels.with(|labels| {
@@ -388,9 +390,7 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
                             )
                     })
                     .collect::<Vec<_>>();
-                // Running and pinned sessions first, then the rest; newest
-                // first in each.
-                cookie_agent_client_state::rows::order_sessions(&mut shown);
+                shown.sort_by_key(|session| session_sort_key(session, held_unread));
                 shown
                     .into_iter()
                     .map(|session| session.session_id)
@@ -1272,9 +1272,16 @@ fn session_row(
         ),
         _ => mark.label.to_owned(),
     };
-    // The time the list orders by (when the session was created), so that
-    // "1d" never sits above "22h" (docs/site/specs/web-polish.md, B8).
-    let listed_at = cookie_agent_client_state::rows::created_at(&session);
+    // Use the same timestamp as the sort key, including the local hold.
+    let sort_time = {
+        let session = session.clone();
+        Memo::new(move |_| {
+            let (_, std::cmp::Reverse(at)) =
+                session_sort_key(&session, workspace.held_unread.get());
+            at
+        })
+    };
+    let created = created_at(&session);
     let last_activity = session.last_activity;
     let unread = session.unread;
     let pinned = session.pinned;
@@ -1626,17 +1633,18 @@ fn session_row(
                     </span>
                     // The time sits beside the title; the row's buttons
                     // take its place on hover.
-                    <span
+                    <time
                         class=move || format!("shrink-0 text-[0.6875rem] text-faint tabular-nums {}", if shown() { "invisible" } else { "" })
                         data-session-time
+                        datetime=move || sort_time.get().to_string()
                         title=move || format!(
                             "created {} · last event {}",
-                            relative_time(now.get(), listed_at),
+                            relative_time(now.get(), created),
                             relative_time(now.get(), last_activity),
                         )
                     >
-                        {move || cookie_agent_client_state::format::short_relative_time(now.get(), listed_at)}
-                    </span>
+                        {move || cookie_agent_client_state::format::short_relative_time(now.get(), sort_time.get())}
+                    </time>
                 </span>
                 <span
                     class=format!("w-full min-w-0 items-center gap-1.5 pl-[1.375rem] {NOTE}")
@@ -1787,6 +1795,7 @@ fn session_row(
                     workspace=workspace
                     open=false
                     rows=row_rows
+                    now=now
                     expanded=Signal::derive(row_expanded)
                     loading=row_loading
                 />
@@ -1796,6 +1805,7 @@ fn session_row(
                 workspace=workspace
                 open=true
                 rows=Memo::new(move |_| workspace.subagent_rows())
+                now=now
                 expanded=workspace.tree_expanded.into()
                 loading=Signal::stored(false)
             />
@@ -1932,6 +1942,7 @@ fn Subagents(
     workspace: Workspace,
     open: bool,
     rows: Memo<Vec<crate::tree::TreeRow>>,
+    now: RwSignal<jiff::Timestamp>,
     expanded: Signal<bool>,
     loading: Signal<bool>,
 ) -> impl IntoView {
@@ -1984,6 +1995,7 @@ fn Subagents(
                             }
                         });
                         let dimmed = row.dimmed;
+                        let sort_time = row.sort_time;
                         view! {
                             <div class:opacity-60=dimmed data-dimmed=dimmed.then_some("true") style:padding-left=indent>
                                 <button
@@ -2011,6 +2023,13 @@ fn Subagents(
                                     <span class=format!("flex w-full min-w-0 items-center gap-1.5 {NOTE}")>
                                         {fold}
                                         <span class="min-w-0 flex-1 truncate">{row.task.clone()}</span>
+                                        <time
+                                            class="shrink-0 text-[0.6875rem] text-faint tabular-nums"
+                                            data-session-time
+                                            datetime=sort_time.to_string()
+                                        >
+                                            {move || cookie_agent_client_state::format::short_relative_time(now.get(), sort_time)}
+                                        </time>
                                     </span>
                                 </button>
                             </div>

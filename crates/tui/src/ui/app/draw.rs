@@ -1530,11 +1530,14 @@ impl App {
                 1,
             );
             match row {
-                SessionSearchRow::Header(label) => {
+                SessionSearchRow::Header { group, day } => {
                     frame.render_widget(
                         Paragraph::new(format!(
                             "  {}",
-                            truncate_with_ellipsis(label, inner.width.saturating_sub(2).into())
+                            truncate_with_ellipsis(
+                                &day.heading(*group),
+                                inner.width.saturating_sub(2).into(),
+                            )
                         ))
                         .style(self.theme.muted()),
                         row_area,

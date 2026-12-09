@@ -345,6 +345,7 @@ mod tests {
             last_event_seq: 1,
             last_activity: "2026-08-06T12:00:00Z".parse().expect("timestamp"),
             last_agent_activity: None,
+            last_incoming_message: None,
             status: SessionStatus::Completed,
             skipped_events: Vec::new(),
             attachments: Vec::new(),

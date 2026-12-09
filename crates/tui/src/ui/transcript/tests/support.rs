@@ -1017,6 +1017,7 @@ pub(crate) fn session_meta(id: SessionId) -> SessionMeta {
         last_event_seq: 2,
         last_activity: "2026-08-06T12:00:00Z".parse().expect("timestamp"),
         last_agent_activity: None,
+        last_incoming_message: None,
         status: SessionStatus::Idle,
         skipped_events: Vec::new(),
         attachments: Vec::new(),

@@ -5,7 +5,7 @@
 //! expanded, or with subagents running (`SessionMeta::subagents`,
 //! `SessionMeta::running_subagents`).
 
-use cookie_agent_client_state::subscriptions::SubscribeIntent;
+use cookie_agent_client_state::{rows::is_unread_finished, subscriptions::SubscribeIntent};
 use cookie_agent_protocol::{
     SessionGetParams, SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree,
     SessionTreeParams,
@@ -15,8 +15,16 @@ use leptos::{prelude::*, task::spawn_local};
 use super::Workspace;
 use crate::{
     browser,
-    tree::{TreeRow, contains, expanded_from_storage, expanded_key, running_rows, tree_rows},
+    tree::{TreeOrder, TreeRow, contains, expanded_from_storage, expanded_key},
 };
+
+/// A `session.get` locating the opened session's tree. A repeat open of
+/// the same transcript uses this attempt until it answers.
+#[derive(Clone, Copy)]
+pub(super) struct OpeningTree {
+    generation: u64,
+    pub(super) capture_unread: bool,
+}
 
 /// The tree read in flight ([`Workspace::refresh_tree`]).
 #[derive(Clone, Copy, Debug, Default)]
@@ -109,10 +117,19 @@ impl Workspace {
         let from_row = self
             .row_trees
             .with_untracked(|trees| trees.get(&session_id).cloned());
-        if let (Some(previous), Some(tree)) = (previous, shown)
+        if let (Some(previous), Some(mut tree)) = (previous, shown)
             && previous != session_id
             && tree.session.session_id == previous
         {
+            self.live_metas.with_untracked(|metas| {
+                if !metas.is_empty() {
+                    TreeOrder {
+                        held_unread: None,
+                        live_metas: Some(metas),
+                    }
+                    .retain_live_metas(&mut tree);
+                }
+            });
             let counts = self.listed(previous).as_ref().map(row_tree_counts);
             self.row_tree_reads.update_value(|reads| {
                 reads.entry(previous).or_default().read_for = counts;
@@ -133,8 +150,16 @@ impl Workspace {
     /// Returns that root, or
     /// `None` while the daemon is asked for it, which records the tree as
     /// viewed once it answers.
-    pub(super) fn locate_tree(self, session_id: SessionId) -> Option<SessionId> {
-        if self.in_viewed_tree(session_id) {
+    pub(super) fn locate_tree(
+        self,
+        session_id: SessionId,
+        generation: u64,
+        capture_unread: bool,
+    ) -> Option<SessionId> {
+        if self.opening_tree.with_value(Option::is_some) {
+            return None;
+        }
+        if !capture_unread && self.in_viewed_tree(session_id) {
             self.refresh_tree();
             return self.tree_root.get_untracked();
         }
@@ -163,31 +188,49 @@ impl Workspace {
                 let Some(client) = self.client() else {
                     return Some(session_id);
                 };
+                self.opening_tree.set_value(Some(OpeningTree {
+                    generation,
+                    capture_unread,
+                }));
                 spawn_local(async move {
-                    let root = match client
+                    let answer = client
                         .get_session(SessionGetParams {
                             session: session_id,
                         })
                         .await
-                    {
-                        Ok(result) => match result.session.origin {
-                            SessionOrigin::Delegated {
-                                root_session_id, ..
-                            } => root_session_id,
-                            _ => session_id,
-                        },
-                        Err(_) => session_id,
+                        .ok();
+                    let Some(open) = self
+                        .opening_tree
+                        .try_update_value(|open| {
+                            if open.is_some_and(|open| open.generation == generation) {
+                                open.take()
+                            } else {
+                                None
+                            }
+                        })
+                        .flatten()
+                    else {
+                        return;
                     };
-                    if self.selected.get_untracked() == Some(session_id) {
-                        self.reroot_tree(root);
-                        self.note_viewed(root);
-                        // Read for the session itself while its root was
-                        // unknown: the tree's are its root's.
-                        if root != session_id {
-                            self.refresh_approvals(root);
-                            self.load_permission_mode(root);
-                        }
+                    let meta = answer.as_ref().map(|result| &result.session);
+                    if open.capture_unread && meta.is_some_and(is_unread_finished) {
+                        self.held_unread.set(Some(session_id));
                     }
+                    let root = match meta.map(|session| &session.origin) {
+                        Some(SessionOrigin::Delegated {
+                            root_session_id, ..
+                        }) => *root_session_id,
+                        _ => session_id,
+                    };
+                    self.reroot_tree(root);
+                    self.note_viewed(root);
+                    // Read for the session itself while its root was
+                    // unknown: the tree's are its root's.
+                    if root != session_id {
+                        self.refresh_approvals(root);
+                        self.load_permission_mode(root);
+                    }
+                    self.report_presence();
                 });
                 None
             }
@@ -242,9 +285,7 @@ impl Workspace {
             match result {
                 Ok(result) => {
                     self.follow_live_sessions(&result.tree);
-                    let mut tree = result.tree;
-                    cookie_agent_client_state::rows::order_tree(&mut tree);
-                    self.tree.set(Some(tree));
+                    self.tree.set(Some(result.tree));
                 }
                 Err(error) => self.status.set(format!(
                     "session tree unavailable: {}",
@@ -354,9 +395,9 @@ impl Workspace {
             .with(|trees| {
                 trees.get(&session.session_id).map(|tree| {
                     if expanded {
-                        tree_rows(tree, &collapsed)
+                        TreeOrder::default().tree_rows(tree, &collapsed)
                     } else {
-                        running_rows(tree, None)
+                        TreeOrder::default().running_rows(tree, None)
                     }
                 })
             })
@@ -488,10 +529,8 @@ impl Workspace {
             };
             match result {
                 Ok(result) => {
-                    let mut tree = result.tree;
-                    cookie_agent_client_state::rows::order_tree(&mut tree);
                     self.row_trees.update(|trees| {
-                        trees.insert(root, tree);
+                        trees.insert(root, result.tree);
                     });
                 }
                 // A tree that cannot be read shows no subagents, rather than
@@ -543,14 +582,21 @@ impl Workspace {
         let expanded = self.tree_expanded.get();
         let viewed = self.selected.get();
         let collapsed = self.collapsed.get();
+        let held_unread = self.held_unread.get();
         self.tree
             .with(|tree| {
                 tree.as_ref().map(|tree| {
-                    if expanded {
-                        tree_rows(tree, &collapsed)
-                    } else {
-                        running_rows(tree, viewed)
-                    }
+                    self.live_metas.with(|metas| {
+                        let order = TreeOrder {
+                            held_unread,
+                            live_metas: Some(metas),
+                        };
+                        if expanded {
+                            order.tree_rows(tree, &collapsed)
+                        } else {
+                            order.running_rows(tree, viewed)
+                        }
+                    })
                 })
             })
             .unwrap_or_default()

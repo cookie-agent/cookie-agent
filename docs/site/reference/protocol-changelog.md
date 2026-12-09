@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.2.0
+
+- `SessionMeta.last_incoming_message` gives the time of the latest input from
+  the user or the session's direct parent agent, when known. The initial
+  delegated task counts. Queued input counts when sent, not when taken by
+  a run; replies, outgoing delegations, tool results, and autonomous wakes
+  don't count. `sessions.changed` `upserted` reports changes to this time.
+
 ## 3.1.0
 
 - `SessionMeta.queue`: every input that came in for a session and was not

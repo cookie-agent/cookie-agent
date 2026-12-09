@@ -1207,10 +1207,11 @@ impl SessionStore {
                     continue;
                 }
                 let authoritative = validated.expect("checked above");
-                // The index carries no attachments (see `persist_subagent_index`);
-                // any change to them moved the child's tip anyway.
+                // Compare only what the index carries (see `persist_subagent_index`).
+                // An attachment or an incoming message moves the child's tip anyway.
                 let indexed = SessionMeta {
                     attachments: Vec::new(),
+                    last_incoming_message: None,
                     ..authoritative.clone()
                 };
                 if indexed != child.summary.meta {

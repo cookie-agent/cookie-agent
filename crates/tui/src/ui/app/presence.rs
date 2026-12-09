@@ -9,7 +9,7 @@ use std::time::Instant;
 use cookie_agent_client_state::presence::shown;
 use cookie_agent_protocol::SessionId;
 
-use super::App;
+use super::{App, UnreadSortHold};
 
 #[derive(Debug)]
 pub(in crate::ui) struct Presence {
@@ -71,7 +71,10 @@ impl App {
 
     /// Tells the daemon what the TUI shows now, when that changed.
     pub(in crate::ui) fn report_presence(&mut self) {
-        let Some(now) = self.presence.next(self.viewed_session(), Instant::now()) else {
+        let viewed = self
+            .viewed_session()
+            .filter(|session| self.unread_sort_hold != UnreadSortHold::AwaitingMeta(*session));
+        let Some(now) = self.presence.next(viewed, Instant::now()) else {
             return;
         };
         let client = self.client.clone();

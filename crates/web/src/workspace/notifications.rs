@@ -346,7 +346,12 @@ impl Workspace {
         if self.is_guest() {
             return;
         }
-        if !self.has_push.get_untracked() {
+        // If a deep link opened a session before it was listed, get its
+        // unread state before asking the daemon to mark it read.
+        let capturing_unread = self
+            .opening_tree
+            .with_value(|open| open.is_some_and(|open| open.capture_unread));
+        if !self.has_push.get_untracked() || capturing_unread {
             return;
         }
         let idle = browser::now_ms() - self.last_input.get_value();

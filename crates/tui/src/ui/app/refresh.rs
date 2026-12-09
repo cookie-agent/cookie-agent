@@ -267,6 +267,22 @@ impl App {
                     self.refresh_tree_background();
                 }
                 let session = self.merge_session_meta(*session);
+                let in_tree = self.tree.as_mut().is_some_and(|tree| {
+                    if let Some(node) = find_node_mut(tree, session.session_id) {
+                        node.session = session.clone();
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if in_tree {
+                    self.reorder_viewed_tree();
+                    // A read already in flight may have taken its snapshot
+                    // before this update. Ask for a follow-up when it lands.
+                    if self.tree_refresh_in_flight.is_some() {
+                        self.tree_refresh_pending = true;
+                    }
+                }
                 if let Some(existing) = self
                     .sessions
                     .iter_mut()
@@ -284,7 +300,7 @@ impl App {
                     // when the Agents tree loads them.
                     self.sessions.push(session);
                 } else {
-                    return false;
+                    return in_tree;
                 }
                 self.note_sessions_changed();
             }
@@ -323,6 +339,7 @@ impl App {
                 // Changes were dropped for this connection: reload what they
                 // would have updated.
                 self.refresh_lists().await;
+                self.refresh_tree_background();
                 if let Some(selected) = self.selected {
                     self.refresh_approvals(selected);
                     self.refresh_permission_mode_for_session(selected);
@@ -689,12 +706,7 @@ impl App {
             } if self.tree_refresh_in_flight == Some((generation, request_id)) => {
                 self.tree_refresh_in_flight = None;
                 if self.tree_root == Some(session_id) && self.selection_generation == generation {
-                    let mut tree = *tree;
-                    self.patch_tree_titles(&mut tree);
-                    cookie_agent_client_state::rows::order_tree(&mut tree);
-                    self.subscribe_tree_sessions(&tree);
-                    self.tree = Some(tree);
-                    self.clamp_tree_view();
+                    self.install_viewed_tree(*tree);
                 }
                 self.refresh_pending_tree();
             }
@@ -706,6 +718,7 @@ impl App {
             } if self.tree_refresh_in_flight == Some((generation, request_id)) => {
                 self.tree_refresh_in_flight = None;
                 if self.tree_root == Some(session_id) && self.selection_generation == generation {
+                    self.resolve_unread_sort_hold(None);
                     self.status = error;
                 }
                 self.refresh_pending_tree();
@@ -1293,6 +1306,15 @@ impl App {
         }
     }
 
+    fn install_viewed_tree(&mut self, mut tree: SessionTree) {
+        self.patch_tree_titles(&mut tree);
+        self.resolve_unread_sort_hold(Some(&tree));
+        cookie_agent_client_state::rows::order_tree_with_hold(&mut tree, self.held_unread());
+        self.subscribe_tree_sessions(&tree);
+        self.tree = Some(tree);
+        self.clamp_tree_view();
+    }
+
     pub(in crate::ui) async fn refresh_tree(&mut self) {
         if let Some(root) = self.tree_root {
             let generation = self.selection_generation;
@@ -1306,15 +1328,16 @@ impl App {
                 Ok(Ok(result))
                     if self.tree_root == Some(root) && self.selection_generation == generation =>
                 {
-                    let mut tree = result.tree;
-                    self.patch_tree_titles(&mut tree);
-                    cookie_agent_client_state::rows::order_tree(&mut tree);
-                    self.subscribe_tree_sessions(&tree);
-                    self.tree = Some(tree);
-                    self.clamp_tree_view();
+                    self.install_viewed_tree(result.tree);
                 }
-                Ok(Err(error)) => self.status = error.to_string(),
-                Err(_) => self.status = "tree refresh timed out".into(),
+                Ok(Err(error)) => {
+                    self.resolve_unread_sort_hold(None);
+                    self.status = error.to_string();
+                }
+                Err(_) => {
+                    self.resolve_unread_sort_hold(None);
+                    self.status = "tree refresh timed out".into();
+                }
                 Ok(Ok(_)) => {}
             }
         }
@@ -1708,8 +1731,12 @@ impl App {
             .find(|session| session.session_id == session_id)
             && seq >= session.last_event_seq
         {
+            let changed = session.status != status;
             session.status = status;
             session.last_event_seq = seq;
+            if changed {
+                self.note_sessions_changed();
+            }
         }
         if let Some(tree) = &mut self.tree
             && let Some(node) = find_node_mut(tree, session_id)
@@ -1718,7 +1745,7 @@ impl App {
             node.session.status = status;
             node.session.last_event_seq = seq;
             // A subagent that starts or ends a run moves in the order.
-            cookie_agent_client_state::rows::order_tree(tree);
+            self.reorder_viewed_tree();
         }
     }
 

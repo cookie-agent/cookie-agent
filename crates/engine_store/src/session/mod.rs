@@ -3990,10 +3990,11 @@ impl SessionStore {
                     return None;
                 }
                 let mut summary = self.cached_summary(id)?;
-                // The index leaves the attachments out: a seed takes its
-                // metadata from the child's own `metadata` cache, and an index
-                // an earlier build wrote then reads back byte for byte.
+                // A seed takes these fields from the child's own `metadata`
+                // cache, not this index. Leave them out so folding an old
+                // tree for a read does not rewrite its index to add them.
                 summary.meta.attachments.clear();
+                summary.meta.last_incoming_message = None;
                 Some(IndexedChild {
                     summary,
                     terminal_runs: cached.get(&id).cloned().unwrap_or_default(),

@@ -1736,6 +1736,7 @@ async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
     let metas = [&normal, &paused, &adopted, &guessed];
     let rows = crate::ui::pickers::session_search_rows(
         metas,
+        None,
         "",
         jiff::Timestamp::now(),
         &jiff::tz::TimeZone::UTC,

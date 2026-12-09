@@ -10,8 +10,9 @@
 //! click on the open session's row, or on any row's chevron, switches
 //! between the two, and the browser remembers the choice per session.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use cookie_agent_client_state::rows::session_sort_key;
 use cookie_agent_protocol::{
     SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree, ToolCallId,
 };
@@ -39,6 +40,8 @@ pub struct TreeRow {
     /// The short handle the model refers to it by.
     pub handle: Option<String>,
     pub status: SessionStatus,
+    /// The timestamp actually used to order this row among its siblings.
+    pub sort_time: jiff::Timestamp,
     /// What its mark shows, as a session row's does.
     pub activity: cookie_agent_client_state::activity::SessionActivity,
     pub has_children: bool,
@@ -48,78 +51,114 @@ pub struct TreeRow {
     pub dimmed: bool,
 }
 
-/// The rows of the expanded `tree`, depth first, without the children of
-/// the sessions the user folded.
-pub fn tree_rows(tree: &SessionTree, collapsed: &HashSet<SessionId>) -> Vec<TreeRow> {
-    let mut rows = Vec::new();
-    push_rows(tree, 0, collapsed, &mut rows);
-    rows
+/// The metadata and unread hold the sidebar orders and draws its rows by.
+/// The viewed tree also has the daemon's announcements since its last read.
+#[derive(Clone, Copy, Default)]
+pub struct TreeOrder<'a> {
+    pub held_unread: Option<SessionId>,
+    pub live_metas: Option<&'a HashMap<SessionId, SessionMeta>>,
 }
 
-fn push_rows(
-    tree: &SessionTree,
-    depth: usize,
-    collapsed: &HashSet<SessionId>,
-    rows: &mut Vec<TreeRow>,
-) {
-    let session_id = tree.session.session_id;
-    let folded = collapsed.contains(&session_id);
-    rows.push(row(tree, depth, folded, false));
-    if !folded {
-        for child in &tree.children {
-            push_rows(child, depth + 1, collapsed, rows);
+impl TreeOrder<'_> {
+    fn live_meta(&self, snapshot: &SessionMeta) -> Option<&SessionMeta> {
+        self.live_metas
+            .and_then(|metas| metas.get(&snapshot.session_id))
+            .filter(|live| live.last_event_seq >= snapshot.last_event_seq)
+    }
+
+    fn meta<'a>(&'a self, tree: &'a SessionTree) -> &'a SessionMeta {
+        self.live_meta(&tree.session).unwrap_or(&tree.session)
+    }
+
+    /// Keep live metadata as the viewed tree becomes a cached row tree,
+    /// where it will no longer have the viewed tree's announcements.
+    pub fn retain_live_metas(self, tree: &mut SessionTree) {
+        if let Some(live) = self.live_meta(&tree.session) {
+            tree.session = live.clone();
+        }
+        for child in &mut tree.children {
+            self.retain_live_metas(child);
         }
     }
-}
 
-fn row(tree: &SessionTree, depth: usize, collapsed: bool, dimmed: bool) -> TreeRow {
-    TreeRow {
-        session_id: tree.session.session_id,
-        depth,
-        agent: tree.session.creation_selection.agent.to_string(),
-        task: task(&tree.session),
-        handle: tree.session.short_id.clone(),
-        status: tree.session.status,
-        activity: cookie_agent_client_state::activity::session_activity(&tree.session),
-        has_children: !tree.children.is_empty(),
-        collapsed,
-        dimmed,
+    fn children<'a>(&'a self, tree: &'a SessionTree) -> Vec<&'a SessionTree> {
+        let mut children = tree.children.iter().collect::<Vec<_>>();
+        children.sort_by_key(|child| session_sort_key(self.meta(child), self.held_unread));
+        children
     }
-}
 
-/// The rows of the collapsed `tree`, depth first: the subagents that run
-/// and `viewed` (the session the page shows), each under its ancestors,
-/// which are dimmed unless they run (or are viewed) too. The root's row is
-/// first when anything shows; nothing shows when nothing runs.
-pub fn running_rows(tree: &SessionTree, viewed: Option<SessionId>) -> Vec<TreeRow> {
-    let mut rows = Vec::new();
-    push_running(tree, 0, viewed, &mut rows);
-    rows
-}
-
-/// Pushes `tree`'s rows when it, or a session below it, runs or is
-/// viewed; whether it pushed any.
-fn push_running(
-    tree: &SessionTree,
-    depth: usize,
-    viewed: Option<SessionId>,
-    rows: &mut Vec<TreeRow>,
-) -> bool {
-    let at = rows.len();
-    let shown_below = tree.children.iter().fold(Vec::new(), |mut below, child| {
-        push_running(child, depth + 1, viewed, &mut below);
-        below
-    });
-    // The root's own state does not count: its row is the session's.
-    let shown_itself = depth > 0
-        && (tree.session.status == SessionStatus::Running
-            || viewed == Some(tree.session.session_id));
-    if !shown_itself && shown_below.is_empty() {
-        return false;
+    fn row(&self, tree: &SessionTree, depth: usize, collapsed: bool, dimmed: bool) -> TreeRow {
+        let session = self.meta(tree);
+        let (_, std::cmp::Reverse(sort_time)) = session_sort_key(session, self.held_unread);
+        TreeRow {
+            session_id: session.session_id,
+            depth,
+            agent: session.creation_selection.agent.to_string(),
+            task: task(session),
+            handle: session.short_id.clone(),
+            status: session.status,
+            sort_time,
+            activity: cookie_agent_client_state::activity::session_activity(session),
+            has_children: !tree.children.is_empty(),
+            collapsed,
+            dimmed,
+        }
     }
-    rows.insert(at, row(tree, depth, false, !shown_itself && depth > 0));
-    rows.extend(shown_below);
-    true
+
+    /// The rows of the expanded `tree`, depth first, without the children
+    /// of the sessions the user folded.
+    pub fn tree_rows(self, tree: &SessionTree, collapsed: &HashSet<SessionId>) -> Vec<TreeRow> {
+        let mut rows = Vec::new();
+        self.push_rows(tree, 0, collapsed, &mut rows);
+        rows
+    }
+
+    fn push_rows(
+        &self,
+        tree: &SessionTree,
+        depth: usize,
+        collapsed: &HashSet<SessionId>,
+        rows: &mut Vec<TreeRow>,
+    ) {
+        let folded = collapsed.contains(&tree.session.session_id);
+        rows.push(self.row(tree, depth, folded, false));
+        if !folded {
+            for child in self.children(tree) {
+                self.push_rows(child, depth + 1, collapsed, rows);
+            }
+        }
+    }
+
+    /// The rows of the collapsed `tree`, depth first: the subagents that
+    /// run and `viewed` (the session the page shows), each under its
+    /// ancestors, which are dimmed unless they run (or are viewed) too.
+    /// The root's row is first when anything shows.
+    pub fn running_rows(self, tree: &SessionTree, viewed: Option<SessionId>) -> Vec<TreeRow> {
+        let mut rows = Vec::new();
+        self.push_running(tree, 0, viewed, &mut rows);
+        rows
+    }
+
+    fn push_running(
+        &self,
+        tree: &SessionTree,
+        depth: usize,
+        viewed: Option<SessionId>,
+        rows: &mut Vec<TreeRow>,
+    ) {
+        let mut shown_below = Vec::new();
+        for child in self.children(tree) {
+            self.push_running(child, depth + 1, viewed, &mut shown_below);
+        }
+        // The root's own state does not count: its row is the session's.
+        let shown_itself = depth > 0
+            && (self.meta(tree).status == SessionStatus::Running
+                || viewed == Some(tree.session.session_id));
+        if shown_itself || !shown_below.is_empty() {
+            rows.push(self.row(tree, depth, false, !shown_itself && depth > 0));
+            rows.extend(shown_below);
+        }
+    }
 }
 
 fn task(session: &SessionMeta) -> String {
@@ -251,13 +290,13 @@ pub fn collect_session_ids(tree: &SessionTree, ids: &mut Vec<SessionId>) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     use cookie_agent_protocol::{SessionId, SessionMeta, SessionStatus, SessionTree};
 
     use super::{
-        Activity, contains, delegates_of, expanded_from_storage, expanded_key, path, running_rows,
-        subagent_label, tree_rows,
+        Activity, TreeOrder, contains, delegates_of, expanded_from_storage, expanded_key, path,
+        subagent_label,
     };
 
     fn meta(agent: &str, status: SessionStatus) -> SessionMeta {
@@ -308,7 +347,7 @@ mod tests {
                 vec![node("helper", SessionStatus::Completed, Vec::new())],
             )],
         );
-        let rows = tree_rows(&tree, &HashSet::new());
+        let rows = TreeOrder::default().tree_rows(&tree, &HashSet::new());
         assert_eq!(
             rows.iter()
                 .map(|row| (row.depth, row.agent.as_str(), row.task.as_str()))
@@ -321,7 +360,7 @@ mod tests {
         );
         assert!(rows[1].status == SessionStatus::Running && rows[1].has_children);
         let worker = tree.children[0].session.session_id;
-        let folded = tree_rows(&tree, &HashSet::from([worker]));
+        let folded = TreeOrder::default().tree_rows(&tree, &HashSet::from([worker]));
         assert_eq!(folded.len(), 2);
         assert!(folded[1].collapsed);
         assert!(contains(
@@ -365,38 +404,95 @@ mod tests {
                 ),
             ],
         );
-        let rows = running_rows(&tree, None);
+        let rows = TreeOrder::default().running_rows(&tree, None);
         assert_eq!(rows[0].depth, 0, "the root leads");
         assert_eq!(
             shown(&rows),
             [
+                (1, "scout", false),
                 (1, "planner", true),
                 (2, "coder", false),
-                (1, "scout", false),
             ]
         );
         // The viewed session shows too, though it finished.
         let reviewer = tree.children[1].session.session_id;
         assert_eq!(
-            shown(&running_rows(&tree, Some(reviewer))),
+            shown(&TreeOrder::default().running_rows(&tree, Some(reviewer))),
             [
+                (1, "scout", false),
                 (1, "planner", true),
                 (2, "coder", false),
                 (1, "reviewer", false),
-                (1, "scout", false),
             ]
         );
         // Expanded, everything shows and nothing is dimmed.
         assert_eq!(
-            shown(&tree_rows(&tree, &HashSet::new())),
+            shown(&TreeOrder::default().tree_rows(&tree, &HashSet::new())),
             [
+                (1, "scout", false),
+                (2, "reader", false),
                 (1, "planner", false),
                 (2, "coder", false),
                 (2, "tester", false),
                 (1, "reviewer", false),
-                (1, "scout", false),
-                (2, "reader", false),
             ]
+        );
+    }
+
+    #[test]
+    fn live_child_metadata_and_unread_hold_order_siblings_and_their_timestamps() {
+        let at = |seconds| jiff::Timestamp::from_second(seconds).unwrap();
+        let mut opened = node("opened", SessionStatus::Completed, Vec::new());
+        opened.session.unread = true;
+        opened.session.last_incoming_message = Some(at(10));
+        opened.session.last_activity = at(60);
+        let opened_id = opened.session.session_id;
+        let mut active = node("active", SessionStatus::Running, Vec::new());
+        active.session.last_incoming_message = Some(at(20));
+        active.session.last_activity = at(40);
+        let mut history = node("history", SessionStatus::Completed, Vec::new());
+        history.session.last_incoming_message = Some(at(30));
+        history.session.last_activity = at(80);
+        let tree = node(
+            "primary",
+            SessionStatus::Idle,
+            vec![opened, history, active],
+        );
+        let collapsed = HashSet::new();
+        let sidebar = |order: TreeOrder<'_>| {
+            order
+                .tree_rows(&tree, &collapsed)
+                .into_iter()
+                .filter(|row| row.depth == 1)
+                .map(|row| (row.agent, row.sort_time.as_second()))
+                .collect::<Vec<_>>()
+        };
+        let expected =
+            |entries: [(&str, i64); 3]| entries.map(|(agent, at)| (agent.to_owned(), at));
+        assert_eq!(
+            sidebar(TreeOrder::default()),
+            expected([("active", 20), ("opened", 10), ("history", 80)])
+        );
+        // The open goes read on arrival of the live update but holds its
+        // priority, not a slot: a newer incoming message can move it.
+        let mut read = tree.children[0].session.clone();
+        read.unread = false;
+        read.last_incoming_message = Some(at(25));
+        let live_metas = HashMap::from([(opened_id, read)]);
+        let order = TreeOrder {
+            held_unread: Some(opened_id),
+            live_metas: Some(&live_metas),
+        };
+        assert_eq!(
+            sidebar(order),
+            expected([("opened", 25), ("active", 20), ("history", 80)])
+        );
+        assert_eq!(
+            sidebar(TreeOrder {
+                held_unread: None,
+                ..order
+            }),
+            expected([("active", 20), ("history", 80), ("opened", 60)])
         );
     }
 
@@ -412,11 +508,19 @@ mod tests {
             )],
         );
         assert!(
-            running_rows(&tree, None).is_empty(),
+            TreeOrder::default().running_rows(&tree, None).is_empty(),
             "the root's run does not count"
         );
-        assert!(running_rows(&tree, Some(tree.session.session_id)).is_empty());
-        assert!(running_rows(&node("primary", SessionStatus::Idle, Vec::new()), None).is_empty());
+        assert!(
+            TreeOrder::default()
+                .running_rows(&tree, Some(tree.session.session_id))
+                .is_empty()
+        );
+        assert!(
+            TreeOrder::default()
+                .running_rows(&node("primary", SessionStatus::Idle, Vec::new()), None)
+                .is_empty()
+        );
     }
 
     #[test]

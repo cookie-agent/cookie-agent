@@ -374,10 +374,17 @@ terminal emulator supports OSC 52.
 
 ## Session picker
 
-`/sessions` lists the root sessions of the directory the TUI started in,
-newest created first under day headings, so a session that works keeps
-its place; type to filter them by title, and press
-Enter or click a row to open one.
+`/sessions` lists the root sessions of the directory the TUI started in.
+Type to filter by title, and press Enter or click a row to open one.
+
+Pinned sessions come first. **Attention** comes next: active sessions and
+finished sessions that are still unread, together. **History** holds the rest,
+including finished sessions you've read. Within **Pinned** and **Attention**,
+the newest incoming message from you or the session's direct parent goes
+first. If no such message time is available, the session's creation time is
+used. **History** is newest by last activity. Each group's day headings use
+the same dates that determine its order. The delegation tree in the Agents
+panel uses the same order among siblings, keeping each branch together.
 
 - The picker lists the sessions active in the last 30 days, and every
   pinned, unread, or busy one whatever its age. **Ctrl+O**, or the **Older**
@@ -405,14 +412,17 @@ Enter or click a row to open one.
   on an approval or a question, while nobody was there to see it
   ([unread sessions](../specs/unread-sessions.md)). Viewing it in a
   focused terminal you used in the last 2 minutes reads it, in every
-  client.
+  client. If it was already finished and unread when you opened it, it
+  keeps its Attention priority in this TUI until you leave that conversation,
+  even if you reopen the picker. It can still move within its group as the
+  list changes. Otherwise opening a session gives it no special priority.
 - **Ctrl+K**, or the **Mark read** / **Mark unread** button, marks the
   highlighted session read, or unread when it is read (with a daemon of
   client protocol 1.51 or later).
 - **Ctrl+T**, or the **Pin** / **Unpin** button, pins the highlighted
   session, or unpins it when it is pinned (with a daemon of client
-  protocol 1.66 or later). Pinned sessions lead the picker under a
-  **Pinned** heading, each with 📌 before its title, and are listed
+  protocol 1.66 or later). Pinned sessions lead the picker under **Pinned**
+  day headings, each with 📌 before its title, and are listed
   whatever their age. A pin shows in every client
   ([session pins and filters](../specs/session-pins-and-filters.md)).
 - **Ctrl+R**, or the **Rename** button, renames the highlighted session:
