@@ -42,6 +42,8 @@ pub(crate) enum SlashCommand {
     Mcp,
     Runtime,
     Background,
+    /// `/queue`: everything that waits for the session's model.
+    Queue,
     Plugins,
     Agents,
     Config,
@@ -303,6 +305,13 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         aliases: &["bg"],
         description: "list and stop the session's background calls",
         action: PaletteAction::Run(SlashCommand::Background),
+        writes_session: false,
+    },
+    CommandSpec {
+        name: "queue",
+        aliases: &["pending"],
+        description: "list what waits for the session's model: open, take back, or dismiss",
+        action: PaletteAction::Run(SlashCommand::Queue),
         writes_session: false,
     },
     CommandSpec {

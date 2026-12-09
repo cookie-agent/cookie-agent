@@ -84,6 +84,10 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::TitleSegment(_) => "title segment",
         PointerTarget::ComposerText => "composer text",
         PointerTarget::QueueEntry(_) => "queue entry",
+        PointerTarget::QueueDismiss(_) => "queue dismiss",
+        PointerTarget::QueueMore => "queue more",
+        PointerTarget::QueuePanelRow(_) => "queue panel row",
+        PointerTarget::QueuePanelDismiss(_) => "queue panel dismiss",
         PointerTarget::Scrollbar(ScrollbarTarget::Conversation) => "conversation scrollbar",
         PointerTarget::Scrollbar(ScrollbarTarget::Input) => "composer scrollbar",
         PointerTarget::UserMessage(_) => "user message",
@@ -352,6 +356,29 @@ async fn content_app() -> (App, SessionId, ToolCallId) {
             .expect("origin"),
     );
     assert!(app.store.apply_event(theirs));
+    // What waits: the restart notice (dismissable), this client's message
+    // and another's, and a report, which fold into `+N more`.
+    let mut theirs = queue_user(3, cookie_agent_protocol::InputDelivery::Steer, "theirs");
+    theirs.origin = Some(
+        cookie_agent_protocol::EventOrigin::new("client:tui-0192f3a45b6c7d8e9f00112233445566")
+            .expect("origin"),
+    );
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_producer(
+                cookie_agent_protocol::QueueItemKind::RestartNotice,
+                "Daemon restarted",
+            ),
+            queue_user(2, cookie_agent_protocol::InputDelivery::Steer, "mine"),
+            theirs,
+            queue_producer(
+                cookie_agent_protocol::QueueItemKind::SubagentReport,
+                "a report",
+            ),
+        ],
+    );
     let child = SessionId::new_v7();
     let grandchild = SessionId::new_v7();
     app.tree_root = Some(session);
@@ -388,6 +415,14 @@ async fn every_clickable_element_hovers_visibly() {
     );
     seen.extend(reduced);
     app.tui_config.transcript = cookie_agent_client_state::transcript_mode::TranscriptMode::Full;
+
+    // The strip's `+N more` opens the queue panel.
+    let more = app.hit_map.queue_more.expect("queue fold");
+    app.handle_click(more.x, more.y).await;
+    assert_eq!(app.modal, Modal::Queue);
+    seen.extend(sweep(&mut app, "queue panel"));
+    app.modal = Modal::None;
+    draw(&mut app);
 
     let bar = app.hit_map.background_bar.expect("background bar");
     app.handle_click(bar.x, bar.y).await;
@@ -676,6 +711,10 @@ async fn every_clickable_element_hovers_visibly() {
         "title segment",
         "composer text",
         "queue entry",
+        "queue dismiss",
+        "queue more",
+        "queue panel row",
+        "queue panel dismiss",
         "conversation scrollbar",
         "composer scrollbar",
         "user message",

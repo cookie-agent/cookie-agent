@@ -84,12 +84,14 @@ impl App {
             }
             return Some(PointerTarget::ComposerText);
         }
+        if let Some(hit) = hits.queue_dismiss.iter().find(|hit| over(hit.rect)) {
+            return Some(PointerTarget::QueueDismiss(hit.index));
+        }
         if let Some(hit) = hits.queue_entries.iter().find(|hit| over(hit.rect)) {
-            // A producer's message or the overflow line recalls nothing.
-            return hit
-                .recall_seq
-                .is_some()
-                .then_some(PointerTarget::QueueEntry(hit.index));
+            return Some(PointerTarget::QueueEntry(hit.index));
+        }
+        if hits.queue_more.is_some_and(&over) {
+            return Some(PointerTarget::QueueMore);
         }
         // The scrollbar column is reserved from content and block hit
         // regions; it is a target only while there is a thumb to move.
@@ -331,6 +333,16 @@ impl App {
                     .find(|(rect, _)| over(*rect))
                     .map(|(_, index)| PointerTarget::ForwardRow(*index));
             }
+            Modal::Queue => {
+                if let Some(hit) = hits.queue_panel_dismiss.iter().find(|hit| over(hit.rect)) {
+                    return Some(PointerTarget::QueuePanelDismiss(hit.index));
+                }
+                return hits
+                    .queue_panel_rows
+                    .iter()
+                    .find(|hit| over(hit.rect))
+                    .map(|hit| PointerTarget::QueuePanelRow(hit.index));
+            }
             Modal::Background => {
                 if let Some((_, index)) = hits.background_stops.iter().find(|(rect, _)| over(*rect))
                 {
@@ -427,8 +439,11 @@ impl App {
             }
             match target {
                 Some(target) => self.activate_pointer_target(target, column, row).await,
-                // A click beside the background panel's rows closes it.
-                None if self.modal == Modal::Background => self.modal = Modal::None,
+                // A click beside the background or queue panel's rows
+                // closes it.
+                None if matches!(self.modal, Modal::Background | Modal::Queue) => {
+                    self.modal = Modal::None;
+                }
                 None => {}
             }
             return;
@@ -584,14 +599,50 @@ impl App {
                 );
             }
             PointerTarget::QueueEntry(index) => {
-                if let Some(seq) = self
+                if let Some(hit) = self
                     .hit_map
                     .queue_entries
                     .iter()
                     .find(|hit| hit.index == index)
-                    .and_then(|hit| hit.recall_seq)
+                    .copied()
                 {
-                    self.recall_input(seq);
+                    self.activate_queue_action(hit.action);
+                }
+            }
+            PointerTarget::QueueDismiss(index) => {
+                if let Some(hit) = self
+                    .hit_map
+                    .queue_dismiss
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .copied()
+                {
+                    self.dismiss_queue_item(hit.message);
+                }
+            }
+            PointerTarget::QueueMore => self.open_queue_panel(),
+            PointerTarget::QueuePanelRow(index) => {
+                self.queue_panel.selected = index;
+                if let Some(hit) = self
+                    .hit_map
+                    .queue_panel_rows
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .copied()
+                {
+                    self.activate_queue_panel_row(hit.action);
+                }
+            }
+            PointerTarget::QueuePanelDismiss(index) => {
+                self.queue_panel.selected = index;
+                if let Some(hit) = self
+                    .hit_map
+                    .queue_panel_dismiss
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .copied()
+                {
+                    self.dismiss_queue_item(hit.message);
                 }
             }
             // Both scrollbars behave alike: a press on the thumb captures a
@@ -1012,9 +1063,34 @@ impl App {
                 one(hits
                     .queue_entries
                     .iter()
-                    .find(|hit| hit.index == index && hit.recall_seq.is_some())
+                    .find(|hit| hit.index == index)
                     .map(|hit| hit.rect)),
                 text_style,
+            ),
+            PointerTarget::QueueDismiss(index) => (
+                one(hits
+                    .queue_dismiss
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .map(|hit| hit.rect)),
+                fill_style,
+            ),
+            PointerTarget::QueueMore => (one(hits.queue_more), text_style),
+            PointerTarget::QueuePanelRow(index) => (
+                one(hits
+                    .queue_panel_rows
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .map(|hit| hit.rect)),
+                text_style,
+            ),
+            PointerTarget::QueuePanelDismiss(index) => (
+                one(hits
+                    .queue_panel_dismiss
+                    .iter()
+                    .find(|hit| hit.index == index)
+                    .map(|hit| hit.rect)),
+                fill_style,
             ),
             // The whole column lights up, rail and thumb alike, wherever on
             // it the pointer rests.

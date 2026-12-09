@@ -333,7 +333,6 @@ async fn bottom_bar_working_indicator_tracks_running_queued_and_idle_states() {
         assert!(app.store.apply_event(event));
         set_producer_status(&mut app, session, id, status);
     }
-    assert_eq!(app.selected_queue_entries()[1].preview, "Build finished");
     let queued = rendered_row(&mut app, 100, 24, 23);
     assert!(queued.starts_with("◐ 3 queued"), "{queued}");
     assert!(!queued.contains("/workspace"));

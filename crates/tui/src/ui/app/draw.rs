@@ -347,6 +347,7 @@ impl App {
         match self.modal {
             Modal::GoalDetail => self.render_goal_detail(frame),
             Modal::Background => self.render_background_panel(frame),
+            Modal::Queue => self.render_queue_panel(frame),
             Modal::Plugins => self.render_plugin_panel(frame),
             Modal::AgentDocuments => self.render_agent_documents_panel(frame),
             Modal::Config => self.render_config_panel(frame),

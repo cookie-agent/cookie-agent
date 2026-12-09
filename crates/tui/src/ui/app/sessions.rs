@@ -512,6 +512,7 @@ impl App {
             | Modal::About
             | Modal::GoalDetail
             | Modal::Background
+            | Modal::Queue
             | Modal::Plugins
             | Modal::AgentDocuments => 0,
             Modal::ConnectDetails

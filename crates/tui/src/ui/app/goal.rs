@@ -26,9 +26,21 @@ pub(super) struct GoalDetailState {
     session_id: Option<SessionId>,
     /// The panel shows the session's deferred tools prompt, not its goal.
     prompt: bool,
+    /// The panel shows a message that waits for the session's model (a
+    /// queue row's), not its goal.
+    queued: Option<QueuedDetail>,
     scroll: usize,
     max_scroll: usize,
     page_size: usize,
+}
+
+/// A waiting message the detail panel shows: its row's label, and its
+/// body once `session.queue.read` returned it.
+#[derive(Debug)]
+struct QueuedDetail {
+    message: cookie_agent_protocol::ProducerMessageId,
+    title: String,
+    body: Option<String>,
 }
 
 impl App {
@@ -370,6 +382,64 @@ impl App {
         self.modal = Modal::GoalDetail;
     }
 
+    /// Opens the read-only panel on the waiting message `message`, whose
+    /// body `finish_queue_item_read` fills in.
+    pub(super) fn open_queued_detail(
+        &mut self,
+        session_id: SessionId,
+        message: cookie_agent_protocol::ProducerMessageId,
+        title: String,
+    ) {
+        self.goal_detail = GoalDetailState {
+            session_id: Some(session_id),
+            queued: Some(QueuedDetail {
+                message,
+                title,
+                body: None,
+            }),
+            ..Default::default()
+        };
+        self.modal = Modal::GoalDetail;
+    }
+
+    /// `session.queue.read` answered: the open panel shows the body, or
+    /// closes when the message no longer waits.
+    pub(super) fn finish_queue_item_read(
+        &mut self,
+        session_id: SessionId,
+        message: cookie_agent_protocol::ProducerMessageId,
+        result: Result<cookie_agent_protocol::SessionQueueReadResult, String>,
+    ) {
+        let showing = self.modal == Modal::GoalDetail
+            && self.goal_detail.session_id == Some(session_id)
+            && self
+                .goal_detail
+                .queued
+                .as_ref()
+                .is_some_and(|queued| queued.message == message);
+        if !showing {
+            return;
+        }
+        match result {
+            Ok(cookie_agent_protocol::SessionQueueReadResult::Read { title, content }) => {
+                if let Some(queued) = self.goal_detail.queued.as_mut() {
+                    if queued.title.is_empty() {
+                        queued.title = title;
+                    }
+                    queued.body = Some(crate::state::user_content_text(&content));
+                }
+            }
+            Ok(cookie_agent_protocol::SessionQueueReadResult::Gone) => {
+                self.close_goal_detail();
+                self.status = "that message no longer waits: a run took it".into();
+            }
+            Err(error) => {
+                self.close_goal_detail();
+                self.status = format!("could not read the message: {error}");
+            }
+        }
+    }
+
     /// The deferred tools prompt the panel shows, while it shows one.
     fn detail_prompt(&self) -> Option<String> {
         let session_id = self.goal_detail.session_id?;
@@ -382,7 +452,19 @@ impl App {
     }
 
     pub(super) fn render_goal_detail(&mut self, frame: &mut ratatui::Frame) {
-        let prompt = if self.goal_detail.prompt {
+        let queued = self
+            .goal_detail
+            .queued
+            .as_ref()
+            .filter(|_| self.goal_detail.session_id == self.selected)
+            .map(|queued| (queued.title.clone(), queued.body.clone()));
+        if self.goal_detail.queued.is_some() && queued.is_none() {
+            self.close_goal_detail();
+            return;
+        }
+        let prompt = if queued.is_some() {
+            None
+        } else if self.goal_detail.prompt {
             let Some(prompt) = self.detail_prompt() else {
                 self.close_goal_detail();
                 return;
@@ -392,6 +474,7 @@ impl App {
             None
         };
         let goal = match (&prompt, self.detail_goal().cloned()) {
+            _ if queued.is_some() => None,
             (Some(_), _) => None,
             (None, Some(goal)) => Some(goal),
             (None, None) => {
@@ -423,12 +506,32 @@ impl App {
         );
         let (mut lines, name) = (
             Vec::new(),
-            if prompt.is_some() {
+            if queued.is_some() {
+                "Waiting message"
+            } else if prompt.is_some() {
                 "Deferred tools prompt"
             } else {
                 "Goal details"
             },
         );
+        if let Some((title, body)) = &queued {
+            lines.extend(wrapped_line(
+                Line::styled(title.clone(), self.theme.heading()),
+                inner.width,
+            ));
+            lines.push(Line::default());
+            match body {
+                Some(body) => {
+                    for line in body.split('\n') {
+                        lines.extend(wrapped_line(
+                            Line::styled(line.trim_end_matches('\r').to_owned(), self.theme.body()),
+                            inner.width,
+                        ));
+                    }
+                }
+                None => lines.push(Line::styled("Reading…", self.theme.muted())),
+            }
+        }
         if let Some(prompt) = &prompt {
             for line in prompt.split('\n') {
                 lines.extend(wrapped_line(

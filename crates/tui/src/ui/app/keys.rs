@@ -1288,6 +1288,7 @@ impl App {
         match self.modal {
             Modal::GoalDetail => self.handle_goal_detail_key(key),
             Modal::Background => self.handle_background_key(key),
+            Modal::Queue => self.handle_queue_panel_key(key),
             Modal::Plugins => self.handle_plugin_key(key),
             Modal::AgentDocuments => self.handle_agent_documents_key(key),
             Modal::Config => self.handle_config_key(key),
@@ -1832,6 +1833,7 @@ impl App {
                     | Modal::About
                     | Modal::GoalDetail
                     | Modal::Background
+                    | Modal::Queue
                     | Modal::Onboarding
                     | Modal::Plugins
                     | Modal::AgentDocuments

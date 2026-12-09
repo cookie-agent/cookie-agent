@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::ui::transcript::*;
 
 use cookie_agent_protocol::{
-    AttemptId, EventPayload, GoalId, InvocationId, ProducerMessageId, RunId, SessionId, ToolCallId,
+    AttemptId, EventPayload, GoalId, ProducerMessageId, RunId, SessionId, ToolCallId,
 };
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -18,7 +18,9 @@ use crate::ui::app::*;
 
 use crate::ui::terminal_layout_with_tree_rows;
 
-use cookie_agent_protocol::MessageFrame;
+use cookie_agent_protocol::{InputDelivery, MessageFrame, QueueItemKind};
+
+use cookie_agent_client_state::queue_box::QueueRowAction;
 
 use super::support::*;
 
@@ -32,7 +34,6 @@ async fn pending_lane_tracks_admit_promote_and_recall_events() {
         );
     }
     assert_eq!(pending_texts(&app, session), ["alpha", "beta", "gamma"]);
-    assert_eq!(app.queue_strip_height(), 5);
 
     // Promotion removes the oldest lane entry positionally and renders
     // the user row exactly once, as it always has.
@@ -61,7 +62,6 @@ async fn pending_lane_tracks_admit_promote_and_recall_events() {
     app.handle_delivery(live_event(recalled(session, 7, run, 2, "beta")))
         .await;
     assert!(pending_texts(&app, session).is_empty());
-    assert_eq!(app.queue_strip_height(), 0);
 }
 
 #[tokio::test]
@@ -181,10 +181,6 @@ async fn producer_started_tool_loop_promotes_steers_without_composer_restore_and
             assert!(pending_texts(&live, session).is_empty());
             assert!(live.input.as_str().is_empty());
         }
-        if seq == 8 {
-            assert!(live.selected_queue_entries().is_empty());
-            assert_eq!(live.queue_strip_height(), 0);
-        }
     }
     assert!(live.input.as_str().is_empty());
     assert!(!live.status.contains("restored to the composer"));
@@ -274,7 +270,7 @@ async fn producer_started_tool_loop_promotes_steers_without_composer_restore_and
 }
 
 #[tokio::test]
-async fn goal_reminders_show_their_description_in_queue_and_transcript() {
+async fn goal_reminders_show_their_description_in_the_transcript() {
     use cookie_agent_protocol::{GoalReminderIdentity, GoalReminderKind};
 
     for (kind, label, body) in [
@@ -383,16 +379,6 @@ async fn goal_reminders_show_their_description_in_queue_and_transcript() {
                     _ => None,
                 })
                 .unwrap();
-            let entries = app.selected_queue_entries();
-            let queued = matches!(
-                status,
-                ProducerMessageStatus::Pending | ProducerMessageStatus::Admitted
-            );
-            assert_eq!(entries.len(), usize::from(queued));
-            if queued {
-                assert_eq!(entries[0].kind, QueueEntryKind::Producer(message_id));
-                assert!(entries[0].preview.ends_with(label));
-            }
             ensure_cached_transcript_layout(
                 &mut cache,
                 session,
@@ -420,10 +406,6 @@ async fn goal_reminders_show_their_description_in_queue_and_transcript() {
             assert!(state.pending_inputs.is_empty());
             assert!(state.voided_inputs.is_empty());
             if visible {
-                assert!(
-                    entries.is_empty(),
-                    "a reminder cannot appear twice across queue and transcript"
-                );
                 assert!(!rendered.contains(" · claimed"));
                 assert!(!rendered.contains(" · consumed"));
                 let expanded = HashSet::from([BlockId::ProducerMessage(message_id)]);
@@ -442,117 +424,7 @@ async fn goal_reminders_show_their_description_in_queue_and_transcript() {
 }
 
 #[tokio::test]
-async fn selected_queue_entries_merge_users_and_all_producer_sources_by_sequence() {
-    let (mut app, session, run) = app_with_active_run().await;
-    let plugin_id = ProducerMessageId::new_v7();
-    let delegation_id = ProducerMessageId::new_v7();
-    let reminder_id = ProducerMessageId::new_v7();
-    let control_id = ProducerMessageId::new_v7();
-    let invocation_id = InvocationId::new_v7();
-    let goal_id = GoalId::new_v7();
-
-    assert!(
-        app.store
-            .apply_event(admitted(session, 1, run, "user first"))
-    );
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        2,
-        plugin_id,
-        ProducerOwner::external(
-            cookie_agent_protocol::ProducerSource::plugin("watcher").unwrap(),
-            cookie_agent_protocol::ProducerName::default_name()
-        ),
-        ProducerDeliveryMode::Steer,
-        "plugin body",
-        None,
-    )));
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        3,
-        delegation_id,
-        ProducerOwner::Delegation { invocation_id },
-        ProducerDeliveryMode::Queue,
-        "delegation body",
-        None,
-    )));
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        4,
-        reminder_id,
-        ProducerOwner::Goal { goal_id },
-        ProducerDeliveryMode::Queue,
-        "NOISY REMINDER BODY",
-        Some(cookie_agent_protocol::GoalReminderIdentity {
-            goal_id,
-            revision: 3,
-            kind: cookie_agent_protocol::GoalReminderKind::Continuation,
-        }),
-    )));
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        5,
-        control_id,
-        ProducerOwner::GoalControl { goal_id },
-        ProducerDeliveryMode::Steer,
-        "Goal paused. Stop pursuing the objective.",
-        None,
-    )));
-    assert!(
-        app.store
-            .apply_event(admitted(session, 6, run, "user last"))
-    );
-    assert!(app.store.apply_event(event(
-        session,
-        7,
-        run,
-        EventPayload::ProducerMessageAdmitted {
-            message_id: delegation_id,
-        },
-    )));
-
-    let entries = app.selected_queue_entries();
-    assert_eq!(
-        entries.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
-        [1, 2, 3, 4, 5, 6]
-    );
-    assert_eq!(entries[0].kind, QueueEntryKind::User);
-    assert_eq!(entries[1].kind, QueueEntryKind::Producer(plugin_id));
-    assert_eq!(entries[2].kind, QueueEntryKind::Producer(delegation_id));
-    assert_eq!(entries[3].kind, QueueEntryKind::Producer(reminder_id));
-    assert_eq!(entries[4].kind, QueueEntryKind::Producer(control_id));
-    assert_eq!(entries[5].kind, QueueEntryKind::User);
-    assert_eq!(entries[0].preview, "user first");
-    assert_eq!(entries[1].preview, "plugin:watcher · default · steer");
-    assert_eq!(
-        entries[2].preview,
-        format!("delegation {invocation_id} · queue")
-    );
-    assert_eq!(entries[3].preview, "goal controller · queue");
-    assert_eq!(entries[4].preview, "goal control · steer");
-    assert_eq!(entries[5].preview, "user last");
-
-    app.store
-        .sessions
-        .get_mut(&session)
-        .expect("session")
-        .pending_inputs
-        .clear();
-    set_producer_status(
-        &mut app,
-        session,
-        control_id,
-        crate::state::ProducerMessageStatus::Consumed,
-    );
-    let frame = rendered_frame(&mut app, 120, 24);
-    assert!(frame.contains("plugin:watcher · default · steer"));
-    assert!(frame.contains(&format!("delegation {invocation_id} · queue")));
-    assert!(frame.contains("goal controller · queue"));
-    assert!(!frame.contains("NOISY REMINDER BODY"));
-}
-
-#[tokio::test]
-async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order() {
+async fn producer_claims_hide_their_transcript_rows_until_consumed() {
     let (mut app, session, run) = app_with_active_run().await;
     let plugin_id = ProducerMessageId::new_v7();
     let control_id = ProducerMessageId::new_v7();
@@ -609,13 +481,6 @@ async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order
             message_ids: vec![plugin_id, control_id],
         }
     )));
-    assert_eq!(
-        app.selected_queue_entries()
-            .iter()
-            .map(|entry| entry.seq)
-            .collect::<Vec<_>>(),
-        [2]
-    );
     let transcript =
         snapshot_lines(&transcript_layout(&app.store.sessions[&session], None, 100).lines);
     assert!(!transcript.contains("plugin pending body"));
@@ -626,20 +491,12 @@ async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order
         RunId::new_v7(),
         EventPayload::ProducerMessagesReleased { claim_seq: 6 }
     )));
-    assert_eq!(app.selected_queue_entries().len(), 1);
     assert!(app.store.apply_event(event(
         session,
         8,
         run,
         EventPayload::ProducerMessagesReleased { claim_seq: 6 }
     )));
-    let entries = app.selected_queue_entries();
-    assert_eq!(
-        entries.iter().map(|entry| entry.seq).collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
-    assert!(entries[0].preview.ends_with(" · queue"));
-    assert!(entries[2].preview.contains("goal control · steer"));
 
     assert!(app.store.apply_event(runless_event(
         session,
@@ -650,13 +507,6 @@ async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order
             reminder: None,
         }
     )));
-    assert_eq!(
-        app.selected_queue_entries()
-            .iter()
-            .map(|entry| entry.seq)
-            .collect::<Vec<_>>(),
-        [2, 3]
-    );
     assert!(app.store.apply_event(event(
         session,
         10,
@@ -690,13 +540,6 @@ async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order
             reminder: None,
         }
     )));
-    assert_eq!(
-        app.selected_queue_entries()
-            .iter()
-            .map(|entry| entry.seq)
-            .collect::<Vec<_>>(),
-        [2]
-    );
     let history =
         snapshot_lines(&transcript_layout(&app.store.sessions[&session], None, 100).lines);
     assert_eq!(
@@ -714,164 +557,6 @@ async fn producer_claims_hide_waiting_rows_and_release_restores_acceptance_order
     assert!(!history.contains("Continue"));
     assert!(!history.contains("plugin pending body"));
     assert!(app.input.as_str().is_empty());
-}
-
-#[tokio::test]
-async fn consumed_and_discarded_producers_leave_the_queue_and_producer_only_strip_hides() {
-    let (mut app, session, run) = app_with_active_run().await;
-    let consumed = ProducerMessageId::new_v7();
-    let discarded = ProducerMessageId::new_v7();
-    for (seq, message_id, body) in [(1, consumed, "consume me"), (2, discarded, "discard me")] {
-        assert!(app.store.apply_event(producer_accepted(
-            session,
-            seq,
-            message_id,
-            ProducerOwner::external(
-                cookie_agent_protocol::ProducerSource::plugin("queue-test").unwrap(),
-                cookie_agent_protocol::ProducerName::default_name()
-            ),
-            ProducerDeliveryMode::Queue,
-            body,
-            None,
-        )));
-    }
-    assert_eq!(app.selected_queue_entries().len(), 2);
-    assert_eq!(app.queue_strip_height(), 4);
-
-    assert!(app.store.apply_event(event(
-        session,
-        3,
-        run,
-        EventPayload::ProducerMessageAdmitted {
-            message_id: consumed
-        }
-    )));
-    assert!(app.store.apply_event(turn_committed(
-        session,
-        4,
-        run,
-        AttemptId::new_v7(),
-        1,
-        Vec::new(),
-        Vec::new(),
-        None
-    )));
-    assert!(app.store.apply_event(runless_event(
-        session,
-        5,
-        EventPayload::ProducerMessageDiscarded {
-            message_id: discarded,
-            producer_owner: ProducerOwner::external(
-                cookie_agent_protocol::ProducerSource::plugin("queue-test").unwrap(),
-                cookie_agent_protocol::ProducerName::default_name()
-            ),
-            reminder: None,
-        }
-    )));
-    assert!(app.selected_queue_entries().is_empty());
-    assert_eq!(app.queue_strip_height(), 0);
-    assert!(!rendered_frame(&mut app, 80, 24).contains("Pending"));
-}
-
-#[tokio::test]
-async fn producer_queue_rows_are_passive_with_a_real_user_entry_present() {
-    let (startup_client, _startup) = recording_client();
-    let mut app = App::new(startup_client).await.expect("test app");
-    app.settle_lists().await;
-    let (client, recorded, _incoming) = live_recording_client();
-    app.client = client;
-    app.install_initial_runtime(runtime_snapshot(
-        "1",
-        Vec::new(),
-        vec![model_descriptor()],
-        vec![descriptor("primary", true)],
-    ));
-    let session = SessionId::new_v7();
-    let run = run_id();
-    let producer_id = ProducerMessageId::new_v7();
-    app.selected = Some(session);
-    app.store.sessions.insert(
-        session,
-        SessionState {
-            active_run: Some(run),
-            run_agent: Some(agent_id()),
-            ..SessionState::default()
-        },
-    );
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        1,
-        producer_id,
-        ProducerOwner::external(
-            cookie_agent_protocol::ProducerSource::plugin("watcher").unwrap(),
-            cookie_agent_protocol::ProducerName::default_name()
-        ),
-        ProducerDeliveryMode::Steer,
-        "do not recall",
-        None,
-    )));
-    assert!(
-        app.store
-            .apply_event(admitted(session, 2, run, "recallable user"))
-    );
-    app.input.set_buffer("draft stays".to_owned());
-    rendered_frame(&mut app, 80, 24);
-    let producer_hit = app
-        .hit_map
-        .queue_entries
-        .iter()
-        .find(|hit| hit.recall_seq.is_none())
-        .copied()
-        .expect("producer hit row");
-    assert!(
-        app.hover_target_at(producer_hit.rect.x, producer_hit.rect.y)
-            .is_none()
-    );
-    app.handle_click(producer_hit.rect.x, producer_hit.rect.y)
-        .await;
-    settle_recording().await;
-    assert_eq!(recorded_method_count(&recorded, "session.recall_input"), 0);
-    assert_eq!(app.input.as_str(), "draft stays");
-    assert_eq!(pending_texts(&app, session), ["recallable user"]);
-}
-
-#[tokio::test]
-async fn pending_producer_survives_run_terminal_and_cramped_frames_do_not_overlap_composer() {
-    let (mut app, session, run) = app_with_active_run().await;
-    let producer_id = ProducerMessageId::new_v7();
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        1,
-        producer_id,
-        ProducerOwner::external(
-            cookie_agent_protocol::ProducerSource::plugin("terminal").unwrap(),
-            cookie_agent_protocol::ProducerName::default_name()
-        ),
-        ProducerDeliveryMode::Queue,
-        "survives terminal",
-        None,
-    )));
-    assert!(app.store.apply_event(event(
-        session,
-        2,
-        run,
-        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
-    )));
-    assert_eq!(
-        app.selected_queue_entries()[0].kind,
-        QueueEntryKind::Producer(producer_id)
-    );
-
-    for (width, height) in [(12, 8), (20, 9), (28, 10)] {
-        let frame = rendered_frame(&mut app, width, height);
-        assert!(!frame.is_empty());
-        if let Some(input) = app.hit_map.input {
-            assert!(app.hit_map.queue_entries.iter().all(|hit| {
-                hit.rect.y.saturating_add(hit.rect.height) <= input.rect.y
-                    || input.rect.y.saturating_add(input.rect.height) <= hit.rect.y
-            }));
-        }
-    }
 }
 
 #[tokio::test]
@@ -944,7 +629,6 @@ async fn pending_lane_rebuilds_from_replay_alone() {
     })
     .await;
     assert_eq!(pending_texts(&app, session), ["m1", "m2"]);
-    assert_eq!(app.queue_strip_height(), 4);
 }
 
 #[tokio::test]
@@ -1083,6 +767,14 @@ async fn clicking_a_strip_entry_recalls_and_restores_the_returned_text() {
     );
     assert!(app.store.apply_event(admitted(session, 1, run, "first")));
     assert!(app.store.apply_event(admitted(session, 2, run, "second")));
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_user(1, InputDelivery::Steer, "first"),
+            queue_user(2, InputDelivery::Steer, "second"),
+        ],
+    );
     rendered_frame(&mut app, 80, 24);
     let hit = app.hit_map.queue_entries[0];
     app.handle_click(hit.rect.x, hit.rect.y).await;
@@ -1145,6 +837,11 @@ async fn recall_reports_when_the_engine_lane_is_already_empty() {
         },
     );
     assert!(app.store.apply_event(admitted(session, 1, run, "raced")));
+    set_queue(
+        &mut app,
+        session,
+        vec![queue_user(1, InputDelivery::Steer, "raced")],
+    );
     app.recall_newest_pending();
     let id = wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
     // A promotion raced the recall: the engine has nothing to withdraw.
@@ -1169,6 +866,14 @@ async fn press_same_frame_as_overlay_arrival_hits_nothing_underneath() {
     let (mut app, session, run) = app_with_active_run().await;
     assert!(app.store.apply_event(admitted(session, 1, run, "first")));
     assert!(app.store.apply_event(admitted(session, 2, run, "second")));
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_user(1, InputDelivery::Steer, "first"),
+            queue_user(2, InputDelivery::Steer, "second"),
+        ],
+    );
     rendered_frame(&mut app, 80, 24);
     let hit = app.hit_map.queue_entries[0];
     // An approval arrives AFTER the frame was rendered: state knows the
@@ -1236,6 +941,11 @@ async fn up_in_an_empty_composer_recalls_instead_of_moving_the_cursor() {
         },
     );
     assert!(app.store.apply_event(admitted(session, 1, run, "pending")));
+    set_queue(
+        &mut app,
+        session,
+        vec![queue_user(1, InputDelivery::Steer, "pending")],
+    );
     app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
         .await;
     wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
@@ -1288,11 +998,30 @@ async fn another_clients_inputs_show_their_author_recall_here_and_restore_only_t
         app.store
             .apply_event(from_client(admitted(session, 2, run, "theirs"), other))
     );
-    let rendered = rendered_frame(&mut app, 80, 24);
-    assert!(rendered.contains("theirs · tui-0192f3"), "{rendered}");
-    // A click recalls the foreign row too; Up skips it for this client's
-    // own input.
-    assert_eq!(app.hit_map.queue_entries[1].recall_seq, Some(2));
+    let mut theirs = queue_user(2, InputDelivery::Steer, "theirs");
+    theirs.origin = Some(cookie_agent_protocol::EventOrigin::new(other).unwrap());
+    set_queue(
+        &mut app,
+        session,
+        vec![queue_user(1, InputDelivery::Steer, "mine"), theirs],
+    );
+    let rendered = frame_rows(&mut app, 80, 24);
+    let row = |text: &str| {
+        rendered
+            .iter()
+            .find(|line| line.contains(text))
+            .unwrap_or_else(|| panic!("{text}: {rendered:?}"))
+            .clone()
+    };
+    // Another client's message names that client; this client's does not.
+    assert!(row("theirs").contains("tui-0192f3"), "{rendered:?}");
+    assert!(!row("mine").contains("tui-"), "{rendered:?}");
+    // A click takes the foreign row back too; Up skips it for this
+    // client's own input.
+    assert_eq!(
+        app.hit_map.queue_entries[1].action,
+        QueueRowAction::TakeBack(2)
+    );
     assert_eq!(app.newest_own_input_seq(), Some(1));
     // At run end each client gets back only what it wrote.
     app.handle_delivery(live_event(event(
@@ -1306,7 +1035,7 @@ async fn another_clients_inputs_show_their_author_recall_here_and_restore_only_t
 }
 
 #[tokio::test]
-async fn queued_inputs_show_after_steers_and_a_failed_run_restores_only_its_authors() {
+async fn a_failed_run_restores_only_its_authors_queued_inputs() {
     let (mut app, session, run) = app_with_active_run().await;
     assert!(app.store.apply_event(queued(session, 1, "queued mine")));
     assert!(app.store.apply_event(from_client(
@@ -1314,20 +1043,6 @@ async fn queued_inputs_show_after_steers_and_a_failed_run_restores_only_its_auth
         "client:tui-0192f3a45b6c7d8e9f00112233445566",
     )));
     assert!(app.store.apply_event(admitted(session, 3, run, "steered")));
-    let entries = app.selected_queue_entries();
-    assert_eq!(
-        entries
-            .iter()
-            .map(|entry| (entry.kind, entry.preview.as_str()))
-            .collect::<Vec<_>>(),
-        [
-            (QueueEntryKind::User, "steered"),
-            (QueueEntryKind::Queued, "queued mine"),
-            (QueueEntryKind::Queued, "queued theirs"),
-        ]
-    );
-    let rendered = rendered_frame(&mut app, 80, 24);
-    assert!(rendered.contains("⏭ 2 queued mine"), "{rendered}");
     app.handle_delivery(live_event(event(
         session,
         4,
@@ -1398,6 +1113,14 @@ async fn strip_entries_resolve_the_hover() {
     let (mut app, session, run) = app_with_active_run().await;
     assert!(app.store.apply_event(admitted(session, 1, run, "first")));
     assert!(app.store.apply_event(admitted(session, 2, run, "second")));
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_user(1, InputDelivery::Steer, "first"),
+            queue_user(2, InputDelivery::Steer, "second"),
+        ],
+    );
     rendered_frame(&mut app, 80, 24);
     let second = app.hit_map.queue_entries[1].rect;
     app.handle_mouse(MouseEvent {
@@ -1445,32 +1168,36 @@ async fn queue_strip_is_hidden_when_empty_and_folds_overflow_into_more_row() {
     assert!(!frame.contains("Pending"));
     // Five entries render the capped three text rows: two entries and
     // the folded overflow count.
-    for index in 1..=5 {
-        assert!(
-            app.store
-                .apply_event(admitted(session, index, run, &format!("message {index}")))
-        );
-    }
+    let _ = run;
+    set_queue(
+        &mut app,
+        session,
+        (1..=5)
+            .map(|index| queue_user(index, InputDelivery::Steer, &format!("message {index}")))
+            .collect(),
+    );
     assert_eq!(app.queue_strip_height(), 5);
     let frame = rendered_frame(&mut app, 80, 24);
     assert!(frame.contains("Pending"));
     assert!(frame.contains("message 1"));
     assert!(frame.contains("message 2"));
     assert!(!frame.contains("message 3"));
-    assert!(frame.contains("+3 more"));
+    assert!(frame.contains("+3"));
+    assert!(app.hit_map.queue_more.is_some());
     assert!(!frame.contains("message 5"));
 }
 
 #[tokio::test]
 async fn queue_strip_ellipsizes_long_messages_and_flattens_newlines() {
     let (mut app, session, run) = app_with_active_run().await;
-    assert!(
-        app.store
-            .apply_event(admitted(session, 1, run, &"x".repeat(200)))
-    );
-    assert!(
-        app.store
-            .apply_event(admitted(session, 2, run, "first\nsecond line"))
+    let _ = run;
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_user(1, InputDelivery::Steer, &"x".repeat(200)),
+            queue_user(2, InputDelivery::Steer, "first\nsecond line"),
+        ],
     );
     let frame = rendered_frame(&mut app, 60, 24);
     // The overlong entry truncates with an ellipsis…
@@ -1555,9 +1282,11 @@ async fn goal_bar_and_waiting_queue_coexist_without_blank_rows_when_hidden() {
         vec![goal_item("Queued verification", false)],
     );
     app.store.sessions.get_mut(&session).unwrap().goal = Some(goal);
-    assert!(
-        app.store
-            .apply_event(admitted(session, 1, run, "waiting user message"))
+    let _ = run;
+    set_queue(
+        &mut app,
+        session,
+        vec![queue_user(1, InputDelivery::Steer, "waiting user message")],
     );
     app.input.set_buffer("USER DRAFT".into());
     for (width, height) in [
@@ -1599,12 +1328,7 @@ async fn goal_bar_and_waiting_queue_coexist_without_blank_rows_when_hidden() {
         }
     }
     app.store.sessions.get_mut(&session).unwrap().goal = None;
-    app.store
-        .sessions
-        .get_mut(&session)
-        .unwrap()
-        .pending_inputs
-        .clear();
+    set_queue(&mut app, session, Vec::new());
     rendered_frame(&mut app, 80, 24);
     assert!(app.hit_map.goal_actions.is_empty());
     assert!(app.hit_map.queue_entries.is_empty());
@@ -1621,81 +1345,336 @@ async fn goal_bar_and_waiting_queue_coexist_without_blank_rows_when_hidden() {
     assert_eq!(layout.queue.bottom(), layout.input.y);
 }
 
-#[tokio::test]
-async fn queue_strip_renders_mixed_sources() {
-    let (mut app, session, run) = app_with_active_run().await;
-    assert!(
-        app.store
-            .apply_event(admitted(session, 1, run, "User follow-up"))
-    );
-    assert!(app.store.apply_event(producer_accepted(
+/// An app watching a running session whose RPCs `recorded` captures and
+/// `incoming` answers.
+async fn live_queue_app() -> (
+    App,
+    SessionId,
+    std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    tokio::sync::mpsc::UnboundedSender<MessageFrame>,
+) {
+    let (startup_client, _startup) = recording_client();
+    let mut app = App::new(startup_client).await.expect("test app");
+    app.settle_lists().await;
+    let (client, recorded, incoming) = live_recording_client();
+    app.client = client;
+    app.install_initial_runtime(runtime_snapshot(
+        "1",
+        Vec::new(),
+        vec![model_descriptor()],
+        vec![descriptor("primary", true)],
+    ));
+    let session = SessionId::new_v7();
+    app.selected = Some(session);
+    app.store.sessions.insert(
         session,
-        2,
-        ProducerMessageId::new_v7(),
-        ProducerOwner::external(
-            cookie_agent_protocol::ProducerSource::plugin("build").unwrap(),
-            cookie_agent_protocol::ProducerName::default_name()
-        ),
-        ProducerDeliveryMode::Queue,
-        "Build finished successfully",
-        None,
-    )));
-    assert!(app.store.apply_event(producer_accepted(
-        session,
-        3,
-        ProducerMessageId::new_v7(),
-        ProducerOwner::GoalControl {
-            goal_id: GoalId::new_v7()
+        SessionState {
+            active_run: Some(run_id()),
+            run_agent: Some(agent_id()),
+            ..SessionState::default()
         },
-        ProducerDeliveryMode::Steer,
-        "Goal paused. Stop pursuing the objective.",
-        None,
-    )));
-    let frame = rendered_frame(&mut app, 100, 24);
-    let entries = app.selected_queue_entries();
-    for entry in &entries {
-        assert!(frame.contains(&entry.preview), "{frame}");
-    }
-    // Each entry names what it is from: the user's text, or a producer's
-    // source and how it is delivered.
-    let previews = entries
-        .iter()
-        .map(|entry| entry.preview.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(previews.len(), 3, "{previews:?}");
-    assert!(previews[0].contains("User follow-up"), "{previews:?}");
-    assert!(
-        previews[1].contains("plugin:build") && previews[1].contains("queue"),
-        "{previews:?}"
     );
-    assert!(
-        previews[2].contains("goal control") && previews[2].contains("steer"),
-        "{previews:?}"
-    );
+    (app, session, recorded, incoming)
+}
+
+/// Answers the request `id` with `result` and handles the update it causes.
+async fn answer(
+    app: &mut App,
+    incoming: &tokio::sync::mpsc::UnboundedSender<MessageFrame>,
+    id: i64,
+    result: serde_json::Value,
+) {
+    incoming
+        .send(MessageFrame::Value(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": result,
+        })))
+        .expect("script response");
+    let update = tokio::time::timeout(Duration::from_secs(2), app.rpc_updates_rx.recv())
+        .await
+        .expect("update timeout")
+        .expect("update");
+    app.handle_rpc_update(update);
 }
 
 #[tokio::test]
-async fn queue_strip_lists_the_pending_messages_in_order() {
+async fn the_strip_draws_the_sessions_queue_in_its_order() {
     let (mut app, session, run) = app_with_active_run().await;
+    // Events alone draw nothing: the strip is the metadata's queue.
     assert!(
         app.store
-            .apply_event(admitted(session, 1, run, "first pending message"))
+            .apply_event(admitted(session, 1, run, "folded only"))
     );
-    assert!(
-        app.store
-            .apply_event(admitted(session, 2, run, "second pending message"))
-    );
-    assert!(
-        app.store
-            .apply_event(admitted(session, 3, run, "third pending message"))
-    );
-    let rendered = rendered_frame(&mut app, 60, 24);
-    assert_eq!(app.hit_map.queue_entries.len(), 3, "{rendered}");
+    assert_eq!(app.queue_strip_height(), 0);
+    let queue = vec![
+        queue_producer(QueueItemKind::SubagentReport, "report from parity sweep"),
+        queue_user(1, InputDelivery::Steer, "steered first"),
+        queue_producer(QueueItemKind::BackgroundResult, "bash job_7f3c finished"),
+    ];
+    set_queue(&mut app, session, queue.clone());
+    let rendered = rendered_frame(&mut app, 100, 24);
     let at = |text: &str| {
         rendered
             .find(text)
             .unwrap_or_else(|| panic!("{text}: {rendered}"))
     };
-    assert!(at("first pending message") < at("second pending message"));
-    assert!(at("second pending message") < at("third pending message"));
+    assert!(at("report from parity sweep") < at("steered first"));
+    assert!(at("steered first") < at("bash job_7f3c finished"));
+    assert!(!rendered.contains("folded only"));
+    assert_eq!(
+        app.hit_map
+            .queue_entries
+            .iter()
+            .map(|hit| hit.action)
+            .collect::<Vec<_>>(),
+        [
+            QueueRowAction::Open(queue[0].message.unwrap()),
+            QueueRowAction::TakeBack(1),
+            QueueRowAction::Open(queue[2].message.unwrap()),
+        ]
+    );
+
+    // A `sessions.changed` upsert replaces the rows.
+    let mut meta = app
+        .selected_session_meta()
+        .cloned()
+        .expect("listed session");
+    meta.queue = vec![queue_user(7, InputDelivery::Queue, "queued later")];
+    app.apply_sessions_change(
+        cookie_agent_protocol::SessionsChangedNotification::Upserted {
+            session: Box::new(meta),
+        },
+    )
+    .await;
+    let rendered = rendered_frame(&mut app, 100, 24);
+    assert!(rendered.contains("queued later"), "{rendered}");
+    assert!(!rendered.contains("report from parity sweep"), "{rendered}");
+    assert_eq!(app.queue_strip_height(), 3);
+}
+
+#[tokio::test]
+async fn a_producer_row_opens_its_whole_message_and_a_user_row_takes_back() {
+    let (mut app, session, recorded, incoming) = live_queue_app().await;
+    let report = queue_producer(QueueItemKind::SubagentReport, "report from parity sweep");
+    let message = report.message.unwrap();
+    set_queue(
+        &mut app,
+        session,
+        vec![report, queue_user(4, InputDelivery::Queue, "take me back")],
+    );
+    app.input.set_buffer("draft stays".into());
+    rendered_frame(&mut app, 100, 24);
+    let open = app.hit_map.queue_entries[0];
+    assert_eq!(
+        app.hover_target_at(open.rect.x, open.rect.y),
+        Some(PointerTarget::QueueEntry(0))
+    );
+    app.handle_click(open.rect.x, open.rect.y).await;
+    assert_eq!(app.modal, Modal::GoalDetail);
+    let id = wait_for_recorded_request(&recorded, "session.queue.read", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.queue.read"),
+        serde_json::json!({ "session": session, "message": message })
+    );
+    answer(
+        &mut app,
+        &incoming,
+        id,
+        serde_json::json!({
+            "outcome": "read",
+            "title": "report from parity sweep",
+            "content": [{ "type": "text", "text": "the whole report\nits second line" }],
+        }),
+    )
+    .await;
+    let rendered = rendered_frame(&mut app, 100, 24);
+    assert!(rendered.contains("its second line"), "{rendered}");
+    // Reading changes nothing else.
+    assert_eq!(app.input.as_str(), "draft stays");
+    assert_eq!(recorded_method_count(&recorded, "session.recall_input"), 0);
+    app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::None);
+
+    // A message a run took meanwhile closes the panel.
+    rendered_frame(&mut app, 100, 24);
+    let open = app.hit_map.queue_entries[0];
+    app.handle_click(open.rect.x, open.rect.y).await;
+    let id = wait_for_recorded_request(&recorded, "session.queue.read", 2).await;
+    answer(
+        &mut app,
+        &incoming,
+        id,
+        serde_json::json!({ "outcome": "gone" }),
+    )
+    .await;
+    assert_eq!(app.modal, Modal::None);
+
+    // The user's row goes back into the composer.
+    rendered_frame(&mut app, 100, 24);
+    let take = app.hit_map.queue_entries[1];
+    app.handle_click(take.rect.x, take.rect.y).await;
+    wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.recall_input"),
+        serde_json::json!({ "session": session, "seq": 4 })
+    );
+    assert_eq!(recorded_method_count(&recorded, "session.queue.read"), 2);
+}
+
+#[tokio::test]
+async fn only_the_restart_notice_offers_dismiss() {
+    let (mut app, session, recorded, _incoming) = live_queue_app().await;
+    let notice = queue_producer(QueueItemKind::RestartNotice, "Daemon restarted");
+    let message = notice.message.unwrap();
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            notice,
+            queue_producer(QueueItemKind::SubagentReport, "a report"),
+            queue_user(3, InputDelivery::Queue, "mine"),
+        ],
+    );
+    rendered_frame(&mut app, 100, 24);
+    assert_eq!(
+        app.hit_map
+            .queue_dismiss
+            .iter()
+            .map(|hit| (hit.index, hit.message))
+            .collect::<Vec<_>>(),
+        [(0, message)]
+    );
+    // The notice opens like any producer's message, and dismisses.
+    assert_eq!(
+        app.hit_map.queue_entries[0].action,
+        QueueRowAction::Open(message)
+    );
+    let dismiss = app.hit_map.queue_dismiss[0].rect;
+    assert_eq!(
+        app.hover_target_at(dismiss.x, dismiss.y),
+        Some(PointerTarget::QueueDismiss(0))
+    );
+    app.handle_click(dismiss.x, dismiss.y).await;
+    wait_for_recorded_request(&recorded, "session.queue.dismiss", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.queue.dismiss"),
+        serde_json::json!({ "session": session, "message": message })
+    );
+    assert_eq!(recorded_method_count(&recorded, "session.queue.read"), 0);
+
+    // In the panel, the other rows refuse it.
+    app.open_queue_panel();
+    rendered_frame(&mut app, 100, 24);
+    assert_eq!(
+        app.hit_map
+            .queue_panel_dismiss
+            .iter()
+            .map(|hit| hit.index)
+            .collect::<Vec<_>>(),
+        [0]
+    );
+    for _ in 0..2 {
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .await;
+        app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE))
+            .await;
+    }
+    settle_recording().await;
+    assert_eq!(recorded_method_count(&recorded, "session.queue.dismiss"), 1);
+}
+
+#[tokio::test]
+async fn more_opens_a_panel_of_every_waiting_item_with_the_same_actions() {
+    let (mut app, session, recorded, _incoming) = live_queue_app().await;
+    let notice = queue_producer(QueueItemKind::RestartNotice, "Daemon restarted");
+    let report = queue_producer(QueueItemKind::SubagentReport, "a subagent report");
+    let report_message = report.message.unwrap();
+    let queue = vec![
+        notice,
+        report,
+        queue_user(3, InputDelivery::Steer, "steered message"),
+        queue_producer(QueueItemKind::BackgroundResult, "a background result"),
+        queue_user(5, InputDelivery::Queue, "queued message"),
+    ];
+    set_queue(&mut app, session, queue.clone());
+    let strip = rendered_frame(&mut app, 100, 30);
+    assert!(!strip.contains("queued message"), "{strip}");
+    let more = app.hit_map.queue_more.expect("+N more");
+    assert_eq!(
+        app.hover_target_at(more.x, more.y),
+        Some(PointerTarget::QueueMore)
+    );
+    app.handle_click(more.x, more.y).await;
+    assert_eq!(app.modal, Modal::Queue);
+    let panel = rendered_frame(&mut app, 100, 30);
+    for item in &queue {
+        assert!(panel.contains(&item.title), "{}: {panel}", item.title);
+    }
+    assert_eq!(
+        app.hit_map
+            .queue_panel_rows
+            .iter()
+            .map(|hit| hit.index)
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4]
+    );
+    // A user's row goes back into the composer and closes the panel.
+    let queued = app.hit_map.queue_panel_rows[4].rect;
+    assert_eq!(
+        app.hover_target_at(queued.x, queued.y),
+        Some(PointerTarget::QueuePanelRow(4))
+    );
+    app.handle_click(queued.x, queued.y).await;
+    wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.recall_input")["seq"],
+        5
+    );
+    assert_eq!(app.modal, Modal::None);
+    // Enter on a producer's row opens it whole.
+    app.open_queue_panel();
+    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+        .await;
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::GoalDetail);
+    wait_for_recorded_request(&recorded, "session.queue.read", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.queue.read")["message"],
+        serde_json::json!(report_message)
+    );
+    // `/queue` opens the same panel; with nothing waiting it stays shut.
+    app.modal = Modal::None;
+    run_palette_command(&mut app, "queue").await;
+    assert_eq!(app.modal, Modal::Queue);
+    set_queue(&mut app, session, Vec::new());
+    rendered_frame(&mut app, 100, 30);
+    assert_eq!(app.modal, Modal::None);
+}
+
+#[tokio::test]
+async fn a_delayed_item_says_when_its_run_starts() {
+    let (mut app, session, _run) = app_with_active_run().await;
+    let plain = queue_producer(QueueItemKind::Cron, "nightly report");
+    let mut delayed = plain.clone();
+    delayed.delayed_until = Some(jiff::Timestamp::now() + jiff::SignedDuration::from_secs(90));
+    let row = |app: &mut App| {
+        let rendered = frame_rows(app, 100, 24);
+        rendered
+            .iter()
+            .find(|line| line.contains("nightly report"))
+            .unwrap_or_else(|| panic!("{rendered:?}"))
+            .trim_end_matches(['│', ' '])
+            .to_owned()
+    };
+    set_queue(&mut app, session, vec![plain]);
+    let without = row(&mut app);
+    let clock = app.queue_clock_label();
+    set_queue(&mut app, session, vec![delayed]);
+    let with = row(&mut app);
+    assert!(with.len() > without.len(), "{without:?} / {with:?}");
+    // The countdown is part of what redraws with the clock.
+    assert_ne!(app.queue_clock_label(), clock);
 }

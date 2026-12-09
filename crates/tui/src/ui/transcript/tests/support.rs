@@ -3101,3 +3101,65 @@ pub(crate) async fn deferred_tools_app() -> (App, SessionId) {
         .insert(BlockId::ModelTools);
     (app, session)
 }
+
+/// The user's message `seq` waiting in a session's queue, from no client in
+/// particular (this test client's, whose connection has no origin).
+pub(crate) fn queue_user(
+    seq: u64,
+    mode: cookie_agent_protocol::InputDelivery,
+    text: &str,
+) -> cookie_agent_protocol::QueueItem {
+    cookie_agent_protocol::QueueItem {
+        kind: cookie_agent_protocol::QueueItemKind::User,
+        mode,
+        title: text.to_owned(),
+        seq: Some(seq),
+        origin: None,
+        message: None,
+        producer_owner: None,
+        take_back: true,
+        dismiss: false,
+        delayed_until: None,
+    }
+}
+
+/// A producer's message of `kind` waiting in a session's queue; the
+/// restart notice can be dismissed.
+pub(crate) fn queue_producer(
+    kind: cookie_agent_protocol::QueueItemKind,
+    text: &str,
+) -> cookie_agent_protocol::QueueItem {
+    cookie_agent_protocol::QueueItem {
+        kind,
+        mode: cookie_agent_protocol::InputDelivery::Queue,
+        title: text.to_owned(),
+        seq: None,
+        origin: None,
+        message: Some(ProducerMessageId::new_v7()),
+        producer_owner: None,
+        take_back: false,
+        dismiss: kind == cookie_agent_protocol::QueueItemKind::RestartNotice,
+        delayed_until: None,
+    }
+}
+
+/// Sets what waits for `session`'s model, as a `sessions.changed`
+/// `upserted` reports it: its listed metadata's `queue`.
+pub(crate) fn set_queue(
+    app: &mut App,
+    session: SessionId,
+    queue: Vec<cookie_agent_protocol::QueueItem>,
+) {
+    match app
+        .sessions
+        .iter_mut()
+        .find(|meta| meta.session_id == session)
+    {
+        Some(meta) => meta.queue = queue,
+        None => app.sessions.push(SessionMeta {
+            queue,
+            ..session_meta(session)
+        }),
+    }
+    app.note_sessions_changed();
+}

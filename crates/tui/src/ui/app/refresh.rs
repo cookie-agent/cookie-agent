@@ -612,6 +612,11 @@ impl App {
             RpcUpdate::AttachmentDelivery { request, result } => {
                 self.install_deliveries(request, result);
             }
+            RpcUpdate::QueueItemRead {
+                session_id,
+                message,
+                result,
+            } => self.finish_queue_item_read(session_id, message, result),
             RpcUpdate::SteerRecalled { session_id, input } => {
                 if self.selected == Some(session_id) {
                     self.restore_composer(vec![input]);
@@ -1731,20 +1736,13 @@ impl App {
 
     /// The drawn state that changes with wall-clock time alone: the approval
     /// on top (hidden once it expires) and the pending strip's coarse age
-    /// label. The replay watchdog redraws only when this differs from what
+    /// and delay labels. The replay watchdog redraws only when this differs from what
     /// was last drawn.
     pub(in crate::ui) fn wall_clock_view(&self) -> WallClockView {
         let current = self.current_approval();
         let approval = current.map(|approval| (approval.approval_id, approval.request_revision));
         let approval_seconds_left = current.and_then(super::approvals::seconds_left);
-        let queue_age = self.selected_queue_entries().first().map(|oldest| {
-            queue_age_label(
-                jiff::Timestamp::now()
-                    .duration_since(oldest.accepted_at)
-                    .as_secs()
-                    .max(0),
-            )
-        });
+        let queue_age = self.queue_clock_label();
         WallClockView {
             approval,
             approval_seconds_left,

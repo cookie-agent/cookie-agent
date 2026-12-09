@@ -67,6 +67,7 @@ use sessions::{
 
 mod goal;
 mod held;
+mod queue_box;
 
 #[cfg(test)]
 mod fallback_tests;
@@ -192,6 +193,9 @@ pub(super) enum Modal {
     GoalDetail,
     /// The selected session's background calls.
     Background,
+    /// Everything that waits for the selected session's model: the queue
+    /// strip's `+N more`, or `/queue`.
+    Queue,
     Plugins,
     /// `/agents`: the agent documents and what the panel does to them.
     AgentDocuments,
@@ -432,38 +436,6 @@ pub(super) struct TitleSegmentHit {
     pub(super) segment: TitleSegment,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum QueueEntryKind {
-    /// A steered input waiting for the next model boundary.
-    User,
-    /// An input queued for a new run once the current one completes.
-    Queued,
-    Producer(cookie_agent_protocol::ProducerMessageId),
-}
-
-pub(super) struct PendingQueueEntry {
-    pub(super) kind: QueueEntryKind,
-    pub(super) seq: u64,
-    pub(super) accepted_at: jiff::Timestamp,
-    pub(super) preview: String,
-    /// Another client's input: shown with its author.
-    pub(super) author: Option<String>,
-}
-
-impl PendingQueueEntry {
-    /// Whether clicking the row takes this input back into the composer:
-    /// any client's waiting input.
-    pub(super) fn recallable(&self) -> bool {
-        matches!(self.kind, QueueEntryKind::User | QueueEntryKind::Queued)
-    }
-
-    /// Whether this client sent the input and can take it back: what Up in
-    /// an empty composer recalls.
-    pub(super) fn recallable_own(&self) -> bool {
-        self.recallable() && self.author.is_none()
-    }
-}
-
 /// Permission settings held by a new-session draft until `session.create`.
 #[derive(Clone, Debug, Default)]
 pub(super) struct DraftPermissions {
@@ -510,15 +482,23 @@ pub(in crate::ui) struct WallClockView {
     cache: Option<String>,
 }
 
-/// Only user rows recall the newest user input; producer rows are read-only.
+/// A queue row that acts on a click: the strip's or the queue panel's.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct QueueEntryHit {
     pub(super) rect: Rect,
+    /// The row's place in the queue.
     pub(super) index: usize,
-    /// The input a click recalls: any client's waiting input, or for the
-    /// overflow row this client's newest own entry. `None` when the row
-    /// recalls nothing, as a producer's message does.
-    pub(super) recall_seq: Option<u64>,
+    /// What a click does: take the user's message back, or open a
+    /// producer's message whole. Rows that do neither get no hit.
+    pub(super) action: cookie_agent_client_state::queue_box::QueueRowAction,
+}
+
+/// A queue row's *dismiss* control: the restart notice's only.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct QueueDismissHit {
+    pub(super) rect: Rect,
+    pub(super) index: usize,
+    pub(super) message: cookie_agent_protocol::ProducerMessageId,
 }
 
 /// The visible rows of one past user message: a click opens the
@@ -635,8 +615,17 @@ pub(super) enum PointerTarget {
     TitleSegment(TitleSegment),
     /// The composer outside its scrollbar: a click places the caret.
     ComposerText,
-    /// A queue-strip row that recalls the newest pending input.
+    /// A queue-strip row, by its place in the queue: the user's message
+    /// goes back into the composer, a producer's message opens whole.
     QueueEntry(usize),
+    /// A queue-strip row's *dismiss* control (the restart notice).
+    QueueDismiss(usize),
+    /// The strip's `+N more` row: opens the queue panel.
+    QueueMore,
+    /// A row of the queue panel, by its place in the queue.
+    QueuePanelRow(usize),
+    /// A queue panel row's *dismiss* control.
+    QueuePanelDismiss(usize),
     /// A pane's scrollbar column: the thumb captures a drag, the track pages.
     Scrollbar(ScrollbarTarget),
     /// A past user message, by input seq: opens its copy/revert/fork menu.
@@ -718,9 +707,16 @@ pub(super) struct UiHitMap {
     /// actions.
     pub(super) onboarding: onboarding::OnboardingHits,
     pub(super) title_segments: Vec<TitleSegmentHit>,
-    /// One clickable row per rendered queue-strip line (entries and the
-    /// overflow fold alike): any click recalls the newest pending input.
+    /// The queue strip's rows that act on a click.
     pub(super) queue_entries: Vec<QueueEntryHit>,
+    /// The strip's *dismiss* controls.
+    pub(super) queue_dismiss: Vec<QueueDismissHit>,
+    /// The strip's `+N more` row.
+    pub(super) queue_more: Option<Rect>,
+    /// The queue panel's rows that act on a click, and its *dismiss*
+    /// controls.
+    pub(super) queue_panel_rows: Vec<QueueEntryHit>,
+    pub(super) queue_panel_dismiss: Vec<QueueDismissHit>,
     /// Visible user-message rows that open the copy/revert/fork menu.
     pub(super) user_messages: Vec<UserMessageHit>,
     pub(super) permission_mode: Option<Rect>,
@@ -779,6 +775,10 @@ impl UiHitMap {
         self.onboarding = onboarding::OnboardingHits::default();
         self.title_segments.clear();
         self.queue_entries.clear();
+        self.queue_dismiss.clear();
+        self.queue_more = None;
+        self.queue_panel_rows.clear();
+        self.queue_panel_dismiss.clear();
         self.user_messages.clear();
         self.permission_mode = None;
         self.session_cost = None;
@@ -1032,6 +1032,7 @@ pub struct App {
     goal_detail: goal::GoalDetailState,
     connect_details_scroll: providers::DetailsScroll,
     background_panel: background::BackgroundPanelState,
+    queue_panel: queue_box::QueuePanelState,
     plugin_panel: plugins::PluginPanelState,
     pub(in crate::ui) agent_documents_panel: agent_documents::AgentDocumentsPanelState,
     pub(super) config_panel: config_panel::ConfigPanelState,
@@ -1139,9 +1140,6 @@ pub struct App {
     pub(super) title_sequences: HashMap<SessionId, u64>,
 }
 
-/// Maximum queue entries shown by the strip between the conversation pane
-/// and the composer; a "+N more" row folds the remainder into that budget.
-const MAX_VISIBLE_QUEUE_ROWS: usize = 3;
 const MAX_REPORTED_SESSION_ERROR_LINES: usize = 20;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1285,6 +1283,12 @@ pub(in crate::ui) enum RpcUpdate {
     InputNotStarted {
         client_run_id: ClientRunId,
         notice: Option<String>,
+    },
+    /// `session.queue.read` answered for the waiting message `message`.
+    QueueItemRead {
+        session_id: SessionId,
+        message: cookie_agent_protocol::ProducerMessageId,
+        result: Result<cookie_agent_protocol::SessionQueueReadResult, String>,
     },
     /// A recall RPC returned the withdrawn pending input.
     SteerRecalled {
@@ -1975,6 +1979,7 @@ impl App {
             goal_detail: goal::GoalDetailState::default(),
             connect_details_scroll: providers::DetailsScroll::default(),
             background_panel: background::BackgroundPanelState::default(),
+            queue_panel: queue_box::QueuePanelState::default(),
             plugin_panel: plugins::PluginPanelState::default(),
             agent_documents_panel: agent_documents::AgentDocumentsPanelState::default(),
             config_panel: config_panel::ConfigPanelState::default(),

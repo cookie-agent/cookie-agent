@@ -510,228 +510,16 @@ impl App {
         });
     }
 
-    /// The seq of this client's newest pending or queued input in the
-    /// viewed session: what Up in an empty composer recalls. The lanes are
-    /// pure event reductions inside `SessionState`.
-    pub(in crate::ui) fn newest_own_input_seq(&self) -> Option<u64> {
-        self.selected_queue_entries()
-            .into_iter()
-            .filter(PendingQueueEntry::recallable_own)
-            .map(|entry| entry.seq)
-            .max()
-    }
-
     /// `None` for this client's own input, else a short label for the
     /// client that submitted it.
-    fn input_author(&self, origin: Option<&cookie_agent_protocol::EventOrigin>) -> Option<String> {
+    pub(super) fn input_author(
+        &self,
+        origin: Option<&cookie_agent_protocol::EventOrigin>,
+    ) -> Option<String> {
         if origin == self.client.origin().as_ref() {
             return None;
         }
         Some(origin.map_or_else(|| "unknown client".to_owned(), short_client_label))
-    }
-
-    pub(in crate::ui) fn selected_queue_entries(&self) -> Vec<PendingQueueEntry> {
-        use crate::state::ProducerMessageStatus;
-
-        let Some(state) = self.selected.and_then(|id| self.store.sessions.get(&id)) else {
-            return Vec::new();
-        };
-        let mut entries = state
-            .pending_inputs
-            .iter()
-            .map(|input| PendingQueueEntry {
-                kind: QueueEntryKind::User,
-                seq: input.admission_seq,
-                accepted_at: input.admitted_at,
-                preview: input.text.clone(),
-                author: self.input_author(input.origin.as_ref()),
-            })
-            .collect::<Vec<_>>();
-        entries.extend(
-            state
-                .queued_inputs
-                .entries()
-                .iter()
-                .map(|queued| PendingQueueEntry {
-                    kind: QueueEntryKind::Queued,
-                    seq: queued.queued_seq,
-                    accepted_at: queued.queued_at,
-                    preview: crate::state::user_content_text(&queued.content),
-                    author: self.input_author(queued.origin.as_ref()),
-                }),
-        );
-        for item in &state.transcript {
-            let TranscriptItem::ProducerMessage {
-                seq,
-                accepted_at,
-                message_id,
-                producer_owner,
-                mode,
-                summary,
-                status,
-                ..
-            } = item
-            else {
-                continue;
-            };
-            match status {
-                ProducerMessageStatus::Pending | ProducerMessageStatus::Admitted => {}
-                ProducerMessageStatus::Claimed
-                | ProducerMessageStatus::Consumed
-                | ProducerMessageStatus::Discarded => continue,
-            };
-            entries.push(PendingQueueEntry {
-                kind: QueueEntryKind::Producer(*message_id),
-                seq: *seq,
-                accepted_at: *accepted_at,
-                preview: crate::ui::transcript::producer_summary(
-                    producer_owner,
-                    *mode,
-                    summary.as_deref(),
-                ),
-                author: None,
-            });
-        }
-        // Steered inputs reach the model before any queued run starts, so
-        // they lead; each group keeps submission order.
-        entries.sort_by_key(|entry| (entry.kind == QueueEntryKind::Queued, entry.seq));
-        entries
-    }
-
-    /// Strip height in rows for the selected session's pending lane: zero
-    /// while empty so the layout never leaves a stray border behind.
-    pub(in crate::ui) fn queue_strip_height(&self) -> u16 {
-        let pending = self.selected_queue_entries();
-        if pending.is_empty() {
-            return 0;
-        }
-        // Visible entries plus block borders; the "+N more" folding row
-        // shares the entry budget, so the cap never grows past it.
-        (pending.len().min(MAX_VISIBLE_QUEUE_ROWS) as u16).saturating_add(2)
-    }
-
-    /// Render the pending-input strip between the conversation pane and the
-    /// status line. Only user rows can recall input for editing.
-    pub(in crate::ui) fn render_queue_strip(&mut self, frame: &mut ratatui::Frame, area: Rect) {
-        self.hit_map.queue_entries.clear();
-        if area.height == 0 || area.width < 3 {
-            return;
-        }
-        let pending = self.selected_queue_entries();
-        if pending.is_empty() {
-            return;
-        }
-        let oldest_age = jiff::Timestamp::now()
-            .duration_since(pending[0].accepted_at)
-            .as_secs()
-            .max(0);
-        // An ACP agent without the steering extension takes steered input
-        // only with its next turn.
-        let unsteerable = self
-            .selected
-            .and_then(|id| self.store.sessions.get(&id))
-            .and_then(|state| state.acp.steers_into_turn(state.run_agent.as_ref()))
-            == Some(false);
-        let title = truncate_with_ellipsis(
-            &format!(
-                "Pending · oldest {}{}",
-                queue_age_label(oldest_age),
-                if unsteerable {
-                    " · queued: this agent can't be steered"
-                } else {
-                    ""
-                }
-            ),
-            usize::from(
-                area.width
-                    .saturating_sub(2 + 2 * crate::ui::PANEL_TITLE_PAD),
-            ),
-        );
-        let block = crate::ui::panel_block()
-            .title(crate::ui::panel_title(Span::styled(
-                title,
-                self.theme.muted(),
-            )))
-            .border_style(self.theme.panel_border())
-            .style(self.theme.panel());
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
-        let entry_rows = inner.height as usize;
-        if entry_rows == 0 {
-            return;
-        }
-        // Entries fill the budget; one row folds the remainder into
-        // "+N more" so the strip never grows past its cap.
-        let shown = if pending.len() > entry_rows {
-            entry_rows.saturating_sub(1)
-        } else {
-            pending.len()
-        };
-        let overflow = pending.len() - shown;
-        let mut lines = Vec::new();
-        for (index, entry) in pending.iter().enumerate().take(shown) {
-            // ⏳ waits for the next model boundary; ⏭ waits for the run to end.
-            let marker = if entry.kind == QueueEntryKind::Queued {
-                "⏭"
-            } else {
-                "⏳"
-            };
-            let prefix = truncate_with_ellipsis(
-                &format!("{marker} {} ", index + 1),
-                usize::from(inner.width),
-            );
-            let author = entry
-                .author
-                .as_ref()
-                .map(|author| format!(" · {author}"))
-                .unwrap_or_default();
-            let available = usize::from(inner.width)
-                .saturating_sub(UnicodeWidthStr::width(prefix.as_str()))
-                .saturating_sub(UnicodeWidthStr::width(author.as_str()));
-            lines.push(Line::from(vec![
-                Span::styled(prefix, self.theme.muted()),
-                Span::styled(
-                    if available == 0 {
-                        String::new()
-                    } else {
-                        ellipsize_single_line(&entry.preview, available)
-                    },
-                    self.theme.muted(),
-                ),
-                Span::styled(author, self.theme.muted()),
-            ]));
-        }
-        if overflow > 0 {
-            lines.push(Line::from(Span::styled(
-                truncate_with_ellipsis(&format!("+{overflow} more"), usize::from(inner.width)),
-                self.theme.muted(),
-            )));
-        }
-        let line_count = lines.len();
-        frame.render_widget(Paragraph::new(lines), inner);
-        let newest_own = pending
-            .iter()
-            .filter(|entry| entry.recallable_own())
-            .map(|entry| entry.seq)
-            .max();
-        self.hit_map.queue_entries = (0..line_count)
-            .map(|index| {
-                let recall_seq = match pending.get(index).filter(|_| index < shown) {
-                    Some(entry) => entry.recallable().then_some(entry.seq),
-                    None => newest_own,
-                };
-                QueueEntryHit {
-                    rect: Rect::new(
-                        inner.x,
-                        inner.y.saturating_add(index as u16),
-                        inner.width,
-                        1,
-                    ),
-                    index,
-                    recall_seq,
-                }
-            })
-            .collect();
     }
 
     /// Copy text to the system clipboard via an OSC 52 escape written to
@@ -1269,6 +1057,7 @@ impl App {
             }
             SlashCommand::Mcp => self.open_mcp_panel(None),
             SlashCommand::Background => self.open_background_panel(),
+            SlashCommand::Queue => self.open_queue_panel(),
             SlashCommand::Plugins => self.open_plugin_panel(),
             SlashCommand::Agents => self.open_agent_documents_panel(),
             SlashCommand::Config => self.open_config_panel(),

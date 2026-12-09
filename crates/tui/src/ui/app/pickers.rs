@@ -1299,6 +1299,7 @@ impl App {
             | Modal::About
             | Modal::GoalDetail
             | Modal::Background
+            | Modal::Queue
             | Modal::Plugins
             | Modal::AgentDocuments
             | Modal::Config
