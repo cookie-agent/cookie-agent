@@ -355,42 +355,48 @@ pub fn listed_first(session: &SessionMeta) -> bool {
 
 /// Orders a session list: the pinned sessions, then the active ones
 /// ([`session_is_active`]) not pinned, then the rest, each group newest
-/// [`ordering_activity`] first, so a session that starts working never
-/// moves above a pinned one; sessions that tie keep their order. It knows nothing of how a list is
-/// grouped, so a client orders each group (each project's sessions, say)
-/// on its own.
-/// The sessions may be held or borrowed: a client orders references to the
-/// ones it lists without copying them.
+/// [`created_at`] first. Nothing but starting or ending work moves a
+/// session, so a list keeps its order while the user reads it; sessions
+/// that tie keep their order. It knows nothing of how a list is grouped,
+/// so a client orders each group (each project's sessions, say) on its
+/// own. The sessions may be held or borrowed: a client orders references
+/// to the ones it lists without copying them.
 pub fn order_sessions<S: std::borrow::Borrow<SessionMeta>>(sessions: &mut [S]) {
     sessions.sort_by_key(|session| {
         let session = session.borrow();
-        (
-            !session.pinned,
-            !session_is_active(session),
-            std::cmp::Reverse(ordering_activity(session)),
-        )
+        (!session.pinned, order_key(session))
     });
 }
 
-/// When a session last had activity that orders it: the user's last input
-/// or delegation (`last_agent_activity`), which its own output and tool
-/// results never move, so a busy session keeps its place while it works;
-/// else, from an older daemon or before any such activity, its last event.
-pub fn ordering_activity(session: &SessionMeta) -> jiff::Timestamp {
-    session.last_agent_activity.unwrap_or(session.last_activity)
+/// When a session was created: the time its UUIDv7 id carries, else, for
+/// an id that carries none, its last event.
+pub fn created_at(session: &SessionMeta) -> jiff::Timestamp {
+    session
+        .session_id
+        .0
+        .get_timestamp()
+        .and_then(|stamp| {
+            let (seconds, nanos) = stamp.to_unix();
+            jiff::Timestamp::new(i64::try_from(seconds).ok()?, i32::try_from(nanos).ok()?).ok()
+        })
+        .unwrap_or(session.last_activity)
+}
+
+/// Where a session sorts among its unpinned siblings: active first, then
+/// newest created first.
+pub fn order_key(session: &SessionMeta) -> (bool, std::cmp::Reverse<jiff::Timestamp>) {
+    (
+        !session_is_active(session),
+        std::cmp::Reverse(created_at(session)),
+    )
 }
 
 /// Orders a session tree's subagents as [`order_sessions`] orders a list,
 /// under each session at every depth: the active ones first (running, held,
 /// or waiting on a producer), then the rest, each group newest
-/// [`ordering_activity`] first. The root keeps its place.
+/// [`created_at`] first. The root keeps its place.
 pub fn order_tree(tree: &mut cookie_agent_protocol::SessionTree) {
-    tree.children.sort_by_key(|child| {
-        (
-            !session_is_active(&child.session),
-            std::cmp::Reverse(ordering_activity(&child.session)),
-        )
-    });
+    tree.children.sort_by_key(|child| order_key(&child.session));
     for child in &mut tree.children {
         order_tree(child);
     }
@@ -766,9 +772,21 @@ mod tests {
         assert_eq!(system_prompt_text(&state, &primary), "one\ntwo");
     }
 
+    /// A session created at `at`, which is also its last event.
     fn session(name: &str, status: &str, at: &str) -> SessionMeta {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let millis = at
+            .parse::<jiff::Timestamp>()
+            .expect("timestamp")
+            .as_millisecond();
+        let tail = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = format!(
+            "{:08x}-{:04x}-7000-8000-{tail:012x}",
+            millis >> 16,
+            millis & 0xffff
+        );
         serde_json::from_value(serde_json::json!({
-            "session_id": cookie_agent_protocol::SessionId::new_v7(),
+            "session_id": id,
             "origin": {"type": "root"},
             "short_id": name,
             "cwd_identity": "/w",
@@ -795,22 +813,20 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_session_keeps_its_place_by_the_users_last_activity() {
-        // Both run; `busy` produced output since, but the user wrote to
-        // `asked` last, so `asked` stays first.
-        let mut busy = session("busy", "running", "2026-10-20T12:00:00Z");
-        busy.last_agent_activity = Some("2026-10-20T09:00:00Z".parse().unwrap());
-        let mut asked = session("asked", "running", "2026-10-20T11:00:00Z");
-        asked.last_agent_activity = Some("2026-10-20T10:00:00Z".parse().unwrap());
-        // Without the user's activity, the last event orders it.
-        let unknown = session("unknown", "running", "2026-10-20T09:30:00Z");
-        let mut sessions = vec![busy, unknown, asked];
+    fn a_session_keeps_its_place_by_when_it_was_created() {
+        // Both run; the user wrote to `busy` last and it produced output
+        // since, but `asked` was created later, so `asked` stays first.
+        let mut busy = session("busy", "running", "2026-10-20T09:00:00Z");
+        busy.last_agent_activity = Some("2026-10-20T12:00:00Z".parse().unwrap());
+        busy.last_activity = "2026-10-20T12:30:00Z".parse().unwrap();
+        let asked = session("asked", "running", "2026-10-20T10:00:00Z");
+        let mut sessions = vec![busy, asked];
         order_sessions(&mut sessions);
         let names = sessions
             .iter()
             .map(|session| session.short_id.as_deref().unwrap_or_default())
             .collect::<Vec<_>>();
-        assert_eq!(names, ["asked", "unknown", "busy"]);
+        assert_eq!(names, ["asked", "busy"]);
     }
 
     #[test]

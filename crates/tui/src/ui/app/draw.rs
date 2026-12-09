@@ -1080,13 +1080,7 @@ impl App {
     pub(in crate::ui) fn tree_entries(&self) -> Vec<(SessionId, SessionMeta, usize)> {
         let mut entries = Vec::new();
         if let Some(tree) = &self.tree {
-            flatten_tree(
-                tree,
-                0,
-                &self.collapsed_sessions,
-                &self.store.sessions,
-                &mut entries,
-            );
+            flatten_tree(tree, 0, &self.collapsed_sessions, &mut entries);
         }
         // A session whose event log still holds only `SessionCreated`
         // (`last_event_seq == 1`, so no `UserInputSubmitted` yet) is an

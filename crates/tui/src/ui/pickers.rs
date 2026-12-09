@@ -1,6 +1,6 @@
 //! Session/agent/provider picker presentation, filtering, and tree flattening.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use cookie_agent_protocol::{
     AgentDescriptor, AvailableModelDescriptor, ModelSelection, ProviderDescriptor, SessionId,
@@ -15,7 +15,7 @@ use ratatui::{
     widgets::{List, ListItem, ListState},
 };
 
-use crate::{state::SessionState, theme::Theme};
+use crate::theme::Theme;
 
 use super::input::{self, InputState, RenderedInput};
 
@@ -179,12 +179,12 @@ pub(crate) fn session_search_rows<'a>(
         .into_iter()
         .filter(|session| session_matches(session, query))
         .collect::<Vec<_>>();
-    // Pinned first; by the user's last activity, so a busy session keeps
+    // Pinned first, then newest created first, so a busy session keeps
     // its place.
     sessions.sort_by_key(|session| {
         (
             !session.pinned,
-            std::cmp::Reverse(cookie_agent_client_state::rows::ordering_activity(session)),
+            std::cmp::Reverse(cookie_agent_client_state::rows::created_at(session)),
         )
     });
 
@@ -194,7 +194,7 @@ pub(crate) fn session_search_rows<'a>(
         rows.push(SessionSearchRow::Header(PINNED_HEADER.to_owned()));
     }
     for session in sessions {
-        let date = cookie_agent_client_state::rows::ordering_activity(session)
+        let date = cookie_agent_client_state::rows::created_at(session)
             .to_zoned(time_zone.clone())
             .date();
         if !session.pinned && current_date != Some(date) {
@@ -471,39 +471,16 @@ pub(crate) fn flatten_tree(
     tree: &SessionTree,
     depth: usize,
     collapsed: &HashSet<SessionId>,
-    states: &HashMap<SessionId, SessionState>,
     entries: &mut Vec<(SessionId, SessionMeta, usize)>,
 ) {
     entries.push((tree.session.session_id, tree.session.clone(), depth));
     if !collapsed.contains(&tree.session.session_id) {
+        // Active subagents first, then newest created first, as in the
+        // session list: only starting or ending work moves one.
         let mut children = tree.children.iter().collect::<Vec<_>>();
-        // A child this view has replayed knows its activity live; any other
-        // (every child of a freshly opened session) has it from the engine's
-        // fold of its log, carried in the tree's metadata.
-        let activity = |child: &SessionTree| {
-            states
-                .get(&child.session.session_id)
-                .and_then(|state| state.last_agent_activity)
-                .or(child.session.last_agent_activity)
-        };
-        children.sort_by(|left, right| {
-            let left_state = states.get(&left.session.session_id);
-            let right_state = states.get(&right.session.session_id);
-            activity(right)
-                .cmp(&activity(left))
-                .then_with(|| {
-                    match (
-                        left_state.and_then(|state| state.created_at),
-                        right_state.and_then(|state| state.created_at),
-                    ) {
-                        (Some(left), Some(right)) => left.cmp(&right),
-                        _ => left.session.session_id.cmp(&right.session.session_id),
-                    }
-                })
-                .then_with(|| left.session.session_id.cmp(&right.session.session_id))
-        });
+        children.sort_by_key(|child| cookie_agent_client_state::rows::order_key(&child.session));
         for child in children {
-            flatten_tree(child, depth + 1, collapsed, states, entries);
+            flatten_tree(child, depth + 1, collapsed, entries);
         }
     }
 }

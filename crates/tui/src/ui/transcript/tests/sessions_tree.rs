@@ -157,15 +157,17 @@ async fn agent_tree_rows_are_agent_colon_title() {
 }
 
 #[tokio::test]
-async fn unreplayed_children_order_by_the_engine_reported_activity() {
+async fn children_order_newest_created_first_whatever_their_activity() {
     let mut app = test_app().await;
     let root = SessionId::new_v7();
-    // Created in this order, so id order alone would list them as is.
-    let ids = [
-        SessionId::new_v7(),
-        SessionId::new_v7(),
-        SessionId::new_v7(),
-    ];
+    let created = |seconds| {
+        SessionId(uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
+            uuid::NoContext,
+            seconds,
+            0,
+        )))
+    };
+    let ids = [created(10), created(20), created(30)];
     let at = |seconds| Some(jiff::Timestamp::new(seconds, 0).expect("timestamp"));
     let child = |id, title, activity| SessionTree {
         session: cookie_agent_protocol::SessionMeta {
@@ -176,24 +178,22 @@ async fn unreplayed_children_order_by_the_engine_reported_activity() {
     };
     app.tree_root = Some(root);
     app.selected = Some(root);
+    // The oldest had the latest input, which moves nothing.
     app.tree = Some(SessionTree {
         session: titled_meta(root, "root", 1),
         children: vec![
-            child(ids[0], "oldest", at(10)),
-            child(ids[1], "newest", at(30)),
-            child(ids[2], "middle", at(20)),
+            child(ids[0], "oldest", at(300)),
+            child(ids[2], "newest", at(100)),
+            child(ids[1], "middle", at(200)),
         ],
     });
-    // Nothing is replayed for the children, as after opening a session:
-    // the order still follows their activity, newest first.
-    assert!(ids.iter().all(|id| !app.store.sessions.contains_key(id)));
     let order = app
         .tree_entries()
         .into_iter()
         .skip(1)
         .map(|(id, _, _)| id)
         .collect::<Vec<_>>();
-    assert_eq!(order, [ids[1], ids[2], ids[0]]);
+    assert_eq!(order, [ids[2], ids[1], ids[0]]);
 }
 
 #[tokio::test]
@@ -602,14 +602,15 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
         vec![root, worker]
     );
 
-    // Its first run event bumps the sequence and the row appears.
+    // Its first run event bumps the sequence and the row appears, first
+    // since it runs.
     app.apply_status_patch(ghost, SessionStatus::Running, 2);
     assert_eq!(
         app.tree_entries()
             .iter()
             .map(|(id, _, _)| *id)
             .collect::<Vec<_>>(),
-        vec![root, worker, ghost]
+        vec![root, ghost, worker]
     );
 
     // A root-only tree stays hidden, including when the root is a ghost.

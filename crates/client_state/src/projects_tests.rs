@@ -15,9 +15,21 @@ fn project(id: &str, name: &str, emoji: Option<&str>) -> ProjectInfo {
     }
 }
 
+/// A session created at `minute`, which is also its last event.
 fn session(name: &str, project: Option<&str>, status: &str, minute: u32) -> SessionMeta {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let millis = format!("2026-10-20T10:{minute:02}:00Z")
+        .parse::<jiff::Timestamp>()
+        .expect("timestamp")
+        .as_millisecond();
+    let tail = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let id = format!(
+        "{:08x}-{:04x}-7000-8000-{tail:012x}",
+        millis >> 16,
+        millis & 0xffff
+    );
     let mut meta: SessionMeta = serde_json::from_value(serde_json::json!({
-        "session_id": SessionId::new_v7(),
+        "session_id": id,
         "origin": {"type": "root"},
         "short_id": name,
         "cwd_identity": "/w",

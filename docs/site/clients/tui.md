@@ -346,9 +346,8 @@ terminal emulator supports OSC 52.
 ## Session picker
 
 `/sessions` lists the root sessions of the directory the TUI started in,
-newest first under day headings, by your last message or delegation in
-each (its own output does not move it; one with none goes by its last
-event); type to filter them by title, and press
+newest created first under day headings, so a session that works keeps
+its place; type to filter them by title, and press
 Enter or click a row to open one.
 
 - The picker lists the sessions active in the last 30 days, and every

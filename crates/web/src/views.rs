@@ -1266,10 +1266,9 @@ fn session_row(
         ),
         _ => mark.label.to_owned(),
     };
-    // The time the list orders by (the user's last input or delegation),
-    // not the last event, which a working session moves on its own, so
-    // that "1d" never sits above "22h" (docs/site/specs/web-polish.md, B8).
-    let listed_at = cookie_agent_client_state::rows::ordering_activity(&session);
+    // The time the list orders by (when the session was created), so that
+    // "1d" never sits above "22h" (docs/site/specs/web-polish.md, B8).
+    let listed_at = cookie_agent_client_state::rows::created_at(&session);
     let last_activity = session.last_activity;
     let unread = session.unread;
     let pinned = session.pinned;
@@ -1625,7 +1624,7 @@ fn session_row(
                         class=move || format!("shrink-0 text-[0.6875rem] text-faint tabular-nums {}", if shown() { "invisible" } else { "" })
                         data-session-time
                         title=move || format!(
-                            "{} · last event {}",
+                            "created {} · last event {}",
                             relative_time(now.get(), listed_at),
                             relative_time(now.get(), last_activity),
                         )
