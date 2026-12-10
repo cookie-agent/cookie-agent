@@ -221,6 +221,65 @@ async fn cookies_and_the_agents_own_subagents_show_and_stop_side_by_side() {
     assert!(engine.background_calls(session).is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn clean_shutdown_interrupts_a_nested_acp_run() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let root = engine.create_session(selection()).unwrap().session_id;
+    turn(engine, root, "publish", "say ready").await;
+    let child = super::super::messaging::tree_session(engine, root, root, 1);
+    let workspace = private_tempdir();
+    engine
+        .attach_runtime(
+            child,
+            "local",
+            None,
+            Some(workspace.path().to_owned()),
+            origin(),
+        )
+        .await
+        .expect("the nested agent's host attaches");
+    turn(engine, child, "nested", "subagent-wait waiter").await;
+    let grandchild = subagent_of(engine, child).await;
+    await_projection(
+        engine,
+        grandchild,
+        "nested ACP subagent working",
+        |projection| projection.status == cookie_agent_protocol::SessionStatus::Running,
+    )
+    .await;
+
+    engine.shutdown().await;
+    let logged = events(engine, grandchild);
+    let finishes = logged
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::RunFinished { outcome } => Some((event.origin.as_ref(), outcome)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(
+            finishes.as_slice(),
+            [(_, Open::Known(RunOutcome::Interrupted { .. }))]
+        ),
+        "{finishes:?}"
+    );
+    let (origin, outcome) = finishes[0];
+    assert_eq!(
+        cookie_agent_protocol::restart_end(origin, outcome),
+        Some(cookie_agent_protocol::RestartHow::Shutdown),
+    );
+    assert!(!logged.iter().any(|event| matches!(
+        event.payload,
+        EventPayload::AutomaticRunsHeld { .. }
+            | EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::Restart {},
+                ..
+            }
+    )));
+}
+
 /// The cookie tool calls `session` recorded, by the tool's name.
 fn cookie_calls(engine: &Engine, session: SessionId) -> Vec<String> {
     events(engine, session)

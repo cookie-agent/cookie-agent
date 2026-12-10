@@ -15,7 +15,11 @@ use crate::delegation_api::DelegateHandle;
 
 impl Engine {
     pub(super) fn reconcile_session(&self, session_id: SessionId) -> Result<(), EngineError> {
-        self.reconcile_session_with(session_id, "daemon restart")
+        self.reconcile_session_with(session_id, cookie_agent_protocol::RESTART_INTERRUPT_REASON)?;
+        if self.live_session(session_id).is_none() {
+            self.discard_acp_wakes(session_id, true)?;
+        }
+        Ok(())
     }
 
     /// Closes what `session_id`'s log leaves open — runs, tool calls, internal
@@ -139,9 +143,16 @@ impl Engine {
         // (`docs/site/specs/restart-recovery.md` section 3), also when an
         // earlier adoption closed the run and failed before this.
         if reason == cookie_agent_protocol::RESTART_INTERRUPT_REASON
-            && let Some((run, how)) = self.restart_hold_owed(session_id)?
+            && matches!(
+                session.meta.origin,
+                cookie_agent_protocol::SessionOrigin::Root
+            )
         {
-            self.hold_after_restart_direct(session_id, run, how, true)?;
+            self.recover_root_after_restart(
+                session_id,
+                cookie_agent_protocol::RestartHow::Crash,
+                true,
+            )?;
         }
         Ok(())
     }
@@ -155,6 +166,7 @@ impl Engine {
         Option<(
             cookie_agent_protocol::RunId,
             cookie_agent_protocol::RestartHow,
+            jiff::Timestamp,
         )>,
         EngineError,
     > {
@@ -181,7 +193,7 @@ impl Engine {
         Ok(match &event.payload {
             Event::RunFinished { outcome } => {
                 cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
-                    .map(|how| (run, how))
+                    .map(|how| (run, how, event.timestamp))
             }
             _ => None,
         })

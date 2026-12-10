@@ -3,8 +3,8 @@
 //! A deletion renames the root directory to a tombstone directly in
 //! `sessions/`, which is the commit point, forgets the tree, journals the
 //! deletion, and then removes the tombstone. A crash between the rename and
-//! the removal leaves only the tombstone, which the next
-//! [`SessionStore::open`] removes.
+//! the removal leaves the tombstone, which the next [`SessionStore::open`]
+//! clears along with any remaining restart-wait marker.
 
 use std::{collections::HashSet, fs, path::Path};
 
@@ -110,16 +110,22 @@ impl TreeDeletion<'_> {
                 path: root_dir.clone(),
                 source,
             })?;
-            // The rename is the commit point; make it durable before anyone
-            // is told the tree is gone. The month folder lost the tree.
-            if let Some(month_dir) = root_dir.parent()
-                && let Err(error) = fsync_directory(month_dir)
-            {
-                eprintln!(
-                    "session tree {root} deleted, but syncing its month folder failed: {error}"
-                );
+            // Sync both sides of the move before removing its separate marker.
+            // If syncing fails, leave the tombstone for the startup sweep.
+            let synced = root_dir
+                .parent()
+                .map_or(Ok(()), fsync_directory)
+                .and_then(|()| fsync_directory(&store.sessions_dir));
+            match synced {
+                Ok(()) if super::restart_wait::forget_deleted(&store.sessions_dir, root) => {
+                    Some(tombstone)
+                }
+                Ok(()) => None,
+                Err(error) => {
+                    eprintln!("session tree {root} deleted, but syncing its move failed: {error}");
+                    None
+                }
             }
-            Some(tombstone)
         } else {
             None
         };
@@ -341,8 +347,9 @@ impl SessionStore {
 /// Removes every tombstone a deletion left in `directory`, as when a
 /// daemon stopped between moving a tree aside and removing it, and returns
 /// the roots they held: such a deletion may not have reached the activity
-/// journal yet.
-pub(super) fn sweep_tombstones(directory: &Path) -> Vec<SessionId> {
+/// journal yet. In the current store's top-level directory, clear each root's
+/// restart-wait marker before removing its tombstone.
+pub(super) fn sweep_tombstones(directory: &Path, clear_restart_wait: bool) -> Vec<SessionId> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -350,11 +357,14 @@ pub(super) fn sweep_tombstones(directory: &Path) -> Vec<SessionId> {
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if let Some(rest) = name.strip_prefix(TOMBSTONE_PREFIX) {
-            remove_tombstone(&entry.path());
             // `<root>-<suffix>`: a session id is 36 characters.
             if let Some(root) = rest.get(..36).and_then(|id| id.parse().ok()) {
                 roots.push(root);
+                if clear_restart_wait && !super::restart_wait::forget_deleted(directory, root) {
+                    continue;
+                }
             }
+            remove_tombstone(&entry.path());
         }
     }
     roots

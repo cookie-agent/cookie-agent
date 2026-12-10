@@ -839,18 +839,18 @@ pub fn goal_open_at_run_start(events: &Events, run: RunId) -> bool {
     goal_tools_offered(true, true, &events[..start])
 }
 
-/// `run_cancelled_recorded`, for every run at once.
+/// `run_stop_recorded`, for every run at once.
 #[must_use]
-pub fn cancelled_runs(events: &Events) -> HashSet<RunId> {
+pub fn stopped_runs(events: &Events) -> HashSet<RunId> {
     events
         .iter()
         .filter(|event| {
-            matches!(
-                event.payload,
-                Event::RunFinished {
-                    outcome: Open::Known(RunOutcome::Cancelled { .. })
-                }
-            )
+            let Event::RunFinished { outcome } = &event.payload else {
+                return false;
+            };
+            matches!(outcome, Open::Known(RunOutcome::Cancelled { .. }))
+                || cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
+                    == Some(cookie_agent_protocol::RestartHow::Shutdown)
         })
         .filter_map(|event| event.run_id)
         .collect()
@@ -1264,15 +1264,11 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
         state.attached_since_run_end().cloned() == attached_since_run_end(events),
     );
     // The latest of them, as the fold keeps (section 12).
-    let cancelled = cancelled_runs(events);
+    let stopped = stopped_runs(events);
     check(
-        "cancelled runs",
-        state
-            .run
-            .cancelled
-            .iter()
-            .all(|run| cancelled.contains(run))
-            && state.run.cancelled.len() == cancelled.len().min(super::CANCELLED_KEPT),
+        "stopped runs",
+        state.run.stopped.iter().all(|run| stopped.contains(run))
+            && state.run.stopped.len() == stopped.len().min(super::STOPPED_KEPT),
     );
     check(
         "last run's end",

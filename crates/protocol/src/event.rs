@@ -2846,25 +2846,25 @@ crate::open_enum! {
 pub const RESTART_INTERRUPT_REASON: &str = "daemon restart";
 
 /// The origin of the `run_finished` a clean shutdown records for a run it
-/// cancelled.
+/// cancelled or interrupted.
 pub const SHUTDOWN_CANCEL_ORIGIN: &str = "engine:shutdown";
 
 /// How a daemon restart ended the run whose `run_finished` has `origin` and
-/// `outcome`, or `None` when no restart ended it
-/// (`docs/site/specs/restart-recovery.md` section 3): `interrupted` with the
-/// reason [`RESTART_INTERRUPT_REASON`] is a crash, `cancelled` under
-/// [`SHUTDOWN_CANCEL_ORIGIN`] a clean shutdown.
+/// `outcome`, or `None` when no restart ended it. A clean shutdown records
+/// [`SHUTDOWN_CANCEL_ORIGIN`], whether the run ends as cancelled (root and
+/// older subagent logs) or interrupted (subagent). A crash repair records
+/// interrupted with the reason [`RESTART_INTERRUPT_REASON`].
 #[must_use]
 pub fn restart_end(origin: Option<&EventOrigin>, outcome: &Open<RunOutcome>) -> Option<RestartHow> {
     match outcome {
-        Open::Known(RunOutcome::Interrupted {
-            reason: Some(reason),
-        }) if reason.as_str() == RESTART_INTERRUPT_REASON => Some(RestartHow::Crash),
-        Open::Known(RunOutcome::Cancelled { .. })
+        Open::Known(RunOutcome::Cancelled { .. } | RunOutcome::Interrupted { .. })
             if origin.is_some_and(|origin| origin.as_str() == SHUTDOWN_CANCEL_ORIGIN) =>
         {
             Some(RestartHow::Shutdown)
         }
+        Open::Known(RunOutcome::Interrupted {
+            reason: Some(reason),
+        }) if reason.as_str() == RESTART_INTERRUPT_REASON => Some(RestartHow::Crash),
         _ => None,
     }
 }

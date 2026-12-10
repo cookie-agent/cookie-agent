@@ -22,6 +22,61 @@ use crate::runtime::{
 };
 
 impl Engine {
+    /// A descendant's restart report can be admitted alongside other work,
+    /// but must not by itself wake an idle delegated parent. Use the exact
+    /// reported run, not the descendant's latest status: an ordinary stop
+    /// or a later normal report still wakes its parent as usual.
+    pub(in crate::runtime) fn is_restart_subagent_report(
+        &self,
+        message: &crate::goal_projection::ProducerMessageRecord,
+    ) -> bool {
+        let (child, run) = match message.producer_owner {
+            ProducerOwner::Subagent { session_id } => {
+                let Ok(run) = message.idempotency_key.as_str().parse::<RunId>() else {
+                    return false;
+                };
+                (session_id, run)
+            }
+            ProducerOwner::Delegation { invocation_id } => {
+                let Some(entry) = self.inner.delegation_events.get(invocation_id) else {
+                    return false;
+                };
+                let Some(run) = entry.child_run_id else {
+                    return false;
+                };
+                (entry.reservation.child_session_id, run)
+            }
+            _ => return false,
+        };
+        let store = &self.inner.store;
+        // A normal terminal report needs no log read. Only a possibly
+        // interrupted run needs the exact terminal record, not a scan.
+        if store.terminal_run_status(child, run) != Some(SessionStatus::Interrupted) {
+            return false;
+        }
+        let Some((projection, seq)) = store.get(child).ok().and_then(|projection| {
+            let ended = projection.runs.get(&run)?;
+            let seq = ended.ended_seq?;
+            (ended.status == SessionStatus::Interrupted).then_some((projection, seq))
+        }) else {
+            return false;
+        };
+        projection
+            .log
+            .history_range(seq..=seq)
+            .ok()
+            .and_then(|mut history| history.next()?.ok())
+            .is_some_and(|event| {
+                event.run_id == Some(run)
+                    && matches!(
+                        &event.payload,
+                        Event::RunFinished { outcome }
+                            if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
+                                .is_some()
+                    )
+            })
+    }
+
     /// Called once `event` is appended to `session`: a run of a delegated
     /// session that started or ended changes its parent's background calls,
     /// and one that ended reports to the parent.

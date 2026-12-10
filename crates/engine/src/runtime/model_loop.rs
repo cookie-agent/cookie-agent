@@ -671,6 +671,13 @@ impl Engine {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(run_id, active.clone());
+        // RunStarted is durable before this entry becomes visible. A shutdown
+        // that already swept the active map still owns the end of this run.
+        if let Err(error) = self.ensure_not_shutting_down() {
+            active.cancel_for_shutdown();
+            self.append_run_cancelled_once(&active, run_id, None)?;
+            return Err(error);
+        }
         let agent_md_changed = match &composition {
             super::frozen_context::ContextComposition::Refresh { previous, .. } => {
                 let turn = |loaded: &[super::agent_md::AttachmentAgentMd]| {
@@ -865,9 +872,9 @@ impl Engine {
                 .await);
         }
         // A sweeper, or a stop, may have terminalized this durable run before
-        // its loop started. Never resurrect a cancelled run with a live loop,
+        // its loop started. Never resurrect a stopped run with a live loop,
         // but tell an ACP agent: its own work may be running.
-        if self.run_cancelled_recorded(params.session, run_id)? {
+        if self.run_stop_recorded(params.session, run_id)? {
             self.inner
                 .sessions
                 .active
@@ -929,7 +936,7 @@ impl Engine {
                 // log. Shutdown cancels every active run and closes the session
                 // mailboxes to new traffic in the same breath, so routing this
                 // append through the actor would drop exactly the
-                // `RunCancelled` that shutdown just asked for and leave the run
+                // terminal event that shutdown just asked for and leave the run
                 // to be repaired as a restart interruption instead.
                 let terminalized = if active.cancellation.is_cancelled() {
                     engine
@@ -1061,6 +1068,12 @@ impl Engine {
         run_id: RunId,
         setup_error: EngineError,
     ) -> EngineError {
+        if active.cancellation.is_cancelled() {
+            return self
+                .append_run_cancelled_once(active, run_id, None)
+                .err()
+                .unwrap_or(setup_error);
+        }
         match self
             .append_run_end(
                 active.session,

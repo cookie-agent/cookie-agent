@@ -490,28 +490,41 @@ impl Engine {
         session: SessionId,
     ) -> Result<(), EngineError> {
         self.on_actor(session, move |engine| {
-            let projection = engine.goal_producer_projection(session)?;
-            for message in projection.messages.iter().filter(|message| {
-                !message.consumed
-                    && !message.discarded
-                    && message.claims.is_empty()
-                    && matches!(message.producer_owner, ProducerOwner::AcpAgent { .. })
-            }) {
-                engine.append_direct(
-                    session,
-                    None,
-                    event_origin("engine:acp"),
-                    Event::ProducerMessageDiscarded {
-                        message_id: message.message_id,
-                        reminder: None,
-                        producer_owner: message.producer_owner.clone(),
-                    },
-                )?;
-            }
-            engine.inner.store.persist_buffered_session(session)?;
-            Ok(())
+            engine.discard_acp_wakes(session, false)
         })
         .await
+    }
+
+    /// A wake is a request to listen to work in the agent process, not a
+    /// prompt. Once that process is gone it must not bypass a restart hold.
+    pub(in crate::runtime) fn discard_acp_wakes(
+        &self,
+        session: SessionId,
+        recovery: bool,
+    ) -> Result<(), EngineError> {
+        let projection = self.goal_producer_projection(session)?;
+        let mut dropped = false;
+        for message in projection.messages.iter().filter(|message| {
+            crate::runtime::messaging::producers::pending(message)
+                && message.claims.is_empty()
+                && matches!(message.producer_owner, ProducerOwner::AcpAgent { .. })
+        }) {
+            let event = Event::ProducerMessageDiscarded {
+                message_id: message.message_id,
+                reminder: None,
+                producer_owner: message.producer_owner.clone(),
+            };
+            if recovery {
+                self.append_recovery_direct(session, None, event_origin("engine:acp"), event)?;
+            } else {
+                self.append_direct(session, None, event_origin("engine:acp"), event)?;
+            }
+            dropped = true;
+        }
+        if dropped {
+            self.inner.store.persist_buffered_session(session)?;
+        }
+        Ok(())
     }
 }
 

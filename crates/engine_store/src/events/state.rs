@@ -417,10 +417,11 @@ impl LogState {
         &self.run.runless
     }
 
-    /// Whether `run_finished` recorded `run` as cancelled.
+    /// Whether `run_finished` recorded `run` as cancelled or interrupted by
+    /// a clean shutdown.
     #[must_use]
-    pub fn run_cancelled(&self, run: RunId) -> bool {
-        self.run.cancelled.contains(&run)
+    pub fn run_stopped(&self, run: RunId) -> bool {
+        self.run.stopped.contains(&run)
     }
 
     /// The model of `run`'s last attempt, when it is the latest run to try one.
@@ -878,14 +879,14 @@ struct RunFold {
     /// Whether the latest run's first input went in.
     initial_input_submitted: bool,
     runless: Vec<Arc<StoredEvent>>,
-    /// The latest runs `run_finished` recorded as cancelled, oldest first: a
-    /// cancellation asks of the run it just cancelled.
-    cancelled: VecDeque<RunId>,
+    /// The latest runs ended by cancellation or clean shutdown, oldest first.
+    #[serde(rename = "cancelled")]
+    stopped: VecDeque<RunId>,
     last_attempt: Option<(RunId, ResolvedModelRef)>,
 }
 
-/// How many cancelled runs a log's state remembers.
-const CANCELLED_KEPT: usize = 16;
+/// How many stopped runs a log's state remembers.
+const STOPPED_KEPT: usize = 16;
 
 impl RunFold {
     fn observe(&mut self, event: &Arc<StoredEvent>, producers: &GoalProducerFold) {
@@ -920,13 +921,15 @@ impl RunFold {
                 if event.run_id.is_some() {
                     self.last_end = self.last_end.max(Some(event.timestamp));
                 }
-                if let (Some(run), Open::Known(RunOutcome::Cancelled { .. })) =
-                    (event.run_id, outcome)
-                    && !self.cancelled.contains(&run)
+                if let Some(run) = event.run_id
+                    && !self.stopped.contains(&run)
+                    && (matches!(outcome, Open::Known(RunOutcome::Cancelled { .. }))
+                        || cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
+                            == Some(cookie_agent_protocol::RestartHow::Shutdown))
                 {
-                    self.cancelled.push_back(run);
-                    if self.cancelled.len() > CANCELLED_KEPT {
-                        self.cancelled.pop_front();
+                    self.stopped.push_back(run);
+                    if self.stopped.len() > STOPPED_KEPT {
+                        self.stopped.pop_front();
                     }
                 }
             }

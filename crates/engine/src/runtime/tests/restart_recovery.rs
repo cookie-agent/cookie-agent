@@ -539,10 +539,19 @@ async fn only_the_restart_notice_can_be_dismissed() {
     fixture.engine.shutdown().await;
 }
 
-/// A subagent the crash cut off is named in its root's notice, and is
-/// neither held nor given a notice of its own (D7).
+fn assert_subagent_restart(engine: &Engine, session: SessionId, how: RestartHow) {
+    assert_eq!(outcomes(engine, session), ["interrupted"]);
+    assert_eq!(held(engine, session), None);
+    assert!(notices(engine, session).is_empty());
+    assert!(events(engine, session).iter().any(|event| matches!(
+        &event.payload,
+        EventPayload::RunFinished { outcome }
+            if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome) == Some(how)
+    )));
+}
+
 #[tokio::test]
-async fn a_cut_off_subagent_is_named_in_the_parents_notice_and_not_held() {
+async fn adopting_the_root_interrupts_nested_subagents_without_opening_them() {
     let (mut fixture, selection) = custom_fixture();
     let root = fixture
         .engine
@@ -550,21 +559,181 @@ async fn a_cut_off_subagent_is_named_in_the_parents_notice_and_not_held() {
         .unwrap()
         .session_id;
     let child = super::messaging::tree_session(&fixture.engine, root, root, 1);
-    crash_mid_run(&fixture.engine, root, &selection, false);
-    crash_mid_run(&fixture.engine, child, &selection, false);
+    let grandchild = super::messaging::tree_session(&fixture.engine, root, child, 2);
+    for session in [root, child, grandchild] {
+        crash_mid_run(&fixture.engine, session, &selection, false);
+    }
     restart(&mut fixture).await;
     let engine = &fixture.engine;
-    engine.resume(root).await.expect("root adopted");
-    assert_eq!(held(engine, root), restarted(RestartHow::Crash, 1));
+    engine
+        .ensure_session_owned(root)
+        .expect("only adopt the root");
     let (_, body) = notices(engine, root).remove(0);
     assert!(body.contains("test_00000000"), "{body}");
 
-    engine.resume(child).await.expect("child adopted");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(outcomes(engine, child), ["interrupted"]);
-    assert_eq!(held(engine, child), None);
-    assert!(notices(engine, child).is_empty());
+    // Recovery appends before root adoption returns. Reading either result
+    // here uses no child actor and does not trigger child adoption.
+    for session in [child, grandchild] {
+        assert!(!engine.inner.store.is_owned(session));
+        assert_subagent_restart(engine, session, RestartHow::Crash);
+    }
+    // A transcript subscription requires an owned session. Watch list
+    // changes instead: the report itself, not the test, opens its parent.
+    let mut changes = engine.subscribe_session_changes();
+    with_watchdog("the nested interruption report", async {
+        loop {
+            if events(engine, child).iter().any(|event| {
+                matches!(
+                    &event.payload,
+                    EventPayload::ProducerMessageAccepted {
+                        producer_owner: ProducerOwner::Subagent { session_id }, ..
+                    } if *session_id == grandchild
+                )
+            }) {
+                break;
+            }
+            changes.recv().await.unwrap();
+        }
+    })
+    .await;
+    // Put a command behind the report's producer reconciliation. Its report
+    // is queued, not a reason to start the child again by itself.
+    engine
+        .on_actor_unreconciled(child, move |engine| {
+            assert!(
+                engine
+                    .inner
+                    .store
+                    .get(child)?
+                    .log
+                    .state()
+                    .producers()
+                    .messages
+                    .iter()
+                    .any(|message| message.producer_owner
+                        == ProducerOwner::Subagent {
+                            session_id: grandchild
+                        }
+                        && message.admission.is_none())
+            );
+            assert!(!engine.producer_wake_in_flight(child));
+            assert_subagent_restart(engine, child, RestartHow::Crash);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(!engine.inner.store.is_owned(grandchild));
     fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn root_adoption_does_not_write_a_render_only_descendant() {
+    let (fixture, selection) = custom_fixture();
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection.clone()).unwrap().session_id;
+    let child = super::messaging::tree_session(engine, root, root, 1);
+    let grandchild = super::messaging::tree_session(engine, root, child, 2);
+    crash_mid_run(engine, root, &selection, false);
+    crash_mid_run(engine, child, &selection, false);
+    crash_mid_run(engine, grandchild, &selection, false);
+    let log = engine.inner.store.log(grandchild).unwrap();
+    let path = log.path().to_owned();
+    let tip = log.event_snapshot().last().unwrap().clone();
+    drop(log);
+    engine.shutdown().await;
+    let mut future = serde_json::to_value(&*tip).unwrap();
+    future["seq"] = serde_json::json!(tip.seq + 1);
+    future["payload"] = serde_json::json!({"type": "future_state", "value": 1});
+    let mut history = std::fs::read_to_string(&path).unwrap();
+    history.push_str(&serde_json::to_string(&future).unwrap());
+    history.push('\n');
+    std::fs::write(&path, &history).unwrap();
+
+    let engine = reopen_engine(&fixture);
+    engine
+        .ensure_session_owned(root)
+        .expect("adopt writable root");
+    assert_subagent_restart(&engine, child, RestartHow::Crash);
+    assert!(engine.inner.store.log(grandchild).unwrap().is_render_only());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), history);
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn root_adoption_leaves_a_live_descendant_on_its_actor() {
+    let (endpoint, seen, release, _) = super::producers::cancelled_request_boundary_server().await;
+    let (mut fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let root = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let child = super::messaging::tree_session(&fixture.engine, root, root, 1);
+    let grandchild = super::messaging::tree_session(&fixture.engine, root, child, 2);
+    crash_mid_run(&fixture.engine, root, &selection, false);
+    for session in [child, grandchild] {
+        fixture
+            .engine
+            .inner
+            .store
+            .persist_buffered_session(session)
+            .unwrap();
+    }
+    restart(&mut fixture).await;
+    let engine = &fixture.engine;
+    engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: grandchild,
+                client_run_id: ClientRunId::new("already-live").unwrap(),
+                selection,
+                content: "already live in this daemon".into(),
+            },
+            client(),
+        )
+        .await
+        .unwrap();
+    with_watchdog("live descendant's request", async { seen.await.unwrap() }).await;
+
+    engine.resume(root).await.expect("adopt the crashed root");
+    assert_eq!(
+        engine.inner.store.get(grandchild).unwrap().status,
+        SessionStatus::Running
+    );
+    assert!(outcomes(engine, grandchild).is_empty());
+    engine.shutdown().await;
+    release.notify_one();
+}
+
+#[tokio::test]
+async fn clean_shutdown_interrupts_a_nested_model_run() {
+    let (endpoint, seen, release, _) = super::producers::cancelled_request_boundary_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection.clone()).unwrap().session_id;
+    let child = super::messaging::tree_session(engine, root, root, 1);
+    let grandchild = super::messaging::tree_session(engine, root, child, 2);
+    engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: grandchild,
+                client_run_id: ClientRunId::new("nested-native").unwrap(),
+                selection,
+                content: "a nested model run".into(),
+            },
+            client(),
+        )
+        .await
+        .unwrap();
+    with_watchdog("nested model request in flight", async {
+        seen.await.unwrap()
+    })
+    .await;
+    engine.shutdown().await;
+    release.notify_one();
+    assert_subagent_restart(engine, grandchild, RestartHow::Shutdown);
 }
 
 /// The startup scan adopts only the roots whose journal says running and
@@ -698,6 +867,121 @@ async fn the_notice_names_the_background_call_the_restart_ended() {
     assert!(body.contains("- background calls: job `"), "{body}");
     assert!(body.contains("(job "), "{body}");
     run.control.release.notify_one();
+}
+
+/// Nothing was running in the root when the daemon stopped: the previous
+/// turn stays completed, but its detached call is gone and needs attention.
+#[tokio::test]
+async fn shutdown_holds_a_waiting_root_without_rewriting_its_completed_turn() {
+    let run = super::background_tasks::start_job_run(
+        serde_json::json!({"command": "finish", "background": true}),
+        vec![MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_text_body("waiting"),
+        )],
+        2,
+    )
+    .await;
+    let engine = &run.fixture.engine;
+    let root = run.session_id;
+    with_watchdog("detach point", run.control.detachable.notified()).await;
+    wait_for_run_inactive(engine, run.run_id).await;
+    assert_eq!(outcomes(engine, root), ["completed"]);
+    assert!(engine.inner.store.restart_wait(root).unwrap().is_some());
+    engine.evict_idle_roots_with(Duration::ZERO).await.unwrap();
+    engine.shutdown().await;
+    assert_eq!(outcomes(engine, root), ["completed"]);
+    assert_eq!(hold_events(engine, root), 1);
+    let messages = notices(engine, root);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].1.contains("while you were waiting"));
+    assert!(messages[0].1.contains("- background calls: job"));
+    assert!(!messages[0].1.contains("last turn was cut off"));
+    assert!(engine.inner.store.restart_wait(root).unwrap().is_none());
+    run.control.release.notify_one();
+}
+
+/// A crash leaves the marker, not a run to cancel. The marker causes the
+/// scan to adopt the root even when only its child had a turn.
+#[tokio::test]
+async fn a_crash_during_a_subagent_wait_holds_only_the_root_once() {
+    let (mut fixture, selection) = custom_fixture();
+    let root = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let child = super::messaging::tree_session(&fixture.engine, root, root, 1);
+    crash_mid_run(&fixture.engine, child, &selection, false);
+    fixture
+        .engine
+        .inner
+        .store
+        .persist_buffered_session(root)
+        .unwrap();
+    fixture
+        .engine
+        .inner
+        .store
+        .set_restart_wait(root, true)
+        .unwrap();
+    let append = |payload| {
+        fixture
+            .engine
+            .inner
+            .store
+            .append(root, None, client(), payload)
+            .unwrap()
+    };
+    // An ACP wake in flight listened to the previous process. It must
+    // not bypass the hold, and genuine queued input must not wake it either.
+    let wake = ProducerMessageId::new_v7();
+    append(EventPayload::ProducerMessageAccepted {
+        message_id: wake,
+        producer_owner: ProducerOwner::AcpAgent {
+            agent: selection.agent.clone(),
+        },
+        mode: ProducerDeliveryMode::Steer,
+        idempotency_key: ProducerIdempotencyKey::new("wake").unwrap(),
+        description: SafeDisplayText::new("Woke on its own").unwrap(),
+        body: "wake".into(),
+        reminder: None,
+        agent_hop: None,
+        retained_output: None,
+    });
+    append(EventPayload::UserInputQueued {
+        content: "queued".into(),
+        selection: selection.clone(),
+        client_run_id: ClientRunId::new("waiting-queue").unwrap(),
+    });
+    restart(&mut fixture).await;
+    let engine = &fixture.engine;
+    assert_eq!(engine.restart_scan().await, (vec![root], vec![]));
+    assert_eq!(held(engine, root), restarted(RestartHow::Crash, 1));
+    assert_eq!(notices(engine, root).len(), 1);
+    assert!(
+        engine
+            .inner
+            .store
+            .get(root)
+            .unwrap()
+            .log
+            .state()
+            .queue()
+            .carried()
+    );
+    assert!(events(engine, root).iter().any(|e| matches!(e.payload, EventPayload::ProducerMessageDiscarded { message_id, .. } if message_id == wake)));
+    assert!(outcomes(engine, root).is_empty());
+    assert!(engine.inner.store.restart_wait(root).unwrap().is_none());
+    engine.resume(child).await.unwrap();
+    assert_eq!(held(engine, child), None);
+    assert!(notices(engine, child).is_empty());
+    assert_eq!(outcomes(engine, child), ["interrupted"]);
+    restart(&mut fixture).await;
+    fixture.engine.resume(root).await.unwrap();
+    assert_eq!(hold_events(&fixture.engine, root), 1);
+    assert_eq!(notices(&fixture.engine, root).len(), 1);
+    fixture.engine.shutdown().await;
 }
 
 /// A restart hold's queue lists the notice first, which reads whole and is

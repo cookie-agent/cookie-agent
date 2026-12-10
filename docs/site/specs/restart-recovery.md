@@ -75,11 +75,18 @@ agent's behalf. The agent decides what to redo.
 A run **ended by a restart** is one that ends `interrupted` with reason
 "daemon restart", or `cancelled` with cause `Shutdown`.
 
-When the run ends this way, its session is held with the new reason
+When a root run ends this way, its session is held with the new reason
 `HeldReason::Restarted` and the engine queues a restart notice (section 4).
 A crash records the hold during reconciliation. A clean shutdown records it
 when it records the cancel, before the store closes, so the next daemon
 finds the hold already in the log.
+
+A root waiting between turns for a background call or subagent gets the
+same hold and one notice, without rewriting the outcome of its last turn.
+A root-only marker records when this wait began and is removed when it
+ends. It survives a crash but never advertises a dead job as a live wait.
+The notice for a lost wait is keyed by its marker, not a run ID. A root
+that was both running and waiting gets only the run's notice.
 
 While a session is held this way:
 
@@ -95,9 +102,10 @@ While a session is held this way:
   arrival order, then the user's queued messages (section 5), then the
   composer's text, as one run.
 
-A subagent whose run a restart cut off is not held and gets no notice of its
-own (D7). Its parent already gets its `interrupted` report, and the parent's
-notice names it. The parent decides whether to wake it, with
+A subagent whose run a restart cut off is interrupted, not held, and gets
+no notice of its own (D7). A nested interruption report waits for the
+intermediate parent’s next turn rather than starting one by itself. The
+parent decides whether to wake its child, with
 `send_message` or a `delegate_subagent` resume, and that message tells it
 what happened.
 
@@ -108,9 +116,9 @@ streak.
 ## 4. The restart notice
 
 The notice is an engine-owned producer message (a new
-`ProducerOwner::Restart`). It is recorded once per cut-off run, with an
-idempotency key from the run ID, so recovery that runs twice does not
-duplicate it. Its body:
+`ProducerOwner::Restart`). It is recorded once per cut-off run or wait. Its
+idempotency key comes from the run ID or wait marker so repeated recovery
+does not duplicate it. Its body:
 
 ```text
 <daemon_restarted at="2026-12-08T14:02:11Z" how="crash">
@@ -237,18 +245,18 @@ The **startup scan** runs once the daemon is ready, as a status task (see
 1. It reads the activity journals of the months the window covers. The
    current and previous months are already read for listing.
 2. It picks the roots whose last journal line says `running` and whose
-   `last_activity` falls inside the window. No other session's log is
-   opened.
+   `last_activity` falls inside the window, and the marked roots whose
+   wait began or whose last activity falls inside it. It opens no
+   unrelated tree's log.
 3. It adopts each one. Adoption reconciles the session, records the
    `restarted` hold and the notice, and runs the delegation recovery it
    already schedules, which settles the tree's subagents.
 4. With `auto_resume = true`, it then resumes each one, as a Resume would.
    It resumes every such session once per startup, all at once with no
-   limit (the user, 2026-12-08): their number is the number that were
-   running when the daemon stopped.
+   limit (the user, 2026-12-08).
 
-Sessions outside the window are not touched at startup. They are listed as
-interrupted (section 6) and repaired when first opened, and they then stay
+Sessions outside the window are not touched at startup. Only stale running
+roots are listed as interrupted (section 6). Both kinds are repaired on first open and stay
 held whatever `auto_resume` says. A stale session is not resumed
 automatically. With `auto_resume = false`, the scan still adopts the
 sessions in the window, so their holds, their notices, and their
@@ -294,8 +302,8 @@ crash, and with `shutdown()` for the clean path):
 - Into a restart-held session, a cron fire is skipped and agent mail and a
   plugin message are refused, as for a `stopped` hold. A report from its own
   subagent is taken and waits.
-- The scan adopts only `running` roots inside the window and opens no other
-  log, counted by a test hook on log opens. `auto_resume = true` resumes
+- The scan adopts running or marked waiting roots inside the window and
+  opens no unrelated tree, counted by a test hook on log opens. `auto_resume = true` resumes
   exactly those sessions, once. With `scan_window = "0"`, nothing is
   touched.
 - The listing shows a `running` journal entry without a live run as

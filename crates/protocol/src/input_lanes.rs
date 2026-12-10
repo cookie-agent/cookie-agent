@@ -90,6 +90,11 @@ impl QueuedInputs {
             EventPayload::UserInputQueueRecalled { queued_seq } => {
                 self.entries.retain(|entry| entry.queued_seq != *queued_seq);
             }
+            // A restart can strand a completed root between turns, before
+            // its queued input has been drained, with no open run to close.
+            EventPayload::AutomaticRunsHeld {
+                reason: crate::Open::Known(crate::HeldReason::Restarted { .. }),
+            } => self.carried = !self.entries.is_empty(),
             EventPayload::RunFinished { outcome }
                 if crate::restart_end(origin, outcome).is_some() =>
             {

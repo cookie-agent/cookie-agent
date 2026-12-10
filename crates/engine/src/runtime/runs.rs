@@ -5,8 +5,8 @@ use std::{
 };
 
 use cookie_agent_protocol::{
-    EventOrigin, RunCancelResult, RunId, RunStartParams, RunStartResult, RunSteerResult, SessionId,
-    SessionStatus, ToolCallId, UserContent,
+    EventOrigin, RunCancelResult, RunId, RunOutcome, RunStartParams, RunStartResult,
+    RunSteerResult, SessionId, SessionOrigin, SessionStatus, ToolCallId, UserContent,
 };
 
 use super::{
@@ -242,7 +242,7 @@ impl Engine {
 
     /// Cancels an active run and commits its terminal event under a per-run
     /// gate. The run loop observes the same gate, so concurrent cancellation
-    /// paths cannot append two `RunCancelled` records.
+    /// paths cannot append two terminal records.
     pub(super) fn cancel_run_durably(
         &self,
         run_id: RunId,
@@ -285,9 +285,9 @@ impl Engine {
         self.commit_run_cancelled_with_retry(active.session, run_id, reason, origin, &mut committed)
     }
 
-    /// Ends `run` as cancelled from the task that drives it, which stops
-    /// right after: the run leaves the active runs as its `RunCancelled` is
-    /// published ([`Self::release_active_run`]).
+    /// Ends `run` from the task that drives it after cancellation trips. A
+    /// clean shutdown interrupts a delegated run; ordinary stops cancel
+    /// it. The run leaves the active runs before the terminal append.
     pub(super) fn append_run_cancelled_once(
         &self,
         active: &ActiveRun,
@@ -416,14 +416,12 @@ impl Engine {
         }
         // `append_direct` can append to the log before a projection/cache
         // refresh fails. The event log is authoritative in that window.
-        if self.run_cancelled_recorded(session, run_id)? {
+        if self.run_stop_recorded(session, run_id)? {
             *committed = true;
             return Ok(false);
         }
-        if self
-            .inner
-            .store
-            .get(session)?
+        let projection = self.inner.store.get(session)?;
+        if projection
             .runs
             .get(&run_id)
             .is_none_or(|run| run.status != SessionStatus::Running)
@@ -431,14 +429,17 @@ impl Engine {
             return Ok(false);
         }
         let shutdown = origin.as_str() == cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN;
-        match self.append_direct(
-            session,
-            Some(run_id),
-            origin,
-            Event::run_finished(cookie_agent_protocol::RunOutcome::Cancelled {
+        let root = matches!(projection.meta.origin, SessionOrigin::Root);
+        let outcome = if shutdown && !root {
+            RunOutcome::Interrupted {
+                reason: Some(safe_error(cookie_agent_protocol::RESTART_INTERRUPT_REASON)),
+            }
+        } else {
+            RunOutcome::Cancelled {
                 reason: reason.as_deref().map(safe_error),
-            }),
-        ) {
+            }
+        };
+        match self.append_direct(session, Some(run_id), origin, Event::run_finished(outcome)) {
             Ok(()) => {
                 *committed = true;
                 // A clean shutdown records the restart's hold before the
@@ -446,6 +447,7 @@ impl Engine {
                 // section 3); a failure here leaves it to the next
                 // daemon's adoption.
                 if shutdown
+                    && root
                     && let Err(error) = self.hold_after_restart_direct(
                         session,
                         run_id,
@@ -461,7 +463,7 @@ impl Engine {
                 Ok(true)
             }
             Err(error) => {
-                if self.run_cancelled_recorded(session, run_id)? {
+                if self.run_stop_recorded(session, run_id)? {
                     *committed = true;
                     Ok(true)
                 } else {
@@ -471,7 +473,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn run_cancelled_recorded(
+    pub(super) fn run_stop_recorded(
         &self,
         session: SessionId,
         run_id: RunId,
@@ -482,7 +484,7 @@ impl Engine {
             .get(session)?
             .log
             .state()
-            .run_cancelled(run_id))
+            .run_stopped(run_id))
     }
 
     /// Asks the executing call `call` of `run` to move to the background, as

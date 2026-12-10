@@ -469,6 +469,15 @@ impl ActiveRun {
             .unwrap_or_else(|| event_origin("engine:model-loop"))
     }
 
+    fn cancel_for_shutdown(&self) {
+        self.record_cancel_cause(CancelCause::Shutdown);
+        self.cancelled_by
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_or_insert_with(|| event_origin(cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN));
+        self.cancellation.cancel();
+    }
+
     /// Records why the run is being cancelled, unless a cause already is.
     /// Called before the run's cancellation trips, so the calls it
     /// interrupts read it.
@@ -1121,6 +1130,7 @@ pub(crate) struct Inner {
     /// The startup scan for sessions a restart cut off started
     /// (`docs/site/specs/restart-recovery.md` section 7).
     pub(crate) restart_scan_started: AtomicBool,
+    restart_waiters: Mutex<restart_recovery::RestartWaiters>,
     /// The daemon's status, which the engine reports its slow work on.
     pub(crate) status: crate::status::StatusBoard,
     provider_ids: Mutex<HashSet<&'static str>>,
@@ -1506,6 +1516,7 @@ impl Engine {
                 cache_expiry: cache_expiry::CacheExpiryState::default(),
                 restart: restart::RestartState::default(),
                 restart_scan_started: AtomicBool::new(false),
+                restart_waiters: Mutex::default(),
                 status,
                 provider_ids: Mutex::new(provider_ids),
                 mcp,
@@ -2241,18 +2252,14 @@ impl Engine {
             .cloned()
             .collect();
         for run in active {
-            run.record_cancel_cause(CancelCause::Shutdown);
-            run.cancelled_by
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get_or_insert_with(|| event_origin(cookie_agent_protocol::SHUTDOWN_CANCEL_ORIGIN));
-            run.cancellation.cancel();
+            run.cancel_for_shutdown();
         }
     }
 
     /// Stops new session mailbox traffic and cancels active work. Existing
     /// client clones may keep a session mailbox alive.
     pub async fn shutdown(&self) {
+        let waiting_roots = self.freeze_restart_waits();
         self.inner.model_diagnostics.stop_cleanup();
         // Cancelled before admission closes: a run that calls into admission
         // after it closed fails with `ActorStopped`, and only a run that is
@@ -2322,6 +2329,15 @@ impl Engine {
         // `RunCancelled`. Anything still running when the bound expires is
         // aborted, so shutdown stays bounded.
         self.join_run_tasks(RUN_TASK_SHUTDOWN_TIMEOUT).await;
+        for session in waiting_roots {
+            if let Err(error) = self.recover_root_after_restart(
+                session,
+                cookie_agent_protocol::RestartHow::Shutdown,
+                false,
+            ) {
+                eprintln!("session {session} shutdown hold failed: {error}");
+            }
+        }
         self.inner.acp.processes.stop_all().await;
         self.inner.plugins.shutdown().await;
         self.inner.mcp.shutdown().await;

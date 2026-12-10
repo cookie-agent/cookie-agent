@@ -560,10 +560,11 @@ impl SessionStore {
     }
 
     /// The roots a daemon restart may have cut off, for the startup scan
-    /// (`docs/site/specs/restart-recovery.md` section 7): those whose latest
-    /// list entry, last active at or after `since`, says running or held by
-    /// a restart. Reads the journals of the months that reach `since` and
-    /// nothing else.
+    /// (`docs/site/specs/restart-recovery.md` section 7): roots last active at
+    /// or after `since` that were running, held by a restart, or marked as
+    /// waiting, plus roots whose wait began at or after `since` regardless
+    /// of activity. Reads only the journals in the window, the restart-wait
+    /// markers, and the metadata of marked roots in the window.
     #[must_use]
     pub fn restart_candidates(&self, since: Timestamp) -> Vec<SessionMeta> {
         let floor = Month::of(since);
@@ -578,24 +579,39 @@ impl SessionStore {
                 seen.entry(*id).or_insert_with(|| entry.clone());
             }
         }
-        let mut candidates = seen
-            .into_values()
-            .filter_map(|entry| match entry {
-                Entry::Listed(meta) => Some(*meta),
-                Entry::Deleted => None,
-            })
-            .filter(|meta| {
-                matches!(meta.origin, SessionOrigin::Root)
-                    && meta.last_activity >= since
-                    && (meta.status == SessionStatus::Running
-                        || matches!(
-                            meta.held,
-                            Some(cookie_agent_protocol::Open::Known(
-                                cookie_agent_protocol::HeldReason::Restarted { .. }
+        let mut candidates = Vec::new();
+        for (root, marked_at) in self.restart_wait_markers() {
+            let recently_active = match seen.get(&root) {
+                Some(Entry::Deleted) => continue,
+                Some(Entry::Listed(meta)) => meta.last_activity >= since,
+                None => false,
+            };
+            if marked_at < since && !recently_active {
+                continue;
+            }
+            // The marker is not proof that the root still exists, e.g. if a
+            // deletion moved it aside before reaching the activity journal.
+            seen.remove(&root);
+            candidates.extend(self.root_meta(root));
+        }
+        candidates.extend(
+            seen.into_values()
+                .filter_map(|entry| match entry {
+                    Entry::Listed(meta) => Some(*meta),
+                    Entry::Deleted => None,
+                })
+                .filter(|meta| {
+                    matches!(meta.origin, SessionOrigin::Root)
+                        && meta.last_activity >= since
+                        && (meta.status == SessionStatus::Running
+                            || matches!(
+                                meta.held,
+                                Some(cookie_agent_protocol::Open::Known(
+                                    cookie_agent_protocol::HeldReason::Restarted { .. }
+                                ))
                             ))
-                        ))
-            })
-            .collect::<Vec<_>>();
+                }),
+        );
         candidates.sort_by_key(|meta| meta.session_id);
         candidates
     }

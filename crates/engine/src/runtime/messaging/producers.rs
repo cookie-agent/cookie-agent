@@ -368,6 +368,11 @@ impl Engine {
         self.drop_acp_subagent_mail_direct(session)?;
         self.drop_failed_acp_wakes_direct(session)?;
         let state = self.inner.store.log(session)?.state();
+        if state.runless_pending_inputs().is_empty()
+            && self.only_deferred_restart_reports(session, &state.producers())
+        {
+            return Ok(());
+        }
         let retry = self.inner.config.load().runtime.model_retry;
         // The ACP agent's own work is shown even while the session is held:
         // the agent is already working (`docs/site/specs/acp-v2.md`
@@ -601,9 +606,30 @@ impl Engine {
             .then_some(own.id)
     }
 
+    fn only_deferred_restart_reports(
+        &self,
+        session: SessionId,
+        projection: &GoalProducerProjection,
+    ) -> bool {
+        if self.inner.store.parent_of(session).is_none() {
+            return false;
+        }
+        let mut unread = projection
+            .messages
+            .iter()
+            .filter(|message| pending(message));
+        unread
+            .next()
+            .is_some_and(|first| self.is_restart_subagent_report(first))
+            && unread.all(|message| self.is_restart_subagent_report(message))
+    }
+
     fn begin_producer_wake(&self, session: SessionId) -> Result<(), EngineError> {
         let projection = self.inner.store.get(session)?;
+        let state = projection.log.state();
         if projection.status == SessionStatus::Running
+            || (state.runless_pending_inputs().is_empty()
+                && self.only_deferred_restart_reports(session, &state.producers()))
             || self
                 .inner
                 .sessions
@@ -625,7 +651,6 @@ impl Engine {
             self.subagent_changed(session);
             return Ok(());
         }
-        let state = projection.log.state();
         let goal = state.producers();
         let goal_selection = goal
             .goal
@@ -1606,6 +1631,12 @@ impl Engine {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
                 let kinds = self.live_waiting_kinds(session, &waking);
+                self.record_restart_wait(
+                    session,
+                    kinds.iter().any(|kind| {
+                        matches!(kind, WaitingOn::BackgroundCall | WaitingOn::Subagent)
+                    }),
+                );
                 let wakes = !kinds.is_empty();
                 let wakes_once = self.wakes_once(session, &waking_once);
                 let changed = self.inner.store.record_live_waiting(session, kinds);
@@ -1688,6 +1719,7 @@ impl Engine {
     /// Forgets what deleted sessions waited on, announcing nothing for them,
     /// and refreshes each surviving parent one of them kept waiting.
     pub(in crate::runtime) fn forget_live_waiting(&self, deleted: &HashSet<SessionId>) {
+        self.forget_restart_waits(deleted);
         let parents = {
             let mut waking = self
                 .inner

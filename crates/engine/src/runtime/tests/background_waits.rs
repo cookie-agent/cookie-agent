@@ -172,8 +172,34 @@ async fn a_child_waiting_on_its_background_call_keeps_its_parent_waiting() {
         [WaitingOn::Subagent]
     );
 
+    // The transitive wait is recoverable only on the root. A result
+    // that arrives normally must retire the marker, not leave a false hold.
+    assert!(
+        engine
+            .inner
+            .store
+            .restart_wait(job.parent)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        engine
+            .inner
+            .store
+            .restart_wait(job.child)
+            .unwrap()
+            .is_none()
+    );
     let mut changes = engine.subscribe_session_changes();
     let job = finish_child_job(job).await;
+    assert!(
+        engine
+            .inner
+            .store
+            .restart_wait(job.parent)
+            .unwrap()
+            .is_none()
+    );
     assert!(
         engine
             .get_session(job.parent)

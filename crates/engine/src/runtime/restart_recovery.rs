@@ -43,6 +43,7 @@ pub(crate) struct KilledSubagent {
 pub(crate) struct RestartNotice {
     pub(crate) at: jiff::Timestamp,
     pub(crate) how: RestartHow,
+    waiting: bool,
     pub(crate) background_calls: Vec<KilledCall>,
     pub(crate) subagents: Vec<KilledSubagent>,
     /// The session's agent is an ACP agent, whose own process died too.
@@ -87,6 +88,9 @@ impl RestartNotice {
             self.at.strftime("%Y-%m-%dT%H:%M:%SZ")
         );
         body.push_str(match self.how {
+            _ if self.waiting => {
+                "The cookie daemon restarted while you were waiting for background work.\n"
+            }
             RestartHow::Shutdown => {
                 "The cookie daemon restarted while you were working, and your last turn was \
                  cut off; its unfinished tool calls were interrupted.\n"
@@ -155,6 +159,20 @@ fn first_line(text: &str, fallback: &str) -> String {
         .to_owned()
 }
 
+/// A turn that stopped, or a wait that ended between turns. A wait has its
+/// own identity: a child can work even before the root has had a turn.
+#[derive(Clone, Copy)]
+enum RestartCut {
+    Run(RunId),
+    Wait(jiff::Timestamp),
+}
+
+#[derive(Default)]
+pub(super) struct RestartWaiters {
+    roots: HashSet<SessionId>,
+    frozen: bool,
+}
+
 /// The idempotency key of `run`'s notice: one run gets one notice.
 fn notice_key(run: RunId) -> ProducerIdempotencyKey {
     ProducerIdempotencyKey::new(format!("restart:{run}")).expect("a run ID is a valid key")
@@ -172,11 +190,25 @@ impl Engine {
         how: RestartHow,
         recovery: bool,
     ) -> Result<(), EngineError> {
+        self.record_restart_hold(session, RestartCut::Run(run), how, recovery)
+    }
+
+    fn record_restart_hold(
+        &self,
+        session: SessionId,
+        cut: RestartCut,
+        how: RestartHow,
+        recovery: bool,
+    ) -> Result<(), EngineError> {
         let projection = self.inner.store.get(session)?;
         if !matches!(projection.meta.origin, SessionOrigin::Root) {
             return Ok(());
         }
-        let key = notice_key(run);
+        let key = match cut {
+            RestartCut::Run(run) => notice_key(run),
+            RestartCut::Wait(since) => ProducerIdempotencyKey::new(format!("restart-wait:{since}"))
+                .expect("a timestamp is a valid key"),
+        };
         let owner = ProducerOwner::Restart {};
         if self
             .goal_producer_projection(session)?
@@ -185,12 +217,11 @@ impl Engine {
         {
             return Ok(());
         }
-        let run_started_at = projection
-            .log
-            .state()
-            .latest_run_started()
-            .filter(|started| started.run_id == Some(run))
-            .map(|started| started.timestamp);
+        let started = projection.log.state().latest_run_started().cloned();
+        let since = match cut {
+            RestartCut::Run(_) => started.as_ref().map(|event| event.timestamp),
+            RestartCut::Wait(since) => Some(since),
+        };
         let background_calls = self.killed_background_calls(session)?;
         // From placement and each child's `metadata`: only a child that may
         // have been cut off has its log read.
@@ -206,18 +237,22 @@ impl Engine {
                     SessionStatus::Running | SessionStatus::Interrupted | SessionStatus::Cancelled
                 )
             })
-            .filter_map(|child| self.cut_off_subagent(child.session_id, run_started_at))
+            .filter_map(|child| self.cut_off_subagent(child.session_id, since, recovery))
             .collect::<Vec<_>>();
-        let acp = projection.runs.get(&run).is_some_and(|ended| {
-            projection
-                .log
-                .state()
-                .acp_agent(&ended.agent.agent)
-                .is_some()
-        });
+        let acp = started
+            .and_then(|event| event.run_id)
+            .and_then(|run| projection.runs.get(&run))
+            .is_some_and(|ended| {
+                projection
+                    .log
+                    .state()
+                    .acp_agent(&ended.agent.agent)
+                    .is_some()
+            });
         let notice = RestartNotice {
             at: jiff::Timestamp::now(),
             how,
+            waiting: matches!(cut, RestartCut::Wait(_)),
             background_calls,
             subagents,
             acp,
@@ -229,13 +264,14 @@ impl Engine {
                 self.append_direct(session, None, event_origin(SCAN_ORIGIN), event)
             }
         };
-        append(Event::AutomaticRunsHeld {
-            reason: Open::Known(HeldReason::Restarted {
-                how,
-                background_calls: u32::try_from(notice.background_calls.len()).unwrap_or(u32::MAX),
-                subagents: u32::try_from(notice.subagents.len()).unwrap_or(u32::MAX),
-            }),
-        })?;
+        let reason = Open::Known(HeldReason::Restarted {
+            how,
+            background_calls: u32::try_from(notice.background_calls.len()).unwrap_or(u32::MAX),
+            subagents: u32::try_from(notice.subagents.len()).unwrap_or(u32::MAX),
+        });
+        if projection.meta.held.as_ref() != Some(&reason) {
+            append(Event::AutomaticRunsHeld { reason })?;
+        }
         append(Event::ProducerMessageAccepted {
             message_id: ProducerMessageId::new_v7(),
             producer_owner: owner,
@@ -248,6 +284,91 @@ impl Engine {
             retained_output: None,
         })?;
         self.inner.store.persist_buffered_session(session)?;
+        Ok(())
+    }
+
+    /// Mirrors only the lost-on-restart kinds of wait. The caller serializes
+    /// refreshes so an older transition cannot overwrite a newer one.
+    pub(super) fn record_restart_wait(&self, session: SessionId, waits: bool) {
+        let mut state = self
+            .inner
+            .restart_waiters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if state.frozen
+            || state.roots.contains(&session) == waits
+            || !self.inner.store.is_owned(session)
+        {
+            return;
+        }
+        if waits && self.inner.store.parent_of(session).is_some() {
+            return;
+        }
+        if let Err(error) =
+            crate::blocking::off_worker(|| self.inner.store.set_restart_wait(session, waits))
+        {
+            eprintln!("session {session} restart wait not recorded: {error}");
+            return;
+        }
+        if waits {
+            state.roots.insert(session);
+        } else {
+            state.roots.remove(&session);
+        }
+    }
+
+    pub(super) fn forget_restart_waits(&self, deleted: &HashSet<SessionId>) {
+        self.inner
+            .restart_waiters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .roots
+            .retain(|id| !deleted.contains(id));
+    }
+
+    /// Freeze before cancelling anything: a child ending or a background
+    /// transport disconnecting during shutdown must not erase the wait.
+    pub(super) fn freeze_restart_waits(&self) -> HashSet<SessionId> {
+        let mut state = self
+            .inner
+            .restart_waiters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state.frozen = true;
+        std::mem::take(&mut state.roots)
+    }
+
+    /// Repairs a waiting root without fabricating an interrupted turn. When
+    /// the restart also ended a run, that run owns the single notice.
+    pub(super) fn recover_root_after_restart(
+        &self,
+        session: SessionId,
+        how: RestartHow,
+        recovery: bool,
+    ) -> Result<(), EngineError> {
+        let projection = self.inner.store.get(session)?;
+        if !matches!(projection.meta.origin, SessionOrigin::Root)
+            || projection.status == SessionStatus::Running
+        {
+            return Ok(());
+        }
+        let wait = self.inner.store.restart_wait(session)?;
+        let run_end = self.restart_hold_owed(session)?;
+        if let Some((run, how, ended)) = run_end
+            && wait.is_none_or(|since| ended >= since)
+        {
+            self.hold_after_restart_direct(session, run, how, recovery)?;
+        } else if let Some(since) = wait
+            && matches!(
+                &projection.meta.held,
+                None | Some(Open::Known(HeldReason::Restarted { .. }))
+            )
+        {
+            self.record_restart_hold(session, RestartCut::Wait(since), how, recovery)?;
+        }
+        if wait.is_some() {
+            self.inner.store.set_restart_wait(session, false)?;
+        }
         Ok(())
     }
 
@@ -302,6 +423,12 @@ impl Engine {
                     producer_owner: ProducerOwner::Tool { tool_call_id },
                     ..
                 } => open.retain(|(call, _)| call != tool_call_id),
+                // Waiting roots have no interrupted run; their notice seals
+                // the old set of jobs just as a restarted run does.
+                Event::ProducerMessageAccepted {
+                    producer_owner: ProducerOwner::Restart {},
+                    ..
+                } => open.clear(),
                 Event::RunFinished { outcome }
                     if cookie_agent_protocol::restart_end(event.origin.as_ref(), outcome)
                         .is_some() =>
@@ -323,10 +450,12 @@ impl Engine {
         &self,
         child: SessionId,
         since: Option<jiff::Timestamp>,
+        adopting: bool,
     ) -> Option<KilledSubagent> {
         let projection = self.inner.store.get(child).ok()?;
         let cut = match projection.status {
-            SessionStatus::Running => true,
+            // Another session may already have woken the child on this daemon.
+            SessionStatus::Running => !adopting || !self.inner.store.is_owned(child),
             SessionStatus::Interrupted | SessionStatus::Cancelled => {
                 let ended = projection
                     .runs
@@ -437,8 +566,8 @@ impl Engine {
     }
 
     /// The startup scan: adopts the roots a restart cut off within
-    /// `[restart_recovery] scan_window`, reading only the activity journals
-    /// the window covers and opening no other session's log, and with
+    /// `[restart_recovery] scan_window`, reading the activity journals
+    /// the window covers and the wait markers, opening no unrelated tree, and with
     /// `auto_resume` resumes them all at once. Returns the sessions it
     /// adopted and those it resumed.
     pub(crate) async fn restart_scan(&self) -> (Vec<SessionId>, Vec<SessionId>) {
@@ -462,7 +591,10 @@ impl Engine {
         let mut held = HashSet::new();
         for meta in candidates {
             let id = meta.session_id;
-            if meta.status == SessionStatus::Running {
+            if !self.inner.store.is_owned(id)
+                && (meta.status == SessionStatus::Running
+                    || self.inner.store.restart_wait(id).ok().flatten().is_some())
+            {
                 match self.resume(id).await {
                     Ok(_) => adopted.push(id),
                     Err(error) => {
@@ -513,6 +645,7 @@ mod tests {
         RestartNotice {
             at: jiff::Timestamp::UNIX_EPOCH,
             how: RestartHow::Crash,
+            waiting: false,
             background_calls: (0..calls)
                 .map(|index| KilledCall {
                     tool: "bash".into(),

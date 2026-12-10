@@ -312,7 +312,7 @@ struct OldTree {
 }
 
 /// Every v2 work-dir folder under `sessions_dir`: a folder that is not a
-/// month, not the activity journals, and not hidden.
+/// month, not a store-wide sidecar directory, and not hidden.
 fn old_work_dirs(sessions_dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(sessions_dir) else {
         return Vec::new();
@@ -322,7 +322,10 @@ fn old_work_dirs(sessions_dir: &Path) -> Vec<PathBuf> {
         .filter(|entry| entry.path().is_dir())
         .filter(|entry| {
             entry.file_name().to_str().is_some_and(|name| {
-                Month::parse(name).is_none() && name != ACTIVITY_DIR && !name.starts_with('.')
+                Month::parse(name).is_none()
+                    && name != ACTIVITY_DIR
+                    && name != super::restart_wait::RESTART_WAIT_DIR
+                    && !name.starts_with('.')
             })
         })
         .map(|entry| entry.path())
@@ -844,7 +847,7 @@ fn merge_runtime_revisions(sessions_dir: &Path, work_dirs: &[PathBuf]) -> Result
 /// and such leftovers are read. Returns the roots of the tombstones it
 /// removed.
 fn sweep_top_level(sessions_dir: &Path, pending: &[PendingTree]) -> Vec<SessionId> {
-    let deleted = delete::sweep_tombstones(sessions_dir);
+    let deleted = delete::sweep_tombstones(sessions_dir, true);
     let backup = sessions_dir.join(BACKUP_DIR);
     remove_backed_up_obsolete_blobs(sessions_dir, &backup);
     if backup.exists()
@@ -911,7 +914,7 @@ fn remove_staged_files(directory: &Path) {
 /// Removes a v2 work-dir folder whose trees all moved: the files the v2
 /// layout kept there, then the folder. Anything else keeps it, and is named.
 fn remove_emptied_work_dir(work_dir: &Path) {
-    delete::sweep_tombstones(work_dir);
+    delete::sweep_tombstones(work_dir, false);
     remove_staged_files(work_dir);
     let Ok(entries) = fs::read_dir(work_dir) else {
         return;

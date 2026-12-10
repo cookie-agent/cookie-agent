@@ -1245,15 +1245,68 @@ impl Engine {
                 });
             }
             self.ensure_not_shutting_down()?;
+            if render_only {
+                return Ok(());
+            }
+            let root = self.inner.store.root_of(session).unwrap_or(session);
+            if root == session {
+                self.interrupt_stale_descendants_under_adoption(root);
+            }
             if let Err(error) = self.recover_missing_delegation_children(session) {
                 eprintln!("session {session} missing-child recovery deferred: {error}");
             }
-            let root = self.inner.store.root_of(session).unwrap_or(session);
             if let Err(error) = self.rebuild_delegation_registry(root, true) {
                 eprintln!("session {session} delegation recovery deferred: {error}");
             }
         }
         Ok(())
+    }
+
+    /// Close the abandoned runs throughout an adopted root's tree before
+    /// delegation recovery can mistake them for live work. The caller holds
+    /// the tree-wide adoption gate: do not recurse into `ensure_session_owned`.
+    fn interrupt_stale_descendants_under_adoption(&self, root: SessionId) {
+        let store = &self.inner.store;
+        let summaries = match store.tree_summaries(root) {
+            Ok(summaries) => summaries,
+            Err(error) => {
+                eprintln!("session {root} descendant recovery deferred: {error}");
+                return;
+            }
+        };
+        for child in summaries.into_iter().map(|summary| summary.meta) {
+            let id = child.session_id;
+            if id == root || child.status != cookie_agent_protocol::SessionStatus::Running {
+                continue;
+            }
+            if self.ensure_not_shutting_down().is_err() {
+                return;
+            }
+            match store.begin_write(id) {
+                // An owned session's actor is the authority, not the sweep.
+                Ok(crate::session::WriteOpen::AlreadyOwned) => {}
+                Ok(crate::session::WriteOpen::Adopting) => {
+                    let repair = (|| -> Result<(), EngineError> {
+                        let projection = store.get(id)?;
+                        if !projection.log.is_render_only()
+                            && projection.status == cookie_agent_protocol::SessionStatus::Running
+                        {
+                            self.reconcile_session(id)?;
+                        }
+                        Ok(())
+                    })();
+                    // Keep the durable repair, but relinquish the temporary
+                    // writer. Registry recovery must not treat the child as
+                    // an opened parent and start its own deferred work merely
+                    // because someone opened the root.
+                    store.rollback_adoption(id);
+                    if let Err(error) = repair {
+                        eprintln!("session {id} restart interruption deferred: {error}");
+                    }
+                }
+                Err(error) => eprintln!("session {id} restart interruption deferred: {error}"),
+            }
+        }
     }
 
     pub(in crate::runtime) fn ensure_not_shutting_down(&self) -> Result<(), EngineError> {
