@@ -3770,3 +3770,117 @@ async fn workspace_agent_md_negotiates_the_flag_and_filters_legacy_replies() {
         fixture.engine.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn scoped_agent_md_prepare_does_not_opt_in_for_legacy_or_ordinary_calls() {
+    use serde_json::{Value, json};
+    for (version, native) in [("1.22.0", true), ("1.23.0", false), ("1.23.0", true)] {
+        let scoped = version == "1.23.0" && native;
+        let (daemon, mut runtime) = in_process_pair(8);
+        let fake = tokio::spawn(async move {
+            let request = runtime.recv().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request.into_text().unwrap()).unwrap();
+            assert_eq!(request["method"], method::INITIALIZE);
+            let reply = json!({ "jsonrpc": "2.0", "id": request["id"], "result": {
+                "protocol_version": version, "capabilities": []
+            }});
+            runtime
+                .send(MessageFrame::Text(reply.to_string()))
+                .await
+                .unwrap();
+            let request = runtime.recv().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request.into_text().unwrap()).unwrap();
+            assert_eq!(request["method"], method::TOOL_PREPARE);
+            assert_eq!(
+                request["params"].get("agent_md").and_then(Value::as_bool),
+                scoped.then_some(true)
+            );
+            let reply = json!({"jsonrpc": "2.0", "id": request["id"], "result": {"results": [
+                {"status": "prepared", "prepared_id": 17, "normalized_arguments": {"path": "src/new.txt"},
+                 "permission": "write", "permission_resource": "src/new.txt", "presentation": {"title": "Write"},
+                 "agent_md_candidates": ["src/AGENTS.md"]}
+            ]}});
+            runtime
+                .send(MessageFrame::Text(reply.to_string()))
+                .await
+                .unwrap();
+            if scoped {
+                let call = runtime.recv().await.unwrap().unwrap();
+                let call: Value = serde_json::from_str(&call.into_text().unwrap()).unwrap();
+                assert_eq!(call["method"], method::TOOL_CONTEXT);
+                assert_eq!(
+                    call["params"],
+                    json!({"prepared_id": 17,"paths":["src/AGENTS.md"]})
+                );
+                let reply = json!({"jsonrpc": "2.0", "id": call["id"], "result": {"agent_md": [], "skipped": []}});
+                runtime
+                    .send(MessageFrame::Text(reply.to_string()))
+                    .await
+                    .unwrap();
+            }
+            let release = runtime.recv().await.unwrap().unwrap();
+            let release: Value = serde_json::from_str(&release.into_text().unwrap()).unwrap();
+            assert_eq!(release["method"], method::TOOL_RELEASE);
+        });
+        let (fixture, _) = custom_fixture();
+        let (client, _) = RuntimeClient::initialize(
+            cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
+            "fake",
+            &runtime_settings(&fixture.config, "fake"),
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .unwrap();
+        let provider = super::RemoteToolProvider {
+            client,
+            instance: Some("workspace-instance".into()),
+            composition_source: None,
+        };
+        let ctx = ToolPreparationContext {
+            session: any_root(),
+            run: cookie_agent_protocol::RunId::new_v7(),
+            origin: ToolOrigin::Runtime(Arc::new(cookie_agent_runtime_api::RuntimeInfo::new(
+                "fake",
+                cookie_agent_protocol::CapabilityName::coding(),
+                cookie_agent_protocol::RuntimeKind::coding(),
+                "fake",
+                Some(cookie_agent_runtime_api::WorkspaceContext::reported(
+                    "/work".into(),
+                    Some("linux".into()),
+                )),
+            ))),
+            turn_context: turn_context(),
+        };
+        let calls = vec![ToolCall {
+            id: cookie_agent_protocol::ToolCallId::new_v7(),
+            name: "write".into(),
+            arguments: json!({"path": "src/new.txt", "content":"test"}),
+        }];
+        let mut results = if native {
+            provider.prepare_parallel_with_agent_md(ctx, calls).await
+        } else {
+            provider.prepare_parallel(ctx, calls).await
+        };
+        let prepared = results.pop().unwrap().unwrap();
+        {
+            let guard = prepared.executor().lock().await;
+            let executor = guard.as_deref().unwrap();
+            assert_eq!(executor.has_scoped_agent_md(), scoped);
+            assert_eq!(executor.agent_md_candidates().len(), usize::from(scoped));
+            if scoped {
+                assert!(
+                    executor
+                        .fetch_agent_md(executor.agent_md_candidates())
+                        .await
+                        .unwrap()
+                        .entries
+                        .is_empty()
+                );
+            }
+        }
+        drop(prepared);
+        tokio::time::timeout(WAIT, fake).await.unwrap().unwrap();
+        fixture.engine.shutdown().await;
+    }
+}

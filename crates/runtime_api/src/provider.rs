@@ -212,6 +212,16 @@ pub trait ToolProvider: Send + Sync {
         call: ToolCall,
     ) -> Result<PreparedTool, ToolError>;
 
+    /// Native batch preparation with lexical workspace-instruction candidates.
+    /// Ordinary preparation, including ACP and plugins, does not opt in.
+    async fn prepare_parallel_with_agent_md(
+        &self,
+        ctx: ToolPreparationContext,
+        calls: Vec<ToolCall>,
+    ) -> Vec<Result<PreparedTool, ToolError>> {
+        self.prepare_parallel(ctx, calls).await
+    }
+
     /// Prepare one turn's parallel call batch. Providers whose calls may target
     /// the same mutable resource can chain preparation against successive states.
     async fn prepare_parallel(

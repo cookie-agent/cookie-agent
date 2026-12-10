@@ -1371,6 +1371,9 @@ impl Engine {
                     )
                 })
                 .collect();
+            let scoped_instructions = self.scoped_agent_md_enabled(&active)?
+                && attempt.turn_context.model.provider_id().as_str()
+                    != cookie_agent_protocol::ACP_MODEL_PROVIDER;
             let batch_prepared = self
                 .prepare_published_tool_calls(
                     active.session,
@@ -1378,6 +1381,7 @@ impl Engine {
                     batch_calls,
                     &active.policy,
                     Arc::clone(&attempt.turn_context),
+                    scoped_instructions,
                 )
                 .await;
             let mut batch_prepared = batch_prepared.into_iter();
@@ -1586,6 +1590,17 @@ impl Engine {
                 }
             }
 
+            let scoped = if scoped_instructions {
+                self.preflight_scoped_agent_md(
+                    &active,
+                    &attempt.scoped_visibility,
+                    &mut approved_tasks,
+                )
+                .await?
+            } else {
+                super::scoped_agent_md::ScopedBatch::default()
+            };
+
             let mut parallel = tokio::task::JoinSet::new();
             let mut exclusive = Vec::new();
             // Parallel calls sharing a serialization key (chained same-target
@@ -1631,6 +1646,7 @@ impl Engine {
                                     execution.2,
                                     execution.3,
                                     execution.4,
+                                    scoped_instructions,
                                 )
                                 .await
                         });
@@ -1653,6 +1669,7 @@ impl Engine {
                                 execution.2,
                                 execution.3,
                                 execution.4,
+                                scoped_instructions,
                             )
                             .await;
                         if let Err(error) = result
@@ -1684,6 +1701,7 @@ impl Engine {
                         arguments,
                         task,
                         turn_context,
+                        scoped_instructions,
                     )
                     .await;
                 if let Err(error) = result
@@ -1694,6 +1712,59 @@ impl Engine {
             }
             if let Some(error) = dispatch_error {
                 return Err(error);
+            }
+            if !active.cancellation.is_cancelled() {
+                let mut appended = Vec::with_capacity(scoped.deliveries.len());
+                for (id, delivery) in scoped.deliveries {
+                    match self
+                        .append_deferring_sync(
+                            active.session,
+                            Some(run_id),
+                            event_origin("engine:agent-md"),
+                            Event::ScopedAgentMdLoaded {
+                                after_tool: id,
+                                delivery: Box::new(delivery),
+                            },
+                        )
+                        .await
+                    {
+                        Ok(record) => appended.push(record),
+                        Err(error) => {
+                            let _ = self.sync_appended(active.session, &appended);
+                            return Err(error);
+                        }
+                    }
+                }
+                if !appended.is_empty() {
+                    self.sync_appended(active.session, &appended)?;
+                }
+                for (attachment, skip) in scoped.skipped {
+                    self.append(
+                        active.session,
+                        Some(run_id),
+                        event_origin("engine:agent-md"),
+                        Event::agent_md_skipped(&skip, &attachment),
+                    )
+                    .await?;
+                }
+                if scoped.unresolved {
+                    self.append(
+                        active.session,
+                        Some(run_id),
+                        event_origin("engine:agent-md"),
+                        Event::Diagnostic {
+                            source: cookie_agent_protocol::DiagnosticSource::engine("agent-md")
+                                .expect("static source"),
+                            kind: cookie_agent_protocol::DiagnosticKind::new("agent_md_unreadable")
+                                .expect("static kind"),
+                            message: "Could not finish reading scoped AGENTS.md instructions."
+                                .into(),
+                            count: None,
+                            detail: None,
+                        },
+                    )
+                    .await?;
+                }
             }
             if active.cancellation.is_cancelled() {
                 self.append_run_cancelled_once(&active, run_id, None)?;
@@ -1721,6 +1792,7 @@ impl Engine {
         original_arguments: serde_json::Value,
         task: PendingTool,
         turn_context: Arc<TurnAgentContext>,
+        scoped_instructions: bool,
     ) -> Result<(), EngineError> {
         let _publication = ToolOutputPublication {
             engine: self.clone(),
@@ -1745,7 +1817,14 @@ impl Engine {
                     hook_origin = prepared.hook_origin();
                     let intercepted_arguments = prepared.intercepted_arguments.clone();
                     let result = self
-                        .execute_approved_tool(active.clone(), run, *prepared, turn_context, true)
+                        .execute_approved_tool(
+                            active.clone(),
+                            run,
+                            *prepared,
+                            turn_context,
+                            true,
+                            scoped_instructions,
+                        )
                         .await;
                     let arguments = intercepted_arguments
                         .lock()
@@ -2411,6 +2490,7 @@ impl Engine {
                 let signal = capture
                     .as_ref()
                     .map_or_else(|| abort.signal(), |capture| capture.observe(abort.signal()));
+                let scoped_visibility = context.scoped_instructions.in_request(&request.history);
                 let response = tokio::select! {
                     result = model.model().stream(request, signal) => result,
                     _ = cancellation.cancelled() => {
@@ -2799,6 +2879,7 @@ impl Engine {
                             turn,
                             model_turn_seq,
                             turn_context,
+                            scoped_visibility,
                             normalized_tool_calls,
                             republished: republished.take(),
                         });

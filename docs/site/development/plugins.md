@@ -538,6 +538,9 @@ runtime's or plugin's tool. The SDK reads it as `Open<ExtensionToolOrigin>`,
 so an origin of a kind it does not know reaches the hook as `Unknown`. `permission_name` is `null` for a tool that
 needs no permission. A hook cannot change a call's permission or resource,
 never sees calls policy denied, and never grants permission.
+For a native file call that participates in scoped `AGENTS.md` discovery, a
+hook may block the call but cannot replace its arguments after the scoped
+check. The model must ask for the intended operation in a new call.
 
 Internal agents (title, approval, compaction) are never intercepted.
 `user_before_input` runs for root sessions only; the other agent hooks also

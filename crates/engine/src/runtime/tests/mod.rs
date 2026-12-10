@@ -64,6 +64,7 @@ mod reviewer_measure;
 mod run_end;
 mod runtime_delegation;
 mod runtimes;
+mod scoped_agent_md;
 mod session_delete;
 mod session_queue;
 mod sessions;

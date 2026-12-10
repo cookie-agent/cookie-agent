@@ -301,13 +301,14 @@ provenance, and lets a checkpoint compose it afresh without touching the system
 text. The rolling non-system cache breakpoint can still move when AGENTS.md
 context changes, which is the intended invalidation.
 
-Scoped directory instructions, when recorded, form a separate provenance-labeled
+Scoped directory instructions form a separate provenance-labeled
 user reminder after the assistant round's tool results and any tool-emitted
 messages. Equal file bytes may share a body, but each machine, workspace and
 path retains its own scope. A reference only names a full body still visible
 in that context. Checkpoints do not carry these deliveries into the new
-context, and approval reviewers do not read them as root instructions. The
-daemon does not yet opt in to nested discovery during tool execution.
+context, and approval reviewers do not read them as root instructions. A
+first-touch edit or write that finds new instructions returns without changing
+the file; a retry is a new call after the reminder reaches the model.
 
 ## Memory turn
 

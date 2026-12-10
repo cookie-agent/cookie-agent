@@ -3763,7 +3763,8 @@ fn scoped_agent_md_replays_after_all_parallel_results_and_separates_scope_from_b
     let a = scoped_agent_md_file("one", "machine-a", "/root", "unique instructions\r\n");
     let mut b = scoped_agent_md_file("two", "machine-b", "/root", "unique instructions\r\n");
     b.content = None;
-    let alias = scoped_agent_md_file("alias", "machine-b", "/root", "unique instructions\r\n");
+    let mut alias = scoped_agent_md_file("alias", "machine-b", "/root", "unique instructions\r\n");
+    alias.content = None;
     let elsewhere = scoped_agent_md_file("two", "machine-b", "/elsewhere", "unique instructions\n");
     assert_ne!(a.sha256, elsewhere.sha256);
     let mut events = scoped_agent_md_round(&binding, run, 1, vec![a, b]);
@@ -3794,6 +3795,41 @@ fn scoped_agent_md_replays_after_all_parallel_results_and_separates_scope_from_b
     oven_sdk::Request::new(history)
         .validate_for(&binding.descriptor.capabilities)
         .unwrap();
+}
+
+#[test]
+fn scoped_agent_md_final_request_requires_original_reminder_and_retains_redelivery() {
+    use oven_sdk::{HistoryTurn, InputPart};
+    let directory = tempfile::tempdir().unwrap();
+    let store = crate::ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
+    let binding = binding();
+    let run = RunId::new_v7();
+    let a = scoped_agent_md_file("one", "machine-a", "/root", "body retried after rewrite");
+    let mut b = scoped_agent_md_file("two", "machine-b", "/root", "body retried after rewrite");
+    b.content = None;
+    let mut events = scoped_agent_md_round(&binding, run, 1, vec![a.clone()]);
+    events.extend(scoped_agent_md_round(&binding, run, 5, vec![b.clone()]));
+    let remove_first_full = |history: &mut Vec<HistoryTurn>| {
+        let index = history.iter().position(|turn| {
+            matches!(turn, HistoryTurn::User(message) if message.content.iter().any(|part| {
+                matches!(part, InputPart::Text(text) if text.text.contains("body retried after rewrite"))
+            }))
+        }).unwrap();
+        history.remove(index);
+    };
+    let mut context = assemble_model_context(&events, &store, &binding, "system").unwrap();
+    remove_first_full(&mut context.history);
+    let visible = context.scoped_instructions.in_request(&context.history);
+    assert!(!visible.has_body(&a.sha256));
+    assert!(!visible.contains(&b.source.workspace, &b.source.path));
+
+    events.extend(scoped_agent_md_round(&binding, run, 9, vec![a.clone()]));
+    let mut context = assemble_model_context(&events, &store, &binding, "system").unwrap();
+    remove_first_full(&mut context.history);
+    let visible = context.scoped_instructions.in_request(&context.history);
+    assert!(visible.has_body(&a.sha256));
+    assert!(visible.contains(&a.source.workspace, &a.source.path));
+    assert!(!visible.contains(&b.source.workspace, &b.source.path));
 }
 
 #[test]

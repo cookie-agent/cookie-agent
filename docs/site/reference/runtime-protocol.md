@@ -715,10 +715,10 @@ empty reply. Fetching never executes or consumes a call; a released or consumed
 handle cannot supply context.
 
 The shared `tool/prepare` schemas carry the optional fields in plugin protocol
-3.3.0 too, but plugins do not get `tool/context`. The current daemon does not
-opt in: it can replay durable deliveries but does not yet authorize and fetch
-candidates, hold mutations, or emit those deliveries. ACP bridge traffic is
-unchanged.
+3.3.0 too, but plugins do not get `tool/context`. The daemon opts in only for
+native root sessions with AGENTS.md discovery enabled and supporting coding
+instances. It fetches one authorized candidate at a time, so an unreadable
+file does not suppress another applicable body. ACP bridge traffic is unchanged.
 
 ### `tool/revalidate`, `tool/release`
 

@@ -406,6 +406,25 @@ impl ToolProvider for BuiltinTools {
         }
     }
 
+    async fn prepare_parallel_with_agent_md(
+        &self,
+        ctx: ToolPreparationContext,
+        calls: Vec<ToolCall>,
+    ) -> Vec<Result<PreparedTool, ToolError>> {
+        let prepared = self.prepare_parallel(ctx.clone(), calls).await;
+        let Some(workspace) = ctx.workspace() else {
+            return prepared;
+        };
+        let mut results = Vec::with_capacity(prepared.len());
+        for result in prepared {
+            results.push(match result {
+                Ok(prepared) => agent_md::attach(workspace.root(), prepared).await,
+                Err(error) => Err(error),
+            });
+        }
+        results
+    }
+
     async fn prepare_parallel(
         &self,
         ctx: ToolPreparationContext,

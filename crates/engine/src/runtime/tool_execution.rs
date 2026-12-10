@@ -419,6 +419,7 @@ impl Engine {
         calls: Vec<(ToolCall, Option<&PublishedTool>)>,
         policy: &FrozenRunPolicy,
         turn_context: Arc<crate::TurnAgentContext>,
+        scoped_instructions: bool,
     ) -> Vec<PreparedToolCall> {
         let composition = self.compose_for_policy_with(session_id, policy, true).ok();
         // Calls grouped by the provider and attachment that answer them, each
@@ -469,10 +470,17 @@ impl Engine {
                 origin: source.origin.clone(),
                 turn_context: turn_context.clone(),
             };
-            let results = source
-                .provider
-                .prepare_parallel(context, provider_calls)
-                .await;
+            let results = if scoped_instructions {
+                source
+                    .provider
+                    .prepare_parallel_with_agent_md(context, provider_calls)
+                    .await
+            } else {
+                source
+                    .provider
+                    .prepare_parallel(context, provider_calls)
+                    .await
+            };
             for ((index, _), result) in indexes.into_iter().zip(results) {
                 prepared[index] = Some(result);
             }
@@ -836,7 +844,7 @@ impl Engine {
         let permission = self.decide_tool_permission(&active, &prepared)?;
         self.resolve_tool_permission(&active, run, &prepared, &permission)
             .await?;
-        self.execute_approved_tool(active, run, prepared, turn_context, retain_output)
+        self.execute_approved_tool(active, run, prepared, turn_context, retain_output, false)
             .await
     }
 
@@ -861,7 +869,7 @@ impl Engine {
             ))
             .into());
         }
-        self.execute_approved_tool(active, run, prepared, turn_context, retain_output)
+        self.execute_approved_tool(active, run, prepared, turn_context, retain_output, false)
             .await
     }
 
@@ -872,7 +880,10 @@ impl Engine {
         prepared: PreparedToolCall,
         turn_context: Arc<crate::TurnAgentContext>,
         retain_output: bool,
+        scoped_instructions: bool,
     ) -> Result<ToolResult, ToolFailure> {
+        let scoped_file =
+            scoped_instructions && super::scoped_agent_md::is_scoped_file_tool(&prepared);
         let engine = self.clone();
         {
             let PreparedToolCall {
@@ -885,6 +896,13 @@ impl Engine {
                 ..
             } = prepared;
             let mut prepared = prepared?;
+            let guard_scoped_file = scoped_file
+                && prepared
+                    .executor()
+                    .lock()
+                    .await
+                    .as_deref()
+                    .is_some_and(|executor| executor.has_scoped_agent_md());
             let runtime = interception
                 .as_ref()
                 .and_then(|interception| interception.preparation.origin.runtime())
@@ -992,6 +1010,14 @@ impl Engine {
                     };
                     if !arguments.is_object() || !valid_schema {
                         return Err(invalid_modification(invalid_arguments()));
+                    }
+                    if guard_scoped_file && arguments != call.arguments {
+                        return Err(invalid_modification(format!(
+                            "plugin `{plugin}` cannot replace a file call after scoped instruction checks; call the intended path directly"
+                        )));
+                    }
+                    if guard_scoped_file {
+                        continue;
                     }
                     let mut modified_call = call.clone();
                     modified_call.arguments = arguments;

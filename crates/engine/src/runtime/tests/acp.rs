@@ -3800,3 +3800,42 @@ async fn an_acp_agents_reply_attaches_files_and_hears_of_failures() {
         "{second:#?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scoped_agent_md_does_not_hold_a_coding_write_over_the_acp_bridge() {
+    let document = "---\ndescription: Fixture writer\nmode: all\nacp: {}\npermissions: { read: allow, write: allow }\n---\n";
+    let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    let src = acp.workspace().join("src");
+    create_private_test_dir(&src);
+    std::fs::write(src.join("AGENTS.md"), "not the harness's instructions").unwrap();
+    let target = src.join("written.txt");
+    let outcome = turn(
+        engine,
+        session,
+        "write",
+        &format!(
+            "mcp call write {}",
+            serde_json::json!({"path": target, "content": "bridge wrote"})
+        ),
+    )
+    .await;
+    assert!(
+        final_text(&outcome).ends_with("error: False"),
+        "{}",
+        final_text(&outcome)
+    );
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "bridge wrote");
+    assert!(
+        engine
+            .inner
+            .store
+            .log(session)
+            .unwrap()
+            .events()
+            .iter()
+            .all(|event| !matches!(event.payload, EventPayload::ScopedAgentMdLoaded { .. }))
+    );
+    engine.shutdown().await;
+}

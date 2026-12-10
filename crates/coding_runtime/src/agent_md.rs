@@ -10,8 +10,8 @@ use cookie_agent_protocol::{
     runtime_protocol::{MAX_AGENT_MD_CANDIDATES, MAX_AGENT_MD_FETCH_PATHS},
 };
 use cookie_agent_runtime_api::{
-    PreparedTool, ToolError,
-    context::{AgentMdContext, AgentMdError, read_open_agent_md},
+    PreparedExecutor, PreparedTool, ToolCompletion, ToolError, ToolExecutionContext,
+    context::{AGENT_MD_MAX_BYTES, AgentMdContext, AgentMdError, read_open_agent_md},
 };
 
 /// Keep the aggregate candidate list small even in a 256-call prepare batch.
@@ -184,4 +184,59 @@ fn legacy_agents_subtree(path: &Path) -> bool {
         _ => false,
     };
     matches(components.next(), ".cookie-agent") && matches(components.next(), "agents")
+}
+
+/// Attaches the local instruction capability to the prepared executor,
+/// keeping the engine independent of how a coding provider opens files.
+pub(crate) async fn attach(
+    workspace: &Path,
+    prepared: PreparedTool,
+) -> Result<PreparedTool, ToolError> {
+    if prepared.workspace_agent_md_target().is_some() {
+        let context = PreparedAgentMd::for_tool(workspace, &prepared)?;
+        let mut executor = prepared.executor().lock().await;
+        let inner = executor
+            .take()
+            .ok_or_else(|| ToolError::execution("prepared tool lost its executor"))?;
+        *executor = Some(Box::new(LocalScopedExecutor { inner, context }));
+    }
+    Ok(prepared)
+}
+
+struct LocalScopedExecutor {
+    inner: Box<dyn PreparedExecutor>,
+    context: Option<PreparedAgentMd>,
+}
+
+#[async_trait::async_trait]
+impl PreparedExecutor for LocalScopedExecutor {
+    fn has_scoped_agent_md(&self) -> bool {
+        true
+    }
+
+    fn agent_md_candidates(&self) -> &[SafeDisplayText] {
+        self.context
+            .as_ref()
+            .map_or(&[], PreparedAgentMd::candidates)
+    }
+
+    async fn fetch_agent_md(&self, paths: &[SafeDisplayText]) -> Result<AgentMdContext, ToolError> {
+        let selected = self
+            .context
+            .as_ref()
+            .ok_or_else(|| ToolError::execution("no scoped candidates for this call"))?
+            .select(paths)?;
+        crate::blocking(move || selected.read(AGENT_MD_MAX_BYTES).map_err(crate::tool_error)).await
+    }
+
+    async fn revalidate(&self) -> Result<(), ToolError> {
+        self.inner.revalidate().await
+    }
+
+    async fn execute(
+        self: Box<Self>,
+        ctx: ToolExecutionContext,
+    ) -> Result<ToolCompletion, ToolError> {
+        self.inner.execute(ctx).await
+    }
 }

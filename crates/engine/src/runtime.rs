@@ -60,6 +60,7 @@ pub(crate) mod memory;
 pub(crate) mod message_attachments;
 pub(crate) mod messaging;
 pub(crate) mod official;
+mod scoped_agent_md;
 pub(crate) mod shares;
 pub(crate) mod speech;
 pub(crate) use background_tasks::{BackgroundActor, Stopped};
@@ -542,6 +543,7 @@ struct AttemptTurn {
     turn: PersistedModelTurn,
     model_turn_seq: u64,
     turn_context: Arc<TurnAgentContext>,
+    scoped_visibility: crate::model_history::ScopedRequestVisibility,
     /// Persisted model call IDs whose tool-call name was normalized away from
     /// invalid provider output. Dispatch must fail these instead of executing a
     /// possibly-aliased tool.

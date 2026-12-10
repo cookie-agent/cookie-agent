@@ -317,7 +317,16 @@ The files are read general to specific:
    the project's `projects/<id>/AGENTS.md` from the daemon's user directory.
 3. **Workspace.** Each coding attachment supplies only its workspace-root
    `AGENTS.md`. A new attachment can add its root in place without re-reading
-   the other layers. Nested instructions are not loaded automatically yet.
+   the other layers.
+4. **Directories on demand.** A prepared native `read` of a file, `edit`, or
+   `write` checks only the target's ancestor directories below the workspace
+   root, outermost first. Directory listings do not start discovery. After
+   authorizing the tool call, Cookie reads only candidate `AGENTS.md` files
+   allowed by ordinary read permissions (`ask` and `deny` are skipped). A
+   first-touch edit or write with new instructions is held even when a read
+   in the same parallel batch found them. The model receives a scoped reminder
+   after the results and may retry. An authorized lookup that fails also holds
+   the mutation. Older runtimes provide root instructions only.
 
 The old workspace `.cookie-agent/agents/` instructions are not a fallback.
 Move shared or preset text you still want into the daemon user directory

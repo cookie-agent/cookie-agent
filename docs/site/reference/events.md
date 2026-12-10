@@ -530,7 +530,7 @@ bytes. `delivery.content` is the full UTF-8 text, or is omitted for a reference.
 Native root replay places these records after all results of the tool round.
 It ignores a record with no visible result, and a reference without a full
 body visible in the active context. Checkpoints do not pin scoped deliveries.
-The daemon does not yet emit these records during tool execution.
+The daemon appends these records after the tool round settles and before the next model request.
 
 ### Memory snapshots
 

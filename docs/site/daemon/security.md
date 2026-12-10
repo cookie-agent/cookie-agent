@@ -187,7 +187,13 @@ files are still untrusted input. They are instructions, not trusted policy, and
 cannot grant permissions or bypass tool preparation. A malicious repository can
 still influence model behavior within permissions. Review or disable AGENTS.md
 context before running unfamiliar workspaces, avoid placing secrets in these
-files, and use restrictive tool permissions. See
+files, and use restrictive tool permissions. Nested discovery is different:
+Cookie checks the prepared call's permission and normal `read` permission for
+that candidate before requesting bytes on the supplying machine. It does not
+probe denied or ask-only candidates. The runtime refuses symlinked instruction
+paths. Newly applicable instructions and unresolved authorized reads both hold
+mutations before execution. They do not become project instructions for the
+approval reviewer. See
 [AGENTS.md context](../extend/agents.md#agentsmd-context).
 
 ### Retained tool output

@@ -130,6 +130,27 @@ pub trait PreparedExecutor: Send + Sync {
         Ok(())
     }
 
+    /// Whether this executor participates in the native scoped barrier,
+    /// even if this particular target has no directory candidates.
+    fn has_scoped_agent_md(&self) -> bool {
+        false
+    }
+
+    /// Lexical context candidates bound to this executor by its runtime.
+    fn agent_md_candidates(&self) -> &[cookie_agent_protocol::SafeDisplayText] {
+        &[]
+    }
+
+    /// Fetch an already authorized subset from this executor's own handle.
+    async fn fetch_agent_md(
+        &self,
+        _paths: &[cookie_agent_protocol::SafeDisplayText],
+    ) -> Result<crate::context::AgentMdContext, ToolError> {
+        Err(ToolError::execution(
+            "prepared scoped instructions are unavailable",
+        ))
+    }
+
     async fn execute(
         self: Box<Self>,
         context: ToolExecutionContext,

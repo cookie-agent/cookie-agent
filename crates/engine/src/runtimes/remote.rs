@@ -2672,7 +2672,12 @@ impl RemoteToolProvider {
 impl RemoteToolProvider {
     /// The call the runtime prepared, which the daemon identifies from what
     /// it declares.
-    fn prepared_tool(&self, tool: &str, call: PreparedCall) -> Result<PreparedTool, ToolError> {
+    fn prepared_tool(
+        &self,
+        tool: &str,
+        call: PreparedCall,
+        agent_md: bool,
+    ) -> Result<PreparedTool, ToolError> {
         let serialization_key = call
             .serialization_key
             .as_deref()
@@ -2686,6 +2691,12 @@ impl RemoteToolProvider {
             client: Arc::clone(&self.client.inner),
             prepared_id: call.prepared_id,
             tool: tool.to_owned(),
+            agent_md: agent_md && matches!(tool, "read" | "edit" | "write"),
+            agent_md_candidates: if agent_md && matches!(tool, "read" | "edit" | "write") {
+                call.agent_md_candidates
+            } else {
+                Vec::new()
+            },
             executed: false,
         });
         Ok(
@@ -2830,7 +2841,35 @@ impl ToolProvider for RemoteToolProvider {
         ctx: ToolPreparationContext,
         calls: Vec<ToolCall>,
     ) -> Vec<Result<PreparedTool, ToolError>> {
+        self.prepare_batch(ctx, calls, false).await
+    }
+
+    async fn prepare_parallel_with_agent_md(
+        &self,
+        ctx: ToolPreparationContext,
+        calls: Vec<ToolCall>,
+    ) -> Vec<Result<PreparedTool, ToolError>> {
+        self.prepare_batch(ctx, calls, true).await
+    }
+}
+
+impl RemoteToolProvider {
+    async fn prepare_batch(
+        &self,
+        ctx: ToolPreparationContext,
+        calls: Vec<ToolCall>,
+        allow_agent_md: bool,
+    ) -> Vec<Result<PreparedTool, ToolError>> {
         let client = &self.client.inner;
+        let agent_md = allow_agent_md
+            && self.instance.is_some()
+            && ctx.origin.runtime().is_some_and(|runtime| {
+                runtime.workspace().is_some() && *runtime.capability() == CapabilityName::coding()
+            })
+            && client
+                .protocol_version
+                .get()
+                .is_some_and(|version| *version >= protocol::SCOPED_AGENT_MD_SINCE);
         let mut prepared = Vec::with_capacity(calls.len());
         let turn: protocol::ToolTurn = ctx.turn_context.as_ref().into();
         for batch in calls.chunks(protocol::MAX_PREPARE_BATCH) {
@@ -2838,7 +2877,7 @@ impl ToolProvider for RemoteToolProvider {
                 .request_within(
                     method::TOOL_PREPARE,
                     &PrepareParams {
-                        agent_md: false,
+                        agent_md,
                         instance: self.instance.clone(),
                         session: ctx.session,
                         run: ctx.run,
@@ -2883,7 +2922,9 @@ impl ToolProvider for RemoteToolProvider {
             };
             for (call, outcome) in batch.iter().zip(outcomes) {
                 prepared.push(match outcome {
-                    PrepareOutcome::Prepared(declared) => self.prepared_tool(&call.name, declared),
+                    PrepareOutcome::Prepared(declared) => {
+                        self.prepared_tool(&call.name, declared, agent_md)
+                    }
                     PrepareOutcome::Failed {
                         error,
                         presentation,
@@ -2904,6 +2945,8 @@ struct RemoteExecutor {
     prepared_id: u64,
     /// The name the runtime knows the call's tool by.
     tool: String,
+    agent_md: bool,
+    agent_md_candidates: Vec<cookie_agent_protocol::SafeDisplayText>,
     executed: bool,
 }
 
@@ -2922,6 +2965,46 @@ impl Drop for RemoteExecutor {
 
 #[async_trait]
 impl PreparedExecutor for RemoteExecutor {
+    fn has_scoped_agent_md(&self) -> bool {
+        self.agent_md
+    }
+
+    fn agent_md_candidates(&self) -> &[cookie_agent_protocol::SafeDisplayText] {
+        &self.agent_md_candidates
+    }
+
+    async fn fetch_agent_md(
+        &self,
+        paths: &[cookie_agent_protocol::SafeDisplayText],
+    ) -> Result<AgentMdContext, ToolError> {
+        if paths.is_empty()
+            || paths.len() > protocol::MAX_AGENT_MD_FETCH_PATHS
+            || !paths
+                .iter()
+                .all(|path| self.agent_md_candidates.contains(path))
+        {
+            return Err(ToolError::execution(
+                "invalid prepared scoped instruction selection",
+            ));
+        }
+        let reply: ContextResult = self
+            .client
+            .request_within(
+                method::TOOL_CONTEXT,
+                &protocol::ToolContextParams {
+                    prepared_id: self.prepared_id,
+                    paths: paths.to_vec(),
+                },
+                REQUEST_DEADLINE,
+            )
+            .await
+            .map_err(|error| self.client.unavailable(&error))?;
+        Ok(AgentMdContext {
+            entries: reply.agent_md,
+            skipped: reply.skipped,
+        })
+    }
+
     async fn revalidate(&self) -> Result<(), ToolError> {
         let outcome: Outcome = self
             .client

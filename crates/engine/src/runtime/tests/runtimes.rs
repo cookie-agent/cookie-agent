@@ -262,6 +262,7 @@ async fn global_fallback_is_published_alone_and_hidden_behind_the_local_tool() {
             )],
             &policy,
             turn_context,
+            false,
         )
         .await;
     assert!(prepared[0].prepared.is_ok(), "the local tool prepares");
@@ -467,6 +468,7 @@ async fn several_machines_publish_one_tool_routed_by_machine() {
             )],
             &policy,
             test_turn_context(&policy),
+            false,
         )
         .await;
     assert!(prepared[0].prepared.is_ok(), "the labpc tool prepares");
@@ -519,6 +521,7 @@ async fn several_machines_publish_one_tool_routed_by_machine() {
             )],
             &policy,
             test_turn_context(&policy),
+            false,
         )
         .await;
     assert!(

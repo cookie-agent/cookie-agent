@@ -31,6 +31,7 @@ use crate::{ArtifactRouter, SessionArtifacts, goal_projection::GoalProducerProje
 
 mod acp;
 mod scoped_agent_md;
+pub(crate) use scoped_agent_md::ScopedRequestVisibility;
 
 /// Whether the outgoing ACP conversation recorded completing a compaction,
 /// but does not have a usable marker for native replay.
@@ -353,6 +354,7 @@ pub(crate) struct ModelContext {
     /// The user file labels of `history`, which a request settles once its
     /// media are fitted ([`crate::media::settle_file_labels`]).
     pub(crate) file_labels: crate::media::FileLabels,
+    pub(crate) scoped_instructions: scoped_agent_md::RenderedScopedRounds,
 }
 
 fn latest_checkpoint<'a>(
@@ -751,6 +753,7 @@ fn summary_context(
         replay_decisions: assembled.replay_decisions,
         assistant_prefixes: assembled.assistant_prefixes,
         file_labels: assembled.file_labels,
+        scoped_instructions: assembled.scoped_instructions,
     })
 }
 
@@ -977,6 +980,12 @@ pub(crate) fn compaction_tail_candidates<E: Borrow<StoredEvent>>(events: &[E]) -
                     groups[*index].end = groups[*index].end.max(event.seq);
                 }
             }
+            EventPayload::ScopedAgentMdLoaded { after_tool, .. } => {
+                let Some(run_id) = event.run_id else { continue };
+                if let Some(index) = started.get(&(run_id, *after_tool)) {
+                    groups[*index].end = groups[*index].end.max(event.seq);
+                }
+            }
             _ => {}
         }
     }
@@ -1018,6 +1027,7 @@ struct AssembledHistory {
     replay_decisions: Vec<ReplayDecision>,
     assistant_prefixes: Vec<AssistantPrefix>,
     file_labels: crate::media::FileLabels,
+    scoped_instructions: scoped_agent_md::RenderedScopedRounds,
 }
 
 /// The context a request on `binding` sends, any provider window allowed:
@@ -1083,6 +1093,7 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             replay_decisions: assembled.replay_decisions,
             assistant_prefixes: assembled.assistant_prefixes,
             file_labels: assembled.file_labels,
+            scoped_instructions: assembled.scoped_instructions,
         });
     }
     if matches!(commit.checkpoint, ContextCheckpoint::NativeWindow { .. }) {
@@ -1164,6 +1175,7 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
                 replay_decisions: assembled.replay_decisions,
                 assistant_prefixes: assembled.assistant_prefixes,
                 file_labels: assembled.file_labels,
+                scoped_instructions: assembled.scoped_instructions,
             })
         }
     }
@@ -1954,6 +1966,7 @@ fn assemble_history_with_replay(
         replay_decisions,
         assistant_prefixes,
         file_labels,
+        scoped_instructions: scoped.into_rounds(),
     })
 }
 

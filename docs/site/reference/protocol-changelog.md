@@ -9,8 +9,8 @@ adds and a major breaks; before it, every minor could break the wire (see the
 
 - Adds the run-scoped `scoped_agent_md_loaded` event to the client and plugin
   streams (plugin protocol 3.4.0). It anchors a workspace instruction body or
-  exact-content reference to a tool result. Native history can replay it;
-  the daemon does not yet discover or emit these events during tool calls.
+  exact-content reference to a tool result. Native discovery emits it after
+  a tool round; native history replays it at that round.
 
 ## 3.4.0
 

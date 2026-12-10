@@ -2351,6 +2351,29 @@ pub struct ScopedAgentMdSource {
     pub path: SafeDisplayText,
 }
 
+impl ScopedAgentMdSource {
+    /// Validate provenance before it can name a filesystem lookup.
+    ///
+    /// # Errors
+    /// Rejects non-relative and non-scoped paths and unbounded identity fields.
+    pub fn validate(&self) -> Result<(), EventSchemaError> {
+        let path = self.path.as_str();
+        let mut parts = path.split('/');
+        if self.workspace.machine.is_empty()
+            || self.workspace.machine.len() > 128
+            || self.workspace.workspace.is_empty()
+            || self.workspace.workspace.len() > 4096
+            || path.contains(['\\', ':'])
+            || !path.ends_with("/AGENTS.md")
+            || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || (parts.next() == Some(".cookie-agent") && parts.next() == Some("agents"))
+        {
+            return Err(EventSchemaError::InvalidAgentMd);
+        }
+        Ok(())
+    }
+}
+
 /// The instructions visible after a native tool round. With `content`, a
 /// full delivery records the exact UTF-8 bytes; without it, the digest refers
 /// only to a full delivery already visible in this model context.
@@ -2385,21 +2408,11 @@ impl ScopedAgentMdDelivery {
     /// # Errors
     /// Rejects invalid provenance, oversized content, and digest mismatch.
     pub fn validate(&self) -> Result<(), EventSchemaError> {
-        let path = self.source.path.as_str();
-        let mut parts = path.split('/');
-        if self.source.workspace.machine.is_empty()
-            || self.source.workspace.machine.len() > 128
-            || self.source.workspace.workspace.is_empty()
-            || self.source.workspace.workspace.len() > 4096
-            || path.contains(['\\', ':'])
-            || !path.ends_with("/AGENTS.md")
-            || path.split('/').any(|part| matches!(part, "" | "." | ".."))
-            || (parts.next() == Some(".cookie-agent") && parts.next() == Some("agents"))
-            || self.content.as_ref().is_some_and(|content| {
-                content.len() > AgentMdEntry::MAX_CONTENT_BYTES
-                    || Sha256Digest::of_bytes(content.as_bytes()) != self.sha256
-            })
-        {
+        self.source.validate()?;
+        if self.content.as_ref().is_some_and(|content| {
+            content.len() > AgentMdEntry::MAX_CONTENT_BYTES
+                || Sha256Digest::of_bytes(content.as_bytes()) != self.sha256
+        }) {
             return Err(EventSchemaError::InvalidAgentMd);
         }
         Ok(())
