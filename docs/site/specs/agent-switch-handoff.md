@@ -418,9 +418,16 @@ the active branch of the log as follows:
    the boundary would split it. Do not replace earlier context the ACP
    conversation was never given. Replay the later turns, ACP or native, and
    include the new input verbatim and exactly once. The summary is
-   conversation context, not a system instruction. The transcript is not
-   rewritten, and later native requests continue to honor the same cut
-   until another checkpoint supersedes it.
+   conversation context, not a system instruction.
+
+   **The existing ACP update is the marker.** As agreed 2026-12-09, do not
+   write another event, turn the update into a Cookie checkpoint, or copy
+   its summary. Read the marker whenever building native model history,
+   including the history used for later compaction, so old turns cannot
+   come back on the next reply. A newer Cookie checkpoint that covers this
+   part of the conversation takes over. Reverting past the ACP update
+   removes the marker along with the update. The full transcript is
+   unchanged.
 2. **If there was no completed compaction to honor,** use ordinary native
    replay from Cookie's active checkpoint, or from the start without one.
    Failed and cancelled ACP compactions do not cut history. Check the fit
@@ -431,19 +438,21 @@ the active branch of the log as follows:
 3. **If the result will not fit, or a relevant completed ACP compaction
    provided no usable summary,** ask the outgoing agent for a fresh summary
    in a fork (sections 6.1–6.3). Do not send the incoming input to the fork.
-   Check the summary in the incoming native request, not against the
-   outgoing agent's reported usage. On success record an `agent_switch`
-   summary checkpoint with `summarized_by: agent` and use it for native
-   replay. A first-request context-length refusal before any output can
-   also take this path once if the fit check missed and the fork has not
+   On success record an `agent_switch` summary checkpoint with
+   `summarized_by: agent` and send the resulting native request once.
+   Do not add a separate fit check for the fork's answer before saving it;
+   the native model can reject the request if it is still too long. A
+   first-request context-length refusal before any output can take the
+   fork path once if the initial fit check missed and the fork has not
    already been tried.
 4. **If the fork cannot help, stop.** An unavailable or unsupported fork,
    incomplete coverage, an invalid or missing answer, or a summary that
    still does not fit fails the incoming run with a clear reason. No
    native summarizer fallback, no chunking and no revival of the replaced
-   history. The user can switch back or choose a larger native model when
-   the problem is fit. If the fixed prompt and fresh input alone do not
-   fit, fail directly rather than asking the fork.
+   history. If a valid fork summary was saved and the native model then
+   rejects it for length, stop with that error; do not ask the fork again
+   or run the normal overflow compactor. The user can switch back or choose
+   a larger native model when the problem is fit.
 
 This is a best-effort boundary, not a guarantee that the ACP summary
 contains every detail before it. It changes what the native model reads,
@@ -451,11 +460,12 @@ not what the user can still see or revert to. It does not change any of the
 ACP-incoming fallbacks in section 6.
 
 Check a small transcript with multiple ACP compactions (the latest summary
-wins even though the whole transcript fits), a compaction in a tool turn
-(the turn is kept whole), later native turns and restart (the cut still
-holds), and a revert that removes the compaction (the cut goes with it).
-Also check no recorded compaction, completion without a summary, overflow
-with a usable fork, and a fork that fails or returns a summary that still
-does not fit. In the failure cases no native summarizer runs and no
-checkpoint is committed. In each successful switch the new input appears
-exactly once.
+wins even though the whole transcript fits, and no new checkpoint is
+written), a compaction in a tool turn (the turn is kept whole), later
+native turns, native compaction, and restart (old turns do not return),
+and a revert that removes the compaction (the cut goes with it). Also
+check no recorded compaction, completion without a summary, overflow with
+a usable fork, a fork that fails, and a saved fork summary that the native
+model refuses for length. A failed fork writes no checkpoint; a length
+refusal after the fork starts no further summary attempt. In each
+successful switch the new input appears exactly once.
