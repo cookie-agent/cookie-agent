@@ -832,6 +832,7 @@ pub(super) fn model_input_layout(
         .expanded
         .is_some_and(|blocks| blocks.contains(&block_id));
     let icon = match kind {
+        ModelInputKind::ScopedAgentMd => "📖",
         ModelInputKind::Memory => "🧠",
         ModelInputKind::PromptBlocks => "📝",
         ModelInputKind::InheritedContext => "↘",

@@ -928,6 +928,7 @@ fn item_html_in(
             use cookie_agent_client_state::model_input::ModelInputKind;
             let key = block_key(item).unwrap_or_default();
             let icon = match kind {
+                ModelInputKind::ScopedAgentMd => icondata::LuBook,
                 ModelInputKind::Memory => icondata::LuBrain,
                 ModelInputKind::PromptBlocks => icondata::LuSquarePen,
                 ModelInputKind::InheritedContext => icondata::LuCornerDownRight,

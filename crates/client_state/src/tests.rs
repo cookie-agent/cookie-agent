@@ -6681,3 +6681,74 @@ fn an_in_place_agents_md_gets_its_own_row_and_leaves_the_turns_before_the_conver
     assert!(rows[1].contains("labpc rules") && !rows[1].contains("local rules"));
     assert_eq!(state.agent_md_sources.len(), 1);
 }
+
+#[test]
+fn scoped_agent_md_rows_keep_machine_scope_and_distinguish_digest_references() {
+    use cookie_agent_protocol::{
+        AgentMdWorkspace, AttachmentName, SafeDisplayText, ScopedAgentMdDelivery,
+        ScopedAgentMdSource,
+    };
+    let session = SessionId::new_v7();
+    let run = RunId::new_v7();
+    let event = |seq, machine: &str, reference| {
+        let source = ScopedAgentMdSource {
+            attachment: AttachmentName::new(machine).unwrap(),
+            workspace: AgentMdWorkspace {
+                machine: machine.into(),
+                workspace: "/repo".into(),
+            },
+            path: SafeDisplayText::new("src/AGENTS.md").unwrap(),
+        };
+        let mut delivery = ScopedAgentMdDelivery::full(source, "subtree rules".into()).unwrap();
+        if reference {
+            delivery.content = None;
+        }
+        stored_event(
+            session,
+            Some(run),
+            seq,
+            EventPayload::ScopedAgentMdLoaded {
+                after_tool: ToolCallId::new_v7(),
+                delivery: Box::new(delivery),
+            },
+        )
+    };
+    let state = reduce_session_events(
+        session,
+        0,
+        &[event(1, "laptop", false), event(2, "server", true)],
+    );
+    let rows = state
+        .transcript
+        .iter()
+        .filter_map(|row| match row {
+            TranscriptItem::ModelInput {
+                kind: crate::model_input::ModelInputKind::ScopedAgentMd,
+                seq,
+                header,
+                text,
+                ..
+            } => Some((*seq, header, text)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    for ((seq, header, _), (expected_seq, machine)) in
+        rows.iter().zip([(1, "laptop"), (2, "server")])
+    {
+        assert_eq!(*seq, expected_seq);
+        assert!(
+            header.contains(machine)
+                && header.contains("/repo")
+                && header.contains("src/AGENTS.md")
+        );
+    }
+    assert_eq!(rows[0].2, "subtree rules");
+    assert!(
+        rows[1]
+            .2
+            .contains(&cookie_agent_protocol::Sha256Digest::of_bytes(b"subtree rules").to_string())
+    );
+    assert!(!rows[1].2.contains("subtree rules"));
+    assert!(state.agent_md_sources.is_empty());
+}

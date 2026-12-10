@@ -15,6 +15,8 @@ use cookie_agent_protocol::{
 /// Which added input a [`crate::TranscriptItem::ModelInput`] row is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelInputKind {
+    /// A directory-scoped AGENTS.md body or digest reference from a tool round.
+    ScopedAgentMd,
     /// The memory snapshot turn, shown when it differs from the last one.
     Memory,
     /// Instructions that changed since the system prompt carried them.
@@ -36,6 +38,7 @@ impl ModelInputKind {
     /// A stable label for keys and test IDs.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ScopedAgentMd => "scoped-agent-md",
             Self::Memory => "memory",
             Self::PromptBlocks => "prompt-blocks",
             Self::InheritedContext => "inherited-context",

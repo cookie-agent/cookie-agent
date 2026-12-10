@@ -1874,6 +1874,31 @@ pub(super) fn reduce_event_from(
                 input: user_content_text(&content),
             })
         }
+        // Keep scoped deliveries out of the root AGENTS.md snapshot. Paged
+        // history may not include a reference's body, so show its digest.
+        EventPayload::ScopedAgentMdLoaded { delivery, .. } => {
+            let source = &delivery.source;
+            let header = format!(
+                "Scoped AGENTS.md · {}:{} · {}",
+                source.workspace.machine,
+                source.workspace.workspace,
+                source.path.as_str()
+            );
+            let text = delivery.content.unwrap_or_else(|| {
+                format!(
+                    "Reference to previously delivered instructions (SHA-256: {})",
+                    delivery.sha256
+                )
+            });
+            push_model_input(
+                state,
+                timestamp,
+                sequence,
+                crate::model_input::ModelInputKind::ScopedAgentMd,
+                header,
+                text,
+            );
+        }
         // A machine attached mid-session: its AGENTS.md reaches the model
         // where it was recorded, on a row of its own.
         EventPayload::AgentMdLoaded {
