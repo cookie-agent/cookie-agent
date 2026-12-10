@@ -24,8 +24,10 @@ use crate::session::projection;
 /// agent's turns came before it. Version 15: the golden logs of history
 /// format 5, whose cron and webhook IDs carry their prefixes. Version 17:
 /// the time of the last incoming message and the queued sends already counted.
+/// Version 18: whether the Responses reasoning-omission warning was recorded.
+/// The golden logs do not have that warning, so their fold digest is unchanged.
 const RECORDED_DIGEST: (u32, &str) = (
-    17,
+    18,
     "1b5cefe2169b17c89e734423e1e84a87572b75dcc3daea9a89ba811d1be24903",
 );
 

@@ -33,6 +33,9 @@ pub mod reference;
 /// How many of a log's first submitted inputs [`LogState::opening_inputs`] holds.
 pub const OPENING_INPUTS: usize = 16;
 
+const RESPONSES_REPLAY_OMITTED_REASONING_WARNING: &str =
+    "Responses normalized fallback omitted reasoning without encrypted replay state";
+
 /// The folds of a log's events. Shared with the readers handed it; an append
 /// copies it only when one still holds it.
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -593,6 +596,18 @@ impl LogState {
         self.once
             .skills
             .contains(&(name.to_owned(), Sha256Digest::of_bytes(body)))
+    }
+
+    /// Keep the first notice that Responses omitted reasoning, not a copy
+    /// on each later turn that replays the same history. Other warning
+    /// strings are untouched. The flag comes from the first stored notice,
+    /// so it survives checkpoints and restarts without a new log record.
+    pub fn dedup_model_warnings(&self, warnings: &mut Vec<SafeErrorMessage>) {
+        let mut seen = self.once.responses_replay_omitted_reasoning;
+        warnings.retain(|warning| {
+            warning.as_str() != RESPONSES_REPLAY_OMITTED_REASONING_WARNING
+                || !std::mem::replace(&mut seen, true)
+        });
     }
 
     /// Whether the log links the call to the child session.
@@ -1615,11 +1630,20 @@ struct OnceFacts {
     links: HashSet<(ToolCallId, SessionId)>,
     #[serde(with = "crate::events::sorted::set")]
     delegations_accepted: HashSet<InvocationId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    responses_replay_omitted_reasoning: bool,
 }
 
 impl OnceFacts {
     fn observe(&mut self, event: &StoredEvent) {
         match &event.payload {
+            EventPayload::ModelTurnCommitted { warnings, .. }
+                if !self.responses_replay_omitted_reasoning =>
+            {
+                self.responses_replay_omitted_reasoning = warnings
+                    .iter()
+                    .any(|warning| warning.as_str() == RESPONSES_REPLAY_OMITTED_REASONING_WARNING);
+            }
             EventPayload::DelegatedContextSeeded {
                 invocation_id,
                 turns,

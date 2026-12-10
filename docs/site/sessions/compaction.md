@@ -246,6 +246,11 @@ The next request assembles context in this order:
 3. Summary of everything before the retained suffix.
 4. Recent original messages retained unchanged, followed by any new messages.
 
+A checkpoint does not make retained reasoning replayable. If the Responses
+adapter has to omit reasoning because it lacks encrypted replay state,
+Cookie records that warning once in the session, not again on each later
+turn. Other warnings and request errors are unaffected.
+
 A loaded skill is a turn like any other: in the retained suffix it stays where
 it was loaded, and before it the summary covers it. The model loads it again
 when it needs it, and the body shows again. A checkpoint an earlier build wrote

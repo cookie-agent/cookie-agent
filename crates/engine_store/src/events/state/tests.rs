@@ -296,6 +296,34 @@ fn committed(run: RunId, input_through_seq: u64) -> (Option<RunId>, EventPayload
     )
 }
 
+#[test]
+fn responses_reasoning_omission_warns_once_per_session() {
+    use cookie_agent_protocol::SafeErrorMessage;
+
+    let omitted = SafeErrorMessage::new(super::RESPONSES_REPLAY_OMITTED_REASONING_WARNING).unwrap();
+    let other = SafeErrorMessage::new("another model warning").unwrap();
+    let warnings = || vec![omitted.clone(), other.clone(), omitted.clone()];
+    let mut first = warnings();
+    LogState::default().dedup_model_warnings(&mut first);
+    assert_eq!(first, [omitted.clone(), other.clone()]);
+
+    let (run, mut turn) = committed(RunId::new_v7(), 0);
+    if let EventPayload::ModelTurnCommitted { warnings, .. } = &mut turn {
+        *warnings = first;
+    }
+    let events = log(vec![(run, turn), committed(RunId::new_v7(), 1)]);
+    let restored: LogState = serde_json::from_value(serde_json::to_value(fold(&events)).unwrap())
+        .expect("the warning flag survives in the state cache");
+    let mut later = warnings();
+    restored.dedup_model_warnings(&mut later);
+    assert_eq!(later.as_slice(), std::slice::from_ref(&other));
+
+    // Reading a branch cut before the warning does not inherit the flag.
+    let mut reverted = warnings();
+    fold(&events[..0]).dedup_model_warnings(&mut reverted);
+    assert_eq!(reverted, [omitted, other]);
+}
+
 fn accepted(id: ProducerMessageId, owner: ProducerOwner, key: &str) -> EventPayload {
     EventPayload::ProducerMessageAccepted {
         message_id: id,

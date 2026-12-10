@@ -715,6 +715,17 @@ impl Engine {
                 }
                 _ => false,
             };
+        if let Event::ModelTurnCommitted { warnings, .. } = &mut event
+            && !warnings.is_empty()
+        {
+            // Filter where the session actor serializes live appends. The
+            // first warning becomes seen only once its turn is recorded.
+            self.inner
+                .store
+                .log(session)?
+                .state()
+                .dedup_model_warnings(warnings);
+        }
         let was_persisted = self.inner.store.is_persisted(session)?;
         let envelope = if recovery {
             self.inner

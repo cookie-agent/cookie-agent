@@ -1393,6 +1393,15 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
     check("skills", state.once.skills == once.skills);
     check("links", state.once.links == once.links);
     check(
+        "Responses reasoning omission was reported",
+        state.once.responses_replay_omitted_reasoning
+            == events.iter().any(|event| {
+                matches!(&event.payload, Event::ModelTurnCommitted { warnings, .. }
+                    if warnings.iter().any(|warning|
+                        warning.as_str() == super::RESPONSES_REPLAY_OMITTED_REASONING_WARNING))
+            }),
+    );
+    check(
         "delegation completions",
         state.once.delegations_accepted == once.delegations_accepted,
     );
