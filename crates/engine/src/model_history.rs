@@ -27,6 +27,15 @@ use thiserror::Error;
 
 use crate::{ArtifactRouter, SessionArtifacts, goal_projection::GoalProducerProjection};
 
+mod acp;
+
+/// Whether the outgoing ACP conversation recorded completing a compaction,
+/// but does not have a usable marker for native replay.
+pub(crate) fn acp_compaction_needs_summary<E: Borrow<StoredEvent>>(events: &[E]) -> bool {
+    let replay = acp::replay(&crate::events::event_refs(events));
+    replay.completed && replay.marker.is_none()
+}
+
 // The text the engine adds to the model's input lives in the protocol
 // crate, so the clients show the user the same bytes.
 pub(crate) use cookie_agent_protocol::model_text::{
@@ -408,6 +417,16 @@ pub(crate) fn latest_summary_checkpoint<'a>(
     })
 }
 
+/// How many previous summaries the next compaction sees. An ACP summary
+/// replaces its seed, but not a Cookie summary it was not given.
+pub(crate) fn compaction_summary_count<E: Borrow<StoredEvent>>(events: &[E]) -> usize {
+    let events = crate::events::event_refs(events);
+    let cookie = latest_summary_checkpoint(&events).map(|(event, _, _)| event.seq);
+    let marker = acp::replay_marker(&events);
+    usize::from(marker.is_some())
+        + usize::from(cookie.is_some() && !marker.is_some_and(|marker| marker.seeded_by == cookie))
+}
+
 /// Whether a checkpoint through `through_seq` that pins its older context, as
 /// one without `context_fresh` does, keeps `event`: every loaded skill, and
 /// `latest_pinned_seqs`.
@@ -493,6 +512,23 @@ fn selected_checkpoint_events<'a>(
     selected.sort_by_key(|event| event.seq);
     selected.dedup_by_key(|event| event.seq);
     selected
+}
+
+fn select_acp_replay<'a>(
+    events: &[&'a StoredEvent],
+    selected: &mut Vec<&'a StoredEvent>,
+    marker: &acp::ReplayMarker<'_>,
+) {
+    let pending = GoalProducerProjection::from_events(events)
+        .messages
+        .into_iter()
+        .filter(|message| !message.consumed && !message.discarded)
+        .filter_map(|message| message.admission.map(|(_, seq)| seq))
+        .collect::<HashSet<_>>();
+    selected.retain(|event| !marker.replaces(event) || pending.contains(&event.seq));
+    close_event_dependencies(events, selected);
+    selected.sort_by_key(|event| event.seq);
+    selected.dedup_by_key(|event| event.seq);
 }
 
 fn close_event_dependencies<'a>(events: &[&'a StoredEvent], selected: &mut Vec<&'a StoredEvent>) {
@@ -698,6 +734,7 @@ pub(crate) fn project_summary_context<E: Borrow<StoredEvent>>(
         Pins::None,
         Floors::fresh_at(source_through_seq.saturating_add(1)),
         fresh,
+        None,
     )
 }
 
@@ -714,8 +751,9 @@ fn summary_context(
     pins: Pins,
     floors: Floors,
     fresh: Option<&FreshTurns>,
+    checkpoint_seq: Option<u64>,
 ) -> Result<ModelContext, HistoryError> {
-    let selected = selected_checkpoint_events(
+    let mut selected = selected_checkpoint_events(
         events,
         source_through_seq,
         recent_from_seq,
@@ -723,6 +761,10 @@ fn summary_context(
         CheckpointSelectionMode::InternalSummary,
         pins,
     );
+    let marker = checkpoint_seq.and_then(|_| acp::replay_marker(events));
+    if let Some(marker) = &marker {
+        select_acp_replay(events, &mut selected, marker);
+    }
     let mut assembled = assemble_history_with_replay(
         &selected,
         events,
@@ -730,9 +772,11 @@ fn summary_context(
         binding,
         composed_prompt,
         floors,
-        fresh,
+        ReplayExtras::new(fresh, marker.as_ref()),
     )?;
-    insert_summary(&mut assembled, events, summary, floors, fresh);
+    if !marker.is_some_and(|marker| marker.seeded_by == checkpoint_seq) {
+        insert_summary(&mut assembled, events, summary, floors, fresh);
+    }
     Ok(ModelContext {
         history: assembled.history,
         native_context: None,
@@ -770,8 +814,9 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
     let Some(recent_from_seq) = recent_from_seq else {
         return Ok(assemble_summary_view(events, store, binding, composed_prompt)?.history);
     };
+    let marker = acp::replay_marker(events);
     let (mut visible, prior_summary) =
-        if let Some((_, commit, summary)) = latest_summary_checkpoint(events) {
+        if let Some((checkpoint, commit, summary)) = latest_summary_checkpoint(events) {
             (
                 selected_checkpoint_events(
                     events,
@@ -781,11 +826,17 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
                     CheckpointSelectionMode::InternalSummary,
                     Pins::of(commit),
                 ),
-                Some(summary),
+                (!marker
+                    .as_ref()
+                    .is_some_and(|marker| marker.seeded_by == Some(checkpoint.seq)))
+                .then_some(summary),
             )
         } else {
             (events.to_vec(), None)
         };
+    if let Some(marker) = &marker {
+        select_acp_replay(events, &mut visible, marker);
+    }
     // The summarizer sees what it replaces, loaded skills included, which the
     // checkpoint does not carry (`docs/site/specs/forever-sessions.md`
     // section 5.2), and the current `AGENTS.md` and memory it is told to omit.
@@ -801,7 +852,7 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
         binding,
         composed_prompt,
         Floors::default(),
-        None,
+        ReplayExtras::new(None, marker.as_ref()),
     )?;
     if let Some(summary) = prior_summary {
         insert_summary(&mut assembled, events, summary, Floors::default(), None);
@@ -819,7 +870,8 @@ pub(crate) fn compaction_tail_candidates<E: Borrow<StoredEvent>>(events: &[E]) -
         unresolved_calls: usize,
     }
 
-    let visible = if let Some((_, commit, _)) = latest_summary_checkpoint(events) {
+    let marker = acp::replay_marker(events);
+    let mut visible = if let Some((_, commit, _)) = latest_summary_checkpoint(events) {
         selected_checkpoint_events(
             events,
             commit.boundaries.source_through_seq,
@@ -831,6 +883,9 @@ pub(crate) fn compaction_tail_candidates<E: Borrow<StoredEvent>>(events: &[E]) -
     } else {
         events.to_vec()
     };
+    if let Some(marker) = &marker {
+        select_acp_replay(events, &mut visible, marker);
+    }
     // A kept tail starts in the window: a group that starts at a record
     // pinned before it, an input submitted or a message admitted there,
     // would reach back past what the log holds of that range
@@ -981,6 +1036,11 @@ pub(crate) fn compaction_tail_candidates<E: Borrow<StoredEvent>>(events: &[E]) -
         })
         .filter(|group| visible_seqs.contains(&group.start))
         .filter(|group| group.start >= window_start)
+        .filter(|group| {
+            marker
+                .as_ref()
+                .is_none_or(|marker| group.start >= marker.before_seq)
+        })
         .map(|group| group.start)
         .collect()
 }
@@ -1019,26 +1079,11 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
     let events = crate::events::event_refs(events);
     let events = events.as_slice();
     let Some(commit) = latest_checkpoint(events) else {
-        let assembled = assemble_history_with_replay(
-            events,
-            events,
-            store,
-            binding,
-            composed_prompt,
-            Floors::default(),
-            None,
-        )?;
-        return Ok(ModelContext {
-            history: assembled.history,
-            native_context: None,
-            replay_decisions: assembled.replay_decisions,
-            assistant_prefixes: assembled.assistant_prefixes,
-            file_labels: assembled.file_labels,
-        });
+        return assemble_summary_view(events, store, binding, composed_prompt);
     };
     if let Some((source_through_seq, native_context)) = usable_window(commit, binding, use_windows)
     {
-        let selected = selected_checkpoint_events(
+        let mut selected = selected_checkpoint_events(
             events,
             source_through_seq,
             None,
@@ -1046,6 +1091,15 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             CheckpointSelectionMode::NativeWindow,
             Pins::of(commit),
         );
+        let marker = acp::replay_marker(events);
+        if let Some(marker) = &marker {
+            if latest_summary_checkpoint(events)
+                .is_some_and(|(checkpoint, _, _)| marker.seeded_by == Some(checkpoint.seq))
+            {
+                return assemble_summary_view(events, store, binding, composed_prompt);
+            }
+            select_acp_replay(events, &mut selected, marker);
+        }
         let assembled = assemble_history_with_replay(
             &selected,
             events,
@@ -1053,7 +1107,7 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             binding,
             composed_prompt,
             Floors::default(),
-            None,
+            ReplayExtras::new(None, marker.as_ref()),
         )?;
         return Ok(ModelContext {
             history: assembled.history,
@@ -1105,7 +1159,7 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
     let events = events.as_slice();
     match latest_summary_checkpoint(events) {
         // What the summary covers sits before the conversation.
-        Some((_, commit, summary)) => summary_context(
+        Some((checkpoint, commit, summary)) => summary_context(
             events,
             store,
             binding,
@@ -1118,16 +1172,23 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
             Pins::of(commit),
             Floors::pinning(commit.boundaries.source_through_seq.saturating_add(1)),
             None,
+            Some(checkpoint.seq),
         ),
         None => {
+            let marker = acp::replay_marker(events);
+            let selected = marker.as_ref().map(|marker| {
+                let mut selected = events.to_vec();
+                select_acp_replay(events, &mut selected, marker);
+                selected
+            });
             let assembled = assemble_history_with_replay(
-                events,
+                selected.as_deref().unwrap_or(events),
                 events,
                 store,
                 binding,
                 composed_prompt,
                 Floors::default(),
-                None,
+                ReplayExtras::new(None, marker.as_ref()),
             )?;
             Ok(ModelContext {
                 history: assembled.history,
@@ -1155,9 +1216,25 @@ pub(crate) fn assemble_full_history<E: Borrow<StoredEvent>>(
         binding,
         composed_prompt,
         Floors::default(),
-        None,
+        ReplayExtras::default(),
     )?
     .history)
+}
+
+/// Context added at assembly time rather than by the selected events.
+#[derive(Default)]
+struct ReplayExtras<'a> {
+    fresh: Option<&'a FreshTurns>,
+    acp_summary: Option<(u64, &'a str)>,
+}
+
+impl<'a> ReplayExtras<'a> {
+    fn new(fresh: Option<&'a FreshTurns>, marker: Option<&acp::ReplayMarker<'a>>) -> Self {
+        Self {
+            fresh,
+            acp_summary: marker.map(|marker| (marker.before_seq, marker.summary)),
+        }
+    }
 }
 
 // Message selection must not roll back session-wide replay decisions or pinned context.
@@ -1172,8 +1249,12 @@ fn assemble_history_with_replay(
     binding: &FrozenModelBinding,
     composed_prompt: &str,
     floors: Floors,
-    fresh: Option<&FreshTurns>,
+    extras: ReplayExtras<'_>,
 ) -> Result<AssembledHistory, HistoryError> {
+    let ReplayExtras {
+        fresh,
+        mut acp_summary,
+    } = extras;
     // Attachments resolve in the tree of the session whose log this is.
     let store = store.for_session(
         context_events
@@ -1285,6 +1366,14 @@ fn assemble_history_with_replay(
     let mut announced_added = None::<bool>;
 
     for envelope in events {
+        if let Some((before, summary)) = acp_summary
+            && envelope.seq >= before
+        {
+            logical.push(LogicalTurn::User(user_text(&framed_compaction_summary(
+                summary,
+            ))));
+            acp_summary = None;
+        }
         match &envelope.payload {
             EventPayload::DelegatedContextSeeded { turns, .. } => {
                 logical.extend(turns.iter().map(|turn| match turn.role {
@@ -1614,6 +1703,11 @@ fn assemble_history_with_replay(
         }
     }
 
+    if let Some((_, summary)) = acp_summary {
+        logical.push(LogicalTurn::User(user_text(&framed_compaction_summary(
+            summary,
+        ))));
+    }
     let mut history = vec![HistoryTurn::system(SystemMessage::new(vec![
         SystemPart::Text(TextPart::new(composed_prompt)),
     ]))];

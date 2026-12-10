@@ -640,7 +640,7 @@ impl Engine {
             Some(&fresh.turns),
             None,
         );
-        let prior_summary_count = usize::from(summary_base.is_some());
+        let prior_summary_count = model_history::compaction_summary_count(&events);
         // A handoff summarizes everything: the incoming agent reads nothing else.
         let configured_recent = if input.handoff.is_some() {
             0
@@ -1401,7 +1401,7 @@ impl Engine {
         Ok(self.inner.store.log(session)?.model_context_events()?)
     }
 
-    fn estimated_request_tokens(
+    pub(super) fn estimated_request_tokens(
         &self,
         session: SessionId,
         history: &[oven_sdk::HistoryTurn],

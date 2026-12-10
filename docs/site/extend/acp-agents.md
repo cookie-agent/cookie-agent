@@ -458,11 +458,18 @@ Claude Code gives the conversation cookie forks for it after a revert.
 ## Switching agents
 
 A session can change its agent between runs, between native agents and ACP
-agents alike. A native model reads the session's log, an ACP agent's turns
-included, so a switch to one needs nothing. An ACP agent reads only its own
-conversation, so when the turns before its run were another agent's (a
-native model's, or another ACP agent's), cookie hands it the session
-([agent switch handoff](../specs/agent-switch-handoff.md)):
+agents alike. When a **native agent** takes over, it uses the ACP agent's
+latest recorded compaction summary and the turns after it. If no ACP
+compaction was recorded, it reads the history as usual. The full transcript
+is still visible to you. If the context is too long or the ACP
+agent compacted without giving Cookie a usable summary, Cookie asks a copy
+of the outgoing conversation for a fresh summary. If that fails or the
+native model still says the context is too long, the run stops with an
+error. See [the handoff spec](../specs/agent-switch-handoff.md#15-acp-native-use-the-acp-compaction).
+
+An **ACP agent** reads only its own conversation, so when the turns before
+its run were another agent's (a native model's, or another ACP agent's),
+cookie hands it the session ([agent switch handoff](../specs/agent-switch-handoff.md)):
 
 1. **A summary.** Cookie makes a checkpoint that summarizes all of the
    session, keeping no recent messages; what it summarizes ends before the

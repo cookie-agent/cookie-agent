@@ -4,8 +4,8 @@ Status: **implemented** (2026-12-04; client protocol 1.117.0, plugin
 1.54.0), with the user's decisions in [section 3](#3-decisions); see the
 [implementation notes](#14-implementation-notes). The open questions of
 [section 13](#13-open-questions) are implemented as proposed until the user
-decides otherwise. The ACP → native follow-up was **agreed 2026-12-09**
-and is not yet implemented; it replaces D4 (see
+decides otherwise. The ACP → native follow-up is **implemented** and
+replaces D4 (agreed 2026-12-09; see
 [section 15](#15-acp-native-use-the-acp-compaction)).
 
 Builds on [ACP agents](acp-agents.md) (sections 6 and 7, and its addendum

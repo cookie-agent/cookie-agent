@@ -1197,9 +1197,8 @@ impl Engine {
             let prompt_events = self.prompt_events(active.session, run_id).await?;
             let attempt = match self
                 .stream_attempt(
-                    active.session,
+                    &active,
                     run_id,
-                    &active.cancellation,
                     policy,
                     &mut fallback_entry,
                     &mut replay_base,
@@ -1946,15 +1945,16 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn stream_attempt(
         &self,
-        session: SessionId,
+        active: &ActiveRun,
         run: RunId,
-        cancellation: &CancellationToken,
         policy: &FrozenRunPolicy,
         sticky_entry: &mut usize,
         replay_base: &mut ReplayEvaluationBase,
         prompt_events: super::messaging::claims::ClaimedPrompt,
         mut tools: Vec<ToolDefinition>,
     ) -> Result<AttemptTurn, EngineError> {
+        let session = active.session;
+        let cancellation = &active.cancellation;
         let chain = &policy.selected_suffix;
         // The fallback entry whose refusal of deferred tools was retried
         // without them, and why: it marks the model once a retry succeeds.
@@ -1970,7 +1970,14 @@ impl Engine {
         );
         // The checkpoint `tools` were published after: a later one starts a
         // new tool round, for the request right after it too.
-        let mut tools_checkpoint = self.inner.store.log(session)?.latest_checkpoint_seq();
+        let log = self.inner.store.log(session)?;
+        let mut tools_checkpoint = log.latest_checkpoint_seq();
+        let outgoing_acp = log.latest_turn_model().and_then(|(turn, _)| {
+            (turn > tools_checkpoint)
+                .then(|| super::acp::handoff::outgoing_acp_agent(&log))
+                .flatten()
+        });
+        let mut acp_fork_tried = false;
         let mut entry = *sticky_entry;
         let mut last_error = ModelError::invalid_request("model fallback chain is empty");
         let mut first_request = Some(prompt_events);
@@ -1994,14 +2001,30 @@ impl Engine {
                     self.prompt_events(session, run).await?
                 };
                 let request_events = Arc::clone(&request_claim.events);
+                if let Some(from) = &outgoing_acp
+                    && !acp_fork_tried
+                    && crate::model_history::acp_compaction_needs_summary(&request_events)
+                {
+                    drop(request_events);
+                    request_claim.forget_events();
+                    request_claim.release().await?;
+                    self.handoff_to_native(active, run, from).await?;
+                    acp_fork_tried = true;
+                    attempts -= 1;
+                    continue;
+                }
                 let compaction_policy = self.internal_agent_policy(
                     InternalAgentKind::ContextCompaction,
                     policy,
                     Some(binding),
                 )?;
                 let uncompacted_events = Arc::clone(&request_events);
-                let compacted = self
-                    .maybe_compact_context(CompactionInput {
+                let compacted = if outgoing_acp.is_some() {
+                    // The first native turn uses the ACP handoff, not the
+                    // normal automatic compactor or the ACP usage counter.
+                    Ok(request_events)
+                } else {
+                    self.maybe_compact_context(CompactionInput {
                         reason: None,
                         handoff: None,
                         session,
@@ -2018,7 +2041,8 @@ impl Engine {
                         focus: None,
                         origin: event_origin("engine:auto-compact"),
                     })
-                    .await;
+                    .await
+                };
                 let request_events = match compacted {
                     Ok(events) => {
                         drop(uncompacted_events);
@@ -2056,6 +2080,22 @@ impl Engine {
                     Err(EngineError::ModelHistory(
                         crate::model_history::HistoryError::UnsummarizedNativeCheckpoint,
                     )) => {
+                        if let Some(from) = &outgoing_acp
+                            && !acp_fork_tried
+                        {
+                            drop(request_events);
+                            request_claim.forget_events();
+                            request_claim.release().await?;
+                            self.handoff_to_native(active, run, from).await?;
+                            acp_fork_tried = true;
+                            attempts -= 1;
+                            continue;
+                        }
+                        if outgoing_acp.is_some() {
+                            return Err(EngineError::Acp(
+                                "the ACP handoff did not produce a replayable summary".into(),
+                            ));
+                        }
                         let request_events = self
                             .maybe_compact_context(CompactionInput {
                                 reason: None,
@@ -2099,6 +2139,25 @@ impl Engine {
                     }
                     context => (request_events, context?),
                 };
+                if let Some(from) = &outgoing_acp
+                    && !acp_fork_tried
+                    && let Some(budget) = policy::input_token_budget(
+                        binding,
+                        policy::effective_max_output_tokens(
+                            binding,
+                            policy.agent.max_output_tokens,
+                        ),
+                    )
+                    && self.estimated_request_tokens(session, &context.history, &tools)? > budget
+                {
+                    drop(request_events);
+                    request_claim.forget_events();
+                    request_claim.release().await?;
+                    self.handoff_to_native(active, run, from).await?;
+                    acp_fork_tried = true;
+                    attempts -= 1;
+                    continue;
+                }
                 // On a model that binds its reasoning to its prefix, reasoning
                 // made in a prefix that changed since is cut before the request
                 // is sent (frozen context spec, section 4).
@@ -2727,6 +2786,19 @@ impl Engine {
                             },
                         )
                         .await?;
+                        if let Some(from) = &outgoing_acp {
+                            if acp_fork_tried {
+                                return Err(EngineError::Acp(format!(
+                                    "the summary from `{from}` is still too long for `{}`; \
+                                     switch back to `{from}` or choose a native model with more context",
+                                    binding.selection.model,
+                                )));
+                            }
+                            request_claim.release().await?;
+                            self.handoff_to_native(active, run, from).await?;
+                            acp_fork_tried = true;
+                            continue;
+                        }
                         context_recovery_attempted = true;
                         let before = self.inner.store.log(session)?.latest_checkpoint_seq();
                         let mut recovery_claim = self.prompt_events(session, run).await?;

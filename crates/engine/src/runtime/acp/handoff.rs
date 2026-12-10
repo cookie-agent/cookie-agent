@@ -190,7 +190,7 @@ impl Engine {
                 let mut fallback = None;
                 if let Some(from) = outgoing_acp_agent(&log) {
                     match self
-                        .agent_summary(active, run, agent, &from, &events)
+                        .agent_summary(active, run, agent, &from, &events, true)
                         .await?
                     {
                         Ok(seed) => return Ok(Some(seed)),
@@ -228,6 +228,34 @@ impl Engine {
                     ))),
                 }
             }
+        }
+    }
+
+    /// Try the outgoing ACP fork once. Unlike a handoff to ACP, do not
+    /// fall back to a native compaction call when the outgoing agent cannot
+    /// provide the summary.
+    pub(in crate::runtime) async fn handoff_to_native(
+        &self,
+        active: &ActiveRun,
+        run: RunId,
+        from: &AgentId,
+    ) -> Result<(), EngineError> {
+        let events = self
+            .inner
+            .store
+            .log(active.session)?
+            .model_context_events()?;
+        let to = &active.policy.agent.agent;
+        match self
+            .agent_summary(active, run, to, from, &events, false)
+            .await?
+        {
+            Ok(_) => Ok(()),
+            Err(None) => Err(EngineError::Acp("ACP handoff cancelled".into())),
+            Err(Some((_, why))) => Err(EngineError::Acp(format!(
+                "can't hand the session from `{from}` to `{to}`: {why}; \
+                 switch back to `{from}` or try a native model with more context"
+            ))),
         }
     }
 
@@ -421,7 +449,7 @@ fn handoff_cut(state: &crate::events::LogState, run: RunId) -> u64 {
 }
 
 /// The ACP agent that made the log's latest turn, when an ACP agent did.
-fn outgoing_acp_agent(log: &crate::events::EventLog) -> Option<AgentId> {
+pub(in crate::runtime) fn outgoing_acp_agent(log: &crate::events::EventLog) -> Option<AgentId> {
     let (_, model) = log.latest_turn_model()?;
     is_acp_model(&model)
         .then(|| AgentId::new(model.model_id().as_str()).ok())
@@ -475,6 +503,7 @@ impl Engine {
         to: &AgentId,
         from: &AgentId,
         events: &[Arc<StoredEvent>],
+        incoming_acp: bool,
     ) -> Result<Result<Seed, NoAgentSummary>, EngineError> {
         let refuse = |why, detail: &str| Ok(Err(Some((why, detail.to_owned()))));
         let session = active.session;
@@ -802,7 +831,9 @@ impl Engine {
                 summarized_by: HandoffSummarizer::Agent,
                 fallback: None,
             })),
-            context_fresh: true,
+            // Incoming native runs already loaded their instructions and
+            // memory. This handoff has not refreshed them, so keep them.
+            context_fresh: incoming_acp,
         };
         if commit.validate().is_err() {
             return refuse(
