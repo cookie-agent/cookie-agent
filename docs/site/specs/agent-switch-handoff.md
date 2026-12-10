@@ -1,10 +1,13 @@
-# Switching agents: a summary for the incoming ACP agent
+# Switching agents: handing off conversation context
 
 Status: **implemented** (2026-12-04; client protocol 1.117.0, plugin
 1.54.0), with the user's decisions in [section 3](#3-decisions); see the
 [implementation notes](#14-implementation-notes). The open questions of
 [section 13](#13-open-questions) are implemented as proposed until the user
-decides otherwise.
+decides otherwise. The ACP → native follow-up was **agreed 2026-12-09**
+and is not yet implemented; it replaces D4 (see
+[section 15](#15-acp-native-use-the-acp-compaction)).
+
 Builds on [ACP agents](acp-agents.md) (sections 6 and 7, and its addendum
 on documents as templates), [native compaction](native-compaction.md), and
 [Compaction](../sessions/compaction.md).
@@ -55,11 +58,11 @@ switches. At the first turn of the incoming agent:
 | Switch | What happens |
 |---|---|
 | native → ACP | Cookie compacts the session with a summary that keeps no recent messages. The incoming agent starts a new ACP session, and its first prompt carries the summary as a separate block before the input. |
-| ACP → native | Nothing new: the native model reads the log as today. |
+| ACP → native | Use the latest usable ACP compaction summary and replay the turns after it, even if exact replay would fit. If further compaction is needed, ask the outgoing ACP agent in a fork; if the fork cannot help, stop. See section 15. |
 | ACP A → ACP B | Cookie forks A's conversation and asks the fork for the summary, with the compaction agent's prompt; the answer is recorded as the checkpoint, and B starts as above. When A cannot give it, cookie summarizes natively instead. |
 
-When no summary can be made, the incoming run stops with an error; it never
-starts without one.
+When a switch needs a summary and none can be made, the incoming run
+stops with an error.
 
 An agent switched back to is an incoming ACP agent like any other: it
 starts a new ACP session from the summary and never resumes its old
@@ -78,8 +81,10 @@ Decided by the user on 2026-12-02 to 2026-12-04:
 - **D3. The summary goes to the incoming agent as a separate block** of its
   first prompt, after the system prompt's parts (or after the appended
   system prompt, for an agent that takes one) and before the input.
-- **D4. ACP → native needs no compaction.** The native model keeps reading
-  the log, ACP turns included.
+- **D4 (replaced 2026-12-09).** Originally, ACP → native replayed the log
+  without honoring the ACP agent's own compactions. The replacement is to
+  honor those compactions as part of normal replay, not only on overflow
+  (section 15).
 - **D5. ACP A → ACP B: A summarizes,** answering the compaction agent's
   prompt (the body of `compaction.md`, official or authored). The
   document's `models` do not apply.
@@ -92,10 +97,10 @@ Decided by the user on 2026-12-02 to 2026-12-04:
 - **D7. An agent switched back to starts a new ACP session** with the
   summary (follows from D1 to D3). Its old session is kept, so a revert to
   before the switch resumes it.
-- **D8. A handoff that gets no summary stops the run with an error.** An
-  ACP agent that cannot summarize falls back to a native summary first;
-  only when that fails too, or no native model is available, does the
-  incoming run fail (section 6.5). It never goes ahead without a summary.
+- **D8. A handoff that needs a summary and gets none stops the run with an
+  error.** On an ACP → ACP switch the outgoing agent that cannot summarize
+  falls back to a native summary first (section 6.5). On an ACP → native
+  switch there is no fallback after the fork (section 15).
 
 ## 4. When a switch hands off
 
@@ -107,9 +112,10 @@ A run of an ACP agent `X` **hands off** when, before its first prompt:
   declaration included (agents are told apart by their cookie agent ID, as
   `AcpSessionRecord::agent` does).
 
-The outgoing agent is the one that made that turn. A run of a native agent
-never hands off (D4). A change of model or effort within one ACP agent, or
-of model within native agents, is no switch.
+The outgoing agent is the one that made that turn. The corresponding rule
+for a native agent taking over from ACP is in section 15. A change of model
+or effort within one ACP agent, or of model within native agents, is no
+switch.
 
 The rule reads the log, not the picker: changing the picker back and forth
 costs nothing, and the work happens when the incoming agent's first run
@@ -390,3 +396,66 @@ brings, and would otherwise have been rewritten twice.
   set when a `mode` option offers the value `plan`.
 - **Its earlier session is closed** when the incoming agent had one live in
   the session; another agent's live session is left as before.
+
+## 15. ACP → native: use the ACP compaction
+
+The outgoing agent compacts its own conversation and Cookie records its
+`acp_session_updated.compaction` updates. The old rule replayed the turns
+that the ACP agent had already compacted. That is wrong even for a native
+model with room for those turns. It also lets an ACP conversation that fits
+its own model overflow a smaller native model and its summarizer.
+
+When a native run takes over from an ACP agent, build its conversation from
+the active branch of the log as follows:
+
+1. **Use the latest usable ACP compaction summary.** Look for a completed
+   update with nonempty summary text in the outgoing conversation, not a
+   compaction on another conversation or one already covered by a later
+   Cookie checkpoint. Use that one summary, not a stack of ACP summaries.
+   Treat it as covering the preceding history of that ACP conversation;
+   the adapter need not prove which message it actually summarized. Use
+   the update's position as the replay boundary and keep a whole turn if
+   the boundary would split it. Do not replace earlier context the ACP
+   conversation was never given. Replay the later turns, ACP or native, and
+   include the new input verbatim and exactly once. The summary is
+   conversation context, not a system instruction. The transcript is not
+   rewritten, and later native requests continue to honor the same cut
+   until another checkpoint supersedes it.
+2. **If there was no completed compaction to honor,** use ordinary native
+   replay from Cookie's active checkpoint, or from the start without one.
+   Failed and cancelled ACP compactions do not cut history. Check the fit
+   of the resulting native request, including the system prompt, tools,
+   and new input, against the incoming model's effective input budget.
+   Fit decides whether to compact further, never whether to honor the
+   ACP summary. If the request fits, send it without a handoff model call.
+3. **If the result will not fit, or a relevant completed ACP compaction
+   provided no usable summary,** ask the outgoing agent for a fresh summary
+   in a fork (sections 6.1–6.3). Do not send the incoming input to the fork.
+   Check the summary in the incoming native request, not against the
+   outgoing agent's reported usage. On success record an `agent_switch`
+   summary checkpoint with `summarized_by: agent` and use it for native
+   replay. A first-request context-length refusal before any output can
+   also take this path once if the fit check missed and the fork has not
+   already been tried.
+4. **If the fork cannot help, stop.** An unavailable or unsupported fork,
+   incomplete coverage, an invalid or missing answer, or a summary that
+   still does not fit fails the incoming run with a clear reason. No
+   native summarizer fallback, no chunking and no revival of the replaced
+   history. The user can switch back or choose a larger native model when
+   the problem is fit. If the fixed prompt and fresh input alone do not
+   fit, fail directly rather than asking the fork.
+
+This is a best-effort boundary, not a guarantee that the ACP summary
+contains every detail before it. It changes what the native model reads,
+not what the user can still see or revert to. It does not change any of the
+ACP-incoming fallbacks in section 6.
+
+Check a small transcript with multiple ACP compactions (the latest summary
+wins even though the whole transcript fits), a compaction in a tool turn
+(the turn is kept whole), later native turns and restart (the cut still
+holds), and a revert that removes the compaction (the cut goes with it).
+Also check no recorded compaction, completion without a summary, overflow
+with a usable fork, and a fork that fails or returns a summary that still
+does not fit. In the failure cases no native summarizer runs and no
+checkpoint is committed. In each successful switch the new input appears
+exactly once.
