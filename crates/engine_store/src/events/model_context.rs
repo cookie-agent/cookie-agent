@@ -14,7 +14,8 @@
 //! - **what assembly reads beside what it renders:** the latest run's
 //!   `run_started`, which every record of the run names, its latest
 //!   `system_prompt_composed`, the system prompt its requests carry, and the
-//!   replay cut that reaches furthest;
+//!   replay cut that reaches furthest, and a delegated session's creation
+//!   so assembly does not treat it as native root context;
 //! - **under a checkpoint without `context_fresh`**, which an earlier build
 //!   wrote, every loaded skill and the latest `AGENTS.md` and memory records,
 //!   as that build pinned them. A checkpoint with it recorded its own just
@@ -257,6 +258,17 @@ pub fn model_context(held: &[Arc<StoredEvent>], state: &LogState) -> Option<Vec<
     };
 
     // What assembly reads beside what it renders.
+    if let Some(creation) = held.first().filter(|event| {
+        matches!(
+            event.payload,
+            EventPayload::SessionCreated {
+                origin: cookie_agent_protocol::SessionOrigin::Delegated { .. },
+                ..
+            }
+        )
+    }) {
+        pin(creation.seq, &mut kept, &mut queue);
+    }
     if let Some(run) = held
         .iter()
         .rev()

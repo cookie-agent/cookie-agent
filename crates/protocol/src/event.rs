@@ -2340,6 +2340,72 @@ pub struct AgentMdWorkspace {
     pub workspace: String,
 }
 
+/// Provenance of instructions under a directory of a coding workspace.
+/// The attachment identifies the supplier, not the scope: the machine,
+/// canonical workspace, and relative instruction path identify the scope.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ScopedAgentMdSource {
+    pub attachment: AttachmentName,
+    #[serde(flatten)]
+    pub workspace: AgentMdWorkspace,
+    pub path: SafeDisplayText,
+}
+
+/// The instructions visible after a native tool round. With `content`, a
+/// full delivery records the exact UTF-8 bytes; without it, the digest refers
+/// only to a full delivery already visible in this model context.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ScopedAgentMdDelivery {
+    pub source: ScopedAgentMdSource,
+    pub sha256: Sha256Digest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+impl ScopedAgentMdDelivery {
+    /// A full delivery, computing the digest from the exact file bytes.
+    ///
+    /// # Errors
+    /// Rejects invalid provenance and bodies over the instruction size cap.
+    pub fn full(source: ScopedAgentMdSource, content: String) -> Result<Self, EventSchemaError> {
+        let sha256 = Sha256Digest::of_bytes(content.as_bytes());
+        let delivery = Self {
+            source,
+            sha256,
+            content: Some(content),
+        };
+        delivery.validate()?;
+        Ok(delivery)
+    }
+
+    /// Checks bounded provenance and the digest of a full delivery. A
+    /// reference's visibility is checked by the history replay, not by
+    /// schema validation of a record in isolation.
+    ///
+    /// # Errors
+    /// Rejects invalid provenance, oversized content, and digest mismatch.
+    pub fn validate(&self) -> Result<(), EventSchemaError> {
+        let path = self.source.path.as_str();
+        let mut parts = path.split('/');
+        if self.source.workspace.machine.is_empty()
+            || self.source.workspace.machine.len() > 128
+            || self.source.workspace.workspace.is_empty()
+            || self.source.workspace.workspace.len() > 4096
+            || path.contains(['\\', ':'])
+            || !path.ends_with("/AGENTS.md")
+            || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || (parts.next() == Some(".cookie-agent") && parts.next() == Some("agents"))
+            || self.content.as_ref().is_some_and(|content| {
+                content.len() > AgentMdEntry::MAX_CONTENT_BYTES
+                    || Sha256Digest::of_bytes(content.as_bytes()) != self.sha256
+            })
+        {
+            return Err(EventSchemaError::InvalidAgentMd);
+        }
+        Ok(())
+    }
+}
+
 impl AgentMdEntry {
     pub const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -3268,6 +3334,13 @@ pub enum EventPayload {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         in_place: bool,
     },
+    /// Scoped native instructions, delivered separately after the tool
+    /// results of the round containing `after_tool`. The anchor lives in
+    /// the same run and must already have a terminal result.
+    ScopedAgentMdLoaded {
+        after_tool: ToolCallId,
+        delivery: Box<ScopedAgentMdDelivery>,
+    },
     /// The memory snapshot the session's model sees from this run on
     /// (`docs/site/specs/memory.md` section 7). An empty snapshot records
     /// that memory is no longer available.
@@ -3966,6 +4039,7 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "session_project_set",
     "session_title_committed",
     "session_tool_exposure_set",
+    "scoped_agent_md_loaded",
     "skill_invocation_noted",
     "skill_loaded",
     "text_delta",
@@ -4158,6 +4232,7 @@ impl EventPayload {
             | Self::RuntimeDetached { .. }
             | Self::SkillLoaded { .. }
             | Self::AgentMdLoaded { .. }
+            | Self::ScopedAgentMdLoaded { .. }
             | Self::MemoryLoaded { .. }
             | Self::SessionProjectSet { .. }
             | Self::DelegatedAttachmentsAdded { .. }
@@ -4420,6 +4495,7 @@ impl EventPayload {
                     entry.validate()?;
                 }
             }
+            Self::ScopedAgentMdLoaded { delivery, .. } => delivery.validate()?,
             Self::MemoryLoaded { snapshot, .. } => snapshot.validate()?,
             Self::ModelToolsPublished {
                 tool_names,

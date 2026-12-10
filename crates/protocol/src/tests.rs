@@ -1169,6 +1169,70 @@ fn agent_md_event_round_trips_and_enforces_entry_bounds() {
     assert_eq!(invalid.validate(), Err(EventSchemaError::InvalidAgentMd));
 }
 
+#[test]
+fn scoped_agent_md_event_round_trips_and_checks_scope_and_exact_bytes() {
+    use crate::{AgentMdWorkspace, AttachmentName, ScopedAgentMdDelivery, ScopedAgentMdSource};
+
+    let source = ScopedAgentMdSource {
+        attachment: AttachmentName::new("lab").unwrap(),
+        workspace: AgentMdWorkspace {
+            machine: "buildhost".into(),
+            workspace: "/work/main".into(),
+        },
+        path: SafeDisplayText::new("src/AGENTS.md").unwrap(),
+    };
+    let delivery = ScopedAgentMdDelivery::full(source.clone(), "exact bytes\r\n".into()).unwrap();
+    let mut event = StoredEvent {
+        engine_version: None,
+        origin: Some(EventOrigin::new("engine:agent-md").unwrap()),
+        session_id: SessionId::new_v7(),
+        run_id: Some(RunId::new_v7()),
+        seq: 5,
+        timestamp: jiff::Timestamp::now(),
+        payload: EventPayload::ScopedAgentMdLoaded {
+            after_tool: crate::ToolCallId::new_v7(),
+            delivery: Box::new(delivery.clone()),
+        },
+    };
+    assert_eq!(event.validate(), Ok(()));
+    let value = serde_json::to_value(&event).unwrap();
+    assert_eq!(value["payload"]["type"], "scoped_agent_md_loaded");
+    assert_eq!(
+        value["payload"]["delivery"]["source"]["workspace"],
+        "/work/main"
+    );
+    assert_eq!(serde_json::from_value::<StoredEvent>(value).unwrap(), event);
+
+    let EventPayload::ScopedAgentMdLoaded { delivery, .. } = &mut event.payload else {
+        unreachable!();
+    };
+    delivery.content = Some("exact bytes\n".into());
+    assert_eq!(delivery.validate(), Err(EventSchemaError::InvalidAgentMd));
+    delivery.content = None;
+    assert_eq!(event.validate(), Ok(()));
+    let value = serde_json::to_value(&event).unwrap();
+    assert!(value["payload"]["delivery"].get("content").is_none());
+    assert_eq!(serde_json::from_value::<StoredEvent>(value).unwrap(), event);
+
+    for relative in [
+        "AGENTS.md",
+        "/src/AGENTS.md",
+        "src/../src/AGENTS.md",
+        ".cookie-agent/agents/AGENTS.md",
+    ] {
+        let mut invalid = source.clone();
+        invalid.path = SafeDisplayText::new(relative).unwrap();
+        assert_eq!(
+            ScopedAgentMdDelivery::full(invalid, String::new()),
+            Err(EventSchemaError::InvalidAgentMd)
+        );
+    }
+    assert_eq!(
+        ScopedAgentMdDelivery::full(source, "x".repeat(AgentMdEntry::MAX_CONTENT_BYTES + 1)),
+        Err(EventSchemaError::InvalidAgentMd)
+    );
+}
+
 /// A model's memory change is an audit event, one transcript line (client
 /// protocol 1.14.0); a kind this build does not know reads as `Changed`.
 #[test]

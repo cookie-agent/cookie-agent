@@ -5,6 +5,13 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.5.0
+
+- Adds the run-scoped `scoped_agent_md_loaded` event to the client and plugin
+  streams (plugin protocol 3.4.0). It anchors a workspace instruction body or
+  exact-content reference to a tool result. Native history can replay it;
+  the daemon does not yet discover or emit these events during tool calls.
+
 ## 3.4.0
 
 - `agent_md_loaded` identifies daemon-user instructions (`user: true`) and

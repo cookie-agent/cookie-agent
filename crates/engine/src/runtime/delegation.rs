@@ -28,7 +28,6 @@ use super::{
     messaging::producers::ProducerAuthority,
 };
 use crate::{
-    EngineHistoryView,
     delegation_api::{DelegateAwait, DelegateHandle, DelegateInvocation},
     delegation_events::{self, DelegationEventError},
     policy::{self, FrozenRunPolicy, freeze_delegated_agent_policy, resolve_agent},
@@ -250,13 +249,11 @@ impl Engine {
         Ok(resumed)
     }
 
-    async fn delegated_context_seed(
+    fn delegated_context_seed(
         &self,
         parent_session_id: SessionId,
     ) -> Result<Vec<DelegatedContextTurn>, EngineError> {
-        let history = self
-            .get_history(parent_session_id, EngineHistoryView::Assembled)
-            .await?;
+        let history = self.history_for_delegation(parent_session_id)?;
         Ok(context_seed_from_history(history))
     }
 
@@ -705,8 +702,7 @@ impl Engine {
             )?
         };
         let seeded_context = if invocation.inherit_context {
-            self.delegated_context_seed(invocation.parent_session_id)
-                .await?
+            self.delegated_context_seed(invocation.parent_session_id)?
         } else {
             Vec::new()
         };

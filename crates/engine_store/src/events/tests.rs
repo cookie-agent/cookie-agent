@@ -4823,6 +4823,78 @@ fn completed_tool_call(output: &str) -> (Vec<StoredEvent>, StoredEvent, StoredEv
     (records, start, termination)
 }
 
+#[test]
+fn scoped_agent_md_needs_an_earlier_result_and_survives_reopen_and_fork() {
+    use cookie_agent_protocol::{
+        AgentMdWorkspace, AttachmentName, ScopedAgentMdDelivery, ScopedAgentMdSource,
+    };
+    let (records, start, end) = completed_tool_call("file text");
+    let session = records[0].session_id;
+    let EventPayload::ToolCallStarted { start: call } = &start.payload else {
+        unreachable!();
+    };
+    let delivery = EventPayload::ScopedAgentMdLoaded {
+        after_tool: call.tool_call_id,
+        delivery: Box::new(
+            ScopedAgentMdDelivery::full(
+                ScopedAgentMdSource {
+                    attachment: AttachmentName::new("local").unwrap(),
+                    workspace: AgentMdWorkspace {
+                        machine: "machine".into(),
+                        workspace: "/work".into(),
+                    },
+                    path: SafeDisplayText::new("src/AGENTS.md").unwrap(),
+                },
+                "workspace instructions".into(),
+            )
+            .unwrap(),
+        ),
+    };
+    let origin = || EventOrigin::new("engine:test").unwrap();
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("events.jsonl");
+    let log =
+        EventLog::create(path.clone(), session, origin(), records[0].payload.clone()).unwrap();
+    for record in &records[1..] {
+        log.append(record.run_id, origin(), record.payload.clone())
+            .unwrap();
+    }
+    assert!(
+        log.append(start.run_id, origin(), delivery.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("no tool call anchor")
+    );
+    log.append(start.run_id, origin(), start.payload).unwrap();
+    assert!(
+        log.append(end.run_id, origin(), delivery.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("earlier tool result")
+    );
+    let terminal = log.append(end.run_id, origin(), end.payload).unwrap();
+    let scoped = log.append(end.run_id, origin(), delivery.clone()).unwrap();
+    drop(log);
+
+    let reopened = EventLog::open(path, session).unwrap();
+    assert!(reopened.diagnostics().is_empty());
+    assert_eq!(reopened.events().last().unwrap().payload, delivery);
+    for (through, kept) in [(terminal.seq, false), (scoped.seq, true)] {
+        let child = SessionId::new_v7();
+        let prefix = reopened.read_fork_prefix(child, through).unwrap();
+        let authority = WriteAuthority::new();
+        let fork = EventLog::fork_buffered(
+            directory.path().join(child.to_string()),
+            prefix,
+            authority.capability(),
+        );
+        assert_eq!(
+            fork.events().iter().any(|event| event.payload == delivery),
+            kept
+        );
+    }
+}
+
 /// History format 2: a tool result's output over 8 KiB is stored in the
 /// tree's `blobs/`, the record keeping its head, length, and digest, and
 /// every open reads it back whole. A blob that is gone makes its record

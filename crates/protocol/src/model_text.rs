@@ -141,6 +141,46 @@ pub fn agent_md_turn(loaded: &[AgentMdSource<'_>]) -> String {
     format!("{AGENT_MD_PREAMBLE}\n\n{files}\n\n{AGENT_MD_FOOTNOTE}\n</system-reminder>")
 }
 
+/// A scoped instruction whose body is either here or already visible at
+/// the indicated source in this very model context.
+pub struct ScopedAgentMdView<'a> {
+    pub delivery: &'a crate::ScopedAgentMdDelivery,
+    pub already_visible: Option<&'a crate::ScopedAgentMdSource>,
+}
+
+/// A separate reminder after a native tool round, never part of tool output.
+/// An unresolved reference does not render a reminder.
+#[must_use]
+pub fn scoped_agent_md_reminder(visible: &[ScopedAgentMdView<'_>]) -> Option<String> {
+    let attrs = |source: &crate::ScopedAgentMdSource| {
+        format!(
+            "from=\"{}\" runtime=\"{}\" machine=\"{}\" workspace=\"{}\"",
+            escape_attribute(source.path.as_str()),
+            escape_attribute(source.attachment.as_str()),
+            escape_attribute(&source.workspace.machine),
+            escape_attribute(&source.workspace.workspace),
+        )
+    };
+    let blocks = visible.iter().filter_map(|view| {
+        let delivery = view.delivery;
+        let scope = attrs(&delivery.source);
+        let digest = &delivery.sha256;
+        if let Some(already_visible) = view.already_visible {
+            let previous = attrs(already_visible);
+            Some(format!("<instructions {scope} sha256=\"{digest}\">\nUse the identical body already shown at <source {previous} sha256=\"{digest}\"/>.\n</instructions>"))
+        } else {
+            delivery.content.as_ref().map(|body| format!(
+                "<contents {scope} sha256=\"{digest}\">\n{}\n</contents>",
+                escape_xml_text(body)
+            ))
+        }
+    }).collect::<Vec<_>>();
+    (!blocks.is_empty()).then(|| format!(
+        "<system-reminder>\n# Scoped AGENTS.md\nApply each file only within its directory tree on the identified machine and workspace. More specific instructions follow broader ones.\n\n{}\n</system-reminder>",
+        blocks.join("\n\n")
+    ))
+}
+
 /// `value` as an attribute of the elements the model reads: `&`, `"`,
 /// `<`, and `>` escaped, nothing else.
 #[must_use]

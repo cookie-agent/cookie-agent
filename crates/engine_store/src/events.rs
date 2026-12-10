@@ -1660,6 +1660,7 @@ pub fn syncs_on_append(payload: &EventPayload) -> bool {
         EventPayload::SkillLoaded { .. }
         | EventPayload::SkillInvocationNoted { .. }
         | EventPayload::AgentMdLoaded { .. }
+        | EventPayload::ScopedAgentMdLoaded { .. }
         | EventPayload::MemoryLoaded { .. }
         | EventPayload::MemoryChanged { .. }
         | EventPayload::Diagnostic { .. }
@@ -6180,6 +6181,20 @@ fn validate_record(
                 .is_some()
             {
                 return corrupt(path, "tool call has more than one terminal event");
+            }
+        }
+        EventPayload::ScopedAgentMdLoaded { after_tool, .. } if strict => {
+            let Some((run_id, _)) = tool_starts.get(after_tool) else {
+                return corrupt(path, "scoped instructions have no tool call anchor");
+            };
+            if record.run_id != Some(*run_id)
+                || !terminated_tools.contains_key(after_tool)
+                || taint.tool_terminal_before(*after_tool, record.seq)
+            {
+                return corrupt(
+                    path,
+                    "scoped instructions need an earlier tool result in the same run",
+                );
             }
         }
         EventPayload::ToolOutputElided { tool_call_id, .. } => {

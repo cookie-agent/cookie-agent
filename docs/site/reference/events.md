@@ -252,6 +252,7 @@ never stored.
 | `elicitation_resolved` | state | run | How the question was answered: accept, decline, or cancel, by whom, and an accepted form's values |
 | `delegated_attachments_added` | state | runless | The attachments a root's subagent brought that the root did not record yet ([delegated attachments](#delegated-attachments)) |
 | `agent_md_loaded` | state | run | The root `AGENTS.md` context of the daemon user, a project, or one workspace |
+| `scoped_agent_md_loaded` | state | run | Directory instructions or a reference to an already-visible body, after a native tool round |
 | `memory_loaded` | state | run | The [memory snapshot](#memory-snapshots) the model sees from this run on |
 | `memory_changed` | audit | run | A model's memory tool saved, edited, or deleted a memory. Only daemons before 2026-10-24 record it: the memory tool's own row now shows the change, and a client folds this event into the call it follows (a line of its own only when it follows none). Queued for removal at the next major |
 | `diagnostic` | audit | either | A notice about the engine, a plugin, or a runtime |
@@ -518,6 +519,18 @@ that order, replayed from the latest run or its fresh checkpoint.
 A checkpoint without `context_fresh` pins that turn alongside
 loaded skill bodies. See
 [System Prompt Composition](system-prompt.md#agentsmd-context-turn).
+
+`scoped_agent_md_loaded` (client 3.5.0, plugin 3.4.0) is a separate state
+record. `after_tool` names the result's tool call in the same run. Its
+`delivery.source` carries `attachment`, `machine`, `workspace` (canonical
+path), and `path` (the workspace-relative `AGENTS.md` path below the root).
+The machine, workspace, and relative path identify the scope; the attachment
+identifies the supplier. `delivery.sha256` is the digest of the exact file
+bytes. `delivery.content` is the full UTF-8 text, or is omitted for a reference.
+Native root replay places these records after all results of the tool round.
+It ignores a record with no visible result, and a reference without a full
+body visible in the active context. Checkpoints do not pin scoped deliveries.
+The daemon does not yet emit these records during tool execution.
 
 ### Memory snapshots
 

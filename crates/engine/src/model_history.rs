@@ -11,9 +11,10 @@ use cookie_agent_protocol::{
     EventPayload, FrozenModelBinding, ModelFinishReason, ModelSelection, NativeContextScope,
     NativeReplayArtifact, Open, PersistedAssistantPart, PersistedContentValue, PersistedFilePart,
     PersistedFileSource, PersistedModelTurn, PersistedToolContent, PersistedToolResult,
-    ReplayDecision, ReplayDisposition, ResolvedModelRef, SafeCode, SafeErrorMessage, SessionId,
-    Sha256Digest, StoredEvent, ToolAttachment, ToolCallId, ToolEmittedContent, ToolEmittedMessage,
-    ToolEmittedMessageRole, ToolTerminationOutcome, Usage, UserContent, UserContentPart,
+    ReplayDecision, ReplayDisposition, ResolvedModelRef, SafeCode, SafeErrorMessage,
+    ScopedAgentMdDelivery, SessionId, Sha256Digest, StoredEvent, ToolAttachment, ToolCallId,
+    ToolEmittedContent, ToolEmittedMessage, ToolEmittedMessageRole, ToolTerminationOutcome, Usage,
+    UserContent, UserContentPart,
 };
 use oven_sdk::{
     AdapterId, AssistantMessage, AssistantPart, CompletedTurn, ContentValue, CustomPart, FilePart,
@@ -29,6 +30,7 @@ use thiserror::Error;
 use crate::{ArtifactRouter, SessionArtifacts, goal_projection::GoalProducerProjection};
 
 mod acp;
+mod scoped_agent_md;
 
 /// Whether the outgoing ACP conversation recorded completing a compaction,
 /// but does not have a usable marker for native replay.
@@ -337,6 +339,7 @@ struct CallRecord<'a> {
     engine_call_id: Option<ToolCallId>,
     result: Option<ToolResultPart>,
     additional_messages: &'a [ToolEmittedMessage],
+    scoped_instructions: Vec<(u64, &'a ScopedAgentMdDelivery)>,
     in_stream_result: bool,
 }
 
@@ -1331,6 +1334,20 @@ fn assemble_history_with_replay(
         None => latest_memory_turn(context_events),
     };
     let tail = CheckpointTail::of(context_events);
+    // Scoped deliveries are never pinned; even the kept conversation tail
+    // of a checkpoint does not make earlier bodies visible for references.
+    let scoped_floor = tail.checkpoint_seq.max(floors.pin);
+    let native_context = binding.selection.model.provider_id().as_str() != ACP_MODEL_PROVIDER;
+    let native_root_scope = native_context
+        && !context_events.iter().any(|event| {
+            matches!(
+                event.payload,
+                EventPayload::SessionCreated {
+                    origin: cookie_agent_protocol::SessionOrigin::Delegated { .. },
+                    ..
+                }
+            )
+        });
     let mut logical = Vec::<LogicalTurn<'_>>::new();
     let mut submitted = HashMap::<u64, &UserContent>::new();
     let mut pending_model_calls = HashMap::<
@@ -1516,6 +1533,7 @@ fn assemble_history_with_replay(
                             engine_call_id: None,
                             result: None,
                             additional_messages: &[],
+                            scoped_instructions: Vec::new(),
                             in_stream_result,
                         });
                         // A call that never gets its result is dropped.
@@ -1568,6 +1586,21 @@ fn assemble_history_with_replay(
                     };
                     assistant.calls[call_index].engine_call_id = Some(start.tool_call_id);
                     engine_calls.insert((run_id, start.tool_call_id), (logical_index, call_index));
+                }
+            }
+            EventPayload::ScopedAgentMdLoaded {
+                after_tool,
+                delivery,
+            } if native_root_scope && scoped_floor.is_none_or(|floor| envelope.seq > floor) => {
+                if let Some(run_id) = envelope.run_id
+                    && let Some(&(logical_index, call_index)) =
+                        engine_calls.get(&(run_id, *after_tool))
+                    && let LogicalTurn::Assistant(assistant) = &mut logical[logical_index]
+                    && assistant.calls[call_index].result.is_some()
+                {
+                    assistant.calls[call_index]
+                        .scoped_instructions
+                        .push((envelope.seq, delivery));
                 }
             }
             EventPayload::ToolCallTerminated { termination }
@@ -1712,6 +1745,7 @@ fn assemble_history_with_replay(
     );
     let mut replay_decisions = Vec::new();
     let mut assistant_prefixes = Vec::new();
+    let mut scoped = scoped_agent_md::VisibleScopedAgentMd::default();
     for turn in logical {
         match turn {
             LogicalTurn::System(text) => {
@@ -1850,7 +1884,11 @@ fn assemble_history_with_replay(
                 let mut results = assistant
                     .calls
                     .into_iter()
-                    .filter_map(|call| call.result.map(|result| (result, call.additional_messages)))
+                    .filter_map(|call| {
+                        call.result.map(|result| {
+                            (result, call.additional_messages, call.scoped_instructions)
+                        })
+                    })
                     .collect::<Vec<_>>();
                 if !results.is_empty() {
                     if !has_content {
@@ -1870,23 +1908,33 @@ fn assemble_history_with_replay(
                             _ => None,
                         })
                         .collect::<HashMap<_, _>>();
-                    results.sort_by_key(|(result, _)| {
+                    results.sort_by_key(|(result, _, _)| {
                         call_order
                             .get(result.tool_call_id.as_str())
                             .copied()
                             .unwrap_or(usize::MAX)
                     });
                     let mut additional_messages = Vec::new();
+                    let mut scoped_instructions = Vec::new();
                     let results = results
                         .into_iter()
-                        .map(|(result, messages)| {
+                        .map(|(result, messages, instructions)| {
                             additional_messages.extend(messages);
+                            scoped_instructions.extend(instructions);
                             result
                         })
                         .collect();
                     history.push(HistoryTurn::tool(ToolMessage::new(results)));
                     for message in additional_messages {
                         append_tool_emitted_message(&mut history, message, store)?;
+                    }
+                    scoped_instructions.sort_unstable_by_key(|(seq, _)| *seq);
+                    if let Some(reminder) = scoped.reminder(
+                        scoped_instructions
+                            .into_iter()
+                            .map(|(_, delivery)| delivery),
+                    ) {
+                        history.push(HistoryTurn::user(user_text(&reminder)));
                     }
                 }
                 // A turn an interrupt cut off is annotated right after it is

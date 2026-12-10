@@ -1263,6 +1263,51 @@ fn an_epoch_reads_agents_md_afresh_where_the_render_kept_the_first() {
     assert!(differed > 0, "an epoch came after the second AGENTS.md");
 }
 
+#[test]
+fn scoped_agent_md_is_not_sent_to_approval_reviewers() {
+    use cookie_agent_protocol::{
+        AgentMdWorkspace, AttachmentName, SafeDisplayText, ScopedAgentMdDelivery,
+        ScopedAgentMdSource,
+    };
+    let mut log = Log::new();
+    let run = RunId::new_v7();
+    log.agents_md(run, "Root instructions are visible.");
+    log.user(run, "client:tui", "Format the code.");
+    let read = log.call(run, "read", json!({"path":"src/main.rs"}));
+    log.end(run, read, ToolTerminationOutcome::Completed, "");
+    log.push(
+        Some(run),
+        Some("engine:agent-md"),
+        Event::ScopedAgentMdLoaded {
+            after_tool: read,
+            delivery: Box::new(
+                ScopedAgentMdDelivery::full(
+                    ScopedAgentMdSource {
+                        attachment: AttachmentName::new("local").unwrap(),
+                        workspace: AgentMdWorkspace {
+                            machine: "labpc".into(),
+                            workspace: "/work".into(),
+                        },
+                        path: SafeDisplayText::new("src/AGENTS.md").unwrap(),
+                    },
+                    "Scoped bytes must not be authority for this review.".into(),
+                )
+                .unwrap(),
+            ),
+        },
+    );
+    let bash = log.call(run, "bash", json!({"command":"format"}));
+    let approval = log.request(run, bash, PermissionAction::BASH);
+    let review = render(&log.events, None, approval, ROOMY).unwrap();
+    assert!(review.request.contains("Root instructions are visible."));
+    assert!(
+        !review
+            .request
+            .contains("Scoped bytes must not be authority")
+    );
+    assert!(!review.request.contains("src/AGENTS.md"));
+}
+
 /// Concurrent reviews of one session take its gate in any order. A review whose
 /// cut is before the cut of the turn recorded while it waited reads nothing new
 /// and records that later cut, so the next review reads on from it rather than

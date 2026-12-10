@@ -3583,6 +3583,28 @@
           "type": "object"
         },
         {
+          "description": "Scoped native instructions, delivered separately after the tool\nresults of the round containing `after_tool`. The anchor lives in\nthe same run and must already have a terminal result.",
+          "properties": {
+            "after_tool": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "delivery": {
+              "$ref": "#/$defs/ScopedAgentMdDelivery"
+            },
+            "type": {
+              "const": "scoped_agent_md_loaded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "after_tool",
+            "delivery"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The memory snapshot the session's model sees from this run on\n(`docs/site/specs/memory.md` section 7). An empty snapshot records\nthat memory is no longer available.",
           "properties": {
             "agent": {
@@ -10255,6 +10277,62 @@
       "required": [
         "code",
         "message"
+      ],
+      "type": "object"
+    },
+    "ScopedAgentMdDelivery": {
+      "description": "The instructions visible after a native tool round. With `content`, a\nfull delivery records the exact UTF-8 bytes; without it, the digest refers\nonly to a full delivery already visible in this model context.",
+      "properties": {
+        "content": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ScopedAgentMdSource"
+        }
+      },
+      "required": [
+        "source",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ScopedAgentMdSource": {
+      "description": "Provenance of instructions under a directory of a coding workspace.\nThe attachment identifies the supplier, not the scope: the machine,\ncanonical workspace, and relative instruction path identify the scope.",
+      "properties": {
+        "attachment": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Control-free bounded presentation text.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+          "type": "string"
+        },
+        "workspace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attachment",
+        "machine",
+        "workspace",
+        "path"
       ],
       "type": "object"
     },

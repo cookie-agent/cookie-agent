@@ -3632,3 +3632,272 @@ fn in_place_additions_fold_into_a_fresh_checkpoints_top_turns() {
     assert!(turns[1].contains("lab machine rules"), "{turns:#?}");
     assert!(encoded.contains("tail user") && encoded.contains("after the attach"));
 }
+
+fn scoped_agent_md_round(
+    binding: &FrozenModelBinding,
+    run: RunId,
+    seq: u64,
+    deliveries: Vec<cookie_agent_protocol::ScopedAgentMdDelivery>,
+) -> Vec<StoredEvent> {
+    let parts = (0..deliveries.len())
+        .map(|index| PersistedAssistantPart::ToolCall {
+            id: ModelCallId::new(format!("read-{seq}-{index}")).unwrap(),
+            provider_item_id: None,
+            name: SafeCode::new("read").unwrap(),
+            input: serde_json::json!({"path":"src/main.rs"}),
+            raw_input: None,
+            metadata: None,
+        })
+        .collect();
+    let mut events = vec![event(
+        seq,
+        run,
+        EventPayload::ModelTurnCommitted {
+            attempt_id: cookie_agent_protocol::AttemptId::new_v7(),
+            model_turn_seq: seq,
+            resolved_model: wire_model(binding),
+            input_through_seq: seq - 1,
+            turn: PersistedModelTurn {
+                content: parts,
+                provider_options: BTreeMap::new(),
+                finish_reason: ModelFinishReason::ToolCalls,
+                usage: Usage::default(),
+                response_metadata: BTreeMap::new(),
+                provider_metadata: BTreeMap::new(),
+                native_replay: None,
+            },
+            warnings: Vec::new(),
+            prefix_fingerprint: None,
+        },
+    )];
+    for (index, delivery) in deliveries.into_iter().enumerate() {
+        let call = ToolCallId::new_v7();
+        let owner = AssistantToolCallRef {
+            model_turn_seq: seq,
+            content_index: index.try_into().unwrap(),
+            model_call_id: ModelCallId::new(format!("read-{seq}-{index}")).unwrap(),
+            provider_item_id: None,
+        };
+        for payload in [
+            EventPayload::ToolCallStarted {
+                start: ToolCallStart {
+                    background: false,
+                    output: Default::default(),
+                    tool_call_id: call,
+                    owner: owner.clone(),
+                    presentation: crate::test_support::base_presentation(
+                        PreparedPresentation::new(
+                            SafeDisplayText::new("Read src/main.rs").unwrap(),
+                            None,
+                        ),
+                    ),
+                    operation_fingerprint: OperationFingerprint::from_prepared_operation(
+                        &operation(),
+                    ),
+                },
+            },
+            EventPayload::ToolCallTerminated {
+                termination: ToolCallTermination {
+                    tool_call_id: call,
+                    owner,
+                    outcome: ToolTerminationOutcome::Completed,
+                    result: Some(PersistedToolResult {
+                        display: Vec::new(),
+                        background: None,
+                        retained_output: None,
+                        title: SafeDisplayText::new("Read src/main.rs").unwrap(),
+                        output: "file result".into(),
+                        metadata: serde_json::json!({}),
+                        attachments: Vec::new(),
+                        additional_messages: Vec::new(),
+                        loaded_tools: Vec::new(),
+                    }),
+                    error: None,
+                    presentation: None,
+                },
+            },
+            EventPayload::ScopedAgentMdLoaded {
+                after_tool: call,
+                delivery: Box::new(delivery),
+            },
+        ] {
+            events.push(event(
+                seq + u64::try_from(events.len()).unwrap(),
+                run,
+                payload,
+            ));
+        }
+    }
+    events
+}
+
+fn scoped_agent_md_file(
+    attachment: &str,
+    machine: &str,
+    workspace: &str,
+    body: &str,
+) -> cookie_agent_protocol::ScopedAgentMdDelivery {
+    use cookie_agent_protocol::{
+        AgentMdWorkspace, AttachmentName, ScopedAgentMdDelivery, ScopedAgentMdSource,
+    };
+    ScopedAgentMdDelivery::full(
+        ScopedAgentMdSource {
+            attachment: AttachmentName::new(attachment).unwrap(),
+            workspace: AgentMdWorkspace {
+                machine: machine.into(),
+                workspace: workspace.into(),
+            },
+            path: SafeDisplayText::new("src/AGENTS.md").unwrap(),
+        },
+        body.into(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn scoped_agent_md_replays_after_all_parallel_results_and_separates_scope_from_body() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = crate::ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
+    let binding = binding();
+    let run = RunId::new_v7();
+    let a = scoped_agent_md_file("one", "machine-a", "/root", "unique instructions\r\n");
+    let mut b = scoped_agent_md_file("two", "machine-b", "/root", "unique instructions\r\n");
+    b.content = None;
+    let alias = scoped_agent_md_file("alias", "machine-b", "/root", "unique instructions\r\n");
+    let elsewhere = scoped_agent_md_file("two", "machine-b", "/elsewhere", "unique instructions\n");
+    assert_ne!(a.sha256, elsewhere.sha256);
+    let mut events = scoped_agent_md_round(&binding, run, 1, vec![a, b]);
+    events.extend(scoped_agent_md_round(
+        &binding,
+        run,
+        8,
+        vec![alias, elsewhere],
+    ));
+    let history = assemble_full_history(&events, &store, &binding, "system").unwrap();
+    let rounds: Vec<_> = history
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [HistoryTurn::Tool(results), reminder @ HistoryTurn::User(_)] => {
+                Some((&results.results, serde_json::to_string(reminder).unwrap()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rounds.len(), 2);
+    assert_eq!(rounds[0].0.len(), 2);
+    assert_eq!(rounds[0].1.matches("unique instructions").count(), 1);
+    assert!(rounds[0].1.contains("machine-a"));
+    assert!(rounds[0].1.contains("machine-b"));
+    assert_eq!(rounds[1].1.matches("unique instructions").count(), 1);
+    assert!(rounds[1].1.contains("/elsewhere"));
+    assert!(!rounds[1].1.contains("alias"));
+    oven_sdk::Request::new(history)
+        .validate_for(&binding.descriptor.capabilities)
+        .unwrap();
+}
+
+#[test]
+fn scoped_agent_md_is_not_replayed_to_acp_or_delegated_models() {
+    use cookie_agent_protocol::{AgentId, InvocationId, SessionOrigin, acp_model_selection};
+    let directory = tempfile::tempdir().unwrap();
+    let store = crate::ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
+    let binding = binding();
+    let run = RunId::new_v7();
+    let file = scoped_agent_md_file("one", "machine-a", "/root", "native scoped body");
+    let mut events = scoped_agent_md_round(&binding, run, 2, vec![file]);
+    let assert_scope = |events: &[StoredEvent], binding, visible| {
+        let text = turn_texts(&assemble_full_history(events, &store, binding, "system").unwrap())
+            .join("\n");
+        assert!(text.contains("file result"));
+        assert_eq!(text.contains("native scoped body"), visible);
+    };
+    assert_scope(&events, &binding, true);
+    let mut acp = binding.clone();
+    acp.selection = acp_model_selection(&AgentId::new("test").unwrap());
+    assert_scope(&events, &acp, false);
+
+    let mut created = event(
+        1,
+        run,
+        EventPayload::SessionCreated {
+            cron: None,
+            webhook: None,
+            history_format: cookie_agent_protocol::HISTORY_FORMAT,
+            short_id: "test_00000000".into(),
+            origin: SessionOrigin::Delegated {
+                root_session_id: SessionId::new_v7(),
+                parent_session_id: SessionId::new_v7(),
+                parent_run_id: RunId::new_v7(),
+                parent_tool_call_id: ToolCallId::new_v7(),
+                invocation_id: InvocationId::new_v7(),
+                depth: 1,
+            },
+            cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
+            creation_selection: crate::test_support::run_selection("test"),
+            revisions: run_started_revisions(&binding),
+            creation_agent: Box::new(crate::test_support::agent_snapshot(
+                "test",
+                cookie_agent_protocol::AgentMode::Primary,
+            )),
+        },
+    );
+    created.run_id = None;
+    events.insert(0, created);
+    assert_scope(&events, &binding, false);
+}
+
+#[test]
+fn scoped_agent_md_does_not_resolve_references_to_cut_or_unanchored_bodies() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = crate::ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
+    let binding = binding();
+    let run = RunId::new_v7();
+    let old = scoped_agent_md_file("one", "machine-a", "/root", "verbatim scoped bytes");
+    let mut reference = scoped_agent_md_file("two", "machine-b", "/root", "verbatim scoped bytes");
+    reference.content = None;
+    let old_round = scoped_agent_md_round(&binding, run, 1, vec![old.clone()]);
+    let reference_round = scoped_agent_md_round(&binding, run, 6, vec![reference]);
+    let assert_no_scopes = |events| {
+        let history = assemble_model_context(events, &store, &binding, "system")
+            .unwrap()
+            .history;
+        assert!(
+            turn_texts(&history)
+                .iter()
+                .all(|turn| !turn.contains("src/AGENTS.md"))
+        );
+    };
+    let mut orphaned = vec![old_round[3].clone()];
+    orphaned.extend(reference_round.clone());
+    assert_no_scopes(&orphaned);
+
+    let mut events = old_round;
+    events.push(event(
+        5,
+        run,
+        EventPayload::ContextCheckpointCommitted {
+            commit: summary_commit("previous activity", 1, 4, Some(1), None),
+        },
+    ));
+    events.extend(reference_round);
+    assert_no_scopes(&events);
+
+    // Reconstructing from the same prefix after restart gives no visible body;
+    // the first valid full delivery after the cut must show it again.
+    events.extend(scoped_agent_md_round(
+        &binding,
+        RunId::new_v7(),
+        10,
+        vec![old],
+    ));
+    let history = assemble_model_context(&events, &store, &binding, "system")
+        .unwrap()
+        .history;
+    assert_eq!(
+        turn_texts(&history)
+            .join("\n")
+            .matches("verbatim scoped bytes")
+            .count(),
+        1
+    );
+}

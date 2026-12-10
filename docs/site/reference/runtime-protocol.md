@@ -11,7 +11,7 @@ local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
 The current runtime protocol version is `1.23.0`. The plugin protocol
-(`3.3.0`) versions its event stream separately.
+(`3.4.0`) versions its event stream separately.
 
 The wire types live in the Apache-2.0 protocol crate's
 `cookie_agent_protocol::runtime_protocol` and the JSON-RPC peer both ends run
@@ -716,8 +716,9 @@ handle cannot supply context.
 
 The shared `tool/prepare` schemas carry the optional fields in plugin protocol
 3.3.0 too, but plugins do not get `tool/context`. The current daemon does not
-opt in: authorization, mutation holds, and durable delivery still need to
-land before this becomes a native feature. ACP bridge traffic is unchanged.
+opt in: it can replay durable deliveries but does not yet authorize and fetch
+candidates, hold mutations, or emit those deliveries. ACP bridge traffic is
+unchanged.
 
 ### `tool/revalidate`, `tool/release`
 
