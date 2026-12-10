@@ -1306,12 +1306,12 @@ async fn a_reopened_session_waits_for_the_unsubscribe_before_it() {
 
 #[tokio::test]
 async fn a_replacement_session_tail_forwards_after_the_tail_it_replaces() {
-    async fn next_gap(outbound: &mut mpsc::Receiver<String>) -> u64 {
-        let text = tokio::time::timeout(Duration::from_secs(2), outbound.recv())
+    async fn next_gap(outbound: &mut mpsc::Receiver<OutboundFrame>) -> u64 {
+        let frame = tokio::time::timeout(Duration::from_secs(2), outbound.recv())
             .await
             .expect("notification in time")
             .expect("connection open");
-        let value: Value = serde_json::from_str(&text).expect("JSON notification");
+        let value: Value = serde_json::from_str(&frame.text).expect("JSON notification");
         assert_eq!(value["method"], "event.subscription");
         value["params"]["last_delivered_seq"]
             .as_u64()
@@ -1571,7 +1571,96 @@ async fn shutting_down_sends_what_is_queued_then_closes() {
     assert!(connection.closed().await);
 }
 
+#[tokio::test(start_paused = true)]
+async fn shutting_down_bounds_a_pending_transport_write() {
+    struct StalledWrite {
+        channel: ChannelTransport,
+        write_started: Option<tokio::sync::oneshot::Sender<()>>,
+        first: bool,
+    }
+
+    #[async_trait]
+    impl Transport for StalledWrite {
+        async fn send(&mut self, frame: MessageFrame) -> Result<(), TransportError> {
+            if std::mem::take(&mut self.first) {
+                return self.channel.send(frame).await;
+            }
+            self.write_started.take().unwrap().send(()).unwrap();
+            std::future::pending().await
+        }
+
+        async fn recv(&mut self) -> Result<Option<MessageFrame>, TransportError> {
+            self.channel.recv().await
+        }
+    }
+
+    let (requests, incoming) = mpsc::unbounded_channel();
+    let (outgoing, frames) = mpsc::unbounded_channel();
+    let (write_started, pending_write) = tokio::sync::oneshot::channel();
+    let shutdown = CancellationToken::new();
+    let served = tokio::spawn(serve(
+        Arc::new(StubServer::default()),
+        StalledWrite {
+            channel: ChannelTransport { incoming, outgoing },
+            write_started: Some(write_started),
+            first: true,
+        },
+        shutdown.clone(),
+        Authentication::Authenticated,
+    ));
+    let mut connection = Connection { requests, frames };
+    connection.send(0, "handshake", hello(None));
+    assert_eq!(connection.next().await["id"], 0);
+    connection.send(1, "session.list", json!({}));
+    tokio::time::timeout(Duration::from_secs(2), pending_write)
+        .await
+        .expect("response write begins")
+        .expect("transport is open");
+
+    shutdown.cancel();
+    tokio::task::yield_now().await;
+    assert!(
+        !served.is_finished(),
+        "the pending write gets a grace period"
+    );
+    tokio::time::timeout(SHUTDOWN_GRACE + Duration::from_millis(100), served)
+        .await
+        .expect("the pending write does not block shutdown")
+        .expect("serve does not panic")
+        .expect("shutdown is clean");
+    assert!(connection.closed().await);
+}
+
 mod startup;
+
+#[tokio::test]
+async fn cancelling_a_sender_waiting_for_a_frame_slot_returns_its_bytes() {
+    let (notifications, mut receiver) = mpsc::channel(1);
+    let queued = OutboundBytes::new(10);
+    let context = ServerContext::with_queue_bytes(
+        notifications,
+        queued.clone(),
+        CancellationToken::new(),
+        None,
+    );
+    let original = queued.room.available_permits();
+    context.queue("1234".to_owned()).await.unwrap();
+    assert_eq!(queued.room.available_permits(), original - 4);
+
+    {
+        let waiting = std::pin::pin!(context.queue("abc".to_owned()));
+        assert!(futures_util::poll!(waiting).is_pending());
+        // It got its bytes; only the frame slot is keeping it pending.
+        assert_eq!(queued.room.available_permits(), original - 4 - 3);
+    }
+    assert_eq!(queued.room.available_permits(), original - 4);
+
+    let frame = receiver.try_recv().unwrap();
+    assert_eq!(frame.text, "1234");
+    drop(frame);
+    assert!(receiver.try_recv().is_err());
+    assert_eq!(queued.room.available_permits(), original);
+}
 
 #[tokio::test]
 async fn a_full_queue_in_bytes_makes_a_sender_wait_until_a_frame_is_written() {
@@ -1585,18 +1674,25 @@ async fn a_full_queue_in_bytes_makes_a_sender_wait_until_a_frame_is_written() {
     );
     context.queue("12345678".to_owned()).await.unwrap();
 
-    let waiting = tokio::spawn({
-        let context = context.clone();
-        async move { context.queue("abcdef".to_owned()).await }
-    });
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert!(!waiting.is_finished(), "no room for it yet");
-    assert_eq!(receiver.try_recv().as_deref(), Ok("12345678"));
+    let mut waiting = std::pin::pin!(context.queue("abcdef".to_owned()));
+    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+    let frame = receiver.try_recv().unwrap();
+    assert_eq!(frame.text, "12345678");
+    assert!(futures_util::poll!(waiting.as_mut()).is_pending());
     assert!(receiver.try_recv().is_err(), "it has not been queued");
 
-    queued.give_back("12345678");
-    waiting.await.unwrap().unwrap();
-    assert_eq!(receiver.recv().await.as_deref(), Some("abcdef"));
+    let (_, incoming) = mpsc::unbounded_channel();
+    let (outgoing, mut written) = mpsc::unbounded_channel();
+    frame
+        .send(&mut ChannelTransport { incoming, outgoing })
+        .await
+        .unwrap();
+    assert_eq!(written.try_recv().unwrap().into_text().unwrap(), "12345678");
+    tokio::time::timeout(Duration::from_secs(1), waiting)
+        .await
+        .expect("the write frees enough room")
+        .unwrap();
+    assert_eq!(receiver.try_recv().unwrap().text, "abcdef");
 }
 
 #[tokio::test]
@@ -1611,8 +1707,11 @@ async fn a_frame_larger_than_the_queue_goes_when_it_is_empty() {
     );
     let huge = "x".repeat(1000);
     context.queue(huge.clone()).await.unwrap();
-    assert_eq!(receiver.recv().await.as_ref(), Some(&huge));
-    queued.give_back(&huge);
+    let frame = receiver.try_recv().unwrap();
+    assert_eq!(frame.text, huge);
+    assert_eq!(queued.room.available_permits(), 0);
+    drop(frame);
+    assert_eq!(queued.room.available_permits(), 10);
     context.queue("next".to_owned()).await.unwrap();
-    assert_eq!(receiver.recv().await.as_deref(), Some("next"));
+    assert_eq!(receiver.try_recv().unwrap().text, "next");
 }

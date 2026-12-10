@@ -33,13 +33,13 @@ pub use client::{
 pub use daemon_url::{
     WebSocketUrlError, runtime_dial_in_url, validate_page_websocket_url, validate_websocket_url,
 };
-#[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
-pub use server::test_server_context;
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::{
     AUTHENTICATION_DEADLINE, About, Authentication, ConnectionGuard, ServerContext, ServerFault,
     ServerProtocol, Startup, serve, serve_starting,
 };
+#[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+pub use server::{TestServerNotifications, test_server_context};
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 pub use websocket::{
     CONNECT_TIMEOUT, DIAL_IN_DEAD_AFTER, DIAL_IN_PING_AFTER, DialInError, WebSocketTransport,

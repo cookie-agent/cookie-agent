@@ -9,7 +9,7 @@ use std::{
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroize as _;
 
@@ -63,7 +63,7 @@ pub struct ServerContext {
     /// The client's protocol version, from the handshake.
     client_version: Arc<std::sync::OnceLock<cookie_agent_protocol::SemVer>>,
     /// Serialized frames, written to the transport in queue order.
-    notifications: mpsc::Sender<String>,
+    notifications: mpsc::Sender<OutboundFrame>,
     /// The room left in the queue in bytes.
     queued: OutboundBytes,
     shutdown: CancellationToken,
@@ -77,8 +77,25 @@ pub struct ServerContext {
     guard: Option<Arc<dyn ConnectionGuard>>,
 }
 
-/// A budget of bytes for a connection's queue: what a frame takes as it is
-/// queued comes back once it is written.
+/// A serialized frame and its byte charge, held from enqueue through the
+/// transport write. Dropping either a waiting enqueue or a received frame
+/// that won't be sent returns its charge too.
+struct OutboundFrame {
+    text: String,
+    bytes: OwnedSemaphorePermit,
+}
+
+impl OutboundFrame {
+    async fn send<T: Transport>(self, transport: &mut T) -> Result<(), TransportError> {
+        let Self {
+            text,
+            bytes: _bytes,
+        } = self;
+        transport.send(MessageFrame::Text(text)).await
+    }
+}
+
+/// A budget of bytes for a connection's outbound frames.
 #[derive(Clone)]
 struct OutboundBytes {
     room: Arc<Semaphore>,
@@ -95,24 +112,19 @@ impl OutboundBytes {
 
     /// What `frame` takes of the budget: a frame larger than all of it takes
     /// all of it, and goes when the queue is empty.
-    fn cost(&self, frame: &str) -> u32 {
-        u32::try_from(frame.len().min(self.budget)).unwrap_or(u32::MAX)
-    }
-
-    async fn take(&self, frame: &str) {
-        if let Ok(permit) = self.room.acquire_many(self.cost(frame)).await {
-            permit.forget();
-        }
-    }
-
-    fn give_back(&self, frame: &str) {
-        self.room.add_permits(self.cost(frame) as usize);
+    async fn acquire(&self, frame: &str) -> OwnedSemaphorePermit {
+        let cost = u32::try_from(frame.len().min(self.budget)).unwrap_or(u32::MAX);
+        self.room
+            .clone()
+            .acquire_many_owned(cost)
+            .await
+            .expect("the outbound byte semaphore is never closed")
     }
 }
 
 impl ServerContext {
     fn new(
-        notifications: mpsc::Sender<String>,
+        notifications: mpsc::Sender<OutboundFrame>,
         shutdown: CancellationToken,
         guard: Option<Arc<dyn ConnectionGuard>>,
     ) -> Self {
@@ -125,7 +137,7 @@ impl ServerContext {
     }
 
     fn with_queue_bytes(
-        notifications: mpsc::Sender<String>,
+        notifications: mpsc::Sender<OutboundFrame>,
         queued: OutboundBytes,
         shutdown: CancellationToken,
         guard: Option<Arc<dyn ConnectionGuard>>,
@@ -285,15 +297,18 @@ impl ServerContext {
             }
         }
         tokio::select! {
-                    () = self.shutdown.cancelled() => Err(TransportError::Closed),
-        result = self.queue(notification) => result.map_err(|_| TransportError::Closed),
-                }
+            () = self.shutdown.cancelled() => Err(TransportError::Closed),
+            result = self.queue(notification) => result,
+        }
     }
 
-    /// Queues `frame` once the queue has room for it.
-    async fn queue(&self, frame: String) -> Result<(), mpsc::error::SendError<String>> {
-        self.queued.take(&frame).await;
-        self.notifications.send(frame).await
+    /// Queues `text` once the queue has room for it.
+    async fn queue(&self, text: String) -> Result<(), TransportError> {
+        let bytes = self.queued.acquire(&text).await;
+        self.notifications
+            .send(OutboundFrame { text, bytes })
+            .await
+            .map_err(|_| TransportError::Closed)
     }
 
     fn for_request(&self) -> (Self, CancellationToken) {
@@ -362,10 +377,22 @@ impl ServerContext {
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
+pub struct TestServerNotifications(mpsc::Receiver<OutboundFrame>);
+
+#[cfg(feature = "test-support")]
+impl TestServerNotifications {
+    /// Receives the next frame as text, releasing its queue charge.
+    pub async fn recv(&mut self) -> Option<String> {
+        self.0.recv().await.map(|frame| frame.text)
+    }
+}
+
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
 #[must_use]
-pub fn test_server_context() -> (ServerContext, mpsc::Receiver<String>) {
+pub fn test_server_context() -> (ServerContext, TestServerNotifications) {
     let (notifications, receiver) = mpsc::channel(OUTBOUND_QUEUE_CAPACITY);
-    // Its reader gives nothing back, so nothing limits what a test queues.
+    // Keep tests of server behavior bounded by frame count, not byte size.
     (
         ServerContext::with_queue_bytes(
             notifications,
@@ -373,7 +400,7 @@ pub fn test_server_context() -> (ServerContext, mpsc::Receiver<String>) {
             CancellationToken::new(),
             None,
         ),
-        receiver,
+        TestServerNotifications(receiver),
     )
 }
 
@@ -1749,8 +1776,31 @@ impl TailOrder {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 async fn serve_within<T, S>(
+    gate: Gate<S>,
+    transport: T,
+    shutdown: CancellationToken,
+    authentication: Authentication,
+    deadline: std::time::Duration,
+) -> Result<(), TransportError>
+where
+    T: Transport,
+    S: ServerProtocol,
+{
+    let connection = serve_connection(gate, transport, shutdown.clone(), authentication, deadline);
+    tokio::pin!(connection);
+    tokio::select! {
+        result = &mut connection => result,
+        () = shutdown.cancelled() => {
+            // A write may already be pending. Keep polling the same future so
+            // it can finish before draining, but count it against the grace.
+            tokio::time::timeout(SHUTDOWN_GRACE, connection).await.unwrap_or(Ok(()))
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+async fn serve_connection<T, S>(
     gate: Gate<S>,
     mut transport: T,
     shutdown: CancellationToken,
@@ -1952,18 +2002,13 @@ where
                 });
             }
             Some(frame) = outbound_rx.recv() => {
-                if !frame_passes(guard.as_deref(), &frame) {
-                    context.queued.give_back(&frame);
+                if !frame_passes(guard.as_deref(), &frame.text) {
                     continue;
                 }
-                let queued = context.queued.clone();
-                let cost = queued.cost(&frame);
                 // A notification queued as the client went away: the closed
                 // transport ends the connection as reading its end does, not
                 // as a failure.
-                let sent = transport.send(MessageFrame::Text(frame)).await;
-                queued.room.add_permits(cost as usize);
-                match sent {
+                match frame.send(&mut transport).await {
                     Err(TransportError::Closed) => return Ok(()),
                     result => result?,
                 }
@@ -1972,23 +2017,23 @@ where
     }
 }
 
-/// How long a connection the server shuts down gets to send what it has
-/// queued and finish its closing handshake.
+/// How long a connection gets at shutdown to finish any pending write,
+/// send what it has queued, and finish its closing handshake.
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Sends the replies and notifications already queued, then closes the
 /// transport in an orderly way, all within [`SHUTDOWN_GRACE`].
 async fn finish_and_close<T: Transport>(
     transport: &mut T,
-    outbound: &mut mpsc::Receiver<String>,
+    outbound: &mut mpsc::Receiver<OutboundFrame>,
     guard: Option<&dyn ConnectionGuard>,
 ) {
     let _ = tokio::time::timeout(SHUTDOWN_GRACE, async {
         while let Ok(frame) = outbound.try_recv() {
-            if !frame_passes(guard, &frame) {
+            if !frame_passes(guard, &frame.text) {
                 continue;
             }
-            if transport.send(MessageFrame::Text(frame)).await.is_err() {
+            if frame.send(transport).await.is_err() {
                 return;
             }
         }
