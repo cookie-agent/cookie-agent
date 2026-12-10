@@ -180,6 +180,11 @@ impl Workspace {
     /// session's are its agent's, or, before its agent session started,
     /// what it was created with.
     pub fn acp_options(self) -> Vec<AcpConfigOption> {
+        // The session can retain ACP options after the composer switches to
+        // a native agent. Those options do not apply to the native draft.
+        if !self.draft_is_acp() {
+            return Vec::new();
+        }
         let attached = self.agent_runtimes();
         let agent = self.draft_acp_agent();
         let host = self.agent_host();

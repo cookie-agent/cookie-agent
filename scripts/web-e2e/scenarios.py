@@ -7400,6 +7400,34 @@ def acp_agents(browser):
     close_sheet(browser)
     print("an ACP agent's approval offers its own options, and the agent gets the one chosen")
 
+    # Changing the composer to a native agent changes the mode picker before
+    # another turn, even though the session still has the ACP agent's options.
+    idle(browser)
+    mode_label = "return document.querySelector('#permission-mode').getAttribute('aria-label')"
+    acp_mode_label = browser.script(mode_label)
+    browser.click("#agent-chip")
+    primary = '#sheet [data-agent="primary"]'
+    browser.wait("the native agent", lambda: count(browser, primary) == 1)
+    browser.click(primary)
+    browser.wait("the native agent chip", lambda: "primary" in browser.text("#agent-chip"))
+    browser.wait("the native permission chip", lambda: browser.script(mode_label) != acp_mode_label)
+    browser.click("#permission-mode")
+    selected_mode = '#sheet [data-mode][aria-pressed="true"]'
+    browser.wait("the selected native mode", lambda: count(browser, selected_mode) == 1)
+    assert count(browser, "#sheet [data-agent-mode]") == 0, "the ACP modes are still offered"
+    native_mode = browser.script("return document.querySelector(arguments[0]).dataset.mode", selected_mode)
+    assert browser.script(mode_label).endswith(native_mode), "the chip disagrees with the selected native mode"
+    close_sheet(browser)
+    browser.click("#agent-chip")
+    browser.wait("the ACP agent again", lambda: count(browser, fixture) == 1)
+    browser.click(fixture)
+    browser.wait("the restored ACP mode chip", lambda: browser.script(mode_label) == acp_mode_label)
+    browser.click("#permission-mode")
+    browser.wait("the restored ACP mode", lambda: count(browser, default_mode + '[aria-pressed="true"]') == 1)
+    assert count(browser, "#sheet [data-mode]") == 0, "the native modes are still offered"
+    close_sheet(browser)
+    print("the permission picker follows the selected agent before another turn")
+
     # A new session's draft offers the options the agent last started a
     # session with, and its choices start the new session.
     new_session(browser)
