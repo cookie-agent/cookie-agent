@@ -1244,9 +1244,21 @@ fn message_block_html(
             escape(block.preview())
         )
     };
-    let open = block.peer.map_or_else(String::new, |session| {
+    // A message sent to a handle opens the session the page's tree knows
+    // by it.
+    let target = match (block.peer, block.handle.as_deref()) {
+        (Some(session), _) => Some(format!(
+            "data-action=\"open-session\" data-session=\"{session}\""
+        )),
+        (None, Some(handle)) => Some(format!(
+            "data-action=\"open-handle\" data-handle=\"{}\"",
+            escape(handle)
+        )),
+        (None, None) => None,
+    };
+    let open = target.map_or_else(String::new, |target| {
         format!(
-            "<button type=\"button\" data-action=\"open-session\" data-session=\"{session}\" title=\"Open the agent's session\" aria-label=\"Open the agent's session\" class=\"inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg {NOTE} hover:bg-hover active:bg-press\">{}</button>",
+            "<button type=\"button\" {target} title=\"Open the agent's session\" aria-label=\"Open the agent's session\" class=\"inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg {NOTE} hover:bg-hover active:bg-press\">{}</button>",
             svg(icondata::LuArrowUpRight, "")
         )
     });
@@ -3448,6 +3460,7 @@ mod tests {
         let block = cookie_agent_client_state::rows::MessageBlock {
             sent: true,
             peer: None,
+            handle: Some("nobody".to_owned()),
             label: "to nobody".to_owned(),
             text: "hello".to_owned(),
         };

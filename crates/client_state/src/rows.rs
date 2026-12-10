@@ -110,6 +110,10 @@ pub struct MessageBlock {
     pub sent: bool,
     /// The other session, when the client knows it.
     pub peer: Option<cookie_agent_protocol::SessionId>,
+    /// The handle a sent message names its recipient by
+    /// (`explore_1a2b3c4d`), when it does not name it by ID: the client
+    /// finds the session in the tree it knows.
+    pub handle: Option<String>,
     /// Who it went to or came from: `to explore_1a2b3c4d`, `from subagent
     /// …`, `from sibling agent …`.
     pub label: String,
@@ -185,6 +189,8 @@ pub fn received_message(
     Some(MessageBlock {
         sent: false,
         peer: Some(*session_id),
+
+        handle: None,
         label,
         text: agent_message_body(body).to_owned(),
     })
@@ -209,6 +215,8 @@ fn subagent_report(session: Option<cookie_agent_protocol::SessionId>, body: &str
         return MessageBlock {
             sent: false,
             peer: session,
+
+            handle: None,
             label: "from subagent".to_owned(),
             text: body.to_owned(),
         };
@@ -232,6 +240,8 @@ fn subagent_report(session: Option<cookie_agent_protocol::SessionId>, body: &str
     MessageBlock {
         sent: false,
         peer: session,
+
+        handle: None,
         label,
         text: text.to_owned(),
     }
@@ -298,6 +308,10 @@ pub fn sent_message(tool: &crate::ToolCallState) -> Option<MessageBlock> {
     Some(MessageBlock {
         sent: true,
         peer: to.parse().ok(),
+        handle: to
+            .parse::<cookie_agent_protocol::SessionId>()
+            .is_err()
+            .then(|| to.to_owned()),
         label: format!("to {to}"),
         text: text.to_owned(),
     })
@@ -356,6 +370,8 @@ pub fn session_message_block(
     Some(MessageBlock {
         sent: message.direction == cookie_agent_protocol::AcpMessageDirection::Sent,
         peer: None,
+
+        handle: None,
         label: summary
             .strip_prefix("message ")
             .unwrap_or(&summary)

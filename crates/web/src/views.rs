@@ -3005,6 +3005,11 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.open_session(session_id);
                 }
             }
+            "open-handle" => {
+                if let Some(handle) = target.get_attribute("data-handle") {
+                    workspace.open_session_by_handle(&handle);
+                }
+            }
             "open-memory" => {
                 if let Some(url) = target.get_attribute("data-memory-url") {
                     workspace.open_memory_at(url);

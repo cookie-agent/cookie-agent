@@ -1963,6 +1963,23 @@ impl Workspace {
         self.view.set(crate::layout::View::Chat);
     }
 
+    /// Opens the session of the viewed tree the model knows by `handle`
+    /// (`explore_1a2b3c4d`), as a message sent to it names it.
+    pub fn open_session_by_handle(self, handle: &str) {
+        fn find(tree: &cookie_agent_protocol::SessionTree, handle: &str) -> Option<SessionId> {
+            if tree.session.short_id.as_deref() == Some(handle) {
+                return Some(tree.session.session_id);
+            }
+            tree.children.iter().find_map(|child| find(child, handle))
+        }
+        let found = self
+            .tree
+            .with_untracked(|tree| tree.as_ref().and_then(|tree| find(tree, handle)));
+        if let Some(session_id) = found {
+            self.open_session(session_id);
+        }
+    }
+
     /// Opens `session_id`: classifies who owns it, subscribes it, and reads
     /// its approvals and permission mode.
     pub fn open_session(self, session_id: SessionId) {
