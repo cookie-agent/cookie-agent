@@ -72,7 +72,7 @@ pub fn write_server_tokens(
 /// Writes the documents of `candidate` that differ from `original`, which
 /// must be what is on disk: each document is checked against its original
 /// before it is replaced, and when one fails, the ones already written are
-/// put back. A preset directory left without documents is removed. The
+/// put back. A preset directory left without documents or instructions is removed. The
 /// caller validates `candidate` first.
 ///
 /// # Errors

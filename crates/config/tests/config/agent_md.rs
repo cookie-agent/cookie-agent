@@ -74,3 +74,51 @@ fn agent_document_agent_md_is_strict() {
         ));
     }
 }
+
+#[test]
+fn agent_md_is_reserved_only_at_the_shared_and_preset_levels() {
+    let directory = TempDir::new().unwrap();
+    let agents = directory.path().join("agents");
+    let preset = agents.join("python");
+    fs::create_dir_all(&preset).unwrap();
+    // The parser does not read instructions; even invalid UTF-8 here is
+    // a runtime context diagnostic, not an authored-document parse error.
+    for root in [&agents, &preset] {
+        fs::write(root.join("AGENTS.md"), [0xff]).unwrap();
+    }
+    let tree = cookie_agent_config::ConfigTree::read(Some(directory.path())).unwrap();
+    assert!(tree.has_preset("python"));
+    assert_eq!(tree.empty_presets().collect::<Vec<_>>(), ["python"]);
+    let loaded = load_from_user_root(Some(directory.path())).unwrap();
+    assert!(loaded.runtime.agent_md.enabled);
+    fs::write(preset.join("OTHER.md"), "plain text").unwrap();
+    assert!(matches!(
+        load_from_user_root(Some(directory.path())),
+        Err(ConfigError::AgentFilename(_))
+    ));
+}
+
+#[test]
+fn deleting_a_presets_last_agent_leaves_its_instructions_and_preset() {
+    use cookie_agent_config::{ConfigPath, ConfigTree};
+
+    let directory = TempDir::new().unwrap();
+    let preset = directory.path().join("agents/python");
+    fs::create_dir_all(&preset).unwrap();
+    fs::write(preset.join("AGENTS.md"), "plain instructions").unwrap();
+    fs::write(preset.join("primary.md"), "old document").unwrap();
+    let original = ConfigTree::read(Some(directory.path())).unwrap();
+    let mut candidate = original.clone();
+    assert!(candidate.delete(&ConfigPath::new("agents/python/primary.md").unwrap()));
+    assert!(candidate.has_preset("python"));
+    cookie_agent_config::write_tree(&original, &candidate).unwrap();
+    assert_eq!(
+        fs::read_to_string(preset.join("AGENTS.md")).unwrap(),
+        "plain instructions"
+    );
+    assert!(!preset.join("primary.md").exists());
+    assert_eq!(
+        ConfigTree::read(Some(directory.path())).unwrap().revision(),
+        candidate.revision()
+    );
+}

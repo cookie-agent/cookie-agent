@@ -15,8 +15,9 @@ Configuration is the built-in defaults plus one optional authored layer, the
 user layer in `~/.cookie-agent/`. Within it, `config.toml` and the `agents/`
 directory are optional. There is no workspace layer: a
 `<cwd>/.cookie-agent/config.toml` or `<cwd>/.cookie-agent/agents/` directory is
-never opened, so a leftover file there is ignored without a warning. The
-working directory still supplies [AGENTS.md context](../extend/agents.md#agentsmd-context)
+not a configuration source. In the daemon user layer only, the exact
+`agents/AGENTS.md` and `agents/<preset>/AGENTS.md` names are reserved for
+plain instructions rather than agent frontmatter. The workspace root still supplies [AGENTS.md context](../extend/agents.md#agentsmd-context)
 and project [skills](../extend/skills.md), which are context, not configuration.
 
 An authored settings table replaces the built-in table as a whole. Omitted

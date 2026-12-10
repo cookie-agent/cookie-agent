@@ -172,6 +172,8 @@ pub struct ConfigTree {
     /// Preset directories that hold no document; a preset exists while its
     /// directory does.
     empty_presets: BTreeSet<String>,
+    /// Presets with a reserved instruction file; only its name was read.
+    instruction_presets: BTreeSet<String>,
     /// The official agents the daemon keeps in `<root>/official_agents/`,
     /// by ID. Not documents of the tree: never written through it and not
     /// part of its revision.
@@ -204,7 +206,8 @@ impl ConfigTree {
     ///
     /// A root or `agents/` that is not a directory, an unreadable or oversized
     /// document, and names that are not documents: a preset directory holding
-    /// anything but `.md` files, or a directory below a preset.
+    /// anything but `.md` files, or a directory below a preset. The reserved
+    /// `AGENTS.md` name at either level is not a configuration document.
     pub fn read(root: Option<&Path>) -> Result<Self, ConfigError> {
         let mut tree = Self::new(root.map(Path::to_path_buf));
         let Some(root) = root else {
@@ -221,6 +224,9 @@ impl ConfigTree {
             return Ok(tree);
         };
         for name in sorted_entry_names(&agents)? {
+            if name == "AGENTS.md" {
+                continue;
+            }
             if name.ends_with(".md") {
                 tree.read_agent(&agents, None, &name)?;
                 continue;
@@ -234,7 +240,11 @@ impl ConfigTree {
                 path: directory.clone(),
                 name: name.clone(),
             })?;
-            let names = sorted_entry_names(&directory)?;
+            let mut names = sorted_entry_names(&directory)?;
+            if let Some(index) = names.iter().position(|file| file == "AGENTS.md") {
+                names.remove(index);
+                tree.instruction_presets.insert(name.clone());
+            }
             if names.is_empty() {
                 tree.empty_presets.insert(name.clone());
             }
@@ -452,10 +462,18 @@ impl ConfigTree {
         Ok(())
     }
 
-    /// Removes a document; whether it existed. Removing a preset's last
-    /// document removes the preset.
+    /// Removes a document; whether it existed. A preset with no documents
+    /// keeps its directory if it still holds the reserved instruction file.
     pub fn delete(&mut self, path: &ConfigPath) -> bool {
-        self.documents.remove(path).is_some()
+        let removed = self.documents.remove(path).is_some();
+        if removed
+            && let Some(preset) = path.document().preset()
+            && self.instruction_presets.contains(preset)
+            && !self.has_preset(preset)
+        {
+            self.empty_presets.insert(preset.to_owned());
+        }
+        removed
     }
 
     /// Whether `preset` exists: it has a document or an empty directory.
