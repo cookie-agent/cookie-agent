@@ -7654,29 +7654,25 @@ impl OutputHub {
             .sum()
     }
 
-    /// [`Self::finalize`], answering whether this call finalized the hub
-    /// rather than an earlier one.
+    /// Stops further publication and closes live subscriptions. Only the
+    /// caller that changes the state returns true and should register the
+    /// finalized hub for retention.
     pub fn finalize_once(&self) -> bool {
-        let finalized = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .finalized;
-        !finalized && {
-            self.finalize();
-            true
-        }
-    }
-
-    /// Prevents late producer clones from publishing after the owning call has
-    /// been committed as complete and closes every live subscription.
-    pub fn finalize(&self) {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.finalized {
+            return false;
+        }
         state.finalized = true;
         state.subscribers.clear();
+        true
+    }
+
+    /// Ends publication when the caller does not need to track retention.
+    pub fn finalize(&self) {
+        self.finalize_once();
     }
 }
 

@@ -362,41 +362,48 @@ impl Engine {
         cookie_agent_protocol::OutputSnapshot,
         mpsc::Receiver<events::OutputMessage>,
     )> {
-        self.inner
-            .output
-            .hubs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&call)
-            .cloned()
-            .map(|hub| hub.subscribe(stream, 256))
+        let hub = self.output_hub(call)?;
+        Some(hub.subscribe(stream, 256))
     }
 
     pub fn tool_output_streams(
         &self,
         call_id: ToolCallId,
     ) -> Option<Vec<cookie_agent_protocol::OutputStream>> {
+        Some(self.output_hub(call_id)?.streams())
+    }
+
+    // Release the daemon-wide map before reading one call's snapshot.
+    fn output_hub(&self, call: ToolCallId) -> Option<events::OutputHub> {
         self.inner
             .output
             .hubs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&call_id)
-            .map(|hub| hub.streams())
+            .get(&call)
+            .cloned()
     }
 
-    pub(in crate::runtime) fn retain_finalized_output_hub(&self, call: ToolCallId) {
+    /// Ends this call's live output and counts its snapshot toward retention once.
+    pub(in crate::runtime) fn finalize_output_hub(
+        &self,
+        call: ToolCallId,
+        hub: &events::OutputHub,
+    ) {
         const FINALIZED_HUB_RETENTION: usize = 128;
         /// What the kept hubs hold at most together: a hub holds up to 64 KiB
         /// a stream, but most calls print far less.
         const FINALIZED_HUB_RETENTION_BYTES: u64 = 2 * 1024 * 1024;
+        if !hub.finalize_once() {
+            return;
+        }
+        let bytes = hub.retained_bytes();
         let mut hubs = self
             .inner
             .output
             .hubs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let bytes = hubs.get(&call).map_or(0, events::OutputHub::retained_bytes);
         let mut finalized = self
             .inner
             .output

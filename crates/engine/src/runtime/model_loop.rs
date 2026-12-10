@@ -3339,8 +3339,8 @@ impl Drop for ToolOutputPublication {
             .unwrap_or_else(|p| p.into_inner())
             .get(&self.call_id)
             .cloned();
-        if hub.is_some_and(|hub| hub.finalize_once()) {
-            self.engine.retain_finalized_output_hub(self.call_id);
+        if let Some(hub) = hub {
+            self.engine.finalize_output_hub(self.call_id, &hub);
         }
         if let Some(capture) = self
             .engine

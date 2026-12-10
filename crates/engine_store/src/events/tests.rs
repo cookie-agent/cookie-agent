@@ -3977,6 +3977,33 @@ fn unwatched_output_keeps_only_its_retention_per_stream() {
     assert_eq!(snapshot.chunks[0].byte_offset, 6);
 }
 
+#[test]
+fn concurrent_finalizers_have_one_retention_winner() {
+    let hubs: Vec<_> = (0..512)
+        .map(|_| OutputHub::new(ToolCallId::new_v7(), 64))
+        .collect();
+    let start = std::sync::Barrier::new(4);
+    let total = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    hubs.iter()
+                        .filter(|hub| {
+                            start.wait();
+                            hub.finalize_once()
+                        })
+                        .count()
+                })
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| t.join().expect("finalizer"))
+            .sum::<usize>()
+    });
+    assert_eq!(total, hubs.len());
+}
+
 #[tokio::test]
 async fn finalize_drains_queued_delta_before_closing() {
     let hub = OutputHub::new(ToolCallId(Uuid::from_u128(5)), 64);

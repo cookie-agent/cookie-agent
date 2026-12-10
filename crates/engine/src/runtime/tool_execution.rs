@@ -1132,8 +1132,7 @@ impl Engine {
                             publish_tool_progress(&engine, active.session, run, &progress);
                         }
                         // The call's live display ends here; its capture goes on.
-                        hub.finalize();
-                        engine.retain_finalized_output_hub(call.id);
+                        engine.finalize_output_hub(call.id, &hub);
                         let by = detach_by.expect("detaching on request");
                         if detachable.reports_itself {
                             // The work reports itself (a subagent): stop
@@ -1174,8 +1173,7 @@ impl Engine {
                         // resolving.  Finalizing here makes all emitted deltas
                         // precede the completion notification committed by the
                         // session actor.
-                        hub.finalize();
-                        engine.retain_finalized_output_hub(call.id);
+                        engine.finalize_output_hub(call.id, &hub);
                         return match result {
                             Ok(result) => {
                                 let failed = result.failed;
@@ -1261,8 +1259,7 @@ impl Engine {
                         // Drop unsubmitted I/O admission waits before finalization. Jobs
                         // already submitted own their permits and are drained by capture.
                         drop(invoke);
-                        hub.finalize();
-                        engine.retain_finalized_output_hub(call.id);
+                        engine.finalize_output_hub(call.id, &hub);
                         let cause = active.cancel_cause();
                         let user_interrupt = cause == Some(super::CancelCause::User);
                         if let Some(detachable) = self_reporting {

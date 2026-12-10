@@ -382,9 +382,7 @@ impl Terminal {
             }
             None => None,
         };
-        if self.hub.finalize_once() {
-            engine.retain_finalized_output_hub(self.tool_call_id);
-        }
+        engine.finalize_output_hub(self.tool_call_id, &self.hub);
         finished.unwrap_or(fallback)
     }
 }
