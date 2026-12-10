@@ -6,8 +6,8 @@ use std::{
 };
 
 use cookie_agent_protocol::{
-    ArtifactRef, ArtifactReference, ContextCheckpoint, DelegatedContextRole, EventPayload,
-    FrozenModelBinding, ModelFinishReason, ModelSelection, NativeContextScope,
+    ACP_MODEL_PROVIDER, ArtifactRef, ArtifactReference, ContextCheckpoint, DelegatedContextRole,
+    EventPayload, FrozenModelBinding, ModelFinishReason, ModelSelection, NativeContextScope,
     NativeReplayArtifact, Open, PersistedAssistantPart, PersistedContentValue, PersistedFilePart,
     PersistedFileSource, PersistedModelTurn, PersistedToolContent, PersistedToolResult,
     ReplayDecision, ReplayDisposition, ResolvedModelRef, SafeCode, SafeErrorMessage, SessionId,
@@ -1180,7 +1180,10 @@ pub(crate) fn assemble_full_history<E: Borrow<StoredEvent>>(
         binding,
         composed_prompt,
         Floors::default(),
-        ReplayExtras::default(),
+        ReplayExtras {
+            retain_acp_reasoning: true,
+            ..ReplayExtras::default()
+        },
     )?
     .history)
 }
@@ -1190,6 +1193,8 @@ pub(crate) fn assemble_full_history<E: Borrow<StoredEvent>>(
 struct ReplayExtras<'a> {
     fresh: Option<&'a FreshTurns>,
     acp_summary: Option<(u64, &'a str)>,
+    /// Uncompacted history can show ACP's reasoning; native requests cannot replay it.
+    retain_acp_reasoning: bool,
 }
 
 impl<'a> ReplayExtras<'a> {
@@ -1197,6 +1202,7 @@ impl<'a> ReplayExtras<'a> {
         Self {
             fresh,
             acp_summary: marker.map(|marker| (marker.before_seq, marker.summary)),
+            retain_acp_reasoning: false,
         }
     }
 }
@@ -1218,7 +1224,10 @@ fn assemble_history_with_replay(
     let ReplayExtras {
         fresh,
         mut acp_summary,
+        retain_acp_reasoning,
     } = extras;
+    let drop_acp_reasoning = !retain_acp_reasoning
+        && binding.selection.model.provider_id().as_str() != ACP_MODEL_PROVIDER;
     // Attachments resolve in the tree of the session whose log this is.
     let store = store.for_session(
         context_events
@@ -1734,13 +1743,22 @@ fn assemble_history_with_replay(
                 {
                     assistant.turn.to_mut().content.clear();
                 }
-                let reasoning_cut =
-                    assistant.reasoning_cut
+                // ACP's recorded thoughts have no native provider replay state,
+                // even if the outgoing agent used the same underlying model.
+                let from_acp = assistant
+                    .resolved_model
+                    .selection
+                    .model
+                    .provider_id()
+                    .as_str()
+                    == ACP_MODEL_PROVIDER;
+                let omit_reasoning =
+                    (assistant.reasoning_cut || (drop_acp_reasoning && from_acp))
                         && (assistant.turn.native_replay.is_some()
                             || assistant.turn.content.iter().any(|part| {
                                 matches!(part, PersistedAssistantPart::Reasoning { .. })
                             }));
-                if reasoning_cut {
+                if omit_reasoning {
                     let turn = assistant.turn.to_mut();
                     turn.native_replay = None;
                     turn.content
@@ -1766,10 +1784,10 @@ fn assemble_history_with_replay(
                         .content
                         .retain(|part| !matches!(part, PersistedAssistantPart::Reasoning { .. }));
                 }
-                // A cut turn is sent as its normalized history; the cut's
-                // own row said why, so later requests do not warn again
+                // After deliberately omitting reasoning, send the remaining
+                // turn as normalized history without a replay warning
                 // (frozen context spec, section 7.1).
-                let forced_disposition = if reasoning_cut {
+                let forced_disposition = if omit_reasoning {
                     Some(ReplayDisposition::ReconstructedNormalizedHistory)
                 } else if retained.len() != original_call_count
                     && assistant.turn.native_replay.is_some()

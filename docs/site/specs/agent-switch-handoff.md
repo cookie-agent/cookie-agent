@@ -406,7 +406,11 @@ model with room for those turns. It also lets an ACP conversation that fits
 its own model overflow a smaller native model and its summarizer.
 
 When a native run takes over from an ACP agent, build its conversation from
-the active branch of the log as follows:
+the active branch of the log as follows. Do not send reasoning recorded
+from ACP as native model history, even when both agents use the same
+underlying model: ACP's recorded reasoning has no native provider replay
+state. Keep the reasoning in the transcript, and replay assistant text
+and tool exchanges normally. Native turns keep their usual replay rules.
 
 1. **Use the latest usable ACP compaction summary.** Look for a completed
    update with nonempty summary text in the outgoing conversation, not a
