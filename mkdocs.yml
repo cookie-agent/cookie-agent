@@ -225,6 +225,7 @@ nav:
           - Tree-local sessions: specs/tree-local-sessions.md
           - Store lock retention: specs/store-lock-retention.md
       - Drafts and records:
+          - "Scoped AGENTS.md: daemon user, workspace, and directory instructions": specs/scoped-agent-md.md
           - "Workspace Usage: cost, tokens, and caching": specs/usage-dashboard.md
           - "Reading every stream, and listing background calls": specs/stream-reads-and-background-list.md
           - "Restart recovery and the queue box": specs/restart-recovery.md
