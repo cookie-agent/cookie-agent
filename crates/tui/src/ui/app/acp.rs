@@ -47,13 +47,16 @@ fn option_label(option: &AcpConfigOption) -> String {
 }
 
 impl App {
-    /// What the ACP agent of the session on screen reported, when it has
-    /// one.
+    /// What the ACP agent of the session on screen reported, if it is still
+    /// the agent selected in the composer.
     pub(in crate::ui) fn viewed_acp(&self) -> Option<&AcpSessionView> {
-        self.viewed_session()
-            .and_then(|session_id| self.store.sessions.get(&session_id))
-            .map(|state| &state.acp)
-            .filter(|acp| acp.agent.is_some())
+        let session_id = self.viewed_session()?;
+        let draft = self.draft.as_ref()?;
+        if !cookie_agent_client_state::acp::is_acp_model(&draft.model) {
+            return None;
+        }
+        let acp = &self.store.sessions.get(&session_id)?.acp;
+        (acp.agent.as_ref() == Some(&draft.agent)).then_some(acp)
     }
 
     /// The agent's commands matching the palette's search, listed after
@@ -97,6 +100,10 @@ impl App {
     /// Runs agent command `name` with `input`: the agent's `compact` as
     /// cookie's compaction, which waits for it, any other as a prompt.
     pub(super) async fn run_agent_command(&mut self, name: &str, input: &str) {
+        if !self.viewed_acp().is_some_and(|acp| acp.has_command(name)) {
+            self.status = "The selected agent does not offer this command.".into();
+            return;
+        }
         let input = input.trim();
         if name == "compact" {
             self.compact_selected_session((!input.is_empty()).then(|| input.to_owned()))

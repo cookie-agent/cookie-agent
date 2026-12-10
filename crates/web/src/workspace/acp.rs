@@ -10,9 +10,14 @@ use leptos::{prelude::*, task::spawn_local};
 use super::Workspace;
 
 impl Workspace {
-    /// What the viewed session's ACP agent reported, when it has one.
+    /// What the viewed session's ACP agent reported, if it is still the
+    /// agent selected in the composer.
     pub fn acp(self) -> Option<AcpSessionView> {
         if self.new_session.get() {
+            return None;
+        }
+        let draft = self.draft.get()?;
+        if !cookie_agent_client_state::acp::is_acp_model(&draft.model) {
             return None;
         }
         let session_id = self.selected.get()?;
@@ -20,8 +25,9 @@ impl Workspace {
             store
                 .sessions
                 .get(&session_id)
-                .map(|state| state.acp.clone())
-                .filter(|acp| acp.agent.is_some())
+                .map(|state| &state.acp)
+                .filter(|acp| acp.agent.as_ref() == Some(&draft.agent))
+                .cloned()
         })
     }
 
@@ -68,7 +74,12 @@ impl Workspace {
                 .set("This session is owned by another cookie process; input is disabled.".into());
             return;
         }
-        if let Some(refusal) = self.acp().and_then(|acp| acp.refusal()) {
+        let Some(acp) = self.acp().filter(|acp| acp.has_command(name)) else {
+            self.status
+                .set("The selected agent does not offer this command.".into());
+            return;
+        };
+        if let Some(refusal) = acp.refusal() {
             self.status.set(refusal);
             return;
         }

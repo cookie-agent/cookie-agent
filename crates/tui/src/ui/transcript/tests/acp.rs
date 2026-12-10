@@ -45,6 +45,13 @@ pub(super) async fn acp_session_app() -> (App, SessionId) {
         acp_descriptor("codex", "lab", false),
     ];
     app.models = vec![model_descriptor()];
+    let agent = AgentId::new("claude").unwrap();
+    app.draft = Some(cookie_agent_protocol::RunSelection {
+        model: cookie_agent_protocol::acp_model_selection(&agent),
+        agent: agent.clone(),
+        preset: None,
+        acp_runtime: None,
+    });
     let session = SessionId::new_v7();
     app.selected = Some(session);
     app.tree_root = Some(session);
@@ -54,7 +61,7 @@ pub(super) async fn acp_session_app() -> (App, SessionId) {
     });
     let state = app.store.sessions.entry(session).or_default();
     state.runtime_attachments = local_workspace_attachments();
-    state.acp.agent = Some(AgentId::new("claude").unwrap());
+    state.acp.agent = Some(agent);
     state.acp.runtime_id = Some(RuntimeId::new("local").unwrap());
     state.acp.commands = vec![
         AcpCommand {
@@ -224,6 +231,48 @@ async fn the_agents_commands_are_in_the_palette_and_send_as_prompts() {
             .iter()
             .any(|label| label.starts_with("/review"))
     );
+}
+
+#[tokio::test]
+async fn the_command_palette_follows_the_selected_agent_before_another_turn() {
+    let (mut app, session) = acp_session_app().await;
+    app.store
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .acp
+        .commands
+        .push(AcpCommand {
+            name: "compact".into(),
+            description: String::new(),
+            input_hint: None,
+        });
+    let native_compact = |app: &App| {
+        app.palette_commands()
+            .iter()
+            .any(|row| row.name == "compact")
+    };
+    let acp_compact = |app: &App| {
+        app.palette_agent_commands()
+            .iter()
+            .any(|row| row.name == "compact")
+    };
+    app.open_command_palette();
+    assert!(acp_compact(&app));
+    assert!(!native_compact(&app));
+
+    app.set_draft_agent(AgentId::new("primary").unwrap());
+    assert!(app.palette_agent_commands().is_empty());
+    assert!(native_compact(&app));
+    assert!(
+        !app.palette_commands()
+            .iter()
+            .any(|row| row.name == "options")
+    );
+
+    app.set_draft_agent(AgentId::new("claude").unwrap());
+    assert!(acp_compact(&app));
+    assert!(!native_compact(&app));
 }
 
 #[tokio::test]

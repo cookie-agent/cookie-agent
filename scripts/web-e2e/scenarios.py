@@ -7249,6 +7249,11 @@ def acp_agents(browser):
     session's draft picks the model and effort the agent last offered,
     which its first turn starts with."""
     new_session(browser)
+    # Start native so the later ACP command and mode updates are tested on
+    # an existing session, not only on an ACP session's first message.
+    send(browser, "native turn before picking an agent")
+    browser.wait("the native reply", lambda: answers(browser) == 1, timeout=60)
+    idle(browser)
     browser.click("#agent-chip")
     fixture = '#sheet [data-agent="fixture"]'
     off = '#sheet [data-agent="off"]'
@@ -7265,6 +7270,11 @@ def acp_agents(browser):
     # agent runs in one place only (docs/site/specs/web-polish.md, P3).
     assert browser.text("#agent-chip").strip() == "fixture", browser.text("#agent-chip")
     assert "fixture on local" in browser.script("return document.querySelector('#agent-chip').title")
+    # This session has not yet heard what the selected ACP agent offers.
+    browser.script("document.querySelector('main button[aria-label=Commands]').click()")
+    browser.wait("the commands panel", lambda: count(browser, "#command-filter") == 1)
+    assert count(browser, "#sheet [data-agent-command]") == 0, "the ACP agent has not reported commands yet"
+    close_sheet(browser)
     send(browser, "work")
     browser.wait("the agent's turn", lambda: "Done." in browser.text("#transcript"), timeout=60)
     statuses = browser.script(
@@ -7400,8 +7410,8 @@ def acp_agents(browser):
     close_sheet(browser)
     print("an ACP agent's approval offers its own options, and the agent gets the one chosen")
 
-    # Changing the composer to a native agent changes the mode picker before
-    # another turn, even though the session still has the ACP agent's options.
+    # Changing the composer to a native agent changes its modes and commands
+    # before another turn, even though the session still has the ACP agent's.
     idle(browser)
     mode_label = "return document.querySelector('#permission-mode').getAttribute('aria-label')"
     acp_mode_label = browser.script(mode_label)
@@ -7418,6 +7428,10 @@ def acp_agents(browser):
     native_mode = browser.script("return document.querySelector(arguments[0]).dataset.mode", selected_mode)
     assert browser.script(mode_label).endswith(native_mode), "the chip disagrees with the selected native mode"
     close_sheet(browser)
+    browser.script("document.querySelector('main button[aria-label=Commands]').click()")
+    browser.wait("the native Compact command", lambda: count(browser, "#sheet [data-command=compact]") == 1)
+    assert count(browser, "#sheet [data-agent-command]") == 0, "the ACP commands are still offered"
+    close_sheet(browser)
     browser.click("#agent-chip")
     browser.wait("the ACP agent again", lambda: count(browser, fixture) == 1)
     browser.click(fixture)
@@ -7426,7 +7440,12 @@ def acp_agents(browser):
     browser.wait("the restored ACP mode", lambda: count(browser, default_mode + '[aria-pressed="true"]') == 1)
     assert count(browser, "#sheet [data-mode]") == 0, "the native modes are still offered"
     close_sheet(browser)
-    print("the permission picker follows the selected agent before another turn")
+    browser.script("document.querySelector('main button[aria-label=Commands]').click()")
+    browser.wait("the restored ACP commands", lambda: count(browser, review) == 1)
+    assert count(browser, '#sheet [data-agent-command="compact"]') == 1
+    assert count(browser, "#sheet [data-command=compact]") == 0, "the ACP command no longer replaces Compact"
+    close_sheet(browser)
+    print("the permission picker and commands follow the selected agent before another turn")
 
     # A new session's draft offers the options the agent last started a
     # session with, and its choices start the new session.
