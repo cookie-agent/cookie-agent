@@ -9,16 +9,17 @@ use std::{
 
 use cookie_agent_config::{LoadedMcpServer, McpServerConfig, McpServerSource};
 use cookie_agent_protocol::{
-    AgentId, CancellationCapability, DisplayBlock, Modality, ModelCapabilities, Open,
+    AgentId, CancellationCapability, DisplayBlock, DisplayDelta, Modality, ModelCapabilities, Open,
     ReplayCapability, RunId, SessionId, ToolCallId,
 };
 use rmcp::model::Tool;
 use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use cookie_agent_runtime_api::{
     ProgressSink, SessionToolContext, ToolArtifacts, ToolCall, ToolExecutionContext,
-    ToolPreparationContext, ToolProvider as _, TurnAgentContext,
+    ToolPreparationContext, ToolProgress, ToolProvider as _, TurnAgentContext,
 };
 
 use crate::eventually::{eventually, eventually_some};
@@ -286,7 +287,26 @@ async fn try_execute(
     name: &str,
     arguments: Value,
 ) -> Result<cookie_agent_protocol::PersistedToolResult, crate::ToolError> {
-    let call_id = ToolCallId::new_v7();
+    let (progress_tx, _progress_rx) = mpsc::channel(8);
+    try_execute_with_progress(
+        registry,
+        name,
+        arguments,
+        ToolCallId::new_v7(),
+        progress_tx,
+        CancellationToken::new(),
+    )
+    .await
+}
+
+async fn try_execute_with_progress(
+    registry: &McpRegistry,
+    name: &str,
+    arguments: Value,
+    call_id: ToolCallId,
+    progress_tx: mpsc::Sender<ToolProgress>,
+    cancellation: CancellationToken,
+) -> Result<cookie_agent_protocol::PersistedToolResult, crate::ToolError> {
     let prepared = registry
         .prepare(
             ToolPreparationContext {
@@ -312,14 +332,13 @@ async fn try_execute(
         .take()
         .expect("prepared executor");
     executor.revalidate().await.expect("revalidate MCP call");
-    let (progress_tx, _progress_rx) = tokio::sync::mpsc::channel(8);
     executor
         .execute(ToolExecutionContext {
             background: false,
             session: SessionId::new_v7(),
             run: RunId::new_v7(),
             progress: ProgressSink::new(progress_tx),
-            cancellation: CancellationToken::new(),
+            cancellation,
             turn_context: turn_context(),
             artifacts: memory_artifacts(),
             detach: cookie_agent_runtime_api::DetachPoint::channel().0,
@@ -725,6 +744,150 @@ async fn a_call_that_times_out_tells_the_server() {
     assert_eq!(params["reason"], "tool call timed out");
     let result = execute(&registry, "fixture_echo_text", json!({"text":"still here"})).await;
     assert_eq!(result.output, "still here");
+    registry.shutdown().await;
+}
+
+async fn progress_registry() -> McpRegistry {
+    let mut config = fixture_config();
+    config.timeout_ms = Some(300_000);
+    config.env.insert("MCP_FIXTURE_PROGRESS".into(), "1".into());
+    let registry = McpRegistry::new(
+        BTreeMap::from([(
+            "fixture".into(),
+            LoadedMcpServer {
+                source: McpServerSource::UserFile,
+                config,
+            },
+        )]),
+        McpRegistryOptions::default(),
+    )
+    .expect("MCP registry");
+    registry
+        .server("fixture")
+        .expect("fixture server")
+        .connect()
+        .await
+        .expect("connect fixture");
+    registry
+}
+
+pub(super) fn assert_progress(item: ToolProgress, call_id: ToolCallId, text: &str) {
+    assert_eq!(item.tool_call_id, call_id);
+    assert_eq!(item.message, text);
+    assert!(matches!(
+        item.display,
+        Some(DisplayDelta::Append { index: 0, text: append, stream: None }) if append == text
+    ));
+}
+
+async fn assert_immediate_peer_progress(registry: &McpRegistry) {
+    let call_id = ToolCallId::new_v7();
+    let (tx, mut rx) = mpsc::channel(8);
+    let result = tokio::time::timeout(
+        WAIT,
+        try_execute_with_progress(
+            registry,
+            "fixture_echo_text",
+            json!({"text":"progress-peer"}),
+            call_id,
+            tx,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .expect("peer call completes without waiting for another call's progress")
+    .expect("peer call succeeds");
+    assert_eq!(result.output, "progress-peer");
+    for step in 0..3 {
+        assert_progress(
+            rx.try_recv().expect("progress precedes the result"),
+            call_id,
+            &format!("progress-peer-{step}"),
+        );
+    }
+    assert_eq!(
+        rx.try_recv().unwrap_err(),
+        mpsc::error::TryRecvError::Disconnected
+    );
+}
+
+#[tokio::test]
+async fn progress_routes_immediately_and_in_order_with_an_unrelated_stalled_sink() {
+    let registry = progress_registry().await;
+    for abort in [false, true] {
+        let call_id = ToolCallId::new_v7();
+        let cancellation = CancellationToken::new();
+        let (tx, mut rx) = mpsc::channel(1);
+        let held = tokio::spawn({
+            let registry = registry.clone();
+            let cancellation = cancellation.clone();
+            async move {
+                try_execute_with_progress(
+                    &registry,
+                    "fixture_echo_text",
+                    json!({"text": "progress-hold"}),
+                    call_id,
+                    tx,
+                    cancellation,
+                )
+                .await
+            }
+        });
+        eventually(WAIT, "the held call fills its sink", || !rx.is_empty()).await;
+        assert_immediate_peer_progress(&registry).await;
+        assert!(!held.is_finished());
+        if abort {
+            held.abort();
+            assert!(
+                held.await
+                    .expect_err("held call was dropped")
+                    .is_cancelled()
+            );
+        } else {
+            cancellation.cancel();
+            let error = tokio::time::timeout(WAIT, held)
+                .await
+                .expect("cancellation does not wait for the full progress sink")
+                .expect("held task joined")
+                .expect_err("held call cancelled");
+            assert!(error.to_string().contains("cancelled"), "{error}");
+        }
+        assert_progress(rx.try_recv().unwrap(), call_id, "held-0");
+        assert_eq!(
+            rx.try_recv().unwrap_err(),
+            mpsc::error::TryRecvError::Disconnected
+        );
+        // The fixture still sends to the previous held token during this call.
+        assert_immediate_peer_progress(&registry).await;
+    }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_successful_tool_reply_is_not_lost_to_an_overflowed_progress_sink() {
+    let registry = progress_registry().await;
+    let call_id = ToolCallId::new_v7();
+    let (tx, mut rx) = mpsc::channel(1);
+    let result = tokio::time::timeout(
+        WAIT,
+        try_execute_with_progress(
+            &registry,
+            "fixture_echo_text",
+            json!({"text":"progress-flood"}),
+            call_id,
+            tx,
+            CancellationToken::new(),
+        ),
+    )
+    .await
+    .expect("a stalled sink must not hold up a reply")
+    .expect("progress overflow must not fail a completed call");
+    assert_eq!(result.output, "progress-flood");
+    assert_progress(rx.try_recv().unwrap(), call_id, "progress-flood-0");
+    assert_eq!(
+        rx.try_recv().unwrap_err(),
+        mpsc::error::TryRecvError::Disconnected
+    );
     registry.shutdown().await;
 }
 
@@ -1369,6 +1532,7 @@ async fn droppable_registry(
     policy: cookie_agent_runtime_api::reconnect::ReconnectPolicy,
 ) -> McpRegistry {
     let mut config = fixture_config();
+    config.env.insert("MCP_FIXTURE_PROGRESS".into(), "1".into());
     config.env.insert(
         "MCP_FIXTURE_REFUSE_FILE".into(),
         refuse.to_string_lossy().into_owned(),
@@ -1433,8 +1597,7 @@ async fn a_dropped_server_keeps_its_tools_while_reconnecting_and_restores_them()
     std::fs::remove_file(&refuse).expect("allow restarts");
     wait_for_state(&registry, McpServerState::Connected).await;
     assert_eq!(tool_names(&registry), published);
-    let result = execute(&registry, "fixture_echo_text", json!({"text":"back"})).await;
-    assert_eq!(result.output, "back");
+    assert_immediate_peer_progress(&registry).await;
     registry.shutdown().await;
 }
 

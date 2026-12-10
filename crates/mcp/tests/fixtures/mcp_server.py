@@ -35,7 +35,16 @@ def response(request_id, result):
     send({"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
+def progress(token, step, text):
+    send({
+        "jsonrpc": "2.0",
+        "method": "notifications/progress",
+        "params": {"progressToken": token, "progress": step, "message": text},
+    })
+
+
 refreshed = False
+held_token = None
 ONE_PIXEL_PNG = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 )
@@ -100,6 +109,27 @@ for line in sys.stdin:
         if params["arguments"].get("text") == "hang":
             # Simulates a call that never finishes; only a cancellation ends it.
             continue
+        text = params["arguments"].get("text")
+        if os.environ.get("MCP_FIXTURE_PROGRESS"):
+            if text == "progress-hold":
+                held_token = params["_meta"]["progressToken"]
+                for step in range(3):
+                    progress(held_token, step, f"held-{step}")
+                continue
+            if text in ("progress-peer", "progress-flood"):
+                token = params["_meta"]["progressToken"]
+                progress("unknown token", 0, "unmatched")
+                if held_token is not None:
+                    progress(held_token, 3, "held-3")
+                count = 1024 if text == "progress-flood" else 3
+                for step in range(count):
+                    progress(token, step, f"{text}-{step}")
+                response(request_id, {
+                    "content": [{"type": "text", "text": text}],
+                    "isError": False,
+                })
+                progress(token, count, "after the reply")
+                continue
         if params["name"] == "image":
             response(request_id, {
                 "content": [

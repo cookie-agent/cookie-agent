@@ -35,14 +35,14 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use cookie_agent_config::LoadedMcpServer;
 use cookie_agent_protocol::{
-    DisplayBlock, DisplayDelta, Open, PersistedToolResult as ToolResult, PreparedPresentation,
-    SafeDisplayText, ToolAttachment, ToolCallId, ToolEmittedContent, ToolEmittedMessage,
-    ToolEmittedMessageRole, ToolHint,
+    DisplayBlock, Open, PersistedToolResult as ToolResult, PreparedPresentation, SafeDisplayText,
+    ToolAttachment, ToolCallId, ToolEmittedContent, ToolEmittedMessage, ToolEmittedMessageRole,
+    ToolHint,
 };
 use cookie_agent_runtime_api::{
-    PreparedExecutor, PreparedTool, ProgressSink, ProvidedToolSource, SessionToolContext, ToolCall,
+    PreparedExecutor, PreparedTool, ProvidedToolSource, SessionToolContext, ToolCall,
     ToolCompletion, ToolConcurrency, ToolError, ToolExecutionContext, ToolPreparationContext,
-    ToolProgress, ToolProvider, ToolSpec,
+    ToolProvider, ToolSpec,
     reconnect::{ReconnectOutcome, ReconnectPolicy},
 };
 use process_wrap::tokio::CommandWrap;
@@ -55,8 +55,8 @@ use rmcp::{
     model::{
         CallToolRequest, CallToolRequestParams, CallToolResult, ClientRequest, ContentBlock,
         CreateMessageRequestParams, CreateMessageResult, ElicitRequestParams, ElicitResult,
-        ErrorCode, ErrorData, ListRootsResult, ProgressNotificationParam, ProtocolVersion,
-        ResourceContents, ServerResult, Tool,
+        ErrorCode, ErrorData, ListRootsResult, ProtocolVersion, ResourceContents, ServerResult,
+        Tool,
     },
     service::{
         NotificationContext, PeerRequestOptions, RequestContext, RoleClient, RunningService,
@@ -69,6 +69,10 @@ use serde_json::{Map, Value};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio_util::sync::CancellationToken;
 
+mod progress;
+
+use progress::{CallProgress, ConnectionProgress};
+
 #[cfg(feature = "oauth")]
 mod oauth;
 
@@ -76,6 +80,8 @@ const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const TOOL_LIST_DEBOUNCE: Duration = Duration::from_millis(750);
 /// How long a call that stops waiting may spend telling its server so.
 const MCP_CANCEL_NOTIFICATION_TIMEOUT: Duration = Duration::from_secs(1);
+/// A reply can wait briefly for ordered progress, but not for a stalled sink.
+const MCP_PROGRESS_DRAIN_GRACE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -165,7 +171,6 @@ struct ServerRuntime {
     service: AsyncMutex<Option<ClientService>>,
     superseded: CancellationToken,
     registry: Weak<RegistryInner>,
-    progress: AsyncMutex<HashMap<ToolCallId, ProgressSink>>,
     /// OAuth state of a remote server.
     #[cfg(feature = "oauth")]
     auth: oauth::ServerAuth,
@@ -173,11 +178,10 @@ struct ServerRuntime {
     connection: Mutex<Option<LiveConnection>>,
 }
 
-/// One installed connection of a server. `lost` fires when its transport
-/// ends; `retired` when it is closed on purpose.
+/// Identifies the installed connection and retires its drop watcher when it
+/// is closed on purpose.
 struct LiveConnection {
     id: u64,
-    lost: CancellationToken,
     retired: CancellationToken,
 }
 
@@ -192,6 +196,17 @@ impl Drop for LiveConnection {
 struct WatchedTransport<T> {
     inner: T,
     lost: CancellationToken,
+    progress: Arc<ConnectionProgress>,
+}
+
+impl<T> WatchedTransport<T> {
+    fn new(inner: T, lost: &CancellationToken) -> Self {
+        Self {
+            inner,
+            lost: lost.clone(),
+            progress: Arc::default(),
+        }
+    }
 }
 
 impl<T: Transport<RoleClient>> Transport<RoleClient> for WatchedTransport<T> {
@@ -201,15 +216,19 @@ impl<T: Transport<RoleClient>> Transport<RoleClient> for WatchedTransport<T> {
         &mut self,
         item: TxJsonRpcMessage<RoleClient>,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
+        self.progress.sending(&item);
         self.inner.send(item)
     }
 
     fn receive(&mut self) -> impl Future<Output = Option<RxJsonRpcMessage<RoleClient>>> + Send {
-        let lost = self.lost.clone();
+        let lost = &self.lost;
+        let progress = &self.progress;
         let receive = self.inner.receive();
         async move {
             let message = receive.await;
-            if message.is_none() {
+            if let Some(message) = &message {
+                progress.received(message);
+            } else {
                 lost.cancel();
             }
             message
@@ -347,6 +366,7 @@ impl std::fmt::Debug for McpRegistry {
 #[derive(Clone)]
 struct McpClientHandler {
     server: Weak<ServerRuntime>,
+    lost: CancellationToken,
 }
 
 /// The protocol version of the legacy `initialize` handshake.
@@ -513,41 +533,6 @@ impl ClientHandler for McpClientHandler {
         _context: RequestContext<RoleClient>,
     ) -> impl Future<Output = Result<ElicitResult, ErrorData>> + Send + '_ {
         std::future::ready(Err(unsupported_server_request("elicitation/create")))
-    }
-
-    async fn on_progress(
-        &self,
-        params: ProgressNotificationParam,
-        _context: NotificationContext<RoleClient>,
-    ) {
-        let Some(server) = self.server.upgrade() else {
-            return;
-        };
-        let message = params.message.unwrap_or_else(|| match params.total {
-            Some(total) => format!("MCP progress: {} / {total}", params.progress),
-            None => format!("MCP progress: {}", params.progress),
-        });
-        let sinks = server
-            .progress
-            .lock()
-            .await
-            .iter()
-            .map(|(id, sink)| (*id, sink.clone()))
-            .collect::<Vec<_>>();
-        for (tool_call_id, sink) in sinks {
-            let _ = sink
-                .send(ToolProgress {
-                    output: Vec::new(),
-                    tool_call_id,
-                    message: message.clone(),
-                    display: Some(DisplayDelta::Append {
-                        index: 0,
-                        text: safe_title(&message).to_string(),
-                        stream: None,
-                    }),
-                })
-                .await;
-        }
     }
 
     async fn on_tool_list_changed(&self, context: NotificationContext<RoleClient>) {
@@ -1080,7 +1065,6 @@ impl ServerRuntime {
             service: AsyncMutex::new(None),
             superseded: CancellationToken::new(),
             registry: Arc::downgrade(registry),
-            progress: AsyncMutex::new(HashMap::new()),
             #[cfg(feature = "oauth")]
             auth: oauth::ServerAuth::default(),
             connection: Mutex::new(None),
@@ -1220,18 +1204,6 @@ impl ServerRuntime {
             .take();
     }
 
-    /// Reports that the installed connection's transport is gone.
-    fn signal_lost(&self) {
-        if let Some(connection) = self
-            .connection
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            connection.lost.cancel();
-        }
-    }
-
     /// Installs `lost` as the current connection's drop signal and spawns
     /// the task that reconnects when it fires.
     fn watch_connection(self: &Arc<Self>, registry: &Arc<RegistryInner>, lost: CancellationToken) {
@@ -1242,7 +1214,6 @@ impl ServerRuntime {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(LiveConnection {
             id,
-            lost: lost.clone(),
             retired: retired.clone(),
         });
         let server = Arc::downgrade(self);
@@ -1449,6 +1420,7 @@ impl ServerRuntime {
         let lost = CancellationToken::new();
         let handler = McpClientHandler {
             server: Arc::downgrade(self),
+            lost: lost.clone(),
         };
         let lifecycle = ClientLifecycleMode::Auto {
             preferred_versions: vec![ProtocolVersion::V_2026_07_28],
@@ -1484,10 +1456,10 @@ impl ServerRuntime {
                 ))
             })?;
             let cleanup = ChildCleanup::new();
-            let transport = WatchedTransport {
-                inner: ReapingChildTransport::new(transport, cleanup.clone()),
-                lost: lost.clone(),
-            };
+            let transport = WatchedTransport::new(
+                ReapingChildTransport::new(transport, cleanup.clone()),
+                &lost,
+            );
             let outcome = tokio::select! {
                 result = tokio::time::timeout(timeout, handler.serve_with_lifecycle(transport, lifecycle)) => Some(result),
                 () = registry.shutdown.cancelled() => None,
@@ -1554,27 +1526,27 @@ impl ServerRuntime {
                     #[cfg(feature = "oauth")]
                     let result = if self.oauth_enabled() {
                         serve!(
-                            WatchedTransport {
-                                inner: self.oauth_transport(config.clone()).await?,
-                                lost: lost.clone(),
-                            },
+                            WatchedTransport::new(
+                                self.oauth_transport(config.clone()).await?,
+                                &lost
+                            ),
                             $lifecycle
                         )
                     } else {
                         serve!(
-                            WatchedTransport {
-                                inner: StreamableHttpClientTransport::from_config(config.clone()),
-                                lost: lost.clone(),
-                            },
+                            WatchedTransport::new(
+                                StreamableHttpClientTransport::from_config(config.clone()),
+                                &lost,
+                            ),
                             $lifecycle
                         )
                     };
                     #[cfg(not(feature = "oauth"))]
                     let result = serve!(
-                        WatchedTransport {
-                            inner: StreamableHttpClientTransport::from_config(config.clone()),
-                            lost: lost.clone(),
-                        },
+                        WatchedTransport::new(
+                            StreamableHttpClientTransport::from_config(config.clone()),
+                            &lost,
+                        ),
                         $lifecycle
                     );
                     result
@@ -2084,10 +2056,12 @@ impl PreparedExecutor for McpExecutor {
             let deadline = tokio::time::Instant::now() + timeout;
             // A connect or a reconnect may hold the connection a moment; the
             // call's timeout and its cancellation cover that wait. The lock is
-            // held only to copy the peer: calls share the connection.
+            // held only to copy the peer and its drop signal.
             let peer = tokio::select! {
                 service = self.server.service.lock() => {
-                    service.as_ref().map(|service| service.peer().clone())
+                    service.as_ref().map(|service| {
+                        (service.peer().clone(), service.service().lost.clone())
+                    })
                 }
                 () = context.cancellation.cancelled() => {
                     return Err(ToolError::execution("MCP tool call cancelled"));
@@ -2096,21 +2070,13 @@ impl PreparedExecutor for McpExecutor {
                     return Err(ToolError::execution("MCP tool call timed out"));
                 }
             };
-            let Some(peer) = peer else {
+            let Some((peer, lost)) = peer else {
                 return Err(ToolError::runtime_unavailable(format!(
                     "MCP server `{}` is not connected",
                     self.server.name
                 )));
             };
-            self.server
-                .progress
-                .lock()
-                .await
-                .insert(self.call_id, context.progress.clone());
-            let result = self
-                .call(&peer, params, deadline, &context.cancellation)
-                .await;
-            self.server.progress.lock().await.remove(&self.call_id);
+            let result = self.call(&peer, &lost, params, deadline, &context).await;
             map_tool_result(&context, &self.generated_name, result?)
         }
         .await;
@@ -2130,51 +2096,82 @@ impl McpExecutor {
     async fn call(
         &self,
         peer: &Peer<RoleClient>,
+        lost: &CancellationToken,
         params: CallToolRequestParams,
         deadline: tokio::time::Instant,
-        cancellation: &tokio_util::sync::CancellationToken,
+        context: &ToolExecutionContext,
     ) -> Result<CallToolResult, ToolError> {
-        let request = ClientRequest::CallToolRequest(CallToolRequest::new(params));
-        let deadline = tokio::time::sleep_until(deadline);
-        tokio::pin!(deadline);
+        let (registration, updates, overflow) = CallProgress::channel();
+        let mut request = CallToolRequest::new(params);
+        // Local-only marker. The transport binds it to rmcp's actual token
+        // before sending; a queued request does not keep the route alive.
+        request.extensions.insert(Arc::downgrade(&registration));
+        let request = ClientRequest::CallToolRequest(request);
+        let timeout = tokio::time::sleep_until(deadline);
+        tokio::pin!(timeout);
         let sent = tokio::select! {
+            biased;
+            () = context.cancellation.cancelled() => return Err(ToolError::execution("MCP tool call cancelled")),
+            () = &mut timeout => return Err(ToolError::execution("MCP tool call timed out")),
             sent = peer.send_cancellable_request(request, PeerRequestOptions::no_options()) => sent,
-            () = cancellation.cancelled() => return Err(ToolError::execution("MCP tool call cancelled")),
-            () = &mut deadline => return Err(ToolError::execution("MCP tool call timed out")),
         };
-        let mut handle = sent.map_err(|error| self.service_error(error))?;
-        let (reply, reason) = tokio::select! {
-            reply = &mut handle.rx => (Some(reply), None),
-            () = cancellation.cancelled() => (None, Some("cancelled")),
-            () = &mut deadline => (None, Some("timed out")),
+        let mut handle = sent.map_err(|error| self.service_error(error, lost))?;
+        let outcome = {
+            let forward = progress::forward(updates, &overflow, self.call_id, &context.progress);
+            tokio::pin!(forward);
+            let mut forwarded = false;
+            let outcome = loop {
+                tokio::select! {
+                    biased;
+                    reply = &mut handle.rx => break Ok(reply.unwrap_or(Err(rmcp::ServiceError::TransportClosed))),
+                    () = context.cancellation.cancelled() => break Err("cancelled"),
+                    () = &mut timeout => break Err("timed out"),
+                    () = &mut forward, if !forwarded => forwarded = true,
+                }
+            };
+            drop(registration);
+            // The reply is authoritative. A sink that stops reading cannot
+            // make a completed tool fail or leave a forwarding task behind.
+            if !forwarded && matches!(&outcome, Ok(Ok(_) | Err(rmcp::ServiceError::McpError(_)))) {
+                let drain_until =
+                    deadline.min(tokio::time::Instant::now() + MCP_PROGRESS_DRAIN_GRACE);
+                tokio::select! {
+                    biased;
+                    () = context.cancellation.cancelled() => {}
+                    () = tokio::time::sleep_until(drain_until) => {}
+                    () = &mut forward => {}
+                }
+            }
+            outcome
         };
-        let Some(reply) = reply else {
-            let reason = reason.expect("a call stops waiting for a reason");
-            // Telling the server is best effort and must not hold the call.
-            let _ = tokio::time::timeout(
-                MCP_CANCEL_NOTIFICATION_TIMEOUT,
-                handle.cancel(Some(format!("tool call {reason}"))),
-            )
-            .await;
-            return Err(ToolError::execution(format!("MCP tool call {reason}")));
+        let reply = match outcome {
+            Ok(reply) => reply.map_err(|error| self.service_error(error, lost))?,
+            Err(reason) => {
+                // The route and the forwarding future are already dropped.
+                // Telling the server is best effort and must not hold the call.
+                let _ = tokio::time::timeout(
+                    MCP_CANCEL_NOTIFICATION_TIMEOUT,
+                    handle.cancel(Some(format!("tool call {reason}"))),
+                )
+                .await;
+                return Err(ToolError::execution(format!("MCP tool call {reason}")));
+            }
         };
-        let reply = reply
-            .unwrap_or(Err(rmcp::ServiceError::TransportClosed))
-            .map_err(|error| self.service_error(error))?;
         match reply {
             ServerResult::CallToolResult(result) => Ok(result),
             ServerResult::InputRequiredResult(_) => Err(ToolError::execution(
                 "MCP server asked for input during the call, which is not supported",
             )),
-            _ => Err(self.service_error(rmcp::ServiceError::UnexpectedResponse)),
+            _ => Err(self.service_error(rmcp::ServiceError::UnexpectedResponse, lost)),
         }
     }
 
-    fn service_error(&self, error: rmcp::ServiceError) -> ToolError {
+    fn service_error(&self, error: rmcp::ServiceError, lost: &CancellationToken) -> ToolError {
         match self.server.service_auth_failure(&error) {
             Some(error) => error,
             None if matches!(error, rmcp::ServiceError::TransportClosed) => {
-                self.server.signal_lost();
+                // A closed old peer must not mark its replacement lost.
+                lost.cancel();
                 ToolError::runtime_unavailable(format!(
                     "MCP server `{}` disconnected during the call",
                     self.server.name
