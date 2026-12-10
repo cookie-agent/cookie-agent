@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the local gate tier (AGENTS.md, "Gate tiers") for what changed since
+# Runs the optional broader gates (AGENTS.md, "Gate tiers") for what changed since
 # the merge base with a base revision, uncommitted and untracked files
 # included:
 #

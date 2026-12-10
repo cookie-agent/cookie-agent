@@ -143,39 +143,16 @@ committing: the TUI through the ignored `render_preview` test and
 
 ## Gate Tiers
 
-The gates below come in two tiers. Before each commit, run the local tier
-for what the change touches; CI runs every gate on every push that is not
-documentation only.
+Before committing, run focused tests for the behavior you changed. Include
+relevant callers or clients when a change crosses components, but do not
+run entire dependent-crate suites or the full gate script by default.
+For example, use `cargo nextest run --locked -p <crate> -E 'test(<name>)'`
+or `scripts/test-web-page.sh <scenario>`. Leave broad coverage to CI.
 
-`scripts/check-changed.sh [base]` runs the local tier for the changes since
-the merge base with `base` (default `origin/main`), uncommitted and
-untracked files included; `-n` prints the commands without running them.
-On Linux it runs the tests with `TMPDIR` in a directory of its own on the
-`/dev/shm` tmpfs when that has room: the tests' many small writes and
-fsyncs then never wait on a busy disk, which made the engine tier's run
-several times faster and its timing failures go away. Run tests by hand
-the same way when the disk is busy (`TMPDIR="$(mktemp -d /dev/shm/t.XXXXXX)"`,
-removed afterwards). The local tier is:
-
-- `cargo fmt --all -- --check`, always;
-- Clippy with warnings denied and the tests of the changed crates and of
-  every workspace crate that depends on them, the whole workspace when
-  `Cargo.toml`, `Cargo.lock`, `test-support/`, or `examples/` changed;
-- rustdoc of the same crates with warnings denied
-  (`RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`), as CI builds it on
-  every push: a public doc linking a private item fails there;
-- the `wasm32-unknown-unknown` Clippy command only when `crates/protocol`,
-  `crates/protocol_transport`, `crates/client_state`, or `crates/web`
-  changed;
-- `python3 scripts/third-party-notices.py --check` only when `Cargo.lock`,
-  the script, or the web page's bundled license files changed;
-- `check-schema-additive.sh` only when `crates/protocol` changed, and
-  `scripts/test-wasm-client.sh` when it or `crates/protocol_transport` did;
-- `scripts/build-web.sh --fast` and `scripts/test-web-page.sh` only when
-  `crates/web`, `crates/web_assets`, or `scripts/web-e2e` changed;
-- `./scripts/build-docs.sh` only when `docs/` or `mkdocs.yml` changed, with
-  `--no-rustdoc` unless a crate changed too, and the tests that keep `docs/site/clients/cli.md` and the tools, protocol,
-  and errors references in step with the code when those pages changed.
+`scripts/check-changed.sh [base]` is available when a broader gate run is
+explicitly wanted; `-n` lists the commands without running them. On Linux,
+when the disk is busy, running filesystem-heavy tests with `TMPDIR` in a
+fresh directory under `/dev/shm` can help; remove the directory afterwards.
 
 The CI-only tier is the Rust 1.88 MSRV build, the Windows build and tests,
 the full workspace test run, the release target checks (pull requests
@@ -211,7 +188,7 @@ long-lived one reaches terabytes.
 
 ## Gates
 
-CI runs all of these; the local tier above picks among them. Use locked
+CI runs these gates. They are not the default local test plan. Use locked
 dependency resolution for builds and tests. Tests run under
 [cargo-nextest](https://nexte.st) (`.config/nextest.toml`), each in its own
 process and never retried, and the doctests, which nextest skips, under

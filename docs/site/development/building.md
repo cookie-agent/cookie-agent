@@ -32,11 +32,11 @@ Their public interfaces are available in the [Rust API documentation](../referen
 
 ## Required gates
 
-CI runs every gate below. Locally, `scripts/check-changed.sh [base]` runs
-the ones a change needs: formatting always, Clippy and the tests of the
-changed crates and the crates that depend on them, and the wasm32, web,
-compatibility, and documentation checks only when their inputs changed (`-n`
-prints the commands without running them). `AGENTS.md` lists the rules.
+CI runs the gates below. Locally, run focused tests for the behavior your
+change touches, including the relevant integration or browser scenario when
+it crosses components. There is no requirement to run whole dependent-crate
+suites. For an optional broader check, `scripts/check-changed.sh [base]`
+selects gates by changed path (`-n` lists them). See `AGENTS.md`.
 
 Use locked dependency resolution for workspace builds and tests. Tests run
 under [cargo-nextest](https://nexte.st) (`cargo install cargo-nextest
