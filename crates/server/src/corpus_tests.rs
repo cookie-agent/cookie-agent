@@ -11,9 +11,10 @@
 //! The replay sends the recorded requests to a fresh daemon of the same
 //! setup, in their recorded order. Before each request it waits for the
 //! replies that preceded it in the recording and for as many stored events
-//! of each type as the recording had received by then. A string a replay's
-//! reply holds where the recorded reply held another (a session, run,
-//! upload, or approval ID, or an operation fingerprint) replaces it in
+//! of each type as the recording had received by then, except optional
+//! replay diagnostics. A string a replay's reply holds where the recorded
+//! reply held another (a session, run, upload, or approval ID, or an
+//! operation fingerprint) replaces it in
 //! every later request. Every reply must be what it was: a result where the
 //! recording has a result, and the same error code where it has an error.
 
@@ -671,10 +672,11 @@ impl Replay<'_> {
                 .replies
                 .keys()
                 .all(|id| received.replies.contains_key(id))
-                && expected
-                    .events
-                    .iter()
-                    .all(|(kind, events)| received.event_count(kind) >= events.len())
+                && expected.events.iter().all(|(kind, events)| {
+                    // Older recordings include an audit even on clean model attempts.
+                    // Replay diagnostics are not a prerequisite for any client request.
+                    kind == "model_replay_evaluated" || received.event_count(kind) >= events.len()
+                })
         };
         while !caught_up(&self.received) {
             let frame = tokio::time::timeout(WAIT, self.stream.recv())
