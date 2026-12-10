@@ -336,7 +336,7 @@ struct Server {
     opening: tokio::sync::Mutex<()>,
     next_instance: AtomicU64,
     /// Prepared calls by prepared ID, until executed or released.
-    prepared: Mutex<HashMap<u64, cookie_agent_runtime_api::PreparedTool>>,
+    prepared: Mutex<HashMap<u64, RuntimePreparedCall>>,
     /// Executing calls by prepared ID.
     executions: Mutex<HashMap<u64, Execution>>,
     next_prepared: AtomicU64,
@@ -351,6 +351,13 @@ struct Server {
     net: Arc<crate::net::Net>,
 }
 
+/// The execution capability and optional context capability share one
+/// connection-local handle and the same release/consume lifetime.
+struct RuntimePreparedCall {
+    tool: cookie_agent_runtime_api::PreparedTool,
+    agent_md: Option<crate::agent_md::PreparedAgentMd>,
+}
+
 /// What `runtime/initialize` set, and `runtime/settings_changed` changes.
 struct Initialized {
     runtime_id: String,
@@ -360,6 +367,7 @@ struct Initialized {
     /// Whether the daemon takes `runtime/shell_environment` (runtime
     /// protocol 1.12.0).
     reports_shell_environment: bool,
+    scoped_agent_md: bool,
     settings: Mutex<RuntimeSettings>,
     /// The MCP servers and ACP agents the runtime hosts: the daemon's, or
     /// [`ServeOptions`]'s when it sends none.
@@ -708,7 +716,11 @@ impl Server {
                 }
             }
             method::TOOL_PREPARE => {
-                let result = self.prepare(&request).await;
+                let result = self.prepare(&state, &request).await;
+                reply(request, result).await;
+            }
+            method::TOOL_CONTEXT if state.scoped_agent_md => {
+                let result = self.tool_context(&state, &request).await;
                 reply(request, result).await;
             }
             method::TOOL_REVALIDATE => {
@@ -1241,6 +1253,7 @@ impl Server {
             runtime_id: params.runtime_id,
             shared_mcp,
             reports_shell_environment: params.protocol_version >= SHELL_ENVIRONMENT_REPORTS,
+            scoped_agent_md: params.protocol_version >= protocol::SCOPED_AGENT_MD_SINCE,
             settings: Mutex::new(params.settings),
             hosted: Mutex::new(hosted),
             runtime_mcp: Mutex::new(runtime_mcp),
@@ -1725,8 +1738,19 @@ impl Server {
         })
     }
 
-    async fn prepare(&self, request: &IncomingRequest) -> Result<PrepareResult, RpcError> {
+    async fn prepare(
+        &self,
+        state: &Initialized,
+        request: &IncomingRequest,
+    ) -> Result<PrepareResult, RpcError> {
         let params: PrepareParams = request.params()?;
+        if params.agent_md && !state.scoped_agent_md {
+            return Err(errors::BAD_PARAMS
+                .error()
+                .field("field", "agent_md")
+                .detail("prepared instruction discovery needs runtime protocol 1.23.0")
+                .into());
+        }
         let (info, providers) = match (params.instance.as_deref(), self.runtime_mcp()) {
             // The runtime's own tools.
             (None, Some(mcp)) => (Arc::clone(&mcp.info), mcp.providers.clone()),
@@ -1745,6 +1769,12 @@ impl Server {
                 ))
                 .into());
         }
+        let agent_md_workspace = if params.agent_md {
+            info.workspace()
+                .map(|workspace| workspace.root().to_owned())
+        } else {
+            None
+        };
         let context = ToolPreparationContext {
             session: params.session,
             run: params.run,
@@ -1786,8 +1816,12 @@ impl Server {
             let group = indexes.iter().map(|index| calls[*index].clone()).collect();
             let results = provider.prepare_parallel(context.clone(), group).await;
             for (index, result) in indexes.into_iter().zip(results) {
-                outcomes[index] =
-                    Some(self.prepared_outcome(provider.as_ref(), &calls[index], result));
+                outcomes[index] = Some(self.prepared_outcome(
+                    provider.as_ref(),
+                    &calls[index],
+                    result,
+                    agent_md_workspace.as_deref(),
+                ));
             }
         }
         Ok(PrepareResult {
@@ -1803,6 +1837,7 @@ impl Server {
         provider: &dyn ToolProvider,
         call: &ToolCall,
         result: Result<cookie_agent_runtime_api::PreparedTool, ToolError>,
+        agent_md_workspace: Option<&std::path::Path>,
     ) -> PrepareOutcome {
         let presentation = match &result {
             Ok(prepared) => prepared.presentation().cloned(),
@@ -1822,13 +1857,22 @@ impl Server {
                     })
                 })
                 .transpose()?;
-            Ok((prepared, permission, resource))
+            let agent_md = match agent_md_workspace {
+                Some(workspace) => {
+                    crate::agent_md::PreparedAgentMd::for_tool(workspace, &prepared)?
+                }
+                None => None,
+            };
+            Ok((prepared, permission, resource, agent_md))
         });
         match prepared {
-            Ok((prepared, permission, permission_resource)) => {
+            Ok((prepared, permission, permission_resource, agent_md)) => {
                 let prepared_id = self.next_prepared.fetch_add(1, Ordering::Relaxed);
                 let declaration = PreparedCall {
                     prepared_id,
+                    agent_md_candidates: agent_md
+                        .as_ref()
+                        .map_or_else(Vec::new, |context| context.candidates().to_vec()),
                     normalized_arguments: prepared.normalized_arguments().clone(),
                     permission,
                     permission_resource,
@@ -1837,7 +1881,13 @@ impl Server {
                         .serialization_key()
                         .map(|key| protocol::hex_encode(key.as_bytes())),
                 };
-                lock(&self.prepared).insert(prepared_id, prepared);
+                lock(&self.prepared).insert(
+                    prepared_id,
+                    RuntimePreparedCall {
+                        tool: prepared,
+                        agent_md,
+                    },
+                );
                 PrepareOutcome::Prepared(declaration)
             }
             Err(error) => PrepareOutcome::Failed {
@@ -1847,11 +1897,62 @@ impl Server {
         }
     }
 
+    async fn tool_context(
+        &self,
+        state: &Initialized,
+        request: &IncomingRequest,
+    ) -> Result<ContextResult, RpcError> {
+        let params: protocol::ToolContextParams = request.command()?;
+        let prepared_id = params.prepared_id;
+        // Select under the handle lock; release it before doing I/O. The
+        // request neither takes the executor nor expands its candidate set.
+        let selection = lock(&self.prepared)
+            .get(&prepared_id)
+            .and_then(|call| call.agent_md.as_ref())
+            .ok_or_else(|| unknown_handle("prepared instruction context", prepared_id))?
+            .select(&params.paths)
+            .map_err(|error| {
+                RpcError::from(
+                    errors::BAD_PARAMS
+                        .error()
+                        .field("field", "paths")
+                        .detail(error.to_string()),
+                )
+            })?;
+        let max_bytes = lock(&state.settings).agent_md.max_bytes;
+        let read = tokio::task::spawn_blocking(move || selection.read(max_bytes))
+            .await
+            .map_err(|error| {
+                RpcError::from(
+                    errors::INTERNAL
+                        .error()
+                        .detail(format!("AGENTS.md lookup failed: {error}")),
+                )
+            })?;
+        // If execution or release raced the read, no context may be returned
+        // for the consumed handle (IDs are not reused on this connection).
+        if !lock(&self.prepared).contains_key(&prepared_id) {
+            return Err(unknown_handle("prepared instruction context", prepared_id));
+        }
+        let context = read.map_err(|error| {
+            RpcError::from(
+                errors::CONTEXT_FAILED
+                    .error()
+                    .field("path", error.path.to_string_lossy())
+                    .detail(error.to_string()),
+            )
+        })?;
+        Ok(ContextResult {
+            agent_md: context.entries,
+            skipped: context.skipped,
+        })
+    }
+
     async fn revalidate(&self, request: &IncomingRequest) -> Result<Outcome, RpcError> {
         let PreparedRef { prepared_id } = request.params()?;
         let executor = lock(&self.prepared)
             .get(&prepared_id)
-            .map(|prepared| Arc::clone(prepared.executor()))
+            .map(|prepared| Arc::clone(prepared.tool.executor()))
             .ok_or_else(|| unknown_handle("prepared call", prepared_id))?;
         let executor = executor.lock().await;
         let result = match executor.as_ref() {
@@ -1873,7 +1974,7 @@ impl Server {
         let prepared = lock(&self.prepared)
             .remove(&prepared_id)
             .ok_or_else(|| unknown_handle("prepared call", prepared_id))?;
-        let Some(executor) = prepared.executor().lock().await.take() else {
+        let Some(executor) = prepared.tool.executor().lock().await.take() else {
             return Ok(ExecuteResult {
                 outcome: ExecuteOutcome::Failed {
                     error: WireToolError::from(&ToolError::execution(

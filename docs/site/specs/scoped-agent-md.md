@@ -1,6 +1,6 @@
 # Scoped AGENTS.md: daemon user, workspace, and directory instructions
 
-**Status:** Root ownership implemented; prepared-call discovery and scoped replay are planned. Applies to Cookie's native root sessions. An ACP harness keeps its existing behavior, including when it calls a Cookie tool over the bridge.
+**Status:** Root ownership and the runtime prepared-call discovery/fetch contract are implemented. The daemon does not opt in to nested discovery yet: permission filtering, mutation holds and durable scoped delivery are still planned. Applies to Cookie's native root sessions. An ACP harness keeps its existing behavior, including when it calls a Cookie tool over the bridge.
 
 ## 1. What changes
 

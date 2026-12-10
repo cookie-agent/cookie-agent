@@ -126,6 +126,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "One turn's calls to one runtime, prepared together so calls on the same\ntarget chain.",
   "properties": {
+    "agent_md": {
+      "description": "Native daemon opt-in on supporting runtime connections only. Absent\nor false never discovers scoped instructions.",
+      "type": "boolean"
+    },
     "calls": {
       "items": {
         "$ref": "#/$defs/WireToolCall"

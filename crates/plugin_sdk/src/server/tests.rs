@@ -118,6 +118,7 @@ impl Engine {
             .request(
                 method::TOOL_PREPARE,
                 &PrepareParams {
+                    agent_md: false,
                     instance: None,
                     session,
                     run: RunId::new_v7(),

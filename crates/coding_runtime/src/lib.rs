@@ -19,6 +19,7 @@ use cookie_agent_runtime_api::{
 
 pub mod acp_bridge;
 mod acp_host;
+pub mod agent_md;
 pub mod bash;
 use cookie_agent_runtime_api::display;
 pub mod edit;

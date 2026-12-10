@@ -2838,6 +2838,7 @@ impl ToolProvider for RemoteToolProvider {
                 .request_within(
                     method::TOOL_PREPARE,
                     &PrepareParams {
+                        agent_md: false,
                         instance: self.instance.clone(),
                         session: ctx.session,
                         run: ctx.run,

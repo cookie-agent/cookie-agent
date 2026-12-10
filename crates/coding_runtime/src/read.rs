@@ -202,6 +202,12 @@ impl ToolProvider for ReadTool {
                 "offset": request.offset(),
                 "limit": request.limit(),
             });
+            let instruction_target =
+                (!target.directory).then(|| cookie_agent_runtime_api::WorkspaceAgentMdTarget {
+                    requested: target.display_path.clone(),
+                    resolved: target.resolved_path().to_owned(),
+                    reading: true,
+                });
             PreparedTool::declared(
                 normalized_arguments,
                 None,
@@ -211,6 +217,10 @@ impl ToolProvider for ReadTool {
                     shown_path,
                 }),
             )
+            .map(|prepared| match instruction_target {
+                Some(target) => prepared.with_workspace_agent_md_target(target),
+                None => prepared,
+            })
         })
         .await
     }

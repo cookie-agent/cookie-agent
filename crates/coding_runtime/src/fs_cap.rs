@@ -152,6 +152,11 @@ mod unix {
     }
 
     impl PreparedExisting {
+        /// The file location the prepared route actually reached.
+        pub(crate) fn resolved_path(&self) -> &Path {
+            &self.resolved
+        }
+
         pub fn is_canonical_route(&self) -> bool {
             self.display_path == self.resolved
         }
@@ -313,6 +318,59 @@ mod unix {
         let mut bytes = kind.to_vec();
         bytes.extend_from_slice(resolved.as_os_str().as_bytes());
         bytes
+    }
+
+    /// Opens a selected instruction without following links at any level.
+    /// A missing suffix below the workspace is an ordinary miss; an absent
+    /// or redirected workspace itself is a failed lookup.
+    pub(crate) fn open_context_file(root: &Path, relative: &Path) -> std::io::Result<Option<File>> {
+        use std::path::Component;
+
+        let dirs = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut directory = rustix::fs::open("/", dirs, Mode::empty())?;
+        let mut root_parts = root.components();
+        if root_parts.next() != Some(Component::RootDir) {
+            return Err(std::io::Error::other(
+                "instruction workspace must be absolute",
+            ));
+        }
+        for component in root_parts {
+            let Component::Normal(name) = component else {
+                return Err(std::io::Error::other(
+                    "instruction workspace is not canonical",
+                ));
+            };
+            directory = rustix::fs::openat(&directory, name, dirs, Mode::empty())?;
+        }
+        let mut parts = relative.components().peekable();
+        while let Some(component) = parts.next() {
+            let Component::Normal(name) = component else {
+                return Err(std::io::Error::other(
+                    "instruction path is not a relative file",
+                ));
+            };
+            if parts.peek().is_some() {
+                directory = match rustix::fs::openat(&directory, name, dirs, Mode::empty()) {
+                    Ok(next) => next,
+                    Err(rustix::io::Errno::NOENT) => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                };
+                continue;
+            }
+            let stat = match rustix::fs::statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => stat,
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+                return Err(std::io::Error::other("instruction is not a regular file"));
+            }
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+            return rustix::fs::openat(&directory, name, flags, Mode::empty())
+                .map(|fd| Some(File::from(fd)))
+                .map_err(Into::into);
+        }
+        Err(std::io::Error::other("missing instruction filename"))
     }
 
     pub fn prepare_existing(cwd: &Path, requested: &Path) -> Result<PreparedExisting, ToolError> {
@@ -548,8 +606,8 @@ mod windows {
             FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_WRITE_THROUGH,
             FILE_RENAME_INFO, FILE_RENAME_INFO_0, FILE_SHARE_DELETE, FILE_SHARE_READ,
             FILE_SHARE_WRITE, FileRenameInfoEx, FindClose, FindFirstFileW,
-            GetFileInformationByHandle, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-            MoveFileExW, SetFileInformationByHandle, WIN32_FIND_DATAW,
+            GetFileInformationByHandle, GetFinalPathNameByHandleW, MOVEFILE_REPLACE_EXISTING,
+            MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle, WIN32_FIND_DATAW,
         },
     };
 
@@ -678,6 +736,11 @@ mod windows {
     }
 
     impl PreparedExisting {
+        /// The file location the prepared route actually reached.
+        pub(crate) fn resolved_path(&self) -> &Path {
+            &self.execution_path
+        }
+
         pub fn is_canonical_route(&self) -> bool {
             paths_equal(&self.display_path, &self.execution_path)
         }
@@ -798,6 +861,79 @@ mod windows {
 
     fn serialization_key(path: &Path) -> Vec<u8> {
         path.to_string_lossy().to_lowercase().into_bytes()
+    }
+
+    /// Reject reparse points on the candidate route, and check the actual
+    /// opened handle's canonical path before the reader sees it. A prefix
+    /// swapped to a junction between the checks cannot supply outside bytes.
+    pub(crate) fn open_context_file(
+        root: &Path,
+        relative: &Path,
+    ) -> std::io::Result<Option<fs::File>> {
+        use std::os::windows::fs::MetadataExt as _;
+
+        if !root.is_absolute() || !fs::symlink_metadata(root)?.is_dir() {
+            return Err(std::io::Error::other("invalid instruction workspace"));
+        }
+        let mut path = root.to_owned();
+        let mut parts = relative.components().peekable();
+        while let Some(component) = parts.next() {
+            let Component::Normal(name) = component else {
+                return Err(std::io::Error::other(
+                    "instruction path is not a relative file",
+                ));
+            };
+            validate_windows_component(name).map_err(std::io::Error::other)?;
+            path.push(name);
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return Err(std::io::Error::other(
+                    "instruction path contains a reparse point",
+                ));
+            }
+            if parts.peek().is_none() && !metadata.is_file() {
+                return Err(std::io::Error::other("instruction is not a regular file"));
+            }
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)?;
+        if opened_file_is_reparse(&file).map_err(std::io::Error::other)? {
+            return Err(std::io::Error::other(
+                "instruction file became a reparse point",
+            ));
+        }
+        let mut name = vec![0_u16; 32_768];
+        // Zero flags request the normalized DOS path from the opened handle.
+        let len = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle() as HANDLE,
+                name.as_mut_ptr(),
+                name.len() as u32,
+                0,
+            )
+        } as usize;
+        if len == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if len >= name.len() {
+            return Err(std::io::Error::other("opened instruction path is too long"));
+        }
+        let actual = PathBuf::from(OsString::from_wide(&name[..len]));
+        // Normalize only the verbatim prefix, not case: NTFS directories
+        // can be case-sensitive and a different name is not the same scope.
+        if cookie_agent_protocol::paths::simplified(actual) != path {
+            return Err(std::io::Error::other(
+                "instruction path changed before open",
+            ));
+        }
+        Ok(Some(file))
     }
 
     pub fn prepare_existing(cwd: &Path, requested: &Path) -> Result<PreparedExisting, ToolError> {

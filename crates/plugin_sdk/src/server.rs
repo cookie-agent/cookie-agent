@@ -1297,6 +1297,7 @@ impl Server {
             },
         );
         PrepareOutcome::Prepared(PreparedCall {
+            agent_md_candidates: Vec::new(),
             prepared_id,
             normalized_arguments: call.arguments,
             permission_resource: permission.as_ref().and(resource),

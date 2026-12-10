@@ -10,8 +10,8 @@ and speaks it over the child's stdin and stdout. The
 local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
-The current runtime protocol version is `1.22.0`. The plugin protocol
-(`3.2.0`) versions its event stream separately.
+The current runtime protocol version is `1.23.0`. The plugin protocol
+(`3.3.0`) versions its event stream separately.
 
 The wire types live in the Apache-2.0 protocol crate's
 `cookie_agent_protocol::runtime_protocol` and the JSON-RPC peer both ends run
@@ -86,8 +86,9 @@ reason for an ID it refuses, which a runtime can only treat as transient.
   tool result. A sender refuses to send a larger message; a receiver that gets
   one closes the connection.
 - **Information and commands.** Every message is information except the
-  ones a runtime sends that ask the daemon to act: `tool/progress`,
-  `tool/detachable`, and the `producer/*` requests. Information ignores
+  ones a runtime sends that ask the daemon to act (`tool/progress`,
+  `tool/detachable`, and the `producer/*` requests) and `tool/context`, which
+  asks a runtime to read selected files. Information ignores
   members its reader does not know, at any depth, and reads an enum value it
   does not know as that enum's fallback (see [Open enums](#open-enums)), so
   either end may be newer. A command is checked against its schema before
@@ -389,6 +390,7 @@ that dials in after its instances failed reopens them. Calls are never retried t
 | `runtime/shell_environment_refresh` | daemon → runtime | notification | Capture the user's shell environment again; since 1.12.0 (see [Shell environment](#shell-environment)) |
 | `runtime/shell_environment` | runtime → daemon | notification | How the latest capture of the user's shell environment went; since 1.12.0 |
 | `tool/prepare` | daemon → runtime | request | Prepare one turn's calls to an instance |
+| `tool/context` | daemon → runtime | request | Read selected instruction candidates of a prepared call (since 1.23.0) |
 | `tool/revalidate` | daemon → runtime | request | Check a prepared call can still run as approved |
 | `tool/execute` | daemon → runtime | request | Run a prepared call; returns its terminal result |
 | `tool/release` | daemon → runtime | notification | Discard a prepared call that will not run |
@@ -686,6 +688,36 @@ so no runtime can state another tool's identity:
 
 Two calls are the same operation, for tree grants and the doom-loop guard,
 exactly when these agree.
+
+### `tool/context`
+
+Since runtime protocol 1.23.0, a daemon can opt in by sending `agent_md: true`
+in `tool/prepare` on a negotiated runtime connection. No flag means no
+candidate discovery. Successful preparations of built-in file `read`, `edit`,
+and `write` may report `agent_md_candidates`: workspace-relative `AGENTS.md`
+paths ordered outermost first. They do not imply that files exist. A directory
+listing, a target outside the workspace, a root-level target, or a target
+under the old `.cookie-agent/agents/` subtree gets no candidates. A file read
+does not advertise the instruction file it is already reading. A write that
+creates parents uses its resolved target parent. Candidate chains are bounded
+by 128 entries and 16 KiB of path text per call; an unrepresentable chain
+fails preparation rather than omitting a scope.
+
+Params: `prepared_id` and `paths`, one or two distinct candidates from that
+call. This is a strict command. A daemon must authorize the target call and
+each selected instruction file with ordinary read permissions before sending
+it. The runtime checks the entire subset before I/O, then opens the selected
+files without following a candidate symlink or leaving the workspace. It
+returns the `runtime/context` shape (`agent_md`, `skipped`) in candidate order.
+Missing files are normal; oversized ones are skipped in full. An unreadable
+or unsafe path fails the lookup with `context_failed` and `data.path`, not an
+empty reply. Fetching never executes or consumes a call; a released or consumed
+handle cannot supply context.
+
+The shared `tool/prepare` schemas carry the optional fields in plugin protocol
+3.3.0 too, but plugins do not get `tool/context`. The current daemon does not
+opt in: authorization, mutation holds, and durable delivery still need to
+land before this becomes a native feature. ACP bridge traffic is unchanged.
 
 ### `tool/revalidate`, `tool/release`
 

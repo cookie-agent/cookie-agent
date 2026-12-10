@@ -486,6 +486,7 @@ async fn an_edit_carries_its_preview_and_its_cut_diff_names_media_it_sends() {
         .request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance,
                 session,
                 run,
@@ -554,6 +555,7 @@ async fn calls_are_prepared_executed_and_released_by_prepared_id() {
         .request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance: instance.clone(),
                 session,
                 run,
@@ -673,6 +675,7 @@ async fn calls_are_prepared_executed_and_released_by_prepared_id() {
         .request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance: instance.clone(),
                 session,
                 run,
@@ -735,5 +738,346 @@ fn a_leading_tilde_expands_to_the_home_directory() {
             Path::new(unchanged),
             "{unchanged}"
         );
+    }
+}
+
+fn instruction_prepare(
+    instance: &str,
+    agent_md: bool,
+    calls: &[(&str, serde_json::Value)],
+) -> PrepareParams {
+    PrepareParams {
+        instance: Some(instance.into()),
+        agent_md,
+        session: SessionId::new_v7(),
+        run: RunId::new_v7(),
+        turn: turn(),
+        calls: calls
+            .iter()
+            .map(|(name, arguments)| WireToolCall {
+                id: ToolCallId::new_v7(),
+                name: (*name).into(),
+                arguments: arguments.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn instruction_candidates(outcome: &PrepareOutcome) -> (u64, Vec<&str>) {
+    let PrepareOutcome::Prepared(call) = outcome else {
+        panic!("prepare failed: {outcome:?}");
+    };
+    (
+        call.prepared_id,
+        call.agent_md_candidates
+            .iter()
+            .map(|path| path.as_str())
+            .collect(),
+    )
+}
+
+async fn read_instruction_context(
+    harness: &Harness,
+    prepared_id: u64,
+    paths: &[&str],
+) -> Result<ContextResult, RpcError> {
+    use cookie_agent_runtime_api::protocol::ToolContextParams;
+
+    harness
+        .daemon
+        .request(
+            method::TOOL_CONTEXT,
+            &ToolContextParams {
+                prepared_id,
+                paths: paths
+                    .iter()
+                    .map(|path| cookie_agent_protocol::SafeDisplayText::new(*path).unwrap())
+                    .collect(),
+            },
+        )
+        .await
+}
+
+#[tokio::test]
+async fn scoped_agent_md_wire_selects_only_candidates_and_does_not_consume_the_call() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("app/api")).unwrap();
+    std::fs::create_dir_all(root.join(".cookie-agent/agents/old")).unwrap();
+    for (path, text) in [
+        ("AGENTS.md", "root is not a candidate"),
+        ("app/AGENTS.md", "outer instructions"),
+        ("app/api/AGENTS.md", "inner instructions"),
+        ("app/api/data.txt", "old data"),
+        (".cookie-agent/agents/old/data.txt", "legacy subtree"),
+    ] {
+        std::fs::write(root.join(path), text).unwrap();
+    }
+    let harness = start(ServeOptions::default());
+    let instance = open(&harness, root).await.instance;
+    let calls = [
+        (
+            "write",
+            json!({"path": root.join("app/api/new/target.txt"), "content": "new"}),
+        ),
+        ("read", json!({"path": "app/api"})),
+        ("read", json!({"path": "app/api/AGENTS.md"})),
+        (
+            "edit",
+            json!({"path": "app/api/data.txt", "old_string": "old", "new_string": "edited"}),
+        ),
+        ("read", json!({"path": ".cookie-agent/agents/old/data.txt"})),
+    ];
+    let params = instruction_prepare(&instance, true, &calls);
+    let prepared: PrepareResult = harness
+        .daemon
+        .request(method::TOOL_PREPARE, &params)
+        .await
+        .unwrap();
+    let (write, candidates) = instruction_candidates(&prepared.results[0]);
+    assert_eq!(
+        candidates,
+        [
+            "app/AGENTS.md",
+            "app/api/AGENTS.md",
+            "app/api/new/AGENTS.md"
+        ]
+    );
+    assert!(instruction_candidates(&prepared.results[1]).1.is_empty());
+    let (read, candidates) = instruction_candidates(&prepared.results[2]);
+    assert_eq!(
+        candidates,
+        ["app/AGENTS.md"],
+        "a file read supplies its own body"
+    );
+    assert_eq!(
+        instruction_candidates(&prepared.results[3]).1,
+        ["app/AGENTS.md", "app/api/AGENTS.md"]
+    );
+    assert!(instruction_candidates(&prepared.results[4]).1.is_empty());
+
+    let context =
+        read_instruction_context(&harness, write, &["app/api/AGENTS.md", "app/AGENTS.md"])
+            .await
+            .unwrap();
+    assert_eq!(
+        context
+            .agent_md
+            .iter()
+            .map(|entry| entry.content.as_str())
+            .collect::<Vec<_>>(),
+        ["outer instructions", "inner instructions"]
+    );
+    assert!(
+        read_instruction_context(&harness, write, &["app/api/new/AGENTS.md"])
+            .await
+            .unwrap()
+            .agent_md
+            .is_empty()
+    );
+    assert!(
+        !root.join("app/api/new").exists(),
+        "fetch never executes the prepared write"
+    );
+
+    for paths in [
+        vec!["AGENTS.md"],
+        vec!["app/../AGENTS.md"],
+        vec!["app/AGENTS.md", "app/AGENTS.md"],
+        vec![
+            "app/AGENTS.md",
+            "app/api/AGENTS.md",
+            "app/api/new/AGENTS.md",
+        ],
+    ] {
+        let error = read_instruction_context(&harness, write, &paths)
+            .await
+            .unwrap_err();
+        assert_eq!(error.data_code(), Some(errors::BAD_PARAMS.code));
+    }
+    let extra = harness
+        .daemon
+        .request::<_, ContextResult>(
+            method::TOOL_CONTEXT,
+            &json!({
+                "prepared_id": write, "paths": ["app/AGENTS.md"], "path": "app/AGENTS.md"
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(extra.data_code(), Some(errors::UNKNOWN_FIELD.code));
+    let still_prepared: Outcome = harness
+        .daemon
+        .request(method::TOOL_REVALIDATE, &PreparedRef { prepared_id: write })
+        .await
+        .unwrap();
+    assert!(still_prepared.error.is_none());
+    harness
+        .daemon
+        .notify(method::TOOL_RELEASE, &PreparedRef { prepared_id: write })
+        .await
+        .unwrap();
+    let released = read_instruction_context(&harness, write, &["app/AGENTS.md"])
+        .await
+        .unwrap_err();
+    assert_eq!(released.data_code(), Some(errors::UNKNOWN_HANDLE.code));
+
+    let output: ExecuteResult = harness
+        .daemon
+        .request(
+            method::TOOL_EXECUTE,
+            &ExecuteParams {
+                prepared_id: read,
+                session: params.session,
+                run: params.run,
+                turn: params.turn,
+                background: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(output.outcome, ExecuteOutcome::Completed(_)));
+    let consumed = read_instruction_context(&harness, read, &["app/AGENTS.md"])
+        .await
+        .unwrap_err();
+    assert_eq!(consumed.data_code(), Some(errors::UNKNOWN_HANDLE.code));
+}
+
+#[tokio::test]
+async fn scoped_agent_md_wire_requires_opt_in_and_a_supporting_peer() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir(workspace.path().join("app")).unwrap();
+    std::fs::write(workspace.path().join("app/file.txt"), "file").unwrap();
+    for version in [
+        cookie_agent_protocol::SemVer::new(1, 22, 0),
+        RUNTIME_PROTOCOL_VERSION,
+    ] {
+        let harness = start(ServeOptions::default());
+        let mut init = initialize_params();
+        init.protocol_version = version;
+        let _: InitializeResult = harness
+            .daemon
+            .request(method::INITIALIZE, &init)
+            .await
+            .unwrap();
+        let opened: CapabilityOpenResult = harness
+            .daemon
+            .request(
+                method::CAPABILITY_OPEN,
+                &open_params(Some(workspace.path())),
+            )
+            .await
+            .unwrap();
+        let mut params = instruction_prepare(
+            &opened.instance,
+            false,
+            &[("read", json!({"path": "app/file.txt"}))],
+        );
+        let prepared: PrepareResult = harness
+            .daemon
+            .request(method::TOOL_PREPARE, &params)
+            .await
+            .unwrap();
+        let (prepared_id, candidates) = instruction_candidates(&prepared.results[0]);
+        assert!(candidates.is_empty());
+        let no_opt_in = read_instruction_context(&harness, prepared_id, &["app/AGENTS.md"])
+            .await
+            .unwrap_err();
+        if version < RUNTIME_PROTOCOL_VERSION {
+            assert_eq!(no_opt_in.data_code(), Some(errors::UNKNOWN_METHOD.code));
+            params.agent_md = true;
+            let refused = harness
+                .daemon
+                .request::<_, PrepareResult>(method::TOOL_PREPARE, &params)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.data_code(), Some(errors::BAD_PARAMS.code));
+        } else {
+            assert_eq!(no_opt_in.data_code(), Some(errors::UNKNOWN_HANDLE.code));
+        }
+    }
+}
+
+#[tokio::test]
+async fn scoped_agent_md_wire_diagnoses_bad_files_and_skips_oversized_ones() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("app/api")).unwrap();
+    std::fs::write(root.join("app/api/file.txt"), "file").unwrap();
+    std::fs::write(root.join("app/AGENTS.md"), [0xff]).unwrap();
+    std::fs::create_dir(root.join("app/api/AGENTS.md")).unwrap();
+    let harness = start(ServeOptions::default());
+    let instance = open(&harness, root).await.instance;
+    let params = instruction_prepare(
+        &instance,
+        true,
+        &[("read", json!({"path": "app/api/file.txt"}))],
+    );
+    let prepared: PrepareResult = harness
+        .daemon
+        .request(method::TOOL_PREPARE, &params)
+        .await
+        .unwrap();
+    let (id, _) = instruction_candidates(&prepared.results[0]);
+    for path in ["app/AGENTS.md", "app/api/AGENTS.md"] {
+        let error = read_instruction_context(&harness, id, &[path])
+            .await
+            .unwrap_err();
+        assert_eq!(error.data_code(), Some(errors::CONTEXT_FAILED.code));
+        assert_eq!(error.data_member("path").as_deref(), Some(path));
+    }
+    std::fs::write(root.join("app/AGENTS.md"), vec![b'x'; 4100]).unwrap();
+    let context = read_instruction_context(&harness, id, &["app/AGENTS.md"])
+        .await
+        .unwrap();
+    assert!(context.agent_md.is_empty());
+    assert_eq!(context.skipped.len(), 1);
+    assert_eq!(context.skipped[0].path.as_str(), "app/AGENTS.md");
+    assert_eq!(context.skipped[0].byte_length, 4100);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn scoped_agent_md_wire_rejects_instruction_and_ancestor_symlink_swaps() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("app/api")).unwrap();
+    std::fs::write(root.join("app/api/file.txt"), "file").unwrap();
+    std::fs::write(outside.path().join("AGENTS.md"), "outside secret").unwrap();
+    std::fs::write(outside.path().join("file.txt"), "outside file").unwrap();
+    symlink(outside.path(), root.join("remote")).unwrap();
+    let harness = start(ServeOptions::default());
+    let instance = open(&harness, root).await.instance;
+    let params = instruction_prepare(
+        &instance,
+        true,
+        &[
+            ("read", json!({"path": "app/api/file.txt"})),
+            ("read", json!({"path": "remote/file.txt"})),
+            ("read", json!({"path": outside.path().join("file.txt")})),
+        ],
+    );
+    let prepared: PrepareResult = harness
+        .daemon
+        .request(method::TOOL_PREPARE, &params)
+        .await
+        .unwrap();
+    let (id, candidates) = instruction_candidates(&prepared.results[0]);
+    assert_eq!(candidates, ["app/AGENTS.md", "app/api/AGENTS.md"]);
+    assert!(instruction_candidates(&prepared.results[1]).1.is_empty());
+    assert!(instruction_candidates(&prepared.results[2]).1.is_empty());
+
+    symlink(outside.path().join("AGENTS.md"), root.join("app/AGENTS.md")).unwrap();
+    std::fs::rename(root.join("app/api"), root.join("app/old-api")).unwrap();
+    symlink(outside.path(), root.join("app/api")).unwrap();
+    for path in ["app/AGENTS.md", "app/api/AGENTS.md"] {
+        let error = read_instruction_context(&harness, id, &[path])
+            .await
+            .unwrap_err();
+        assert_eq!(error.data_code(), Some(errors::CONTEXT_FAILED.code));
+        assert!(!error.to_string().contains("outside secret"));
     }
 }

@@ -194,6 +194,11 @@ impl EditTool {
             "replace_all": args.replace_all,
         });
         let serialization_key = PreparedSerializationKey::new(target.serialization_key());
+        let instruction_target = cookie_agent_runtime_api::WorkspaceAgentMdTarget {
+            requested: target.display_path.clone(),
+            resolved: target.resolved_path().to_owned(),
+            reading: false,
+        };
         Ok(PreparedTool::declared(
             normalized_arguments,
             Some(serialization_key),
@@ -203,6 +208,7 @@ impl EditTool {
                 shown_path,
             }),
         )?
+        .with_workspace_agent_md_target(instruction_target)
         .with_presentation(presentation))
     }
 }

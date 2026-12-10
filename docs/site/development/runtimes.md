@@ -131,7 +131,11 @@ Besides tools, `runtime/context` asks for an instance's `AGENTS.md` files.
 Since 1.22.0, `root_only: true` requests just the workspace root file; omitting
 it preserves legacy behavior. Answer with empty lists when you have no file,
 and do not load the daemon user's instructions on the runtime.
-`runtime/shutdown` asks you to stop: answer it, then exit. Producer messaging, for runtimes that send
+`runtime/shutdown` asks you to stop: answer it, then exit. Coding runtimes of protocol 1.23.0 can
+advertise candidate instruction paths for opted-in prepares and answer
+[`tool/context`](../reference/runtime-protocol.md#toolcontext) for that
+call's selected paths. Preparing a call does not read its instructions.
+Producer messaging, for runtimes that send
 messages into sessions on their own, is negotiated at initialize; see
 [Producer messaging](../reference/runtime-protocol.md#producer-messaging).
 Answer a request you do not know with `-32601`, and ignore notifications and

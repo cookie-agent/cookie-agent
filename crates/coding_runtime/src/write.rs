@@ -284,6 +284,11 @@ fn prepare_write(tool: &WriteTool, args: WriteArgs) -> Result<PreparedTool, Tool
     let presentation = tool.presentation_of(&args).with_preview([preview]);
     // Writes to one location run one at a time, in call order.
     let serialization_key = PreparedSerializationKey::new(target.serialization_key());
+    let instruction_target = cookie_agent_runtime_api::WorkspaceAgentMdTarget {
+        requested: target.display_path().to_owned(),
+        resolved: target.resolved_path().to_owned(),
+        reading: false,
+    };
     Ok(PreparedTool::declared(
         normalized_arguments,
         Some(serialization_key),
@@ -293,6 +298,7 @@ fn prepare_write(tool: &WriteTool, args: WriteArgs) -> Result<PreparedTool, Tool
             shown_path,
         }),
     )?
+    .with_workspace_agent_md_target(instruction_target)
     .with_presentation(presentation))
 }
 

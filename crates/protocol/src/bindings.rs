@@ -21,7 +21,7 @@ use crate::runtime_protocol::{
     NetConnectResult, NetDataParams, NetDatagramParams, NetListenParams, NetListenResult,
     NetListenerRef, Outcome, PrepareParams, PrepareResult, PreparedRef, RuntimeMcpChangedParams,
     RuntimeMcpReconnectParams, RuntimeSettingsChangedParams, RuntimeTools, ShellEnvironmentReport,
-    ToolProgressParams, method as runtime_method,
+    ToolContextParams, ToolProgressParams, method as runtime_method,
 };
 use crate::*;
 
@@ -253,6 +253,10 @@ pub fn surface_methods(surface: Surface) -> Vec<MethodSpec> {
         Surface::Runtime => {
             let mut methods = runtime_methods();
             methods.extend(tool_methods());
+            methods.push(MethodSpec {
+                params_role: Role::Command,
+                ..request!(runtime_method::TOOL_CONTEXT, FromDaemon, ToolContextParams => ContextResult)
+            });
             methods.extend(producer_methods());
             methods
         }

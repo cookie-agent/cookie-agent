@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A subset of the candidates that this prepared call advertised. Neither\nfetching them nor finding a missing file consumes the call.",
+  "properties": {
+    "paths": {
+      "items": {
+        "description": "Control-free bounded presentation text.",
+        "maxLength": 1024,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+        "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "type": "array"
+    },
+    "prepared_id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "prepared_id",
+    "paths"
+  ],
+  "title": "ToolContextParams",
+  "type": "object"
+}

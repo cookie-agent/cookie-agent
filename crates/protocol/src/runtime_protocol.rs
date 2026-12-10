@@ -119,6 +119,8 @@ pub mod method {
     pub const PING: &str = "runtime/ping";
     /// daemon → runtime: prepare a batch of calls.
     pub const TOOL_PREPARE: &str = "tool/prepare";
+    /// daemon → runtime: read selected instruction candidates of a prepared call.
+    pub const TOOL_CONTEXT: &str = "tool/context";
     /// daemon → runtime: check a prepared call can still run as approved.
     pub const TOOL_REVALIDATE: &str = "tool/revalidate";
     /// daemon → runtime: execute a prepared call.
@@ -1053,6 +1055,16 @@ pub struct WireToolCall {
     pub arguments: Value,
 }
 
+/// The runtime protocol version that accepts prepared-call instructions.
+pub const SCOPED_AGENT_MD_SINCE: crate::SemVer = crate::SemVer::new(1, 23, 0);
+
+/// A prepare advertises at most this many directory scopes per call.
+pub const MAX_AGENT_MD_CANDIDATES: usize = 128;
+
+/// A context reply holds at most two files. Even if all of each file's 2 MiB
+/// needs six bytes of JSON escaping per byte, it fits in a runtime frame.
+pub const MAX_AGENT_MD_FETCH_PATHS: usize = 2;
+
 /// One turn's calls to one runtime, prepared together so calls on the same
 /// target chain.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
@@ -1066,6 +1078,10 @@ pub struct PrepareParams {
     pub run: RunId,
     pub turn: ToolTurn,
     pub calls: Vec<WireToolCall>,
+    /// Native daemon opt-in on supporting runtime connections only. Absent
+    /// or false never discovers scoped instructions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_md: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
@@ -1110,6 +1126,21 @@ pub struct PreparedCall {
     /// Calls with one key run one at a time; lowercase hex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serialization_key: Option<String>,
+    /// Ordered workspace-relative `AGENTS.md` candidates, not evidence of
+    /// existence. Omitted unless requested and supported for this call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = MAX_AGENT_MD_CANDIDATES))]
+    pub agent_md_candidates: Vec<crate::SafeDisplayText>,
+}
+
+/// A subset of the candidates that this prepared call advertised. Neither
+/// fetching them nor finding a missing file consumes the call.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolContextParams {
+    pub prepared_id: u64,
+    #[schemars(length(min = 1, max = MAX_AGENT_MD_FETCH_PATHS))]
+    pub paths: Vec<crate::SafeDisplayText>,
 }
 
 /// Names one prepared call.

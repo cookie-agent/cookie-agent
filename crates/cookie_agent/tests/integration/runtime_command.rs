@@ -252,6 +252,7 @@ async fn processes_the_runtime_starts_do_not_inherit_the_daemon_token() {
         peer.request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance: Some(opened.instance),
                 session,
                 run,

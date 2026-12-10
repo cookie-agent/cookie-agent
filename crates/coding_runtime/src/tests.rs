@@ -514,3 +514,36 @@ fn absent_write_v7_fingerprint_is_golden() {
         "7c3f201fb116f919296a492d3f64b8516bf70adf9cd7202d744d83173a4f4c11"
     );
 }
+
+#[tokio::test]
+async fn scoped_agent_md_local_uses_the_builtin_prepared_file_target() {
+    use crate::agent_md::PreparedAgentMd;
+
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = crate::test_workspace(directory.path());
+    let root = workspace.root();
+    std::fs::create_dir_all(root.join("src/old")).unwrap();
+    std::fs::write(root.join("src/AGENTS.md"), "outer").unwrap();
+    std::fs::write(root.join("src/old/AGENTS.md"), "inner").unwrap();
+    let tools = BuiltinTools::new(&workspace);
+    let prepared = tools.prepare(ToolPreparationContext {
+        session: SessionId::new_v7(),
+        run: RunId::new_v7(),
+        origin: crate::test_coding_origin(root),
+        turn_context: crate::test_turn_context(),
+    }, ToolCall {
+        id: ToolCallId::new_v7(),
+        name: "write".into(),
+        arguments: serde_json::json!({"path": "src/old/new.txt", "content": "not executed"}),
+    }).await.unwrap();
+    let capability = PreparedAgentMd::for_tool(root, &prepared).unwrap().unwrap();
+    let context = capability
+        .select(&capability.candidates()[..1])
+        .unwrap()
+        .read(4096)
+        .unwrap();
+    assert_eq!(context.entries.len(), 1);
+    assert_eq!(context.entries[0].content, "outer");
+    assert_eq!(context.entries[0].source.as_str(), "src/AGENTS.md");
+    assert!(!root.join("src/old/new.txt").exists());
+}

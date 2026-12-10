@@ -82,9 +82,30 @@ pub fn load_root_agent_md(
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let file = options.open(&path).map_err(io_error)?;
+    read_open_agent_md(file, &path, label, max_bytes)
+}
+
+/// Reads a file already opened by the caller's containment policy. The
+/// supplied path is for diagnostics, never opened by this function.
+///
+/// # Errors
+/// Fails for unreadable, non-regular or non-UTF-8 handles.
+pub fn read_open_agent_md(
+    file: File,
+    path: &Path,
+    label: SafeDisplayText,
+    max_bytes: u64,
+) -> Result<AgentMdContext, AgentMdError> {
+    let io_error = |source| AgentMdError {
+        path: path.to_owned(),
+        source,
+    };
     let metadata = file.metadata().map_err(io_error)?;
     if !metadata.is_file() {
-        return Err(not_regular());
+        return Err(io_error(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "not a regular AGENTS.md file",
+        )));
     }
     let max_bytes = max_bytes.min(AGENT_MD_MAX_BYTES);
     let skipped = |byte_length| AgentMdContext {

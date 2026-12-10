@@ -883,6 +883,18 @@
     "PreparedCall": {
       "description": "A prepared call. The runtime keeps its executor under `prepared_id`\nuntil it is executed or released.\n\nThe daemon builds the call's approval identity from `permission`,\n`permission_resource`, and `normalized_arguments` together with the tool\nit knows the call goes to; a runtime never states it.",
       "properties": {
+        "agent_md_candidates": {
+          "description": "Ordered workspace-relative `AGENTS.md` candidates, not evidence of\nexistence. Omitted unless requested and supported for this call.",
+          "items": {
+            "description": "Control-free bounded presentation text.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+            "type": "string"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
         "normalized_arguments": {
           "description": "The arguments as the call will run them, such as a path made\nrelative to the workspace or defaults filled in. Not `null`."
         },

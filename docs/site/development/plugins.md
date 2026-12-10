@@ -6,7 +6,8 @@ plugin can:
 
 - declare **tools**, which it prepares and runs with the
   [runtime protocol](../reference/runtime-protocol.md)'s tool messages
-  (`runtime/context` gained a root-only mode in 1.22.0, on runtime connections only);
+  (the prepared instruction fields added to the shared schemas in plugin
+  protocol 3.3.0 are unused by plugins; `tool/context` is runtime-only);
 - **intercept** engine hooks, such as a tool call or a model request;
 - **stream** session events and a bus other plugins publish to;
 - **produce** messages to any session.
@@ -157,7 +158,7 @@ and sends `plugin/initialize` within `startup_timeout_ms`:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"plugin/initialize","params":{
-  "protocol_version":"3.2.0","engine_version":"0.3.0",
+  "protocol_version":"3.3.0","engine_version":"0.3.0",
   "features":["producer_messaging"],"interception_timeout_ms":2000,
   "ui_base_url":"https://box.example/plugins/issues/"}}
 ```
@@ -174,14 +175,14 @@ version, its features, its capabilities, and its tools:
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocol_version":"3.2.0","name":"issues","version":"1.2.0","features":[],
+  "protocol_version":"3.3.0","name":"issues","version":"1.2.0","features":[],
   "capabilities":{"producer_messaging":false,"subscribe_events":["run_*","tool_call_*"],
     "subscribe_bus":false,"publish_bus":false,
     "intercept":[{"hook":"tool_before_call","on_error":"block"}]},
   "tools":{"tools":[],"prompt_sections":[]}}}
 ```
 
-The protocol version is a semver string, currently `3.2.0`
+The protocol version is a semver string, currently `3.3.0`
 (`PLUGIN_PROTOCOL_VERSION`, which the SDK re-exports). Each end reads the
 other's `protocol_version` from the raw JSON before anything else, and refuses
 an incompatible one with `unsupported_protocol` naming both versions: the

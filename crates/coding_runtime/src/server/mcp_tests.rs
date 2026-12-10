@@ -231,6 +231,7 @@ impl Harness {
             .request(
                 method::TOOL_PREPARE,
                 &PrepareParams {
+                    agent_md: false,
                     instance,
                     session,
                     run,
@@ -471,6 +472,7 @@ async fn a_crashed_server_reconnects_and_one_that_cannot_is_dropped_and_reported
         .request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance: Some(harness.instance()),
                 session: SessionId::new_v7(),
                 run: RunId::new_v7(),
@@ -863,6 +865,7 @@ async fn a_runtime_scoped_server_starts_with_the_runtime_and_every_workspace_sha
         .request(
             method::TOOL_PREPARE,
             &PrepareParams {
+                agent_md: false,
                 instance: None,
                 session: SessionId::new_v7(),
                 run: RunId::new_v7(),

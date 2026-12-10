@@ -113,6 +113,7 @@ impl Harness {
             .request(
                 method::TOOL_PREPARE,
                 &PrepareParams {
+                    agent_md: false,
                     instance: Some(instance.to_owned()),
                     session,
                     run,

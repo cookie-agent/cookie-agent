@@ -153,6 +153,16 @@ pub struct PreparedDeclaration {
     pub presentation: PreparedPresentation,
 }
 
+/// Paths resolved while preparing a built-in coding file call. This is
+/// capability metadata, not a wire declaration or an additional read grant.
+#[derive(Clone, Debug)]
+pub struct WorkspaceAgentMdTarget {
+    pub requested: std::path::PathBuf,
+    pub resolved: std::path::PathBuf,
+    /// A file read does not need a second copy of the requested AGENTS.md.
+    pub reading: bool,
+}
+
 /// A prepared call: its approval identity, normalized arguments, and
 /// executor.
 ///
@@ -177,6 +187,7 @@ pub struct PreparedTool {
     /// Where each resource's permission is checked, in resource order, in
     /// place of `permission_runtimes`; empty when they apply.
     resource_scopes: Vec<ResourceScope>,
+    workspace_agent_md_target: Option<WorkspaceAgentMdTarget>,
 }
 
 /// Where one resource of a call is checked: as `action@runtime`, with a
@@ -225,6 +236,7 @@ impl PreparedTool {
             presentation: None,
             permission_runtimes: Vec::new(),
             resource_scopes: Vec::new(),
+            workspace_agent_md_target: None,
         })
     }
 
@@ -252,7 +264,22 @@ impl PreparedTool {
             presentation: None,
             permission_runtimes: Vec::new(),
             resource_scopes: Vec::new(),
+            workspace_agent_md_target: None,
         })
+    }
+
+    /// Records the resolved target of a built-in file operation without
+    /// probing any instruction files.
+    #[must_use]
+    pub fn with_workspace_agent_md_target(mut self, target: WorkspaceAgentMdTarget) -> Self {
+        self.workspace_agent_md_target = Some(target);
+        self
+    }
+
+    /// The file target, if this prepared operation supports scoped context.
+    #[must_use]
+    pub fn workspace_agent_md_target(&self) -> Option<&WorkspaceAgentMdTarget> {
+        self.workspace_agent_md_target.as_ref()
     }
 
     /// Whether the host has yet to build the call's identity.

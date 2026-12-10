@@ -466,6 +466,14 @@
       "result": null
     },
     {
+      "direction": "from_daemon",
+      "kind": "request",
+      "method": "tool/context",
+      "params": "ToolContextParams",
+      "params_role": "command",
+      "result": "ContextResult"
+    },
+    {
       "direction": "to_daemon",
       "kind": "notification",
       "method": "tool/detachable",
