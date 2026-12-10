@@ -84,14 +84,14 @@ icondata = { version = "=0.7.0", default-features = false, features = ["font-awe
 leptos_icons = "=0.7.1"
 url = "2.5.7"
 windows-sys = "0.61.2"
-oven-sdk = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-anthropic = { version = "=0.11.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-openai = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-google = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-google-vertex = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-bedrock = { version = "=0.9.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-azure = { version = "=0.9.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
-oven-sdk-cohere = { version = "=0.8.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "be9f6f5e30e05f63db2544a8038363a538c087bb" }
+oven-sdk = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-anthropic = { version = "=0.11.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-openai = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-google = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-google-vertex = { version = "=0.10.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-bedrock = { version = "=0.9.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-azure = { version = "=0.9.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
+oven-sdk-cohere = { version = "=0.8.0", git = "https://github.com/cookie-agent/oven-sdk.git", rev = "ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["json", "stream", "rustls"] }
 rmcp = { version = "=3.9.0", default-features = false, features = ["auth", "client", "transport-child-process", "transport-streamable-http-client-reqwest", "client-side-sse"] }
 

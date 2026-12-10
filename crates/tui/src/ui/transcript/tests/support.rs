@@ -142,6 +142,7 @@ pub(crate) fn production_provider_harness(
             loop_warning: cookie_agent_config::LoopWarningConfig::default(),
             approval: ApprovalConfig::default(),
             model_retry: cookie_agent_config::ModelRetryConfig::default(),
+            model_diagnostics: Default::default(),
             context_compaction: ContextCompactionConfig::default(),
             session_title: SessionTitleConfig::default(),
             delegation: cookie_agent_config::DelegationConfig::default(),

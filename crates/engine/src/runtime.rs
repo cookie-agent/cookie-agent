@@ -77,6 +77,7 @@ mod helpers;
 mod internal_agents;
 mod loop_guard;
 mod mcp_wanted;
+mod model_diagnostics;
 mod model_loop;
 mod output_capture;
 mod permission_api;
@@ -1069,6 +1070,7 @@ pub(crate) struct Inner {
     pub(crate) delegation_events: Arc<DelegationEventStore>,
     pub(crate) grant_journals: GrantJournals,
     pub(crate) model_manager: Arc<ModelManager>,
+    model_diagnostics: model_diagnostics::FailedRequestStore,
     published_runtime: ArcSwap<PublishedRuntime>,
     runtime_mutation: Mutex<()>,
     runtime_notifications: broadcast::Sender<RuntimeChangedNotification>,
@@ -1465,6 +1467,9 @@ impl Engine {
                 config: ArcSwap::from_pointee(options.config),
                 config_mutation: tokio::sync::Mutex::new(()),
                 config_error: Mutex::new(None),
+                model_diagnostics: model_diagnostics::FailedRequestStore::new(
+                    options.data_dir.clone(),
+                ),
                 config_store: Mutex::new(config_store),
                 artifacts,
                 mutation_locks: Mutex::new(HashMap::new()),
@@ -1593,6 +1598,9 @@ impl Engine {
         // (`docs/site/specs/session-tool-groups.md` section 10).
         if let Some(runtime) = &engine.inner.runtime {
             engine.inner.plugins.start_eager(runtime);
+        }
+        if let Some(runtime) = &engine.inner.runtime {
+            engine.inner.model_diagnostics.start_cleanup(runtime);
         }
         engine.start_subagent_janitor();
         engine.start_mcp_wanted_watch();
@@ -2245,6 +2253,7 @@ impl Engine {
     /// Stops new session mailbox traffic and cancels active work. Existing
     /// client clones may keep a session mailbox alive.
     pub async fn shutdown(&self) {
+        self.inner.model_diagnostics.stop_cleanup();
         // Cancelled before admission closes: a run that calls into admission
         // after it closed fails with `ActorStopped`, and only a run that is
         // already cancelled then records its `RunCancelled` (and its restart

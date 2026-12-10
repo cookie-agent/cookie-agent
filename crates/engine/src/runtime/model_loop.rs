@@ -9,10 +9,9 @@ use std::{
 use cookie_agent_protocol::{
     ExtensionAgentBeforeStartParams, ExtensionInterceptionHook, ExtensionToolAfterResultAction,
     ExtensionToolAfterResultParams, ExtensionUserBeforeInputAction, ExtensionUserBeforeInputParams,
-    InternalAgentKind, InvocationId, MAX_REPLAY_DECISIONS_PER_EVENT, OperationFingerprint,
-    PersistedAssistantPart, PluginDiagnosticKind, RunId, RunStartParams, RunStartResult, SafeCode,
-    SessionId, SessionOrigin, SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId,
-    ToolCallStart,
+    InternalAgentKind, InvocationId, OperationFingerprint, PersistedAssistantPart,
+    PluginDiagnosticKind, RunId, RunStartParams, RunStartResult, SafeCode, SessionId,
+    SessionOrigin, SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId, ToolCallStart,
 };
 use futures_util::StreamExt;
 use oven_sdk::{ModelError, Request as ModelRequest, ToolDefinition};
@@ -33,7 +32,7 @@ use crate::{
     deferred_tools::{DeferralMode, TOOL_CALL},
     events::OutputHub,
     model_bridge::{AbortBridge, TurnAccumulator},
-    model_history::{persist_turn, replay_decisions_with_preflight, wire_model},
+    model_history::{persist_turn, replay_warnings, wire_model},
     model_policy::{ErrorPolicy, classify as classify_model_error, summary as model_error_summary},
     policy::{self, FrozenRunPolicy, freeze_root_agent_policy, resolve_agent},
 };
@@ -1104,7 +1103,7 @@ impl Engine {
     ) -> Result<(), EngineError> {
         // Sticky chain position belongs to this run, not one agent-loop pass.
         let mut fallback_entry = 0_usize;
-        let mut replay_base = ReplayEvaluationBase::default();
+        let mut replay_audit = ReplayWarningAudit::default();
         loop {
             if active.cancellation.is_cancelled() {
                 self.append_run_cancelled_once(&active, run_id, None)?;
@@ -1201,7 +1200,7 @@ impl Engine {
                     run_id,
                     policy,
                     &mut fallback_entry,
-                    &mut replay_base,
+                    &mut replay_audit,
                     prompt_events,
                     std::mem::take(&mut published_tools.definitions),
                 )
@@ -1949,7 +1948,7 @@ impl Engine {
         run: RunId,
         policy: &FrozenRunPolicy,
         sticky_entry: &mut usize,
-        replay_base: &mut ReplayEvaluationBase,
+        replay_audit: &mut ReplayWarningAudit,
         prompt_events: super::messaging::claims::ClaimedPrompt,
         mut tools: Vec<ToolDefinition>,
     ) -> Result<AttemptTurn, EngineError> {
@@ -2402,13 +2401,55 @@ impl Engine {
                     &request.tools,
                 )?;
                 let abort = AbortBridge::new(cancellation.clone());
+                let capture = self
+                    .inner
+                    .config
+                    .load()
+                    .runtime
+                    .model_diagnostics
+                    .capture_failed_requests
+                    .then(super::model_diagnostics::RequestCapture::default);
+                let signal = capture
+                    .as_ref()
+                    .map_or_else(|| abort.signal(), |capture| capture.observe(abort.signal()));
                 let response = tokio::select! {
-                    result = model.model().stream(request, abort.signal()) => result,
+                    result = model.model().stream(request, signal) => result,
                     _ = cancellation.cancelled() => {
                         abort.abort();
                         Err(ModelError::abort("model request was cancelled"))
                     }
                 };
+                let resolved_model = wire_model(binding);
+                let adapter_decisions = response.as_ref().map_or(&[][..], |response| {
+                    response.request.replay.decisions.as_slice()
+                });
+                let warnings = replay_audit.new_warnings(
+                    &resolved_model,
+                    replay_warnings(adapter_decisions, binding, &replay_preflight),
+                );
+                if !warnings.is_empty() {
+                    let remembered = warnings
+                        .iter()
+                        .map(|warning| warning.disposition.clone())
+                        .collect::<Vec<_>>();
+                    if self
+                        .append(
+                            session,
+                            Some(run),
+                            event_origin("engine:model-loop"),
+                            Event::ModelReplayEvaluated {
+                                attempt_id,
+                                resolved_model: resolved_model.clone(),
+                                ordered_decisions: warnings,
+                                base_attempt_id: None,
+                            },
+                        )
+                        .await
+                        .is_ok()
+                    {
+                        replay_audit.remember(resolved_model, remembered);
+                    }
+                }
                 let (result, meaningful_output, partial, telemetry) = match response {
                     Ok(response) => {
                         let oven_sdk::StreamResponse {
@@ -2416,29 +2457,6 @@ impl Engine {
                             request,
                             response,
                         } = response;
-                        let resolved_model = wire_model(binding);
-                        let decisions = replay_decisions_with_preflight(
-                            &request.replay.decisions,
-                            binding,
-                            &replay_preflight,
-                        );
-                        if let Some((ordered_decisions, base_attempt_id)) =
-                            replay_base.encode(&resolved_model, &decisions)
-                        {
-                            self.append(
-                                session,
-                                Some(run),
-                                event_origin("engine:model-loop"),
-                                Event::ModelReplayEvaluated {
-                                    attempt_id,
-                                    resolved_model: resolved_model.clone(),
-                                    ordered_decisions: ordered_decisions.to_vec(),
-                                    base_attempt_id,
-                                },
-                            )
-                            .await?;
-                            replay_base.record(attempt_id, resolved_model, decisions);
-                        }
                         let mut accumulator = TurnAccumulator::default();
                         let mut failure = None;
                         let mut meaningful_output = false;
@@ -2552,6 +2570,21 @@ impl Engine {
                         crate::native_compaction::MarkState::RejectsWindows,
                         reason,
                     );
+                }
+                if let Err(error) = &result
+                    && error.kind != oven_sdk::ModelErrorKind::Abort
+                    && !cancellation.is_cancelled()
+                    && self
+                        .inner
+                        .config
+                        .load()
+                        .runtime
+                        .model_diagnostics
+                        .capture_failed_requests
+                    && let Some(capture) = capture
+                    && let Some(body) = capture.take()
+                {
+                    self.inner.model_diagnostics.save(attempt_id, body).await;
                 }
                 // A request with deferred tools the model refused is tried
                 // once more with every tool up front; its success marks the
@@ -3310,54 +3343,57 @@ impl Drop for ToolOutputPublication {
     }
 }
 
-/// The last replay evaluation a run wrote. Every attempt re-evaluates the
-/// whole request history, so writing the full list each time grows a long
-/// run's log quadratically. While an attempt's list extends the previous one
-/// for the same model, only the extension is written, against that base.
-/// A run's first evaluation, a model change, and any change to an earlier
-/// decision (compaction, a pinned turn, a late tool result) write in full.
+/// Recently recorded discard reasons, scoped to one run. Equivalent reasons
+/// at different history indices share a single warning for that model.
 #[derive(Default)]
-pub(super) struct ReplayEvaluationBase(
-    Option<(
-        cookie_agent_protocol::AttemptId,
+pub(super) struct ReplayWarningAudit(
+    std::collections::VecDeque<(
         cookie_agent_protocol::ResolvedModelRef,
-        Vec<cookie_agent_protocol::ReplayDecision>,
+        cookie_agent_protocol::ReplayDisposition,
     )>,
 );
 
-impl ReplayEvaluationBase {
-    /// The decisions to write for an attempt, and the attempt they extend.
-    /// Skip the audit event if the exact list or delta cannot fit. This is
-    /// bookkeeping for a request already sent, not a limit on its history.
-    fn encode<'a>(
+impl ReplayWarningAudit {
+    const WARNINGS_PER_ATTEMPT: usize = 16;
+    const RECENT_WARNINGS: usize = 64;
+
+    fn new_warnings(
         &self,
-        resolved_model: &cookie_agent_protocol::ResolvedModelRef,
-        decisions: &'a [cookie_agent_protocol::ReplayDecision],
-    ) -> Option<(
-        &'a [cookie_agent_protocol::ReplayDecision],
-        Option<cookie_agent_protocol::AttemptId>,
-    )> {
-        let (ordered, base_attempt) = match &self.0 {
-            Some((base, model, previous))
-                if !previous.is_empty()
-                    && model == resolved_model
-                    && decisions.starts_with(previous) =>
+        model: &cookie_agent_protocol::ResolvedModelRef,
+        candidates: impl Iterator<Item = cookie_agent_protocol::ReplayDecision>,
+    ) -> Vec<cookie_agent_protocol::ReplayDecision> {
+        let mut warnings: Vec<cookie_agent_protocol::ReplayDecision> = Vec::new();
+        for decision in candidates {
+            if self
+                .0
+                .iter()
+                .any(|(seen_model, seen)| seen_model == model && seen == &decision.disposition)
+                || warnings
+                    .iter()
+                    .any(|warning| warning.disposition == decision.disposition)
             {
-                (&decisions[previous.len()..], Some(*base))
+                continue;
             }
-            _ => (decisions, None),
-        };
-        (ordered.len() <= MAX_REPLAY_DECISIONS_PER_EVENT).then_some((ordered, base_attempt))
+            warnings.push(decision);
+            if warnings.len() == Self::WARNINGS_PER_ATTEMPT {
+                break;
+            }
+        }
+        warnings.sort_by_key(|warning| warning.history_index);
+        warnings
     }
 
-    /// Remember a written evaluation by its full list.
-    fn record(
+    fn remember(
         &mut self,
-        attempt_id: cookie_agent_protocol::AttemptId,
-        resolved_model: cookie_agent_protocol::ResolvedModelRef,
-        decisions: Vec<cookie_agent_protocol::ReplayDecision>,
+        model: cookie_agent_protocol::ResolvedModelRef,
+        warnings: Vec<cookie_agent_protocol::ReplayDisposition>,
     ) {
-        self.0 = Some((attempt_id, resolved_model, decisions));
+        for warning in warnings {
+            if self.0.len() == Self::RECENT_WARNINGS {
+                self.0.pop_front();
+            }
+            self.0.push_back((model.clone(), warning));
+        }
     }
 }
 
@@ -3687,102 +3723,51 @@ mod tests {
 
     use oven_sdk::{ModelError, ModelErrorKind};
 
-    use cookie_agent_protocol::{
-        AttemptId, MAX_REPLAY_DECISIONS_PER_EVENT, ReplayDecision, ReplayDisposition,
-        ResolvedModelRef,
-    };
+    use cookie_agent_protocol::{ReplayDecision, ReplayDisposition, ResolvedModelRef};
 
-    use super::{ReplayEvaluationBase, is_overload_retry, model_retry_delay, retry_budget_allows};
+    use super::{ReplayWarningAudit, is_overload_retry, model_retry_delay, retry_budget_allows};
 
     fn model(name: &str) -> ResolvedModelRef {
         crate::model_history::wire_model(&crate::test_support::model_binding_named(name))
     }
 
-    fn decisions(dispositions: &[ReplayDisposition]) -> Vec<ReplayDecision> {
-        dispositions
-            .iter()
-            .enumerate()
-            .map(|(index, disposition)| ReplayDecision {
-                history_index: index as u64,
-                disposition: disposition.clone(),
-            })
-            .collect()
-    }
-
     #[test]
-    fn replay_evaluations_write_only_what_extends_the_previous_list() {
-        let model_a = model("fallback-zero");
-        let mut base = ReplayEvaluationBase::default();
-        let first = decisions(&[ReplayDisposition::Replayed, ReplayDisposition::NoArtifact]);
-        assert_eq!(
-            base.encode(&model_a, &first),
-            Some((first.as_slice(), None)),
-            "a run's first evaluation is written in full"
+    fn replay_warning_audit_is_bounded_and_deduplicates_by_model_and_reason() {
+        let mut audit = ReplayWarningAudit::default();
+        let first = model("fallback-zero");
+        let warnings = (0..20).map(|index| ReplayDecision {
+            history_index: index,
+            disposition: ReplayDisposition::DiscardedInvalidPayload {
+                reason: cookie_agent_protocol::SafeErrorMessage::new(format!(
+                    "reason {}",
+                    index / 2
+                ))
+                .unwrap(),
+            },
+        });
+        let recorded = audit.new_warnings(&first, warnings.clone());
+        assert_eq!(recorded.len(), 10);
+        audit.remember(
+            first.clone(),
+            recorded.into_iter().map(|d| d.disposition).collect(),
         );
-        let first_attempt = AttemptId::new_v7();
-        base.record(first_attempt, model_a.clone(), first.clone());
-
-        let extended = decisions(&[
-            ReplayDisposition::Replayed,
-            ReplayDisposition::NoArtifact,
-            ReplayDisposition::Replayed,
-        ]);
+        assert!(audit.new_warnings(&first, warnings.clone()).is_empty());
         assert_eq!(
-            base.encode(&model_a, &extended),
-            Some((&extended[2..], Some(first_attempt)))
+            audit.new_warnings(&model("fallback-one"), warnings).len(),
+            10
         );
+        let too_many = (0..5000).map(|index| ReplayDecision {
+            history_index: index,
+            disposition: ReplayDisposition::DiscardedInvalidPayload {
+                reason: cookie_agent_protocol::SafeErrorMessage::new(format!(
+                    "another reason {index}"
+                ))
+                .unwrap(),
+            },
+        });
         assert_eq!(
-            base.encode(&model_a, &first),
-            Some((&[][..], Some(first_attempt))),
-            "an unchanged list writes nothing new"
-        );
-
-        let changed = decisions(&[ReplayDisposition::NoArtifact, ReplayDisposition::NoArtifact]);
-        assert_eq!(
-            base.encode(&model_a, &changed),
-            Some((changed.as_slice(), None)),
-            "a changed earlier decision is written in full"
-        );
-        assert_eq!(
-            base.encode(&model("fallback-one"), &extended),
-            Some((extended.as_slice(), None)),
-            "a model change is written in full"
-        );
-    }
-
-    #[test]
-    fn an_empty_previous_list_is_never_a_base() {
-        let model_a = model("fallback-zero");
-        let mut base = ReplayEvaluationBase::default();
-        base.record(AttemptId::new_v7(), model_a.clone(), Vec::new());
-        let next = decisions(&[ReplayDisposition::Replayed]);
-        assert_eq!(base.encode(&model_a, &next), Some((next.as_slice(), None)));
-    }
-
-    #[test]
-    fn replay_audit_limit_applies_to_the_record_not_the_request_history() {
-        let model_a = model("fallback-zero");
-        let mut base = ReplayEvaluationBase::default();
-        let limit = MAX_REPLAY_DECISIONS_PER_EVENT;
-        let long = decisions(&vec![ReplayDisposition::Replayed; limit * 2 + 1]);
-
-        assert!(base.encode(&model_a, &long[..=limit]).is_none());
-        assert_eq!(
-            base.encode(&model_a, &long[..limit]),
-            Some((&long[..limit], None))
-        );
-
-        let first_attempt = AttemptId::new_v7();
-        base.record(first_attempt, model_a.clone(), long[..limit].to_vec());
-        assert!(base.encode(&model_a, &long).is_none(), "oversized delta");
-        assert_eq!(
-            base.encode(&model_a, &long[..limit * 2]),
-            Some((&long[limit..limit * 2], Some(first_attempt))),
-            "a valid delta still extends the last written event after a skipped one"
-        );
-        assert!(
-            base.encode(&model("fallback-one"), &long[..=limit])
-                .is_none()
+            audit.new_warnings(&first, too_many).len(),
+            ReplayWarningAudit::WARNINGS_PER_ATTEMPT
         );
     }
 

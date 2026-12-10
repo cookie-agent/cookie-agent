@@ -174,106 +174,70 @@ pub(crate) fn persist_turn(
     ))
 }
 
-pub(crate) fn replay_decisions(
-    decisions: &[OvenReplayDecision],
+fn adapter_replay_warning(
+    decision: &OvenReplayDecision,
     binding: &FrozenModelBinding,
-) -> Vec<ReplayDecision> {
-    decisions
-        .iter()
-        .map(|decision| ReplayDecision {
-            history_index: decision.history_index as u64,
-            disposition: match &decision.disposition {
-                OvenReplayDisposition::Replayed => ReplayDisposition::Replayed,
-                OvenReplayDisposition::NoArtifact => ReplayDisposition::NoArtifact,
-                OvenReplayDisposition::DiscardedForeignAdapter { found, expected } => {
-                    ReplayDisposition::DiscardedForeignAdapter {
-                        found: exact_adapter_code(found.as_str()),
-                        expected: exact_adapter_code(expected.as_str()),
-                    }
+) -> Option<ReplayDecision> {
+    let disposition = match &decision.disposition {
+        OvenReplayDisposition::Replayed
+        | OvenReplayDisposition::NoArtifact
+        | OvenReplayDisposition::ReconstructedNormalized => return None,
+        OvenReplayDisposition::DiscardedForeignAdapter { found, expected } => {
+            ReplayDisposition::DiscardedForeignAdapter {
+                found: exact_adapter_code(found.as_str()),
+                expected: exact_adapter_code(expected.as_str()),
+            }
+        }
+        OvenReplayDisposition::DiscardedForeignScope { found, expected } => {
+            let found = scope_selection(found);
+            let expected = scope_selection(expected);
+            if found.model == expected.model {
+                ReplayDisposition::DiscardedForeignVariant {
+                    found: found.variant,
+                    expected: binding.selection.variant.clone(),
                 }
-                OvenReplayDisposition::DiscardedForeignScope { found, expected } => {
-                    let found_selection = scope_selection(found);
-                    let expected_selection = scope_selection(expected);
-                    if found_selection.model == expected_selection.model {
-                        ReplayDisposition::DiscardedForeignVariant {
-                            found: found_selection.variant,
-                            expected: binding.selection.variant.clone(),
-                        }
-                    } else {
-                        ReplayDisposition::DiscardedForeignModelSelection {
-                            found: found_selection,
-                            expected: binding.selection.clone(),
-                        }
-                    }
+            } else {
+                ReplayDisposition::DiscardedForeignModelSelection {
+                    found,
+                    expected: binding.selection.clone(),
                 }
-                OvenReplayDisposition::DiscardedInvalidPayload { reason } => {
-                    ReplayDisposition::DiscardedInvalidPayload {
-                        reason: SafeErrorMessage::new(sanitize_control_free(
-                            reason,
-                            SafeErrorMessage::MAX_BYTES,
-                        ))
-                        .expect("sanitized safe replay error"),
-                    }
-                }
-                OvenReplayDisposition::ReconstructedNormalized => {
-                    ReplayDisposition::ReconstructedNormalizedHistory
-                }
-            },
-        })
-        .collect()
+            }
+        }
+        OvenReplayDisposition::DiscardedInvalidPayload { reason } => {
+            ReplayDisposition::DiscardedInvalidPayload {
+                reason: safe_replay_reason(reason),
+            }
+        }
+    };
+    Some(ReplayDecision {
+        history_index: decision.history_index as u64,
+        disposition,
+    })
 }
 
-pub(crate) fn replay_decisions_with_preflight(
-    decisions: &[OvenReplayDecision],
-    binding: &FrozenModelBinding,
-    preflight: &[ReplayDecision],
-) -> Vec<ReplayDecision> {
-    let preflight = preflight
+/// Visit only warnings; a normal replay can contain thousands of successes.
+pub(crate) fn replay_warnings<'a>(
+    decisions: &'a [OvenReplayDecision],
+    binding: &'a FrozenModelBinding,
+    preflight: &'a [ReplayDecision],
+) -> impl Iterator<Item = ReplayDecision> + 'a {
+    preflight
         .iter()
-        .map(|decision| (decision.history_index, decision.disposition.clone()))
-        .collect::<HashMap<_, _>>();
-    let mut emitted = HashSet::new();
-    let mut merged = Vec::new();
-    for decision in replay_decisions(decisions, binding) {
-        let Some(disposition) = preflight.get(&decision.history_index) else {
-            merged.push(decision);
-            continue;
-        };
-        if emitted.insert(decision.history_index) {
-            merged.push(ReplayDecision {
-                history_index: decision.history_index,
-                disposition: disposition.clone(),
-            });
-        }
-        if !matches!(decision.disposition, ReplayDisposition::NoArtifact) {
-            merged.push(decision);
-        }
-    }
-    for (history_index, disposition) in preflight {
-        if emitted.insert(history_index) {
-            merged.push(ReplayDecision {
-                history_index,
-                disposition,
-            });
-            merged.push(ReplayDecision {
-                history_index,
-                disposition: ReplayDisposition::ReconstructedNormalizedHistory,
-            });
-        } else if !merged.iter().any(|decision| {
-            decision.history_index == history_index
-                && matches!(
-                    decision.disposition,
-                    ReplayDisposition::ReconstructedNormalizedHistory
-                )
-        }) {
-            merged.push(ReplayDecision {
-                history_index,
-                disposition: ReplayDisposition::ReconstructedNormalizedHistory,
-            });
-        }
-    }
-    merged.sort_by_key(|decision| decision.history_index);
-    merged
+        .filter(|decision| {
+            matches!(
+                decision.disposition,
+                ReplayDisposition::DiscardedForeignAdapter { .. }
+                    | ReplayDisposition::DiscardedForeignVariant { .. }
+                    | ReplayDisposition::DiscardedForeignModelSelection { .. }
+                    | ReplayDisposition::DiscardedInvalidPayload { .. }
+            )
+        })
+        .cloned()
+        .chain(
+            decisions
+                .iter()
+                .filter_map(|decision| adapter_replay_warning(decision, binding)),
+        )
 }
 
 /// History items borrow from the event log; only the final `HistoryTurn`s own

@@ -1148,24 +1148,6 @@ async fn compaction_full_history_preserves_eligible_reasoning_and_recent_tail() 
             _ => None,
         })
         .expect("recent-tail user event");
-    let replayed_seq = before
-        .iter()
-        .find_map(|event| match &event.payload {
-            EventPayload::ModelReplayEvaluated {
-                ordered_decisions, ..
-            } if ordered_decisions.iter().any(|decision| {
-                matches!(
-                    &decision.disposition,
-                    cookie_agent_protocol::ReplayDisposition::Replayed
-                )
-            }) =>
-            {
-                Some(event.seq)
-            }
-            _ => None,
-        })
-        .expect("native replay metadata");
-    assert!(recent_seq < replayed_seq);
     assert_eq!(rejected_unsigned_replay_recovery_count(&before), 0);
     assert!(
         crate::model_history::compaction_tail_candidates(&before).contains(&recent_seq),

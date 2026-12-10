@@ -488,20 +488,21 @@ is the producer source and whose `kind` is `recovery_failed` or
 
 ## Event details
 
-`model_replay_evaluated` records, for one model attempt, the replay decision
-for each history entry of its request. Every attempt re-evaluates the whole
-history, so a long run would otherwise write a list that grows with every
-turn. When `base_attempt_id` is present, the event names an earlier attempt of
-the same run, with the same `resolved_model`, whose full list is an exact prefix
-of this attempt's list; `ordered_decisions` then holds only the decisions after
-that prefix. The full list is the base's full list followed by
-`ordered_decisions`. Without `base_attempt_id`, `ordered_decisions` is the full
-list, which is what a run's first evaluation writes, as does any attempt whose
-model changed or whose earlier decisions changed (compaction, a pinned turn,
-a late tool result). Readers that ignore the field see only new decisions for
-such an attempt. If an exact full list or delta exceeds 4,096 entries, the
-engine omits the audit event for that attempt and keeps the last written base.
-This does not change the model request or its replay decisions.
+`model_replay_evaluated` now records only warnings about discarded replay
+artifacts, even if the model request succeeds. Clean attempts write nothing.
+Each warning names one example history index and its discard reason. The engine
+remembers recent model/reason pairs in the run so they are not logged on every
+attempt. A record carries at most 16 warnings and has no `base_attempt_id`.
+Failure to write this diagnostic does not fail the run or change its context.
+
+Older logs can contain routine decisions and `base_attempt_id`. In those logs,
+the base names an earlier attempt of the same run and model, and the full list
+is the base's list followed by this record's `ordered_decisions`. Without a
+base, the older writer stored the full list. These records remain readable.
+
+Model errors continue to be recorded on `attempt_abandoned`. The optional
+[failed request capture](../engine/configuration.md#model-diagnostics) keeps the
+encoded body out of the event log.
 
 `agent_md_loaded` is a run-scoped root-session event stamped
 `engine:agent-md`. It contains one or two `AGENTS.md` entries a coding runtime

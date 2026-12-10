@@ -48,6 +48,7 @@ Every key is optional. Unknown keys, including removed top-level `pricing`, fail
 | `loop_warning` | [Loop Warning](loop_warning.md) |
 | `approval` | [Approval](approval.md) |
 | `model_retry` | [Model Retry](model_retry.md) |
+| `model_diagnostics` | [Model Diagnostics](#model-diagnostics): opt-in capture of failed model request bodies |
 | `restart_recovery` | [Restart Recovery](restart_recovery.md): `auto_resume`, whether sessions a daemon restart cut off resume on their own, and `scan_window`, how far back the startup scan looks for them |
 | `context_compaction` | [Context Compaction](context_compaction.md) |
 | `session_title` | [Session Title](session_title.md) |
@@ -146,6 +147,33 @@ fine, and the agent entries naming it are skipped until it is available
 again. See [agents](../extend/agents.md#models) for how documents use them
 and [onboarding](../quickstart.md) for setting them from a client.
 
+## Model diagnostics
+
+```toml
+[model_diagnostics]
+capture_failed_requests = true  # default: false
+```
+
+The event log records model error summaries and replay warnings without
+capturing request bodies. Enable this option temporarily when you need the
+exact encoded body Cookie Agent tried to send for a failed native agent attempt. This
+also works for provider errors returned before streaming starts. It does not
+capture ACP agent traffic, maintenance or internal-agent requests, user
+cancellations, successful requests, or attempts that fail before there is an
+encoded body to send.
+
+On the daemon machine, look in `model-error-requests/` under the Cookie Agent
+data directory (normally `~/.cookie-agent/`). The file is `<attempt_id>.json`,
+using the attempt ID in `attempt_abandoned`. It contains only the encoded
+request body, not HTTP headers or the URL. **The body can still contain
+private prompts, code, tool results, and credentials included in that
+content.** These files are private local diagnostics, not session artifacts
+or downloads. Cookie Agent skips bodies over 1 MiB rather than writing a
+partial file, keeps at most 16 captures, and prunes files at 24 hours on the
+next write, at daemon startup, or during its 15-minute cleanup checks.
+Turning capture off stops new files; existing ones still expire normally.
+Capture is best-effort and does not change the result of the run.
+
 ## Changes while the daemon runs
 
 The daemon reads `config.toml` and the agent documents when it starts. Clients
@@ -165,6 +193,7 @@ error. Applying a configuration does this:
 | `agents` | At once: `official = false` stops refreshing and leaves the official agents out; `default` is the agent the next new session starts with |
 | `tool_output`, `subagent_output`, `agent_md`, `loop_warning`, `approval`, `model_retry`, `restart_recovery`, `context_compaction`, `session_title`, `delegation`, `messaging`, `producers`, `memory`, `cron`, `notifications`, `share`, `webhooks`, `public.url` | At once, from each setting's next use; a run keeps the result limits, retry policy, and delegation depth it started with |
 | Agent documents and presets | At once for new runs; a run in progress keeps its agent, and its delegated children resolve against the agents it started with |
+| `model_diagnostics` | At once for new attempts; turning capture off also prevents in-flight attempts from saving a body |
 | `providers`, `headers` | At once: models are recompiled |
 | `mcp` | At once: changed servers restart, removed ones stop; servers added or changed at runtime (`/mcp`) stay on top |
 | `tool_output` for runtime instances | When an instance next starts or reconnects |

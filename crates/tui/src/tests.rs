@@ -436,6 +436,7 @@ fn build_in_process_server(
             loop_warning: cookie_agent_config::LoopWarningConfig::default(),
             approval: ApprovalConfig::default(),
             model_retry: cookie_agent_config::ModelRetryConfig::default(),
+            model_diagnostics: Default::default(),
             context_compaction: ContextCompactionConfig::default(),
             session_title: SessionTitleConfig {
                 generate_on_first_turn: streaming_endpoint.is_none(),

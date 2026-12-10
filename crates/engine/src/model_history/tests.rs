@@ -25,11 +25,10 @@ use crate::goal_projection::GoalProducerProjection;
 
 use super::{
     COMPACTION_SUMMARY_PREFIX, COMPACTION_SUMMARY_SUFFIX, INTERRUPTED_TURN_MARKER,
-    TOOL_EMITTED_SYSTEM_USER_MARKER, assemble_full_history, assemble_model_context,
-    checkpoint_retained_history, compaction_prefix_history, compaction_tail_candidates,
-    framed_compaction_summary, persist_usage, project_summary_context, replay_decisions,
-    replay_decisions_with_preflight, restore_replay, tool_output_elision_marker, tool_result_part,
-    wire_model,
+    TOOL_EMITTED_SYSTEM_USER_MARKER, adapter_replay_warning, assemble_full_history,
+    assemble_model_context, checkpoint_retained_history, compaction_prefix_history,
+    compaction_tail_candidates, framed_compaction_summary, persist_usage, project_summary_context,
+    replay_warnings, restore_replay, tool_output_elision_marker, tool_result_part, wire_model,
 };
 
 #[test]
@@ -1358,21 +1357,16 @@ fn native_replay_is_reused_across_variants_with_the_same_protocol() {
         variant.descriptor.identity.model_id
     );
     assert!(context.replay_decisions.is_empty());
-    let merged = replay_decisions_with_preflight(
+    let count = replay_warnings(
         &[OvenReplayDecision {
             history_index: 1,
             disposition: OvenReplayDisposition::Replayed,
         }],
         &variant,
         &context.replay_decisions,
-    );
-    assert!(matches!(
-        merged.as_slice(),
-        [cookie_agent_protocol::ReplayDecision {
-            disposition: ReplayDisposition::Replayed,
-            ..
-        }]
-    ));
+    )
+    .count();
+    assert_eq!(count, 0);
 }
 
 #[test]
@@ -1552,7 +1546,7 @@ fn identical_foreign_dispositions_on_distinct_history_entries_are_preserved() {
             disposition: foreign,
         },
     ];
-    let merged = replay_decisions_with_preflight(
+    let warnings = replay_warnings(
         &[
             OvenReplayDecision {
                 history_index: 1,
@@ -1573,28 +1567,9 @@ fn identical_foreign_dispositions_on_distinct_history_entries_are_preserved() {
         ],
         &binding,
         &preflight,
-    );
-    assert!(matches!(
-        merged.as_slice(),
-        [
-            cookie_agent_protocol::ReplayDecision {
-                history_index: 1,
-                disposition: ReplayDisposition::DiscardedForeignAdapter { .. },
-            },
-            cookie_agent_protocol::ReplayDecision {
-                history_index: 1,
-                disposition: ReplayDisposition::ReconstructedNormalizedHistory,
-            },
-            cookie_agent_protocol::ReplayDecision {
-                history_index: 3,
-                disposition: ReplayDisposition::DiscardedForeignAdapter { .. },
-            },
-            cookie_agent_protocol::ReplayDecision {
-                history_index: 3,
-                disposition: ReplayDisposition::ReconstructedNormalizedHistory,
-            },
-        ]
-    ));
+    )
+    .collect::<Vec<_>>();
+    assert_eq!(warnings, preflight);
 }
 
 #[test]
@@ -1649,7 +1624,7 @@ fn invalid_same_selection_payload_discards_and_reconstructs() {
     let (restored, preflight) = restore_replay(&artifact, &resolved, &binding, None);
     assert!(restored.is_some());
     assert!(preflight.is_none());
-    let merged = replay_decisions_with_preflight(
+    let warnings = replay_warnings(
         &[
             OvenReplayDecision {
                 history_index: 1,
@@ -1664,19 +1639,14 @@ fn invalid_same_selection_payload_discards_and_reconstructs() {
         ],
         &binding,
         &[],
-    );
+    )
+    .collect::<Vec<_>>();
     assert!(matches!(
-        merged.as_slice(),
-        [
-            cookie_agent_protocol::ReplayDecision {
-                disposition: ReplayDisposition::DiscardedInvalidPayload { .. },
-                ..
-            },
-            cookie_agent_protocol::ReplayDecision {
-                disposition: ReplayDisposition::ReconstructedNormalizedHistory,
-                ..
-            }
-        ]
+        warnings.as_slice(),
+        [cookie_agent_protocol::ReplayDecision {
+            disposition: ReplayDisposition::DiscardedInvalidPayload { .. },
+            ..
+        }]
     ));
 }
 
@@ -1695,18 +1665,19 @@ fn foreign_scope_replay_decision_is_persisted_as_model_selection() {
         ResourceId::new("resource-two").expect("resource"),
     )
     .expect("scope");
-    let decisions = replay_decisions(
-        &[OvenReplayDecision {
+    let decision = adapter_replay_warning(
+        &OvenReplayDecision {
             history_index: 3,
             disposition: OvenReplayDisposition::DiscardedForeignScope {
                 found: found.clone(),
                 expected,
             },
-        }],
+        },
         &binding,
-    );
+    )
+    .expect("foreign scope warning");
     assert!(matches!(
-        &decisions[0].disposition,
+        &decision.disposition,
         ReplayDisposition::DiscardedForeignModelSelection { found: persisted_found, expected: persisted_expected }
             if persisted_found.model.to_string() == "provider/one"
                 && persisted_expected == &binding.selection

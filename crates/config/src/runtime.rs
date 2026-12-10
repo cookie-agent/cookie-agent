@@ -745,6 +745,9 @@ pub struct EngineConfig {
     pub approval: ApprovalConfig,
     #[serde(default)]
     pub model_retry: ModelRetryConfig,
+    /// `[model_diagnostics]`: optional private capture of failed requests.
+    #[serde(default)]
+    pub model_diagnostics: ModelDiagnosticsConfig,
     #[serde(default)]
     pub context_compaction: ContextCompactionConfig,
     #[serde(default)]
@@ -838,6 +841,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) loop_warning: Option<LoopWarningConfig>,
     pub(crate) approval: Option<ApprovalConfig>,
     pub(crate) model_retry: Option<ModelRetryConfig>,
+    pub(crate) model_diagnostics: Option<ModelDiagnosticsConfig>,
     pub(crate) context_compaction: Option<ContextCompactionConfig>,
     pub(crate) session_title: Option<SessionTitleConfig>,
     pub(crate) delegation: Option<DelegationConfig>,
@@ -865,6 +869,13 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) runtimes: Option<BTreeMap<String, crate::runtime_templates::RawRuntimeTemplate>>,
     #[serde(default)]
     pub(crate) providers: SensitiveProviderValues,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ModelDiagnosticsConfig {
+    #[serde(default)]
+    pub capture_failed_requests: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -2627,6 +2638,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     }
     if let Some(value) = layer.model_retry {
         runtime.model_retry = value;
+    }
+    if let Some(value) = layer.model_diagnostics {
+        runtime.model_diagnostics = value;
     }
     if let Some(value) = &layer.context_compaction {
         runtime.context_compaction = value.clone();

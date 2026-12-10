@@ -3364,7 +3364,7 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 [[package]]
 name = "oven-sdk"
 version = "0.10.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.1",
@@ -3384,7 +3384,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-anthropic"
 version = "0.11.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3405,7 +3405,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-azure"
 version = "0.9.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3423,7 +3423,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-bedrock"
 version = "0.9.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3445,7 +3445,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-cohere"
 version = "0.8.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3463,7 +3463,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-google"
 version = "0.10.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3482,7 +3482,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-google-vertex"
 version = "0.10.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3499,7 +3499,7 @@ dependencies = [
 [[package]]
 name = "oven-sdk-openai"
 version = "0.10.0"
-source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=be9f6f5e30e05f63db2544a8038363a538c087bb#be9f6f5e30e05f63db2544a8038363a538c087bb"
+source = "git+https://github.com/cookie-agent/oven-sdk.git?rev=ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149#ff7bd0fc60f0dbdb7ad94709ad4dfce1104f8149"
 dependencies = [
  "base64 0.22.1",
  "bytes",
