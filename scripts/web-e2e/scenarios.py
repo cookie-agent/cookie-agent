@@ -2083,7 +2083,7 @@ def session_depth(browser):
     browser.wait("the delegation", lambda: "The tool ran." in browser.text("#transcript"), timeout=90)
     # Nothing runs: the collapsed tree shows nothing.
     browser.wait("the empty collapsed tree", lambda: count(browser, nested) == 0)
-    print("collapsed, the tree shows only running subagents")
+    print("collapsed, the tree hides subagents with no live work")
     # A click on the open session's row expands it: the whole hierarchy.
     click_row(browser, open_row(browser))
     browser.wait("the expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, nested) == 1)
@@ -2202,10 +2202,14 @@ def session_depth(browser):
     # The non-open root keeps showing its waiting child as well.
     click_row(browser, 'aside [data-session="%s"]' % root)
     browser.wait("another session", lambda: browser.text("#session-title") == root_title)
-    other_tree = 'aside [data-session-row="%s"] [data-row-subagents]' % deep
     browser.wait(
         "the waiting child under the original root",
-        lambda: count(browser, other_tree + " [data-session-activity=waiting]") == 1,
+        lambda: browser.script(
+            "const mark = document.querySelector('aside [data-row-subagents] [data-session-activity=waiting]');"
+            "let row = mark?.closest('[data-row-subagents]')?.previousElementSibling;"
+            "while (row && !row.matches('[data-session-row]')) row = row.previousElementSibling;"
+            "return row?.dataset.sessionRow === arguments[0]", deep,
+        ),
     )
     browser.shot("tree-collapsed-waiting-unopened")
     print("a collapsed tree keeps a child waiting on its subagent, even under a non-open root")
