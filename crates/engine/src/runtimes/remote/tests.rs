@@ -21,7 +21,7 @@ use cookie_agent_runtime_api::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::{ProtocolTemplate, RuntimeClient, runtime_settings};
+use super::{InstanceConnection, ProtocolTemplate, RuntimeClient, method, runtime_settings};
 use crate::{
     eventually::{eventually, eventually_async, eventually_some},
     runtime::tests::support::{custom_fixture, private_tempdir},
@@ -3684,4 +3684,89 @@ async fn a_global_server_connects_on_demand_and_stops_after_the_idle_delay() {
 /// A root session for lookups of shared runtimes, which ignore it.
 fn any_root() -> cookie_agent_protocol::SessionId {
     cookie_agent_protocol::SessionId::new_v7()
+}
+
+#[tokio::test]
+async fn workspace_agent_md_negotiates_the_flag_and_filters_legacy_replies() {
+    for root_only in [false, true] {
+        let (daemon, mut runtime) = in_process_pair(8);
+        let fake = tokio::spawn(async move {
+            use serde_json::{Value, json};
+
+            let request = runtime.recv().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request.into_text().unwrap()).unwrap();
+            assert_eq!(request["method"], method::INITIALIZE);
+            let version = if root_only { "1.22.0" } else { "1.21.0" };
+            let reply = json!({ "jsonrpc": "2.0", "id": request["id"], "result": {
+                "protocol_version": version, "capabilities": []
+            }});
+            runtime
+                .send(MessageFrame::Text(reply.to_string()))
+                .await
+                .unwrap();
+            let request = runtime.recv().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&request.into_text().unwrap()).unwrap();
+            assert_eq!(request["method"], method::CONTEXT);
+            assert_eq!(request["params"]["instance"], "test-instance");
+            let (entries, skipped) = if root_only {
+                assert_eq!(request["params"]["root_only"], true);
+                assert!(request["params"]["preset"].is_null());
+                (
+                    json!([{"source": "AGENTS.md", "byte_length": 4, "content": "root"}]),
+                    json!([]),
+                )
+            } else {
+                assert!(request["params"].get("root_only").is_none());
+                assert_eq!(request["params"]["preset"], "python");
+                (
+                    json!([
+                        {"source": ".cookie-agent/agents/python/AGENTS.md", "byte_length": 3, "content": "old"},
+                        {"source": "AGENTS.md", "byte_length": 4, "content": "root"},
+                    ]),
+                    json!([
+                        {"path": r"C:\work\.cookie-agent\agents\AGENTS.md", "byte_length": 2097153},
+                        {"path": r"C:\work\AGENTS.md", "byte_length": 2097154},
+                    ]),
+                )
+            };
+            let reply = json!({ "jsonrpc": "2.0", "id": request["id"], "result": {
+                "agent_md": entries, "skipped": skipped
+            }});
+            runtime
+                .send(MessageFrame::Text(reply.to_string()))
+                .await
+                .unwrap();
+            runtime
+        });
+        let (fixture, _) = custom_fixture();
+        let settings = runtime_settings(&fixture.config, "fake");
+        let (client, _) = RuntimeClient::initialize(
+            cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
+            "fake",
+            &settings,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .unwrap();
+        let context = InstanceConnection {
+            client,
+            instance: Some("test-instance".into()),
+        }
+        .root_agent_md(r"C:\work", Some("python"))
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(context.entries.len(), 1);
+        assert_eq!(context.entries[0].content, "root");
+        if root_only {
+            assert!(context.skipped.is_empty());
+        } else {
+            assert_eq!(context.skipped.len(), 1);
+            assert_eq!(context.skipped[0].byte_length, 2097154);
+            assert_eq!(context.skipped[0].path.as_str(), "AGENTS.md");
+        }
+        fake.await.unwrap();
+        fixture.engine.shutdown().await;
+    }
 }

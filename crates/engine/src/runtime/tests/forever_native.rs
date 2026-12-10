@@ -31,6 +31,11 @@ async fn a_checkpoint_reads_agents_md_afresh_and_a_skill_loads_again_after_it() 
     let (fixture, selection) = coding_fixture(&endpoint, CODING_AGENT, None).await;
     let engine = &fixture.engine;
     let workspace = fixture.root.path();
+    let user_file = engine
+        .configuration_root()
+        .unwrap()
+        .join("agents/AGENTS.md");
+    std::fs::write(&user_file, "USER-FIRST-VERSION").unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "RULES-FIRST-VERSION\n").unwrap();
     let session = engine.create_session(selection.clone()).unwrap().session_id;
     run(
@@ -56,8 +61,18 @@ async fn a_checkpoint_reads_agents_md_afresh_and_a_skill_loads_again_after_it() 
     .await;
     quiesce(engine, session).await;
 
-    // The edit reaches the model at the checkpoint, not at the next run.
+    // Neither changed source is re-read at an ordinary follow-up.
+    std::fs::write(&user_file, "USER-SECOND-VERSION").unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "RULES-SECOND-VERSION\n").unwrap();
+    let before = serde_json::to_string(
+        &engine
+            .get_history(session, EngineHistoryView::Assembled)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(before.contains("USER-FIRST-VERSION"));
+    assert!(!before.contains("USER-SECOND-VERSION"));
     assert!(
         engine
             .compact_session(session, None, origin())
@@ -80,7 +95,7 @@ async fn a_checkpoint_reads_agents_md_afresh_and_a_skill_loads_again_after_it() 
         .filter(|event| event.seq > commit.boundaries.input_through_seq && event.seq < checkpoint)
         .filter_map(|event| agent_md_text(event))
         .collect::<Vec<_>>();
-    assert_eq!(recorded, ["RULES-SECOND-VERSION\n"]);
+    assert_eq!(recorded, ["USER-SECOND-VERSION", "RULES-SECOND-VERSION\n"]);
     let assembled = serde_json::to_string(
         &engine
             .get_history(session, EngineHistoryView::Assembled)
@@ -88,6 +103,8 @@ async fn a_checkpoint_reads_agents_md_afresh_and_a_skill_loads_again_after_it() 
             .unwrap(),
     )
     .unwrap();
+    assert!(assembled.contains("USER-SECOND-VERSION"));
+    assert!(!assembled.contains("USER-FIRST-VERSION"));
     assert!(assembled.contains("RULES-SECOND-VERSION"));
     assert!(!assembled.contains("RULES-FIRST-VERSION"));
     // The skill was summarized, as any turn before the kept tail.

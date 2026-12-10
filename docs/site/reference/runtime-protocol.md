@@ -10,6 +10,9 @@ and speaks it over the child's stdin and stdout. The
 local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
+The current runtime protocol version is `1.22.0`. The plugin protocol
+(`3.2.0`) versions its event stream separately.
+
 The wire types live in the Apache-2.0 protocol crate's
 `cookie_agent_protocol::runtime_protocol` and the JSON-RPC peer both ends run
 in `cookie_agent_protocol::peer`, so the plugin SDK shares them;
@@ -302,7 +305,8 @@ canonical home, so the path a tool reads and the rule that governs it agree.
 2. The daemon opens an instance with `capability/open` for each capability
    and workspace its sessions attach, each within `startup_timeout_ms`.
 3. Sessions use the instances: the daemon prepares, executes, and releases
-   calls, and asks for `AGENTS.md` context at each root run's admission. A
+   calls, and asks for workspace `AGENTS.md` when native root context is
+   first composed or refreshed, or when a workspace is newly attached. A
    coding runtime reports each instance's MCP servers' status as it changes
    (`mcp/changed`) and a changed tool list (`capability/tools_changed`), and
    its runtime-scoped servers' status (`runtime/mcp_changed`) and tools
@@ -378,7 +382,7 @@ that dials in after its instances failed reopens them. Calls are never retried t
 | `runtime/initialize` | daemon → runtime | request | Version, runtime ID, settings; returns the capabilities |
 | `capability/open` | daemon → runtime | request | Open a capability for a workspace; returns the instance's identity, tools, skills |
 | `capability/tools_changed` | runtime → daemon | notification | An instance's whole new tool list |
-| `runtime/context` | daemon → runtime | request | An instance's `AGENTS.md` context for a run's preset |
+| `runtime/context` | daemon → runtime | request | An instance's workspace `AGENTS.md` context |
 | `runtime/shutdown` | daemon → runtime | request | Stop gracefully |
 | `runtime/settings_changed` | daemon → runtime | notification | The runtime's whole new settings, as `runtime/initialize` carries them; since 1.10.0 (see [Settings changes](#settings-changes)) |
 | `runtime/ping` | daemon → runtime | request | Answer `{}` at once; since 1.4.0 (see [Liveness](#liveness)) |
@@ -608,14 +612,20 @@ a capture, in its configuration diagnostics.
 
 ### `runtime/context`
 
-Params: `instance`, and `preset`, the run's agent preset (optional; must be a
-valid agent ID). Result: `agent_md`, the `AGENTS.md` entries in prompt order, and `skipped`,
-files over the size limit. The runtime applies the lookup to the instance's
-workspace:
-the preset's `.cookie-agent/agents/<preset>/AGENTS.md`, else
-`.cookie-agent/agents/AGENTS.md`, then `<workspace>/AGENTS.md`. A file that
-exists but cannot be read fails the request with `context_failed` and
-`data.path`.
+Params: `instance`, optional `preset` (a valid agent ID), and optional
+`root_only` (default `false`). Result: `agent_md`, the `AGENTS.md` entries in
+prompt order, and `skipped`, files over the size limit. With `root_only: true`
+(since runtime protocol 1.22.0), the runtime reads only its workspace-root
+`AGENTS.md`, and names it `AGENTS.md` in either list. Without the flag the
+runtime keeps the legacy lookup: the workspace's
+`.cookie-agent/agents/<preset>/AGENTS.md`, else `.cookie-agent/agents/AGENTS.md`,
+then `<workspace>/AGENTS.md`. A file that exists but cannot be read fails
+the request with `context_failed` and `data.path`. For native root context a
+new daemon opts in only on supporting peers. On an older runtime it accepts
+only the workspace-root entry or size diagnostic, and reports a failed
+legacy lookup rather than using old workspace defaults. The daemon reads its
+user/preset instructions separately; an ACP bridge retains its existing use
+of the legacy request.
 
 ### `tool/prepare`
 

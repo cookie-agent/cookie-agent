@@ -161,8 +161,9 @@ command = "rust-analyzer-mcp"
 
 No migration or compatibility decoder is added (see `AGENTS.md`). A leftover
 workspace file is ignored silently because it is simply never opened; the
-docs say so. `AGENTS.md` files under `.cookie-agent/agents/` are context, not
-configuration, and keep working (section 8).
+docs say so. `AGENTS.md` files under the workspace `.cookie-agent/agents/` were
+context, not configuration; the [root ownership change](scoped-agent-md.md)
+moves their native equivalents to the configured daemon user directory.
 
 ## 5. Session attachments
 
@@ -403,14 +404,11 @@ for its context (`runtime/context`):
   only its working directory and platform, and with several it lists them
   and each of their tools' descriptions names its runtime (see
   [System prompt](../reference/system-prompt.md#runtimes)).
-- **AGENTS.md.** The admission request carries the run's preset. Each coding
-  runtime applies today's lookup to its own workspace: the preset's
-  `.cookie-agent/agents/<preset>/AGENTS.md`, else
-  `.cookie-agent/agents/AGENTS.md`, then `<workspace>/AGENTS.md`, under the
-  existing size rule. Presets themselves are still defined only by the
-  daemon's user layer. `AgentMdLoaded` gains an `attachment` field; one event
-  per runtime that returned a file. Replay and compaction pinning treat the
-  latest event *per attachment* as current.
+- **AGENTS.md.** Native root admission uses the [scoped AGENTS.md
+  specification](scoped-agent-md.md): the daemon supplies user/preset and
+  project layers; each coding attachment supplies its workspace root only.
+  The daemon requests root-only I/O from peers supporting it and filters old
+  peers' replies. Provenance is recorded for replay.
 - **Skills.** The global runtime contributes user skills; each coding runtime
   contributes project skills found from its repository root down to its
   workspace (today's discovery, run on the runtime's machine). Bodies and the
@@ -421,7 +419,8 @@ for its context (`runtime/context`):
   attachment that contributed it; user skills' grants are unqualified.
 
 Skills are read once when an instance initializes, matching today's "no hot
-reload". `AGENTS.md` is read at every root admission, as today.
+reload". Root `AGENTS.md` is read at initial composition, refresh and native
+checkpoints, not on every follow-up.
 
 ## 9. Runtime protocol
 
@@ -436,7 +435,7 @@ does not; it is called in-process through the same Rust trait.
 |---|---|---|
 | `runtime/initialize` | daemon → runtime | Version, runtime ID, requested workspace (when the template takes one), and settings: `tool_output` and `agent_md` limits and the template's MCP servers. A runtime rejects settings it does not support. Reply: version, kind, attachment name, and tool declarations and skills; when they apply, canonical workspace and platform. |
 | `runtime/tools_changed` | runtime → daemon | Tool list changed; the daemon re-lists before the next model turn (section 6.1). |
-| `runtime/context` | daemon → runtime | Per-admission context for the run's preset: `AGENTS.md`. |
+| `runtime/context` | daemon → runtime | Workspace instructions (`AGENTS.md`); native daemons request root-only lookup. |
 | `tool/prepare` | daemon → runtime | Name, arguments, session, run, turn context. Reply: prepared ID, operation identity, permission resource, policy labels, presentation, display argument, serialization key, concurrency. |
 | `tool/revalidate`, `tool/execute`, `tool/release` | daemon → runtime | Execute or discard a prepared call. `execute` replies with the terminal result and inline media (bounded by today's attachment budget). |
 | `tool/progress` | runtime → daemon | Display deltas and output chunks under today's 64 KiB / 8-stream bounds. The daemon owns capture and artifact retention. |

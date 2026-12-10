@@ -2332,6 +2332,14 @@ pub struct AgentMdProject {
     pub name: ProjectName,
 }
 
+/// The machine and canonical workspace that supplied a workspace-root file.
+/// Its relative path is recorded separately in `AgentMdEntry::source`.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+pub struct AgentMdWorkspace {
+    pub machine: String,
+    pub workspace: String,
+}
+
 impl AgentMdEntry {
     pub const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -3241,14 +3249,18 @@ pub enum EventPayload {
         #[schemars(length(min = 1, max = 2))]
         entries: Vec<AgentMdEntry>,
         /// The coding-runtime attachment whose workspace the files came
-        /// from; `global` for a project's `AGENTS.md`, which lives in the
-        /// daemon's data directory.
+        /// from; `global` for daemon user and project files.
         attachment: AttachmentName,
         /// The project whose `AGENTS.md` this is, when it is a project's
-        /// rather than a workspace's (client protocol 1.8.0). It comes
-        /// first in the `AGENTS.md` turn.
+        /// rather than a workspace's (client protocol 1.8.0).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<AgentMdProject>,
+        /// True for the daemon user's shared or selected preset instructions.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        user: bool,
+        /// The origin of a workspace-root entry. Absent on legacy events.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<AgentMdWorkspace>,
         /// Loaded once for a machine attached mid-session and shown to the
         /// model where it was recorded, instead of in the `AGENTS.md` turn
         /// before the conversation (frozen context spec, section 6.3;

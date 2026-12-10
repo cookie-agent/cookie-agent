@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
 };
 
+use cookie_agent_protocol::model_text::{AgentMdSource, agent_md_turn};
 use cookie_agent_protocol::{
     ACP_MODEL_PROVIDER, ArtifactRef, ArtifactReference, ContextCheckpoint, DelegatedContextRole,
     EventPayload, FrozenModelBinding, ModelFinishReason, ModelSelection, NativeContextScope,
@@ -1310,8 +1311,16 @@ fn assemble_history_with_replay(
                     entries,
                     attachment,
                     project,
+                    user,
+                    workspace,
                     ..
-                } => Some((attachment.as_str(), project.is_some(), entries.as_slice())),
+                } => Some(AgentMdSource {
+                    attachment: attachment.as_str(),
+                    project: project.is_some(),
+                    user: *user,
+                    workspace: workspace.as_ref(),
+                    entries,
+                }),
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1410,13 +1419,19 @@ fn assemble_history_with_replay(
                 entries,
                 attachment,
                 project,
+                user,
+                workspace,
                 in_place: true,
             } if folded.is_none_or(|folded| envelope.seq > folded) => {
-                logical.push(LogicalTurn::User(user_text(&agent_md_turn(&[(
-                    attachment.as_str(),
-                    project.is_some(),
-                    entries.as_slice(),
-                )]))));
+                logical.push(LogicalTurn::User(user_text(&agent_md_turn(&[
+                    AgentMdSource {
+                        attachment: attachment.as_str(),
+                        project: project.is_some(),
+                        user: *user,
+                        workspace: workspace.as_ref(),
+                        entries,
+                    },
+                ]))));
             }
             EventPayload::MemoryLoaded {
                 snapshot,
@@ -2044,22 +2059,6 @@ fn latest_memory_turn(events: &[&StoredEvent]) -> Option<String> {
     }
 }
 
-/// The `AGENTS.md` turn of `loaded` (attachment, whether a project's, and
-/// its files), as the protocol crate renders it for the clients too.
-fn agent_md_turn(loaded: &[(&str, bool, &[cookie_agent_protocol::AgentMdEntry])]) -> String {
-    let sources = loaded
-        .iter()
-        .map(
-            |&(attachment, project, entries)| cookie_agent_protocol::model_text::AgentMdSource {
-                attachment,
-                project,
-                entries,
-            },
-        )
-        .collect::<Vec<_>>();
-    cookie_agent_protocol::model_text::agent_md_turn(&sources)
-}
-
 /// The `AGENTS.md` turn of what a checkpoint read, as the records it writes
 /// will render; none when no attachment has a file.
 pub(crate) fn fresh_agent_md_turn(
@@ -2068,12 +2067,12 @@ pub(crate) fn fresh_agent_md_turn(
     let loaded = loaded
         .iter()
         .filter(|loaded| !loaded.entries.is_empty())
-        .map(|loaded| {
-            (
-                loaded.attachment.as_str(),
-                loaded.project.is_some(),
-                loaded.entries.as_slice(),
-            )
+        .map(|loaded| AgentMdSource {
+            attachment: loaded.attachment.as_str(),
+            project: loaded.project.is_some(),
+            user: loaded.user,
+            workspace: loaded.workspace.as_ref(),
+            entries: &loaded.entries,
         })
         .collect::<Vec<_>>();
     (!loaded.is_empty()).then(|| agent_md_turn(&loaded))
@@ -2194,11 +2193,6 @@ pub(crate) fn assert_assembles_as_whole(
         };
         same("the summarizer's input", prefix(selected), prefix(whole));
     }
-}
-
-#[cfg(test)]
-pub(crate) fn agent_md_turn_for_test(entries: &[cookie_agent_protocol::AgentMdEntry]) -> String {
-    agent_md_turn(&[("local", false, entries)])
 }
 
 fn attach_result<'a>(

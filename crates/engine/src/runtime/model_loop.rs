@@ -687,6 +687,8 @@ impl Engine {
                             (
                                 loaded.attachment.clone(),
                                 loaded.project.clone(),
+                                loaded.user,
+                                loaded.workspace.clone(),
                                 loaded.entries.clone(),
                             )
                         })
@@ -696,40 +698,22 @@ impl Engine {
             }
             _ => false,
         };
-        for loaded in agent_md {
-            if !loaded.entries.is_empty()
-                && let Err(error) = self
-                    .append(
-                        params.session,
-                        Some(run_id),
-                        event_origin("engine:agent-md"),
-                        Event::AgentMdLoaded {
-                            entries: loaded.entries,
-                            attachment: loaded.attachment.clone(),
-                            project: loaded.project.clone(),
-                            in_place: false,
-                        },
-                    )
-                    .await
+        for event in agent_md
+            .into_iter()
+            .flat_map(|loaded| loaded.records(false))
+        {
+            if let Err(error) = self
+                .append(
+                    params.session,
+                    Some(run_id),
+                    event_origin("engine:agent-md"),
+                    event,
+                )
+                .await
             {
                 return Err(self
                     .terminalize_run_setup_failure(&active, run_id, error)
                     .await);
-            }
-            for skip in loaded.skipped {
-                if let Err(error) = self
-                    .append(
-                        params.session,
-                        Some(run_id),
-                        event_origin("engine:agent-md"),
-                        Event::agent_md_skipped(&skip, &loaded.attachment),
-                    )
-                    .await
-                {
-                    return Err(self
-                        .terminalize_run_setup_failure(&active, run_id, error)
-                        .await);
-                }
             }
         }
         // An ACP agent reads memory only with the context of a session it
@@ -743,6 +727,7 @@ impl Engine {
                     run_id,
                     params.selection.preset.as_deref(),
                     is_root
+                        && !acp
                         && run_policy_agent_md(&active.policy, &self.inner.config.load().runtime),
                 )
                 .await
@@ -3418,7 +3403,7 @@ pub(super) fn is_overload_retry(error: &ModelError) -> bool {
 
 /// Whether a run of `policy` loads `AGENTS.md`: its agent's `agent_md`
 /// frontmatter, else `[agent_md] enabled`.
-fn run_policy_agent_md(
+pub(super) fn run_policy_agent_md(
     policy: &crate::policy::FrozenRunPolicy,
     runtime: &cookie_agent_config::EngineConfig,
 ) -> bool {

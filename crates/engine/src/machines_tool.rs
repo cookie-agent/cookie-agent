@@ -498,11 +498,31 @@ fn attached_text(attached: &crate::runtime::machines::attach::AttachedMachine) -
              take a `machine` argument there, with `machine: \"{machine}\"`."
         ));
     }
-    for entry in &attached.agent_md {
-        text.push_str(&format!(
-            "\n\n<contents from=\"{}\">\n{}\n</contents>",
-            entry.source, entry.content
-        ));
+    if let Some(workspace) = &attached.agent_md_workspace {
+        let turn = cookie_agent_protocol::model_text::agent_md_turn(&[
+            cookie_agent_protocol::model_text::AgentMdSource {
+                attachment: attached.attachment.name.as_str(),
+                project: false,
+                user: false,
+                workspace: Some(workspace),
+                entries: &attached.agent_md,
+            },
+        ]);
+        if !turn.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&turn);
+        }
+    } else {
+        for entry in &attached.agent_md {
+            text.push_str(&format!(
+                "\n\n<contents from=\"{}\">\n{}\n</contents>",
+                entry.source, entry.content
+            ));
+        }
+    }
+    for notice in &attached.agent_md_notices {
+        text.push_str("\n\n");
+        text.push_str(notice);
     }
     if let Some(memories) = &attached.memories {
         text.push_str("\n\n");
@@ -547,6 +567,8 @@ mod tests {
             platform: Some("linux".into()),
             home: None,
             agent_md: Vec::new(),
+            agent_md_workspace: None,
+            agent_md_notices: Vec::new(),
             memories: None,
             tools,
             beyond_agent: None,

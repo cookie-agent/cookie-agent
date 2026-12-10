@@ -1119,6 +1119,8 @@ fn agent_md_event_round_trips_and_enforces_entry_bounds() {
                 byte_length: 13,
             }],
             project: None,
+            user: false,
+            workspace: None,
             in_place: false,
         },
     };
@@ -1139,6 +1141,8 @@ fn agent_md_event_round_trips_and_enforces_entry_bounds() {
                 id: crate::ProjectId::new("0199a1b2-c3d4").unwrap(),
                 name: crate::ProjectName::new("web").unwrap(),
             }),
+            user: false,
+            workspace: None,
             in_place: false,
         },
         ..event.clone()
@@ -1156,6 +1160,8 @@ fn agent_md_event_round_trips_and_enforces_entry_bounds() {
             attachment: crate::AttachmentName::new("local").unwrap(),
             entries: Vec::new(),
             project: None,
+            user: false,
+            workspace: None,
             in_place: false,
         },
         ..event

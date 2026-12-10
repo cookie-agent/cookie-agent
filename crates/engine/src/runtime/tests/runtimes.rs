@@ -589,10 +589,11 @@ async fn a_runtime_tool_with_a_base_name_is_prefixed_and_the_base_tool_keeps_it(
 /// `attach_machine` and `detach_machine` record their events from the
 /// session's run.
 #[tokio::test]
-async fn a_run_attaches_and_detaches_a_machine() {
+async fn a_run_attaches_and_detaches_a_machine_with_workspace_agent_md() {
     let (fixture, selection) = custom_fixture();
     let root = fixture._directory.path();
     let engine = &fixture.engine;
+    let (_, policy) = engine.freeze_selection_policy(&selection).unwrap();
     let session = engine
         .create_session(selection)
         .expect("session")
@@ -602,10 +603,20 @@ async fn a_run_attaches_and_detaches_a_machine() {
         .register_runtime_template(labpc)
         .expect("register labpc");
     let workspace = workspace_dir(root, "api");
+    write_private_test_file(&workspace.join("AGENTS.md"), "attached root instructions");
+    let legacy = workspace.join(".cookie-agent/agents");
+    std::fs::create_dir_all(&legacy).unwrap();
+    write_private_test_file(&legacy.join("AGENTS.md"), "legacy workspace default");
     let attached = engine
-        .attach_from_run(session, "labpc", "coding", Some(workspace), None)
+        .attach_from_run(session, "labpc", "coding", Some(workspace), Some(&policy))
         .await
         .expect("attach from the run");
+    assert_eq!(attached.agent_md.len(), 1);
+    assert_eq!(attached.agent_md[0].content, "attached root instructions");
+    assert_eq!(
+        attached.agent_md_workspace.as_ref().unwrap().workspace,
+        attached.attachment.workspace.as_deref().unwrap()
+    );
     let labpc_attachments = || {
         engine
             .session_runtimes(session)
@@ -998,6 +1009,14 @@ async fn each_coding_attachment_loads_its_own_agent_md() {
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let root = fixture._directory.path();
     write_private_test_file(&root.join("AGENTS.md"), "local rules");
+    write_private_test_file(
+        &fixture
+            .engine
+            .configuration_root()
+            .unwrap()
+            .join("agents/AGENTS.md"),
+        "one user rule set",
+    );
     let api = workspace_dir(root, "api");
     write_private_test_file(&api.join("AGENTS.md"), "labpc rules");
     fixture
@@ -1061,6 +1080,7 @@ async fn each_coding_attachment_loads_its_own_agent_md() {
     assert_eq!(
         loaded,
         [
+            ("global".to_owned(), "one user rule set".to_owned()),
             (local.clone(), "local rules".to_owned()),
             ("labpc_api".to_owned(), "labpc rules".to_owned()),
         ]
@@ -1078,6 +1098,7 @@ async fn each_coding_attachment_loads_its_own_agent_md() {
         "{history}"
     );
     assert!(history.contains("runtime=\\\"labpc_api\\\""), "{history}");
+    assert_eq!(history.matches("one user rule set").count(), 1);
     with_watchdog("captured request", captured)
         .await
         .expect("captured request");

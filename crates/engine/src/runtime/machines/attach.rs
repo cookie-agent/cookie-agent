@@ -24,6 +24,8 @@ pub(crate) struct AttachedMachine {
     pub(crate) home: Option<String>,
     /// The workspace's `AGENTS.md` files, as a run would load them.
     pub(crate) agent_md: Vec<AgentMdEntry>,
+    pub(crate) agent_md_workspace: Option<cookie_agent_protocol::AgentMdWorkspace>,
+    pub(crate) agent_md_notices: Vec<String>,
     /// The memories of the machine, when it is new to the session: the
     /// memory turn's machines section, as the model reads it.
     pub(crate) memories: Option<String>,
@@ -119,16 +121,40 @@ impl Engine {
                 None
             }
         };
-        let agent_md = match self.inner.runtimes.instance(root, &attachment) {
-            Some(instance) if attachment.workspace.is_some() => instance
-                .agent_md(preset)
-                .await
-                .ok()
-                .flatten()
-                .map(|context| context.entries)
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        let mut agent_md = Vec::new();
+        let mut agent_md_workspace = None;
+        let mut agent_md_notices = Vec::new();
+        if policy.is_some_and(|policy| policy.acp_agent().is_some()) {
+            // Preserve the bridge's existing attach_machine result and I/O.
+            if attachment.workspace.is_some()
+                && let Some(instance) = self.inner.runtimes.instance(root, &attachment)
+            {
+                agent_md = instance
+                    .agent_md(preset)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|context| context.entries)
+                    .unwrap_or_default();
+            }
+        } else if root == session
+            && policy.is_some_and(|policy| {
+                crate::runtime::model_loop::run_policy_agent_md(
+                    policy,
+                    &self.inner.config.load().runtime,
+                )
+            })
+            && let Some(loaded) = self.workspace_agent_md(session, &attachment, preset).await
+        {
+            agent_md = loaded.entries.clone();
+            agent_md_workspace = loaded.workspace.clone();
+            agent_md_notices.extend(loaded.records(true).into_iter().filter_map(
+                |event| match event {
+                    crate::runtime::Event::Diagnostic { message, .. } => Some(message),
+                    _ => None,
+                },
+            ));
+        }
         let listing = self
             .runtime_templates()
             .into_iter()
@@ -170,6 +196,8 @@ impl Engine {
                 }),
             home: listing.and_then(|listing| listing.home),
             agent_md,
+            agent_md_workspace,
+            agent_md_notices,
             memories,
             // The attachment stands even when its tools cannot be listed.
             tools: policy.and_then(|policy| {

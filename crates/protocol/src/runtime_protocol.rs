@@ -970,12 +970,19 @@ pub type ToolsChangedParams = RuntimeTools;
 
 // --- runtime/context ----------------------------------------------------------
 
+/// The runtime protocol version that accepts a root-only context request.
+pub const ROOT_ONLY_CONTEXT_SINCE: crate::SemVer = crate::SemVer::new(1, 22, 0);
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct ContextParams {
     pub instance: String,
     /// The run's agent preset.
     #[serde(default)]
     pub preset: Option<String>,
+    /// Read only the workspace root `AGENTS.md` (since 1.22.0). An absent
+    /// or false flag preserves the legacy workspace preset/default lookup.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub root_only: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]

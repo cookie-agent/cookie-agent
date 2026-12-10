@@ -6660,6 +6660,8 @@ fn an_in_place_agents_md_gets_its_own_row_and_leaves_the_turns_before_the_conver
                 })
                 .unwrap(),
                 project: None,
+                user: false,
+                workspace: None,
                 in_place,
             },
         )

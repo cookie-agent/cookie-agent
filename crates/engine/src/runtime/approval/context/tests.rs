@@ -112,6 +112,8 @@ impl Log {
                 }],
                 attachment: cookie_agent_protocol::AttachmentName::new("local").unwrap(),
                 project: None,
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         );

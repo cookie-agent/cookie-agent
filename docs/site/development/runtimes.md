@@ -127,9 +127,11 @@ A call takes two steps, so that it can be approved between them:
 `tool/release` discards a prepared call that will not run, and
 `tool/revalidate` asks whether one is still valid before it runs.
 
-Besides tools, `runtime/context` asks for an instance's `AGENTS.md` files
-(answer with empty lists when you have none), and `runtime/shutdown` asks you
-to stop: answer it, then exit. Producer messaging, for runtimes that send
+Besides tools, `runtime/context` asks for an instance's `AGENTS.md` files.
+Since 1.22.0, `root_only: true` requests just the workspace root file; omitting
+it preserves legacy behavior. Answer with empty lists when you have no file,
+and do not load the daemon user's instructions on the runtime.
+`runtime/shutdown` asks you to stop: answer it, then exit. Producer messaging, for runtimes that send
 messages into sessions on their own, is negotiated at initialize; see
 [Producer messaging](../reference/runtime-protocol.md#producer-messaging).
 Answer a request you do not know with `-32601`, and ignore notifications and

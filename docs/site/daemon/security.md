@@ -178,8 +178,12 @@ plugins, runtime templates, or an editor.
 
 ### AGENTS.md context files
 
-For root runs, repository-controlled `AGENTS.md` files are read automatically and
-their text enters model context. They are instructions, not trusted policy, and
+Native root context includes the daemon user's shared or selected-preset
+instructions, then any daemon project instructions, then each attached
+workspace's root `AGENTS.md`. Root admission is independent of tool read
+permissions. A workspace does not supply the daemon user layer, and its old
+`.cookie-agent/agents/` instructions are not admitted. Repository-controlled
+files are still untrusted input. They are instructions, not trusted policy, and
 cannot grant permissions or bypass tool preparation. A malicious repository can
 still influence model behavior within permissions. Review or disable AGENTS.md
 context before running unfamiliar workspaces, avoid placing secrets in these

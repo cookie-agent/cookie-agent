@@ -138,14 +138,19 @@ pub fn inherited_system_prompt_header(text: &str) -> String {
 }
 
 /// Every file of the `AGENTS.md` turn `sources` make, in the turn's order
-/// (a project's first), and the turn as the model reads it.
+/// (user, project, then workspaces), and the turn as the model reads it.
 pub fn agent_md_turn(
     sources: &[crate::AgentMdSourceState],
 ) -> (Vec<cookie_agent_protocol::AgentMdEntry>, String) {
     let entries = sources
         .iter()
-        .filter(|source| source.project)
-        .chain(sources.iter().filter(|source| !source.project))
+        .filter(|source| source.user)
+        .chain(sources.iter().filter(|source| source.project))
+        .chain(
+            sources
+                .iter()
+                .filter(|source| !source.user && !source.project),
+        )
         .flat_map(|source| source.entries.iter().cloned())
         .collect();
     let sources = sources
@@ -153,6 +158,8 @@ pub fn agent_md_turn(
         .map(|source| model_text::AgentMdSource {
             attachment: &source.attachment,
             project: source.project,
+            user: source.user,
+            workspace: source.workspace.as_ref(),
             entries: &source.entries,
         })
         .collect::<Vec<_>>();

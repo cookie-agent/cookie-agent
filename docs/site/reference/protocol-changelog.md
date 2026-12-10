@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.4.0
+
+- `agent_md_loaded` identifies daemon-user instructions (`user: true`) and
+  records the supplying machine and canonical path for workspace root
+  instructions (`workspace: { machine, workspace }`). Historical events
+  omit both fields and retain their rendering. The plugin stream carries
+  these additive fields in 3.2.0. Runtime protocol 1.22.0 adds the opt-in
+  root-only lookup to `runtime/context`.
+
 ## 3.3.0
 
 - Session permission rules can carry `approval_agent` source and reviewer

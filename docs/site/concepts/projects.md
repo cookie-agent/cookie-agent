@@ -28,11 +28,12 @@ belongs to its root session's project and moves with it.
 
 ## What sessions of a project see
 
-At every run of a root session in a project:
+In a native root session in a project:
 
-- the project's `AGENTS.md` comes first in the
-  [AGENTS.md context](../extend/agents.md#agentsmd-context), before every
-  workspace's files, so a workspace's own `AGENTS.md` has the last word;
+- when root instructions are composed afresh, the project's `AGENTS.md`
+  comes after the daemon user's and before every workspace's in the
+  [AGENTS.md context](../extend/agents.md#agentsmd-context). Ordinary
+  follow-ups keep the frozen instructions;
 - the [memory snapshot](../sessions/memory.md#what-the-model-sees) gains a
   `## Project <name>` section: the overview in full, then an index of the
   project's other memories. Other projects' memories stay searchable.

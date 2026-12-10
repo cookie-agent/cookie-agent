@@ -273,48 +273,27 @@ arguments, such as `` `stop_background(job="job_1a2b3c4d")` ``.
 
 ## AGENTS.md context turn
 
-At a root run start where AGENTS.md loading is on (the run agent's
-`agent_md` frontmatter, else `[agent_md] enabled`) and the context is
-composed afresh (see [the frozen context](#the-frozen-context)), each coding
-runtime the session is attached to discovers the applicable `AGENTS.md`
-files in its own workspace, and Cookie Agent stores their bounded content in
-one `agent_md_loaded` event per attachment that returned a file, naming the
-attachment. A native session's compaction reads them again too, as it
-starts, and records them just before its checkpoint commits, in the same run
-(see [the frozen context](#the-frozen-context)); an attachment whose runtime is
-away, or whose files cannot be read, keeps its previous record. Any other root
-run records the previous run's turn again, without reading the files, so an
-edited `AGENTS.md` reaches the session at its next compaction or refresh. A runtime a client attached since the
-previous run adds its own `AGENTS.md` once, at the next run's start, as an
-`agent_md_loaded` with `in_place`: a turn of its own where it was recorded. Files larger than 2 MiB are skipped and surfaced as
-`AgentMdSkipped` warning events. History replays the latest run's entries, the
-latest event per attachment, or, after a checkpoint in that run, those it
-recorded, as one user turn, wrapped in a
-`<system-reminder>` block with each file delimited as:
+When native root context is composed afresh, the daemon reads the selected
+preset or shared user file and any session project file. Each coding runtime
+reads only its workspace-root `AGENTS.md`. Cookie records one `agent_md_loaded`
+per source and replays them as one provenance-labeled `<system-reminder>` user
+turn, in user → project → workspace order:
 
-```text
-<system-reminder>
-As you answer the user's questions, you can use the following context:
-# AGENTS.md
-Codebase and user instructions are shown below. Be sure to adhere to these instructions.
-IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
+- User: `from="daemon-user:agents/AGENTS.md"` or
+  `from="daemon-user:agents/<preset>/AGENTS.md"`.
+- Project: `from="project:<name>/AGENTS.md"`.
+- Workspace: `from="AGENTS.md"`, with `runtime` (attachment), `machine` and
+  `workspace` attributes. Legacy events keep their original rendering.
 
-<contents from="/abs/path/AGENTS.md">
-...
-</contents>
-
-IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
-</system-reminder>
-```
-
-With more than one attachment each `<contents>` element also carries a
-`runtime="<attachment>"` attribute. Events written before runtimes carry no
-attachment and count as the `local` runtime's.
-
-A session in a project gets the project's `AGENTS.md` first, before every
-workspace's, as `<contents from="project:<name>/AGENTS.md">` without a
-`runtime` attribute. Its `agent_md_loaded` event names the attachment
-`global`, where the file lives, and the project.
+A native checkpoint reads the sources afresh. A workspace that is away or
+cannot be read may keep its previous root text when its machine and workspace
+match. Old records without workspace identity are replayed unchanged between
+refreshes, but are not assigned to a workspace at a fresh checkpoint without
+a successful lookup. Ordinary
+follow-ups replay the frozen turn without reading the files, so edits reach
+the model at its next compaction or refresh. A runtime a client attaches
+between runs adds its own workspace file once, in an `agent_md_loaded` with
+`in_place: true`. Files over 2 MiB and unreadable sources are diagnosed.
 
 Making this context a turn rather than system text keeps the stable system
 cache key independent of normal repository edits, preserves per-file

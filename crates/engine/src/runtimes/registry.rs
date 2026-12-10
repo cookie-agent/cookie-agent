@@ -457,6 +457,36 @@ impl RuntimeInstance {
         })
     }
 
+    /// The workspace-root instructions only, with legacy peers filtered at
+    /// the daemon. A runtime without a workspace has no file.
+    pub(crate) async fn root_agent_md(
+        &self,
+        workspace: &str,
+        preset: Option<&str>,
+    ) -> Result<Option<cookie_agent_runtime_api::context::AgentMdContext>, EngineError> {
+        if let Some(connection) = self.connection() {
+            return connection.root_agent_md(workspace, preset).await;
+        }
+        let Some(workspace) = self.info.workspace() else {
+            return Ok(None);
+        };
+        let directory = workspace.root().to_owned();
+        tokio::task::spawn_blocking(move || {
+            cookie_agent_runtime_api::context::load_root_agent_md(
+                &directory,
+                cookie_agent_protocol::SafeDisplayText::new("AGENTS.md").expect("static source"),
+                cookie_agent_runtime_api::context::AGENT_MD_MAX_BYTES,
+            )
+        })
+        .await
+        .map_err(|error| EngineError::Runtime(error.to_string()))?
+        .map(Some)
+        .map_err(|error| EngineError::AgentMdIo {
+            path: error.path,
+            source: error.source,
+        })
+    }
+
     /// The attachment a session records for this instance under `name`.
     pub(crate) fn attachment(
         &self,

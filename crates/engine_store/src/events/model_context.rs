@@ -145,9 +145,16 @@ pub fn current_agent_md_positions<E: Borrow<StoredEvent>>(events: &[E]) -> Vec<u
             EventPayload::AgentMdLoaded {
                 attachment,
                 project,
+                user,
+                workspace,
                 in_place: false,
                 ..
-            } => seen.insert((project.is_some(), attachment.as_str())),
+            } => seen.insert((
+                *user,
+                project.is_some(),
+                attachment.as_str(),
+                workspace.as_ref(),
+            )),
             _ => false,
         })
         .map(|(position, _)| position)

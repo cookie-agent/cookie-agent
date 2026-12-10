@@ -468,12 +468,20 @@ async fn moving_a_session_announces_its_project_and_leaves_its_memory_turn() {
 }
 
 #[tokio::test]
-async fn a_projects_agents_md_comes_first_in_the_agents_md_turn() {
+async fn agent_md_orders_daemon_user_before_project_and_workspace() {
     let (endpoint, responses, captured) = scripted_channel_server(1).await;
     let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(&endpoint, &agent());
     write_private_test_file(
         &fixture._directory.path().join("AGENTS.md"),
         "workspace rules",
+    );
+    write_private_test_file(
+        &fixture
+            .engine
+            .configuration_root()
+            .unwrap()
+            .join("agents/AGENTS.md"),
+        "daemon user rules",
     );
     let web = create(&fixture, "web", None).await;
     let mut params = ProjectUpdateParams::new(web.id.clone(), web.revision.clone());
@@ -510,22 +518,26 @@ async fn a_projects_agents_md_comes_first_in_the_agents_md_turn() {
             _ => None,
         })
         .collect::<Vec<_>>();
-    assert_eq!(loaded.len(), 2, "{loaded:?}");
-    let (attachment, project, entries) = &loaded[0];
+    assert_eq!(loaded.len(), 3, "{loaded:?}");
+    assert_eq!(loaded[0].2[0].content, "daemon user rules");
+    let (attachment, project, entries) = &loaded[1];
     assert_eq!(attachment.as_str(), "global");
     let project = project.as_ref().unwrap();
     assert_eq!((&project.id, project.name.as_str()), (&web.id, "web"));
     assert_eq!(entries[0].source.as_str(), "project:web/AGENTS.md");
     assert_eq!(entries[0].content, "project rules");
-    assert!(loaded[1].1.is_none());
+    assert!(loaded[2].1.is_none());
 
-    // General before specific: the project's file, then the workspace's.
+    // General before specific: daemon user, project, then workspace.
     let request = &requests[0];
     let project_at = request
         .find("<contents from=\\\"project:web/AGENTS.md\\\">")
         .unwrap();
     let workspace_at = request.find("workspace rules").unwrap();
-    assert!(project_at < workspace_at, "{request}");
+    assert!(
+        request.find("daemon user rules").unwrap() < project_at && project_at < workspace_at,
+        "{request}"
+    );
     fixture.engine.shutdown().await;
 }
 

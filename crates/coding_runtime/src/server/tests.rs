@@ -396,6 +396,7 @@ async fn context_applies_the_agent_md_lookup_and_names_unreadable_files() {
     let context_params = |preset: Option<&str>| ContextParams {
         instance: instance.clone(),
         preset: preset.map(str::to_owned),
+        root_only: false,
     };
     let context: ContextResult = harness
         .daemon
@@ -414,11 +415,35 @@ async fn context_applies_the_agent_md_lookup_and_names_unreadable_files() {
             ("AGENTS.md", "workspace"),
         ]
     );
+    // A newer daemon requests root-only I/O. Invalid old defaults and
+    // presets do not poison the root read; without opt-in they still do.
+    std::fs::write(agents.join("AGENTS.md"), [0xff]).unwrap();
+    std::fs::write(agents.parent().unwrap().join("AGENTS.md"), [0xff]).unwrap();
+    let root_only = ContextParams {
+        root_only: true,
+        ..context_params(None)
+    };
+    let context: ContextResult = harness
+        .daemon
+        .request(method::CONTEXT, &root_only)
+        .await
+        .unwrap();
+    assert_eq!(context.agent_md.len(), 1);
+    assert_eq!(context.agent_md[0].source.as_str(), "AGENTS.md");
+    assert_eq!(context.agent_md[0].content, "workspace");
+    let error = harness
+        .daemon
+        .request::<_, ContextResult>(method::CONTEXT, &context_params(Some("python")))
+        .await
+        .unwrap_err();
+    assert_eq!(error.data_code(), Some("context_failed"));
+    std::fs::remove_file(agents.parent().unwrap().join("AGENTS.md")).unwrap();
+
     // Files over the initialize limit are skipped and reported.
     std::fs::write(workspace.path().join("AGENTS.md"), "x".repeat(5000)).unwrap();
     let context: ContextResult = harness
         .daemon
-        .request(method::CONTEXT, &context_params(None))
+        .request(method::CONTEXT, &root_only)
         .await
         .unwrap();
     assert!(context.agent_md.is_empty());

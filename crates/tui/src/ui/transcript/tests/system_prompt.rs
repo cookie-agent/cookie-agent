@@ -944,6 +944,8 @@ fn agent_md_loaded(content: &str) -> EventPayload {
             content: content.into(),
             byte_length: content.len() as u64,
         }],
+        user: false,
+        workspace: None,
         in_place: false,
     }
 }
@@ -1086,6 +1088,8 @@ fn multi_file_agent_md_shows_the_turn_the_model_reads_when_expanded() {
                     entry("/repo/AGENTS.md", "repo rule"),
                     entry("/repo/app/AGENTS.md", "app rule\napp detail"),
                 ],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         ),
@@ -1167,6 +1171,8 @@ fn agent_md_rows_compare_each_attachment_with_its_own_previous_run() {
             content: content.into(),
             byte_length: content.len() as u64,
         }],
+        user: false,
+        workspace: None,
         in_place: false,
     };
     let [first, second, third] = [run_id(), run_id(), run_id()];

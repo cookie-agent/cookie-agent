@@ -510,6 +510,22 @@
       ],
       "type": "object"
     },
+    "AgentMdWorkspace": {
+      "description": "The machine and canonical workspace that supplied a workspace-root file.\nIts relative path is recorded separately in `AgentMdEntry::source`.",
+      "properties": {
+        "machine": {
+          "type": "string"
+        },
+        "workspace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "machine",
+        "workspace"
+      ],
+      "type": "object"
+    },
     "AgentMode": {
       "description": "A value this build does not know reads as `internal`: an internal agent,\nwhich is neither runnable as a root nor a delegation target.",
       "enum": [
@@ -3510,7 +3526,7 @@
         {
           "properties": {
             "attachment": {
-              "description": "The coding-runtime attachment whose workspace the files came\nfrom; `global` for a project's `AGENTS.md`, which lives in the\ndaemon's data directory.",
+              "description": "The coding-runtime attachment whose workspace the files came\nfrom; `global` for daemon user and project files.",
               "maxLength": 40,
               "minLength": 1,
               "pattern": "^[a-z][a-z0-9_]{0,39}$",
@@ -3537,11 +3553,26 @@
                   "type": "null"
                 }
               ],
-              "description": "The project whose `AGENTS.md` this is, when it is a project's\nrather than a workspace's (client protocol 1.8.0). It comes\nfirst in the `AGENTS.md` turn."
+              "description": "The project whose `AGENTS.md` this is, when it is a project's\nrather than a workspace's (client protocol 1.8.0)."
             },
             "type": {
               "const": "agent_md_loaded",
               "type": "string"
+            },
+            "user": {
+              "description": "True for the daemon user's shared or selected preset instructions.",
+              "type": "boolean"
+            },
+            "workspace": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentMdWorkspace"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The origin of a workspace-root entry. Absent on legacy events."
             }
           },
           "required": [

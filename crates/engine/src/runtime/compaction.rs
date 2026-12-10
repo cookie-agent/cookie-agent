@@ -1048,38 +1048,26 @@ impl Engine {
             // turns before the conversation: it is current too, should its
             // runtime be away now.
             let refs = crate::events::event_refs(events);
-            let mut current_events = model_history::latest_agent_md_events(&refs);
-            for added in model_history::unfolded_in_place_agent_md(&refs)
+            let current = model_history::unfolded_in_place_agent_md(&refs)
                 .into_iter()
                 .rev()
-            {
-                let Event::AgentMdLoaded { attachment, .. } = &added.payload else {
-                    continue;
-                };
-                let known = current_events.iter().any(|event| {
-                    matches!(&event.payload, Event::AgentMdLoaded {
-                        attachment: known,
-                        project: None,
-                        ..
-                    } if known == attachment)
-                });
-                if !known {
-                    current_events.push(added);
-                }
-            }
-            let current = current_events
-                .into_iter()
+                .chain(model_history::latest_agent_md_events(&refs))
                 .filter_map(|event| match &event.payload {
                     Event::AgentMdLoaded {
                         entries,
                         attachment,
                         project,
+                        user,
+                        workspace,
                         ..
                     } => Some(super::agent_md::AttachmentAgentMd {
                         attachment: attachment.clone(),
                         entries: entries.clone(),
                         skipped: Vec::new(),
                         project: project.clone(),
+                        user: *user,
+                        workspace: workspace.clone(),
+                        error: None,
                     }),
                     _ => None,
                 })
@@ -1446,26 +1434,12 @@ impl CheckpointContext {
         Vec<(&'static str, Event)>,
         super::memory::runs::ShownMemories,
     ) {
-        let mut records = Vec::new();
-        for loaded in self.agent_md {
-            if !loaded.entries.is_empty() {
-                records.push((
-                    "engine:agent-md",
-                    Event::AgentMdLoaded {
-                        entries: loaded.entries,
-                        attachment: loaded.attachment.clone(),
-                        project: loaded.project.clone(),
-                        in_place: false,
-                    },
-                ));
-            }
-            for skip in loaded.skipped {
-                records.push((
-                    "engine:agent-md",
-                    Event::agent_md_skipped(&skip, &loaded.attachment),
-                ));
-            }
-        }
+        let mut records = self
+            .agent_md
+            .into_iter()
+            .flat_map(|loaded| loaded.records(false))
+            .map(|event| ("engine:agent-md", event))
+            .collect::<Vec<_>>();
         if let Some(snapshot) = self.memory {
             records.push((
                 "engine:memory",

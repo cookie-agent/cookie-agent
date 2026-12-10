@@ -35,11 +35,15 @@ Answer using only what the user provides.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `enabled` | boolean | `true` | Load `AGENTS.md` context files at each root run start: the session's [project](../concepts/projects.md)'s, then each workspace's. Delegated and internal agents remain excluded. An agent document's `agent_md` field, when present, overrides this for that agent's root runs. |
+| `enabled` | boolean | `true` | Load daemon user, project and workspace-root `AGENTS.md` for native root context. Ordinary follow-ups replay frozen instructions. An agent document's `agent_md` field overrides this switch. |
 
-Files larger than 2 MiB (`2097152` bytes) are skipped entirely and surfaced as
-an `AgentMdSkipped` warning event; they are never partially loaded or
-truncated. Loaded entries are rendered into a single user context turn wrapped
-in a `<system-reminder>` block, with each file delimited as
-`<contents from="/abs/path/AGENTS.md">…</contents>`; a project's file comes
-first, as `<contents from="project:<name>/AGENTS.md">…</contents>`.
+In the configured daemon user directory, `agents/AGENTS.md` and
+`agents/<preset>/AGENTS.md` are reserved for plain instructions. The selected
+preset file replaces the shared file when present; a missing preset file
+falls back to the shared file. Workspace `.cookie-agent/agents/` files are
+not a source for native root context. Move the text manually if needed.
+
+Files larger than 2 MiB (`2097152` bytes) are skipped and diagnosed rather
+than truncated. Unreadable and non-UTF-8 sources are diagnosed. Context is
+composed general to specific (user, project, workspace) and rendered as a
+provenance-labeled user turn, not as system-prompt text.

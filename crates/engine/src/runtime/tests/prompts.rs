@@ -505,147 +505,166 @@ async fn invalid_tool_prompt_sections_fail_run_admission() {
 
 /// The `AGENTS.md` files a new session attached to `global` and `local`
 /// loads: the local attachment's entries and skips.
-async fn local_agent_md(
-    engine: &crate::Engine,
-    selection: &RunSelection,
-    preset: Option<&str>,
-    agent_override: Option<bool>,
-) -> Result<
-    (
-        Vec<cookie_agent_protocol::AgentMdEntry>,
-        Vec<cookie_agent_protocol::AgentMdSkipped>,
-    ),
-    crate::EngineError,
-> {
-    let session = engine.create_session(selection.clone())?.session_id;
-    let loaded = engine
-        .load_agent_md(session, preset, agent_override)
-        .await?;
-    assert!(
-        loaded.len() <= 1,
-        "only the local attachment has a workspace"
-    );
-    Ok(loaded
-        .into_iter()
-        .next()
-        .map(|loaded| (loaded.entries, loaded.skipped))
-        .unwrap_or_default())
-}
-
 #[tokio::test]
-async fn agent_md_discovery_honors_override_addition_missing_disable_and_skip() {
+async fn agent_md_user_preset_fallback_exclusion_and_diagnostics() {
     let (mut fixture, selection) = custom_fixture();
     let root = fixture._directory.path();
-    let agents = root.join(".cookie-agent").join("agents");
-    write_private_test_file(&agents.join("AGENTS.md"), "default AGENTS.md context");
-    write_private_test_file(&root.join("AGENTS.md"), "cwd AGENTS.md context");
-
-    // Sources come from the engine's canonical cwd, which differs from the
-    // temp dir spelling on Windows (`\\?\` prefix, expanded 8.3 names).
-    // Model-facing sources are workspace-relative to reinforce relative path
-    // style; skipped warnings keep absolute paths for UI display.
-    let engine_root = fixture
-        .engine
-        .inner
-        .runtimes
-        .local_workspace_root()
-        .to_path_buf();
-    // Sources relative to the workspace use `/` on every platform.
-    let relative = |parts: &[&str]| -> String { parts.join("/") };
-    let project_source = relative(&[".cookie-agent", "agents", "AGENTS.md"]);
-    let cwd_source = "AGENTS.md";
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, None, None)
-        .await
-        .expect("default AGENTS.md context");
-    assert_eq!(entries.len(), 2);
-    assert!(skipped.is_empty());
-    assert_eq!(entries[0].source.as_str(), project_source.as_str());
-    assert_eq!(entries[0].content, "default AGENTS.md context");
-    assert_eq!(entries[1].source.as_str(), cwd_source);
-    assert_eq!(entries[1].content, "cwd AGENTS.md context");
-
-    let preset = agents.join("python");
-    create_private_test_dir(&preset);
-    write_private_test_file(&preset.join("AGENTS.md"), "preset AGENTS.md context");
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, Some("python"), None)
-        .await
-        .expect("preset AGENTS.md context");
-    assert_eq!(entries.len(), 2);
-    assert!(skipped.is_empty());
-    assert_eq!(
-        entries[0].source.as_str(),
-        relative(&[".cookie-agent", "agents", "python", "AGENTS.md"])
+    let user = root.join("daemon-user");
+    fixture.engine.shutdown().await;
+    fixture.config.config_paths.user = Some(user.join("config.toml"));
+    fixture.engine = reopen_engine(&fixture);
+    let engine = &fixture.engine;
+    let bare = engine
+        .create_session_attached(selection.clone(), &[])
+        .unwrap();
+    let local = engine.create_session(selection.clone()).unwrap();
+    let shared = user.join("agents/AGENTS.md");
+    let preset = user.join("agents/python/AGENTS.md");
+    for directory in [
+        user.join("agents/python"),
+        root.join(".cookie-agent/agents/python"),
+        root.join("api"),
+    ] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    write_private_test_file(&shared, "daemon user context");
+    write_private_test_file(
+        &root.join(".cookie-agent/agents/AGENTS.md"),
+        "old shared context",
     );
-    assert_eq!(entries[0].content, "preset AGENTS.md context");
-    assert!(
-        entries
-            .iter()
-            .all(|entry| entry.content != "default AGENTS.md context")
+    write_private_test_file(
+        &root.join(".cookie-agent/agents/python/AGENTS.md"),
+        "old preset context",
     );
+    write_private_test_file(&root.join("api/AGENTS.md"), "nested context");
+    write_private_test_file(&root.join("AGENTS.md"), "workspace context");
 
-    write_private_test_file(&root.join("AGENTS.md"), "fresh cwd context");
-    assert_eq!(
-        local_agent_md(&fixture.engine, &selection, None, None)
+    for selected in [None, Some("python")] {
+        let loaded = engine
+            .load_agent_md(bare.session_id, selected, None)
             .await
-            .unwrap()
-            .0[1]
-            .content,
-        "fresh cwd context"
-    );
-    std::fs::remove_file(agents.join("AGENTS.md")).unwrap();
-    std::fs::remove_file(preset.join("AGENTS.md")).unwrap();
-    std::fs::remove_file(root.join("AGENTS.md")).unwrap();
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, None, None)
+            .unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(loaded[0].user && loaded[0].workspace.is_none());
+        assert_eq!(
+            loaded[0].entries[0].source.as_str(),
+            "daemon-user:agents/AGENTS.md"
+        );
+        assert_eq!(loaded[0].entries[0].content, "daemon user context");
+    }
+
+    write_private_test_file(&preset, "preset rules");
+    let loaded = engine
+        .load_agent_md(local.session_id, Some("python"), None)
         .await
         .unwrap();
-    assert!(entries.is_empty());
-    assert!(skipped.is_empty());
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(
+        loaded[0].entries[0].source.as_str(),
+        "daemon-user:agents/python/AGENTS.md"
+    );
+    assert_eq!(loaded[0].entries[0].content, "preset rules");
+    assert!(loaded[1].workspace.is_some());
+    assert_eq!(loaded[1].entries[0].source.as_str(), "AGENTS.md");
+    assert_eq!(loaded[1].entries[0].content, "workspace context");
+    assert!(
+        engine
+            .load_agent_md(local.session_id, Some("python"), Some(false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let max = cookie_agent_runtime_api::context::AGENT_MD_MAX_BYTES;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&preset)
+        .unwrap();
+    file.set_len(max).unwrap();
+    let loaded = engine
+        .load_agent_md(bare.session_id, Some("python"), None)
+        .await
+        .unwrap();
+    assert_eq!(loaded[0].entries[0].byte_length, max);
+    file.set_len(max + 1).unwrap();
+    drop(file);
+    let mut loaded = engine
+        .load_agent_md(bare.session_id, Some("python"), None)
+        .await
+        .unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert!(loaded[0].entries.is_empty());
+    assert_eq!(loaded[0].skipped[0].byte_length, max + 1);
+    let records = loaded.pop().unwrap().records(false);
+    assert!(
+        matches!(&records[..], [EventPayload::Diagnostic { kind, detail: Some(detail), .. }]
+        if kind.as_str() == "agent_md_too_large" && detail["instruction_source"]["user"] == true)
+    );
+
+    std::fs::write(&preset, [0xff]).unwrap();
+    let mut loaded = engine
+        .load_agent_md(bare.session_id, Some("python"), None)
+        .await
+        .unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert!(loaded[0].entries.is_empty());
+    let records = loaded.pop().unwrap().records(false);
+    assert!(
+        matches!(&records[..], [EventPayload::Diagnostic { kind, message, .. }]
+        if kind.as_str() == "agent_md_unreadable" && message.to_ascii_lowercase().contains("utf-8") && message.contains("AGENTS.md"))
+    );
 
     fixture.engine.shutdown().await;
     fixture.config.runtime.agent_md.enabled = false;
     fixture.engine = reopen_engine(&fixture);
-    write_private_test_file(&root.join("AGENTS.md"), "disabled context");
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, None, None)
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
-    assert!(skipped.is_empty());
-    // An agent document's `agent_md` overrides the global switch both ways.
-    let (entries, _) = local_agent_md(&fixture.engine, &selection, None, Some(true))
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].content, "disabled context");
-
-    fixture.engine.shutdown().await;
-    fixture.config.runtime.agent_md.enabled = true;
-    fixture.engine = reopen_engine(&fixture);
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, None, Some(false))
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
-    assert!(skipped.is_empty());
-    write_private_test_file(&root.join("AGENTS.md"), "oversized context");
-    let oversized = root.join("AGENTS.md");
-    let oversized_len = cookie_agent_runtime_api::context::AGENT_MD_MAX_BYTES + 1;
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&oversized)
-        .unwrap();
-    file.set_len(oversized_len).unwrap();
-    drop(file);
-    let (entries, skipped) = local_agent_md(&fixture.engine, &selection, None, None)
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
-    assert_eq!(skipped.len(), 1);
-    assert_eq!(
-        skipped[0].path.as_str(),
-        engine_root.join("AGENTS.md").to_string_lossy().as_ref()
+    let engine = &fixture.engine;
+    let local = engine.create_session(selection).unwrap();
+    assert!(
+        engine
+            .load_agent_md(local.session_id, Some("python"), None)
+            .await
+            .unwrap()
+            .is_empty()
     );
-    assert_eq!(skipped[0].byte_length, oversized_len);
-    let rendered = crate::model_history::agent_md_turn_for_test(&entries);
-    assert!(rendered.is_empty());
+    let loaded = engine
+        .load_agent_md(local.session_id, None, Some(true))
+        .await
+        .unwrap();
+    assert_eq!(loaded.len(), 2);
+}
+
+#[tokio::test]
+async fn agent_md_checkpoint_keeps_the_same_workspace_on_read_failure_only() {
+    let (fixture, selection) = custom_fixture();
+    let engine = &fixture.engine;
+    let session = engine.create_session(selection).unwrap().session_id;
+    let path = fixture._directory.path().join("AGENTS.md");
+    write_private_test_file(&path, "visible workspace rules");
+    let mut current = engine.load_agent_md(session, None, None).await.unwrap();
+    std::fs::write(&path, [0xff]).unwrap();
+    let fallback = engine
+        .checkpoint_agent_md(session, None, None, &current)
+        .await
+        .unwrap();
+    assert_eq!(fallback[0].entries[0].content, "visible workspace rules");
+    assert!(fallback[0].error.is_some());
+
+    current[0].workspace.as_mut().unwrap().machine = "another-machine".into();
+    let different = engine
+        .checkpoint_agent_md(session, None, None, &current)
+        .await
+        .unwrap();
+    assert!(different[0].entries.is_empty());
+    assert!(different[0].error.is_some());
+
+    std::fs::remove_file(path).unwrap();
+    assert!(
+        engine
+            .checkpoint_agent_md(session, None, None, &fallback)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     fixture.engine.shutdown().await;
 }
 
@@ -846,10 +865,10 @@ async fn root_run_persists_and_replays_agent_md_as_a_user_turn() {
     let EventPayload::AgentMdLoaded { entries, .. } = &loaded.payload else {
         unreachable!()
     };
-    assert_eq!(entries.len(), 2);
+    assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].source.as_str(),
-        ".cookie-agent/agents/python/AGENTS.md"
+        "daemon-user:agents/python/AGENTS.md"
     );
     assert_eq!(entries[0].content, "preset replay context");
 

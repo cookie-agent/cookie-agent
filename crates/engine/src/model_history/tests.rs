@@ -553,6 +553,8 @@ fn checkpoint_accounting_retains_agent_md_and_no_skill_body() {
                     content: "pinned AGENTS.md context".into(),
                     byte_length: 22,
                 }],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         ),
@@ -586,10 +588,16 @@ fn checkpoint_accounting_retains_agent_md_and_no_skill_body() {
 
 #[test]
 fn agent_md_turn_uses_system_reminder_with_contents_blocks() {
-    let rendered = super::agent_md_turn_for_test(&[AgentMdEntry {
-        source: SafeDisplayText::new("/workspace/AGENTS.md").unwrap(),
-        content: "project rules".into(),
-        byte_length: 13,
+    let rendered = super::agent_md_turn(&[super::AgentMdSource {
+        attachment: "local",
+        project: false,
+        user: false,
+        workspace: None,
+        entries: &[AgentMdEntry {
+            source: SafeDisplayText::new("/workspace/AGENTS.md").unwrap(),
+            content: "project rules".into(),
+            byte_length: 13,
+        }],
     }]);
     assert_eq!(
         rendered,
@@ -637,6 +645,8 @@ fn replay_orders_agent_md_then_the_conversation_with_skills_in_place() {
                     content: "AGENTS.md context body".into(),
                     byte_length: 20,
                 }],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         ),
@@ -2087,6 +2097,8 @@ fn compaction_prefix_uses_current_agent_md_across_run_boundary() {
                     content: content.into(),
                     byte_length: content.len() as u64,
                 }],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         )
@@ -2178,6 +2190,8 @@ fn summary_projection_orders_and_deduplicates_pinned_context() {
                     content: "pinned agent rules".into(),
                     byte_length: 18,
                 }],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         ),
@@ -2898,6 +2912,8 @@ fn agent_md_replay_keeps_the_latest_event_per_attachment() {
                     content: content.into(),
                     byte_length: content.len() as u64,
                 }],
+                user: false,
+                workspace: None,
                 in_place: false,
             },
         )
@@ -2917,24 +2933,28 @@ fn agent_md_replay_keeps_the_latest_event_per_attachment() {
 
     // Several attachments: each file names the attachment it came from.
     let rendered = super::agent_md_turn(&[
-        (
-            "labpc_api",
-            false,
-            &[AgentMdEntry {
+        super::AgentMdSource {
+            attachment: "labpc_api",
+            project: false,
+            user: false,
+            workspace: None,
+            entries: &[AgentMdEntry {
                 source: SafeDisplayText::new("AGENTS.md").unwrap(),
                 content: "labpc rules".into(),
                 byte_length: 11,
-            }][..],
-        ),
-        (
-            "local_web",
-            false,
-            &[AgentMdEntry {
+            }],
+        },
+        super::AgentMdSource {
+            attachment: "local_web",
+            project: false,
+            user: false,
+            workspace: None,
+            entries: &[AgentMdEntry {
                 source: SafeDisplayText::new("AGENTS.md").unwrap(),
                 content: "local rules".into(),
                 byte_length: 11,
-            }][..],
-        ),
+            }],
+        },
     ]);
     assert!(rendered.contains("<contents from=\"AGENTS.md\" runtime=\"labpc_api\">\nlabpc rules"));
     assert!(rendered.contains("<contents from=\"AGENTS.md\" runtime=\"local_web\">\nlocal rules"));
@@ -2981,6 +3001,8 @@ fn agent_md_event(seq: u64, run: RunId, content: &str) -> StoredEvent {
                 content: content.into(),
                 byte_length: content.len() as u64,
             }],
+            user: false,
+            workspace: None,
             in_place: false,
         },
     )
@@ -3429,6 +3451,8 @@ fn placed_agent_md_event(seq: u64, run: RunId, content: &str, in_place: bool) ->
                 content: content.into(),
                 byte_length: content.len() as u64,
             }],
+            user: false,
+            workspace: None,
             in_place,
         },
     )
@@ -3522,6 +3546,8 @@ fn in_place_additions_fold_into_a_fresh_checkpoints_top_turns() {
                     content: "lab machine rules".into(),
                     byte_length: 17,
                 }],
+                user: false,
+                workspace: None,
                 in_place,
             },
         )

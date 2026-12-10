@@ -51,7 +51,7 @@ use cookie_agent_runtime_api::{
     RuntimeConnector, RuntimeInfo, RuntimeKind, SessionToolContext, ToolArtifacts, ToolCall,
     ToolError, ToolExecutionContext, ToolOrigin, ToolPreparationContext, ToolProgress,
     ToolProvider, WorkspaceContext,
-    context::{AGENT_MD_MAX_BYTES, load_agent_md},
+    context::{AGENT_MD_MAX_BYTES, load_agent_md, load_root_agent_md},
     protocol::{
         self, CapabilityDeclaration, CapabilityOpenParams, CapabilityOpenResult,
         CapabilityToolsChangedParams, ContextParams, ContextResult, DetachableParams, Empty,
@@ -1692,7 +1692,16 @@ impl Server {
             .to_owned();
         let max_bytes = lock(&state.settings).agent_md.max_bytes;
         let context = tokio::task::spawn_blocking(move || {
-            load_agent_md(&workspace, params.preset.as_deref(), max_bytes)
+            if params.root_only {
+                load_root_agent_md(
+                    &workspace,
+                    cookie_agent_protocol::SafeDisplayText::new("AGENTS.md")
+                        .expect("static source"),
+                    max_bytes,
+                )
+            } else {
+                load_agent_md(&workspace, params.preset.as_deref(), max_bytes)
+            }
         })
         .await
         .map_err(|error| {

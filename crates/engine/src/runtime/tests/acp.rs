@@ -2194,7 +2194,18 @@ async fn the_first_prompt_carries_the_body_the_attachments_the_offered_tools_ins
     // The memory write tools are hidden: part A of the memory section, not
     // its rubric.
     let document = "---\ndescription: Fixture with context\nmode: all\nacp: {}\ntool_groups: { coding: off }\npermissions:\n  memory_write: deny\n---\nYou review changes.\n";
-    let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
+    let acp = acp_fixture(
+        &[],
+        &[
+            ("fixture.md", document),
+            ("AGENTS.md", "DO NOT INJECT DAEMON INSTRUCTIONS"),
+        ],
+    )
+    .await;
+    write_private_test_file(
+        &acp.workspace().join("AGENTS.md"),
+        "DO NOT INJECT WORKSPACE INSTRUCTIONS",
+    );
     let engine = acp.engine();
     let profile = crate::memory::url::MemoryUrl::parse("user://profile").unwrap();
     let current = engine
@@ -2224,6 +2235,22 @@ async fn the_first_prompt_carries_the_body_the_attachments_the_offered_tools_ins
     turn(engine, session, "second", "say two").await;
     let received = prompts(&acp);
     assert_eq!(received.len(), 2);
+    assert!(
+        !received
+            .iter()
+            .flatten()
+            .any(|text| text.contains("DO NOT INJECT"))
+    );
+    assert!(
+        engine
+            .inner
+            .store
+            .log(session)
+            .unwrap()
+            .event_snapshot()
+            .iter()
+            .all(|event| !matches!(event.payload, EventPayload::AgentMdLoaded { .. }))
+    );
     let first = &received[0];
     assert_eq!(first.len(), 7, "{first:#?}");
     // A model run's order: the body, the machines, how to attach files,

@@ -35,7 +35,93 @@ pub struct AgentMdError {
     pub source: std::io::Error,
 }
 
-/// Applies the `AGENTS.md` lookup to `workspace`: the preset's
+/// Reads only `<directory>/AGENTS.md`; no preset or descendant is probed.
+/// `label` names the file in context and diagnostics. A missing file is normal.
+///
+/// # Errors
+/// Fails for unreadable, non-regular, symlinked or non-UTF-8 files.
+pub fn load_root_agent_md(
+    directory: &Path,
+    label: SafeDisplayText,
+    max_bytes: u64,
+) -> Result<AgentMdContext, AgentMdError> {
+    let path = directory.join("AGENTS.md");
+    let io_error = |source| AgentMdError {
+        path: path.clone(),
+        source,
+    };
+    let not_regular = || {
+        io_error(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "not a regular AGENTS.md file",
+        ))
+    };
+    let metadata = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AgentMdContext::default());
+        }
+        Err(error) => return Err(io_error(error)),
+    };
+    if !metadata.is_file() {
+        return Err(not_regular());
+    }
+    let mut options = File::options();
+    options.read(true);
+    // Recheck the opened file, without following a replacement symlink or
+    // blocking on a FIFO swapped in between the metadata check and open.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(&path).map_err(io_error)?;
+    let metadata = file.metadata().map_err(io_error)?;
+    if !metadata.is_file() {
+        return Err(not_regular());
+    }
+    let max_bytes = max_bytes.min(AGENT_MD_MAX_BYTES);
+    let skipped = |byte_length| AgentMdContext {
+        entries: Vec::new(),
+        skipped: vec![AgentMdSkipped {
+            path: label.clone(),
+            byte_length,
+        }],
+    };
+    if metadata.len() > max_bytes {
+        return Ok(skipped(metadata.len()));
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    let byte_length = bytes.len() as u64;
+    if byte_length > max_bytes {
+        return Ok(skipped(byte_length));
+    }
+    let content = String::from_utf8(bytes).map_err(|error| {
+        io_error(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            error.utf8_error(),
+        ))
+    })?;
+    Ok(AgentMdContext {
+        entries: vec![AgentMdEntry {
+            source: label,
+            byte_length,
+            content,
+        }],
+        skipped: Vec::new(),
+    })
+}
+
+/// Applies the legacy `AGENTS.md` lookup to `workspace`: the preset's
 /// `.cookie-agent/agents/<preset>/AGENTS.md`, else
 /// `.cookie-agent/agents/AGENTS.md`, then `<workspace>/AGENTS.md`. Files over
 /// `max_bytes` (at most [`AGENT_MD_MAX_BYTES`]) are skipped.

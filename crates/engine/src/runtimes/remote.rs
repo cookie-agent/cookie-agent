@@ -737,9 +737,44 @@ impl InstanceConnection {
         preset: Option<&str>,
     ) -> Result<Option<AgentMdContext>, EngineError> {
         match &self.instance {
-            Some(instance) => self.client.agent_md(instance, preset).await,
+            Some(instance) => self.client.agent_md(instance, preset, false).await,
             None => Ok(None),
         }
+    }
+
+    /// Requests root-only I/O when negotiated and filters legacy replies to
+    /// the workspace-root file. A legacy read error still reaches the caller.
+    pub(crate) async fn root_agent_md(
+        &self,
+        workspace: &str,
+        preset: Option<&str>,
+    ) -> Result<Option<AgentMdContext>, EngineError> {
+        let Some(instance) = &self.instance else {
+            return Ok(None);
+        };
+        let root_only = self
+            .client
+            .inner
+            .protocol_version
+            .get()
+            .is_some_and(|version| *version >= protocol::ROOT_ONLY_CONTEXT_SINCE);
+        let mut context = self
+            .client
+            .agent_md(instance, preset.filter(|_| !root_only), root_only)
+            .await?;
+        if let Some(context) = &mut context {
+            context
+                .entries
+                .retain(|entry| entry.source.as_str() == "AGENTS.md");
+            context.skipped.retain(|skip| {
+                is_workspace_agent_md_path(workspace, skip.path.as_str(), root_only)
+            });
+            for skip in &mut context.skipped {
+                skip.path = cookie_agent_protocol::SafeDisplayText::new("AGENTS.md")
+                    .expect("static source");
+            }
+        }
+        Ok(context)
     }
 
     /// The MCP servers the instance hosts, with their last reported status.
@@ -1924,6 +1959,7 @@ impl RuntimeClient {
         &self,
         instance: &str,
         preset: Option<&str>,
+        root_only: bool,
     ) -> Result<Option<AgentMdContext>, EngineError> {
         let reply: Result<ContextResult, RpcError> = self
             .inner
@@ -1932,6 +1968,7 @@ impl RuntimeClient {
                 &ContextParams {
                     instance: instance.to_owned(),
                     preset: preset.map(str::to_owned),
+                    root_only,
                 },
                 REQUEST_DEADLINE,
             )
@@ -1960,6 +1997,21 @@ impl RuntimeClient {
             ))),
         }
     }
+}
+
+/// Legacy peers report the absolute remote path for a skip. Compare it
+/// without interpreting a remote Windows path using the daemon's OS.
+fn is_workspace_agent_md_path(workspace: &str, path: &str, root_only: bool) -> bool {
+    if root_only {
+        return path == "AGENTS.md";
+    }
+    path.strip_prefix(workspace).is_some_and(|suffix| {
+        if workspace.ends_with(['/', '\\']) {
+            suffix == "AGENTS.md"
+        } else {
+            matches!(suffix, "/AGENTS.md" | "\\AGENTS.md")
+        }
+    })
 }
 
 /// The skills a runtime reported, parsed with the daemon's rules.

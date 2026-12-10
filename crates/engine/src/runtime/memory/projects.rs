@@ -459,6 +459,9 @@ impl Engine {
                 .expect("`global` is an attachment name"),
             entries,
             skipped,
+            user: false,
+            workspace: None,
+            error: None,
             project: Some(AgentMdProject {
                 id: project.id,
                 name: project.name,

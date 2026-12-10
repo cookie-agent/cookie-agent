@@ -1,12 +1,12 @@
 # Scoped AGENTS.md: daemon user, workspace, and directory instructions
 
-**Status:** Accepted design; not yet implemented. Applies to Cookie's native root sessions. An ACP harness keeps its existing behavior, including when it calls a Cookie tool over the bridge.
+**Status:** Root ownership implemented; prepared-call discovery and scoped replay are planned. Applies to Cookie's native root sessions. An ACP harness keeps its existing behavior, including when it calls a Cookie tool over the bridge.
 
 ## 1. What changes
 
 Move the default and preset instruction files from each workspace to the daemon user's agent directory. Keep the Cookie project's own instructions and each workspace's root instructions. Below the workspace root, load plain `AGENTS.md` on the first relevant file access, never by scanning the tree. This brings instructions into the model's context before its first change, without loading unrelated subtrees or repeating the same body across checkouts.
 
-Today the daemon supplies `~/.cookie-agent/projects/<id>/AGENTS.md`. Each workspace supplies `.cookie-agent/agents/<preset>/AGENTS.md` if present, otherwise `.cookie-agent/agents/AGENTS.md`, then its own `AGENTS.md`. All are root context. In particular, the `global` attachment label on the daemon's project file does **not** mean a user-wide file.
+Before phase 1, the daemon supplied `~/.cookie-agent/projects/<id>/AGENTS.md`. Each workspace supplied `.cookie-agent/agents/<preset>/AGENTS.md` if present, otherwise `.cookie-agent/agents/AGENTS.md`, then its own `AGENTS.md`. All are root context. In particular, the `global` attachment label on the daemon's project file does **not** mean a user-wide file.
 
 ### Proposed lookup, general before specific
 

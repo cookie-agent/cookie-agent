@@ -297,31 +297,17 @@ impl Engine {
                 .iter()
                 .filter(|attachment| attachment.workspace.is_some())
             {
-                let Some(instance) = self
-                    .inner
-                    .runtimes
-                    .instance(self.root_session_of(session), attachment)
-                else {
-                    continue;
-                };
-                let Some(context) = instance.agent_md(preset).await? else {
-                    continue;
-                };
-                if context.entries.is_empty() {
-                    continue;
+                if let Some(loaded) = self.workspace_agent_md(session, attachment, preset).await {
+                    for event in loaded.records(true) {
+                        self.append(
+                            session,
+                            Some(run),
+                            super::event_origin("engine:agent-md"),
+                            event,
+                        )
+                        .await?;
+                    }
                 }
-                self.append(
-                    session,
-                    Some(run),
-                    super::event_origin("engine:agent-md"),
-                    Event::AgentMdLoaded {
-                        entries: context.entries,
-                        attachment: attachment.name.clone(),
-                        project: None,
-                        in_place: true,
-                    },
-                )
-                .await?;
             }
         }
         // A machine is new when every attachment on it is.
@@ -361,12 +347,17 @@ fn previous_agent_md(
                 entries,
                 attachment,
                 project,
+                user,
+                workspace,
                 in_place: false,
             } => Some(AttachmentAgentMd {
                 attachment: attachment.clone(),
                 entries: entries.clone(),
                 skipped: Vec::new(),
                 project: project.clone(),
+                user: *user,
+                workspace: workspace.clone(),
+                error: None,
             }),
             _ => None,
         })

@@ -1634,6 +1634,8 @@ pub struct AgentMdSourceState {
     pub key: String,
     pub attachment: String,
     pub project: bool,
+    pub user: bool,
+    pub workspace: Option<cookie_agent_protocol::AgentMdWorkspace>,
     pub entries: Vec<cookie_agent_protocol::AgentMdEntry>,
 }
 

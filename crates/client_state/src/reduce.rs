@@ -1880,12 +1880,16 @@ pub(super) fn reduce_event_from(
             entries,
             attachment,
             project,
+            user,
+            workspace,
             in_place: true,
         } => {
             let source = crate::AgentMdSourceState {
                 key: attachment.as_str().to_owned(),
                 attachment: attachment.as_str().to_owned(),
                 project: project.is_some(),
+                user,
+                workspace,
                 entries,
             };
             let (entries, text) = crate::model_input::agent_md_turn(std::slice::from_ref(&source));
@@ -1901,18 +1905,24 @@ pub(super) fn reduce_event_from(
             entries,
             attachment,
             project,
+            user,
+            workspace,
             ..
         } => {
-            // Every root run reloads AGENTS.md, one event per attachment and
-            // one for the session's project; a row appears only when a
-            // source's context differs from its previous run's. A run that
+            // The root context is frozen between refreshes; a row appears
+            // only when a source's context differs from its previous run's. A run that
             // loaded none for a source breaks its chain, so re-enabling
             // shows a row again.
             // The row shows the run's whole AGENTS.md turn as the model
             // reads it, so a later load of the run updates it.
-            let key = match &project {
-                Some(project) => format!("project:{}", project.id),
-                None => attachment.as_str().to_owned(),
+            let key = if user {
+                "daemon:user".to_owned()
+            } else if let Some(project) = &project {
+                format!("project:{}", project.id)
+            } else if let Some(workspace) = &workspace {
+                serde_json::json!([attachment, workspace]).to_string()
+            } else {
+                attachment.as_str().to_owned()
             };
             let unchanged = state.agent_md_previous_run.get(&key) == Some(&entries);
             state
@@ -1923,6 +1933,8 @@ pub(super) fn reduce_event_from(
                 key,
                 attachment: attachment.as_str().to_owned(),
                 project: project.is_some(),
+                user,
+                workspace,
                 entries,
             });
             let (all_entries, text) = crate::model_input::agent_md_turn(&state.agent_md_sources);

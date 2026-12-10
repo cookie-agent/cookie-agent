@@ -11,6 +11,10 @@
         "string",
         "null"
       ]
+    },
+    "root_only": {
+      "description": "Read only the workspace root `AGENTS.md` (since 1.22.0). An absent\nor false flag preserves the legacy workspace preset/default lookup.",
+      "type": "boolean"
     }
   },
   "required": [

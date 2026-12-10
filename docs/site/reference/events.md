@@ -251,7 +251,7 @@ never stored.
 | `elicitation_requested` | state | run | An agent of the run asks the user a question, a form or a URL (see [Questions](protocol.md#questions)) |
 | `elicitation_resolved` | state | run | How the question was answered: accept, decline, or cancel, by whom, and an accepted form's values |
 | `delegated_attachments_added` | state | runless | The attachments a root's subagent brought that the root did not record yet ([delegated attachments](#delegated-attachments)) |
-| `agent_md_loaded` | state | run | The `AGENTS.md` context of one attachment, or of the session's project |
+| `agent_md_loaded` | state | run | The root `AGENTS.md` context of the daemon user, a project, or one workspace |
 | `memory_loaded` | state | run | The [memory snapshot](#memory-snapshots) the model sees from this run on |
 | `memory_changed` | audit | run | A model's memory tool saved, edited, or deleted a memory. Only daemons before 2026-10-24 record it: the memory tool's own row now shows the change, and a client folds this event into the call it follows (a line of its own only when it follows none). Queued for removal at the next major |
 | `diagnostic` | audit | either | A notice about the engine, a plugin, or a runtime |
@@ -506,19 +506,16 @@ Model errors continue to be recorded on `attempt_abandoned`. The optional
 encoded body out of the event log.
 
 `agent_md_loaded` is a run-scoped root-session event stamped
-`engine:agent-md`. It contains one or two `AGENTS.md` entries a coding runtime
-discovered in its workspace, each with a bounded display source, retained
-content, truncation flag, and original byte size, and the `attachment` naming
-that runtime's attachment. A run writes one event per attachment that
-returned a file. A session in a [project](#projects) with an `AGENTS.md`
-gets one more, written first, whose optional `project` (`{ id, name }`, since
-client protocol 1.8.0) names the project; its `attachment` is `global`, where
-the file lives, and its entry's source is `project:<name>/AGENTS.md`.
-Missing or disabled context produces no event. History uses only the latest
-run's events, the latest per attachment and the project's, or after a
-checkpoint with `context_fresh` in that run the ones it recorded just before
-itself, and replays their entries as one provenance-delimited user turn, the
-project's first. A checkpoint without `context_fresh` pins that turn alongside
+`engine:agent-md`. `entries` carry a display source, UTF-8 content and byte
+length. For a workspace, `attachment` names the runtime attachment and
+`workspace: { machine, workspace }` (client 3.4.0) records the machine and
+canonical workspace path; its file path is relative to that workspace.
+Daemon files use `attachment: "global"`: `user: true` (3.4.0) identifies
+the daemon's user/preset file, and `project: { id, name }` (1.8.0)
+identifies the session's project file. Both 3.4.0 fields are optional on
+legacy records. The model reads user, project, and workspace sources in
+that order, replayed from the latest run or its fresh checkpoint.
+A checkpoint without `context_fresh` pins that turn alongside
 loaded skill bodies. See
 [System Prompt Composition](system-prompt.md#agentsmd-context-turn).
 
@@ -590,7 +587,8 @@ belongs to that run; any other is runless. The kinds written today:
 | `plugin:<name>`, `runtime:<id>` | `recovery_failed`, `recovery_disabled` | A producer source cannot restore the external work it tracks; goal continuation is held |
 | `engine:auto-compact` | `auto_compaction_disabled` | Automatic context compaction failed three times in a row and stays off for the rest of the run |
 | `engine:cache-expiry` | `cache_expiry_compaction` | A compaction [before the prompt cache expired](../sessions/compaction.md#before-the-cache-expires) failed; it is not tried again until the session runs |
-| `engine:agent-md` | `agent_md_too_large` | An `AGENTS.md` file is over the size limit and contributes no context; run-scoped, with `detail` `{ path, byte_length, attachment }` |
+| `engine:agent-md` | `agent_md_too_large` | An `AGENTS.md` file is over the size limit and contributes no context; run-scoped, with `detail` `{ path, byte_length, attachment, instruction_source? }` |
+| `engine:agent-md` | `agent_md_unreadable` | An instruction source failed to read; run-scoped with the attachment and instruction source, never the file bytes |
 
 
 ### Delegation

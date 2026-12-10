@@ -300,42 +300,37 @@ every attached machine, the agent's own included (see
 
 ## AGENTS.md context
 
-Root sessions automatically load AGENTS.md context at the start of every run
-unless it is turned off. The run agent's `agent_md` frontmatter decides when it is
-set; otherwise the global [`[agent_md]`](../engine/agent_md.md) `enabled` switch
-does. The files are read fresh, so edits apply to the next run:
+Native root sessions load instructions when the context is first composed,
+at a [refresh point](../specs/frozen-context.md#6-a-frozen-context-for-every-model), and at
+compaction. Ordinary follow-up runs replay the frozen text rather than
+re-reading it. The agent's `agent_md` frontmatter overrides the daemon's
+[`[agent_md].enabled`](../engine/agent_md.md) switch.
 
-A session in a [project](../concepts/projects.md) first gets the project's
-`AGENTS.md`, which the daemon keeps in `~/.cookie-agent/projects/<id>/` and
-which needs no runtime, not even `global`. It comes before every workspace's
-files, general before specific, so a workspace's `AGENTS.md` still has the
-last word, and follows the same switches and size cap.
+The files are read general to specific:
 
-Every coding runtime the session is attached to then applies the same lookup
-to its own workspace (for the built-in `local` runtime, the daemon's working
-directory):
+1. **Daemon user.** The daemon reads `agents/AGENTS.md` in its configured user
+   directory (normally `~/.cookie-agent/`). If the selected preset has
+   `agents/<preset>/AGENTS.md` there, it replaces the shared file. This layer
+   is read once, even without a project or a coding runtime. Both names are
+   reserved for plain text, not agent documents with frontmatter.
+2. **Daemon project.** A session in a [project](../concepts/projects.md) adds
+   the project's `projects/<id>/AGENTS.md` from the daemon's user directory.
+3. **Workspace.** Each coding attachment supplies only its workspace-root
+   `AGENTS.md`. A new attachment can add its root in place without re-reading
+   the other layers. Nested instructions are not loaded automatically yet.
 
-1. `.cookie-agent/agents/AGENTS.md` is the default project file. When the run
-   uses a preset and `.cookie-agent/agents/<preset>/AGENTS.md` exists, that file
-   replaces the default project file.
-2. `<workspace>/AGENTS.md` is loaded in addition when present.
+The old workspace `.cookie-agent/agents/` instructions are not a fallback.
+Move shared or preset text you still want into the daemon user directory
+and repository-specific instructions into the workspace root. Cookie does
+not copy, delete, or migrate these files. ACP harness discovery and Cookie's
+ACP bridge behavior are unchanged. Delegated and internal runs do not start
+native root discovery; inherited and forked history still works as before.
 
-Presets themselves are still defined only by the daemon's user configuration.
-
-Missing files add no event or model tokens. Files larger than 2 MiB are skipped
-and surfaced as `AgentMdSkipped` warning events. Delegated sessions do not
-discover these files for their own runs; explicitly inherited parent text and
-forked event prefixes retain their existing behavior. Internal agents never
-discover them. Loaded entries are persisted with provenance in one
-`agent_md_loaded` event per attachment that returned a file, and one for the
-project's file, and replayed
-together as one user context turn wrapped in a `<system-reminder>` block, not
-as system-prompt text.
-
-Repository-controlled `AGENTS.md` content enters model context automatically.
-Treat it as untrusted instructions when opening unfamiliar workspaces and review
-the [security guidance](../daemon/security.md#agentsmd-context-files). Configure limits in
-[`[agent_md]`](../engine/agent_md.md).
+Missing files add no model text. Files larger than 2 MiB are skipped in full;
+unreadable or non-UTF-8 files produce diagnostics without their contents.
+Files are recorded with their sources and replayed as a user context turn,
+not added to the system prompt. Repository-controlled instructions enter model
+context automatically; see the [security guidance](../daemon/security.md#agentsmd-context-files).
 
 ## Subagent tools
 

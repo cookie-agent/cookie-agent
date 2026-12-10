@@ -89,26 +89,40 @@ pub const AGENT_MD_FOOTNOTE: &str = "IMPORTANT: this context may or may not be r
 pub struct AgentMdSource<'a> {
     pub attachment: &'a str,
     pub project: bool,
+    pub user: bool,
+    pub workspace: Option<&'a crate::AgentMdWorkspace>,
     pub entries: &'a [AgentMdEntry],
 }
 
-/// The `AGENTS.md` turn, the one user turn holding every loaded file, from
-/// the latest load of each source in the latest run, in log order: the
-/// project's file first, then each workspace's (projects spec section 6).
-/// A workspace's file names its attachment when several attachments gave
-/// files; a project's file says where it is from in its source,
-/// `project:<name>/AGENTS.md`. Empty when no source has a file.
+/// The `AGENTS.md` turn: daemon user, project, then workspace sources,
+/// preserving attachment order. Legacy events retain their old rendering.
 #[must_use]
 pub fn agent_md_turn(loaded: &[AgentMdSource<'_>]) -> String {
-    let several = loaded.iter().filter(|source| !source.project).count() > 1;
+    let several = loaded
+        .iter()
+        .filter(|source| !source.user && !source.project)
+        .count()
+        > 1;
     let files = loaded
         .iter()
-        .filter(|source| source.project)
-        .chain(loaded.iter().filter(|source| !source.project))
+        .filter(|source| source.user)
+        .chain(loaded.iter().filter(|source| source.project))
+        .chain(
+            loaded
+                .iter()
+                .filter(|source| !source.user && !source.project),
+        )
         .flat_map(|source| {
             source.entries.iter().map(move |entry| {
                 let from = escape_attribute(entry.source.as_str());
-                let runtime = if several && !source.project {
+                let runtime = if let Some(workspace) = source.workspace {
+                    format!(
+                        " runtime=\"{}\" machine=\"{}\" workspace=\"{}\"",
+                        escape_attribute(source.attachment),
+                        escape_attribute(&workspace.machine),
+                        escape_attribute(&workspace.workspace),
+                    )
+                } else if several && !source.project && !source.user {
                     format!(" runtime=\"{}\"", escape_attribute(source.attachment))
                 } else {
                     String::new()
