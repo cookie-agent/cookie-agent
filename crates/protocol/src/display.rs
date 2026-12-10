@@ -993,6 +993,68 @@ pub fn fit_display_budget(blocks: Vec<DisplayBlock>, budget: usize) -> Vec<Displ
     kept
 }
 
+/// Builds a sanitized table from the longest prefix of `rows` that fits a
+/// single-block display list of `budget` serialized bytes. Rows are pulled
+/// lazily, and cells are copied only for the bounded prefix. `None` means not
+/// even the columns and an omission count fit.
+#[must_use]
+pub fn fit_table<'a, const N: usize>(
+    columns: [&str; N],
+    rows: impl ExactSizeIterator<Item = [&'a str; N]>,
+    budget: usize,
+) -> Option<DisplayBlock> {
+    use crate::event::json_len;
+
+    let columns = columns
+        .into_iter()
+        .map(|column| sanitize_display_text(column).into_owned())
+        .collect();
+    let mut block = DisplayBlock::Table {
+        columns,
+        rows: Vec::new(),
+        omitted_rows: None,
+    };
+    let mut used = json_len(std::slice::from_ref(&block)).ok()?;
+    if used > budget {
+        return None;
+    }
+    let DisplayBlock::Table {
+        rows: prefix,
+        omitted_rows,
+        ..
+    } = &mut block
+    else {
+        unreachable!();
+    };
+    let total = rows.len();
+    let omission_bytes = |count: usize| {
+        if count == 0 {
+            0
+        } else {
+            ",\"omitted_rows\":".len() + count.ilog10() as usize + 1
+        }
+    };
+    let mut kept = (omission_bytes(total) <= budget - used).then_some(0);
+    for row in rows {
+        let cells = row.map(sanitize_display_text);
+        let size = json_len(cells.as_slice()).ok()? + usize::from(!prefix.is_empty());
+        if size > budget - used {
+            break;
+        }
+        used += size;
+        prefix.push(cells.into_iter().map(Cow::into_owned).collect());
+        // Keep measuring while the bare rows fit: the omission field can
+        // shrink, or disappear entirely when the last row fits.
+        if omission_bytes(total - prefix.len()) <= budget - used {
+            kept = Some(prefix.len());
+        }
+    }
+    let kept = kept?;
+    prefix.truncate(kept);
+    *omitted_rows = (kept < total).then_some((total - kept) as u64);
+    Some(block)
+}
+
 /// The display of a text: one `text` block, or nothing for an empty text.
 #[must_use]
 pub fn text_display(text: impl Into<String>) -> Vec<Open<DisplayBlock>> {

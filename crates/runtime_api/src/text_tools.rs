@@ -10,7 +10,10 @@
 //! continuation marker naming the `offset` to read next
 //! ([`NumberedPage::continuation`]).
 
-use std::{borrow::Cow, io::BufRead};
+use std::{
+    borrow::Cow,
+    io::{BufRead, Seek, SeekFrom},
+};
 
 use cookie_agent_protocol::{DISPLAY_BUDGET_BYTES, DisplayBlock, PersistedToolResult};
 
@@ -240,6 +243,44 @@ pub fn count_reader_lines(reader: &mut impl BufRead) -> std::io::Result<usize> {
         let consumed = chunk.len();
         reader.consume(consumed);
     }
+}
+
+// One byte position per requested line, plus one for a trailing newline.
+// Larger offsets still use the count-and-rewind path instead of growing this.
+const MAX_TRACKED_TAIL_LINES: usize = 2_000;
+
+/// Count the whole input and find the byte position of the `back`th line
+/// from the end, or of the first line if there are fewer lines than that.
+fn count_reader_tail(reader: &mut impl BufRead, back: usize) -> std::io::Result<(usize, u64)> {
+    let mut counter = LineCounter::default();
+    let mut recent = vec![0; back + 1];
+    let mut bytes = 0_u64;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let before = counter.newlines;
+        counter.push(chunk);
+        // Bulk count every newline, but only record the last few in each
+        // chunk: earlier ones would be overwritten by these in the ring.
+        let keep = recent.len();
+        let indices = (before..counter.newlines).rev().take(keep);
+        for (index, at) in indices.zip(memchr::memchr_iter(b'\n', chunk).rev()) {
+            recent[index % keep] = bytes + at as u64 + 1;
+        }
+        let consumed = chunk.len();
+        bytes += consumed as u64;
+        reader.consume(consumed);
+    }
+    let total = counter.lines();
+    let skipped = total.saturating_sub(back);
+    let position = if skipped == 0 {
+        0
+    } else {
+        recent[(skipped - 1) % recent.len()]
+    };
+    Ok((total, position))
 }
 
 /// `count` followed by `noun` (`line`, `entry`, `byte`, ...), plural unless
@@ -517,7 +558,45 @@ pub fn page_reader(
     window: LineWindow,
     budget: usize,
 ) -> Result<NumberedPage, PageError> {
+    page_reader_with(reader, LinePager::new(window, budget))
+}
+
+/// The page requested from a seekable reader positioned at the start.
+/// For a small negative offset, count the lines once and seek directly to
+/// the page's first line rather than rereading the skipped prefix.
+pub fn page_seekable_reader(
+    reader: &mut (impl BufRead + Seek),
+    request: LineRequest,
+    budget: usize,
+) -> Result<NumberedPage, PageError> {
+    if let Some(window) = request.from_start() {
+        return page_reader(reader, window, budget);
+    }
+    let back = usize::try_from(request.offset().unsigned_abs())
+        .ok()
+        .filter(|&back| back <= MAX_TRACKED_TAIL_LINES);
+    let (total, position) = match back {
+        Some(back) => count_reader_tail(reader, back),
+        None => count_reader_lines(reader).map(|total| (total, 0)),
+    }
+    .map_err(PageError::Io)?;
+    let window = request.resolve(total);
     let mut pager = LinePager::new(window, budget);
+    if position != 0 && matches!(reader.seek(SeekFrom::Start(position)), Ok(at) if at == position) {
+        // The suffix starts at a line boundary. Seed the renderer with the
+        // number of lines skipped so its numbering and totals remain absolute.
+        pager.lines = window.first_index();
+    } else {
+        // Also retain the old path for readers that only support rewinding.
+        reader.rewind().map_err(PageError::Io)?;
+    }
+    page_reader_with(reader, pager)
+}
+
+fn page_reader_with(
+    reader: &mut impl BufRead,
+    mut pager: LinePager,
+) -> Result<NumberedPage, PageError> {
     loop {
         let chunk = reader.fill_buf().map_err(PageError::Io)?;
         if chunk.is_empty() {

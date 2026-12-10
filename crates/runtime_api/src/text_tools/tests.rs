@@ -1,3 +1,5 @@
+use std::io::{self, BufReader, Cursor, Read};
+
 use super::*;
 
 fn window(offset: usize, limit: usize) -> LineWindow {
@@ -128,6 +130,155 @@ fn text_that_is_not_utf8_fails_unless_lossy() {
     let mut lossy = LinePager::new(window(1, 10), MAX_PAGE_BYTES).lossy();
     lossy.push(b"ok\n\xff\n").unwrap();
     assert_eq!(lossy.finish().unwrap().text, "1: ok\n2: \u{fffd}\n");
+}
+
+#[test]
+fn seekable_tail_matches_the_full_renderer_at_line_boundaries() {
+    let long = format!(
+        "prefix\n{}é{}\r\nlast",
+        "a".repeat(MAX_LINE_BYTES - 1),
+        "字".repeat(MAX_LINE_BYTES)
+    );
+    for text in [
+        "",
+        "\n",
+        "\n\n",
+        "only one line",
+        "first\r\n\nélan\nlast\r",
+        "first\r\n\nélan\nlast\r\n",
+        &long,
+    ] {
+        for offset in [-1, -2, -3, -4, -5, i64::MIN] {
+            for capacity in [1, 7, 64 * 1024] {
+                for (limit, budget) in [(0, MAX_PAGE_BYTES), (1, MAX_PAGE_BYTES), (0, 9)] {
+                    let request = LineRequest::new(Some(offset), Some(limit)).unwrap();
+                    let expected = page_text(text, request.resolve_text(text), budget);
+                    let mut reader = BufReader::with_capacity(capacity, Cursor::new(text));
+                    let actual = page_seekable_reader(&mut reader, request, budget).unwrap();
+                    assert_eq!(actual, expected, "offset={offset}, buffer={capacity}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn seekable_tail_preserves_page_and_excerpt_caps() {
+    let line = format!("{}é\n", "a".repeat(MAX_LINE_BYTES - 1));
+    let text = format!("{}{}", "before\n".repeat(9_999), line.repeat(600));
+    let request = LineRequest::new(Some(-600), Some(0)).unwrap();
+    let window = request.resolve_text(&text);
+    let expected = page_text(&text, window, MAX_PAGE_BYTES);
+    assert!(expected.cut);
+    assert!(expected.excerpt_omitted > 0);
+    assert_eq!(expected.start_line, 10_000);
+    assert_eq!(expected.total_lines, 10_599);
+    let mut reader = BufReader::with_capacity(64 * 1024, Cursor::new(text));
+    let page = page_seekable_reader(&mut reader, request, MAX_PAGE_BYTES).unwrap();
+    assert_eq!(page, expected);
+}
+
+#[test]
+fn seekable_tail_only_validates_the_same_bytes_as_the_full_renderer() {
+    let mut text = b"skip \xff\n".to_vec();
+    text.extend(std::iter::repeat_n(b'a', MAX_LINE_BYTES));
+    text.extend_from_slice(b"\xff\n\xff");
+    // Invalid UTF-8 lies in a skipped prefix, a truncated line suffix and
+    // the line after the page. Only widening the window includes the error.
+    for limit in [1, 2] {
+        let request = LineRequest::new(Some(-2), Some(limit)).unwrap();
+        let window = request.resolve(count_lines(&text));
+        let expected = page_reader(&mut Cursor::new(&text), window, MAX_PAGE_BYTES);
+        let mut reader = BufReader::with_capacity(7, Cursor::new(&text));
+        let actual = page_seekable_reader(&mut reader, request, MAX_PAGE_BYTES);
+        if limit == 1 {
+            assert_eq!(actual.unwrap(), expected.unwrap());
+        } else {
+            assert!(matches!(actual, Err(PageError::NotText)));
+            assert!(matches!(expected, Err(PageError::NotText)));
+        }
+    }
+}
+
+#[derive(Default)]
+struct ReadTrace<'a> {
+    cursor: Cursor<&'a [u8]>,
+    bytes_read: usize,
+    seeks: Vec<SeekFrom>,
+    rewind_only: bool,
+}
+
+impl Read for ReadTrace<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.cursor.read(buf)?;
+        self.bytes_read += n;
+        Ok(n)
+    }
+}
+
+impl Seek for ReadTrace<'_> {
+    fn seek(&mut self, target: SeekFrom) -> io::Result<u64> {
+        self.seeks.push(target);
+        if self.rewind_only && target != SeekFrom::Start(0) {
+            return Err(io::Error::from(io::ErrorKind::Unsupported));
+        }
+        self.cursor.seek(target)
+    }
+}
+
+#[test]
+fn seekable_tail_reads_the_prefix_only_once() {
+    let prefix = "x\n".repeat(65_536);
+    let tail = "\r\nlast é";
+    let text = format!("{prefix}{tail}");
+    let mut reader = BufReader::with_capacity(
+        64 * 1024,
+        ReadTrace {
+            cursor: Cursor::new(text.as_bytes()),
+            ..ReadTrace::default()
+        },
+    );
+    // The coding runtime peeks at the first buffer before paging.
+    assert!(!reader.fill_buf().unwrap().is_empty());
+    let request = LineRequest::new(Some(-2), None).unwrap();
+    let page = page_seekable_reader(&mut reader, request, MAX_PAGE_BYTES).unwrap();
+    assert_eq!(
+        page,
+        page_text(&text, request.resolve_text(&text), MAX_PAGE_BYTES)
+    );
+    let trace = reader.into_inner();
+    assert_eq!(trace.seeks, [SeekFrom::Start(prefix.len() as u64)]);
+    assert_eq!(trace.bytes_read, text.len() + tail.len());
+}
+
+#[test]
+fn seekable_tail_falls_back_for_large_offsets_or_readers_that_can_only_rewind() {
+    let prefix = "x\n".repeat(MAX_TRACKED_TAIL_LINES + 3);
+    let text = format!("{prefix}last");
+    let large = -(MAX_TRACKED_TAIL_LINES as i64 + 1);
+    for (offset, rewind_only, seeks) in [
+        (large, false, vec![SeekFrom::Start(0)]),
+        (
+            -1,
+            true,
+            vec![SeekFrom::Start(prefix.len() as u64), SeekFrom::Start(0)],
+        ),
+    ] {
+        let mut reader = BufReader::new(ReadTrace {
+            cursor: Cursor::new(text.as_bytes()),
+            rewind_only,
+            ..ReadTrace::default()
+        });
+        let request = LineRequest::new(Some(offset), Some(1)).unwrap();
+        let page = page_seekable_reader(&mut reader, request, MAX_PAGE_BYTES).unwrap();
+        assert_eq!(
+            page,
+            page_text(&text, request.resolve_text(&text), MAX_PAGE_BYTES)
+        );
+        let trace = reader.into_inner();
+        assert_eq!(trace.seeks, seeks);
+        assert_eq!(trace.bytes_read, text.len() * 2);
+    }
 }
 
 #[test]

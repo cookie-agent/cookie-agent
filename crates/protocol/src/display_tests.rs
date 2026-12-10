@@ -2,6 +2,60 @@ use serde_json::json;
 
 use super::*;
 
+#[test]
+fn lazy_table_fit_matches_the_longest_serialized_prefix() {
+    const TOTAL: usize = 12;
+    // Include JSON escaping, UTF-8, and controls removed during sanitization.
+    // Short final rows can fit only once the omission field disappears.
+    let cells = std::array::from_fn::<_, TOTAL, _>(|index| {
+        if index < 2 {
+            "\x1b[31m\"é\"\t\n\x1b[0m"
+        } else {
+            ""
+        }
+    });
+    let prefixes = (0..=TOTAL)
+        .map(|kept| {
+            let mut block = DisplayBlock::Table {
+                columns: vec!["col".into()],
+                rows: cells[..kept]
+                    .iter()
+                    .map(|cell| vec![(*cell).into()])
+                    .collect(),
+                omitted_rows: (kept < TOTAL).then_some((TOTAL - kept) as u64),
+            };
+            block.sanitize();
+            (serialized_len(std::slice::from_ref(&block)), block)
+        })
+        .collect::<Vec<_>>();
+    for budget in 0..=prefixes.iter().map(|(size, _)| *size).max().unwrap() {
+        let expected = prefixes
+            .iter()
+            .rfind(|(size, _)| *size <= budget)
+            .map(|(_, block)| block);
+        let actual = fit_table(["col"], cells.iter().map(|&cell| [cell]), budget);
+        assert_eq!(actual.as_ref(), expected, "budget {budget}");
+    }
+}
+
+#[test]
+fn lazy_table_fit_does_not_visit_the_omitted_tail() {
+    let mut visited = 0;
+    let rows = (0..10_000).map(|_| {
+        visited += 1;
+        ["a filename", "file"]
+    });
+    let Some(DisplayBlock::Table {
+        rows, omitted_rows, ..
+    }) = fit_table(["name", "type"], rows, 200)
+    else {
+        panic!("expected a table");
+    };
+    assert!(!rows.is_empty());
+    assert!(visited < 10);
+    assert_eq!(omitted_rows, Some(10_000 - rows.len() as u64));
+}
+
 fn artifact() -> ArtifactRef {
     ArtifactRef {
         sha256: "0f".repeat(32),

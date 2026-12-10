@@ -1,5 +1,5 @@
 use std::{
-    io::{BufRead, BufReader, Read, Seek},
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
 };
 
@@ -16,7 +16,7 @@ use cookie_agent_runtime_api::{
     media::gate_attachment,
     media::media_file_result,
     media::sniff_media_type,
-    text_tools::{self, LineRequest, LineWindow, MAX_PAGE_BYTES, PageError},
+    text_tools::{self, LineRequest, LineWindow, MAX_PAGE_BYTES, NumberedPage, PageError},
     tool_presentation,
 };
 use schemars::JsonSchema;
@@ -229,57 +229,11 @@ impl PreparedExecutor for ReadExecutor {
                 ));
             }
             if self.target.directory {
-                let entries = self.target.directory_entries()?;
-                let target = self.target.display_path.display().to_string();
-                let window = self.request.resolve(entries.len());
-                window.check_in_range(entries.len(), "entry", &target)?;
-                let page = directory_page(&entries, window).collect::<Vec<_>>();
-                let mut output =
-                    format!("<path>{target}</path>\n<type>directory</type>\n<entries>\n");
-                for (name, directory) in &page {
-                    output.push_str(name);
-                    if *directory {
-                        output.push('/');
-                    }
-                    output.push('\n');
-                }
-                output.push_str("</entries>");
-                let marker = window.remaining_marker(entries.len(), "entry");
-                if let Some(marker) = &marker {
-                    output.push('\n');
-                    output.push_str(marker);
-                }
-                let table = DisplayBlock::Table {
-                    columns: vec!["name".into(), "type".into()],
-                    rows: page
-                        .iter()
-                        .map(|(name, directory)| {
-                            vec![
-                                name.clone(),
-                                if *directory { "directory" } else { "file" }.into(),
-                            ]
-                        })
-                        .collect(),
-                    omitted_rows: None,
-                };
-                return Ok(ToolResult {
-                    display: vec![Open::Known(display::fit_block(table, None)?)],
-                    background: None,
-                    retained_output: None,
-                    title: crate::safe_title(format!("Read {target}")),
-                    output,
-                    metadata: serde_json::json!({
-                        "kind": "directory",
-                        "offset": window.offset,
-                        "limit": window.limit,
-                        "shown": page.len(),
-                        "total_entries": entries.len(),
-                        "next_offset": marker.is_some().then(|| window.end_index() + 1),
-                    }),
-                    attachments: Vec::new(),
-                    additional_messages: Vec::new(),
-                    loaded_tools: Vec::new(),
-                });
+                return directory::result(
+                    &self.target.display_path,
+                    &self.target.directory_entries()?,
+                    self.request,
+                );
             }
             let file = self.target.open_file()?;
             let len = file.metadata().map_err(io_error)?.len();
@@ -306,16 +260,13 @@ impl PreparedExecutor for ReadExecutor {
             if std::str::from_utf8(head).is_err_and(|error| error.error_len().is_some()) {
                 return Err(not_text());
             }
-            let window = self.request.resolve_with(|| {
-                let lines = text_tools::count_reader_lines(&mut reader)?;
-                reader.rewind().map(|()| lines)
-            });
-            text_result(
-                path,
-                &self.shown_path,
-                &mut reader,
-                window.map_err(io_error)?,
-            )
+            if let Some(window) = self.request.from_start() {
+                text_result(path, &self.shown_path, &mut reader, window)
+            } else {
+                text_result_with(path, &self.shown_path, self.request.limit(), |budget| {
+                    text_tools::page_seekable_reader(&mut reader, self.request, budget)
+                })
+            }
         })
         .await;
         result.map(cookie_agent_runtime_api::ToolCompletion::single)
@@ -361,14 +312,23 @@ fn text_result(
     reader: &mut impl BufRead,
     window: LineWindow,
 ) -> Result<ToolResult, ToolError> {
+    text_result_with(path, shown_path, window.limit, |budget| {
+        text_tools::page_reader(reader, window, budget)
+    })
+}
+
+fn text_result_with(
+    path: &Path,
+    shown_path: &Path,
+    limit: usize,
+    read_page: impl FnOnce(usize) -> Result<NumberedPage, PageError>,
+) -> Result<ToolResult, ToolError> {
     let target = path.display().to_string();
     let mut output = format!("<path>{target}</path>\n<type>file</type>\n<content>\n");
-    let page = text_tools::page_reader(reader, window, MAX_PAGE_BYTES - output.len()).map_err(
-        |error| match error {
-            PageError::Io(error) => io_error(error),
-            PageError::NotText => not_text(),
-        },
-    )?;
+    let page = read_page(MAX_PAGE_BYTES - output.len()).map_err(|error| match error {
+        PageError::Io(error) => io_error(error),
+        PageError::NotText => not_text(),
+    })?;
     page.check_in_range(&target)?;
     let excerpt = page.excerpt_block(
         shown_path.display().to_string(),
@@ -388,8 +348,8 @@ fn text_result(
         output,
         metadata: serde_json::json!({
             "kind": "text",
-            "offset": window.offset,
-            "limit": window.limit,
+            "offset": page.start_line,
+            "limit": limit,
             "total_lines": page.total_lines,
             "next_offset": page.next_offset,
         }),
@@ -398,6 +358,8 @@ fn text_result(
         loaded_tools: Vec::new(),
     })
 }
+
+mod directory;
 
 fn directory_page<T>(entries: &[T], window: LineWindow) -> impl Iterator<Item = &T> {
     entries.iter().skip(window.first_index()).take(window.limit)

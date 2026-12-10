@@ -1529,7 +1529,7 @@ impl std::io::Write for ByteCounter {
 }
 
 /// The length of `value` serialized as JSON, without buffering it.
-fn json_len<T: Serialize + ?Sized>(value: &T) -> Result<usize, serde_json::Error> {
+pub(crate) fn json_len<T: Serialize + ?Sized>(value: &T) -> Result<usize, serde_json::Error> {
     let mut counter = ByteCounter {
         count: 0,
         limit: usize::MAX,
