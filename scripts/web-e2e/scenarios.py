@@ -2176,24 +2176,18 @@ def session_depth(browser):
     finally:
         phone.close()
 
-    # A subagent that runs under one that finished: collapsed, the finished
-    # one shows dimmed to place the running one; other sessions show no tree.
+    # The child has finished its turn, but is waiting on its grandchild.
+    # Both still show as active in the collapsed tree.
     new_session(browser)
     send(browser, "delegate deeply")
     browser.wait(
-        "the running grandchild under its dimmed parent",
+        "the waiting child and running grandchild in the collapsed tree",
         lambda: count(browser, nested) == 2
-        and count(browser, "aside [data-subagents] [data-dimmed]") == 1
+        and count(browser, nested + " [data-session-activity=waiting]") == 1
+        and count(browser, nested + " [data-session-activity=running]") == 1
         and "grandchild task" in browser.text("aside [data-subagents]"),
         timeout=90,
     )
-    rows = browser.script(
-        "return [...document.querySelectorAll('aside [data-subagents] [data-tree-session]')]"
-        ".map((b) => [b.innerText, b.parentElement.dataset.dimmed === 'true'])"
-    )
-    assert rows[0][1] and not rows[1][1], rows
-    assert "grandchild task" in rows[1][0], rows
-    assert count(browser, "aside [data-subagents]") == 1, "another session shows a tree"
     deep = browser.script("return document.querySelector(arguments[0]).dataset.session", open_row(browser))
     browser.shot("tree-collapsed-running")
     click_row(browser, open_row(browser))
@@ -2205,14 +2199,16 @@ def session_depth(browser):
     browser.shot("tree-expanded")
     click_row(browser, open_row(browser))
     browser.wait("the collapsed tree", lambda: tree_state(browser) == "collapsed")
-    # Another session opened: the running grandchild's session shows no tree.
+    # The non-open root keeps showing its waiting child as well.
     click_row(browser, 'aside [data-session="%s"]' % root)
     browser.wait("another session", lambda: browser.text("#session-title") == root_title)
-    time.sleep(1)
-    assert count(browser, nested) == 0, "a session other than the open one shows its tree"
-    assert count(browser, "aside [data-subagents]") <= 1
-    assert count(browser, "aside [data-subagents]") == 0 or browser.script(NESTED_UNDER_OPEN_ROW)
-    print("a running subagent sits under its dimmed parent; only the open session has a tree")
+    other_tree = 'aside [data-session-row="%s"] [data-row-subagents]' % deep
+    browser.wait(
+        "the waiting child under the original root",
+        lambda: count(browser, other_tree + " [data-session-activity=waiting]") == 1,
+    )
+    browser.shot("tree-collapsed-waiting-unopened")
+    print("a collapsed tree keeps a child waiting on its subagent, even under a non-open root")
     click_row(browser, 'aside [data-session="%s"]' % deep)
     browser.wait("the deep session", lambda: count(browser, 'aside [data-session="%s"][aria-current=true]' % deep) == 1)
     browser.wait("the grandchild's end", lambda: count(browser, nested) == 0, timeout=90)

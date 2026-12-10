@@ -1121,6 +1121,36 @@ mod tests {
     }
 
     #[test]
+    fn roots_waiting_on_background_work_sort_with_running_roots_by_message() {
+        use cookie_agent_protocol::WaitingOn;
+
+        let mut background = session("background", "completed", "2026-10-20T06:00:00Z");
+        background.waiting_on = vec![WaitingOn::BackgroundCall];
+        background.last_incoming_message = Some("2026-10-20T09:00:00Z".parse().unwrap());
+        let mut subagent = session("subagent", "completed", "2026-10-20T07:00:00Z");
+        subagent.waiting_on = vec![WaitingOn::Subagent];
+        subagent.last_incoming_message = Some("2026-10-20T11:00:00Z".parse().unwrap());
+        subagent.last_activity = "2026-10-20T11:30:00Z".parse().unwrap();
+        let mut running = session("running", "running", "2026-10-20T08:00:00Z");
+        running.last_incoming_message = Some("2026-10-20T10:00:00Z".parse().unwrap());
+        running.last_activity = "2026-10-20T12:00:00Z".parse().unwrap();
+        let history = session("finished", "completed", "2026-10-20T13:00:00Z");
+        let mut sessions = vec![background, history, running, subagent];
+        order_sessions(&mut sessions);
+        assert_eq!(
+            names(&sessions),
+            ["subagent", "running", "background", "finished"]
+        );
+
+        sessions[0].waiting_on.clear();
+        order_sessions(&mut sessions);
+        assert_eq!(
+            names(&sessions),
+            ["running", "background", "finished", "subagent"]
+        );
+    }
+
+    #[test]
     fn an_opened_unread_result_keeps_attention_until_the_view_leaves() {
         let mut result = session("result", "completed", "2026-10-20T08:00:00Z");
         result.last_incoming_message = Some("2026-10-20T09:00:00Z".parse().unwrap());

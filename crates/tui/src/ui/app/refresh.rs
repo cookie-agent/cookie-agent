@@ -1287,11 +1287,11 @@ impl App {
         }
     }
 
-    /// Subscribe the tree's live nodes (running or idle) up front, so their
-    /// status, titles and warnings stay current. A finished node's history
-    /// is replayed only when it is opened ([`Self::watch_session`]): a
-    /// resumed tree can hold many long finished logs, and replaying them all
-    /// on attach is what floods the daemon. A finished node that is woken
+    /// Subscribe the tree's live nodes (idle, running, or waiting on
+    /// background work) up front, so their status, titles and warnings stay
+    /// current. Other finished nodes are replayed only when opened
+    /// ([`Self::watch_session`]): a resumed tree can hold many long finished
+    /// logs, and replaying them all on attach is what floods the daemon. A finished node that is woken
     /// again reports `Running` on the next tree refresh and is picked up then.
     /// Nodes already subscribed on this connection are left alone, and a
     /// node whose ownership is being classified is subscribed by that

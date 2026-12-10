@@ -1,6 +1,9 @@
 //! Session selection, tree navigation, titles, and search rows.
 
-use cookie_agent_client_state::rows::{is_unread_finished, order_tree_with_hold};
+use cookie_agent_client_state::{
+    activity::session_has_live_work,
+    rows::{is_unread_finished, order_tree_with_hold},
+};
 
 use super::*;
 
@@ -147,12 +150,9 @@ pub(super) fn collect_tree_session_ids(tree: &SessionTree, session_ids: &mut Vec
 }
 
 /// Depth-first collection of the tree's sessions that can still produce
-/// events: running, or idle and able to be woken.
+/// events: running, idle and able to be woken, or waiting on background work.
 pub(super) fn collect_live_tree_sessions(tree: &SessionTree, session_ids: &mut Vec<SessionId>) {
-    if matches!(
-        tree.session.status,
-        SessionStatus::Running | SessionStatus::Idle
-    ) {
+    if tree.session.status == SessionStatus::Idle || session_has_live_work(&tree.session) {
         session_ids.push(tree.session.session_id);
     }
     for child in &tree.children {

@@ -378,13 +378,17 @@ terminal emulator supports OSC 52.
 Type to filter by title, and press Enter or click a row to open one.
 
 Pinned sessions come first. **Attention** comes next: active sessions and
-finished sessions that are still unread, together. **History** holds the rest,
-including finished sessions you've read. Within **Pinned** and **Attention**,
-the newest incoming message from you or the session's direct parent goes
-first. If no such message time is available, the session's creation time is
-used. **History** is newest by last activity. Each group's day headings use
+finished sessions that are still unread, together. A session waiting on a
+background call or a subagent sorts with running sessions, even between
+turns. **History** holds the rest, including finished sessions you've read.
+Within **Pinned** and **Attention**, the newest incoming message from you
+or the session's direct parent goes first. If no such message time is
+available, the session's creation time is used. **History** is newest by last activity. Each group's day headings use
 the same dates that determine its order. The delegation tree in the Agents
 panel uses the same order among siblings, keeping each branch together.
+In auto mode, a subagent waiting on a background call or another subagent
+keeps the Agents panel visible, just as a running subagent does. Its row
+shows `⏰` instead of `⏳` while it waits.
 
 - The picker lists the sessions active in the last 30 days, and every
   pinned, unread, or busy one whatever its age. **Ctrl+O**, or the **Older**

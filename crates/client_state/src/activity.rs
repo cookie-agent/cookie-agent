@@ -72,6 +72,25 @@ pub fn session_at_work(meta: &SessionMeta) -> bool {
     )
 }
 
+/// Whether a session between turns is waiting for a background call or a
+/// subagent. A held session cannot wake on its own. Other producers (such as
+/// scheduled prompts) do not by themselves keep a delegation tree visible.
+#[must_use]
+pub fn session_waits_on_background_work(meta: &SessionMeta) -> bool {
+    meta.status != SessionStatus::Running
+        && meta.held.is_none()
+        && meta
+            .waiting_on
+            .iter()
+            .any(|kind| matches!(kind, WaitingOn::BackgroundCall | WaitingOn::Subagent))
+}
+
+/// A turn or background work that keeps a subagent visible.
+#[must_use]
+pub fn session_has_live_work(meta: &SessionMeta) -> bool {
+    meta.status == SessionStatus::Running || session_waits_on_background_work(meta)
+}
+
 /// What a row waiting for the user says of it: `waiting for your approval`,
 /// `waiting for your answer`, or both, in `kinds` order.
 #[must_use]

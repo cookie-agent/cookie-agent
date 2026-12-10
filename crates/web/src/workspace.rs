@@ -302,11 +302,12 @@ pub struct Workspace {
     pub tree: RwSignal<Option<cookie_agent_protocol::SessionTree>>,
     pub tree_root: RwSignal<Option<SessionId>>,
     /// Whether the open session's tree shows every subagent, not only
-    /// the running ones.
+    /// the active ones.
     pub tree_expanded: RwSignal<bool>,
     pub collapsed: RwSignal<HashSet<SessionId>>,
     /// The trees of the listed roots that are not open, read for their rows
-    /// while they show them: expanded, or with subagents running.
+    /// while they show them: expanded, or with subagents running or waiting
+    /// on background work.
     pub row_trees: RwSignal<HashMap<SessionId, cookie_agent_protocol::SessionTree>>,
     /// Those trees' reads: one at a time per root, and what each was read
     /// for.

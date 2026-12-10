@@ -291,10 +291,10 @@ buttons.
     subagents, pinned sessions come first. Next come active sessions and
     unread results, together. A session is active if it needs your input,
     is running or [held](../sessions/held.md), or is waiting on something
-    that will start its next run. Both groups are newest first by the last
-    incoming message from you or the direct parent agent, or by creation
-    time if that message time is unavailable. The remaining sessions are
-    newest first by last activity.
+    that will start its next run, such as a background call or a subagent.
+    Both groups are newest first by the last incoming message from you or
+    the direct parent agent, or by creation time if that message time is
+    unavailable. The remaining sessions are newest first by last activity.
     Opening a finished unread session clears its unread mark as usual,
     but the page keeps it in the same priority group until you switch
     sessions or leave Chat. Its position can still change as other rows
@@ -540,10 +540,11 @@ buttons.
   each session. A
   subagent's handle gives way before its agent's name when the row is
   narrow:
-  - **Collapsed** (the default): only the subagents that run, at any
-    depth, and the one you have open. A running subagent whose parent has
-    finished shows under its parent, dimmed, so it sits in its place. When
-    nothing runs, nothing shows under the session.
+  - **Collapsed** (the default): shows subagents that are running or
+    waiting on a background call or another subagent, at any depth, plus
+    the one you have open. Ancestors that would not otherwise show are
+    dimmed to keep each subagent in its place. If none qualify, nothing
+    shows under the session.
   - **Expanded:** the whole hierarchy, finished subagents included; the
     chevron before a subagent's task folds its own.
 
@@ -679,7 +680,9 @@ buttons.
     remembers which calls you opened in each session until you reload it.
   - **A delegate call** names the subagent it started with its handle and
     an **open** link; while the subagent runs, the row says whether it is
-    thinking, running a tool, or waiting for an approval.
+    thinking, running a tool, or waiting for an approval. It also shows
+    when the subagent is between turns waiting on background work, even
+    after the delegate call returns.
   - **Output blocks** each have their own view: code highlighted by the
     bundled highlight.js, diffs with the file's line numbers, terminal
     output with its colours, tables, JSON, links, session links, and media

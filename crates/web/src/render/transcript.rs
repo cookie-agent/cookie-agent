@@ -463,7 +463,7 @@ pub struct Delegate {
     pub session_id: cookie_agent_protocol::SessionId,
     pub agent: String,
     pub handle: Option<String>,
-    /// What it does while it runs.
+    /// What it does while it runs or waits on background work.
     pub activity: Option<crate::tree::Activity>,
     /// Where it works, when that says more than the parent's own machine.
     pub machines: Vec<String>,
@@ -3407,8 +3407,8 @@ fn history_html(before: u64, skipped: Option<u64>, loading: bool, failed: Option
     )
 }
 
-/// A delegate call's subagent: its agent and handle, what it does while it
-/// runs, and the way to open it.
+/// A delegate call's subagent: its agent and handle, its activity, and the
+/// way to open it.
 fn delegate_html(delegate: &Delegate, running: bool) -> String {
     let machines = delegate
         .machines
@@ -3423,11 +3423,15 @@ fn delegate_html(delegate: &Delegate, running: bool) -> String {
         .collect::<String>();
     let activity = delegate
         .activity
-        .filter(|_| running)
+        .filter(|activity| running || *activity == crate::tree::Activity::WaitingOnBackgroundWork)
         .map(|activity| {
+            let mark = if activity == crate::tree::Activity::WaitingOnBackgroundWork {
+                svg(icondata::LuHourglass, "")
+            } else {
+                svg(icondata::LuLoaderCircle, "animate-spin")
+            };
             format!(
-                "<span class=\"inline-flex items-center gap-1 text-accent\" data-delegate-activity>{}{}</span>",
-                svg(icondata::LuLoaderCircle, "animate-spin"),
+                "<span class=\"inline-flex items-center gap-1 text-accent\" data-delegate-activity>{mark}{}</span>",
                 activity.label()
             )
         })
@@ -3454,6 +3458,25 @@ mod tests {
     };
 
     use super::{Delegate, Expanded, TranscriptView, child_html, item_html, item_key, tool_html};
+
+    #[test]
+    fn a_delegate_row_shows_background_wait_after_the_call_returns() {
+        use crate::tree::Activity;
+        let mut delegate = super::Delegate {
+            session_id: cookie_agent_protocol::SessionId::new_v7(),
+            agent: "worker".to_owned(),
+            handle: None,
+            activity: Some(Activity::WaitingOnBackgroundWork),
+            machines: Vec::new(),
+        };
+        let html = super::delegate_html(&delegate, false);
+        assert!(html.contains("data-delegate-activity"));
+        delegate.activity = Some(Activity::Thinking);
+        assert!(!super::delegate_html(&delegate, false).contains("data-delegate-activity"));
+        assert!(super::delegate_html(&delegate, true).contains("data-delegate-activity"));
+        delegate.activity = None;
+        assert!(!super::delegate_html(&delegate, false).contains("data-delegate-activity"));
+    }
 
     #[test]
     fn a_long_send_failure_shows_one_line_until_opened() {

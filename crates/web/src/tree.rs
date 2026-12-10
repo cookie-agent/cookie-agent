@@ -1,18 +1,18 @@
 //! The subagents nested under their session in the sessions list: which
-//! rows the open session's tree shows, collapsed or expanded, the title
+//! rows a session's tree shows, collapsed or expanded, the title
 //! bar's path to a viewed subagent, and the subagent a delegate call
 //! started.
 //!
 //! Every root's row has its tree. Collapsed (the default), it shows the
-//! subagents that run, at any depth, with their finished ancestors dimmed
-//! so each sits in its place, and the subagent the page shows; with nothing
-//! running it shows nothing. Expanded, it shows the whole hierarchy. A
-//! click on the open session's row, or on any row's chevron, switches
+//! subagents that run or wait on background work, at any depth, and the
+//! subagent the page shows, with their inactive ancestors dimmed.
+//! Expanded, it shows the whole hierarchy. A click on the open session's
+//! row, or on any row's chevron, switches
 //! between the two, and the browser remembers the choice per session.
 
 use std::collections::{HashMap, HashSet};
 
-use cookie_agent_client_state::rows::session_sort_key;
+use cookie_agent_client_state::{activity::session_has_live_work, rows::session_sort_key};
 use cookie_agent_protocol::{
     SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree, ToolCallId,
 };
@@ -46,8 +46,8 @@ pub struct TreeRow {
     pub activity: cookie_agent_client_state::activity::SessionActivity,
     pub has_children: bool,
     pub collapsed: bool,
-    /// Shown only to place a running subagent under it: it does not run
-    /// itself, and the tree is collapsed.
+    /// Shown only to place a live or viewed subagent under it: it is not
+    /// live or viewed itself, and the tree is collapsed.
     pub dimmed: bool,
 }
 
@@ -60,7 +60,7 @@ pub struct TreeOrder<'a> {
 }
 
 impl TreeOrder<'_> {
-    fn live_meta(&self, snapshot: &SessionMeta) -> Option<&SessionMeta> {
+    pub(crate) fn live_meta(&self, snapshot: &SessionMeta) -> Option<&SessionMeta> {
         self.live_metas
             .and_then(|metas| metas.get(&snapshot.session_id))
             .filter(|live| live.last_event_seq >= snapshot.last_event_seq)
@@ -130,16 +130,16 @@ impl TreeOrder<'_> {
     }
 
     /// The rows of the collapsed `tree`, depth first: the subagents that
-    /// run and `viewed` (the session the page shows), each under its
-    /// ancestors, which are dimmed unless they run (or are viewed) too.
+    /// run or wait on background work, and `viewed` (the session the page
+    /// shows), each under its ancestors, dimmed unless they too qualify.
     /// The root's row is first when anything shows.
-    pub fn running_rows(self, tree: &SessionTree, viewed: Option<SessionId>) -> Vec<TreeRow> {
+    pub fn live_rows(self, tree: &SessionTree, viewed: Option<SessionId>) -> Vec<TreeRow> {
         let mut rows = Vec::new();
-        self.push_running(tree, 0, viewed, &mut rows);
+        self.push_live(tree, 0, viewed, &mut rows);
         rows
     }
 
-    fn push_running(
+    fn push_live(
         &self,
         tree: &SessionTree,
         depth: usize,
@@ -148,12 +148,11 @@ impl TreeOrder<'_> {
     ) {
         let mut shown_below = Vec::new();
         for child in self.children(tree) {
-            self.push_running(child, depth + 1, viewed, &mut shown_below);
+            self.push_live(child, depth + 1, viewed, &mut shown_below);
         }
         // The root's own state does not count: its row is the session's.
         let shown_itself = depth > 0
-            && (self.meta(tree).status == SessionStatus::Running
-                || viewed == Some(tree.session.session_id));
+            && (session_has_live_work(self.meta(tree)) || viewed == Some(tree.session.session_id));
         if shown_itself || !shown_below.is_empty() {
             rows.push(self.row(tree, depth, false, !shown_itself && depth > 0));
             rows.extend(shown_below);
@@ -215,7 +214,7 @@ fn collect_delegates<'a>(
     }
 }
 
-/// What a running subagent is doing, as a delegate call's row says it.
+/// What a live subagent is doing, as a delegate call's row says it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Activity {
     /// An agent's question waits for the user's answer.
@@ -225,6 +224,8 @@ pub enum Activity {
     RunningTool,
     /// Its model is answering.
     Thinking,
+    /// Between turns while a background call or subagent is still at work.
+    WaitingOnBackgroundWork,
 }
 
 impl Activity {
@@ -257,6 +258,7 @@ impl Activity {
             Self::WaitingForApproval => "waiting for approval",
             Self::RunningTool => "running a tool",
             Self::Thinking => "thinking",
+            Self::WaitingOnBackgroundWork => "waiting on background work",
         }
     }
 }
@@ -289,17 +291,20 @@ pub fn collect_session_ids(tree: &SessionTree, ids: &mut Vec<SessionId>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use cookie_agent_protocol::{SessionId, SessionMeta, SessionStatus, SessionTree};
+    use cookie_agent_client_state::activity::SessionActivity;
+    use cookie_agent_protocol::{
+        HeldReason, Open, SessionId, SessionMeta, SessionStatus, SessionTree, WaitingOn,
+    };
 
     use super::{
         Activity, TreeOrder, contains, delegates_of, expanded_from_storage, expanded_key, path,
         subagent_label,
     };
 
-    fn meta(agent: &str, status: SessionStatus) -> SessionMeta {
+    pub(crate) fn meta(agent: &str, status: SessionStatus) -> SessionMeta {
         let mut meta: SessionMeta = serde_json::from_value(serde_json::json!({
             "session_id": SessionId::new_v7(),
             "origin": {"type": "root"},
@@ -404,7 +409,7 @@ mod tests {
                 ),
             ],
         );
-        let rows = TreeOrder::default().running_rows(&tree, None);
+        let rows = TreeOrder::default().live_rows(&tree, None);
         assert_eq!(rows[0].depth, 0, "the root leads");
         assert_eq!(
             shown(&rows),
@@ -417,7 +422,7 @@ mod tests {
         // The viewed session shows too, though it finished.
         let reviewer = tree.children[1].session.session_id;
         assert_eq!(
-            shown(&TreeOrder::default().running_rows(&tree, Some(reviewer))),
+            shown(&TreeOrder::default().live_rows(&tree, Some(reviewer))),
             [
                 (1, "scout", false),
                 (1, "planner", true),
@@ -497,6 +502,69 @@ mod tests {
     }
 
     #[test]
+    fn collapsed_tree_keeps_waiting_subagents_and_dims_inactive_ancestors() {
+        let mut held = node("held", SessionStatus::Completed, Vec::new());
+        held.session.waiting_on = vec![WaitingOn::BackgroundCall];
+        held.session.held = Some(Open::Known(HeldReason::Stopped {}));
+        let mut scheduled = node("scheduled", SessionStatus::Completed, Vec::new());
+        scheduled.session.waiting_on = vec![WaitingOn::ScheduledJob];
+        let tree = node(
+            "primary",
+            SessionStatus::Completed,
+            vec![node(
+                "planner",
+                SessionStatus::Completed,
+                vec![
+                    node(
+                        "worker",
+                        SessionStatus::Completed,
+                        vec![node("helper", SessionStatus::Failed, Vec::new())],
+                    ),
+                    held,
+                    scheduled,
+                ],
+            )],
+        );
+        let worker = &tree.children[0].children[0];
+        let mut waits_on_helper = worker.session.clone();
+        waits_on_helper.waiting_on = vec![WaitingOn::Subagent];
+        let mut waits_on_call = worker.children[0].session.clone();
+        waits_on_call.waiting_on = vec![WaitingOn::BackgroundCall];
+        let mut live = HashMap::from([
+            (waits_on_helper.session_id, waits_on_helper),
+            (waits_on_call.session_id, waits_on_call),
+        ]);
+        fn order(live: &HashMap<SessionId, SessionMeta>) -> TreeOrder<'_> {
+            TreeOrder {
+                live_metas: Some(live),
+                ..Default::default()
+            }
+        }
+        assert!(TreeOrder::default().live_rows(&tree, None).is_empty());
+        let rows = order(&live).live_rows(&tree, None);
+        assert_eq!(
+            shown(&rows),
+            [
+                (1, "planner", true),
+                (2, "worker", false),
+                (3, "helper", false)
+            ]
+        );
+        assert_eq!(
+            rows[2].activity,
+            SessionActivity::Waiting(vec![WaitingOn::Subagent])
+        );
+        assert_eq!(
+            rows[3].activity,
+            SessionActivity::Waiting(vec![WaitingOn::BackgroundCall])
+        );
+        for meta in live.values_mut() {
+            meta.waiting_on.clear();
+        }
+        assert!(order(&live).live_rows(&tree, None).is_empty());
+    }
+
+    #[test]
     fn a_collapsed_tree_with_nothing_running_shows_nothing() {
         let tree = node(
             "primary",
@@ -508,17 +576,17 @@ mod tests {
             )],
         );
         assert!(
-            TreeOrder::default().running_rows(&tree, None).is_empty(),
+            TreeOrder::default().live_rows(&tree, None).is_empty(),
             "the root's run does not count"
         );
         assert!(
             TreeOrder::default()
-                .running_rows(&tree, Some(tree.session.session_id))
+                .live_rows(&tree, Some(tree.session.session_id))
                 .is_empty()
         );
         assert!(
             TreeOrder::default()
-                .running_rows(&node("primary", SessionStatus::Idle, Vec::new()), None)
+                .live_rows(&node("primary", SessionStatus::Idle, Vec::new()), None)
                 .is_empty()
         );
     }

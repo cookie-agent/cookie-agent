@@ -1228,8 +1228,8 @@ fn session_row(
     let tree_root =
         move || workspace.tree_root.get() == Some(session_id) && workspace.tree_has_subagents();
     // Any other root with subagents keeps a chevron too, which expands its
-    // tree under it; collapsed, its running subagents show there. Its tree
-    // is read only while the row shows it.
+    // tree under it; collapsed, its running and waiting subagents show
+    // there. Its tree is read only while the row shows it.
     let has_subagents = session.subagents > 0;
     let row_tree = move || has_subagents && workspace.tree_root.get() != Some(session_id);
     let row_expanded = move || workspace.row_tree_expanded(session_id);
@@ -1548,7 +1548,7 @@ fn session_row(
                     }
                 }
                 // The open session's row switches its subagent tree between
-                // the running ones and all of them.
+                // the active ones and all of them.
                 aria-expanded=move || tree_root().then(|| workspace.tree_expanded.get().to_string())
                 on:click=move |event: ev::MouseEvent| {
                     if picking() {
@@ -1664,7 +1664,7 @@ fn session_row(
                             class="hit-area relative inline-flex shrink-0 opacity-70 hover:opacity-100"
                             class:hit-area-near=move || !tree_root()
                             data-tree-chevron
-                            title="Show every subagent, or only the running ones"
+                            title="Switch between all subagents and the active tree"
                             // Its own tap always: on a phone, the open
                             // session's row goes back to it instead.
                             on:click=move |event: ev::MouseEvent| {
@@ -1930,9 +1930,9 @@ fn rename_row<B: IntoView + 'static>(
 }
 
 /// A root's subagents, nested under its row: each with its status, agent,
-/// handle, and task; a click opens one. Collapsed, only the running ones
-/// show, under their dimmed ancestors; expanded, all of them, and a chevron
-/// folds a subagent's own. `rows` are the open session's
+/// handle, and task; a click opens one. Collapsed, only live and viewed
+/// subagents show, under dimmed inactive ancestors; expanded, all of them
+/// show, and a chevron folds a subagent's own. `rows` are the open session's
 /// ([`Workspace::subagent_rows`]) or another root's
 /// ([`Workspace::row_subagent_rows`]), which says while its tree is read;
 /// the open session's group is `data-subagents`, another's
@@ -2346,7 +2346,7 @@ fn TitleBar(workspace: Workspace) -> impl IntoView {
 }
 
 /// The subagent `child` a delegate call started, as its row shows it: what
-/// it does comes from its own projection.
+/// it does comes from its own projection and current metadata.
 fn delegate(
     store: &cookie_agent_client_state::StateStore,
     child: &cookie_agent_protocol::SessionMeta,
@@ -2374,6 +2374,13 @@ fn delegate(
             !child.questions.is_empty(),
         )
     });
+    let activity = match activity {
+        Some(Activity::WaitingForApproval | Activity::WaitingForAnswer) => activity,
+        _ if cookie_agent_client_state::activity::session_waits_on_background_work(child) => {
+            Some(Activity::WaitingOnBackgroundWork)
+        }
+        _ => activity,
+    };
     Delegate {
         session_id: child.session_id,
         agent: child.creation_selection.agent.to_string(),
@@ -2514,54 +2521,54 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                                 .and_then(|tree| path(tree, session_id).pop().cloned());
                             let listing = workspace.runtimes.get();
                             let machines = workspace.runtime_machines.get();
-                            untrack(|| {
-                                workspace.with_store(|store| {
-                                    let state = store.sessions.get(&session_id)?;
-                                    // What each running subagent does, from its
-                                    // own projection (the page follows a tree's
-                                    // live sessions).
-                                    let delegates = delegates
-                                        .into_iter()
-                                        .map(|(call, child)| {
-                                            let row = delegate(
-                                                store,
-                                                child,
-                                                parent.as_ref(),
-                                                listing.as_ref(),
+                            workspace.with_live_tree_order(|order| {
+                                untrack(|| {
+                                    workspace.with_store(|store| {
+                                        let state = store.sessions.get(&session_id)?;
+                                        // The page follows a tree's live sessions.
+                                        let delegates = delegates
+                                            .into_iter()
+                                            .map(|(call, child)| {
+                                                let row = delegate(
+                                                    store,
+                                                    order.live_meta(child).unwrap_or(child),
+                                                    parent.as_ref(),
+                                                    listing.as_ref(),
+                                                );
+                                                (call, row)
+                                            })
+                                            .collect::<HashMap<_, _>>();
+                                        let labels =
+                                            cookie_agent_client_state::call_machines::MachineLabels::of_session(
+                                                state,
+                                                machines.as_ref(),
                                             );
-                                            (call, row)
-                                        })
-                                        .collect::<HashMap<_, _>>();
-                                    let labels =
-                                        cookie_agent_client_state::call_machines::MachineLabels::of_session(
+                                        // The names a thread prompt's label can show.
+                                        let thread_owners = workspace.thread_owner_names();
+                                        let view = TranscriptView {
+                                            session_id,
                                             state,
-                                            machines.as_ref(),
-                                        );
-                                    // The names a thread prompt's label can show.
-                                    let thread_owners = workspace.thread_owner_names();
-                                    let view = TranscriptView {
-                                        session_id,
-                                        state,
-                                        names: runtime.model_names(),
-                                        minimum_level: level,
-                                        expanded,
-                                        delegates: &delegates,
-                                        homes,
-                                        machines: &labels,
-                                        thread_owners: &thread_owners,
-                                        transcript,
-                                        now,
-                                    };
-                                    // The system prompt and the tools, pinned at
-                                    // the top.
-                                    let pinned = crate::render::transcript::pinned_rows(
-                                        state,
-                                        expanded,
-                                        draft_agent.as_ref(),
-                                    )
-                                    .map(|(_, html)| html);
-                                    cache.try_update_value(|cache| {
-                                        transcript_rows(&view, pinned, cache)
+                                            names: runtime.model_names(),
+                                            minimum_level: level,
+                                            expanded,
+                                            delegates: &delegates,
+                                            homes,
+                                            machines: &labels,
+                                            thread_owners: &thread_owners,
+                                            transcript,
+                                            now,
+                                        };
+                                        // The system prompt and the tools, pinned at
+                                        // the top.
+                                        let pinned = crate::render::transcript::pinned_rows(
+                                            state,
+                                            expanded,
+                                            draft_agent.as_ref(),
+                                        )
+                                        .map(|(_, html)| html);
+                                        cache.try_update_value(|cache| {
+                                            transcript_rows(&view, pinned, cache)
+                                        })
                                     })
                                 })
                             })

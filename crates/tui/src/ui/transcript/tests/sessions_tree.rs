@@ -561,6 +561,63 @@ async fn session_search_enter_selects_and_live_title_patch_updates_open_overlay(
 }
 
 #[tokio::test]
+async fn agent_panel_stays_visible_for_subagents_waiting_between_turns() {
+    use cookie_agent_protocol::WaitingOn;
+
+    let mut app = test_app().await;
+    let root = SessionId::new_v7();
+    let worker = SessionId::new_v7();
+    let mut child = delegated_meta(worker, root, "worker");
+    child.status = SessionStatus::Completed;
+    app.tree_root = Some(root);
+    app.tree = Some(SessionTree {
+        session: session_meta(root),
+        children: vec![SessionTree {
+            session: child.clone(),
+            children: Vec::new(),
+        }],
+    });
+    app.set_selected_session(root);
+    assert_agent_panel_visible(&mut app, false);
+    let child_row = |app: &App| {
+        app.tree_entries()
+            .into_iter()
+            .find(|(id, _, _)| *id == worker)
+            .expect("the worker in the tree")
+    };
+    let inactive_label = app.tree_row_label(&child_row(&app));
+
+    for kind in [WaitingOn::BackgroundCall, WaitingOn::Subagent] {
+        child.waiting_on = vec![kind];
+        assert!(
+            app.apply_sessions_change(SessionsChangedNotification::Upserted {
+                session: Box::new(child.clone()),
+            })
+            .await
+        );
+        assert_agent_panel_visible(&mut app, true);
+        let entry = child_row(&app);
+        let waiting_label = app.tree_row_label(&entry);
+        assert_ne!(waiting_label, inactive_label);
+        let mut running = entry;
+        running.1.status = SessionStatus::Running;
+        let running_label = app.tree_row_label(&running);
+        assert_ne!(waiting_label, running_label);
+        assert_eq!(
+            UnicodeWidthStr::width(waiting_label.as_str()),
+            UnicodeWidthStr::width(running_label.as_str())
+        );
+    }
+
+    child.waiting_on.clear();
+    app.apply_sessions_change(SessionsChangedNotification::Upserted {
+        session: Box::new(child),
+    })
+    .await;
+    assert_agent_panel_visible(&mut app, false);
+}
+
+#[tokio::test]
 async fn agent_tree_status_icons_keep_row_hit_geometry_intact() {
     let mut app = test_app().await;
     let statuses = [
@@ -1533,6 +1590,9 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
     let root = SessionId::new_v7();
     let running = SessionId::new_v7();
     let finished = SessionId::new_v7();
+    let waiting = SessionId::new_v7();
+    let mut waiting_meta = meta_with_status(waiting, SessionStatus::Completed);
+    waiting_meta.waiting_on = vec![cookie_agent_protocol::WaitingOn::BackgroundCall];
     let woken_grandchild = SessionId::new_v7();
     app.tree_root = Some(root);
     app.selected = Some(root);
@@ -1550,6 +1610,10 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
                     children: Vec::new(),
                 },
                 SessionTree {
+                    session: waiting_meta,
+                    children: Vec::new(),
+                },
+                SessionTree {
                     session: meta_with_status(finished, SessionStatus::Completed),
                     children: vec![SessionTree {
                         session: meta_with_status(woken_grandchild, SessionStatus::Running),
@@ -1560,11 +1624,11 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
         }),
     });
 
-    let expected = [root, running, woken_grandchild]
+    let expected = [root, running, waiting, woken_grandchild]
         .map(|id| id.to_string())
         .into_iter()
         .collect();
-    assert_eq!(subscribed_sessions(&recorded, 3).await, expected);
+    assert_eq!(subscribed_sessions(&recorded, 4).await, expected);
     assert_eq!(app.subscription_state_for_test(finished), "idle");
 
     // Opening the finished child is what replays it, once its ownership
@@ -1581,7 +1645,7 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
         ))),
     });
     assert!(
-        subscribed_sessions(&recorded, 4)
+        subscribed_sessions(&recorded, 5)
             .await
             .contains(&finished.to_string())
     );
@@ -1591,7 +1655,7 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
     app.watch_session(finished);
     app.watch_session(running);
     tokio::task::yield_now().await;
-    assert_eq!(recorded_method_count(&recorded, "event.subscribe"), 4);
+    assert_eq!(recorded_method_count(&recorded, "event.subscribe"), 5);
 }
 
 #[tokio::test]

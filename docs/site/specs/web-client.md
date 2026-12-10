@@ -1029,15 +1029,17 @@ sessions are then absent from `session.list`.
   - **Background calls**, **Runtimes**, **Permission rules**, **Usage**,
     **Diagnostics**, and **Agent preset** open their existing sheets (the
     background sheet says so when no call runs in the background).
-- **`/agent-panel` is gone**, with its menu entries. Only the open
-  session's row has a subagent tree, in one of two states; a click on the
-  open session's own row switches them (a click on another session still
-  opens it), and the browser keeps the state per session in
+- **`/agent-panel` is gone**, with its menu entries. A root's row shows
+  a subagent tree in one of two states; a click on its chevron or on the
+  open session's own row switches them (a click on another session's row
+  still opens it), and the browser keeps the state per session in
   `localStorage` (`cookie.tree:<session id>`):
-  - **collapsed** (the default): the running subagents at any depth, and
-    the subagent the page shows; a running subagent's ancestors that do
-    not run show dimmed, only to place it; with nothing running, nothing
-    shows;
+  - **collapsed** (the default): subagents running or waiting on a
+    background call or another subagent, at any depth, and the subagent
+    the page shows. Ancestors that would not otherwise show are dimmed,
+    only to place those descendants. This also applies to other listed
+    roots: a root's subagent counts or its wait on a subagent tell the
+    page when it needs to read that tree;
   - **expanded:** the whole hierarchy, finished subagents included, each
     foldable by its chevron.
 

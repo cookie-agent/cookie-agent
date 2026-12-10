@@ -2,13 +2,14 @@
 //! (`session.tree`) when delegations change it, and following its live
 //! sessions so their status stays current, as the TUI does. The trees of
 //! the other listed roots are read only while their rows show them:
-//! expanded, or with subagents running (`SessionMeta::subagents`,
-//! `SessionMeta::running_subagents`).
+//! expanded, or with subagents running or waiting on background work.
 
-use cookie_agent_client_state::{rows::is_unread_finished, subscriptions::SubscribeIntent};
+use cookie_agent_client_state::{
+    activity::session_has_live_work, rows::is_unread_finished, subscriptions::SubscribeIntent,
+};
 use cookie_agent_protocol::{
     SessionGetParams, SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree,
-    SessionTreeParams,
+    SessionTreeParams, WaitingOn,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -35,12 +36,29 @@ pub(super) struct TreeRefresh {
     again: bool,
 }
 
-/// A listed root's subagent counts: a row's tree read for them is read
-/// again only when they change, or when one of its subagents does.
-type RowTreeCounts = (u32, u32);
+/// The root metadata that tells a row when it might have subagents to
+/// show. A waiting subagent is not in the running count, but it keeps
+/// its ancestors waiting on `Subagent`. Read the tree to tell which rows
+/// to show; a child announcement also invalidates that read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RowTreeHint {
+    total: u32,
+    running: u32,
+    waits_on_subagent: bool,
+}
 
-fn row_tree_counts(session: &SessionMeta) -> RowTreeCounts {
-    (session.subagents, session.running_subagents)
+impl RowTreeHint {
+    fn of(session: &SessionMeta) -> Self {
+        Self {
+            total: session.subagents,
+            running: session.running_subagents,
+            waits_on_subagent: session.waiting_on.contains(&WaitingOn::Subagent),
+        }
+    }
+
+    fn shows_tree(self, expanded: bool) -> bool {
+        self.total > 0 && (expanded || self.running > 0 || self.waits_on_subagent)
+    }
 }
 
 /// The reads of the tree of a root whose row is not open
@@ -50,9 +68,9 @@ pub(super) struct RowTreeRead {
     in_flight: bool,
     /// Whether the tree changed since the read in flight was sent.
     again: bool,
-    /// The counts the tree shown was read for; `None` when it may be out
+    /// The hint the tree shown was read for; `None` when it may be out
     /// of date.
-    read_for: Option<RowTreeCounts>,
+    read_for: Option<RowTreeHint>,
 }
 
 impl Workspace {
@@ -130,9 +148,9 @@ impl Workspace {
                     .retain_live_metas(&mut tree);
                 }
             });
-            let counts = self.listed(previous).as_ref().map(row_tree_counts);
+            let hint = self.listed(previous).as_ref().map(RowTreeHint::of);
             self.row_tree_reads.update_value(|reads| {
-                reads.entry(previous).or_default().read_for = counts;
+                reads.entry(previous).or_default().read_for = hint;
             });
             self.row_trees.update(|trees| {
                 trees.insert(previous, tree);
@@ -298,9 +316,10 @@ impl Workspace {
         });
     }
 
-    /// Subscribes the tree's live sessions (running or idle), so their
-    /// status and titles stay current; a finished one is replayed only when
-    /// it is opened. They share the root's ownership.
+    /// Subscribes the tree's live sessions (idle, running, or waiting on
+    /// background work), so their status and titles stay current. The
+    /// remaining finished sessions are replayed only when opened. They
+    /// share the root's ownership.
     fn follow_live_sessions(self, tree: &SessionTree) {
         let owned = self.owned(tree.session.session_id);
         let mut live = Vec::new();
@@ -329,8 +348,8 @@ impl Workspace {
         }
     }
 
-    /// Switches the open session's tree between collapsed (running
-    /// subagents only) and expanded (all of them), remembered in the
+    /// Switches the open session's tree between collapsed (live and viewed
+    /// subagents) and expanded (all of them), remembered in the
     /// browser.
     pub fn toggle_tree(self) {
         let Some(root) = self.tree_root.get_untracked() else {
@@ -356,7 +375,7 @@ impl Workspace {
     }
 
     /// Whether the row of `root`, when it is not open, shows its whole
-    /// tree, not only the running subagents; the browser remembers it.
+    /// tree, not only the live subagents; the browser remembers it.
     pub fn row_tree_expanded(self, root: SessionId) -> bool {
         self.row_tree_toggled.track();
         expanded_from_storage(browser::load(&expanded_key(root)).as_deref())
@@ -373,18 +392,14 @@ impl Workspace {
     }
 
     /// Whether `session`'s row, which is not open, shows subagents:
-    /// expanded with any, or with some running.
+    /// expanded with any, or if some might be running or waiting.
     fn row_shows_tree(self, session: &SessionMeta, expanded: bool) -> bool {
         self.tree_root.get_untracked() != Some(session.session_id)
-            && if expanded {
-                session.subagents > 0
-            } else {
-                session.running_subagents > 0
-            }
+            && RowTreeHint::of(session).shows_tree(expanded)
     }
 
     /// The subagent rows under `session`'s row when it is not open, its own
-    /// row excluded: all of them when it is expanded, else the running ones
+    /// row excluded: all of them when expanded, else the live ones
     /// under their dimmed ancestors; none before its tree is read.
     pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeRow> {
         if !self.row_shows_tree(session, expanded) {
@@ -397,7 +412,7 @@ impl Workspace {
                     if expanded {
                         TreeOrder::default().tree_rows(tree, &collapsed)
                     } else {
-                        TreeOrder::default().running_rows(tree, None)
+                        TreeOrder::default().live_rows(tree, None)
                     }
                 })
             })
@@ -416,7 +431,7 @@ impl Workspace {
     }
 
     /// Reads the tree of `session`'s row when the row shows it and the
-    /// tree read last was read for other counts.
+    /// tree last read was read for a different hint.
     pub fn want_row_tree(self, session: &SessionMeta, expanded: bool) {
         if !self.row_shows_tree(session, expanded) {
             return;
@@ -425,7 +440,7 @@ impl Workspace {
         let current = self.row_tree_reads.with_value(|reads| {
             reads
                 .get(&root)
-                .is_some_and(|read| read.read_for == Some(row_tree_counts(session)))
+                .is_some_and(|read| read.read_for == Some(RowTreeHint::of(session)))
         }) && self
             .row_trees
             .with_untracked(|trees| trees.contains_key(&root));
@@ -505,8 +520,8 @@ impl Workspace {
         if in_flight {
             return;
         }
-        // The counts the read answers for: those listed as it is sent.
-        let counts = self.listed(root).as_ref().map(row_tree_counts);
+        // The hint the read answers for: the root metadata as it is sent.
+        let hint = self.listed(root).as_ref().map(RowTreeHint::of);
         spawn_local(async move {
             let result = client
                 .session_tree(SessionTreeParams { session: root })
@@ -517,7 +532,7 @@ impl Workspace {
                     reads.get_mut(&root).map(|read| {
                         read.in_flight = false;
                         if result.is_ok() {
-                            read.read_for = counts;
+                            read.read_for = hint;
                         }
                         std::mem::take(&mut read.again)
                     })
@@ -575,26 +590,33 @@ impl Workspace {
         });
     }
 
+    /// Reads the current subagent metadata of the viewed tree over its last
+    /// snapshot, including waiting changes that carry no new log event.
+    pub(crate) fn with_live_tree_order<T>(self, read: impl FnOnce(TreeOrder<'_>) -> T) -> T {
+        let held_unread = self.held_unread.get();
+        self.live_metas.with(|metas| {
+            read(TreeOrder {
+                held_unread,
+                live_metas: Some(metas),
+            })
+        })
+    }
+
     /// The subagent rows under the open session's row, its own row
-    /// excluded: all of them when the tree is expanded, else the running
+    /// excluded: all of them when the tree is expanded, else the live
     /// ones and the viewed one, under their dimmed ancestors.
     pub fn subagent_rows(self) -> Vec<TreeRow> {
         let expanded = self.tree_expanded.get();
         let viewed = self.selected.get();
         let collapsed = self.collapsed.get();
-        let held_unread = self.held_unread.get();
         self.tree
             .with(|tree| {
                 tree.as_ref().map(|tree| {
-                    self.live_metas.with(|metas| {
-                        let order = TreeOrder {
-                            held_unread,
-                            live_metas: Some(metas),
-                        };
+                    self.with_live_tree_order(|order| {
                         if expanded {
                             order.tree_rows(tree, &collapsed)
                         } else {
-                            order.running_rows(tree, viewed)
+                            order.live_rows(tree, viewed)
                         }
                     })
                 })
@@ -607,13 +629,39 @@ impl Workspace {
 }
 
 fn collect_live(tree: &SessionTree, sessions: &mut Vec<SessionId>) {
-    if matches!(
-        tree.session.status,
-        SessionStatus::Running | SessionStatus::Idle
-    ) {
+    if tree.session.status == SessionStatus::Idle || session_has_live_work(&tree.session) {
         sessions.push(tree.session.session_id);
     }
     for child in &tree.children {
         collect_live(child, sessions);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RowTreeHint, SessionStatus, WaitingOn};
+    use crate::tree::tests::meta;
+
+    #[test]
+    fn an_unopened_collapsed_root_reads_its_tree_when_a_subagent_keeps_it_waiting() {
+        let mut root = meta("primary", SessionStatus::Completed);
+        root.subagents = 2;
+        root.waiting_on = vec![WaitingOn::BackgroundCall];
+        let inactive = RowTreeHint::of(&root);
+        assert!(!inactive.shows_tree(false));
+        assert!(inactive.shows_tree(true));
+
+        root.waiting_on.push(WaitingOn::Subagent);
+        let waiting = RowTreeHint::of(&root);
+        assert!(waiting.shows_tree(false));
+        assert_ne!(
+            waiting, inactive,
+            "read again, even though the counts did not change"
+        );
+
+        root.waiting_on.clear();
+        assert_eq!(RowTreeHint::of(&root), inactive);
+        root.running_subagents = 1;
+        assert!(RowTreeHint::of(&root).shows_tree(false));
     }
 }

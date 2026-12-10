@@ -1,5 +1,9 @@
 //! Frame composition and panel rendering for [`App`].
 
+use cookie_agent_client_state::activity::{
+    session_has_live_work, session_waits_on_background_work,
+};
+
 use super::*;
 
 impl App {
@@ -1068,6 +1072,7 @@ impl App {
             // this daemon adopted it.
             _ if cookie_agent_client_state::queue_box::interrupted_by_restart(session) => "↻ ",
             SessionStatus::Running => "⏳ ",
+            _ if session_waits_on_background_work(session) => "⏰ ",
             SessionStatus::Idle
             | SessionStatus::Completed
             | SessionStatus::Failed
@@ -1117,10 +1122,9 @@ impl App {
     pub(super) fn tree_has_live_delegated_agents(&self) -> bool {
         fn has_live_descendant(tree: &SessionTree) -> bool {
             tree.children.iter().any(|child| {
-                matches!(
-                    child.session.status,
-                    SessionStatus::Idle | SessionStatus::Running
-                ) || has_live_descendant(child)
+                child.session.status == SessionStatus::Idle
+                    || session_has_live_work(&child.session)
+                    || has_live_descendant(child)
             })
         }
 
