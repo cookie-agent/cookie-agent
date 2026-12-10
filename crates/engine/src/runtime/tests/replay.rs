@@ -85,6 +85,90 @@ async fn no_auth_openai_chat_automatic_replay_persists_and_replays_after_restart
 }
 
 #[tokio::test]
+async fn signed_tool_turn_replays_with_blank_text_after_commit_and_reopen() {
+    use cookie_agent_protocol::{PersistedAssistantPart, ReplayDisposition};
+    use serde_json::json;
+
+    let thinking =
+        anthropic_thinking_body(Some("signed")).replace(r#""text":"answer""#, r#""text":"\n\n""#);
+    let (thinking, _) = thinking.split_once("event: message_delta").unwrap();
+    let tool = anthropic_tool_body("toolu_blank", "list_runtimes", json!({}))
+        .replace(r#""index":0"#, r#""index":2"#);
+    let (_, tool) = tool.split_once("event: content_block_start").unwrap();
+    let first = format!("{thinking}event: content_block_start{tool}");
+    let (endpoint, captured, _, _) = scripted_server_with_delayed_response(
+        vec![
+            first,
+            anthropic_usage_body("continued", 1, 0, 0),
+            anthropic_usage_body("reopened", 1, 0, 0),
+        ],
+        usize::MAX,
+    )
+    .await;
+    let (mut fixture, selection) = binding_fixture(&endpoint);
+    let session = fixture.engine.create_session(selection.clone()).unwrap();
+    run_replay_test_turn(&fixture, session.session_id, &selection, "blank-tool-seed").await;
+    fixture.engine.shutdown().await;
+    fixture.engine = reopen_engine(&fixture);
+    run_replay_test_turn(
+        &fixture,
+        session.session_id,
+        &selection,
+        "blank-tool-reopened",
+    )
+    .await;
+
+    let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
+    let events = projection.log.events();
+    assert_eq!(run_outcomes(&events), ["completed", "completed"]);
+    let (seq, persisted) = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::ModelTurnCommitted {
+                model_turn_seq,
+                turn,
+                ..
+            } => Some((*model_turn_seq, turn)),
+            _ => None,
+        })
+        .expect("reloaded turn");
+    assert!(persisted.native_replay.is_some());
+    assert!(matches!(persisted.content.as_slice(), [
+        PersistedAssistantPart::Reasoning { .. },
+        PersistedAssistantPart::Text { text, .. },
+        PersistedAssistantPart::ToolCall { id, .. },
+    ] if text == "\n\n" && id.as_str() == "toolu_blank"));
+    assert!(events.iter().any(|event| matches!(&event.payload,
+        EventPayload::ToolCallStarted { start } if start.owner.model_turn_seq == seq
+            && start.owner.content_index == 2 && start.owner.model_call_id.as_str() == "toolu_blank"
+    )));
+    assert!(events.iter().filter(|event| matches!(&event.payload,
+        EventPayload::ModelReplayEvaluated { ordered_decisions, .. }
+            if ordered_decisions.iter().any(|decision| matches!(decision.disposition, ReplayDisposition::Replayed))
+    )).count() >= 2);
+
+    let requests = with_watchdog("blank text continuation and reopened replay", captured)
+        .await
+        .unwrap();
+    let expected = json!([
+        {"type": "thinking", "thinking": "reason", "signature": "signed"},
+        {"type": "text", "text": "\n\n"},
+        {"type": "tool_use", "id": "toolu_blank", "name": "list_runtimes", "input": {}},
+    ]);
+    for request in &requests[1..] {
+        let body = request_body(request);
+        assert!(
+            body["messages"].as_array().unwrap().iter().any(|message| {
+                message["role"] == "assistant" && message["content"] == expected
+            }),
+            "missing original native blocks: {}",
+            body["messages"]
+        );
+    }
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn rejected_unsigned_replay_is_not_silently_removed_after_restart_or_variant_switch() {
     let (endpoint, captured) = anthropic_replay_server(vec![
         AnthropicReplayResponse::Thinking(None),

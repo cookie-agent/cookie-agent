@@ -16,7 +16,7 @@ pub(super) fn reduce_transient(
     timestamp: jiff::Timestamp,
     payload: EventPayload,
 ) -> bool {
-    let (attempt_id, text, kind) = match payload {
+    let (attempt_id, mut text, kind) = match payload {
         EventPayload::TextDelta { attempt_id, text } => (attempt_id, text, AssistantPartKind::Text),
         EventPayload::ReasoningDelta { attempt_id, text } => {
             (attempt_id, text, AssistantPartKind::Thinking)
@@ -79,13 +79,50 @@ pub(super) fn reduce_transient(
     if text.is_empty() {
         return false;
     }
-    if state.pending_attempt == Some(attempt_id) {
+    let was_pending = state.pending_attempt == Some(attempt_id);
+    if was_pending {
         state.pending_attempt = None;
     }
     // An attempt this view never saw start (it began before a mid-reply
     // attach) has no block to extend; its committed turn will show it.
-    let Some(item_id) = assistant_segment_target(state, attempt_id, kind, timestamp) else {
+    let Some(item_id) = state
+        .attempts
+        .get(&attempt_id)
+        .map(|attempt| attempt.item_id)
+    else {
         return true;
+    };
+    let continues_open_part = state
+        .open_assistant
+        .is_some_and(|open| open.item_id == item_id && open.kind == kind);
+    if kind == AssistantPartKind::Text && !continues_open_part {
+        // A leading blank delta might be indentation or the boundary before
+        // a word. Scan only the incoming chunk; once visible the segment
+        // appends verbatim, including subsequent whitespace. Live deltas
+        // have no block ID; only a commit distinguishes adjacent text parts.
+        let prefix = state.pending_assistant_text.take();
+        let blank = text.trim().is_empty();
+        if let Some((_, mut prefix)) = prefix.filter(|(id, _)| *id == attempt_id) {
+            prefix.push_str(&text);
+            text = prefix;
+        }
+        if blank {
+            // End any open thinking part, but don't place a new segment or
+            // split the reply on the strength of invisible text alone.
+            let changed = state.open_assistant.is_some();
+            close_open_assistant(state, timestamp);
+            state.pending_assistant_text = Some((attempt_id, text));
+            return was_pending || changed;
+        }
+    } else {
+        state.pending_assistant_text = None;
+    }
+    // The same kind keeps streaming even across an interleaved event row;
+    // a new visible segment belongs below a split-pending boundary.
+    let item_id = if continues_open_part {
+        item_id
+    } else {
+        split_assistant_if_pending(state, attempt_id, timestamp).unwrap_or(item_id)
     };
     state.next_live_part_id = state.next_live_part_id.wrapping_add(1);
     let part_id = LIVE_PART_ID_BASE.wrapping_add(state.next_live_part_id);
@@ -838,6 +875,7 @@ pub(super) fn reduce_event_from(
                 let committed = state
                     .transcript
                     .iter()
+                    .rev()
                     .find_map(|item| match item {
                         TranscriptItem::Assistant { id, children, .. } if *id == item_id => {
                             Some(children.len())
@@ -848,22 +886,29 @@ pub(super) fn reduce_event_from(
                 if let Some(attempt) = state.attempts.get_mut(&attempt_id) {
                     attempt.committed_prefix = committed;
                 }
+                // A completed text turn with no visible children need not
+                // leave a reply header. Reuse the same removal as silent ACP
+                // commands, without removing earlier children in this block.
+                if committed == 0
+                    && (if acp_turn {
+                        turn.content.is_empty()
+                    } else {
+                        turn.content.iter().any(|part| {
+                            matches!(
+                                part,
+                                cookie_agent_protocol::PersistedAssistantPart::Text { .. }
+                            )
+                        })
+                    })
+                {
+                    remove_empty_assistant(state, item_id);
+                    state.turn_items.remove(&model_turn_seq);
+                }
             } else {
                 index_turn_tool_content(state, model_turn_seq, &turn);
                 if interrupted_with_content {
                     state.interrupt_marked.insert(attempt_id, false);
                 }
-            }
-            // An ACP agent's turn that said nothing, such as the one its
-            // `compact` command runs, leaves no empty reply behind.
-            if acp_turn
-                && turn.content.is_empty()
-                && let Some(item_id) = state
-                    .attempts
-                    .get(&attempt_id)
-                    .map(|attempt| attempt.item_id)
-            {
-                remove_empty_assistant(state, item_id);
             }
             place_tool_rows(state);
             push_event(
@@ -2398,7 +2443,7 @@ fn clear_hold(state: &mut SessionState) {
 
 /// Removes assistant block `item_id` while it shows nothing.
 fn remove_empty_assistant(state: &mut SessionState, item_id: u64) {
-    let Some(index) = state.transcript.iter().position(|item| {
+    let Some(index) = state.transcript.iter().rposition(|item| {
         matches!(item, TranscriptItem::Assistant { id, children, .. }
             if *id == item_id && children.is_empty())
     }) else {
@@ -2406,6 +2451,7 @@ fn remove_empty_assistant(state: &mut SessionState, item_id: u64) {
     };
     let removed = state.transcript.remove(index);
     state.busy.removed(&removed);
+    state.item_times.remove(&item_id);
     for message in state.producer_messages.values_mut() {
         if message.transcript_index > index {
             message.transcript_index -= 1;
@@ -2744,9 +2790,8 @@ pub(super) fn index_turn_tool_content(
     }
 }
 
-/// Rebuild every text/thinking/tool child in exact
-/// `PersistedModelTurn.content` order. Each content part becomes one child:
-/// text and thinking parts preserve multiple segments; tool calls become
+/// Rebuild visible children in `PersistedModelTurn.content` order, skipping
+/// standalone blank text but retaining the original indices. Tool calls become
 /// placeholders that started tools link by their exact `content_index`.
 /// Deltas that streamed ahead of the commit are superseded by the durable
 /// turn, which is the sole canonical content.
@@ -2769,7 +2814,7 @@ pub(super) fn rebuild_committed_children(
         let index = u32::try_from(index).unwrap_or(u32::MAX);
         match part {
             cookie_agent_protocol::PersistedAssistantPart::Text { text, .. }
-                if !text.is_empty() =>
+                if !text.trim().is_empty() =>
             {
                 text_places.push((children.len(), index));
                 children.push(AssistantChild::Text {
@@ -2839,15 +2884,12 @@ pub(super) fn rebuild_committed_children(
         .rfind(|item| item.id() == item_id)
     {
         let committed_prefix = committed_prefix.min(existing.len());
-        // Whitespace-only parts leading a block with no committed content
-        // render as blank lines directly under the header; once the block
-        // holds committed content the same parts are meaningful spacing
-        // between sections and turns.
+        // Keep the existing suppression of blank reasoning under a fresh
+        // header. Blank text was already skipped before building children.
         if committed_prefix == 0 {
             let leading = children
                 .iter()
                 .take_while(|child| match child {
-                    AssistantChild::Text { markdown, .. } => markdown.as_str().trim().is_empty(),
                     AssistantChild::Thinking { text, .. } => text.trim().is_empty(),
                     _ => false,
                 })
@@ -3181,6 +3223,7 @@ pub(super) fn seal_run_assistant(state: &mut SessionState, at: jiff::Timestamp, 
 }
 
 pub(super) fn close_open_assistant(state: &mut SessionState, sealed_at: jiff::Timestamp) {
+    state.pending_assistant_text = None;
     let Some(open) = state.open_assistant.take() else {
         return;
     };
@@ -3598,25 +3641,6 @@ pub(super) fn prune_split_segments(state: &mut SessionState, segments: &[(u64, u
     for (item_id, committed_prefix) in segments {
         prune_split_segment(state, *item_id, *committed_prefix);
     }
-}
-
-/// The item a delta belongs to: the open part's item while the same kind
-/// keeps streaming (even across an interleaved event row), otherwise the
-/// split-pending rebind target for a new segment.
-pub(super) fn assistant_segment_target(
-    state: &mut SessionState,
-    attempt_id: AttemptId,
-    kind: AssistantPartKind,
-    timestamp: jiff::Timestamp,
-) -> Option<u64> {
-    let attempt = state.attempts.get(&attempt_id)?;
-    let continues_open_part = state
-        .open_assistant
-        .is_some_and(|open| open.item_id == attempt.item_id && open.kind == kind);
-    if continues_open_part {
-        return Some(attempt.item_id);
-    }
-    split_assistant_if_pending(state, attempt_id, timestamp)
 }
 
 /// An ACP agent's context use: the session's context.

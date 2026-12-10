@@ -431,6 +431,217 @@ fn live_events_after_a_window_survive_a_fold() {
     );
 }
 
+#[test]
+fn blank_text_is_hidden_live_and_on_reload_without_moving_part_indices() {
+    use cookie_agent_protocol::{
+        AttachSource, AttachTag, AttachmentOutcome, AttemptId, ModelCallId, PersistedAssistantPart,
+        SafeCode, Sha256Digest,
+    };
+
+    let session_id = SessionId::new_v7();
+    let run = cookie_agent_protocol::RunId::new_v7();
+    for substantive in [false, true] {
+        let mut live = StateStore::default();
+        let attempt = AttemptId::new_v7();
+        let event = |seq, payload| StoredEvent {
+            engine_version: None,
+            origin: None,
+            session_id,
+            run_id: Some(run),
+            seq,
+            timestamp: jiff::Timestamp::UNIX_EPOCH,
+            payload,
+        };
+        let delta = |store: &mut StateStore, after_seq, payload| {
+            store.apply_transient_for_generation(
+                TransientEvent {
+                    session_id,
+                    run_id: Some(run),
+                    after_seq,
+                    timestamp: jiff::Timestamp::UNIX_EPOCH,
+                    payload,
+                },
+                0,
+            );
+        };
+        let text_delta = |text: &str| EventPayload::TextDelta {
+            attempt_id: attempt,
+            text: text.into(),
+        };
+        let mut commit = crate::tests::committed_turn(1);
+        let EventPayload::ModelTurnCommitted {
+            attempt_id,
+            turn,
+            resolved_model,
+            ..
+        } = &mut commit
+        else {
+            unreachable!();
+        };
+        *attempt_id = attempt;
+        let mut events = vec![event(
+            1,
+            EventPayload::ModelAttemptStarted {
+                attempt_id: attempt,
+                attempt_ordinal: 1,
+                fallback_index: 0,
+                retry_ordinal: 0,
+                resolved_model: resolved_model.clone(),
+                prompt_fingerprint: Sha256Digest::new("a".repeat(64)).unwrap(),
+            },
+        )];
+        assert!(live.apply_event(events[0].clone()));
+        let blank = "\n\u{2003}";
+        let reply = "\n\u{2003}reply\t ";
+        let text = |text: &str| PersistedAssistantPart::Text {
+            text: text.into(),
+            metadata: None,
+        };
+        fn children(state: &SessionState) -> Option<(u64, &[crate::AssistantChild])> {
+            state.transcript.iter().find_map(|item| match item {
+                TranscriptItem::Assistant { id, children, .. } => Some((*id, children.as_slice())),
+                _ => None,
+            })
+        }
+        let version = live.sessions[&session_id].version;
+        delta(&mut live, 1, text_delta(blank));
+        let state = &live.sessions[&session_id];
+        assert!(children(state).unwrap().1.is_empty());
+        assert!(state.pending_attempt.is_none());
+        assert_ne!(state.version, version, "leaving request-pending is visible");
+        if substantive {
+            delta(&mut live, 1, text_delta("reply"));
+            delta(&mut live, 1, text_delta("\t "));
+            assert!(matches!(children(&live.sessions[&session_id]).unwrap().1,
+                [crate::AssistantChild::Text { markdown, .. }] if markdown.as_str() == reply));
+            delta(
+                &mut live,
+                1,
+                EventPayload::ReasoningDelta {
+                    attempt_id: attempt,
+                    text: "thinking".into(),
+                },
+            );
+            delta(&mut live, 1, text_delta(blank));
+        }
+        let (_, visible) = children(&live.sessions[&session_id]).unwrap();
+        assert_eq!(visible.len(), if substantive { 2 } else { 0 });
+        if substantive {
+            turn.content = vec![
+                text(reply),
+                PersistedAssistantPart::Reasoning {
+                    text: "thinking".into(),
+                    metadata: None,
+                },
+                text(blank),
+                PersistedAssistantPart::ToolCall {
+                    id: ModelCallId::new("call").unwrap(),
+                    provider_item_id: None,
+                    name: SafeCode::new("read").unwrap(),
+                    input: serde_json::json!({}),
+                    raw_input: None,
+                    metadata: None,
+                },
+                text("  <attach src=\"report.html\"/>\n"),
+            ];
+        } else {
+            turn.content = vec![text(blank), text("")];
+        }
+        events.push(event(2, commit));
+        if substantive {
+            events.push(event(
+                3,
+                EventPayload::AssistantAttachment {
+                    model_turn_seq: 1,
+                    content_index: 4,
+                    ordinal: 0,
+                    tag: AttachTag {
+                        source: AttachSource::Path {
+                            path: "report.html".into(),
+                            machine: None,
+                            main: None,
+                        },
+                        title: None,
+                    },
+                    outcome: AttachmentOutcome::PendingApproval,
+                },
+            ));
+        }
+        events.push(event(
+            events.len() as u64 + 1,
+            EventPayload::RunFinished {
+                outcome: cookie_agent_protocol::RunOutcome::Completed {
+                    final_text: Some(if substantive { reply } else { blank }.into()),
+                    silent: false,
+                }
+                .into(),
+            },
+        ));
+        for event in &events[1..] {
+            assert!(live.apply_event(event.clone()));
+        }
+
+        // Check raw durable events and a daemon display-view replay from their
+        // serialized log, not just commits applied to a live session.
+        let jsonl = events
+            .iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let persisted = log(&jsonl);
+        let raw = reduce_session_events(session_id, 0, &persisted);
+        let mut replayed = StateStore::default();
+        open(
+            &mut replayed,
+            &persisted,
+            display_view::tail_window(&persisted, EventsView::Display, 16 * 1024),
+        );
+        for state in [
+            &live.sessions[&session_id],
+            &raw,
+            &replayed.sessions[&session_id],
+        ] {
+            use crate::{
+                AssistantChild,
+                transcript_mode::{ChildFold, ItemFold},
+            };
+            if substantive {
+                let (item_id, visible) = children(state).unwrap();
+                let [
+                    AssistantChild::Text {
+                        id: first,
+                        markdown,
+                        ..
+                    },
+                    AssistantChild::Thinking { .. },
+                    AssistantChild::CommittedTool {
+                        content_index: 3, ..
+                    },
+                    AssistantChild::Text { id: attached, .. },
+                ] = visible
+                else {
+                    panic!("wrong visible children: {visible:?}");
+                };
+                assert_eq!(markdown.as_str(), reply);
+                assert_eq!(state.text_part(*first), Some((1, 0)));
+                assert_eq!(state.text_part(*attached), Some((1, 4)));
+                assert!(state.attachments_of(*attached).unwrap().contains_key(&0));
+                let plan = state.fold_plan();
+                let Some(ItemFold::Block(block)) = plan.get(item_id) else {
+                    panic!("reduced block")
+                };
+                assert_eq!(block.children.len(), 4);
+                assert_eq!(block.children[3], ChildFold::Shown);
+            } else {
+                assert!(
+                    children(state).is_none(),
+                    "blank-only turn left a reply header"
+                );
+            }
+        }
+    }
+}
+
 /// Held live state keeps only the newest value of each: a call's
 /// presentation until its end, the context use until the run's end.
 #[test]

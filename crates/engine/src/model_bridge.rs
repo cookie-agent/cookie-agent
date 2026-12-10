@@ -389,24 +389,7 @@ impl TurnAccumulator {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| invalid("stream ended with an unfilled content slot"))?;
-        // Providers sometimes close a turn with a whitespace-only text block
-        // (leading newlines before a tool call). It renders as blank rows in
-        // every surface, so drop it — but only when the turn retains other
-        // parts, never leaving the committed turn empty. The rule itself is
-        // oven-sdk's single definition of semantic text (`is_semantic_text`),
-        // so canonical turns and native replay validation stay consistent.
-        let filtered: Vec<_> = content
-            .iter()
-            .filter(|part| match part {
-                AssistantPart::Text(text) => is_semantic_text(&text.text),
-                _ => true,
-            })
-            .collect();
-        let content = if filtered.is_empty() {
-            content
-        } else {
-            filtered.into_iter().cloned().collect()
-        };
+        // Native replay validates the original ordered parts, even blank text.
         let mut turn = CompletedTurn::new(AssistantMessage::new(content), finish);
         turn.warnings = self.warnings;
         Ok(turn)
@@ -464,10 +447,8 @@ impl TurnAccumulator {
                 )
             })
             .collect();
-        // Same whitespace rule as `finish()`: blank text is not content. Here
-        // an all-blank salvage commits nothing at all. Reasoning is filtered
-        // too: a provider that only emitted whitespace reasoning before the
-        // interrupt leaves nothing worth rendering (or replaying).
+        // Unlike a completed turn, an aborted turn salvages only meaningful
+        // output. An all-blank text or reasoning stream commits nothing.
         let content: Vec<_> = content
             .into_iter()
             .filter(|part| match part {
@@ -785,8 +766,13 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_only_text_is_dropped_when_other_parts_remain() {
+    fn completed_turn_keeps_blank_text_metadata_and_order() {
         use oven_sdk::AssistantPart;
+
+        let metadata = Some(std::collections::BTreeMap::from([(
+            "provider".into(),
+            serde_json::json!({"blank": true}),
+        )]));
 
         let mut accumulator = TurnAccumulator::default();
         for part in [
@@ -806,7 +792,7 @@ mod tests {
             },
             StreamPart::TextStart {
                 id: "text".into(),
-                metadata: None,
+                metadata: metadata.clone(),
             },
             StreamPart::TextDelta {
                 id: "text".into(),
@@ -815,6 +801,14 @@ mod tests {
             },
             StreamPart::TextEnd {
                 id: "text".into(),
+                metadata: None,
+            },
+            StreamPart::TextStart {
+                id: "empty".into(),
+                metadata: None,
+            },
+            StreamPart::TextEnd {
+                id: "empty".into(),
                 metadata: None,
             },
             StreamPart::ToolCall {
@@ -827,18 +821,13 @@ mod tests {
             accumulator.push(part).expect("part");
         }
         let turn = accumulator.finish().expect("finish");
-        let kinds: Vec<_> = turn
-            .message
-            .content
-            .iter()
-            .map(|part| match part {
-                AssistantPart::Text(_) => "text",
-                AssistantPart::Reasoning(_) => "reasoning",
-                AssistantPart::ToolCall(_) => "tool_call",
-                _ => "other",
-            })
-            .collect();
-        assert_eq!(kinds, ["reasoning", "tool_call"]);
+        assert!(matches!(
+            turn.message.content.as_slice(),
+            [AssistantPart::Reasoning(_), AssistantPart::Text(blank),
+             AssistantPart::Text(empty), AssistantPart::ToolCall(call)]
+             if blank.text == "\n\n\n" && blank.metadata == metadata
+                 && empty.text.is_empty() && call.id == "call"
+        ));
     }
 
     #[test]
@@ -1057,7 +1046,7 @@ mod tests {
         }
         let turn = accumulator.finish().expect("finish");
         assert!(
-            matches!(turn.message.content.first(), Some(AssistantPart::Text(_))),
+            matches!(turn.message.content.as_slice(), [AssistantPart::Text(text)] if text.text == "  \n "),
             "a whitespace-only turn must not be emptied"
         );
     }

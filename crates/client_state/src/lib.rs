@@ -1521,6 +1521,8 @@ pub struct SessionState {
     /// sequence to derive one from. See `LIVE_PART_ID_BASE`.
     pub next_live_part_id: u64,
     pub open_assistant: Option<OpenAssistantProjection>,
+    /// The current live text segment's leading whitespace, not yet visible.
+    pub pending_assistant_text: Option<(AttemptId, String)>,
     /// Elapsed thinking time per sealed thinking part, keyed by
     /// `(item_id, part_id)` and derived from durable event timestamps.
     pub thinking_durations: HashMap<(u64, u64), Duration>,

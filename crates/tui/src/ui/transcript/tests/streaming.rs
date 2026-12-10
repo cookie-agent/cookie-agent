@@ -121,7 +121,7 @@ fn empty_deltas_do_not_open_parts() {
 }
 
 #[test]
-fn whitespace_only_committed_parts_are_dropped() {
+fn whitespace_only_committed_text_is_not_projected() {
     let session = SessionId::new_v7();
     let run = run_id();
     let attempt = AttemptId::new_v7();
@@ -138,11 +138,11 @@ fn whitespace_only_committed_parts_are_dropped() {
             attempt,
             1,
             vec![
-                text_part("\n\n"),
                 cookie_agent_protocol::PersistedAssistantPart::Reasoning {
                     text: "thinking hard".into(),
                     metadata: None,
                 },
+                text_part("\n\n"),
                 cookie_agent_protocol::PersistedAssistantPart::ToolCall {
                     id: ModelCallId::new("call-1").expect("call"),
                     provider_item_id: None,
@@ -169,14 +169,17 @@ fn whitespace_only_committed_parts_are_dropped() {
             children.as_slice(),
             [
                 AssistantChild::Thinking { .. },
-                AssistantChild::CommittedTool { .. }
+                AssistantChild::CommittedTool {
+                    content_index: 2,
+                    ..
+                }
             ]
         ),
         "whitespace-only text part must not render a blank line: {children:?}"
     );
 
-    // Once the block holds committed content, the same whitespace-only
-    // part is meaningful spacing between turns and stays.
+    // Standalone blank text also stays hidden between turns. Whitespace
+    // belonging to substantive text is preserved verbatim.
     let second = AttemptId::new_v7();
     for event in [
         attempt_started(session, 6, run, second, None),
@@ -186,7 +189,7 @@ fn whitespace_only_committed_parts_are_dropped() {
             run,
             second,
             2,
-            vec![text_part("\n\n"), text_part("the answer")],
+            vec![text_part("\n\n"), text_part("  the answer \n")],
             Vec::new(),
             None,
         ),
@@ -204,12 +207,11 @@ fn whitespace_only_committed_parts_are_dropped() {
             children.as_slice(),
             [
                 AssistantChild::Thinking { .. },
-                AssistantChild::CommittedTool { .. },
-                AssistantChild::Text { .. },
-                AssistantChild::Text { .. }
-            ]
+                AssistantChild::CommittedTool { content_index: 2, .. },
+                AssistantChild::Text { markdown, id, .. }
+            ] if markdown.as_str() == "  the answer \n" && state.text_part(*id) == Some((2, 1))
         ),
-        "mid-block whitespace spacing is preserved: {children:?}"
+        "only standalone blank text is hidden: {children:?}"
     );
 }
 
