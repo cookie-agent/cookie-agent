@@ -1228,14 +1228,12 @@ pub(in crate::ui) enum RpcUpdate {
     /// A page of history the display view had not loaded was read, or
     /// could not be.
     HistoryPageLoaded {
-        session_id: SessionId,
-        before: u64,
+        request: cookie_agent_client_state::history::HistoryPageRead,
         page: Result<cookie_agent_protocol_transport::EventsPage, String>,
     },
     /// A call's cut result was read whole, or could not be.
     CutResultLoaded {
-        session_id: SessionId,
-        call_id: cookie_agent_protocol::ToolCallId,
+        request: cookie_agent_client_state::history::CutResultRead,
         read: Result<Option<Box<cookie_agent_protocol::StoredEvent>>, String>,
     },
     /// The complete content of a call's cut display block was read, or

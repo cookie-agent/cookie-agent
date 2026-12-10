@@ -3363,12 +3363,11 @@ impl Workspace {
             return;
         };
         let mode = self.transcript.get_untracked();
-        let Some(params) =
-            self.update_store(|store| store.request_history(session_id, before, mode))
+        let Some(read) = self.update_store(|store| store.request_history(session_id, before, mode))
         else {
             return;
         };
-        self.read_history_page(session_id, client, params);
+        self.read_history_page(session_id, client, read);
     }
 
     /// Reads on the page of history the viewed session's reduced
@@ -3380,8 +3379,8 @@ impl Workspace {
             return;
         };
         let mode = self.transcript.get_untracked();
-        if let Some(params) = self.update_store(|store| store.continue_history(session_id, mode)) {
-            self.read_history_page(session_id, client, params);
+        if let Some(read) = self.update_store(|store| store.continue_history(session_id, mode)) {
+            self.read_history_page(session_id, client, read);
         }
     }
 
@@ -3391,17 +3390,20 @@ impl Workspace {
         self,
         session_id: SessionId,
         client: Client,
-        mut params: cookie_agent_protocol::EventsPageParams,
+        mut read: (
+            cookie_agent_protocol::EventsPageParams,
+            cookie_agent_client_state::history::HistoryPageRead,
+        ),
     ) {
         spawn_local(async move {
             loop {
+                let (params, request) = read;
                 let before = params.before;
                 let page = client
                     .events_page(params)
                     .await
                     .map_err(|error| crate::errors::describe_full(&error));
-                let arrived =
-                    self.update_store(|store| store.apply_history_page(session_id, before, page));
+                let arrived = self.update_store(|store| store.apply_history_page(request, page));
                 // Its rows draw in the next frames. A page that did not go
                 // in, or is for a session no longer shown, draws nothing,
                 // and the transcript shown keeps its anchoring.
@@ -3413,7 +3415,7 @@ impl Workspace {
                 }
                 let mode = self.transcript.get_untracked();
                 match self.update_store(|store| store.continue_history(session_id, mode)) {
-                    Some(next) => params = next,
+                    Some(next) => read = next,
                     None => break,
                 }
             }
@@ -3427,7 +3429,8 @@ impl Workspace {
         else {
             return;
         };
-        let Some(params) = self.update_store(|store| store.request_cut_result(session_id, call_id))
+        let Some((params, request)) =
+            self.update_store(|store| store.request_cut_result(session_id, call_id))
         else {
             return;
         };
@@ -3436,7 +3439,7 @@ impl Workspace {
                 .read_event(params)
                 .await
                 .map_err(|error| crate::errors::describe_full(&error));
-            self.update_store(|store| store.apply_cut_result(session_id, call_id, read));
+            self.update_store(|store| store.apply_cut_result(request, read));
         });
     }
 

@@ -1954,6 +1954,8 @@ pub struct StateStore {
     replays: HashMap<SessionId, ReplayProgress>,
     /// The display view's held history of each session opened in it.
     histories: HashMap<SessionId, history::HeldHistory>,
+    /// Distinguishes history RPCs even across retries and replaced windows.
+    history_read_serial: u64,
     /// How many `background.changed` notifications each session had, which
     /// a `session.background.list` answer checks before it is installed.
     background_changes: HashMap<SessionId, u64>,
@@ -2113,6 +2115,9 @@ impl StateStore {
             } => {
                 // A rebuild in the display view, newest first or whole,
                 // holds its events and folds them with its cut results.
+                if rebuild {
+                    self.cancel_history_reads(session_id);
+                }
                 let (staged, last_seq) = if rebuild && history.is_some() {
                     self.awaiting_rebuild.remove(&session_id);
                     (Staged::Held(Vec::new()), 0)
@@ -2129,6 +2134,7 @@ impl StateStore {
                 {
                     (Staged::CatchUp(Vec::new()), state.last_seq)
                 } else {
+                    self.cancel_history_reads(session_id);
                     self.quarantined_sessions.insert(session_id);
                     return DeliveryOutcome::ReplayFailed { session_id };
                 };
@@ -2260,7 +2266,7 @@ impl StateStore {
                             if let (Some(held), Some(cut)) =
                                 (self.histories.get_mut(&session_id), &cut)
                             {
-                                held.extend(events.clone(), cut);
+                                held.extend_catch_up(&events, cut);
                             }
                             let cut_calls = cut
                                 .iter()
@@ -2467,6 +2473,7 @@ impl StateStore {
     }
 
     fn abandon_replay(&mut self, session_id: SessionId) {
+        self.cancel_history_reads(session_id);
         self.quarantined_sessions.insert(session_id);
         self.replays.remove(&session_id);
     }
@@ -2583,8 +2590,7 @@ impl StateStore {
             return;
         }
         if let Some(held) = self.histories.get_mut(&event.session_id) {
-            held.settle_transient(&event.payload);
-            held.hold_transient(event.clone());
+            held.hold_transient(&event);
         }
         if reduce_transient(state, event.timestamp, event.payload) {
             state.version = state.version.wrapping_add(1);
@@ -2638,6 +2644,7 @@ impl StateStore {
     /// the cut sequences are left to that replay.
     fn rewind_session(&mut self, session_id: SessionId, _through_seq: u64) {
         if self.sessions.contains_key(&session_id) {
+            self.cancel_history_reads(session_id);
             self.awaiting_rebuild.insert(session_id);
         }
     }

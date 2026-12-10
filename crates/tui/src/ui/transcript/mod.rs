@@ -2807,22 +2807,21 @@ impl App {
     /// Read the history a transcript row of history not loaded stands for
     /// with `event.page`, unless it is being read.
     pub(super) fn load_history(&mut self, session_id: SessionId, before: u64) {
-        let Some(params) =
+        let Some((params, request)) =
             self.store
                 .request_history(session_id, before, self.tui_config.transcript)
         else {
             return;
         };
-        self.read_history_page(session_id, params);
+        self.read_history_page(params, request);
     }
 
     /// Send the `event.page` read `params` asks for.
     fn read_history_page(
         &mut self,
-        session_id: SessionId,
         params: cookie_agent_protocol::EventsPageParams,
+        request: cookie_agent_client_state::history::HistoryPageRead,
     ) {
-        let before = params.before;
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
@@ -2830,11 +2829,7 @@ impl App {
                 .events_page(params)
                 .await
                 .map_err(|error| error.to_string());
-            let _ = updates.send(super::app::RpcUpdate::HistoryPageLoaded {
-                session_id,
-                before,
-                page,
-            });
+            let _ = updates.send(super::app::RpcUpdate::HistoryPageLoaded { request, page });
         });
     }
 
@@ -2844,7 +2839,7 @@ impl App {
         session_id: SessionId,
         call_id: cookie_agent_protocol::ToolCallId,
     ) {
-        let Some(params) = self.store.request_cut_result(session_id, call_id) else {
+        let Some((params, request)) = self.store.request_cut_result(session_id, call_id) else {
             return;
         };
         self.expanded_blocks
@@ -2862,11 +2857,7 @@ impl App {
                 .await
                 .map(|read| read.map(Box::new))
                 .map_err(|error| error.to_string());
-            let _ = updates.send(super::app::RpcUpdate::CutResultLoaded {
-                session_id,
-                call_id,
-                read,
-            });
+            let _ = updates.send(super::app::RpcUpdate::CutResultLoaded { request, read });
         });
     }
 
@@ -2877,11 +2868,11 @@ impl App {
         // The reduced transcript reads on a page, a window's or a read's,
         // until it shows a page's rows.
         if let Some(session_id) = self.selected
-            && let Some(params) = self
+            && let Some((params, request)) = self
                 .store
                 .continue_history(session_id, self.tui_config.transcript)
         {
-            self.read_history_page(session_id, params);
+            self.read_history_page(params, request);
             return;
         }
         if let Some((session_id, before)) = self.history_in_view.take()

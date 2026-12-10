@@ -29,6 +29,13 @@ fn log(text: &str) -> Vec<Arc<StoredEvent>> {
 /// Opens `events`' session as a newest-first replay of `window` delivers it.
 fn open(store: &mut StateStore, events: &[Arc<StoredEvent>], window: Window) -> SessionId {
     let session_id = events[0].session_id;
+    for delivery in window_deliveries(session_id, window) {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    session_id
+}
+
+fn window_deliveries(session_id: SessionId, window: Window) -> Vec<ClientDelivery> {
     let final_seq = window.events.last().unwrap().seq;
     let mut deliveries = vec![ClientDelivery::ReplayStart {
         session_id,
@@ -64,10 +71,7 @@ fn open(store: &mut StateStore, events: &[Arc<StoredEvent>], window: Window) -> 
         generation: 0,
         final_seq,
     });
-    for delivery in deliveries {
-        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
-    }
-    session_id
+    deliveries
 }
 
 /// The daemon's answer to `params` from `events`.
@@ -106,13 +110,13 @@ fn load(
     before: u64,
     budget: usize,
 ) {
-    let params = store
+    let (params, request) = store
         .request_history(session_id, before, TranscriptMode::Full)
         .expect("the history is not loaded");
     assert_eq!(params.before, before);
     let page = page(events, &params, budget);
     assert!(
-        store.apply_history_page(session_id, before, Ok(page)),
+        store.apply_history_page(request, Ok(page)),
         "the page went in"
     );
 }
@@ -308,22 +312,21 @@ fn a_page_nothing_waits_for_is_dropped_and_a_failed_one_shows() {
             .request_history(session_id, before + 1, TranscriptMode::Full)
             .is_none()
     );
-    assert!(
-        store
-            .request_history(session_id, before, TranscriptMode::Full)
-            .is_some()
-    );
+    let (_, request) = store
+        .request_history(session_id, before, TranscriptMode::Full)
+        .unwrap();
     assert!(
         store
             .request_history(session_id, before, TranscriptMode::Full)
             .is_none()
     );
-    store.apply_history_page(session_id, before, Err("timed out".into()));
+    store.apply_history_page(request, Err("timed out".into()));
+    store.refold(session_id);
     let state = &store.sessions[&session_id];
     assert_eq!(state.history.failed.as_deref(), Some("timed out"));
     assert_eq!(state.history.loading, None);
     let version = store.sessions[&session_id].version;
-    store.apply_history_page(session_id, before, Err("late".into()));
+    store.apply_history_page(request, Err("late".into()));
     assert_eq!(store.sessions[&session_id].version, version);
     assert!(
         store
@@ -340,33 +343,37 @@ fn only_the_page_a_read_waits_for_goes_in() {
     let window = display_view::tail_window(&events, EventsView::Display, budget);
     let session_id = open(&mut store, &events, window);
     let before = store.next_history(session_id).unwrap();
-    let params = store
+    let (params, request) = store
         .request_history(session_id, before, TranscriptMode::Full)
         .unwrap();
     // A failure shows on the row; no rows go in.
-    assert!(!store.apply_history_page(session_id, before, Err("timed out".into())));
+    assert!(!store.apply_history_page(request, Err("timed out".into())));
     // Nothing waits for a page now.
-    assert!(!store.apply_history_page(session_id, before, Ok(page(&events, &params, budget))));
+    assert!(!store.apply_history_page(request, Ok(page(&events, &params, budget))));
     assert_eq!(
         store.sessions[&session_id].history.older_cursor,
         Some(before)
     );
-    let params = store
+    let (params, retry) = store
         .request_history(session_id, before, TranscriptMode::Full)
         .unwrap();
-    // Nor for one of another session.
+    // Nor for one of another session or for the previous try at this cursor.
     assert!(!store.apply_history_page(
-        SessionId::new_v7(),
-        before,
+        HistoryPageRead {
+            session_id: SessionId::new_v7(),
+            ..retry
+        },
         Ok(page(&events, &params, budget))
     ));
-    assert!(store.apply_history_page(session_id, before, Ok(page(&events, &params, budget))));
+    assert!(!store.apply_history_page(request, Ok(page(&events, &params, budget))));
+    let request = retry;
+    assert!(store.apply_history_page(request, Ok(page(&events, &params, budget))));
     assert_ne!(
         store.sessions[&session_id].history.older_cursor,
         Some(before)
     );
     // The same answer again is dropped.
-    assert!(!store.apply_history_page(session_id, before, Ok(page(&events, &params, budget))));
+    assert!(!store.apply_history_page(request, Ok(page(&events, &params, budget))));
 }
 
 #[test]
@@ -386,13 +393,13 @@ fn a_cut_result_is_read_whole_on_request() {
     assert_eq!(cut.state, CutState::Cut);
     let shown = tool.display.clone();
 
-    let read = store.request_cut_result(session_id, call).expect("a read");
-    assert_eq!(read.seq, 36);
+    let (params, request) = store.request_cut_result(session_id, call).expect("a read");
+    assert_eq!(params.seq, 36);
     assert!(
         store.request_cut_result(session_id, call).is_none(),
         "one read at a time"
     );
-    store.apply_cut_result(session_id, call, Err("closed".into()));
+    store.apply_cut_result(request, Err("closed".into()));
     assert_eq!(
         store.sessions[&session_id].tools[&call]
             .cut
@@ -400,14 +407,183 @@ fn a_cut_result_is_read_whole_on_request() {
             .map(|cut| &cut.state),
         Some(&CutState::Failed("closed".into()))
     );
-    store
+    let (_, retry) = store
         .request_cut_result(session_id, call)
         .expect("tried again");
-    store.apply_cut_result(session_id, call, Ok(Some((**whole).clone())));
+    store.apply_cut_result(request, Ok(Some((**whole).clone())));
+    assert_eq!(
+        cut_state(&store, session_id, call),
+        Some(&CutState::Loading)
+    );
+    store.apply_cut_result(retry, Ok(Some((**whole).clone())));
     let tool = &store.sessions[&session_id].tools[&call];
     assert_eq!(tool.cut, None);
     assert_ne!(tool.display, shown);
     assert_eq!(tool.display, termination.result.as_ref().unwrap().display);
+}
+
+fn cut_state(store: &StateStore, session_id: SessionId, call: ToolCallId) -> Option<&CutState> {
+    store.sessions[&session_id].tools[&call]
+        .cut
+        .as_ref()
+        .map(|cut| &cut.state)
+}
+
+fn terminated_call(event: &StoredEvent) -> ToolCallId {
+    let EventPayload::ToolCallTerminated { termination } = &event.payload else {
+        panic!("seq {} is not a tool termination", event.seq);
+    };
+    termination.tool_call_id
+}
+
+#[test]
+fn an_older_page_and_a_whole_result_can_finish_in_either_order() {
+    let events = log(CODING);
+    let events = &events[..events.partition_point(|event| event.seq <= 36)];
+    let whole = display_view::event_at(events, 36).unwrap();
+    let call = terminated_call(whole);
+    let budget = 1000;
+    for page_first in [true, false] {
+        let mut store = StateStore::default();
+        let window = display_view::tail_window(events, EventsView::Display, budget);
+        let session = open(&mut store, events, window);
+        let before = store.sessions[&session]
+            .history
+            .older_cursor
+            .expect("older history");
+        let (params, paging) = store
+            .request_history(session, before, TranscriptMode::Full)
+            .unwrap();
+        let (_, reading) = store.request_cut_result(session, call).unwrap();
+        let answer = page(events, &params, budget);
+        if page_first {
+            assert!(store.apply_history_page(paging, Ok(answer)));
+            assert_eq!(cut_state(&store, session, call), Some(&CutState::Loading));
+            assert!(store.request_cut_result(session, call).is_none());
+            store.apply_cut_result(reading, Ok(Some((**whole).clone())));
+        } else {
+            store.apply_cut_result(reading, Ok(Some((**whole).clone())));
+            let state = &store.sessions[&session];
+            assert_eq!(state.history.loading, Some(before));
+            assert!(state.transcript.iter().any(|item| matches!(item,
+                TranscriptItem::History { before: row, older, loading: true, .. }
+                if *row == before || *older == Some(before)
+            )));
+            assert!(
+                store
+                    .request_history(session, before, TranscriptMode::Full)
+                    .is_none()
+            );
+            assert!(store.apply_history_page(paging, Ok(answer)));
+        }
+        assert_eq!(store.sessions[&session].history.loading, None);
+        assert_ne!(store.sessions[&session].history.older_cursor, Some(before));
+        assert_eq!(cut_state(&store, session, call), None);
+    }
+}
+
+#[test]
+fn independent_cut_reads_keep_their_states_and_require_the_requested_event() {
+    let mut events = log(CODING);
+    // Give the golden history a second long result without changing the fixture.
+    let early = Arc::make_mut(&mut events[17]);
+    assert_eq!(early.seq, 18);
+    let EventPayload::ToolCallTerminated { termination } = &mut early.payload else {
+        panic!("seq 18 is a tool result");
+    };
+    termination.result.as_mut().unwrap().output = "x".repeat(128 * 1024);
+    let events = &events[..36];
+    let early = &events[17];
+    let late = &events[35];
+    let (first, second) = (terminated_call(early), terminated_call(late));
+    let window = display_view::tail_window(events, EventsView::Display, usize::MAX / 2);
+    let mut store = StateStore::default();
+    let session = open(&mut store, events, window);
+    let (_, read_first) = store.request_cut_result(session, first).unwrap();
+    let (_, read_second) = store.request_cut_result(session, second).unwrap();
+    store.apply_cut_result(read_first, Ok(Some((**early).clone())));
+    assert_eq!(cut_state(&store, session, first), None);
+    assert_eq!(cut_state(&store, session, second), Some(&CutState::Loading));
+    assert!(store.request_cut_result(session, second).is_none());
+
+    let mut wrong_seq = (**late).clone();
+    wrong_seq.seq += 1;
+    store.apply_cut_result(read_second, Ok(Some(wrong_seq)));
+    store.refold(session);
+    assert_eq!(
+        cut_state(&store, session, second),
+        Some(&CutState::Failed(
+            "the session no longer holds this result".into(),
+        ))
+    );
+    let (_, retry) = store.request_cut_result(session, second).unwrap();
+    store.apply_cut_result(retry, Ok(Some((**late).clone())));
+    assert_eq!(cut_state(&store, session, second), None);
+}
+
+#[test]
+fn replacing_a_window_rejects_old_answers_even_with_the_same_cursor_and_call() {
+    let events = log(CODING);
+    let events = &events[..36];
+    let whole = &events[35];
+    let call = terminated_call(whole);
+    let budget = 1000;
+    let window = || display_view::tail_window(events, EventsView::Display, budget);
+    for reset in ["reset", "rewind", "staged replay", "forget"] {
+        let mut store = StateStore::default();
+        let session = open(&mut store, events, window());
+        let before = store.sessions[&session].history.older_cursor.unwrap();
+        let (params, old_page) = store
+            .request_history(session, before, TranscriptMode::Full)
+            .unwrap();
+        let (_, old_cut) = store.request_cut_result(session, call).unwrap();
+        let answer = || page(events, &params, budget);
+        let deliveries = window_deliveries(session, window());
+        let mut deliveries = deliveries.into_iter();
+        if reset == "reset" {
+            assert!(store.reset_session(session, 0));
+        } else if reset == "forget" {
+            store.forget_session(session);
+            assert!(!store.holds_history(session));
+        } else {
+            if reset == "rewind" {
+                store.rewind_session(session, 36);
+            } else {
+                assert_eq!(
+                    store.apply_delivery(deliveries.next().unwrap()),
+                    DeliveryOutcome::Applied
+                );
+            }
+            // The old projection is still visible until replay commits.
+            assert!(!store.apply_history_page(old_page, Ok(answer())));
+            store.apply_cut_result(old_cut, Ok(Some((**whole).clone())));
+            assert_eq!(store.sessions[&session].history.loading, None);
+            assert_eq!(cut_state(&store, session, call), Some(&CutState::Cut));
+            assert!(store.request_cut_result(session, call).is_none());
+            assert!(
+                store
+                    .request_history(session, before, TranscriptMode::Full)
+                    .is_none()
+            );
+        }
+        for delivery in deliveries {
+            assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+        }
+        let (_, new_page) = store
+            .request_history(session, before, TranscriptMode::Full)
+            .unwrap();
+        let (_, new_cut) = store.request_cut_result(session, call).unwrap();
+        let version = store.sessions[&session].version;
+        assert!(!store.apply_history_page(old_page, Ok(answer())));
+        store.apply_cut_result(old_cut, Err("late failure".into()));
+        store.apply_cut_result(old_cut, Ok(Some((**whole).clone())));
+        assert_eq!(store.sessions[&session].version, version);
+        assert_eq!(store.sessions[&session].history.loading, Some(before));
+        assert_eq!(cut_state(&store, session, call), Some(&CutState::Loading));
+        assert!(store.apply_history_page(new_page, Ok(answer())));
+        store.apply_cut_result(new_cut, Ok(Some((**whole).clone())));
+        assert_eq!(cut_state(&store, session, call), None);
+    }
 }
 
 #[test]
@@ -679,9 +855,7 @@ fn held_live_state_keeps_the_newest_of_each_until_its_end() {
         presentation(first, "Read notes.txt"),
         context(2),
     ] {
-        let event = live(update);
-        held.settle_transient(&event.payload);
-        held.hold_transient(event);
+        held.hold_transient(&live(update));
     }
     let kept = |held: &HeldHistory| {
         held.in_flight
@@ -716,6 +890,107 @@ fn held_live_state_keeps_the_newest_of_each_until_its_end() {
         &EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Cancelled { reason: None }),
     );
     assert!(kept(&held).is_empty());
+}
+
+#[test]
+fn held_tool_messages_stay_bounded_and_refold_with_ordered_display() {
+    use cookie_agent_protocol::{DisplayDelta, SafeDisplayText};
+
+    let events = log(CODING);
+    let opened = &events[..16];
+    let window = display_view::tail_window(opened, EventsView::Display, usize::MAX / 2);
+    let mut store = StateStore::default();
+    let session = open(&mut store, opened, window);
+    let last = opened.last().unwrap();
+    let (first, second) = (terminated_call(&events[17]), terminated_call(&events[18]));
+    let progress = |store: &mut StateStore, tool_call_id, message: &str, append: Option<&str>| {
+        store.apply_transient_for_generation(
+            TransientEvent {
+                session_id: session,
+                run_id: last.run_id,
+                after_seq: last.seq,
+                timestamp: last.timestamp,
+                payload: EventPayload::ToolCallProgress {
+                    tool_call_id,
+                    message: SafeDisplayText::new(message).unwrap(),
+                    display: append.map(|text| DisplayDelta::append(0, text).into()),
+                },
+            },
+            0,
+        );
+    };
+    let check = |store: &StateStore, call, status: Option<&str>, text: &str| {
+        let tool = &store.sessions[&session].tools[&call];
+        assert_eq!(tool.progress.as_deref(), status);
+        assert_eq!(tool.shown_text(), text);
+    };
+
+    progress(&mut store, first, "started", Some("first"));
+    for i in 0..4096 {
+        progress(&mut store, first, &format!("working {i}"), None);
+        progress(&mut store, second, &format!("other {i}"), None);
+    }
+    assert_eq!(store.histories[&session].progress.len(), 2);
+    assert_eq!(store.histories[&session].in_flight.len(), 1);
+    store.refold(session);
+    check(&store, first, Some("working 4095"), "first");
+    check(&store, second, Some("other 4095"), "");
+
+    // A display-bearing update replaces the status too. It supersedes the
+    // older message-only event, not the first display append.
+    progress(&mut store, first, "display update", Some(" then second"));
+    assert_eq!(store.histories[&session].progress.len(), 1);
+    store.refold(session);
+    check(&store, first, Some("display update"), "first then second");
+    check(&store, second, Some("other 4095"), "");
+
+    // A blank status-only message clears the status without clearing the
+    // display, and following another refold the stream still appends in order.
+    progress(&mut store, first, " ", None);
+    progress(&mut store, second, "second call", Some("unrelated"));
+    store.refold(session);
+    check(&store, first, None, "first then second");
+    check(&store, second, Some("second call"), "unrelated");
+    progress(&mut store, first, "last", Some(" then third"));
+    progress(&mut store, first, "ready", None);
+    progress(&mut store, second, "still running", None);
+    check(&store, first, Some("ready"), "first then second then third");
+    store.refold(session);
+    check(&store, first, Some("ready"), "first then second then third");
+    check(&store, second, Some("still running"), "unrelated");
+    assert_eq!(store.histories[&session].progress.len(), 2);
+    assert_eq!(store.histories[&session].in_flight.len(), 4);
+
+    assert!(store.apply_event((*events[17]).clone())); // First call settles.
+    assert_eq!(store.histories[&session].progress.len(), 1);
+    assert_eq!(store.histories[&session].in_flight.len(), 1);
+    // The run finishes while disconnected; the display catch-up also
+    // settles live progress and deltas retained before the disconnect.
+    let final_seq = 50;
+    for delivery in [
+        ClientDelivery::ReplayStart {
+            session_id: session,
+            generation: 0,
+            final_seq,
+            rebuild: false,
+            history: Some(Box::default()),
+        },
+        ClientDelivery::ReplayEvent {
+            session_id: session,
+            generation: 0,
+            final_seq,
+            event: Box::new((*events[49]).clone()),
+        },
+        ClientDelivery::ReplayEnd {
+            session_id: session,
+            generation: 0,
+            final_seq,
+        },
+    ] {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    assert!(store.histories[&session].progress.is_empty());
+    assert!(store.histories[&session].in_flight.is_empty());
 }
 
 /// The reply cut of each finished run's last block, in transcript order,

@@ -16,11 +16,11 @@
 //! events then reduce onto, so no row of an older event shows and no older
 //! setting overrides a newer one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use cookie_agent_protocol::{
     CutOutput, EventPayload, EventReadParams, EventsPageParams, EventsView, HistoryGap, PageHeader,
-    SessionId, StoredEvent, ToolCallId, TransientEvent,
+    RunId, SafeDisplayText, SessionId, StoredEvent, ToolCallId, TransientEvent,
 };
 use cookie_agent_protocol_transport::{EventsPage, ReplayWindow};
 
@@ -66,6 +66,49 @@ pub struct HistoryState {
     pub failed: Option<String>,
 }
 
+/// Identifies one `event.page` read, including retries of the same cursor.
+/// Carry it with the RPC and return it unchanged with the answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryPageRead {
+    session_id: SessionId,
+    before: u64,
+    id: ReadId,
+}
+
+/// Identifies one `event.read` for a cut tool result. Carry it with the RPC
+/// and return it unchanged with the answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CutResultRead {
+    session_id: SessionId,
+    call_id: ToolCallId,
+    seq: u64,
+    id: ReadId,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ReadId {
+    generation: u64,
+    // A rebuild or a retry can ask for the same cursor/call in the same
+    // generation. The serial survives replacement of the held history.
+    serial: u64,
+}
+
+impl ReadId {
+    fn next(serial: &mut u64, generation: u64) -> Self {
+        *serial = serial.wrapping_add(1);
+        Self {
+            generation,
+            serial: *serial,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum ReadState {
+    Loading(ReadId),
+    Failed(String),
+}
+
 /// A session's held history (see the module docs).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HeldHistory {
@@ -75,6 +118,10 @@ pub(crate) struct HeldHistory {
     events: BTreeMap<u64, Replayed>,
     /// Live-only output whose durable successor has not arrived.
     in_flight: Vec<TransientEvent>,
+    /// Latest message-only progress per call, if newer than its last display
+    /// delta. Unlike the ordered deltas, these status replacements can fold
+    /// after all the other live output.
+    progress: BTreeMap<ToolCallId, ToolProgress>,
     /// The held results the view cut, by sequence: the call and the whole
     /// result's size.
     cut: BTreeMap<u64, (ToolCallId, u64)>,
@@ -83,6 +130,16 @@ pub(crate) struct HeldHistory {
     /// The page of history the reduced transcript is reading, which may
     /// take several reads.
     page: Option<Page>,
+    /// Reads belong to this held window, not to a (replaceable) projection.
+    page_read: Option<(u64, ReadState)>,
+    cut_reads: BTreeMap<(ToolCallId, u64), ReadState>,
+}
+
+#[derive(Clone, Debug)]
+struct ToolProgress {
+    run_id: Option<RunId>,
+    timestamp: jiff::Timestamp,
+    message: SafeDisplayText,
 }
 
 /// A page of history in the reduced transcript: the reads go on until it
@@ -132,19 +189,37 @@ impl HeldHistory {
 
     /// Holds display events a replay or a page delivered, with the results
     /// among them the view cut. An event already held stays as it is.
-    pub(crate) fn extend(&mut self, events: Vec<Replayed>, cut: &[CutOutput]) {
+    fn extend(&mut self, events: Vec<Replayed>, cut: &[CutOutput]) {
         for event in events {
             let seq = event.seq();
+            let Entry::Vacant(slot) = self.events.entry(seq) else {
+                continue;
+            };
             if let Some(output) = cut.iter().find(|output| output.seq == seq)
                 && let Replayed::Event(event) = &event
                 && let EventPayload::ToolCallTerminated { termination } = &event.payload
             {
                 self.cut
-                    .entry(seq)
-                    .or_insert((termination.tool_call_id, output.bytes));
+                    .insert(seq, (termination.tool_call_id, output.bytes));
             }
-            self.events.entry(seq).or_insert(event);
+            slot.insert(event);
         }
+    }
+
+    /// Holds a forward replay, including durable successors to live tool
+    /// progress that arrived before the disconnect.
+    pub(crate) fn extend_catch_up(&mut self, events: &[Replayed], cut: &[CutOutput]) {
+        for event in events {
+            if let Replayed::Event(event) = event
+                && matches!(
+                    event.payload,
+                    EventPayload::ToolCallTerminated { .. } | EventPayload::RunFinished { .. }
+                )
+            {
+                self.settle(event.run_id, &event.payload);
+            }
+        }
+        self.extend(events.to_vec(), cut);
     }
 
     /// Holds a live event, its tool result cut as the display view cuts
@@ -167,14 +242,46 @@ impl HeldHistory {
 
     /// Holds live-only output the projection applied, until the durable
     /// event that supersedes it.
-    pub(crate) fn hold_transient(&mut self, event: TransientEvent) {
-        self.in_flight.push(event);
+    pub(crate) fn hold_transient(&mut self, event: &TransientEvent) {
+        self.settle_transient(&event.payload);
+        if let EventPayload::ToolCallProgress {
+            tool_call_id,
+            display,
+            message,
+        } = &event.payload
+        {
+            if display.is_none() {
+                self.progress.insert(
+                    *tool_call_id,
+                    ToolProgress {
+                        run_id: event.run_id,
+                        timestamp: event.timestamp,
+                        message: message.clone(),
+                    },
+                );
+                return;
+            }
+            // A progress event always replaces the message (even with an
+            // empty one). Keep its delta in arrival order, but don't replay
+            // an older message-only update on top of it.
+            self.progress.remove(tool_call_id);
+        }
+        self.in_flight.push(event.clone());
     }
 
     /// Drops the live-only output a durable event supersedes: a committed
     /// or abandoned attempt's, a terminated call's, a finished internal
     /// agent's, a finished compaction's, and a finished run's.
-    fn settle(&mut self, run_id: Option<cookie_agent_protocol::RunId>, payload: &EventPayload) {
+    fn settle(&mut self, run_id: Option<RunId>, payload: &EventPayload) {
+        match payload {
+            EventPayload::ToolCallTerminated { termination } => {
+                self.progress.remove(&termination.tool_call_id);
+            }
+            EventPayload::RunFinished { .. } if run_id.is_some() => {
+                self.progress.retain(|_, held| held.run_id != run_id);
+            }
+            _ => {}
+        }
         self.in_flight
             .retain(|held| match (payload, &held.payload) {
                 (
@@ -216,7 +323,7 @@ impl HeldHistory {
     /// The output a live-only event ends: a finished compaction drops the
     /// started one it follows, and an ACP agent's live state the values it
     /// replaces.
-    pub(crate) fn settle_transient(&mut self, payload: &EventPayload) {
+    fn settle_transient(&mut self, payload: &EventPayload) {
         match payload {
             EventPayload::NativeCompactionFinished { .. } => self.in_flight.retain(|held| {
                 !matches!(held.payload, EventPayload::NativeCompactionStarted { .. })
@@ -381,12 +488,23 @@ impl HeldHistory {
                 tool.cut = Some(CutResult {
                     seq: *seq,
                     bytes: *bytes,
-                    state: CutState::Cut,
+                    state: self.cut_state(*call, *seq),
                 });
             }
         }
         for transient in &self.in_flight {
             reduce_transient(&mut state, transient.timestamp, transient.payload.clone());
+        }
+        for (&tool_call_id, progress) in &self.progress {
+            reduce_transient(
+                &mut state,
+                progress.timestamp,
+                EventPayload::ToolCallProgress {
+                    tool_call_id,
+                    message: progress.message.clone(),
+                    display: None,
+                },
+            );
         }
         // A fold is durable history: it restores no unsent input.
         state.voided_inputs.clear();
@@ -396,7 +514,58 @@ impl HeldHistory {
             loading: None,
             failed: None,
         };
+        if self.page_read.is_some() {
+            self.show_page_read(&mut state);
+        }
         state
+    }
+
+    fn cut_state(&self, call_id: ToolCallId, seq: u64) -> CutState {
+        match self.cut_reads.get(&(call_id, seq)) {
+            Some(ReadState::Loading(_)) => CutState::Loading,
+            Some(ReadState::Failed(error)) => CutState::Failed(error.clone()),
+            None => CutState::Cut,
+        }
+    }
+
+    /// Mirrors the page read onto the projection and its affected rows.
+    fn show_page_read(&self, state: &mut SessionState) {
+        let (loading, failure) = match &self.page_read {
+            Some((before, ReadState::Loading(_))) => (Some(*before), None),
+            Some((before, ReadState::Failed(error))) => (None, Some((*before, error))),
+            None => (None, None),
+        };
+        let error = failure.map(|(_, error)| error);
+        let mut changed =
+            state.history.loading != loading || state.history.failed.as_ref() != error;
+        state.history.loading = loading;
+        state.history.failed = error.cloned();
+        for item in &mut state.transcript {
+            if let TranscriptItem::History {
+                before,
+                older,
+                version,
+                loading: shown_loading,
+                failed: shown_failure,
+                ..
+            } = item
+            {
+                let matches = |cursor| cursor == *before || Some(cursor) == *older;
+                let loading = loading.is_some_and(matches);
+                let failure = failure
+                    .filter(|(cursor, _)| matches(*cursor))
+                    .map(|(_, error)| error);
+                if *shown_loading != loading || shown_failure.as_ref() != failure {
+                    *shown_loading = loading;
+                    *shown_failure = failure.cloned();
+                    *version = version.wrapping_add(1);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            state.version = state.version.wrapping_add(1);
+        }
     }
 
     /// Replaces the cut result at `seq` with the whole event.
@@ -464,7 +633,7 @@ impl StateStore {
         session_id: SessionId,
         before: u64,
         mode: TranscriptMode,
-    ) -> Option<EventsPageParams> {
+    ) -> Option<(EventsPageParams, HistoryPageRead)> {
         let gap = self
             .histories
             .get(&session_id)
@@ -498,15 +667,17 @@ impl StateStore {
         &mut self,
         session_id: SessionId,
         mode: TranscriptMode,
-    ) -> Option<EventsPageParams> {
+    ) -> Option<(EventsPageParams, HistoryPageRead)> {
         let held = self.histories.get_mut(&session_id)?;
         let mut page = held.page.take()?;
         let state = self.sessions.get(&session_id)?;
-        if state.history.loading.is_some() {
+        if matches!(held.page_read, Some((_, ReadState::Loading(_)))) {
             held.page = Some(page);
             return None;
         }
-        if mode != TranscriptMode::Reduced || state.history.failed.is_some() {
+        if mode != TranscriptMode::Reduced
+            || matches!(held.page_read, Some((_, ReadState::Failed(_))))
+        {
             return None;
         }
         let target = *page.target.get_or_insert_with(|| {
@@ -525,15 +696,22 @@ impl StateStore {
 
     /// Starts the read of the history before `before` (see
     /// [`Self::request_history`]).
-    fn read_history(&mut self, session_id: SessionId, before: u64) -> Option<EventsPageParams> {
-        let held = self.histories.get(&session_id)?;
-        let state = self.sessions.get_mut(&session_id)?;
-        if !held.wants(before) || state.history.loading.is_some() {
+    fn read_history(
+        &mut self,
+        session_id: SessionId,
+        before: u64,
+    ) -> Option<(EventsPageParams, HistoryPageRead)> {
+        if !self.can_read_history(session_id) {
             return None;
         }
-        state.history.loading = Some(before);
-        state.history.failed = None;
-        bump_history_row(state, before);
+        let held = self.histories.get_mut(&session_id)?;
+        let state = self.sessions.get_mut(&session_id)?;
+        if !held.wants(before) || matches!(held.page_read, Some((_, ReadState::Loading(_)))) {
+            return None;
+        }
+        let id = ReadId::next(&mut self.history_read_serial, state.generation);
+        held.page_read = Some((before, ReadState::Loading(id)));
+        held.show_page_read(state);
         // Older history replaces the header this holds, which the answer
         // needs to send only what changes of; a gap's page leaves it.
         let header = if held.older_cursor == Some(before) {
@@ -541,13 +719,48 @@ impl StateStore {
         } else {
             PageHeader::None
         };
-        Some(EventsPageParams {
-            session: session_id,
-            before,
-            view: EventsView::Display,
-            max_bytes: None,
-            header,
-        })
+        Some((
+            EventsPageParams {
+                session: session_id,
+                before,
+                view: EventsView::Display,
+                max_bytes: None,
+                header,
+            },
+            HistoryPageRead {
+                session_id,
+                before,
+                id,
+            },
+        ))
+    }
+
+    fn can_read_history(&self, session_id: SessionId) -> bool {
+        !self.awaiting_rebuild.contains(&session_id)
+            && !self.quarantined_sessions.contains(&session_id)
+            && self
+                .replays
+                .get(&session_id)
+                .is_none_or(|replay| matches!(replay.staged, crate::Staged::CatchUp(_)))
+    }
+
+    /// A rewind or cursor-zero replay invalidates reads against the old
+    /// window, even before the rebuilt projection is ready to show.
+    pub(crate) fn cancel_history_reads(&mut self, session_id: SessionId) {
+        let Some(held) = self.histories.get_mut(&session_id) else {
+            return;
+        };
+        held.page = None;
+        let had_page_read = held.page_read.take().is_some();
+        let cut_reads = std::mem::take(&mut held.cut_reads);
+        if let Some(state) = self.sessions.get_mut(&session_id) {
+            if had_page_read {
+                held.show_page_read(state);
+            }
+            for ((call_id, seq), _) in cut_reads {
+                show_cut_read(state, call_id, seq, CutState::Cut);
+            }
+        }
     }
 
     /// The newest history of `session_id` not loaded: the gap inside its
@@ -566,29 +779,37 @@ impl StateStore {
     /// answer dropped.
     pub fn apply_history_page(
         &mut self,
-        session_id: SessionId,
-        before: u64,
+        request: HistoryPageRead,
         page: Result<EventsPage, String>,
     ) -> bool {
-        let waiting = self
+        let HistoryPageRead {
+            session_id,
+            before,
+            id,
+        } = request;
+        let Some(state) = self
             .sessions
-            .get(&session_id)
-            .is_some_and(|state| state.history.loading == Some(before));
-        let Some(held) = self.histories.get_mut(&session_id).filter(|_| waiting) else {
+            .get_mut(&session_id)
+            .filter(|state| state.generation == id.generation)
+        else {
             return false;
         };
+        let Some(held) = self.histories.get_mut(&session_id) else {
+            return false;
+        };
+        if held.page_read != Some((before, ReadState::Loading(id))) {
+            return false;
+        }
         match page {
             Ok(page) => {
+                held.page_read = None;
                 held.add_page(before, page);
                 self.refold(session_id);
                 true
             }
             Err(error) => {
-                if let Some(state) = self.sessions.get_mut(&session_id) {
-                    state.history.loading = None;
-                    state.history.failed = Some(error);
-                    bump_history_row(state, before);
-                }
+                held.page_read = Some((before, ReadState::Failed(error)));
+                held.show_page_read(state);
                 false
             }
         }
@@ -602,41 +823,73 @@ impl StateStore {
         &mut self,
         session_id: SessionId,
         call_id: ToolCallId,
-    ) -> Option<EventReadParams> {
-        let state = self.sessions.get_mut(&session_id)?;
-        let tool = state.tools.get(&call_id)?;
-        let cut = tool.cut.as_ref()?;
-        if cut.state == CutState::Loading {
+    ) -> Option<(EventReadParams, CutResultRead)> {
+        if !self.can_read_history(session_id) {
             return None;
         }
-        let seq = cut.seq;
-        state.update_tool(call_id, |tool| {
-            if let Some(cut) = &mut tool.cut {
-                cut.state = CutState::Loading;
-            }
-        });
-        Some(EventReadParams {
-            session: session_id,
-            seq,
-        })
+        let held = self.histories.get_mut(&session_id)?;
+        let state = self.sessions.get_mut(&session_id)?;
+        let seq = state.tools.get(&call_id)?.cut.as_ref()?.seq;
+        let key = (call_id, seq);
+        if !held.cut.get(&seq).is_some_and(|(call, _)| *call == call_id)
+            || matches!(held.cut_reads.get(&key), Some(ReadState::Loading(_)))
+        {
+            return None;
+        }
+        let id = ReadId::next(&mut self.history_read_serial, state.generation);
+        held.cut_reads.insert(key, ReadState::Loading(id));
+        show_cut_read(state, call_id, seq, CutState::Loading);
+        Some((
+            EventReadParams {
+                session: session_id,
+                seq,
+            },
+            CutResultRead {
+                session_id,
+                call_id,
+                seq,
+                id,
+            },
+        ))
     }
 
     /// The answer to [`Self::request_cut_result`]: the whole result
     /// replaces the cut one and the history folds again, or the failure
-    /// shows on the call.
+    /// shows on the call. An answer nothing waits for any more is dropped.
     pub fn apply_cut_result(
         &mut self,
-        session_id: SessionId,
-        call_id: ToolCallId,
+        request: CutResultRead,
         read: Result<Option<StoredEvent>, String>,
     ) {
+        let CutResultRead {
+            session_id,
+            call_id,
+            seq,
+            id,
+        } = request;
+        let Some(state) = self
+            .sessions
+            .get_mut(&session_id)
+            .filter(|state| state.generation == id.generation)
+        else {
+            return;
+        };
+        let Some(held) = self.histories.get_mut(&session_id) else {
+            return;
+        };
+        let key = (call_id, seq);
+        if held.cut_reads.get(&key) != Some(&ReadState::Loading(id)) {
+            return;
+        }
         let whole = match read {
             Ok(Some(event))
-                if matches!(
-                    &event.payload,
-                    EventPayload::ToolCallTerminated { termination }
-                        if termination.tool_call_id == call_id
-                ) =>
+                if event.session_id == session_id
+                    && event.seq == seq
+                    && matches!(
+                        &event.payload,
+                        EventPayload::ToolCallTerminated { termination }
+                            if termination.tool_call_id == call_id
+                    ) =>
             {
                 Ok(event)
             }
@@ -645,19 +898,13 @@ impl StateStore {
         };
         match whole {
             Ok(event) => {
-                if let Some(held) = self.histories.get_mut(&session_id) {
-                    held.uncut(event);
-                    self.refold(session_id);
-                }
+                held.cut_reads.remove(&key);
+                held.uncut(event);
+                self.refold(session_id);
             }
             Err(error) => {
-                if let Some(state) = self.sessions.get_mut(&session_id) {
-                    state.update_tool(call_id, |tool| {
-                        if let Some(cut) = &mut tool.cut {
-                            cut.state = CutState::Failed(error);
-                        }
-                    });
-                }
+                show_cut_read(state, call_id, seq, CutState::Failed(error.clone()));
+                held.cut_reads.insert(key, ReadState::Failed(error));
             }
         }
     }
@@ -692,30 +939,15 @@ impl StateStore {
     }
 }
 
-/// Shows on the [`TranscriptItem::History`] row for `before` whether its
-/// read is in flight or failed, marked changed for a client that caches
-/// rows.
-fn bump_history_row(state: &mut SessionState, before: u64) {
-    for item in &mut state.transcript {
-        if let TranscriptItem::History {
-            before: row,
-            older,
-            version,
-            loading,
-            failed,
-            ..
-        } = item
-            && (*row == before || *older == Some(before))
+/// Shows the state of a read on the matching cut result, updating its row.
+fn show_cut_read(state: &mut SessionState, call_id: ToolCallId, seq: u64, read: CutState) {
+    state.update_tool(call_id, |tool| {
+        if let Some(cut) = &mut tool.cut
+            && cut.seq == seq
         {
-            *version = version.wrapping_add(1);
-            *loading = state
-                .history
-                .loading
-                .is_some_and(|reading| reading == *row || Some(reading) == *older);
-            failed.clone_from(&state.history.failed);
+            cut.state = read;
         }
-    }
-    state.version = state.version.wrapping_add(1);
+    });
 }
 
 #[cfg(test)]
