@@ -564,8 +564,30 @@ impl Engine {
         // and their summaries are in view (§3.2.2). An incomplete tree is
         // reported, never papered over with the pre-load cache (review L14).
         self.ensure_tree_loaded(id)?;
-        let known: HashSet<_> = self
+        let known = self.delegation_membership();
+        Ok(self
             .inner
+            .store
+            .tree_summaries(id)?
+            .into_iter()
+            .filter(|child| {
+                matches!(child.meta.origin, SessionOrigin::Delegated { parent_session_id, .. }
+                    if parent_session_id == id)
+                    && self.visible_tree_child(&child.meta, &known)
+            })
+            .map(|child| ChildSummary {
+                session_id: child.meta.session_id,
+                agent: child.meta.creation_selection.agent.clone(),
+                title: child.meta.title.clone(),
+                title_updated_seq: child.meta.title_updated_seq,
+                status: child.meta.status,
+                usage: child.usage,
+            })
+            .collect())
+    }
+
+    fn delegation_membership(&self) -> HashSet<(InvocationId, SessionId, SessionId)> {
+        self.inner
             .delegation_events
             .entries()
             .into_iter()
@@ -576,36 +598,17 @@ impl Engine {
                     entry.reservation.child_session_id,
                 )
             })
-            .collect();
-        Ok(self
-            .inner
-            .store
-            .tree_summaries(id)?
-            .into_iter()
-            .filter_map(|child| match child.meta.origin {
-                SessionOrigin::Delegated {
-                    parent_session_id,
-                    invocation_id,
-                    ..
-                } if parent_session_id == id
-                    && (known.contains(&(
-                        invocation_id,
-                        parent_session_id,
-                        child.meta.session_id,
-                    )) || self.is_acp_subagent_session(child.meta.session_id)) =>
-                {
-                    Some(ChildSummary {
-                        session_id: child.meta.session_id,
-                        agent: child.meta.creation_selection.agent.clone(),
-                        title: child.meta.title.clone(),
-                        title_updated_seq: child.meta.title_updated_seq,
-                        status: child.meta.status,
-                        usage: child.usage,
-                    })
-                }
-                _ => None,
-            })
-            .collect())
+            .collect()
+    }
+
+    fn visible_tree_child(
+        &self,
+        meta: &SessionMeta,
+        known: &HashSet<(InvocationId, SessionId, SessionId)>,
+    ) -> bool {
+        matches!(meta.origin, SessionOrigin::Delegated { parent_session_id, invocation_id, .. }
+            if known.contains(&(invocation_id, parent_session_id, meta.session_id))
+                || self.is_acp_subagent_session(meta.session_id))
     }
 
     /// Whether `session` is an ACP agent's own subagent, a child no
@@ -618,26 +621,46 @@ impl Engine {
     }
 
     pub fn tree(&self, id: SessionId) -> Result<cookie_agent_protocol::SessionTree, EngineError> {
-        // The load folded every log in the tree, so the summaries below never
-        // read one again, and a missing session fails there (tree-local C6).
         self.ensure_tree_loaded(id)?;
-        self.tree_summary(id)
+        let known = self.delegation_membership();
+        let mut metadata = HashMap::new();
+        let mut children: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
+        for summary in self.inner.store.tree_summaries(id)? {
+            let meta = summary.meta;
+            if let SessionOrigin::Delegated {
+                parent_session_id, ..
+            } = meta.origin
+            {
+                children
+                    .entry(parent_session_id)
+                    .or_default()
+                    .push(meta.session_id);
+            }
+            metadata.insert(meta.session_id, meta);
+        }
+        self.tree_summary(id, &mut metadata, &children, &known)
     }
 
     fn tree_summary(
         &self,
         id: SessionId,
+        metadata: &mut HashMap<SessionId, SessionMeta>,
+        children: &HashMap<SessionId, Vec<SessionId>>,
+        known: &HashSet<(InvocationId, SessionId, SessionId)>,
     ) -> Result<cookie_agent_protocol::SessionTree, EngineError> {
+        let meta = metadata.remove(&id).ok_or(SessionError::Missing(id))?;
+        let mut subtrees = Vec::new();
+        for &child in children.get(&id).into_iter().flatten() {
+            if metadata
+                .get(&child)
+                .is_some_and(|meta| self.visible_tree_child(meta, known))
+            {
+                subtrees.push(self.tree_summary(child, metadata, children, known)?);
+            }
+        }
         Ok(cookie_agent_protocol::SessionTree {
-            session: self
-                .inner
-                .store
-                .for_clients(self.inner.store.summary(id)?.meta),
-            children: self
-                .children(id)?
-                .into_iter()
-                .map(|child| self.tree_summary(child.session_id))
-                .collect::<Result<Vec<_>, _>>()?,
+            session: self.inner.store.for_clients(meta),
+            children: subtrees,
         })
     }
     /// Adopts `id` and resolves the work its adoption found interrupted.
@@ -1026,13 +1049,14 @@ impl Engine {
     ) -> std::io::Result<Option<HashSet<String>>> {
         let store = &self.inner.store;
         let projection = store.get(session).map_err(std::io::Error::other)?;
-        let mut pending = vec![root_id(&projection.meta.origin, session)];
+        let root = root_id(&projection.meta.origin, session);
+        let children = store.tree_child_ids(root).map_err(std::io::Error::other)?;
+        // All logs placed in the tree share its blob directory. Even a child
+        // with a missing parent can keep a blob reachable.
+        let members = std::iter::once(root).chain(children.into_values().flatten());
         let mut seen = HashSet::new();
         let mut references = HashSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
+        for id in members.filter(|id| seen.insert(*id)) {
             let projection = match store.get(id) {
                 Ok(projection) => projection,
                 Err(SessionError::Missing(_)) => continue,
@@ -1046,13 +1070,6 @@ impl Engine {
                 ..,
                 &mut references,
             )?;
-            pending.extend(
-                store
-                    .children(id)
-                    .map_err(std::io::Error::other)?
-                    .into_iter()
-                    .map(|summary| summary.session_id),
-            );
         }
         Ok(Some(references))
     }
@@ -1500,6 +1517,102 @@ mod tests {
             .to_string();
         assert!(made.ends_with(&format!(" · {suffix}")), "{made}");
         assert!(made.len() <= cookie_agent_protocol::SessionTitle::MAX_BYTES);
+    }
+
+    #[test]
+    fn artifact_tree_walk_refuses_an_unreadable_subagents_listing() {
+        use crate::runtime::tests::support::custom_fixture;
+
+        let (fixture, selection) = custom_fixture();
+        let engine = &fixture.engine;
+        let root = engine.create_session(selection).unwrap().session_id;
+        let store = &engine.inner.store;
+        store.persist_buffered_session(root).expect("publish root");
+        assert_eq!(
+            engine.tree_artifact_references(root).unwrap(),
+            Some(HashSet::new())
+        );
+
+        let subagents = store.resolve_dir(root).unwrap().join("subagents");
+        std::fs::write(&subagents, b"not a directory").expect("obstruct subagents listing");
+        assert!(
+            engine.tree_artifact_references(root).is_err(),
+            "failed enumeration must not make the tree appear empty to cleanup"
+        );
+    }
+
+    #[test]
+    fn artifact_tree_walk_keeps_sibling_references_and_defers_for_live_members() {
+        use crate::runtime::tests::support::{
+            create_buffered_delegated_child, create_buffered_delegated_descendant, custom_fixture,
+        };
+        use cookie_agent_protocol::{ClientRunId, EventPayload, RunId};
+
+        let (fixture, selection) = custom_fixture();
+        let engine = &fixture.engine;
+        let root = engine.create_session(selection.clone()).unwrap().session_id;
+        let child = create_buffered_delegated_child(engine, root);
+        let sibling = create_buffered_delegated_child(engine, root);
+        let nested = create_buffered_delegated_descendant(engine, root, sibling, 2);
+        let (reference, digest) = engine
+            .inner
+            .artifacts
+            .retain(nested, b"sibling output")
+            .unwrap();
+        let origin = EventOrigin::new("engine:test").unwrap();
+        engine
+            .append_direct(
+                nested,
+                None,
+                origin.clone(),
+                EventPayload::ProducerMessageAccepted {
+                    message_id: cookie_agent_protocol::ProducerMessageId::new_v7(),
+                    producer_owner: cookie_agent_protocol::ProducerOwner::Tool {
+                        tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+                    },
+                    mode: cookie_agent_protocol::ProducerDeliveryMode::Steer,
+                    idempotency_key: cookie_agent_protocol::ProducerIdempotencyKey::new("job")
+                        .unwrap(),
+                    description: cookie_agent_protocol::SafeDisplayText::new("Background job")
+                        .unwrap(),
+                    body: reference.uri.into(),
+                    reminder: None,
+                    agent_hop: None,
+                    retained_output: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            engine.tree_artifact_references(child).unwrap(),
+            Some(HashSet::from([digest]))
+        );
+
+        let live = create_buffered_delegated_descendant(engine, root, sibling, 2);
+        let projection = engine.inner.store.get(live).unwrap();
+        let EventPayload::SessionCreated {
+            creation_agent,
+            revisions,
+            ..
+        } = projection.log.events()[0].payload.clone()
+        else {
+            panic!("expected creation record");
+        };
+        engine
+            .append_direct(
+                live,
+                Some(RunId::new_v7()),
+                origin,
+                EventPayload::RunStarted {
+                    client_run_id: ClientRunId::new("live").unwrap(),
+                    selection,
+                    agent: creation_agent,
+                    revisions: Some(revisions),
+                    internal_agents: crate::test_support::internal_agent_definitions(),
+                    input_through_seq: 1,
+                },
+            )
+            .unwrap();
+        assert_eq!(engine.tree_artifact_references(child).unwrap(), None);
     }
 
     #[test]

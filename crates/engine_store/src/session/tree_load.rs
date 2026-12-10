@@ -10,6 +10,8 @@ pub struct TreeState {
     /// `Unloaded -> Loading -> (products applied + index durable) -> Loaded`:
     /// a stale fold, a failed pass or a rejected observer never sets this.
     pub(super) loaded: bool,
+    /// A discovery repair has not yet durably refreshed `index.json`.
+    pub(super) index_repair_pending: bool,
     /// Direct children keyed by parent session, covering the whole tree. Edges
     /// come from child `origin` metadata, not from directory nesting: every
     /// descendant of a root is filed one level under `<root>/subagents/`.
@@ -1200,7 +1202,9 @@ impl SessionStore {
                 eprintln!("subagent index for {root} names root session {id}; ignored");
                 continue;
             }
-            if self.cached_location(id) != Some(SessionLocation::Child { root }) {
+            if self.cached_location(id) != Some(SessionLocation::Child { root })
+                || !self.is_known(id)
+            {
                 // Fresh placement: prove the directory exists and agrees first.
                 let validated = self.validated_index_child(root, id);
                 if validated.is_none() {
@@ -1254,10 +1258,22 @@ impl SessionStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let state = trees.entry(root).or_default();
         if state.loaded {
-            return;
+            // Keep terminal runs for newly discovered foreign children so a
+            // later repair preserves them. Do not import runs of a known child
+            // from a stale index: a local revert may have removed them.
+            let known: HashSet<_> = state.children.values().flatten().copied().collect();
+            for (id, runs) in terminal_runs {
+                if !known.contains(&id) {
+                    let cached = state.terminal_runs.entry(id).or_default();
+                    for (run, status) in runs {
+                        cached.entry(run).or_insert(status);
+                    }
+                }
+            }
+        } else {
+            state.terminal_runs = terminal_runs;
+            state.stale_seeds.extend(stale_seeds);
         }
-        state.terminal_runs = terminal_runs;
-        state.stale_seeds.extend(stale_seeds);
         for (parent, id) in edges {
             let siblings = state.children.entry(parent).or_default();
             if !siblings.contains(&id) {

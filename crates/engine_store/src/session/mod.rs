@@ -3812,49 +3812,22 @@ impl SessionStore {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let located = {
-            let locations = self
-                .locations
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            locations
-                .iter()
-                .filter(|(_, location)| {
-                    matches!(location, SessionLocation::Child { root: parent } if *parent == root)
-                })
-                .map(|(id, _)| *id)
-                .collect::<Vec<_>>()
-        };
-        members.extend(located);
+        members.extend(self.located_children(root));
         members.sort_by_key(|id| id.to_string());
         members.dedup();
         members
     }
 
-    /// Direct children of `parent` inside tree `root`: recorded edges plus every
-    /// member whose origin names `parent`.
-    fn direct_children(&self, root: SessionId, parent: SessionId) -> Vec<SessionId> {
-        let mut children = self
-            .trees
+    fn located_children(&self, root: SessionId) -> Vec<SessionId> {
+        self.locations
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&root)
-            .and_then(|state| state.children.get(&parent).cloned())
-            .unwrap_or_default();
-        for id in self.tree_members(root) {
-            let filed_under = match self.cached_origin(id) {
-                Some(SessionOrigin::Delegated {
-                    parent_session_id, ..
-                }) => parent_session_id,
-                _ => root,
-            };
-            if filed_under == parent && !children.contains(&id) {
-                children.push(id);
-            }
-        }
-        children.sort_by_key(|id| id.to_string());
-        children.dedup();
-        children
+            .iter()
+            .filter(|(_, location)| {
+                matches!(location, SessionLocation::Child { root: parent } if *parent == root)
+            })
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Files a newly created session under its root: tree edge plus placement,
@@ -3893,25 +3866,48 @@ impl SessionStore {
         }
     }
 
-    /// Descendant session ids filed under `parent`, from the directory listing
-    /// only (non-uuid entries such as `index.json` are skipped).
-    fn child_dir_ids(&self, parent: SessionId) -> Vec<SessionId> {
-        let Ok(entries) = fs::read_dir(self.subagents_dir(parent)) else {
-            return Vec::new();
+    /// Best-effort listing for callers that do not use it as a reachability
+    /// snapshot (e.g. displaying the pre-load subagent count).
+    fn child_dir_ids(&self, root: SessionId) -> Vec<SessionId> {
+        self.scan_child_dirs(root, false).unwrap_or_default()
+    }
+
+    /// Descendant ids from the flat directory. A reachability snapshot must
+    /// distinguish "no children" from "could not enumerate the children".
+    fn scan_child_dirs(
+        &self,
+        root: SessionId,
+        strict: bool,
+    ) -> Result<Vec<SessionId>, SessionError> {
+        let dir = self.subagents_dir(root);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(source) if !strict || source.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Vec::new());
+            }
+            Err(source) => return Err(SessionError::Io { path: dir, source }),
         };
-        let mut ids = entries
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.path().is_dir())
-            .filter_map(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .parse::<SessionId>()
-                    .ok()
-            })
-            .collect::<Vec<_>>();
-        ids.sort_by_key(|id| id.to_string());
-        ids
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(source) if !strict || source.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(source) => return Err(SessionError::Io { path: dir, source }),
+            };
+            let Ok(id) = entry.file_name().to_string_lossy().parse::<SessionId>() else {
+                continue; // e.g. index.json or a staging file
+            };
+            let path = entry.path();
+            // Follow symlinks just as Path::is_dir did, but propagate errors.
+            match fs::metadata(&path) {
+                Ok(metadata) if metadata.is_dir() => ids.push(id),
+                Ok(_) => {}
+                Err(source) if !strict || source.kind() == std::io::ErrorKind::NotFound => {}
+                Err(source) => return Err(SessionError::Io { path, source }),
+            }
+        }
+        ids.sort_unstable();
+        Ok(ids)
     }
 
     /// Sweeps the per-child ownership locks an older build wrote.
@@ -3972,6 +3968,11 @@ impl SessionStore {
         // root run one at a time, so the later state is the one that lands.
         let gate = keyed_gate(&self.index_locks, root);
         let _rebuilding = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.persist_subagent_index_locked(root)
+    }
+
+    /// Rebuilds the index with this root's index gate already held.
+    fn persist_subagent_index_locked(&self, root: SessionId) -> Result<(), SessionError> {
         let cached = self
             .trees
             .lock()
@@ -4003,14 +4004,22 @@ impl SessionStore {
             })
             .collect::<Vec<_>>();
         let path = self.subagent_index_path(root);
-        if children.is_empty() && !path.is_file() {
-            return Ok(());
+        if !children.is_empty() || path.is_file() {
+            let index = SubagentIndex {
+                version: SUBAGENT_INDEX_VERSION,
+                children,
+            };
+            write_index_json(&path, &index)?;
         }
-        let index = SubagentIndex {
-            version: SUBAGENT_INDEX_VERSION,
-            children,
-        };
-        write_index_json(&path, &index)
+        if let Some(state) = self
+            .trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(&root)
+        {
+            state.index_repair_pending = false;
+        }
+        Ok(())
     }
 
     /// Remembers a terminal run status for the delegation registry cache, then
@@ -4196,45 +4205,107 @@ impl SessionStore {
         Ok(self.resident_log(id)?.1)
     }
 
-    /// Every direct child of `parent`, resolved from *placement* rather than by
-    /// scanning every resident projection: seeded tree state + location cache,
-    /// then a `subagents/` directory scan that adopts children no cache
-    /// mentions from their `metadata` cache alone (§3.4). No child event log is
-    /// read here — children of a cold tree report their persisted status.
-    ///
-    /// Fails when the tree itself could not be completed: a listing built from
-    /// the pre-load cache would silently report a stale tree, so the caller gets
-    /// the load error instead (review L14). A missing or stale `index.json` is
-    /// not such a failure — the directory scan recovers it (§3.4).
+    /// Every direct child of `parent`, resolved by placement, preferring live
+    /// summaries to disk caches. Fails if the tree itself cannot be completed;
+    /// a missing index is recoverable (§3.4).
     pub fn children(&self, parent: SessionId) -> Result<Vec<ChildSummary>, SessionError> {
-        // Listing a tree is a use of it: make sure it is complete first (§3.2.2).
-        self.ensure_tree_for(parent)?;
-        Ok(self
-            .child_ids(parent)?
+        let mut children = self.tree_child_ids(parent)?;
+        Ok(children
+            .remove(&parent)
+            .unwrap_or_default()
             .into_iter()
             .filter_map(|id| self.child_summary(id))
             .collect())
     }
 
-    /// Direct child ids of `parent`, resolved from placement: seeded tree state
-    /// and location cache first, then a scan of the tree directory that adopts
-    /// filed children no cache mentions from their `metadata` alone.
-    fn child_ids(&self, parent: SessionId) -> Result<Vec<SessionId>, SessionError> {
-        let root = self.root_of(parent)?;
-        // Only this tree's own cache: listing children never reads another
-        // tree's index (tree-local sessions, T1).
+    /// Takes one membership snapshot of the tree containing `id`, bucketed by
+    /// parent. Includes live, not-yet-published children. Walkers can reuse it
+    /// without rescanning the flat `subagents/` directory at each node.
+    pub fn tree_child_ids(
+        &self,
+        id: SessionId,
+    ) -> Result<HashMap<SessionId, Vec<SessionId>>, SessionError> {
+        self.ensure_tree_for(id)?;
+        let root = self.root_of(id)?;
+        self.discover_filed_children(root)?;
+        let mut children = self
+            .trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&root)
+            .map(|state| state.children.clone())
+            .unwrap_or_default();
+        // Placement plus origin also covers children seeded from a foreign
+        // owner's new index after our local tree load finished.
+        for id in self.located_children(root) {
+            let parent = match self.cached_origin(id) {
+                Some(SessionOrigin::Delegated {
+                    parent_session_id, ..
+                }) => parent_session_id,
+                Some(_) => root,
+                None => continue,
+            };
+            children.entry(parent).or_default().push(id);
+        }
+        for siblings in children.values_mut() {
+            siblings.sort_unstable();
+            siblings.dedup();
+            siblings.retain(|id| self.is_known(*id));
+        }
+        Ok(children)
+    }
+
+    /// Discover children published since the bulk load (including by another
+    /// process). Check membership against the entire root, not just the bucket
+    /// being listed. The settled path doesn't reopen metadata or the index.
+    fn discover_filed_children(&self, root: SessionId) -> Result<(), SessionError> {
+        let filed = self.scan_child_dirs(root, true)?;
+        let known = |id| {
+            self.cached_location(id) == Some(SessionLocation::Child { root }) && self.is_known(id)
+        };
+        let index_missing = || !filed.is_empty() && !self.subagent_index_path(root).is_file();
+        let index_state = || {
+            self.trees
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&root)
+                .map(|state| (state.loaded, state.index_repair_pending))
+                .unwrap_or_default()
+        };
+        if filed.iter().copied().all(known) && !index_missing() && index_state() == (true, false) {
+            return Ok(());
+        }
+
+        // Serialize discovery with index writers. Seed first so a new child
+        // that another owner already indexed does not cause a local rewrite.
+        let gate = keyed_gate(&self.index_locks, root);
+        let _repair = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.seed_tree_from_index(root);
-        let mut children = self.direct_children(root, parent);
-        for id in self.child_dir_ids(root) {
-            if children.contains(&id) {
-                continue;
-            }
-            if self.adopt_filed_child(root, id)? == Some(parent) {
-                children.push(id);
+        for id in filed.iter().copied() {
+            if !known(id) {
+                // Do not report a partial tree when reachability callers need
+                // to know about a filed member whose metadata cannot be read.
+                self.adopt_filed_child(root, id)?;
             }
         }
-        children.sort_by_key(|id| id.to_string());
-        Ok(children)
+        if index_missing() {
+            self.mark_index_repair_pending(root);
+        }
+        if index_state().1 {
+            // Keep pending set on error, so the next walk retries even though
+            // the new children are already known in memory.
+            self.persist_subagent_index_locked(root)?;
+        }
+        Ok(())
+    }
+
+    fn mark_index_repair_pending(&self, root: SessionId) {
+        self.trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(root)
+            .or_default()
+            .index_repair_pending = true;
     }
 
     /// Whether `id` is a root of this store — by cached placement or by the
@@ -4279,26 +4350,28 @@ impl SessionStore {
         Some(meta)
     }
 
-    /// Adopts a child that is present on disk but missing from the caches (e.g.
-    /// a crash between the directory publish and the `index.json` refresh), and
-    /// reports the parent its origin names.
-    fn adopt_filed_child(
-        &self,
-        root: SessionId,
-        id: SessionId,
-    ) -> Result<Option<SessionId>, SessionError> {
+    /// Adopts a child published before its index entry (e.g. after a crash).
+    /// The caller batches durable repair for all discoveries in the root.
+    fn adopt_filed_child(&self, root: SessionId, id: SessionId) -> Result<(), SessionError> {
         let dir = self.path_for(SessionLocation::Child { root }, id);
         let meta = match self.read_meta(id, &dir) {
             Ok(meta) => meta,
             Err(SessionError::Io { source, .. })
                 if source.kind() == std::io::ErrorKind::NotFound =>
             {
-                return Ok(None);
+                // No metadata yet: ignore an empty publication scaffold, but
+                // do not hide a file whose events may already retain artifacts.
+                let path = dir.join(EVENTS_FILE);
+                return match fs::metadata(&path) {
+                    Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(source) => Err(SessionError::Io { path, source }),
+                    Ok(_) => Err(SessionError::Io {
+                        path: meta_path(&dir),
+                        source,
+                    }),
+                };
             }
-            Err(error) => {
-                eprintln!("subagent {id} of {root} skipped: {error}");
-                return Ok(None);
-            }
+            Err(error) => return Err(error),
         };
         let parent = match meta.origin {
             SessionOrigin::Delegated {
@@ -4306,6 +4379,9 @@ impl SessionStore {
             } => parent_session_id,
             _ => root,
         };
+        // Mark this before installing membership: another reader seeing the
+        // child in memory must also see that its repair has not completed.
+        self.mark_index_repair_pending(root);
         self.record_location(id, SessionLocation::Child { root });
         self.cache_summary(
             id,
@@ -4316,8 +4392,7 @@ impl SessionStore {
             },
         );
         self.record_child_edge(root, parent, id);
-        self.persist_subagent_index(root)?;
-        Ok(Some(parent))
+        Ok(())
     }
 
     /// Metadata for a tree member without rebuilding its log.
@@ -4357,49 +4432,41 @@ impl SessionStore {
     }
 
     pub fn tree(&self, id: SessionId) -> Result<SessionTree, SessionError> {
-        self.ensure_tree_for(id)?;
-        // Assembly walks placement edges, so it costs one metadata cache read per
-        // tree member instead of a rebuild of every resident session's log.
-        let root = self.get(id)?;
+        let children = self.tree_child_ids(id)?;
         let mut metadata = HashMap::new();
-        let mut children = HashMap::<SessionId, Vec<SessionId>>::new();
-        metadata.insert(id, root.metadata());
-        let mut queue = self.child_ids(id)?;
-        if !queue.is_empty() {
-            children.insert(id, queue.clone());
-        }
+        metadata.insert(id, self.get(id)?.metadata());
+        let mut queue = children.get(&id).cloned().unwrap_or_default();
         while let Some(current) = queue.pop() {
             if metadata.contains_key(&current) {
                 continue;
             }
             metadata.insert(current, self.summary_meta(current)?);
-            let descendants = self.child_ids(current)?;
-            if !descendants.is_empty() {
-                children.insert(current, descendants.clone());
+            if let Some(descendants) = children.get(&current) {
                 queue.extend(descendants);
             }
         }
 
         fn build_tree(
             id: SessionId,
-            metadata: &HashMap<SessionId, SessionMeta>,
+            metadata: &mut HashMap<SessionId, SessionMeta>,
             children: &HashMap<SessionId, Vec<SessionId>>,
         ) -> Result<SessionTree, SessionError> {
+            let session = metadata.remove(&id).ok_or(SessionError::Missing(id))?;
+            let mut subtrees = Vec::new();
+            for &child in children.get(&id).into_iter().flatten() {
+                // Consume each member once, even if stale edges name it twice
+                // or form a cycle.
+                if metadata.contains_key(&child) {
+                    subtrees.push(build_tree(child, metadata, children)?);
+                }
+            }
             Ok(SessionTree {
-                session: metadata
-                    .get(&id)
-                    .cloned()
-                    .ok_or(SessionError::Missing(id))?,
-                children: children
-                    .get(&id)
-                    .into_iter()
-                    .flatten()
-                    .map(|child| build_tree(*child, metadata, children))
-                    .collect::<Result<Vec<_>, _>>()?,
+                session,
+                children: subtrees,
             })
         }
 
-        build_tree(id, &metadata, &children)
+        build_tree(id, &mut metadata, &children)
     }
 
     pub fn release_ownership(&self) {

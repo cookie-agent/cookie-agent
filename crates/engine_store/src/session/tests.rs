@@ -2419,6 +2419,147 @@ fn fork_placement_follows_the_source_tree() {
     assert!(root_dir.join(SUBAGENTS_DIR).join("index.json").is_file());
 }
 
+#[test]
+fn settled_recursive_children_does_not_rewrite_the_index() {
+    let temporary = private_tempdir();
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("store");
+    let root = persist_test_session(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let grandchild = persist_test_session_with_origin(&store, delegated_origin(root, child, 2));
+    let sibling = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let buffered = create_buffered_child(&store, root);
+    store.load_tree(root).expect("warm the tree");
+
+    let index_path = store.subagent_index_path(root);
+    let mut original = fs::read(&index_path).expect("published index");
+    // Even an otherwise identical atomic rewrite would remove the whitespace.
+    original.extend_from_slice(b"\n \n");
+    fs::write(&index_path, &original).expect("mark the index");
+
+    let mut pending = vec![root];
+    let mut visited = HashSet::new();
+    while let Some(parent) = pending.pop() {
+        assert!(visited.insert(parent));
+        pending.extend(
+            store
+                .children(parent)
+                .expect("direct children")
+                .into_iter()
+                .map(|child| child.session_id),
+        );
+    }
+    assert_eq!(
+        visited,
+        HashSet::from([root, child, grandchild, sibling, buffered])
+    );
+    assert_eq!(fs::read(&index_path).expect("settled index"), original);
+}
+
+#[test]
+fn tree_snapshot_skips_cycles_in_cached_edges() {
+    let temporary = private_tempdir();
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("store");
+    let root = persist_test_session(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let nested = persist_test_session_with_origin(&store, delegated_origin(root, child, 2));
+    store.load_tree(root).expect("warm the tree");
+    store.record_child_edge(root, nested, child);
+
+    let tree = store
+        .tree(root)
+        .expect("cyclic edge does not revisit the child");
+    assert_eq!(tree.children[0].session.session_id, child);
+    assert_eq!(tree.children[0].children[0].session.session_id, nested);
+    assert!(tree.children[0].children[0].children.is_empty());
+}
+
+#[test]
+fn loaded_reader_discovers_foreign_children_and_repairs_missing_entries() {
+    let temporary = private_tempdir();
+    let owner = SessionStore::open(temporary.path(), temporary.path()).expect("owner");
+    let root = persist_test_session(&owner);
+    let first = persist_test_session_with_origin(&owner, delegated_origin(root, root, 1));
+    let index_path = owner.subagent_index_path(root);
+    let observer = SessionStore::open(temporary.path(), temporary.path()).expect("observer");
+    observer
+        .load_tree(root)
+        .expect("observer loads the initial tree");
+
+    let second = persist_test_session_with_origin(&owner, delegated_origin(root, root, 1));
+    let run = owner
+        .get(second)
+        .unwrap()
+        .log
+        .events()
+        .into_iter()
+        .find_map(|event| event.run_id)
+        .expect("second child's run");
+    owner
+        .append(
+            second,
+            Some(run),
+            test_origin(),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
+        )
+        .expect("publish the terminal status");
+    let mut published = fs::read(&index_path).expect("owner's updated index");
+    published.push(b'\n');
+    fs::write(&index_path, &published).expect("mark the owner's index");
+    assert_eq!(
+        observer.tree_child_ids(root).unwrap()[&root],
+        vec![first, second]
+    );
+    assert_eq!(
+        fs::read(&index_path).unwrap(),
+        published,
+        "the owner already indexed it"
+    );
+
+    // Model a crash after publishing two directories, but before the owner's
+    // index refresh. The observer has already completed its own bulk load.
+    let third = persist_test_session_with_origin(&owner, delegated_origin(root, root, 1));
+    let nested = persist_test_session_with_origin(&owner, delegated_origin(root, third, 2));
+    // Force the first index replacement to fail. Retrying must not skip the
+    // write just because in-memory discovery succeeded and an index exists.
+    fs::remove_file(&index_path).expect("clear the index path");
+    create_private_test_dir_all(&index_path);
+    assert!(observer.tree_child_ids(root).is_err());
+    fs::remove_dir(&index_path).expect("unblock index replacement");
+    fs::write(&index_path, &published).expect("restore the pre-publication index");
+    let members = observer
+        .tree_child_ids(root)
+        .expect("discover unindexed directories");
+    assert_eq!(members[&root], vec![first, second, third]);
+    assert_eq!(members[&third], vec![nested]);
+    assert_eq!(
+        observer.log_open_count(nested),
+        0,
+        "discovery used the metadata cache"
+    );
+    let indexed = || {
+        let index = observer.read_subagent_index(root).expect("repaired index");
+        let second_entry = index
+            .children
+            .iter()
+            .find(|entry| entry.summary.meta.session_id == second)
+            .expect("indexed foreign child");
+        assert_eq!(
+            second_entry.terminal_runs[&run.to_string()],
+            SessionStatus::Completed
+        );
+        index
+            .children
+            .into_iter()
+            .map(|child| child.summary.meta.session_id)
+            .collect::<HashSet<_>>()
+    };
+    assert_eq!(indexed(), HashSet::from([first, second, third, nested]));
+
+    fs::remove_file(&index_path).expect("lose the index after discovery");
+    assert_eq!(observer.tree_child_ids(root).unwrap(), members);
+    assert_eq!(indexed(), HashSet::from([first, second, third, nested]));
+}
+
 /// §8.2 #12: `subagents/index.json` is a cache. Corrupt or missing content
 /// never fails a startup, and placement discovery rebuilds it.
 #[test]
