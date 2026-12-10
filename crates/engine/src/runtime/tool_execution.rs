@@ -6,8 +6,9 @@ use std::{
 use cookie_agent_protocol::{
     AcpToolSearch, ApprovalConstraints, ApprovalId, ApprovalRequest, ApprovalTrigger,
     ExtensionToolBeforeCallAction, ExtensionToolBeforeCallParams, Open, OperationFingerprint,
-    PersistedToolResult as ToolResult, PluginDiagnosticKind, PreparedOperationIdentity, RunId,
-    RuntimeId, SessionId, Sha256Digest, ToolIdentity, ToolPresentation, ToolSource,
+    PermissionRuleKey, PersistedToolResult as ToolResult, PluginDiagnosticKind,
+    PreparedOperationIdentity, RunId, RuntimeId, SessionId, Sha256Digest, ToolIdentity,
+    ToolPresentation, ToolSource,
 };
 use cookie_agent_runtime_api::ProvidedToolSource;
 use futures_util::FutureExt as _;
@@ -27,7 +28,10 @@ use crate::{
     ToolPreparationContext, ToolProgress, ToolProvider,
     deferred_tools::{DeferralMode, TOOL_CALL, TOOL_SEARCH},
     events::OutputHub,
-    permissions::{MergedRules, PermissionDecision, PermissionPipeline, PermissionScope},
+    permissions::{
+        MergedRules, PermissionDecision, PermissionPipeline, PermissionScope,
+        UNSCOPED_PERMISSION_RESOURCE_DISPLAY, matching_permission_suggestions,
+    },
     policy::FrozenRunPolicy,
     runtimes::{ComposedTool, Composition, SourcedProvider, compose},
 };
@@ -203,6 +207,57 @@ impl Engine {
         })))
     }
 
+    /// Presets are offered only when the prepared permission check identifies
+    /// one concrete access in the tool's own scope. A raw model argument,
+    /// display label or name-only trace cannot establish that match.
+    fn suggested_session_rules(
+        &self,
+        active: &ActiveRun,
+        prepared_call: &PreparedToolCall,
+        permission: &PermissionDecision,
+    ) -> Vec<PermissionRuleKey> {
+        let Ok(prepared) = &prepared_call.prepared else {
+            return Vec::new();
+        };
+        let (Some(origin), [evaluation], [Some(_)]) = (
+            prepared_call.origin(),
+            permission.evaluations.as_slice(),
+            prepared.policy_labels(),
+        ) else {
+            return Vec::new();
+        };
+        if active.policy.acp_agent().is_some()
+            || !prepared_call.has_approval_rule_scope()
+            || evaluation.trace.normalized_resource == UNSCOPED_PERMISSION_RESOURCE_DISPLAY
+        {
+            return Vec::new();
+        }
+        let Ok(session) = self.inner.store.get(active.session) else {
+            return Vec::new();
+        };
+        let runtime = origin
+            .runtime()
+            .and_then(|runtime| RuntimeId::new(runtime.id()).ok());
+        if runtime.is_none() && evaluation.trace.action.takes_runtime_selector() {
+            return Vec::new();
+        }
+        let mut keys = Vec::new();
+        for mut key in matching_permission_suggestions(
+            &session.permission_overlay.suggestions,
+            &evaluation.trace.action,
+            Some(&evaluation.trace.normalized_resource),
+            PermissionScope::of(origin),
+        ) {
+            // A bare suggestion can match on any runtime. Persist only on
+            // the request's actual runtime and deduplicate after binding it.
+            key.runtime.clone_from(&runtime);
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+
     pub(super) async fn resolve_tool_permission(
         &self,
         active: &ActiveRun,
@@ -237,6 +292,11 @@ impl Engine {
                         // The user's window, `[approval].timeout_ms`, starts
                         // when the call escalates to them.
                         expires_at: None,
+                        suggested_session_rules: self.suggested_session_rules(
+                            active,
+                            prepared_call,
+                            permission,
+                        ),
                     },
                 )
                 .map_err(|error| ToolFailure {
@@ -254,15 +314,7 @@ impl Engine {
                         ApprovalToolInput {
                             tool_call_id: prepared_call.call.id,
                             origin: prepared_call.origin(),
-                            reviewed_read: prepared_call.interception.as_ref().and_then(
-                                |context| {
-                                    super::approval::temporary::ReadTarget::of(
-                                        prepared,
-                                        prepared_call.origin(),
-                                        &context.tool,
-                                    )
-                                },
-                            ),
+                            allow_reviewer_rule: prepared_call.has_approval_rule_scope(),
                         },
                     )
                     .await

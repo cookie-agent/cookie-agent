@@ -101,6 +101,7 @@ fn edit_approval(session_id: SessionId) -> ApprovalState {
             },
         }],
         ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: false,
             cancellable: true,

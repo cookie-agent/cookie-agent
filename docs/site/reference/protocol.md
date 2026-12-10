@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.2.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.3.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.2.0",
+    "protocol_version": "3.3.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.2.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.3.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -268,9 +268,10 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.rename` | `session`, client rename ID, set/clear/reset change | Session metadata and client ID |
 | `session.project.set` | `session` (a root session), required nullable `project` | The session's metadata; it moved into the project, or out of any with `null` (see [Projects](#projects)) |
 | `session.agent_option.set` | `session`, `option_id`, `value` | The session's ACP agent options after the change; `session/set_config_option` (or `session/set_mode` for an agent that offers modes but no mode option) with the agent, resuming its ACP session when it is not live (see [ACP agents](#acp-agents)) |
-| `session.permission.get` | `session` | Effective permissions per action and the tree's current mode |
+| `session.permission.get` | `session` | Effective permissions per action, the tree's current mode, and configured suggestions |
 | `session.permission.set` | `session`, action, optional `runtime` selector (refused on `message`, as in agent documents), wildcard pattern, effect | Effective permissions after the overlay change |
 | `session.permission.clear` | `session`, action, optional `runtime` selector, wildcard pattern | Effective permissions after the overlay change |
+| `session.permission.suggestions.set` | `session`, `suggestions` (whole list, up to 64) | As `session.permission.get`; changes suggestions only |
 | `session.permission.preview` | Run selection, optional overlay `rules` | Effective permissions a session created with them would have; creates nothing |
 | `session.tools.get` | `session`; since 1.82.0 | The session's tool `groups`, one per group per runtime, and its `skills`, each with its state and the layer that decided it, and the session's own `exposure` (see [Tool groups and skills](#tool-groups-and-skills)) |
 | `session.tools.set` | `session`, `exposure` (the session's choices, whole; exact selectors and skill names only); since 1.82.0 | As `session.tools.get`, afterwards |
@@ -404,7 +405,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `event.read` | `session`, `seq` (since 1.59.0) | The stored `event` at `seq`, whole, or `null` |
 | `event.unsubscribe` | `session` | Whether this connection had a live tail for it |
 | `approval.list` | `session` (a root session), optional status | Approval records and tree grants |
-| `approval.respond` | Approval identity/revision/fingerprint, client ID, decision, optional rejection feedback | Updated approval record |
+| `approval.respond` | Approval identity/revision/fingerprint, client ID, decision, optional rejection feedback or `session_rule` on an eligible `approve_once` | Updated approval record |
 | `elicitation.respond` | `session`, `elicitation_id`, `action` (`accept`, `decline`, or `cancel`), and `content`, the form's values by field name, for `accept` of a form | Empty object, once the answer is handed to the agent; `elicitation_not_pending` or `elicitation_answer_invalid` otherwise (see [Questions](#questions)) |
 | `mcp.server.list` | Empty object | Every MCP server the daemon and its runtimes host: its `runtime_id`, `workspace`, `name`, `source`, `definition`, `state`, `tool_count`, `server_tools` (since 1.36.0), and `message` (see [MCP servers](#mcp-servers)) |
 | `mcp.server.create` | `name`, `definition`, optional `runtime` (since 1.37.0) | The new server as `mcp.server.list` reports it |
@@ -2370,6 +2371,17 @@ them. `session.permission.preview { selection, rules }` returns the effective
 permissions such a session would have, computed from the selection's frozen
 agent policy exactly as `session.permission.get` computes them for a live
 session.
+
+Since 3.3.0, effective rules authored by the approval agent have source
+`approval_agent` and `reviewer: { approval_id, reason }`. Clearing such a rule
+uses the same `session.permission.clear` as an owner session rule. Suggestion
+presets are `{ key: { action, runtime?, resource }, enabled }`. A request with
+matching presets carries `constraints.suggested_session_rules` in order, the
+narrowest first, fixed to the request's machine where applicable. Pass
+`session_rule: { action, runtime?, resource }` with an eligible `approve_once`
+to save the chosen allow rule atomically with the response. The action and
+resource may differ from the pending call; the rule may not change machine
+scope. A rejected, stale, or invalid response does not save a rule.
 
 ### Tool groups and skills
 

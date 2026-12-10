@@ -309,30 +309,122 @@ impl PermissionRule {
     }
 }
 
+/// The action, machine selector and resource that identify a session rule.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct PermissionRuleKey {
+    pub action: PermissionAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<RuntimeId>,
+    pub resource: WildcardPattern,
+}
+
+impl PermissionRuleKey {
+    #[must_use]
+    pub fn with_effect(&self, effect: PermissionEffect) -> PermissionRule {
+        PermissionRule {
+            action: self.action.clone(),
+            runtime: self.runtime.clone(),
+            resource: self.resource.clone(),
+            effect,
+        }
+    }
+
+    #[must_use]
+    pub fn identifies(&self, rule: &PermissionRule) -> bool {
+        self.action == rule.action && self.runtime == rule.runtime && self.resource == rule.resource
+    }
+
+    fn identity(&self) -> (&str, Option<&str>, &str) {
+        (
+            self.action.as_str(),
+            self.runtime.as_ref().map(RuntimeId::as_str),
+            self.resource.as_str(),
+        )
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ReviewerPermissionAttribution {
+    pub approval_id: crate::ApprovalId,
+    #[schemars(length(min = 1, max = 300))]
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ReviewerPermissionRule {
+    pub key: PermissionRuleKey,
+    pub attribution: ReviewerPermissionAttribution,
+}
+
+/// Offers an allow rule during approvals. This is not a permission rule.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct PermissionRuleSuggestion {
+    pub key: PermissionRuleKey,
+    pub enabled: bool,
+}
+
 #[derive(Clone, Debug, Eq, JsonSchema, PartialEq, Serialize)]
 pub struct SessionPermissionOverlay {
     #[schemars(length(max = 256))]
     pub rules: Vec<PermissionRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 256))]
+    pub reviewer_rules: Vec<ReviewerPermissionRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64))]
+    pub suggestions: Vec<PermissionRuleSuggestion>,
 }
 
 impl SessionPermissionOverlay {
     #[must_use]
     pub const fn empty() -> Self {
-        Self { rules: Vec::new() }
+        Self {
+            rules: Vec::new(),
+            reviewer_rules: Vec::new(),
+            suggestions: Vec::new(),
+        }
     }
 
     pub fn validate(&self) -> Result<(), AgentSchemaError> {
-        if self.rules.len() > 256 {
+        if self.rules.len().saturating_add(self.reviewer_rules.len()) > 256 {
             return Err(AgentSchemaError::InvalidListBounds);
         }
         let mut keys = BTreeSet::new();
         if !self.rules.iter().all(|rule| {
             keys.insert((
-                rule.action.clone(),
-                rule.runtime.clone(),
-                rule.resource.as_str().to_owned(),
+                rule.action.as_str(),
+                rule.runtime.as_ref().map(RuntimeId::as_str),
+                rule.resource.as_str(),
             ))
+        }) || !self
+            .reviewer_rules
+            .iter()
+            .all(|rule| keys.insert(rule.key.identity()))
+        {
+            return Err(AgentSchemaError::DuplicatePermissionRule);
+        }
+        if self.reviewer_rules.iter().any(|rule| {
+            let reason = &rule.attribution.reason;
+            reason.trim().is_empty()
+                || reason.chars().any(char::is_control)
+                || reason.chars().count() > crate::MAX_APPROVAL_RATIONALE_CHARS
         }) {
+            return Err(AgentSchemaError::InvalidPermissionAttribution);
+        }
+        Self::validate_suggestions(&self.suggestions)
+    }
+
+    pub fn validate_suggestions(
+        suggestions: &[PermissionRuleSuggestion],
+    ) -> Result<(), AgentSchemaError> {
+        if suggestions.len() > 64 {
+            return Err(AgentSchemaError::InvalidListBounds);
+        }
+        let mut keys = BTreeSet::new();
+        if !suggestions
+            .iter()
+            .all(|suggestion| keys.insert(suggestion.key.identity()))
+        {
             return Err(AgentSchemaError::DuplicatePermissionRule);
         }
         Ok(())
@@ -353,9 +445,20 @@ impl<'de> Deserialize<'de> for SessionPermissionOverlay {
         #[derive(Deserialize)]
         struct Wire {
             rules: Vec<PermissionRule>,
+            #[serde(default)]
+            reviewer_rules: Vec<ReviewerPermissionRule>,
+            #[serde(default)]
+            suggestions: Vec<PermissionRuleSuggestion>,
         }
+        let Wire {
+            rules,
+            reviewer_rules,
+            suggestions,
+        } = Wire::deserialize(deserializer)?;
         let value = Self {
-            rules: Wire::deserialize(deserializer)?.rules,
+            rules,
+            reviewer_rules,
+            suggestions,
         };
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)
@@ -982,6 +1085,7 @@ pub enum AgentSchemaError {
     InvalidPrompt,
     InvalidListBounds,
     DuplicatePermissionRule,
+    InvalidPermissionAttribution,
     DuplicateFallbackModel,
     InvalidModelBinding,
     InvalidSuffixStart,
@@ -990,7 +1094,7 @@ pub enum AgentSchemaError {
 }
 impl fmt::Display for AgentSchemaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self{Self::InvalidDelegationTargets=>"delegation targets must be a nonempty, strictly sorted unique list of at most 256 IDs",Self::InvalidDescription=>"agent description must be nonblank, control-free, and 1..=512 bytes",Self::InvalidPreset=>"agent preset must use lowercase alphanumeric segments separated by hyphens and contain at most 64 bytes",Self::InvalidPrompt=>"composed prompt must be nonblank and at most 128 KiB",Self::InvalidListBounds=>"agent list exceeds bounds or frozen fallback is empty",Self::DuplicatePermissionRule=>"session permission overlay rules must be unique by action and resource",Self::DuplicateFallbackModel=>"fallback chains may contain each model key at most once",Self::InvalidModelBinding=>"agent snapshot contains an invalid frozen model binding",Self::InvalidSuffixStart=>"selected_suffix_start must index the frozen fallback chain",Self::SelectionMismatch=>"run selection does not match the snapshot agent and selected fallback start",Self::InvalidRootRunnable=>"runnable_as_root contradicts enabled mode or fallback state"})
+        f.write_str(match self{Self::InvalidDelegationTargets=>"delegation targets must be a nonempty, strictly sorted unique list of at most 256 IDs",Self::InvalidDescription=>"agent description must be nonblank, control-free, and 1..=512 bytes",Self::InvalidPreset=>"agent preset must use lowercase alphanumeric segments separated by hyphens and contain at most 64 bytes",Self::InvalidPrompt=>"composed prompt must be nonblank and at most 128 KiB",Self::InvalidListBounds=>"agent list exceeds bounds or frozen fallback is empty",Self::DuplicatePermissionRule=>"session permission overlay rules must be unique by action, runtime and resource",Self::InvalidPermissionAttribution=>"reviewer permission rule needs a nonblank, control-free reason of at most 300 characters",Self::DuplicateFallbackModel=>"fallback chains may contain each model key at most once",Self::InvalidModelBinding=>"agent snapshot contains an invalid frozen model binding",Self::InvalidSuffixStart=>"selected_suffix_start must index the frozen fallback chain",Self::SelectionMismatch=>"run selection does not match the snapshot agent and selected fallback start",Self::InvalidRootRunnable=>"runnable_as_root contradicts enabled mode or fallback state"})
     }
 }
 impl std::error::Error for AgentSchemaError {}

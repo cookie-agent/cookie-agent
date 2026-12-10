@@ -15,7 +15,10 @@ use crate::{
 };
 
 fn session(rules: Vec<PermissionRule>) -> SessionPermissionOverlay {
-    SessionPermissionOverlay { rules }
+    SessionPermissionOverlay {
+        rules,
+        ..SessionPermissionOverlay::empty()
+    }
 }
 
 fn allow(action: PermissionAction, pattern: &str) -> PermissionRule {

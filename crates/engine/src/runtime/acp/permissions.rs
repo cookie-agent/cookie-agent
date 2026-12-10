@@ -582,6 +582,7 @@ impl Engine {
                 cancellable: true,
                 // The user's window starts at the escalation.
                 expires_at: None,
+                suggested_session_rules: Vec::new(),
             },
         ) {
             Ok(approval) => approval.with_agent_options(agent_options(&request.options)),
@@ -598,7 +599,7 @@ impl Engine {
                 executor,
                 true,
                 crate::runtime::approval::flow::ApprovalToolInput {
-                    reviewed_read: None,
+                    allow_reviewer_rule: false,
                     tool_call_id,
                     origin: None,
                 },
@@ -647,6 +648,7 @@ impl Engine {
                 allow_tree_grant: false,
                 cancellable: true,
                 expires_at: None,
+                suggested_session_rules: Vec::new(),
             },
         )
         .map(|request| request.with_agent_options(agent_options(options))) else {
@@ -663,7 +665,7 @@ impl Engine {
                 executor,
                 true,
                 crate::runtime::approval::flow::ApprovalToolInput {
-                    reviewed_read: None,
+                    allow_reviewer_rule: false,
                     tool_call_id: prepared.call.id,
                     origin: prepared.origin(),
                 },

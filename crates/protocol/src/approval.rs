@@ -397,6 +397,11 @@ pub struct ApprovalConstraints {
     #[serde(deserialize_with = "crate::deserialize_required_option")]
     #[schemars(with = "crate::NullableSchema<Timestamp>", required)]
     pub expires_at: Option<Timestamp>,
+    /// Matching session-rule presets, narrowest first. An empty list means
+    /// this request does not offer saving a user-selected rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64))]
+    pub suggested_session_rules: Vec<crate::PermissionRuleKey>,
 }
 
 /// A value this build does not know reads as `system_error`.

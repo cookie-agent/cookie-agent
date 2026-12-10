@@ -1524,6 +1524,7 @@ async fn a_rejections_note_is_steered_into_the_agents_turn() {
     engine
         .approval_respond(
             cookie_agent_protocol::ApprovalRespondParams {
+                session_rule: None,
                 session,
                 approval_id: approval.request.approval_id(),
                 request_revision,
@@ -1596,6 +1597,7 @@ async fn an_acp_agents_approval_answers_with_the_option_the_user_chose() {
             engine
                 .approval_respond(
                     cookie_agent_protocol::ApprovalRespondParams {
+                        session_rule: None,
                         session,
                         approval_id: approval.request.approval_id(),
                         request_revision,

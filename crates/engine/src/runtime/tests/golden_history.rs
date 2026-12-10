@@ -1315,6 +1315,7 @@ async fn answer_approvals(engine: &Engine, session: SessionId, decisions: &[Appr
         engine
             .approval_respond(
                 ApprovalRespondParams {
+                    session_rule: None,
                     session: approval.session_id,
                     approval_id: approval.request.approval_id(),
                     request_revision,
@@ -1897,7 +1898,10 @@ async fn record_acp(scenario: &Path) {
             None,
             origin(),
             EventPayload::SessionPermissionOverlaySet {
-                overlay: cookie_agent_protocol::SessionPermissionOverlay { rules: Vec::new() },
+                overlay: cookie_agent_protocol::SessionPermissionOverlay {
+                    rules: Vec::new(),
+                    ..Default::default()
+                },
             },
         )
         .await

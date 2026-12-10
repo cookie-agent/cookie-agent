@@ -1652,6 +1652,7 @@ pub(crate) async fn approve_once(
     engine
         .approval_respond(
             ApprovalRespondParams {
+                session_rule: None,
                 session: approval.session_id,
                 approval_id: approval.request.approval_id(),
                 request_revision,
@@ -1806,6 +1807,7 @@ pub(crate) async fn reject_approval(
     engine
         .approval_respond(
             ApprovalRespondParams {
+                session_rule: None,
                 session: approval.session_id,
                 approval_id: approval.request.approval_id(),
                 request_revision,
@@ -2438,6 +2440,7 @@ pub(crate) fn resume_sweep_test_request() -> cookie_agent_protocol::ApprovalRequ
             },
         }],
         cookie_agent_protocol::ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: true,
             cancellable: true,

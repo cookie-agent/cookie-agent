@@ -215,7 +215,7 @@ pub(crate) fn parse_verdict(value: &str) -> Option<Verdict> {
 /// `reason` as clients show it: control characters become spaces, blank
 /// runs collapse, and it is cut to [`MAX_REASON_CHARS`]. A blank reason is
 /// none.
-fn clean_reason(reason: &str) -> Option<String> {
+pub(super) fn clean_reason(reason: &str) -> Option<String> {
     let cleaned = reason
         .chars()
         .map(|character| {

@@ -1292,6 +1292,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "session.permission.suggestions.set",
+      "params": "SessionPermissionSuggestionsSetParams",
+      "params_role": "command",
+      "result": "SessionPermissionGetResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "session.pin.set",
       "params": "SessionPinSetParams",
       "params_role": "command",

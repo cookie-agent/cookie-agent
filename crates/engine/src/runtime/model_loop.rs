@@ -663,7 +663,6 @@ impl Engine {
             fallback_index: AtomicU64::new(0),
             auto_compaction_failures: AtomicU8::new(0),
             auto_compaction_diagnostic_emitted: AtomicBool::new(false),
-            temporary_read_grants: Default::default(),
         });
         self.inner
             .sessions
@@ -1536,7 +1535,9 @@ impl Engine {
                     });
                     continue;
                 }
-                if let Some(message) = approval {
+                if let Some(message) = approval
+                    && permission.effect != cookie_agent_protocol::PermissionEffect::Deny
+                {
                     let outcome = self
                         .request_model_approval(
                             &active,
@@ -1562,7 +1563,7 @@ impl Engine {
                                 tool: ApprovalToolInput {
                                     tool_call_id: prepared.call.id,
                                     origin: prepared.origin(),
-                                    reviewed_read: None,
+                                    allow_reviewer_rule: prepared.has_approval_rule_scope(),
                                 },
                             },
                         )

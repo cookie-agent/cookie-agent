@@ -1046,6 +1046,7 @@ impl App {
         self.spawn_rpc(async move {
             let result = client
                 .respond_approval(ApprovalRespondParams {
+                    session_rule: None,
                     session: approval.session_id,
                     approval_id: approval.approval_id,
                     request_revision: approval.request_revision,

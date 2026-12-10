@@ -31,12 +31,13 @@ use cookie_agent_protocol::{
     SessionGoalSetResult, SessionId, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRenameChange,
-    SessionRenameParams, SessionRenameResult, SessionResumeParams, SessionResumeResult,
-    SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
-    SessionSetPermissionModeResult, SessionTitle, SessionTreeParams, SessionTreeResult,
-    SessionUsageParams, SessionUsageResult, SkillsGetParams, SkillsGetResult, SkillsListParams,
-    SkillsListResult, Transport, TransportError,
+    SessionPermissionPreviewResult, SessionPermissionSetParams,
+    SessionPermissionSuggestionsSetParams, SessionRenameChange, SessionRenameParams,
+    SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionRevertParams,
+    SessionRevertResult, SessionSetPermissionModeParams, SessionSetPermissionModeResult,
+    SessionTitle, SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult,
+    SkillsGetParams, SkillsGetResult, SkillsListParams, SkillsListResult, Transport,
+    TransportError,
 };
 
 const OUTBOUND_QUEUE_CAPACITY: usize = 512;
@@ -564,6 +565,16 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: SessionPermissionGetParams,
     ) -> Result<SessionPermissionGetResult, ServerFault>;
+    /// Replaces a session's permission approval suggestion presets.
+    async fn set_session_permission_suggestions(
+        &self,
+        _params: SessionPermissionSuggestionsSetParams,
+        _context: &ServerContext,
+    ) -> Result<SessionPermissionGetResult, ServerFault> {
+        Err(ServerFault::method_not_found(
+            "session.permission.suggestions.set",
+        ))
+    }
     /// A session's tool groups and skills with their states.
     async fn get_session_tools(
         &self,
@@ -2183,6 +2194,11 @@ async fn dispatch<S: ServerProtocol>(
             value(server.set_permission_mode(decode(params)?, context).await?)
         }
         "session.permission.get" => value(server.get_session_permissions(decode(params)?).await?),
+        "session.permission.suggestions.set" => value(
+            server
+                .set_session_permission_suggestions(decode(params)?, context)
+                .await?,
+        ),
         cookie_agent_protocol::SESSION_TOOLS_GET_METHOD => {
             value(server.get_session_tools(decode(params)?).await?)
         }

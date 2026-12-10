@@ -301,6 +301,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!("session.permission.get", ToDaemon, SessionPermissionGetParams => SessionPermissionGetResult),
         request!("session.permission.set", ToDaemon, SessionPermissionSetParams => SessionPermissionMutationResult),
         request!("session.permission.clear", ToDaemon, SessionPermissionClearParams => SessionPermissionMutationResult),
+        request!("session.permission.suggestions.set", ToDaemon, SessionPermissionSuggestionsSetParams => SessionPermissionGetResult),
         request!("session.permission.preview", ToDaemon, SessionPermissionPreviewParams => SessionPermissionPreviewResult),
         request!(SESSION_TOOLS_GET_METHOD, ToDaemon, SessionToolsGetParams => SessionToolsGetResult),
         request!(SESSION_TOOLS_SET_METHOD, ToDaemon, SessionToolsSetParams => SessionToolsGetResult),

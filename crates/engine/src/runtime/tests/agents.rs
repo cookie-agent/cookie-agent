@@ -458,7 +458,10 @@ async fn published_tool_order_is_stable_across_registration_and_overlay_order() 
                 None,
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::SessionPermissionOverlaySet {
-                    overlay: SessionPermissionOverlay { rules },
+                    overlay: SessionPermissionOverlay {
+                        rules,
+                        ..Default::default()
+                    },
                 },
             )
             .await

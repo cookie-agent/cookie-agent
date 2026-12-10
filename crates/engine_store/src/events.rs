@@ -1616,6 +1616,7 @@ pub fn syncs_on_append(payload: &EventPayload) -> bool {
         | EventPayload::SessionTitleCommitted { .. }
         | EventPayload::SessionProjectSet { .. }
         | EventPayload::SessionPermissionOverlaySet { .. }
+        | EventPayload::SessionPermissionSuggestionsSet { .. }
         | EventPayload::SessionToolExposureSet { .. }
         | EventPayload::PermissionModeSet { .. }
         | EventPayload::RuntimeAttached { .. }
@@ -5161,8 +5162,11 @@ fn validate_record_local(path: &Path, record: &StoredEvent) -> Result<(), EventL
         return corrupt(path, "live-only stream output is never stored");
     }
     match &record.payload {
-        EventPayload::SessionPermissionOverlaySet { .. } if record.run_id.is_some() => {
-            return corrupt(path, "SessionPermissionOverlaySet must not have run_id");
+        EventPayload::SessionPermissionOverlaySet { .. }
+        | EventPayload::SessionPermissionSuggestionsSet { .. }
+            if record.run_id.is_some() =>
+        {
+            return corrupt(path, "session permission changes must not have run_id");
         }
         EventPayload::SessionToolExposureSet { .. } if record.run_id.is_some() => {
             return corrupt(path, "SessionToolExposureSet must not have run_id");
@@ -5541,9 +5545,10 @@ fn validate_record(
         return Ok(());
     }
     match &record.payload {
-        EventPayload::SessionPermissionOverlaySet { .. } => {
+        EventPayload::SessionPermissionOverlaySet { .. }
+        | EventPayload::SessionPermissionSuggestionsSet { .. } => {
             if record.run_id.is_some() {
-                return corrupt(path, "SessionPermissionOverlaySet must not have run_id");
+                return corrupt(path, "session permission changes must not have run_id");
             }
         }
         EventPayload::SessionToolExposureSet { .. } => {

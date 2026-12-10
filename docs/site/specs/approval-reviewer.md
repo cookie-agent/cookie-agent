@@ -731,15 +731,45 @@ afford. As built:
   epoch, so its conversation continues as the source's did.
 
 
-### Run-local read grants
+### Reviewer-authored session rules
 
-When an otherwise `ask` native `read` has a runtime-prepared canonical absolute
-path, a tool-capable reviewer can use `grant_permission { path, reason }` as its
-terminal verdict. The engine accepts only a literal ancestor of the current
-path, not the filesystem root, the runtime's home, or an ancestor of that home.
-It installs the grant only after finalizing the current approval. The grant is
-keyed to the active run, attachment instance and session permission-overlay
-epoch. Later reads still pass the normal policy and loop checks; a matching
-canonical read can skip only the reviewer model call. An explicit denial or
-Ask mode is never bypassed. No permission overlay, tree grant or wire schema
-changes. The existing approval rationale records the path on creation and use.
+The former run-local read grant is replaced by the private reviewer tool
+`permission_rule_create`, which adds an allow rule to the session being
+reviewed. The reviewer can choose the action
+and resource independently of the pending call. For example, a review of
+`read /tmp/123/456` can allow reads under `/tmp`, or allow writes under `/tmp`
+if the user's task authorizes them. The write rule does not by itself approve
+the pending read: the reviewer gives a separate verdict for that call.
+
+The rule survives later turns and daemon restarts. It does not change the agent
+preset or other sessions, and a rule for a machine is scoped to that machine.
+The Permissions panel in the web and TUI clients shows **Approval agent** as
+its author, alongside the action, resource, and machine. The user can revoke it
+there. Record the reviewer's reason and the approval that created the rule so
+its origin does not depend on the current run or on inferring it from the rule.
+
+The reviewer can add a rule directly in the modes that use it; creating the
+rule does not open another confirmation prompt. It cannot replace a rule the
+user set or turn a call the non-reviewer policy denies into an allow. A rule
+created during review must not be saved if the review was cancelled or the
+permission policy changed before it committed.
+
+Separately, a suggestion rule can offer a broader scope on matching approval
+requests. A suggestion is not an active permission. The approval card shows
+its machine and session scope, and prefills editable **Action** and **Resource
+pattern** fields. For `read /tmp/123/456`, the default is `read /tmp/123/*`
+when both that scope and `/tmp/*` are configured suggestions. The user can
+choose either value in the fields or type their own. There is no separate
+scope picker. The user can still approve just once or reject. Clicking
+**Approve & save rule** both approves that request and saves the rule shown
+in the fields. If the edited rule doesn't match the pending call, the card
+explains that the current call is approved once and only the edited rule is
+saved. The new rule is labeled **You**, not **Approval agent**, because the
+user authorized it. The permissions panel keeps suggestion settings separate
+from active rules.
+
+The reviewer tool uses ordinary permission actions and wildcard patterns, not
+just file reads. An action must be valid for the request's scope. A
+machine-scoped rule uses the request's machine, and the reviewer cannot turn a
+rule on one machine into a rule on all machines. The web user can choose or
+type an action and pattern, subject to the same scope checks.

@@ -528,6 +528,7 @@ fn approval_request() -> ApprovalRequest {
             },
         }],
         ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: false,
             cancellable: true,
@@ -1062,6 +1063,7 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
     let response = tokio::spawn(async move {
         approver
             .respond_approval(cookie_agent_protocol::ApprovalRespondParams {
+                session_rule: None,
                 session: session.session_id,
                 approval_id: response_request.approval_id(),
                 request_revision,

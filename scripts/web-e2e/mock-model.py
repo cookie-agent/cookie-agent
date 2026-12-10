@@ -32,7 +32,8 @@ otherwise the last user text decides.
 - containing "wordy command": a `bash` call whose command is too long for
   one line of its header;
 - containing "picture": a `read` call on `dot.png`, whose result is a media
-  block;
+  block. With "reviewer scratch", the approval reviewer offers a separate
+  scratch write rule and asks the user about the read;
 - containing "stream only": a long markdown answer streamed fast, its lines
   named after the word that follows "label" (or "line"), to scroll while it
   streams ("lines <n>" sets its length, 600 by default); containing "stream long": a `bash` call that prints a tick every
@@ -222,6 +223,20 @@ def reply(request):
         # A compaction or other tool-less request: a summary.
         return text_reply(["A short summary of the conversation."])
     text = last_text(messages).lower()
+    if "reviewer scratch" in text and any(
+        tool.get("function", {}).get("name") == "permission_rule_create"
+        for tool in request["tools"]
+    ):
+        return tool_reply(
+            "permission_rule_create",
+            {
+                "action": "write",
+                "resource": "scratch/*",
+                "reason": "The user authorized scratch writes.",
+                "decision": "ask",
+                "verdict_reason": "Confirm this read separately.",
+            },
+        )
     if "<background_result" in text or "by the user. Stop pursuing" in text or "<subagent_report" in text:
         # A stopped background call's report, a paused goal, or a subagent's
         # report: nothing more to do.

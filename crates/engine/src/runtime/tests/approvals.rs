@@ -4,8 +4,9 @@ use cookie_agent_protocol::{
     ApprovalDecisionSource, ApprovalFinalOutcome, ApprovalId, ApprovalInternalDecisionKind,
     ApprovalReasonCode, ApprovalRespondErrorCode, ApprovalRespondParams, ApprovalStatus,
     ApprovalUserDecision, ClientResponseId, ClientRunId, EventPayload, InternalAgentKind,
-    OutputStream, PermissionAction, PermissionEffect, PermissionMode, RunStartParams,
-    SessionStatus, ToolTerminationOutcome, WildcardPattern,
+    OutputStream, PermissionAction, PermissionEffect, PermissionMode, PermissionRuleKey,
+    PermissionRuleSuggestion, RunStartParams, RuntimeId, SessionStatus, ToolTerminationOutcome,
+    WildcardPattern,
 };
 
 use crate::EngineError;
@@ -508,6 +509,7 @@ async fn overlay_epoch_change_rejects_pending_tree_grant_commit() {
                 feedback: None,
 
                 agent_option: None,
+                session_rule: None,
             },
             cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
@@ -2829,20 +2831,142 @@ async fn the_permission_mode_survives_a_restart() {
     fixture.engine.shutdown().await;
 }
 
-#[cfg(unix)]
 #[tokio::test]
-async fn reviewer_temporary_read_grant_reuses_a_directory_only_in_the_current_run() {
-    let (endpoint, responses, captured) = scripted_channel_server(7).await;
-    let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
+async fn reviewer_session_rule_persists_independently_of_the_call_verdict() {
+    let (endpoint, responses, captured) = scripted_channel_server(5).await;
+    let (mut fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
         &endpoint,
-        "---\ndescription: Temporary read approval test\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read:\n    'results/denied.txt': deny\n    '*': ask\n---\nRead test results.\n",
+        "---\ndescription: Persistent reviewer rule test\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: ask\n  write:\n    'results/denied.txt': deny\n    '*': ask\n---\nProcess test results.\n",
     );
     let workspace = fixture._directory.path().canonicalize().unwrap();
     let results = workspace.join("results");
     std::fs::create_dir(&results).unwrap();
-    for filename in ["first.txt", "second.txt", "denied.txt"] {
-        std::fs::write(results.join(filename), filename).unwrap();
+    std::fs::write(results.join("unrelated.txt"), "input").unwrap();
+    let context = cookie_agent_runtime_api::WorkspaceContext::new(&workspace).unwrap();
+    let register = |engine: &crate::Engine| {
+        engine.register_tool_provider(
+            crate::ToolLayer::Local,
+            Arc::new(cookie_agent_coding_runtime::read::ReadTool::new(&context)),
+        );
+        engine.register_tool_provider(
+            crate::ToolLayer::Local,
+            Arc::new(cookie_agent_coding_runtime::write::WriteTool::new(&context)),
+        );
+    };
+    register(&fixture.engine);
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let origin = cookie_agent_protocol::EventOrigin::new("client:test").unwrap();
+    fixture
+        .engine
+        .set_permission_mode(session, PermissionMode::AutoApprove, origin)
+        .await
+        .unwrap();
+    let write = |id, path| {
+        (
+            id,
+            "write",
+            serde_json::json!({"path": path, "content": "generated"}),
+        )
+    };
+    for response in [
+        MatchedScriptedResponse::last_message_contains(
+            "create-rule",
+            scripted_tool_batch_body(&[(
+                "current",
+                "read",
+                serde_json::json!({"path": "results/unrelated.txt"}),
+            )]),
+        ),
+        MatchedScriptedResponse::last_message_contains(
+            "<approval_request>",
+            scripted_tool_batch_body(&[(
+                "new-rule",
+                "permission_rule_create",
+                serde_json::json!({"action": "write", "resource": "results/*", "decision": "deny",
+                    "reason": "The user authorized writing generated results.",
+                    "verdict_reason": "The unrelated read is not authorized."}),
+            )]),
+        ),
+        MatchedScriptedResponse::last_message_role("tool", scripted_text_body("read refused")),
+        MatchedScriptedResponse::last_message_contains(
+            "use-rule-after-restart",
+            scripted_tool_batch_body(&[
+                write("saved-rule", "results/new.txt"),
+                write("explicit-deny", "results/denied.txt"),
+            ]),
+        ),
+        MatchedScriptedResponse::last_message_role("tool", scripted_text_body("writes processed")),
+    ] {
+        responses.send(response).unwrap();
     }
+    run_replay_test_turn(&fixture, session, &selection, "create-rule").await;
+    let approval = fixture
+        .engine
+        .list_approvals(session, None)
+        .unwrap()
+        .approvals
+        .pop()
+        .unwrap();
+    assert_eq!(approval.status, ApprovalStatus::Rejected);
+    let decision = approval.internal_decision.as_ref().unwrap();
+    assert_eq!(
+        decision.rationale.as_deref(),
+        Some("The unrelated read is not authorized.")
+    );
+    fixture.engine.shutdown().await;
+    fixture.engine = reopen_engine(&fixture);
+    register(&fixture.engine);
+    let projection = fixture.engine.inner.store.get(session).unwrap();
+    let [rule] = projection.permission_overlay.reviewer_rules.as_slice() else {
+        panic!("expected one persisted reviewer rule");
+    };
+    assert_eq!(rule.key.action, PermissionAction::WRITE);
+    assert_eq!(rule.key.runtime.as_ref(), approval.request.runtime_id());
+    assert!(rule.key.runtime.is_some());
+    assert_eq!(rule.key.resource.as_str(), "results/*");
+    assert_eq!(rule.attribution.approval_id, approval.request.approval_id());
+    assert_eq!(
+        rule.attribution.reason,
+        "The user authorized writing generated results."
+    );
+
+    run_replay_test_turn(&fixture, session, &selection, "use-rule-after-restart").await;
+    assert_eq!(
+        std::fs::read_to_string(results.join("new.txt")).unwrap(),
+        "generated"
+    );
+    assert!(!results.join("denied.txt").exists());
+    assert_eq!(
+        fixture
+            .engine
+            .list_approvals(session, None)
+            .unwrap()
+            .approvals
+            .len(),
+        1
+    );
+    let requests = with_watchdog("persistent rule fixture completion", captured)
+        .await
+        .unwrap();
+    assert!(requests[1].contains("permission_rule_create"));
+    assert!(!requests[0].contains("permission_rule_create"));
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn approve_once_saves_an_edited_suggested_rule_once() {
+    let (endpoint, responses, captured) = scripted_channel_server(2).await;
+    let (mut fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
+        &endpoint,
+        "---\ndescription: Editable suggestion test\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: ask\n  write: ask\n---\nRead the result.\n",
+    );
+    let workspace = fixture._directory.path().canonicalize().unwrap();
+    std::fs::create_dir_all(workspace.join("results/nested")).unwrap();
+    std::fs::write(workspace.join("results/nested/input.txt"), "input").unwrap();
     let context = cookie_agent_runtime_api::WorkspaceContext::new(&workspace).unwrap();
     fixture.engine.register_tool_provider(
         crate::ToolLayer::Local,
@@ -2856,104 +2980,272 @@ async fn reviewer_temporary_read_grant_reuses_a_directory_only_in_the_current_ru
     let origin = cookie_agent_protocol::EventOrigin::new("client:test").unwrap();
     fixture
         .engine
-        .set_permission_mode(session, PermissionMode::AutoApprove, origin)
+        .set_permission_mode(session, PermissionMode::Ask, origin.clone())
         .await
         .unwrap();
-
-    let read = |id, path| (id, "read", serde_json::json!({"path": path}));
-    for response in [
-        MatchedScriptedResponse::last_message_contains(
-            "first-run",
-            scripted_tool_batch_body(&[read("first", "results/first.txt")]),
-        ),
-        MatchedScriptedResponse::last_message_contains(
-            "Prepared absolute read path:",
-            scripted_tool_batch_body(&[(
-                "permission",
-                "grant_permission",
-                serde_json::json!({"path": results, "reason": "The user wants the generated result files."}),
-            )]),
-        ),
-        MatchedScriptedResponse::last_message_role(
-            "tool",
-            scripted_tool_batch_body(&[
-                read("second", "results/second.txt"),
-                read("denied", "results/denied.txt"),
-            ]),
-        ),
-        MatchedScriptedResponse::last_message_role(
-            "tool",
-            scripted_text_body("first run complete"),
-        ),
-        MatchedScriptedResponse::last_message_contains(
-            "fresh-run",
-            scripted_tool_batch_body(&[read("fresh", "results/second.txt")]),
-        ),
-        MatchedScriptedResponse::last_message_contains(
-            "Prepared absolute read path:",
-            scripted_text_body(r#"{"decision":"allow","reason":"Read it once."}"#),
-        ),
-        MatchedScriptedResponse::last_message_role(
-            "tool",
-            scripted_text_body("fresh run complete"),
-        ),
-    ] {
-        responses.send(response).unwrap();
-    }
-    for prompt in ["first-run", "fresh-run"] {
-        run_replay_test_turn(&fixture, session, &selection, prompt).await;
-    }
-    let events = fixture
+    let suggestion = |pattern, enabled| PermissionRuleSuggestion {
+        key: PermissionRuleKey {
+            action: PermissionAction::READ,
+            runtime: None,
+            resource: WildcardPattern::new(pattern).unwrap(),
+        },
+        enabled,
+    };
+    fixture
         .engine
-        .inner
-        .store
-        .get(session)
-        .unwrap()
-        .log
-        .events();
-    let outcomes = events
-        .iter()
-        .filter_map(|event| match &event.payload {
-            EventPayload::ToolCallTerminated { termination } => Some((
-                termination.owner.model_call_id.as_str(),
-                termination.outcome,
-            )),
-            _ => None,
-        })
-        .collect::<std::collections::HashMap<_, _>>();
-    for call in ["first", "second", "fresh"] {
-        assert_eq!(outcomes.get(call), Some(&ToolTerminationOutcome::Completed));
-    }
-    assert_eq!(
-        outcomes.get("denied"),
-        Some(&ToolTerminationOutcome::Failed)
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|event| matches!(
-                &event.payload,
-                EventPayload::InternalAgentStarted {
-                    kind: InternalAgentKind::Approval,
-                    ..
-                }
-            ))
-            .count(),
-        2
-    );
-    assert_eq!(events.iter().filter(|event| matches!(&event.payload,
-        EventPayload::ApprovalStep { step: cookie_agent_protocol::Open::Known(cookie_agent_protocol::ApprovalStep::Evaluated { decision }), .. }
-            if decision.source == ApprovalDecisionSource::InternalAgent
-                && decision.rationale.as_deref().is_some_and(|reason| reason.contains(results.to_str().unwrap()))
-    )).count(), 2, "the directory is auditable when a grant is created and reused");
-    assert!(!events.iter().any(|event| matches!(
-        event.payload,
-        EventPayload::TreeApprovalGrantCommitted { .. }
-    )));
-    let requests = with_watchdog("temporary grant fixture completion", captured)
+        .set_session_permission_suggestions(
+            session,
+            vec![
+                suggestion("results/*", true),
+                suggestion("results/nested/*", true),
+                suggestion("results/nested/input.txt", false),
+                suggestion("unrelated/*", true),
+            ],
+            origin.clone(),
+        )
         .await
         .unwrap();
-    assert!(requests[1].contains("grant_permission"));
-    assert!(!requests[0].contains("grant_permission"));
+    responses
+        .send(MatchedScriptedResponse::last_message_role(
+            "user",
+            scripted_tool_batch_body(&[(
+                "read-input",
+                "read",
+                serde_json::json!({"path": "./results/nested/../nested/input.txt"}),
+            )]),
+        ))
+        .unwrap();
+    responses
+        .send(MatchedScriptedResponse::last_message_role(
+            "tool",
+            scripted_text_body("read complete"),
+        ))
+        .unwrap();
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session,
+                client_run_id: ClientRunId::new("editable-rule").unwrap(),
+                selection,
+                content: "approve this read and save an independent scope".into(),
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap();
+    let approval = wait_for_escalated_approval(&fixture.engine, session).await;
+    let runtime = approval
+        .request
+        .runtime_id()
+        .cloned()
+        .expect("native read runtime");
+    let suggested = &approval.request.constraints().suggested_session_rules;
+    assert_eq!(
+        suggested
+            .iter()
+            .map(|key| key.resource.as_str())
+            .collect::<Vec<_>>(),
+        ["results/nested/*", "results/*"]
+    );
+    assert!(
+        suggested
+            .iter()
+            .all(|key| key.runtime.as_ref() == Some(&runtime))
+    );
+    let saved = PermissionRuleKey {
+        action: PermissionAction::WRITE,
+        runtime: Some(runtime),
+        resource: WildcardPattern::new("outputs/*").unwrap(),
+    };
+    let valid = ApprovalRespondParams {
+        session,
+        approval_id: approval.request.approval_id(),
+        request_revision: approval.request.revision(),
+        operation_fingerprint: approval.request.operation_fingerprint().clone(),
+        client_response_id: ClientResponseId::new("accepted-edit").unwrap(),
+        decision: ApprovalUserDecision::ApproveOnce,
+        feedback: None,
+        agent_option: None,
+        session_rule: Some(saved.clone()),
+    };
+    let mut wrong_runtime = saved.clone();
+    wrong_runtime.runtime = Some(RuntimeId::new("other_machine").unwrap());
+    let disallowed = fixture
+        .engine
+        .approval_respond(
+            ApprovalRespondParams {
+                session_rule: Some(wrong_runtime),
+                ..valid.clone()
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(disallowed, EngineError::ApprovalResponse(failure) if failure.code == ApprovalRespondErrorCode::DecisionNotAllowed)
+    );
+    let mut incompatible = saved.clone();
+    incompatible.action = PermissionAction::MESSAGE;
+    let invalid_scope = fixture
+        .engine
+        .approval_respond(
+            ApprovalRespondParams {
+                session_rule: Some(incompatible),
+                ..valid.clone()
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(invalid_scope, EngineError::Permission(_)));
+
+    assert!(
+        fixture
+            .engine
+            .inner
+            .store
+            .get(session)
+            .unwrap()
+            .permission_overlay
+            .rules
+            .is_empty()
+    );
+    let response = fixture
+        .engine
+        .approval_respond(valid.clone(), origin.clone())
+        .await
+        .unwrap();
+    assert_eq!(response.approval.status, ApprovalStatus::Approved);
+    wait_for_session_not_running(&fixture.engine, session).await;
+    with_watchdog("edited rule fixture completion", captured)
+        .await
+        .unwrap();
     fixture.engine.shutdown().await;
+    fixture.engine = reopen_engine(&fixture);
+    let retry = fixture
+        .engine
+        .approval_respond(valid.clone(), origin.clone())
+        .await
+        .unwrap();
+    assert_eq!(retry, response);
+    let conflict = fixture
+        .engine
+        .approval_respond(
+            ApprovalRespondParams {
+                session_rule: None,
+                ..valid
+            },
+            origin,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(conflict, EngineError::ApprovalResponse(failure) if failure.code == ApprovalRespondErrorCode::IdempotencyConflict)
+    );
+    let projection = fixture.engine.inner.store.get(session).unwrap();
+    assert!(projection.permission_overlay.reviewer_rules.is_empty());
+    assert_eq!(
+        projection.permission_overlay.rules,
+        [saved.with_effect(PermissionEffect::Allow)]
+    );
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn reviewer_session_rule_is_discarded_after_a_permission_change() {
+    let tool_call = scripted_tool_batch_body(&[("pending", "write", serde_json::json!({}))]);
+    let review = scripted_tool_batch_body(&[(
+        "new-rule",
+        "permission_rule_create",
+        serde_json::json!({"action": "write", "resource": "*", "decision": "allow", "reason": "The user requested writes."}),
+    )]);
+    for change_mode in [false, true] {
+        let (endpoint, captured, reached, release) = scripted_server_with_delayed_response(
+            vec![
+                tool_call.clone(),
+                review.clone(),
+                scripted_text_body("write cancelled"),
+            ],
+            1,
+        )
+        .await;
+        let (fixture, selection) = approval_fixture_with_endpoint(&endpoint);
+        let executed = Arc::new(TestFlag::default());
+        fixture.engine.register_tool_provider(
+            crate::ToolLayer::Local,
+            Arc::new(TestWriteProvider {
+                executed: Arc::clone(&executed),
+            }),
+        );
+        let session = fixture
+            .engine
+            .create_session(selection.clone())
+            .unwrap()
+            .session_id;
+        let origin = cookie_agent_protocol::EventOrigin::new("client:test").unwrap();
+        fixture
+            .engine
+            .start_run(
+                RunStartParams {
+                    reset_fallback: false,
+                    session,
+                    client_run_id: ClientRunId::new("stale-review").unwrap(),
+                    selection,
+                    content: "request the write tool".into(),
+                },
+                origin.clone(),
+            )
+            .await
+            .unwrap();
+        with_watchdog("review in flight", reached).await.unwrap();
+        if change_mode {
+            fixture
+                .engine
+                .set_permission_mode(session, PermissionMode::Ask, origin)
+                .await
+                .unwrap();
+        } else {
+            fixture
+                .engine
+                .set_session_permission(
+                    session,
+                    &PermissionAction::WRITE,
+                    None,
+                    WildcardPattern::new("*").unwrap(),
+                    PermissionEffect::Deny,
+                    origin,
+                )
+                .await
+                .unwrap();
+        }
+        release.notify_one();
+        wait_for_session_not_running(&fixture.engine, session).await;
+        let requests = with_watchdog("stale rule fixture completion", captured)
+            .await
+            .unwrap();
+        assert!(requests[1].contains("permission_rule_create"));
+        assert!(!executed.is_set());
+        let record = fixture
+            .engine
+            .list_approvals(session, None)
+            .unwrap()
+            .approvals
+            .pop()
+            .unwrap();
+        assert_eq!(record.status, ApprovalStatus::Cancelled);
+        assert!(
+            fixture
+                .engine
+                .inner
+                .store
+                .get(session)
+                .unwrap()
+                .permission_overlay
+                .reviewer_rules
+                .is_empty()
+        );
+        fixture.engine.shutdown().await;
+    }
 }

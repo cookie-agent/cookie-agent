@@ -2082,6 +2082,7 @@ pub(super) fn reduce_event_from(
         | EventPayload::InternalAgentUsageRecorded { .. }
         | EventPayload::ToolCallLinked { .. }
         | EventPayload::SessionPermissionOverlaySet { .. }
+        | EventPayload::SessionPermissionSuggestionsSet { .. }
         | EventPayload::PermissionModeSet { .. }
         | EventPayload::SessionProjectSet { .. }
         | EventPayload::DelegatedAttachmentsAdded { .. }

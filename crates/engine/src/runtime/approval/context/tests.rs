@@ -277,6 +277,7 @@ impl Log {
                 allow_tree_grant: false,
                 cancellable: true,
                 expires_at: None,
+                suggested_session_rules: Vec::new(),
             },
         )
         .unwrap();

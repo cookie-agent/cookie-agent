@@ -63,6 +63,7 @@ mod memory;
 mod model_menu;
 mod notifications;
 mod onboarding;
+mod permission_suggestions;
 mod projects;
 mod questions;
 mod queue_box;
@@ -6083,7 +6084,7 @@ fn approvals_sheet(workspace: Workspace) -> impl IntoView {
             <For
                 each=move || workspace.approvals()
                 key=approval_key
-                children=move |approval| untrack(|| approval_card(workspace, approval))
+                children=move |approval| untrack(|| approval_card(workspace, approval, "sheet"))
             />
         </Show>
     }
@@ -6094,6 +6095,7 @@ fn approvals_sheet(workspace: Workspace) -> impl IntoView {
 fn approval_card(
     workspace: Workspace,
     approval: cookie_agent_client_state::ApprovalState,
+    place: &'static str,
 ) -> impl IntoView {
     let (title, preview, icon) = workspace.with_store(|store| {
         store
@@ -6126,6 +6128,7 @@ fn approval_card(
                     decision,
                     option.clone(),
                     Some(note.get_untracked()),
+                    None,
                 );
             }
         }
@@ -6214,6 +6217,7 @@ fn approval_card(
                 </span>
             }
         });
+    let suggestion = permission_suggestions::approval_rule(workspace, &approval, place);
     view! {
         <div class="approval rise-in flex flex-col gap-2.5 rounded-[1.125rem] bg-raised p-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-warn)_45%,transparent),0_0_0_4px_var(--color-warn-soft),0_14px_40px_-12px_rgb(0_0_0/0.2)]">
             <p class="flex items-center gap-2.5 text-sm font-semibold">
@@ -6236,6 +6240,7 @@ fn approval_card(
                 on:input=move |event| note.set(event_target_value(&event))
             />
             <div class="flex flex-wrap gap-2">{buttons}</div>
+            {suggestion}
         </div>
     }
 }
@@ -6278,7 +6283,7 @@ fn ApprovalDock(workspace: Workspace) -> impl IntoView {
                             .approvals()
                             .into_iter()
                             .next()
-                            .map(|approval| approval_card(workspace, approval))
+                            .map(|approval| approval_card(workspace, approval, "dock"))
                     },
                 )}
                 <Show when=move || { more.get() > 0 }>

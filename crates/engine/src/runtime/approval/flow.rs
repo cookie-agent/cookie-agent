@@ -22,7 +22,7 @@ use crate::runtime::{
 use cookie_agent_protocol::InternalAgentKind;
 use cookie_agent_runtime_api::PreparedExecutorCell;
 
-use super::temporary::{self, ReadTarget};
+use super::reviewer_rule;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ApprovalOutcome {
@@ -88,8 +88,6 @@ pub(crate) enum ReviewOutcome {
         decision: ApprovalInternalDecisionKind,
         reason: Option<String>,
     },
-    /// A matching run-local grant saved another model review.
-    TemporaryRead { path: String },
     /// The reviewer failed: an error, a timeout, an unparseable reply, or
     /// no model. No permission mode approves such a call for the user.
     Failed,
@@ -111,7 +109,8 @@ pub(crate) struct ApprovalToolInput<'a> {
     /// Layer or runtime that owns the tool: the request and any tree grant
     /// made from it belong to that runtime.
     pub(crate) origin: Option<&'a crate::ToolOrigin>,
-    pub(crate) reviewed_read: Option<ReadTarget<'a>>,
+    /// The tool's origin identifies the policy scope (no alternate runtime targets).
+    pub(crate) allow_reviewer_rule: bool,
 }
 
 pub(crate) struct ModelApprovalInput<'a> {
@@ -156,7 +155,7 @@ pub(crate) struct PendingReviewTurn {
     cuts: u64,
     /// The input tokens the provider reported for the review.
     input_tokens: Option<u64>,
-    permission_grant: Option<String>,
+    permission_rule: Option<reviewer_rule::Proposal>,
 }
 
 impl Engine {
@@ -217,6 +216,8 @@ impl Engine {
         let approval_id = request.approval_id();
         let session = self.inner.store.get(active.session)?;
         let root = root_id(&session.meta.origin, active.session);
+        let overlay_epoch = session.log.state().permission_overlay_epoch();
+        let cuts = session.log.cut_count();
         self.append(
             active.session,
             Some(run),
@@ -259,6 +260,52 @@ impl Engine {
                             outcome: ApprovalFinalOutcome::Rejected,
                             source: ApprovalDecisionSource::DoomLoopGuard,
                             reason_code: ApprovalReasonCode::DoomLoopDetected,
+                            feedback: None,
+                            tree_grant_id: None,
+                        },
+                    },
+                ),
+            )
+            .await?;
+            return Ok(ApprovalOutcome {
+                approved: false,
+                feedback: None,
+                reviewer_denial: None,
+            });
+        }
+
+        if approval_evaluations(&request)
+            .iter()
+            .any(|evaluation| evaluation.effect == cookie_agent_protocol::PermissionEffect::Deny)
+        {
+            let decision = ApprovalInternalDecision {
+                decision: ApprovalInternalDecisionKind::Deny,
+                source: ApprovalDecisionSource::Policy,
+                reason_code: ApprovalReasonCode::PolicyDenied,
+                evaluations: approval_evaluations(&request),
+                rationale: None,
+            };
+            self.append(
+                active.session,
+                Some(run),
+                crate::runtime::event_origin("engine:approvals"),
+                Event::approval_step(
+                    approval_id,
+                    cookie_agent_protocol::ApprovalStep::Evaluated { decision },
+                ),
+            )
+            .await?;
+            self.append(
+                active.session,
+                Some(run),
+                crate::runtime::event_origin("engine:approvals"),
+                Event::approval_finalized(
+                    approval_id,
+                    cookie_agent_protocol::ApprovalFinalization::Decided {
+                        decision: ApprovalFinalDecision {
+                            outcome: ApprovalFinalOutcome::Rejected,
+                            source: ApprovalDecisionSource::Policy,
+                            reason_code: ApprovalReasonCode::PolicyDenied,
                             feedback: None,
                             tree_grant_id: None,
                         },
@@ -322,52 +369,6 @@ impl Engine {
             });
         }
 
-        if approval_evaluations(&request)
-            .iter()
-            .any(|evaluation| evaluation.effect == cookie_agent_protocol::PermissionEffect::Deny)
-        {
-            let decision = ApprovalInternalDecision {
-                decision: ApprovalInternalDecisionKind::Deny,
-                source: ApprovalDecisionSource::Policy,
-                reason_code: ApprovalReasonCode::PolicyDenied,
-                evaluations: approval_evaluations(&request),
-                rationale: None,
-            };
-            self.append(
-                active.session,
-                Some(run),
-                crate::runtime::event_origin("engine:approvals"),
-                Event::approval_step(
-                    approval_id,
-                    cookie_agent_protocol::ApprovalStep::Evaluated { decision },
-                ),
-            )
-            .await?;
-            self.append(
-                active.session,
-                Some(run),
-                crate::runtime::event_origin("engine:approvals"),
-                Event::approval_finalized(
-                    approval_id,
-                    cookie_agent_protocol::ApprovalFinalization::Decided {
-                        decision: ApprovalFinalDecision {
-                            outcome: ApprovalFinalOutcome::Rejected,
-                            source: ApprovalDecisionSource::Policy,
-                            reason_code: ApprovalReasonCode::PolicyDenied,
-                            feedback: None,
-                            tree_grant_id: None,
-                        },
-                    },
-                ),
-            )
-            .await?;
-            return Ok(ApprovalOutcome {
-                approved: false,
-                feedback: None,
-                reviewer_denial: None,
-            });
-        }
-
         // An ACP agent's harness is its only gate that asks: what cookie's
         // rules leave open goes to the user, whatever the tree's mode
         // (`docs/site/specs/acp-permissions.md`).
@@ -420,9 +421,7 @@ impl Engine {
             });
         }
 
-        let reviewed_read = tool.reviewed_read.filter(|read| read.eligible(&request));
-        let overlay_epoch = session.log.state().permission_overlay_epoch();
-        let (review, pending_turn) = match permission_mode {
+        let (review, mut pending_turn) = match permission_mode {
             PermissionMode::Ask => (ReviewOutcome::Unreviewed, None),
             PermissionMode::AutoApprove
             | PermissionMode::AutoApproveN
@@ -456,7 +455,7 @@ impl Engine {
                     &session,
                     &approval_policy,
                     &request,
-                    reviewed_read.map(|read| (read, overlay_epoch)),
+                    tool.allow_reviewer_rule,
                 )
                 .await
             }
@@ -464,49 +463,60 @@ impl Engine {
         };
         let session = active.session;
         let cancellation = active.cancellation.clone();
-        let grant_path = pending_turn
-            .as_ref()
-            .and_then(|pending| pending.permission_grant.clone());
-        let grant = reviewed_read
-            .zip(grant_path.as_ref())
-            .map(|(read, path)| read.grant(path.clone(), overlay_epoch));
-        let grants = Arc::clone(&active.temporary_read_grants);
+        let proposal = pending_turn
+            .as_mut()
+            .and_then(|pending| pending.permission_rule.take());
+        // Do not let either rule-writing path rely on stale permission
+        // checks, including a user-saved rule offered after a long review.
+        // Never hold the overlay lock while waiting for a model or a user.
+        let recheck_policy =
+            proposal.is_some() || !request.constraints().suggested_session_rules.is_empty();
+        let permission_guard = if recheck_policy {
+            Some(
+                self.inner
+                    .approvals
+                    .permission_overlay_mutation
+                    .lock()
+                    .await,
+            )
+        } else {
+            None
+        };
         let evaluated = (request, executor, review.clone());
         let (transition, evaluated_seq) = self
             .on_actor(session, move |engine| {
-                let (request, executor, mut review) = evaluated;
-                let uses_temporary_permission = grant.is_some() || matches!(review, ReviewOutcome::TemporaryRead { .. });
-                let stale = uses_temporary_permission && (engine.permission_mode(root) != permission_mode
-                    || engine.inner.store.log(session)?.state().permission_overlay_epoch() != overlay_epoch);
-                // This approval must not use a grant against a superseded policy.
-                let grant = grant.filter(|_| !stale);
-                if grant.is_some()
-                    && let ReviewOutcome::Verdict { decision: ApprovalInternalDecisionKind::Allow, reason } = &mut review
-                {
-                    let directory = grant_path.as_deref().expect("granted path");
-                    let rationale = format!("Temporary read grant for {directory} (this run). {}", reason.as_deref().unwrap_or_default());
-                    *reason = Some(rationale.trim().chars().take(cookie_agent_protocol::MAX_APPROVAL_RATIONALE_CHARS).collect());
-                }
-                let cancelled = cancellation.is_cancelled();
+                let (request, executor, review) = evaluated;
+                let stale = if recheck_policy {
+                    let log = engine.inner.store.log(session)?;
+                    engine.permission_mode(root) != permission_mode
+                        || log.state().permission_overlay_epoch() != overlay_epoch
+                        || log.cut_count() != cuts
+                } else {
+                    false
+                };
                 let mut result = engine.approval_evaluation_complete_direct(
                     session,
                     run,
                     request,
                     executor,
                     (permission_mode, review),
-                    cancelled || stale,
+                    proposal.filter(|_| !stale),
+                    &cancellation,
+                    stale,
                 )?;
-                if stale && !cancelled && let ApprovalEvaluationTransition::Resolved(outcome) = &mut result.0 {
-                    outcome.feedback = Some("permissions changed during the review; retry under the current rules".into());
-                }
-                if matches!(&result.0, ApprovalEvaluationTransition::Resolved(outcome) if outcome.approved)
-                    && let Some(grant) = grant
+                if stale
+                    && !cancellation.is_cancelled()
+                    && let ApprovalEvaluationTransition::Resolved(outcome) = &mut result.0
                 {
-                    grants.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(grant);
+                    outcome.feedback = Some(
+                        "permissions changed during the review; retry under the current rules"
+                            .into(),
+                    );
                 }
                 Ok(result)
             })
             .await?;
+        drop(permission_guard);
         if let Some(pending) = pending_turn {
             match (&review, evaluated_seq) {
                 (ReviewOutcome::Verdict { decision, reason }, Some(evaluated_seq)) => {
@@ -581,7 +591,7 @@ impl Engine {
         session: &crate::session::SessionProjection,
         policy: &FrozenInternalAgentPolicy,
         request: &ApprovalRequest,
-        read: Option<(ReadTarget<'_>, u64)>,
+        allow_reviewer_rule: bool,
     ) -> (ReviewOutcome, Option<PendingReviewTurn>) {
         let gate = Arc::clone(
             self.inner
@@ -593,16 +603,6 @@ impl Engine {
                 .or_default(),
         );
         let guard = gate.lock_owned().await;
-        if let Some((read, epoch)) = read
-            && let Some(path) = active
-                .temporary_read_grants
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .matching(read, epoch)
-        {
-            return (ReviewOutcome::TemporaryRead { path }, None);
-        }
-        let reviewed_read = read.map(|(read, _)| read);
         // A delta the provider refuses as over its context starts an epoch
         // and goes to the same model again, as a model turn compacts and
         // retries (approval reviewer spec section 6).
@@ -611,12 +611,9 @@ impl Engine {
             let Ok(prepared) = self.prepare_review(session, policy, request, force_epoch) else {
                 return (ReviewOutcome::Failed, None);
             };
-            let Some((mut prepared, create, cuts, system)) = prepared else {
+            let Some((prepared, create, cuts, system)) = prepared else {
                 return (ReviewOutcome::Failed, None);
             };
-            if let Some(read) = reviewed_read {
-                prepared.describe_read_grant(read.path);
-            }
             let retry_on_context = !prepared.starts_epoch();
             let history = prepared.conversation.history(system);
             let summary_source = prepared.conversation.request.clone();
@@ -629,11 +626,11 @@ impl Engine {
                     InternalAgentHistoryInput {
                         history,
                         summary_source,
-                        tools: reviewed_read
-                            .map(|_| temporary::definition())
+                        tools: allow_reviewer_rule
+                            .then(reviewer_rule::definition)
                             .into_iter()
                             .collect(),
-                        reviewed_read,
+                        accept_permission_rule: allow_reviewer_rule,
                         reject_non_text: true,
                         accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
                         stop_on_context_length: retry_on_context,
@@ -652,23 +649,23 @@ impl Engine {
                 continue;
             }
             let input_tokens = result.as_ref().ok().and_then(|result| result.input_tokens);
-            let pending = PendingReviewTurn {
+            let mut pending = PendingReviewTurn {
                 _review: guard,
                 prepared,
                 create,
                 cuts,
                 input_tokens,
-                permission_grant: result
-                    .as_ref()
-                    .ok()
-                    .and_then(|result| result.permission_grant.clone()),
+                permission_rule: None,
             };
             let outcome = match result {
                 Ok(result) => approval_context::parse_verdict(&result.text).map_or(
                     ReviewOutcome::Failed,
-                    |verdict| ReviewOutcome::Verdict {
-                        decision: verdict.decision,
-                        reason: verdict.reason,
+                    |verdict| {
+                        pending.permission_rule = result.permission_rule;
+                        ReviewOutcome::Verdict {
+                            decision: verdict.decision,
+                            reason: verdict.reason,
+                        }
                     },
                 ),
                 Err(_) => ReviewOutcome::Failed,
@@ -1060,6 +1057,7 @@ pub(in crate::runtime) fn approval_request_for_operation(
             allow_tree_grant,
             cancellable: true,
             expires_at,
+            suggested_session_rules: Vec::new(),
         },
     )
     .expect("prepared approval request is complete")

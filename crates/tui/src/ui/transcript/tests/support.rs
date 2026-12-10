@@ -1077,6 +1077,7 @@ pub(crate) fn approval_request(trigger: ApprovalTrigger) -> ApprovalRequest {
             },
         }],
         ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: false,
             cancellable: true,

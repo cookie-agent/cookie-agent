@@ -64,13 +64,13 @@ pub(crate) struct InternalAgentTextResult {
     pub(crate) invocation_id: InternalAgentInvocationId,
     pub(crate) internal_run_id: InternalAgentRunId,
     pub(crate) text: String,
-    pub(crate) permission_grant: Option<String>,
+    pub(crate) permission_rule: Option<super::approval::reviewer_rule::Proposal>,
     /// The input tokens the provider reported for the request that answered.
     pub(crate) input_tokens: Option<u64>,
 }
 
-pub(crate) struct InternalAgentHistoryInput<'a> {
-    pub(crate) reviewed_read: Option<super::approval::temporary::ReadTarget<'a>>,
+pub(crate) struct InternalAgentHistoryInput {
+    pub(crate) accept_permission_rule: bool,
     pub(crate) history: Vec<oven_sdk::HistoryTurn>,
     pub(crate) summary_source: String,
     pub(crate) tools: Vec<ToolDefinition>,
@@ -99,7 +99,7 @@ impl Engine {
         parent_run: Option<RunId>,
         kind: InternalAgentKind,
         policy: &FrozenInternalAgentPolicy,
-        mut input: InternalAgentHistoryInput<'_>,
+        mut input: InternalAgentHistoryInput,
         execution: InternalAgentExecution<'_>,
     ) -> Result<InternalAgentTextResult, EngineError> {
         let name = match kind {
@@ -308,10 +308,15 @@ impl Engine {
                         execution.actor_direct,
                     )
                     .await?;
-                    let proposal = (tools_available && kind == InternalAgentKind::Approval)
-                        .then_some(input.reviewed_read)
-                        .flatten()
-                        .and_then(|read| read.proposal(&completed.message.content));
+                    let proposal = (kind == InternalAgentKind::Approval
+                        && tools_available
+                        && input.accept_permission_rule)
+                        .then(|| {
+                            super::approval::reviewer_rule::Proposal::parse(
+                                &completed.message.content,
+                            )
+                        })
+                        .flatten();
                     if proposal.is_none()
                         && let Some((code, message)) = rejected_internal_output(
                             &completed.message.content,
@@ -329,8 +334,7 @@ impl Engine {
                         continue;
                     }
                     let output = if let Some(proposal) = &proposal {
-                        serde_json::json!({"decision": "allow", "reason": proposal.reason})
-                            .to_string()
+                        proposal.verdict_json()
                     } else {
                         completed
                             .message
@@ -396,7 +400,7 @@ impl Engine {
                         invocation_id,
                         internal_run_id,
                         text: output,
-                        permission_grant: proposal.map(|proposal| proposal.path),
+                        permission_rule: proposal,
                         input_tokens,
                     });
                 }

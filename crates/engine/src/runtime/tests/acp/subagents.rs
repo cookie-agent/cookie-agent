@@ -505,6 +505,8 @@ async fn a_subagents_call_its_rules_do_not_offer_runs_in_the_parent_and_shows_th
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::SessionPermissionOverlaySet {
                 overlay: cookie_agent_protocol::SessionPermissionOverlay {
+                    reviewer_rules: Vec::new(),
+                    suggestions: Vec::new(),
                     rules: vec![cookie_agent_protocol::PermissionRule::new(
                         cookie_agent_protocol::PermissionAction::CRON,
                         cookie_agent_protocol::WildcardPattern::new("*").unwrap(),

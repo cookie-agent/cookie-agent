@@ -922,7 +922,7 @@ impl App {
                 } else if let Some(row) = self
                     .permission_panel
                     .selected()
-                    .filter(|row| row.source == PermissionRuleSource::SessionOverlay)
+                    .filter(|row| row.source.is_session_rule())
                 {
                     self.permission_panel.form = Some(PermissionForm::edit(&row));
                 }
@@ -1001,7 +1001,7 @@ impl App {
         let Some(row) = self.permission_panel.selected() else {
             return;
         };
-        if row.source == PermissionRuleSource::SessionOverlay {
+        if row.source.is_session_rule() {
             self.dispatch_permission_clear(row.action, row.runtime, row.resource);
         } else {
             self.permission_panel.notice = Some(format!(
@@ -1115,6 +1115,7 @@ impl App {
             }
             .await
             .map(|result| SessionPermissionGetResult {
+                suggestions: Vec::new(),
                 permissions: result.permissions,
                 current_mode: None,
             })
@@ -1166,6 +1167,7 @@ impl App {
                 })
                 .await
                 .map(|result| SessionPermissionGetResult {
+                    suggestions: Vec::new(),
                     permissions: result.permissions,
                     current_mode: None,
                 })
@@ -1211,6 +1213,7 @@ impl App {
                 })
                 .await
                 .map(|result| SessionPermissionGetResult {
+                    suggestions: Vec::new(),
                     permissions: result.permissions,
                     current_mode: None,
                 })

@@ -16,9 +16,10 @@ use cookie_agent_protocol::{
     SessionGoalSetParams, SessionGoalSetResult, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRecallInputParams,
-    SessionRecallInputResult, SessionRenameParams, SessionRenameResult, SessionResumeParams,
-    SessionResumeResult, SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
+    SessionPermissionPreviewResult, SessionPermissionSetParams,
+    SessionPermissionSuggestionsSetParams, SessionRecallInputParams, SessionRecallInputResult,
+    SessionRenameParams, SessionRenameResult, SessionResumeParams, SessionResumeResult,
+    SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
     SessionSetPermissionModeResult, SessionSubmitInputParams, SessionSubmitInputResult,
     SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
     SkillsGetResult, SkillsListParams, SkillsListResult,
@@ -243,6 +244,21 @@ impl ServerProtocol for Server {
     ) -> Result<SessionPermissionGetResult> {
         self.engine
             .get_session_permissions(params.session)
+            .map_err(protocol_fault)
+    }
+
+    async fn set_session_permission_suggestions(
+        &self,
+        params: SessionPermissionSuggestionsSetParams,
+        context: &ServerContext,
+    ) -> Result<SessionPermissionGetResult> {
+        self.engine
+            .set_session_permission_suggestions(
+                params.session,
+                params.suggestions,
+                context.client_origin(),
+            )
+            .await
             .map_err(protocol_fault)
     }
 

@@ -941,6 +941,8 @@ fn decision_of(event: &StoredEvent) -> Option<(&ClientResponseId, UserDecision)>
                     decision,
                     feedback,
                     agent_option,
+                    session_rule,
+                    ..
                 }),
         } => Some((
             client_response_id,
@@ -949,6 +951,7 @@ fn decision_of(event: &StoredEvent) -> Option<(&ClientResponseId, UserDecision)>
                 decision: *decision,
                 feedback: feedback.clone(),
                 agent_option: agent_option.clone(),
+                session_rule: session_rule.clone(),
             },
         )),
         _ => None,
@@ -982,7 +985,7 @@ pub fn permission_overlay_epoch(events: &Events) -> u64 {
     events
         .iter()
         .rev()
-        .find(|event| matches!(event.payload, Event::SessionPermissionOverlaySet { .. }))
+        .find(|event| event.payload.session_permission_overlay().is_some())
         .map_or(0, |event| event.seq)
 }
 

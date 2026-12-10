@@ -189,7 +189,10 @@ async fn set_overlay(fixture: &Fixture, session: SessionId, rules: Vec<Permissio
             None,
             origin(),
             EventPayload::SessionPermissionOverlaySet {
-                overlay: SessionPermissionOverlay { rules },
+                overlay: SessionPermissionOverlay {
+                    rules,
+                    ..Default::default()
+                },
             },
         )
         .await

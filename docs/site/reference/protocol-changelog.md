@@ -5,6 +5,17 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.3.0
+
+- Session permission rules can carry `approval_agent` source and reviewer
+  attribution (`approval_id` and `reason`).
+- `session.permission.suggestions.set` changes a session's suggestion presets
+  without granting access. `session.permission.get` returns those presets.
+- Eligible requests include `constraints.suggested_session_rules`. An
+  `approval.respond` with `approve_once` can also save a `session_rule` in the
+  same durable decision. Existing responses and logs are unchanged. The plugin
+  protocol is 3.1.0 for the additive event changes.
+
 ## 3.2.0
 
 - `SessionMeta.last_incoming_message` gives the time of the latest input from

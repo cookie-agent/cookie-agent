@@ -242,6 +242,8 @@ impl Engine {
         crate::permissions::check_rule_selectors(&template.permission_rules)
             .map_err(|error| refused(EngineError::Permission(error).to_string()))?;
         cookie_agent_protocol::SessionPermissionOverlay {
+            reviewer_rules: Vec::new(),
+            suggestions: Vec::new(),
             rules: template.permission_rules.clone(),
         }
         .validate()

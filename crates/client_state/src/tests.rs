@@ -5560,6 +5560,7 @@ fn windowless_approval_request() -> cookie_agent_protocol::ApprovalRequest {
             },
         }],
         p::ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: false,
             cancellable: true,

@@ -82,7 +82,7 @@ async fn run_title_agent(
             InternalAgentKind::SessionTitle,
             &internal,
             InternalAgentHistoryInput {
-                reviewed_read: None,
+                accept_permission_rule: false,
                 history: internal_text_history("Name the session.".into(), "hello".into()),
                 summary_source: "hello".into(),
                 tools: Vec::new(),

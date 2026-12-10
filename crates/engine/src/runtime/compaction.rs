@@ -750,7 +750,7 @@ impl Engine {
                     InternalAgentKind::ContextCompaction,
                     input.internal_policy,
                     InternalAgentHistoryInput {
-                        reviewed_read: None,
+                        accept_permission_rule: false,
                         history: compaction_history(prefix, &instruction),
                         summary_source: instruction.clone(),
                         // First trial keeps the session tool definitions so the
@@ -786,7 +786,7 @@ impl Engine {
                         InternalAgentKind::ContextCompaction,
                         input.internal_policy,
                         InternalAgentHistoryInput {
-                            reviewed_read: None,
+                            accept_permission_rule: false,
                             history: compaction_history(history, &instruction),
                             summary_source: instruction.clone(),
                             tools: input.tools.to_vec(),
@@ -820,7 +820,7 @@ impl Engine {
                         InternalAgentKind::ContextCompaction,
                         input.internal_policy,
                         InternalAgentHistoryInput {
-                            reviewed_read: None,
+                            accept_permission_rule: false,
                             history: compaction_history(history, &instruction),
                             summary_source: instruction,
                             // The pruned retry already rewrites tool outputs, so it

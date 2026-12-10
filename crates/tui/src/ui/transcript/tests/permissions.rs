@@ -313,6 +313,7 @@ async fn only_the_newest_permission_answer_shows_and_only_in_the_open_panel() {
     app.modal = Modal::Permissions;
     let listed = sample_permissions();
     let emptied = cookie_agent_protocol::SessionPermissionGetResult {
+        suggestions: Vec::new(),
         permissions: Vec::new(),
         current_mode: None,
     };

@@ -1750,6 +1750,7 @@ fn approval_wire_requires_nonempty_evaluations_and_accepts_multiple() {
         operation,
         vec![test_evaluation(first), test_evaluation(second)],
         ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: false,
             cancellable: true,
@@ -1791,6 +1792,86 @@ fn approval_wire_requires_nonempty_evaluations_and_accepts_multiple() {
     let mut empty_decision = valid_decision;
     empty_decision["evaluations"] = json!([]);
     assert!(serde_json::from_value::<ApprovalInternalDecision>(empty_decision).is_err());
+}
+
+#[test]
+fn session_rule_approval_wire_pairs_the_user_decision_and_overlay() {
+    let key = PermissionRuleKey {
+        action: PermissionAction::WRITE,
+        runtime: Some(RuntimeId::new("labpc").unwrap()),
+        resource: WildcardPattern::new("/tmp/*").unwrap(),
+    };
+    let response: ApprovalRespondParams = serde_json::from_value(json!({
+        "session": SessionId::new_v7(),
+        "approval_id": ApprovalId::new_v7(),
+        "request_revision": 1,
+        "operation_fingerprint": {"digest": Sha256Digest::of_bytes(b"approval")},
+        "client_response_id": "save-rule",
+        "decision": "approve_once",
+        "session_rule": key,
+    }))
+    .unwrap();
+    assert_eq!(response.session_rule.as_ref(), Some(&key));
+    let mut reject = serde_json::to_value(&response).unwrap();
+    reject["decision"] = json!("reject");
+    assert!(serde_json::from_value::<ApprovalRespondParams>(reject).is_err());
+    let mut unknown = serde_json::to_value(&response).unwrap();
+    unknown["session_rule"]["extra"] = json!(true);
+    assert!(crate::strict::decode_command::<ApprovalRespondParams>(unknown).is_err());
+
+    let event = EventPayload::approval_step(
+        response.approval_id,
+        ApprovalStep::UserDecision {
+            client_response_id: response.client_response_id.clone(),
+            decision: ApprovalUserDecision::ApproveOnce,
+            feedback: None,
+            agent_option: None,
+            session_rule: Some(key.clone()),
+            permission_overlay: Some(SessionPermissionOverlay {
+                rules: vec![key.with_effect(PermissionEffect::Allow)],
+                ..Default::default()
+            }),
+        },
+    );
+    let value = serde_json::to_value(&event).unwrap();
+    let decoded: EventPayload = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        decoded.session_permission_overlay(),
+        event.session_permission_overlay()
+    );
+}
+
+#[test]
+fn session_rule_overlay_keeps_review_attribution_and_suggestions_separate() {
+    let key = PermissionRuleKey {
+        action: PermissionAction::READ,
+        runtime: Some(RuntimeId::new("labpc").unwrap()),
+        resource: WildcardPattern::new("/tmp/123/*").unwrap(),
+    };
+    let attribution = ReviewerPermissionAttribution {
+        approval_id: ApprovalId::new_v7(),
+        reason: "The user requested the contents of the output directory.".into(),
+    };
+    let mut overlay = SessionPermissionOverlay {
+        reviewer_rules: vec![ReviewerPermissionRule {
+            key: key.clone(),
+            attribution,
+        }],
+        suggestions: vec![PermissionRuleSuggestion {
+            key: key.clone(),
+            enabled: true,
+        }],
+        ..Default::default()
+    };
+    let value = serde_json::to_value(&overlay).unwrap();
+    assert_eq!(
+        serde_json::from_value::<SessionPermissionOverlay>(value).unwrap(),
+        overlay
+    );
+    overlay.rules.push(key.with_effect(PermissionEffect::Deny));
+    assert!(overlay.validate().is_err());
+    let legacy: SessionPermissionOverlay = serde_json::from_value(json!({"rules": []})).unwrap();
+    assert_eq!(legacy, SessionPermissionOverlay::default());
 }
 
 #[test]

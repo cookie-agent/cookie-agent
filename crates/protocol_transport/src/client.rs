@@ -28,11 +28,12 @@ use cookie_agent_protocol::{
     SessionGoalSetParams, SessionGoalSetResult, SessionId, SessionListParams, SessionListResult,
     SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionGetResult,
     SessionPermissionMutationResult, SessionPermissionPreviewParams,
-    SessionPermissionPreviewResult, SessionPermissionSetParams, SessionRenameParams,
-    SessionRenameResult, SessionResumeParams, SessionResumeResult, SessionRevertParams,
-    SessionRevertResult, SessionSetPermissionModeParams, SessionSetPermissionModeResult,
-    SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
-    SkillsGetResult, SkillsListParams, SkillsListResult, Transport, TransportError,
+    SessionPermissionPreviewResult, SessionPermissionSetParams,
+    SessionPermissionSuggestionsSetParams, SessionRenameParams, SessionRenameResult,
+    SessionResumeParams, SessionResumeResult, SessionRevertParams, SessionRevertResult,
+    SessionSetPermissionModeParams, SessionSetPermissionModeResult, SessionTreeParams,
+    SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams, SkillsGetResult,
+    SkillsListParams, SkillsListResult, Transport, TransportError,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
@@ -803,6 +804,14 @@ impl Client {
         params: cookie_agent_protocol::SessionToolsSetParams,
     ) -> Result<cookie_agent_protocol::SessionToolsGetResult, ClientError> {
         self.call(cookie_agent_protocol::SESSION_TOOLS_SET_METHOD, &params)
+            .await
+    }
+
+    pub async fn set_session_permission_suggestions(
+        &self,
+        params: SessionPermissionSuggestionsSetParams,
+    ) -> Result<SessionPermissionGetResult, ClientError> {
+        self.call("session.permission.suggestions.set", &params)
             .await
     }
 

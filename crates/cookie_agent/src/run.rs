@@ -1159,6 +1159,7 @@ async fn reject_escalated(
         engine
             .approval_respond(
                 ApprovalRespondParams {
+                    session_rule: None,
                     session: approval.session_id,
                     approval_id,
                     request_revision,

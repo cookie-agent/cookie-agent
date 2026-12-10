@@ -114,6 +114,15 @@ fn access(method: &str) -> Access {
     }
 }
 
+/// A guest may answer a pending approval but cannot persist an owner rule
+/// as part of that answer. A null or absent rule is an ordinary response.
+fn saves_session_rule(method: &str, params: Option<&Value>) -> bool {
+    method == "approval.respond"
+        && params
+            .and_then(|params| params.get("session_rule"))
+            .is_some_and(|rule| !rule.is_null())
+}
+
 fn refused(method: &str) -> ServerFault {
     ServerFault::from_error(
         errors::NOT_ALLOWED_FOR_GUEST
@@ -224,7 +233,7 @@ impl ConnectionGuard for GuestGuard {
 
     async fn admit(&self, method: &str, params: Option<&Value>) -> Result<(), ServerFault> {
         let wanted = access(method);
-        if wanted == Access::Refused {
+        if wanted == Access::Refused || saves_session_rule(method, params) {
             return Err(refused(method));
         }
         // The link as it is now: gone, it refuses everything, and watching
@@ -455,6 +464,7 @@ mod tests {
         "session.rename",
         "session.permission.set_mode",
         "session.permission.set",
+        "session.permission.suggestions.set",
         "session.permission.clear",
         "session.permission.preview",
         "session.tools.set",
@@ -578,6 +588,21 @@ mod tests {
         "provider.auth.complete",
         "provider.auth.cancel",
     ];
+
+    #[test]
+    fn guest_can_answer_an_approval_but_cannot_save_a_session_rule() {
+        let save = serde_json::json!({"session_rule": {"action": "read", "resource": "/tmp/*"}});
+        assert_eq!(access("approval.respond"), Access::ActInTree("session"));
+        assert!(saves_session_rule("approval.respond", Some(&save)));
+        assert!(!saves_session_rule(
+            "approval.respond",
+            Some(&serde_json::json!({}))
+        ));
+        assert!(!saves_session_rule(
+            "approval.respond",
+            Some(&serde_json::json!({"session_rule": null})),
+        ));
+    }
 
     #[test]
     fn every_client_method_is_decided_for_guests() {

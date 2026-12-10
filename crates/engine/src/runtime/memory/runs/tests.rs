@@ -90,6 +90,8 @@ fn memory_needs_global_a_memory_rule_and_a_non_internal_agent() {
     );
     // The session overlay can give memory, or the write tools.
     let overlay = SessionPermissionOverlay {
+        reviewer_rules: Vec::new(),
+        suggestions: Vec::new(),
         rules: both.clone(),
     };
     assert_eq!(
@@ -97,6 +99,8 @@ fn memory_needs_global_a_memory_rule_and_a_non_internal_agent() {
         BOTH
     );
     let overlay = SessionPermissionOverlay {
+        reviewer_rules: Vec::new(),
+        suggestions: Vec::new(),
         rules: write_only.clone(),
     };
     assert_eq!(
@@ -330,8 +334,34 @@ fn the_rules_fingerprint_follows_only_the_memory_rules_reaching_global() {
     assert_eq!(memory_rules_fingerprint(&other, &overlay), fingerprint);
     // An overlay memory rule does.
     let overlay = SessionPermissionOverlay {
+        reviewer_rules: Vec::new(),
+        suggestions: Vec::new(),
         rules: vec![allow(PermissionAction::MEMORY)],
     };
+    assert_ne!(memory_rules_fingerprint(&base, &overlay), fingerprint);
+
+    let key = cookie_agent_protocol::PermissionRuleKey {
+        action: PermissionAction::MEMORY,
+        runtime: Some(RuntimeId::new(RuntimeId::GLOBAL).unwrap()),
+        resource: WildcardPattern::new("user://notes-*").unwrap(),
+    };
+    let mut overlay = SessionPermissionOverlay {
+        suggestions: vec![cookie_agent_protocol::PermissionRuleSuggestion {
+            key: key.clone(),
+            enabled: true,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(memory_rules_fingerprint(&base, &overlay), fingerprint);
+    overlay
+        .reviewer_rules
+        .push(cookie_agent_protocol::ReviewerPermissionRule {
+            key,
+            attribution: cookie_agent_protocol::ReviewerPermissionAttribution {
+                approval_id: cookie_agent_protocol::ApprovalId::new_v7(),
+                reason: "Read the user's notes.".into(),
+            },
+        });
     assert_ne!(memory_rules_fingerprint(&base, &overlay), fingerprint);
 }
 
@@ -400,6 +430,8 @@ fn search_results_follow_the_memory_rule_for_their_url() {
             ],
         ),
         overlay: SessionPermissionOverlay {
+            reviewer_rules: Vec::new(),
+            suggestions: Vec::new(),
             rules: vec![rule(
                 PermissionAction::MEMORY,
                 "machine://labpc/ok",
@@ -488,7 +520,10 @@ fn memory_follows_the_merged_rules() {
             ),
         ],
     );
-    let overlay = |rules| SessionPermissionOverlay { rules };
+    let overlay = |rules| SessionPermissionOverlay {
+        rules,
+        ..Default::default()
+    };
     assert_eq!(memory_access(true, &agent, None), BOTH);
     // A session `*` deny replaces only the agent's `*`: its
     // `agent://reviewer` rule still offers memory, which `user://*` no

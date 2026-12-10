@@ -4,11 +4,14 @@ use cookie_agent_protocol::{
     ApprovalDecisionSource, ApprovalFeedback, ApprovalFinalDecision, ApprovalFinalOutcome,
     ApprovalId, ApprovalInternalDecision, ApprovalInternalDecisionKind, ApprovalReasonCode,
     ApprovalRecord, ApprovalRequest, ApprovalRespondErrorCode, ApprovalRespondParams,
-    ApprovalRespondResult, ApprovalStatus, ApprovalUserDecision, PermissionMode, RunId,
-    SafeErrorMessage, SessionId, TreeApprovalGrant,
+    ApprovalRespondResult, ApprovalStatus, ApprovalUserDecision, PermissionMode, PermissionRuleKey,
+    ReviewerPermissionAttribution, RunId, SafeErrorMessage, SessionId, TreeApprovalGrant,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use super::reviewer_rule;
 
 use crate::events::state::{apply_approval_event, approval_event_id, pending_record};
 use crate::runtime::{
@@ -25,6 +28,7 @@ use cookie_agent_runtime_api::PreparedExecutorCell;
 const AUTO_APPROVE_N_REJECTION_FEEDBACK: &str = "rejected by auto-approve(N) mode";
 
 impl Engine {
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) fn approval_evaluation_complete_direct(
         &self,
         session: SessionId,
@@ -32,7 +36,9 @@ impl Engine {
         request: ApprovalRequest,
         executor: PreparedExecutorCell,
         mode_review: (PermissionMode, ReviewOutcome),
-        cancelled: bool,
+        proposal: Option<reviewer_rule::Proposal>,
+        cancellation: &CancellationToken,
+        stale: bool,
     ) -> Result<(ApprovalEvaluationTransition, Option<u64>), EngineError> {
         let mut evaluated_seq = None;
         let transition = self.approval_evaluation_complete_inner(
@@ -41,7 +47,9 @@ impl Engine {
             request,
             executor,
             mode_review,
-            cancelled,
+            proposal,
+            cancellation,
+            stale,
             &mut evaluated_seq,
         )?;
         Ok((transition, evaluated_seq))
@@ -57,13 +65,14 @@ impl Engine {
         request: ApprovalRequest,
         executor: PreparedExecutorCell,
         mode_review: (PermissionMode, ReviewOutcome),
-        cancelled: bool,
+        proposal: Option<reviewer_rule::Proposal>,
+        cancellation: &CancellationToken,
+        stale: bool,
         evaluated_seq: &mut Option<u64>,
     ) -> Result<ApprovalEvaluationTransition, EngineError> {
         let (permission_mode, review) = mode_review;
         let approval_id = request.approval_id();
         let log = self.inner.store.log(session)?;
-        let overlay_epoch = log.state().permission_overlay_epoch();
         let Some((record, record_run)) = approval_with_run(&log, session, approval_id)? else {
             return Err(EngineError::ApprovalNotPending {
                 session_id: session,
@@ -89,13 +98,16 @@ impl Engine {
                 approval_id,
             });
         }
-        if cancelled {
+        let cancel = || {
             self.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Cancelled)?;
-            return Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
+            Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
                 approved: false,
                 feedback: Some("cancelled".into()),
                 reviewer_denial: None,
-            }));
+            }))
+        };
+        if stale || cancellation.is_cancelled() {
+            return cancel();
         }
         if approval_deadline_exhausted(approval_constraints(&request).expires_at) {
             self.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Expired)?;
@@ -105,6 +117,40 @@ impl Engine {
                 reviewer_denial: None,
             }));
         }
+
+        // The caller holds permission_overlay_mutation for a proposal and
+        // has rechecked the reviewed policy. A rejected rule must not change
+        // the independent call verdict. If it is saved, the new epoch is the
+        // one an escalated approval binds to below.
+        if let Some(proposal) = proposal {
+            let key = PermissionRuleKey {
+                action: proposal.action,
+                resource: proposal.resource,
+                runtime: request.runtime_id().cloned(),
+            };
+            let overlay = self.prepare_session_allow_rule(
+                session,
+                &key,
+                Some(ReviewerPermissionAttribution {
+                    approval_id,
+                    reason: proposal.reason,
+                }),
+            );
+            if cancellation.is_cancelled() {
+                return cancel();
+            }
+            match overlay {
+                Ok(overlay) => self.append_direct(
+                    session,
+                    None,
+                    crate::runtime::event_origin("engine:approval-reviewer"),
+                    Event::SessionPermissionOverlaySet { overlay },
+                )?,
+                Err(EngineError::Permission(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let overlay_epoch = log.state().permission_overlay_epoch();
 
         let source = ApprovalDecisionSource::InternalAgent;
         let reviewed = matches!(review, ReviewOutcome::Verdict { .. });
@@ -132,16 +178,6 @@ impl Engine {
                 ApprovalInternalDecisionKind::Escalate,
                 ApprovalReasonCode::Escalated,
                 reason,
-            ),
-            ReviewOutcome::TemporaryRead { path } => (
-                ApprovalInternalDecisionKind::Allow,
-                ApprovalReasonCode::InternalAgentAllowed,
-                Some(
-                    format!("Matched the reviewer's temporary read grant for {path}.")
-                        .chars()
-                        .take(cookie_agent_protocol::MAX_APPROVAL_RATIONALE_CHARS)
-                        .collect(),
-                ),
             ),
             ReviewOutcome::Unreviewed => (
                 ApprovalInternalDecisionKind::Escalate,
@@ -322,6 +358,8 @@ impl Engine {
             if recorded_approval_id != params.approval_id
                 || recorded_decision != params.decision
                 || *recorded_feedback != params.feedback
+                || recorded.agent_option != params.agent_option
+                || recorded.session_rule != params.session_rule
                 || approval_request_revision(&request.request) != params.request_revision
                 || request.request.operation_fingerprint() != &params.operation_fingerprint
             {
@@ -427,7 +465,25 @@ impl Engine {
                 Some(&record),
             ));
         }
-        if params.decision == ApprovalUserDecision::ApproveTree {
+        if let Some(key) = &params.session_rule
+            && (params.decision != ApprovalUserDecision::ApproveOnce
+                || !record.request.agent_options().is_empty()
+                || params.agent_option.is_some()
+                || params.feedback.is_some()
+                || record
+                    .request
+                    .constraints()
+                    .suggested_session_rules
+                    .is_empty()
+                || key.runtime.as_ref() != record.request.runtime_id())
+        {
+            return Err(approval_response_failure(
+                &params,
+                ApprovalRespondErrorCode::DecisionNotAllowed,
+                Some(&record),
+            ));
+        }
+        if params.decision == ApprovalUserDecision::ApproveTree || params.session_rule.is_some() {
             let pending_epoch = self
                 .inner
                 .approvals
@@ -436,7 +492,13 @@ impl Engine {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .get(&(params.session, params.approval_id))
                 .map(|pending| pending.permission_overlay_epoch)
-                .ok_or(EngineError::ApprovalConflict)?;
+                .ok_or_else(|| {
+                    approval_response_failure(
+                        &params,
+                        ApprovalRespondErrorCode::ApprovalNotPending,
+                        Some(&record),
+                    )
+                })?;
             if pending_epoch != state.permission_overlay_epoch() {
                 return Err(approval_response_failure(
                     &params,
@@ -444,6 +506,25 @@ impl Engine {
                     Some(&record),
                 ));
             }
+        }
+        // Validate the editable rule before consuming the response ID or
+        // approving the call. Fold its full resulting overlay from the same
+        // durable event as the user's decision.
+        let permission_overlay = params
+            .session_rule
+            .as_ref()
+            .map(|key| self.prepare_session_allow_rule(params.session, key, None))
+            .transpose()?;
+        if permission_overlay.is_some()
+            && self
+                .active_run_in(params.session, run_id)
+                .map_or(true, |active| active.cancellation.is_cancelled())
+        {
+            return Err(approval_response_failure(
+                &params,
+                ApprovalRespondErrorCode::ApprovalNotPending,
+                Some(&record),
+            ));
         }
         self.append_direct(
             params.session,
@@ -456,6 +537,8 @@ impl Engine {
                     decision: params.decision,
                     feedback: params.feedback.clone(),
                     agent_option: params.agent_option.clone(),
+                    session_rule: params.session_rule.clone(),
+                    permission_overlay,
                 },
             ),
         )?;
@@ -905,6 +988,7 @@ mod tests {
                 allow_tree_grant: true,
                 cancellable: true,
                 expires_at: None,
+                suggested_session_rules: Vec::new(),
             },
         )
         .expect("approval request");

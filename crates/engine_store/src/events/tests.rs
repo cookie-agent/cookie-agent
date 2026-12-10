@@ -3619,6 +3619,7 @@ fn event_log_rejects_cross_run_approval_lifecycle() {
             },
         }],
         cookie_agent_protocol::ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
             allow_once: true,
             allow_tree_grant: true,
             cancellable: true,

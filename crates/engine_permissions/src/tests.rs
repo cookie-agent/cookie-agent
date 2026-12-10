@@ -9,6 +9,7 @@ use cookie_agent_protocol::{
 use super::{PermissionPipeline, select_governing_agent, tool_visible};
 
 mod merged;
+mod reviewer;
 
 fn policy(rules: Vec<PermissionRule>) -> AgentSnapshot {
     AgentSnapshot {
@@ -292,6 +293,7 @@ fn skill_grants_allow_ask_but_never_override_deny() {
             "git status",
             PermissionEffect::Allow,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     let operation = operation(vec![resource(
         PermissionAction::BASH,
@@ -354,6 +356,7 @@ fn turn_scoped_skill_grant_requires_explicit_ask() {
                 PermissionEffect::Allow,
             ),
         ],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(PermissionPipeline::tool_visible_with_grants(
         &base_policy,
@@ -732,6 +735,7 @@ fn a_broad_session_rule_does_not_beat_a_narrower_document_rule() {
             "*",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     let decision = decide_with(&broad);
     assert_eq!(decision.effect, PermissionEffect::Allow);
@@ -750,6 +754,7 @@ fn a_broad_session_rule_does_not_beat_a_narrower_document_rule() {
             "git status",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     let decision = decide_with(&exact);
     assert_eq!(decision.effect, PermissionEffect::Deny);
@@ -1060,7 +1065,10 @@ fn resource_names_do_not_override_configured_permission_effects() {
                             "*",
                             PermissionEffect::Deny,
                         )]),
-                        Some(SessionPermissionOverlay { rules }),
+                        Some(SessionPermissionOverlay {
+                            rules,
+                            ..SessionPermissionOverlay::empty()
+                        }),
                     ),
                 ] {
                     let decision = PermissionPipeline::default().decide_operation_with_overlay(
@@ -1100,6 +1108,7 @@ fn dotenv_files_accept_broad_policy_and_overlay_allows() {
             );
             let overlay = SessionPermissionOverlay {
                 rules: vec![allow_all.clone()],
+                ..SessionPermissionOverlay::empty()
             };
             for path in [
                 ".env",
@@ -1195,6 +1204,7 @@ fn dotenv_specific_rules_override_broad_allows_in_each_layer() {
                     )]),
                     Some(&SessionPermissionOverlay {
                         rules: vec![rules[0].clone()],
+                        ..SessionPermissionOverlay::empty()
                     }),
                     &operation(vec![resource(action.clone(), path, path.as_bytes())]),
                     &[Some(path.into())],
@@ -1243,7 +1253,10 @@ fn unmatched_dotenv_files_use_normal_default_ask() {
             ] {
                 let decision = PermissionPipeline::default().decide_operation_with_overlay(
                     &policy(rules.clone()),
-                    Some(&SessionPermissionOverlay { rules }),
+                    Some(&SessionPermissionOverlay {
+                        rules,
+                        ..SessionPermissionOverlay::empty()
+                    }),
                     &operation(vec![resource(action.clone(), path, path.as_bytes())]),
                     &[Some(path.into())],
                     Some(std::path::Path::new("/workspace")),
@@ -1408,6 +1421,7 @@ fn visibility_uses_any_rule_without_resource_precedence() {
                 "*",
                 PermissionEffect::Deny,
             )],
+            ..SessionPermissionOverlay::empty()
         };
         assert!(super::tool_visible(
             &rules,
@@ -1418,7 +1432,8 @@ fn visibility_uses_any_rule_without_resource_precedence() {
         assert!(super::tool_visible(
             &[],
             Some(&SessionPermissionOverlay {
-                rules: rules.clone()
+                rules: rules.clone(),
+                ..SessionPermissionOverlay::empty()
             }),
             &PermissionAction::WEB_FETCH,
             None
@@ -1466,6 +1481,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
             "README.md",
             PermissionEffect::Allow,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(PermissionPipeline::tool_visible_with_overlay(
         &empty_policy,
@@ -1489,6 +1505,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
                 PermissionEffect::Ask,
             ),
         ],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(PermissionPipeline::tool_visible_with_overlay(
         &empty_policy,
@@ -1504,6 +1521,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
             "*",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     let policy_allow = policy(vec![rule(
         "policy-allow",
@@ -1539,6 +1557,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
             "README.md",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(!PermissionPipeline::tool_visible_with_overlay(
         &named_policy_allow,
@@ -1554,6 +1573,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
             "*.md",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(PermissionPipeline::tool_visible_with_overlay(
         &named_policy_allow,
@@ -1569,6 +1589,7 @@ fn session_denies_hide_a_tool_only_by_replacing_its_allowing_rules() {
             "*.txt",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(PermissionPipeline::tool_visible_with_overlay(
         &named_policy_allow,
@@ -2114,6 +2135,7 @@ fn overlay_rules_are_unique_per_runtime_selector() {
                 PermissionEffect::Allow,
             ),
         ],
+        ..SessionPermissionOverlay::empty()
     };
     overlay.validate().expect("distinct selectors");
     let view = super::effective_permission_view(&policy(Vec::new()), false, &overlay, &[]);
@@ -2249,6 +2271,7 @@ fn the_permission_view_lists_declared_and_named_actions_after_the_built_ins() {
     let click = PermissionAction::new("click").unwrap();
     let overlay = SessionPermissionOverlay {
         rules: vec![rule("click", click.clone(), "*", PermissionEffect::Ask)],
+        ..SessionPermissionOverlay::empty()
     };
     let view = super::effective_permission_view(
         &policy(Vec::new()),
@@ -3209,6 +3232,7 @@ fn a_session_override_changes_which_mcp_tools_are_offered() {
             "github_*",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(!mcp_offered(
         &asks,
@@ -3231,6 +3255,7 @@ fn a_session_override_changes_which_mcp_tools_are_offered() {
             "*",
             PermissionEffect::Deny,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     assert!(!mcp_offered(
         &asks,
@@ -3277,6 +3302,7 @@ fn a_grant_never_offers_an_mcp_tool_the_merged_rules_deny() {
             "github_*",
             PermissionEffect::Allow,
         )],
+        ..SessionPermissionOverlay::empty()
     };
     let asks = policy(vec![rule(
         "ask",

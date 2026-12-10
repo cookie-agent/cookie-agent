@@ -188,11 +188,31 @@ pub(crate) fn memory_rules_fingerprint(
             .cloned()
             .collect::<Vec<_>>()
     };
-    let bytes = serde_json::to_vec(&(
+    let author_rules = (
         agent.agent.as_str(),
         memory(&agent.permissions),
         memory(&overlay.rules),
-    ))
+    );
+    let reviewer_rules = overlay
+        .reviewer_rules
+        .iter()
+        .filter_map(|rule| {
+            (rule.key.action == PermissionAction::MEMORY
+                && rule
+                    .key
+                    .runtime
+                    .as_ref()
+                    .is_some_and(|runtime| runtime.as_str() == RuntimeId::GLOBAL))
+            .then_some(&rule.key)
+        })
+        .collect::<Vec<_>>();
+    // Keep the pre-reviewer fingerprint for unchanged rules. Include reviewer
+    // rule identities in a distinct layer, not their audit details or presets.
+    let bytes = if reviewer_rules.is_empty() {
+        serde_json::to_vec(&author_rules)
+    } else {
+        serde_json::to_vec(&(author_rules, reviewer_rules))
+    }
     .expect("permission rules serialize");
     Sha256Digest::of_bytes(&bytes)
 }

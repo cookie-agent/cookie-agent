@@ -5,9 +5,10 @@
 
 use cookie_agent_client_state::permissions::{PermissionRow, remove_draft_rule, set_draft_rule};
 use cookie_agent_protocol::{
-    EffectivePermissionAction, PermissionAction, PermissionEffect, PermissionRule, RuntimeId,
-    SessionPermissionClearParams, SessionPermissionGetParams, SessionPermissionPreviewParams,
-    SessionPermissionSetParams, WildcardPattern,
+    EffectivePermissionAction, PermissionAction, PermissionEffect, PermissionRule,
+    PermissionRuleSuggestion, RuntimeId, SessionPermissionClearParams, SessionPermissionGetParams,
+    SessionPermissionPreviewParams, SessionPermissionSetParams,
+    SessionPermissionSuggestionsSetParams, WildcardPattern,
 };
 use leptos::{prelude::*, task::spawn_local};
 
@@ -22,6 +23,7 @@ impl Workspace {
             return;
         }
         self.permissions.set(None);
+        self.permission_suggestions.set(None);
         self.panel.set(Some(Panel::Permissions));
         self.load_permissions();
     }
@@ -64,10 +66,24 @@ impl Workspace {
                 .get_session_permissions(SessionPermissionGetParams {
                     session: session_id,
                 })
-                .await
-                .map(|result| result.permissions)
-                .map_err(|error| crate::errors::describe_full(&error));
-            self.install_permissions(request, result);
+                .await;
+            if self.selected.get_untracked() == Some(session_id)
+                && !self.new_session.get_untracked()
+                && self.permission_request.get_value() == request
+            {
+                match result {
+                    Ok(result) => {
+                        self.permissions.set(Some(Ok(result.permissions)));
+                        self.permission_suggestions
+                            .set(Some(Ok(result.suggestions)));
+                    }
+                    Err(error) => {
+                        let error = crate::errors::describe_full(&error);
+                        self.permissions.set(Some(Err(error.clone())));
+                        self.permission_suggestions.set(Some(Err(error)));
+                    }
+                }
+            }
         });
     }
 
@@ -86,6 +102,70 @@ impl Workspace {
         if self.permission_request.get_value() == request {
             self.permissions.set(Some(result));
         }
+    }
+
+    /// Serializes replacements of the current session's suggestion list.
+    pub fn saving_permission_suggestions(self) -> bool {
+        self.selected.get().is_some_and(|session| {
+            self.suggestion_writes
+                .with(|writes| writes.contains(&session))
+        })
+    }
+
+    pub fn edit_permission_suggestions(
+        self,
+        edit: impl FnOnce(&mut Vec<PermissionRuleSuggestion>),
+    ) {
+        let (Some(client), Some(session), Some(Ok(mut suggestions))) = (
+            self.client(),
+            self.selected.get_untracked(),
+            self.permission_suggestions.get_untracked(),
+        ) else {
+            return;
+        };
+        if self.new_session.get_untracked()
+            || !self.supports_permission_suggestions.get_untracked()
+            || !self.configurable()
+            || self
+                .suggestion_writes
+                .with_untracked(|writes| writes.contains(&session))
+        {
+            return;
+        }
+        edit(&mut suggestions);
+        self.suggestion_writes.update(|writes| {
+            writes.insert(session);
+        });
+        spawn_local(async move {
+            let result = client
+                .set_session_permission_suggestions(SessionPermissionSuggestionsSetParams {
+                    session,
+                    suggestions,
+                })
+                .await;
+            let still_viewed = self.panel.get_untracked() == Some(Panel::Permissions)
+                && self.selected.get_untracked() == Some(session);
+            match result {
+                Ok(result) if still_viewed => {
+                    // Use the returned list before unlocking the controls,
+                    // so a quick second edit starts from the saved state.
+                    self.permission_suggestions
+                        .set(Some(Ok(result.suggestions)));
+                }
+                Ok(_) => {}
+                Err(error) => self.status.set(format!(
+                    "suggestions not saved: {}",
+                    crate::errors::describe_full(&error)
+                )),
+            }
+            self.suggestion_writes.update(|writes| {
+                writes.remove(&session);
+            });
+            // Supersede any in-flight read and pick up concurrent changes.
+            if still_viewed {
+                self.load_permissions();
+            }
+        });
     }
 
     /// Sets `effect` for `action` (on `runtime` alone when given) on

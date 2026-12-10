@@ -786,7 +786,10 @@ fn a_pass_in_flight_stays_bounded_and_stops_at_a_cut() {
         None,
         records.last().unwrap().origin.clone().unwrap(),
         EventPayload::SessionPermissionOverlaySet {
-            overlay: cookie_agent_protocol::SessionPermissionOverlay { rules: Vec::new() },
+            overlay: cookie_agent_protocol::SessionPermissionOverlay {
+                rules: Vec::new(),
+                ..Default::default()
+            },
         },
     )
     .unwrap();

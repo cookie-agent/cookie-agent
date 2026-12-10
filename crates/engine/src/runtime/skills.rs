@@ -290,7 +290,10 @@ impl Engine {
                     })
                     .cloned()
                     .collect();
-                SessionPermissionOverlay { rules }
+                SessionPermissionOverlay {
+                    rules,
+                    ..Default::default()
+                }
             })
     }
 
@@ -496,6 +499,8 @@ impl Engine {
                     source: format!("skill:{name}"),
                     attachment: plan.attachment.clone(),
                     overlay: SessionPermissionOverlay {
+                        reviewer_rules: Vec::new(),
+                        suggestions: Vec::new(),
                         rules: plan.grants.clone(),
                     },
                 },
@@ -549,7 +554,10 @@ impl Engine {
                 SkillGrantOverlay {
                     source: format!("skill:{name}"),
                     attachment,
-                    overlay: SessionPermissionOverlay { rules },
+                    overlay: SessionPermissionOverlay {
+                        rules,
+                        ..Default::default()
+                    },
                 },
             );
     }

@@ -711,20 +711,14 @@ the delegation and each ancestor's instructions, since only the root's
 user messages authorise its calls. Text inside any entry cannot open or
 close a block: every `<` in it becomes `&lt;`.
 
-For a pending native `read` of a canonical Unix path, a tool-capable reviewer
-can also answer with its private `grant_permission` tool instead of JSON. It supplies a literal absolute
-ancestor directory as `path`, and a one-sentence `reason`. For example, if the
-task calls for inspecting generated files in `/tmp/job-results`, the reviewer
-can allow that directory rather than reviewing each file individually. It may
-do so on the first request if the user's task justifies it.
-
-This approves the current read and covers later canonical reads strictly below
-that directory on the same attached runtime, **only until the run ends**. A
-permission rule change in the session invalidates the grant. It does not apply
-in Ask mode, override an explicit deny, or bypass the loop guard. Writes,
-commands, symlink routes, and files outside the directory keep their usual
-approval checks. The grant is not saved as a permission rule or passed to
-subagents; the approval record notes when it is created and reused.
+A tool-capable reviewer can answer with its private
+`permission_rule_create` tool. It chooses the action and resource pattern to
+allow, gives a reason, and separately decides what happens to the pending
+call. A user-authorized write rule under `/tmp`, for example, can come from a
+review of a read. The rule belongs to this session and, for a machine action,
+to the machine of the approval. It stays across runs and restarts, cannot
+override a deny, and does not change the agent preset. `/permissions` shows it
+as **Approval agent**, with its reason, and lets the user revoke it.
 
 Otherwise the reviewer answers `{"decision":"allow"|"deny"|"ask","reason":"…"}`.
 The one-sentence reason is recorded on the evaluation as `rationale`, shown to
@@ -1646,11 +1640,10 @@ call escalates, so the reviewer's time never comes out of it.
 
 Run `/permissions` to edit the selected session's permission overlay. The
 panel lists every action with its effective `allow`, `ask`, or `deny` effect,
-and each action's resource patterns hang beneath it. The source column marks
-where a rule comes from: `session` (an overlay rule), `agent` (the agent
-document), or `default` (the daemon's default for the action, or no rule
-covers it). The table is the run's merged rule list (see below). The selected rule is
-explained in plain words under the table, and the header shows the session
+and each action's resource patterns hang beneath it. The source identifies a
+rule you set in the session, one added by the **Approval agent**, the agent
+preset, or a default. The table is the run's merged rule list (see below).
+The selected rule is explained in plain words under the table, and the header shows the session
 tree's permission mode; `m` cycles it, like clicking the mode in the bottom bar.
 
 Up/down (or the mouse) selects a rule. Left/right steps its effect through
@@ -1687,7 +1680,9 @@ the frozen rules. That list decides which tools are offered, every call (the
 most specific matching rule wins, and at equal specificity the overlay rule,
 which comes later), permission-name-only checks (a `*` rule, one with a
 runtime selector before a bare one), the memory tools and snapshot, and what
-`/permissions` shows. A resource no rule matches asks, and an action with no
+`/permissions` shows. Reviewer rules are a separate fallback: they can turn an
+otherwise asking call into an allow, but never override a denial or a matching
+session rule that you explicitly set to ask. A resource no rule matches asks, and an action with no
 rule at any level has its tools offered, each call asking. For example, with the agent's
 `bash: {"*": ask, "git push *": deny}`:
 

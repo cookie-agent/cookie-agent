@@ -858,6 +858,14 @@ buttons.
   still reports to the model. An ACP agent's own command, marked "run by the
   agent", has **Forget** instead: it takes a command the agent lost track of
   off the list without stopping it.
+- **Permission suggestions.** Open **Permissions › Suggestions** to set
+  which broader rules to offer on matching approvals. Suggestions do not grant
+  access. The approval card prefills **Action** and **Resource pattern**. Pick
+  a suggested value or type your own, then **Approve & save rule** to approve
+  that call and add the shown rule for the session and machine. **Approve
+  once** does not save a rule. In **Permissions › Rules**, one you accepted is
+  marked **You**; one the reviewer created directly is marked **Approval
+  agent**, with its reason. Either can be removed there.
 - **Dictation.** When the daemon has [voice input](../engine/speech.md)
   backends, a microphone sits beside Send; **Ctrl+Shift+Space** in the
   composer starts it too. The first time, the browser asks for the

@@ -25,9 +25,10 @@ use crate::session::projection;
 /// format 5, whose cron and webhook IDs carry their prefixes. Version 17:
 /// the time of the last incoming message and the queued sends already counted.
 /// Version 18: whether the Responses reasoning-omission warning was recorded.
-/// The golden logs do not have that warning, so their fold digest is unchanged.
+/// Version 19: an approval response can also install a session rule. Neither
+/// change affects the folds of older golden logs, so the digest is unchanged.
 const RECORDED_DIGEST: (u32, &str) = (
-    18,
+    19,
     "1b5cefe2169b17c89e734423e1e84a87572b75dcc3daea9a89ba811d1be24903",
 );
 

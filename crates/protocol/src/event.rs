@@ -3036,6 +3036,11 @@ pub enum ApprovalStep {
         /// 1.68.0), which the agent got back.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_option: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_rule: Option<crate::PermissionRuleKey>,
+        /// The resulting overlay, saved atomically with the user decision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permission_overlay: Option<SessionPermissionOverlay>,
     },
     /// The same operation was requested too often in a row.
     DoomLoop {
@@ -3194,6 +3199,11 @@ pub enum EventPayload {
     },
     SessionPermissionOverlaySet {
         overlay: SessionPermissionOverlay,
+    },
+    /// Changes only the presets the user can choose from on an approval.
+    SessionPermissionSuggestionsSet {
+        #[schemars(length(max = 64))]
+        suggestions: Vec<crate::PermissionRuleSuggestion>,
     },
     /// The session's tool exposure choices afterwards, whole
     /// (`docs/site/specs/session-tool-groups.md` section 5.5).
@@ -3940,6 +3950,7 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "session_created",
     "session_model_selected",
     "session_permission_overlay_set",
+    "session_permission_suggestions_set",
     "session_project_set",
     "session_title_committed",
     "session_tool_exposure_set",
@@ -3962,6 +3973,23 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "user_input_transformed",
 ]);
 impl EventPayload {
+    /// The session policy installed by this event, including an approval
+    /// that accepted a suggested allow rule.
+    #[must_use]
+    pub fn session_permission_overlay(&self) -> Option<&SessionPermissionOverlay> {
+        match self {
+            Self::SessionPermissionOverlaySet { overlay } => Some(overlay),
+            Self::ApprovalStep {
+                step:
+                    Open::Known(ApprovalStep::UserDecision {
+                        permission_overlay, ..
+                    }),
+                ..
+            } => permission_overlay.as_ref(),
+            _ => None,
+        }
+    }
+
     /// A `run_finished` with `outcome`.
     #[must_use]
     pub fn run_finished(outcome: RunOutcome) -> Self {
@@ -4111,6 +4139,7 @@ impl EventPayload {
             | Self::ElicitationRequested { .. }
             | Self::ElicitationResolved { .. }
             | Self::SessionPermissionOverlaySet { .. }
+            | Self::SessionPermissionSuggestionsSet { .. }
             | Self::SessionToolExposureSet { .. }
             | Self::PermissionModeSet { .. }
             | Self::RuntimeAttached { .. }
@@ -4206,6 +4235,7 @@ impl EventPayload {
             self,
             Self::SessionCreated { .. }
                 | Self::SessionPermissionOverlaySet { .. }
+                | Self::SessionPermissionSuggestionsSet { .. }
                 | Self::SessionToolExposureSet { .. }
                 | Self::PermissionModeSet { .. }
                 | Self::RuntimeAttached { .. }
@@ -4339,6 +4369,11 @@ impl EventPayload {
             Self::SessionPermissionOverlaySet { overlay } => overlay
                 .validate()
                 .map_err(|_| EventSchemaError::InvalidSessionPermissionOverlay)?,
+            Self::SessionPermissionSuggestionsSet { suggestions } => {
+                SessionPermissionOverlay::validate_suggestions(suggestions)
+                    .map_err(|_| EventSchemaError::InvalidSessionPermissionOverlay)?;
+            }
+
             Self::SessionToolExposureSet { exposure } => exposure
                 .validate_exact()
                 .map_err(|_| EventSchemaError::InvalidSessionToolExposure)?,
@@ -4706,6 +4741,29 @@ impl EventPayload {
                     decision, feedback, ..
                 } if feedback.is_some() && *decision != ApprovalUserDecision::Reject => {
                     return Err(EventSchemaError::InvalidApprovalLifecycle);
+                }
+                ApprovalStep::UserDecision {
+                    decision,
+                    agent_option,
+                    session_rule,
+                    permission_overlay,
+                    ..
+                } if session_rule.is_some() || permission_overlay.is_some() => {
+                    if *decision != ApprovalUserDecision::ApproveOnce
+                        || agent_option.is_some()
+                        || !session_rule
+                            .as_ref()
+                            .zip(permission_overlay.as_ref())
+                            .is_some_and(|(key, overlay)| {
+                                overlay.validate().is_ok()
+                                    && overlay.rules.iter().any(|rule| {
+                                        key.identifies(rule)
+                                            && rule.effect == crate::PermissionEffect::Allow
+                                    })
+                            })
+                    {
+                        return Err(EventSchemaError::InvalidApprovalLifecycle);
+                    }
                 }
                 ApprovalStep::DoomLoop { repetitions, .. } if *repetitions < 4 => {
                     return Err(EventSchemaError::InvalidApprovalCounter);

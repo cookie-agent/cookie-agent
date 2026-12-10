@@ -2575,6 +2575,7 @@ impl SessionStore {
                     | EventPayload::UserInputSubmitted { .. }
                     | EventPayload::DelegatedContextSeeded { .. }
                     | EventPayload::SessionPermissionOverlaySet { .. }
+                    | EventPayload::SessionPermissionSuggestionsSet { .. }
                     | EventPayload::SessionToolExposureSet { .. }
                     | EventPayload::SkillLoaded { .. }
                     | EventPayload::AgentMdLoaded { .. }

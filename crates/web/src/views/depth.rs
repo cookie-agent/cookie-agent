@@ -748,104 +748,125 @@ fn rule_key_view(row: &PermissionRow) -> impl IntoView + use<> {
     }
 }
 
+fn permission_row(
+    workspace: Workspace,
+    form: RuleForm,
+    editable: bool,
+    row: PermissionRow,
+) -> impl IntoView {
+    let name = format!("{} {}", row.key(), row.resource);
+    let reviewer = row.source == PermissionRuleSource::ApprovalAgent;
+    let effects = if reviewer {
+        view! {
+            <span class="rounded-full bg-sel px-2 py-0.5 text-xs font-semibold">{effect_label(row.effect)}</span>
+        }.into_any()
+    } else {
+        let segments = EFFECTS.iter().map(|effect| {
+            let effect = *effect;
+            let action = row.action.clone();
+            let runtime = row.runtime.clone();
+            let resource = row.resource.clone();
+            let active = effect == row.effect;
+            view! {
+                <button
+                    type="button"
+                    class="min-h-11 min-w-11 px-2 text-xs hover:bg-hover active:bg-press disabled:cursor-not-allowed disabled:opacity-50"
+                    class:font-bold=active
+                    class:bg-sel=active
+                    aria-pressed=active.to_string()
+                    data-effect=effect_label(effect)
+                    disabled=!editable
+                    on:click=move |_| {
+                        if !active {
+                            workspace.set_permission(action.clone(), runtime.clone(), &resource, effect, None);
+                        }
+                    }
+                >{effect_label(effect)}</button>
+            }
+        }).collect_view();
+        view! {
+            <span class="inline-flex shrink-0 overflow-hidden rounded-md border border-line-2" role="group" aria-label="Effect">
+                {segments}
+            </span>
+        }.into_any()
+    };
+    let edit = (editable && row.source == PermissionRuleSource::SessionOverlay).then(|| {
+        let edited = row.clone();
+        view! {
+            <button type="button" class=ICON_BUTTON aria-label="Edit the override" title="Edit the override"
+                data-edit=name.clone() on:click=move |_| form.edit(&edited)>
+                <Glyph icon=icondata::LuPencil />
+            </button>
+        }
+    });
+    let remove = (editable && row.source.is_session_rule()).then(|| RuleRef::of(&row)).flatten().map(|rule| {
+        let remove_label = if reviewer { "Revoke the approval agent’s rule" } else { "Remove the override" };
+        view! {
+            <button type="button" class=ICON_BUTTON aria-label=remove_label title=remove_label
+                data-remove=name.clone() on:click=move |_| workspace.clear_permission(rule.clone())>
+                <Glyph icon=icondata::LuTrash2 />
+            </button>
+        }
+    });
+    // Rows wrap rather than scroll, keeping the reason and controls legible.
+    view! {
+        <div class="permission-row flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2" data-rule=name>
+            <div class="min-w-0 flex-1 basis-32 wrap-anywhere">
+                <p class="font-mono text-xs">
+                    {rule_key_view(&row)}
+                    " "
+                    {row.resource.clone()}
+                </p>
+                {row.reviewer.map(|reviewer| view! {
+                    <p class=format!("mt-1 {NOTE}") data-reviewer-approval=reviewer.approval_id.to_string()>
+                        {reviewer.reason}
+                    </p>
+                })}
+            </div>
+            <span class="flex min-w-0 flex-wrap items-center gap-2">
+                {effects}
+                <span class=format!("inline-flex items-center gap-1 rounded-full px-2 py-0.5 {}", if reviewer { "bg-accent-soft text-xs text-accent" } else { NOTE })>
+                    {reviewer.then(|| view! { <Glyph icon=icondata::LuBot /> })}
+                    {source_label(row.source)}
+                </span>
+                {edit}
+                {remove}
+            </span>
+        </div>
+    }
+}
+
 pub fn permissions_sheet(workspace: Workspace) -> impl IntoView {
     let form = RuleForm::new();
+    let suggestions = RwSignal::new(false);
+    let has_suggestions =
+        move || workspace.supports_permission_suggestions.get() && !workspace.permissions_draft();
+    let show_suggestions = move || has_suggestions() && suggestions.get();
     let table = move || match workspace.permissions.get() {
         None => loading("Reading permissions…").into_any(),
         Some(Err(error)) => view! { <p class=super::ERROR>{error}</p> }.into_any(),
         Some(Ok(permissions)) => {
             let editable = workspace.configurable();
-            let rows = permission_rows(&permissions)
+            let (session, inherited): (Vec<_>, Vec<_>) = permission_rows(&permissions)
                 .into_iter()
-                .map(|row| {
-                    let name = format!("{} {}", row.key(), row.resource);
-                    let segments = EFFECTS
-                        .iter()
-                        .map(|effect| {
-                            let effect = *effect;
-                            let action = row.action.clone();
-                            let runtime = row.runtime.clone();
-                            let resource = row.resource.clone();
-                            let active = effect == row.effect;
-                            view! {
-                                <button
-                                    type="button"
-                                    class="min-h-11 min-w-11 px-2 text-xs hover:bg-hover active:bg-press disabled:cursor-not-allowed disabled:opacity-50"
-                                    class:font-bold=active
-                                    class:bg-sel=active
-                                    aria-pressed=active.to_string()
-                                    data-effect=effect_label(effect)
-                                    disabled=!editable
-                                    on:click=move |_| {
-                                        if !active {
-                                            workspace.set_permission(
-                                                action.clone(),
-                                                runtime.clone(),
-                                                &resource,
-                                                effect,
-                                                None,
-                                            );
-                                        }
-                                    }
-                                >
-                                    {effect_label(effect)}
-                                </button>
-                            }
-                        })
-                        .collect_view();
-                    let session_rule = (row.source == PermissionRuleSource::SessionOverlay && editable)
-                        .then(|| RuleRef::of(&row))
-                        .flatten();
-                    let controls = session_rule.map(|rule| {
-                        let edited = row.clone();
-                        view! {
-                            <button
-                                type="button"
-                                class=ICON_BUTTON
-                                aria-label="Edit the override"
-                                title="Edit the override"
-                                data-edit=name.clone()
-                                on:click=move |_| form.edit(&edited)
-                            >
-                                <Glyph icon=icondata::LuPencil />
-                            </button>
-                            <button
-                                type="button"
-                                class=ICON_BUTTON
-                                aria-label="Remove the override"
-                                title="Remove the override"
-                                data-remove=name.clone()
-                                on:click=move |_| workspace.clear_permission(rule.clone())
-                            >
-                                <Glyph icon=icondata::LuX />
-                            </button>
-                        }
-                    });
-                    // Rows wrap rather than scroll: the rule's name takes
-                    // the room left, and its controls go below it when a
-                    // narrow screen or a long name needs.
-                    view! {
-                        <div
-                            class="permission-row flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2"
-                            data-rule=name.clone()
-                        >
-                            <span class="min-w-0 flex-1 basis-32 font-mono text-xs wrap-anywhere">
-                                {rule_key_view(&row)}
-                                " "
-                                <span>{row.resource.clone()}</span>
-                            </span>
-                            <span class="flex min-w-0 flex-wrap items-center gap-2">
-                                <span class="inline-flex shrink-0 overflow-hidden rounded-md border border-line-2" role="group" aria-label="Effect">
-                                    {segments}
-                                </span>
-                                <span class=format!("min-w-14 wrap-anywhere {NOTE}")>{source_label(row.source)}</span>
-                                {controls}
-                            </span>
-                        </div>
-                    }
-                })
-                .collect_view();
-            view! { <div class="flex min-w-0 flex-col">{rows}</div> }.into_any()
+                .partition(|row| row.source.is_session_rule());
+            let session = if session.is_empty() {
+                view! { <p class=format!("{NOTE} py-1")>"No session rules."</p> }.into_any()
+            } else {
+                session
+                    .into_iter()
+                    .map(|row| permission_row(workspace, form, editable, row))
+                    .collect_view()
+                    .into_any()
+            };
+            view! {
+                <div class="flex min-w-0 flex-col">
+                    <h3 class="text-sm font-bold">"Session rules"</h3>
+                    {session}
+                    <h3 class="mt-4 text-sm font-bold">"Agent preset & defaults"</h3>
+                    {inherited.into_iter().map(|row| permission_row(workspace, form, editable, row)).collect_view()}
+                </div>
+            }.into_any()
         }
     };
     let actions = move || {
@@ -871,6 +892,18 @@ pub fn permissions_sheet(workspace: Workspace) -> impl IntoView {
         <Show when=move || workspace.permissions_draft()>
             <p class=NOTE>"Rules for the new session, previewed against its agent; the first message creates the session with them."</p>
         </Show>
+        <Show when=has_suggestions>
+            <nav class="flex gap-1 border-b border-line" aria-label="Permission views">
+                <button type="button" class="min-h-11 rounded-t-lg px-3 text-sm font-semibold hover:bg-hover aria-pressed:bg-sel lg:min-h-9"
+                    aria-pressed=move || (!suggestions.get()).to_string() on:click=move |_| suggestions.set(false)>"Rules"</button>
+                <button type="button" class="min-h-11 rounded-t-lg px-3 text-sm font-semibold hover:bg-hover aria-pressed:bg-sel lg:min-h-9"
+                    aria-pressed=move || suggestions.get().to_string() on:click=move |_| suggestions.set(true)>"Suggestions"</button>
+            </nav>
+        </Show>
+        <Show when=show_suggestions>
+            {move || super::permission_suggestions::sheet(workspace)}
+        </Show>
+        <div hidden=show_suggestions>
         {table}
         <Show when=move || workspace.configurable()>
             <div id="permission-form" class="mt-3 flex flex-col gap-2 border-t border-line pt-3">
@@ -980,6 +1013,13 @@ pub fn permissions_sheet(workspace: Workspace) -> impl IntoView {
                 </div>
             </div>
         </Show>
+        <Show when=move || !workspace.permissions_draft()>
+            <p class=format!("mt-3 flex items-start gap-2 rounded-lg border border-line bg-sunken p-3 {NOTE}")>
+                <Glyph icon=icondata::LuInfo />
+                <span>"Rules added by the approval agent stay in this session until you revoke them. They don’t override explicit denials."</span>
+            </p>
+        </Show>
+        </div>
     }
 }
 

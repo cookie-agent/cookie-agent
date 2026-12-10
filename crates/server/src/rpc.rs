@@ -222,6 +222,7 @@ impl RpcFault {
         let client_response_id = ClientResponseId::new(failure.client_response_id.clone())
             .unwrap_or_else(|_| request.client_response_id.clone());
         let request = ApprovalRespondParams {
+            session_rule: None,
             session: failure.session_id,
             approval_id: failure.approval_id,
             client_response_id,

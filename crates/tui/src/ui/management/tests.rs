@@ -9,24 +9,48 @@ use ratatui::{Terminal, backend::TestBackend};
 
 #[test]
 fn permission_rows_keep_action_defaults_and_sources() {
+    let reviewer = cookie_agent_protocol::ReviewerPermissionAttribution {
+        approval_id: cookie_agent_protocol::ApprovalId::new_v7(),
+        reason: "Read the test results.".into(),
+    };
+    let runtime = cookie_agent_protocol::RuntimeId::new("labpc").unwrap();
     let result = SessionPermissionGetResult {
+        suggestions: Vec::new(),
         permissions: vec![EffectivePermissionAction {
+            reviewer: None,
             action: PermissionAction::BASH,
             effect: PermissionEffect::Deny,
             source: PermissionRuleSource::SessionOverlay,
-            patterns: Vec::new(),
+            patterns: vec![cookie_agent_protocol::EffectivePermissionRule {
+                resource: cookie_agent_protocol::WildcardPattern::new("/tmp/results/*").unwrap(),
+                runtime: Some(runtime.clone()),
+                effect: PermissionEffect::Allow,
+                source: PermissionRuleSource::ApprovalAgent,
+                reviewer: Some(reviewer.clone()),
+            }],
         }],
         current_mode: None,
     };
     assert_eq!(
         super::permission_rows(&result),
-        vec![super::PermissionRow {
-            action: PermissionAction::BASH,
-            runtime: None,
-            resource: "*".into(),
-            effect: PermissionEffect::Deny,
-            source: PermissionRuleSource::SessionOverlay,
-        }]
+        vec![
+            super::PermissionRow {
+                action: PermissionAction::BASH,
+                runtime: None,
+                resource: "*".into(),
+                effect: PermissionEffect::Deny,
+                reviewer: None,
+                source: PermissionRuleSource::SessionOverlay,
+            },
+            super::PermissionRow {
+                action: PermissionAction::BASH,
+                runtime: Some(runtime),
+                resource: "/tmp/results/*".into(),
+                effect: PermissionEffect::Allow,
+                source: PermissionRuleSource::ApprovalAgent,
+                reviewer: Some(reviewer),
+            }
+        ]
     );
 }
 
@@ -345,6 +369,7 @@ fn a_rule_limited_to_one_runtime_shows_and_keeps_its_runtime() {
     result.permissions[2]
         .patterns
         .push(cookie_agent_protocol::EffectivePermissionRule {
+            reviewer: None,
             runtime: Some(labpc.clone()),
             resource: cookie_agent_protocol::WildcardPattern::new("*").unwrap(),
             effect: PermissionEffect::Ask,
@@ -385,6 +410,7 @@ fn install_keeps_the_selection_on_the_same_rule() {
     changed.permissions[0]
         .patterns
         .push(cookie_agent_protocol::EffectivePermissionRule {
+            reviewer: None,
             runtime: None,
             resource: cookie_agent_protocol::WildcardPattern::new("src/**").unwrap(),
             effect: PermissionEffect::Allow,
@@ -398,7 +424,9 @@ fn install_keeps_the_selection_on_the_same_rule() {
 fn permission_panel_is_noninteractive_while_another_session_loads() {
     let mut panel = super::PermissionPanel::default();
     panel.install(SessionPermissionGetResult {
+        suggestions: Vec::new(),
         permissions: vec![EffectivePermissionAction {
+            reviewer: None,
             action: PermissionAction::WRITE,
             effect: PermissionEffect::Deny,
             source: PermissionRuleSource::SessionOverlay,

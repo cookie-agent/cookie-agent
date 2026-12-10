@@ -1563,9 +1563,17 @@ pub struct SessionSetPermissionModeResult {}
 #[schemars(extend("x-open" = true))]
 pub enum PermissionRuleSource {
     SessionOverlay,
+    ApprovalAgent,
     AgentDocument,
     #[serde(other)]
     Default,
+}
+
+impl PermissionRuleSource {
+    #[must_use]
+    pub const fn is_session_rule(self) -> bool {
+        matches!(self, Self::SessionOverlay | Self::ApprovalAgent)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1576,6 +1584,8 @@ pub struct EffectivePermissionRule {
     pub resource: WildcardPattern,
     pub effect: PermissionEffect,
     pub source: PermissionRuleSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<crate::ReviewerPermissionAttribution>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -1583,6 +1593,8 @@ pub struct EffectivePermissionAction {
     pub action: PermissionAction,
     pub effect: PermissionEffect,
     pub source: PermissionRuleSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<crate::ReviewerPermissionAttribution>,
     pub patterns: Vec<EffectivePermissionRule>,
 }
 
@@ -1597,6 +1609,17 @@ pub struct SessionPermissionGetResult {
     pub permissions: Vec<EffectivePermissionAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_mode: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64))]
+    pub suggestions: Vec<crate::PermissionRuleSuggestion>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionPermissionSuggestionsSetParams {
+    pub session: SessionId,
+    #[schemars(length(max = 64))]
+    pub suggestions: Vec<crate::PermissionRuleSuggestion>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2789,6 +2812,10 @@ pub struct ApprovalRespondParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 1024))]
     pub agent_option: Option<String>,
+    /// Save this allow rule as part of the approve-once decision. No effect
+    /// on rejected, stale, or incompatible approvals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_rule: Option<crate::PermissionRuleKey>,
 }
 impl ApprovalRespondParams {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -2813,6 +2840,11 @@ impl ApprovalRespondParams {
         {
             return Err("an agent option ID is 1 to 1024 bytes");
         }
+        if self.session_rule.is_some()
+            && (self.decision != ApprovalUserDecision::ApproveOnce || self.agent_option.is_some())
+        {
+            return Err("a session rule requires approve_once without an agent option");
+        }
         Ok(())
     }
 }
@@ -2833,6 +2865,8 @@ impl<'de> Deserialize<'de> for ApprovalRespondParams {
             feedback: Option<ApprovalFeedback>,
             #[serde(default)]
             agent_option: Option<String>,
+            #[serde(default)]
+            session_rule: Option<crate::PermissionRuleKey>,
         }
         let wire = Wire::deserialize(deserializer)?;
         let value = Self {
@@ -2844,6 +2878,7 @@ impl<'de> Deserialize<'de> for ApprovalRespondParams {
             decision: wire.decision,
             feedback: wire.feedback,
             agent_option: wire.agent_option,
+            session_rule: wire.session_rule,
         };
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)

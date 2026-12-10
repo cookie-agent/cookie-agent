@@ -16,7 +16,7 @@ use cookie_agent_protocol::{
     InvocationId, OperationFingerprint, PersistedModelTurn, PersistedToolResult as ToolResult,
     ProviderConnectParams, ProviderConnectResult, ProviderDisconnectParams,
     ProviderDisconnectResult, RunId, RunStartParams, RunStartResult, RuntimeChangeReason,
-    RuntimeChangedNotification, RuntimeSnapshotResult, SafeCode, SessionId, SessionMeta,
+    RuntimeChangedNotification, RuntimeId, RuntimeSnapshotResult, SafeCode, SessionId, SessionMeta,
 };
 use oven_sdk::{ModelError, ToolDefinition};
 use serde::{Deserialize, Serialize};
@@ -455,7 +455,6 @@ struct ActiveRun {
     fallback_index: AtomicU64,
     auto_compaction_failures: AtomicU8,
     auto_compaction_diagnostic_emitted: AtomicBool,
-    temporary_read_grants: Arc<Mutex<approval::temporary::ReadGrants>>,
 }
 
 impl ActiveRun {
@@ -617,6 +616,18 @@ impl PreparedToolCall {
         self.interception
             .as_ref()
             .map(|context| &context.preparation.origin)
+    }
+
+    /// A session rule from this approval may use the tool's origin only
+    /// when it is also where the prepared operation is permission-checked.
+    fn has_approval_rule_scope(&self) -> bool {
+        self.origin().is_some_and(|origin| {
+            origin
+                .runtime()
+                .is_none_or(|runtime| RuntimeId::new(runtime.id()).is_ok())
+        }) && self.prepared.as_ref().is_ok_and(|prepared| {
+            prepared.permission_runtimes().is_empty() && prepared.resource_scopes().is_empty()
+        })
     }
 
     /// Calls sharing a serialization key must execute in model call order:

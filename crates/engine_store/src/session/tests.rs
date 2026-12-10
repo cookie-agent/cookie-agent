@@ -542,6 +542,70 @@ fn foreign_get_parses_an_unchanged_log_once() {
     assert_eq!(refreshed.meta.last_event_seq, tip + 1);
 }
 
+#[test]
+fn reviewer_permissions_and_suggestion_presets_reopen_without_changing_rule_epoch() {
+    use cookie_agent_protocol::{
+        ApprovalId, PermissionAction, PermissionRuleKey, PermissionRuleSuggestion,
+        ReviewerPermissionAttribution, ReviewerPermissionRule, RuntimeId, WildcardPattern,
+    };
+    let temp = private_tempdir();
+    let cwd = temp.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let data = temp.path().join("data");
+    let store = SessionStore::open(&data, &cwd).unwrap();
+    let session = persist_test_session(&store);
+    let key = PermissionRuleKey {
+        action: PermissionAction::WRITE,
+        runtime: Some(RuntimeId::new("labpc").unwrap()),
+        resource: WildcardPattern::new("/tmp/*").unwrap(),
+    };
+    let rules = vec![ReviewerPermissionRule {
+        key: key.clone(),
+        attribution: ReviewerPermissionAttribution {
+            approval_id: ApprovalId::new_v7(),
+            reason: "The user asked for scratch output here.".into(),
+        },
+    }];
+    let event = store
+        .append(
+            session,
+            None,
+            fuzz_origin(),
+            EventPayload::SessionPermissionOverlaySet {
+                overlay: SessionPermissionOverlay {
+                    reviewer_rules: rules.clone(),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    let epoch = event.seq;
+    let suggestions = vec![PermissionRuleSuggestion { key, enabled: true }];
+    store
+        .append(
+            session,
+            None,
+            fuzz_origin(),
+            EventPayload::SessionPermissionSuggestionsSet {
+                suggestions: suggestions.clone(),
+            },
+        )
+        .unwrap();
+    let expected = SessionPermissionOverlay {
+        reviewer_rules: rules,
+        suggestions,
+        ..Default::default()
+    };
+    let check = |store: &SessionStore| {
+        let session = store.get(session).unwrap();
+        assert_eq!(session.permission_overlay, expected);
+        assert_eq!(session.log.state().permission_overlay_epoch(), epoch);
+    };
+    check(&store);
+    drop(store);
+    check(&SessionStore::open(&data, &cwd).unwrap());
+}
+
 /// Resuming a cold root parses its log once: the tree load's read is taken
 /// over by the adoption that follows it.
 #[test]

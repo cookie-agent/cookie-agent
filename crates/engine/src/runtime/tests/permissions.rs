@@ -604,6 +604,7 @@ async fn child_log_tree_grants_arrive_with_the_lazy_tree_load() {
                             },
                         }],
                         ApprovalConstraints {
+                            suggested_session_rules: Vec::new(),
                             allow_once: true,
                             allow_tree_grant: true,
                             cancellable: true,

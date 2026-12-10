@@ -23,6 +23,7 @@ pub struct PermissionRow {
     pub resource: String,
     pub effect: PermissionEffect,
     pub source: PermissionRuleSource,
+    pub reviewer: Option<cookie_agent_protocol::ReviewerPermissionAttribution>,
 }
 
 /// The rows of `permissions`: each action's `*` row, then its patterns.
@@ -36,6 +37,7 @@ pub fn permission_rows(permissions: &[EffectivePermissionAction]) -> Vec<Permiss
                 resource: "*".into(),
                 effect: action.effect,
                 source: action.source,
+                reviewer: action.reviewer.clone(),
             })
             .chain(action.patterns.iter().map(|rule| PermissionRow {
                 action: action.action.clone(),
@@ -43,6 +45,7 @@ pub fn permission_rows(permissions: &[EffectivePermissionAction]) -> Vec<Permiss
                 resource: rule.resource.as_str().to_owned(),
                 effect: rule.effect,
                 source: rule.source,
+                reviewer: rule.reviewer.clone(),
             }))
         })
         .collect()
@@ -129,7 +132,8 @@ pub fn effect_label(effect: PermissionEffect) -> &'static str {
 
 pub fn source_label(source: PermissionRuleSource) -> &'static str {
     match source {
-        PermissionRuleSource::SessionOverlay => "session",
+        PermissionRuleSource::SessionOverlay => "You",
+        PermissionRuleSource::ApprovalAgent => "Approval agent",
         PermissionRuleSource::AgentDocument => "agent",
         PermissionRuleSource::Default => "default",
     }
@@ -194,6 +198,7 @@ mod tests {
                 resource: resource.into(),
                 effect,
                 source,
+                reviewer: None,
             }
         };
         let rows = permission_rows(&permissions);

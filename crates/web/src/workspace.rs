@@ -22,12 +22,12 @@ use cookie_agent_client_state::{
 use cookie_agent_protocol::{
     AgentDescriptor, AgentMode, ApprovalListParams, ApprovalRespondParams, ApprovalStatus,
     ApprovalUserDecision, ArtifactReadParams, AvailableModelDescriptor, ClientResponseId,
-    ClientRunId, EventPayload, InputDelivery, ModelSelection, PermissionMode, RunCancelParams,
-    RunSelection, SessionCreateParams, SessionId, SessionListParams, SessionMeta, SessionOrigin,
-    SessionPermissionGetParams, SessionRecallInputParams, SessionRecallInputResult,
-    SessionSelectModelParams, SessionSetPermissionModeParams, SessionSubmitInputParams,
-    SessionSubmitInputResult, SessionUsageParams, SessionsChangedNotification, ToolCallId,
-    UsageRollup,
+    ClientRunId, EventPayload, InputDelivery, ModelSelection, PermissionMode, PermissionRuleKey,
+    PermissionRuleSuggestion, RunCancelParams, RunSelection, SessionCreateParams, SessionId,
+    SessionListParams, SessionMeta, SessionOrigin, SessionPermissionGetParams,
+    SessionRecallInputParams, SessionRecallInputResult, SessionSelectModelParams,
+    SessionSetPermissionModeParams, SessionSubmitInputParams, SessionSubmitInputResult,
+    SessionUsageParams, SessionsChangedNotification, ToolCallId, UsageRollup,
 };
 use cookie_agent_protocol_transport::{Client, ClientDelivery, ClientError};
 use leptos::{prelude::*, task::spawn_local};
@@ -431,6 +431,10 @@ pub struct Workspace {
     /// session draft's preview.
     pub permissions:
         RwSignal<Option<Result<Vec<cookie_agent_protocol::EffectivePermissionAction>, String>>>,
+    /// The viewed session's presets for offering rules on future approvals.
+    pub permission_suggestions: RwSignal<Option<Result<Vec<PermissionRuleSuggestion>, String>>>,
+    pub supports_permission_suggestions: RwSignal<bool>,
+    suggestion_writes: RwSignal<HashSet<SessionId>>,
     /// The rules a new session is created with.
     pub draft_rules: RwSignal<Vec<cookie_agent_protocol::PermissionRule>>,
     /// The new session draft's choices for its ACP agent's options (its
@@ -873,6 +877,9 @@ impl Workspace {
             skill_pick: RwSignal::new(None),
             skill_args: RwSignal::new(String::new()),
             permissions: RwSignal::new(None),
+            permission_suggestions: RwSignal::new(None),
+            supports_permission_suggestions: RwSignal::new(false),
+            suggestion_writes: RwSignal::new(HashSet::new()),
             draft_rules: RwSignal::new(Vec::new()),
             draft_agent_options: RwSignal::new(Default::default()),
             permission_request: StoredValue::new(0),
@@ -1087,6 +1094,14 @@ impl Workspace {
         self.presence_sent.set_value(None);
         self.restarting.set(None);
         self.restart_confirm.set(false);
+        // Suggestion settings arrived in client protocol 3.3. Older
+        // same-major daemons still serve the Rules panel.
+        self.supports_permission_suggestions
+            .set(client.daemon_version().is_some_and(|version| {
+                version
+                    .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
+                    .is_some_and(|minor| minor >= 3)
+            }));
         self.client.set_value(Some(client));
         self.refresh_config_status();
         self.refresh_shares();
@@ -1418,6 +1433,18 @@ impl Workspace {
             && event.is_some_and(|event| {
                 matches!(&event.payload, EventPayload::RuntimeAttached { .. })
             });
+        let permissions_changed = self.panel.get_untracked() == Some(Panel::Permissions)
+            && !self.new_session.get_untracked()
+            && (replay_ended.is_some_and(|session_id| selected == Some(session_id))
+                || (live
+                    && event.is_some_and(|event| {
+                        selected == Some(event.session_id)
+                            && (event.payload.session_permission_overlay().is_some()
+                                || matches!(
+                                    event.payload,
+                                    EventPayload::SessionPermissionSuggestionsSet { .. }
+                                ))
+                    })));
         let outcome = self.update_store(|store| store.apply_delivery(delivery));
         if guest_attached {
             self.poll_runtimes();
@@ -1456,6 +1483,9 @@ impl Workspace {
         }
         match outcome {
             DeliveryOutcome::Applied => {
+                if permissions_changed {
+                    self.load_permissions();
+                }
                 self.sync_draft();
                 self.restore_voided_inputs();
                 if let Some(session_id) = cost_changed {
@@ -3144,13 +3174,15 @@ impl Workspace {
 
     /// Answers an approval at the revision and fingerprint it was shown at:
     /// with an ACP agent's option, `agent_option`, when it offers its own,
-    /// and with a note for the agent when it rejects.
+    /// with a note for the agent when it rejects, or with a session rule
+    /// saved atomically with an approve-once decision.
     pub fn respond(
         self,
         approval: cookie_agent_client_state::ApprovalState,
         decision: ApprovalUserDecision,
         agent_option: Option<String>,
         note: Option<String>,
+        session_rule: Option<PermissionRuleKey>,
     ) {
         let feedback = note
             .filter(|_| decision == ApprovalUserDecision::Reject)
@@ -3174,6 +3206,7 @@ impl Workspace {
                     decision,
                     feedback,
                     agent_option,
+                    session_rule,
                 })
                 .await;
             match result {

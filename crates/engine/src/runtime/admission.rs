@@ -323,6 +323,8 @@ impl Engine {
         if let Some(cron) = cron.as_ref().filter(|cron| !cron.rules.is_empty()) {
             attachments.push(Event::SessionPermissionOverlaySet {
                 overlay: cookie_agent_protocol::SessionPermissionOverlay {
+                    reviewer_rules: Vec::new(),
+                    suggestions: Vec::new(),
                     rules: cron.rules.clone(),
                 },
             });

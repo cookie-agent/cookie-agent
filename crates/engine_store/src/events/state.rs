@@ -80,6 +80,9 @@ impl LogState {
         self.loops.observe(event);
         self.streak.observe(event);
         self.request.observe(event);
+        if event.payload.session_permission_overlay().is_some() {
+            self.overlay_epoch = event.seq;
+        }
         match &event.payload {
             EventPayload::ToolCallStarted { start } => {
                 self.calls.insert(start.tool_call_id, Arc::clone(event));
@@ -87,7 +90,6 @@ impl LogState {
             EventPayload::ToolCallTerminated { termination } => {
                 self.calls.remove(&termination.tool_call_id);
             }
-            EventPayload::SessionPermissionOverlaySet { .. } => self.overlay_epoch = event.seq,
             EventPayload::RunStarted { .. } => self.latest_run_input = None,
             EventPayload::UserInputSubmitted { .. } => {
                 if self.opening_inputs.len() < OPENING_INPUTS {
@@ -543,7 +545,7 @@ impl LogState {
         self.request.latest.as_ref()
     }
 
-    /// The seq of the latest `session_permission_overlay_set`; 0 without one.
+    /// The seq of the latest active rule update; 0 without one.
     #[must_use]
     pub fn permission_overlay_epoch(&self) -> u64 {
         self.overlay_epoch
@@ -991,6 +993,8 @@ pub struct UserDecision {
     pub decision: ApprovalUserDecision,
     pub feedback: Option<cookie_agent_protocol::ApprovalFeedback>,
     pub agent_option: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_rule: Option<cookie_agent_protocol::PermissionRuleKey>,
 }
 
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -1040,6 +1044,7 @@ impl ApprovalFold {
                     decision,
                     feedback,
                     agent_option,
+                    session_rule,
                     ..
                 }),
         } = &event.payload
@@ -1049,6 +1054,7 @@ impl ApprovalFold {
                 decision: *decision,
                 feedback: feedback.clone(),
                 agent_option: agent_option.clone(),
+                session_rule: session_rule.clone(),
             });
             self.responses
                 .entry(client_response_id.clone())

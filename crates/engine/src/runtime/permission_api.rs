@@ -18,7 +18,10 @@ impl Engine {
         rules: Vec<PermissionRule>,
     ) -> Result<Vec<EffectivePermissionAction>, EngineError> {
         check_rule_selectors(&rules).map_err(EngineError::Permission)?;
-        let overlay = SessionPermissionOverlay { rules };
+        let overlay = SessionPermissionOverlay {
+            rules,
+            ..SessionPermissionOverlay::empty()
+        };
         overlay
             .validate()
             .map_err(|error| EngineError::Permission(error.to_string()))?;
@@ -48,6 +51,7 @@ impl Engine {
                 &declared,
             ),
             current_mode: Some(self.permission_mode(session_id)),
+            suggestions: session.permission_overlay.suggestions.clone(),
         })
     }
 
@@ -90,62 +94,40 @@ impl Engine {
         effect: PermissionEffect,
         origin: cookie_agent_protocol::EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
-        check_rule_selectors(&[PermissionRule {
+        let key = PermissionRuleKey {
             action: action.clone(),
-            runtime: runtime.clone(),
-            resource: resource.clone(),
-            effect,
-        }])
-        .map_err(EngineError::Permission)?;
-        let _mutation = self
-            .inner
-            .approvals
-            .permission_overlay_mutation
-            .lock()
-            .await;
-        let session = self.inner.store.get(session_id)?;
-        let policy = governing_agent(&session);
-        let scopes = self.overlay_effect_scopes(&session, runtime.as_ref());
-        let mut overlay = session.permission_overlay.clone();
-        let old_effects = rule_effects(&policy, &overlay, action, resource.as_str(), &scopes);
-        overlay.rules.retain(|rule| {
-            rule.action != *action || rule.runtime != runtime || rule.resource != resource
-        });
-        overlay.rules.push(PermissionRule {
-            action: action.clone(),
-            runtime: runtime.clone(),
-            resource: resource.clone(),
-            effect,
-        });
-        overlay
-            .validate()
-            .map_err(|error| EngineError::Permission(error.to_string()))?;
-        let new_effects = rule_effects(&policy, &overlay, action, resource.as_str(), &scopes);
-        if stricter(&old_effects, &new_effects) {
-            self.invalidate_action_grants(session_id, &session.meta.origin, action, runtime)?;
-        }
-        self.append(
-            session_id,
-            None,
-            origin,
-            EventPayload::SessionPermissionOverlaySet { overlay },
-        )
-        .await?;
-        let result = self.get_session_permissions(session_id)?;
-        Ok(SessionPermissionMutationResult {
-            permissions: result.permissions,
-        })
+            runtime,
+            resource,
+        };
+        check_rule_key(&key).map_err(EngineError::Permission)?;
+        self.edit_session_permission(session_id, key, Some(effect), origin)
+            .await
     }
 
-    /// Removes the overlay rule for `action` (qualified by `runtime` when
-    /// given) on `resource`.
+    /// Removes the owner or reviewer overlay rule with this exact key.
     pub async fn clear_session_permission(
         &self,
         session_id: SessionId,
         action: &PermissionAction,
         runtime: Option<RuntimeId>,
         resource: &WildcardPattern,
-        origin: cookie_agent_protocol::EventOrigin,
+        origin: EventOrigin,
+    ) -> Result<SessionPermissionMutationResult, EngineError> {
+        let key = PermissionRuleKey {
+            action: action.clone(),
+            runtime,
+            resource: resource.clone(),
+        };
+        self.edit_session_permission(session_id, key, None, origin)
+            .await
+    }
+
+    async fn edit_session_permission(
+        &self,
+        session_id: SessionId,
+        key: PermissionRuleKey,
+        effect: Option<PermissionEffect>,
+        origin: EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let _mutation = self
             .inner
@@ -153,32 +135,149 @@ impl Engine {
             .permission_overlay_mutation
             .lock()
             .await;
-        let session = self.inner.store.get(session_id)?;
-        let policy = governing_agent(&session);
-        let scopes = self.overlay_effect_scopes(&session, runtime.as_ref());
-        let mut overlay = session.permission_overlay.clone();
-        let old_effects = rule_effects(&policy, &overlay, action, resource.as_str(), &scopes);
-        let prior_len = overlay.rules.len();
-        overlay.rules.retain(|rule| {
-            rule.action != *action || rule.runtime != runtime || &rule.resource != resource
-        });
-        if overlay.rules.len() != prior_len {
-            let new_effects = rule_effects(&policy, &overlay, action, resource.as_str(), &scopes);
-            if stricter(&old_effects, &new_effects) {
-                self.invalidate_action_grants(session_id, &session.meta.origin, action, runtime)?;
+        self.on_actor_unreconciled(session_id, move |engine| {
+            let session = engine.inner.store.get(session_id)?;
+            let mut overlay = session.permission_overlay.clone();
+            replace_owner_rule(&mut overlay, &key, effect);
+            if effect.is_none() && overlay == session.permission_overlay {
+                return Ok(());
             }
-            self.append(
+            validate_overlay(&overlay)?;
+            let policy = governing_agent(&session);
+            let scopes = engine.overlay_effect_scopes(&session, key.runtime.as_ref());
+            let effects = |overlay| {
+                rule_effects(
+                    &policy,
+                    overlay,
+                    &key.action,
+                    key.resource.as_str(),
+                    &scopes,
+                )
+            };
+            // A representative pattern probe can miss parts of a reviewer
+            // grant (e.g. a workspace variable or a narrower grant inside a
+            // new owner Ask). Be conservative when revoking or potentially
+            // shadowing such a grant with a stricter owner rule.
+            let removed_grant = effect != Some(PermissionEffect::Allow)
+                && overlay.reviewer_rules.len() != session.permission_overlay.reviewer_rules.len();
+            let shadowed_grant =
+                matches!(effect, Some(PermissionEffect::Ask | PermissionEffect::Deny))
+                    && overlay.reviewer_rules.iter().any(|rule| {
+                        rule.key.action == key.action
+                            && key
+                                .runtime
+                                .as_ref()
+                                .is_none_or(|runtime| rule.key.runtime.as_ref() == Some(runtime))
+                    });
+            if removed_grant
+                || shadowed_grant
+                || stricter(&effects(&session.permission_overlay), &effects(&overlay))
+            {
+                engine.invalidate_action_grants(
+                    session_id,
+                    &session.meta.origin,
+                    &key.action,
+                    key.runtime,
+                )?;
+            }
+            engine.append_direct(
                 session_id,
                 None,
                 origin,
                 EventPayload::SessionPermissionOverlaySet { overlay },
             )
-            .await?;
-        }
+        })
+        .await?;
         let result = self.get_session_permissions(session_id)?;
         Ok(SessionPermissionMutationResult {
             permissions: result.permissions,
         })
+    }
+
+    /// Builds an allow-overlay for the approval flow to commit atomically
+    /// with its verdict. The caller holds the session actor and the
+    /// permission-overlay mutation lock through preparation and commit.
+    pub(in crate::runtime) fn prepare_session_allow_rule(
+        &self,
+        session_id: SessionId,
+        key: &PermissionRuleKey,
+        reviewer: Option<ReviewerPermissionAttribution>,
+    ) -> Result<SessionPermissionOverlay, EngineError> {
+        let session = self.inner.store.get(session_id)?;
+        let mut overlay = session.permission_overlay.clone();
+        if let Some(attribution) = reviewer {
+            check_reviewer_rule_key(key).map_err(EngineError::Permission)?;
+            if overlay.rules.iter().any(|rule| key.identifies(rule)) {
+                return Err(EngineError::Permission(
+                    "the approval agent cannot replace an owner rule".into(),
+                ));
+            }
+            overlay.reviewer_rules.retain(|rule| rule.key != *key);
+            overlay.reviewer_rules.push(ReviewerPermissionRule {
+                key: key.clone(),
+                attribution,
+            });
+        } else {
+            check_rule_key(key).map_err(EngineError::Permission)?;
+            if key.runtime.is_none() && key.action.takes_runtime_selector() {
+                return Err(EngineError::Permission(format!(
+                    "an approval-saved rule for `{}` must name a runtime",
+                    key.action
+                )));
+            }
+            let policy = governing_agent(&session);
+            let scopes = self.overlay_effect_scopes(&session, key.runtime.as_ref());
+            if scopes
+                .iter()
+                .any(|scope| conflicts_with_normal_rule(&policy, &overlay, key, scope))
+            {
+                return Err(EngineError::Permission(
+                    "this approval rule would replace an existing ask or deny; edit it in Permissions instead".into(),
+                ));
+            }
+            replace_owner_rule(&mut overlay, key, Some(PermissionEffect::Allow));
+        }
+        validate_overlay(&overlay)?;
+        Ok(overlay)
+    }
+
+    /// Replaces only the approval suggestions; the active policy is unchanged.
+    pub async fn set_session_permission_suggestions(
+        &self,
+        session_id: SessionId,
+        suggestions: Vec<PermissionRuleSuggestion>,
+        origin: EventOrigin,
+    ) -> Result<SessionPermissionGetResult, EngineError> {
+        for suggestion in &suggestions {
+            check_rule_key(&suggestion.key).map_err(EngineError::Permission)?;
+        }
+        let _mutation = self
+            .inner
+            .approvals
+            .permission_overlay_mutation
+            .lock()
+            .await;
+        self.on_actor_unreconciled(session_id, move |engine| {
+            let session = engine.inner.store.get(session_id)?;
+            if session.permission_overlay.suggestions == suggestions {
+                return Ok(());
+            }
+            let overlay = SessionPermissionOverlay {
+                suggestions,
+                ..session.permission_overlay.clone()
+            };
+            validate_overlay(&overlay)?;
+            engine.append_direct(
+                session_id,
+                None,
+                origin,
+                EventPayload::SessionPermissionSuggestionsSet {
+                    suggestions: overlay.suggestions,
+                },
+            )
+        })
+        .await?;
+        self.get_session_permissions(session_id)
     }
 
     /// The scopes an overlay rule can affect in `session`: for a rule
@@ -324,4 +423,46 @@ impl Engine {
         self.inner.approvals.store.invalidate_grants(&ids);
         Ok(())
     }
+}
+
+/// Saving from an approval is not a confirmed replacement of the policy.
+/// Refuse an existing non-allow with this pattern, including an unqualified
+/// rule that would lose to a newly scoped one. The panel can still edit it.
+fn conflicts_with_normal_rule(
+    policy: &AgentSnapshot,
+    overlay: &SessionPermissionOverlay,
+    key: &PermissionRuleKey,
+    scope: &OwnedScope,
+) -> bool {
+    let home = scope.home.as_deref();
+    let resource = expand_home_pattern(key.resource.as_str(), home);
+    MergedRules::of(policy, Some(overlay), home)
+        .rules()
+        .iter()
+        .map(|merged| merged.rule)
+        .filter(|rule| {
+            rule.action == key.action
+                && rule.applies_to(scope.runtime.as_deref())
+                && expand_home_pattern(rule.resource.as_str(), home) == resource
+        })
+        .max_by_key(|rule| rule.runtime.is_some())
+        .is_some_and(|rule| rule.effect != PermissionEffect::Allow)
+}
+
+fn replace_owner_rule(
+    overlay: &mut SessionPermissionOverlay,
+    key: &PermissionRuleKey,
+    effect: Option<PermissionEffect>,
+) {
+    overlay.rules.retain(|rule| !key.identifies(rule));
+    overlay.reviewer_rules.retain(|rule| rule.key != *key);
+    if let Some(effect) = effect {
+        overlay.rules.push(key.with_effect(effect));
+    }
+}
+
+fn validate_overlay(overlay: &SessionPermissionOverlay) -> Result<(), EngineError> {
+    overlay
+        .validate()
+        .map_err(|error| EngineError::Permission(error.to_string()))
 }

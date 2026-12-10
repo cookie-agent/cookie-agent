@@ -497,9 +497,12 @@ impl ProjectionFolds {
     pub(super) fn observe(&mut self, envelope: &StoredEvent, step: FoldStep<'_>) -> Observed {
         let status_before = self.status;
         let mut durable_meta = self.observe_incoming_message(envelope);
+        if let Some(overlay) = envelope.payload.session_permission_overlay() {
+            self.permission_overlay = overlay.clone();
+        }
         match &envelope.payload {
-            EventPayload::SessionPermissionOverlaySet { overlay } => {
-                self.permission_overlay = overlay.clone();
+            EventPayload::SessionPermissionSuggestionsSet { suggestions } => {
+                self.permission_overlay.suggestions = suggestions.clone();
             }
             EventPayload::SessionToolExposureSet { exposure } => {
                 self.tool_exposure = exposure.clone();

@@ -16,6 +16,16 @@
           },
           "type": "array"
         },
+        "reviewer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewerPermissionAttribution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "source": {
           "$ref": "#/$defs/PermissionRuleSource"
         }
@@ -39,6 +49,16 @@
           "pattern": "^(?:\\$\\{workspace_dir\\}|[^\\u0000-\\u001f\\u007f-\\u009f\\\\\\[\\]\\{\\}])+$",
           "type": "string",
           "x-cookie-agent-maxUtf8Bytes": 4096
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewerPermissionAttribution"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "runtime": {
           "description": "The rule's runtime selector, when it has one.",
@@ -75,11 +95,30 @@
       "description": "A value this build does not know reads as `default`.",
       "enum": [
         "session_overlay",
+        "approval_agent",
         "agent_document",
         "default"
       ],
       "type": "string",
       "x-open": true
+    },
+    "ReviewerPermissionAttribution": {
+      "properties": {
+        "approval_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 300,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "reason"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

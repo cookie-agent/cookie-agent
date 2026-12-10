@@ -199,7 +199,10 @@ impl Engine {
         exposure: Option<cookie_agent_protocol::ToolExposure>,
     ) -> Result<SessionMeta, EngineError> {
         crate::permissions::check_rule_selectors(&rules).map_err(EngineError::Permission)?;
-        let overlay = SessionPermissionOverlay { rules };
+        let overlay = SessionPermissionOverlay {
+            rules,
+            ..Default::default()
+        };
         overlay
             .validate()
             .map_err(|error| EngineError::Permission(error.to_string()))?;
@@ -1287,6 +1290,12 @@ impl Engine {
         mode: PermissionMode,
         origin: EventOrigin,
     ) -> Result<SessionId, EngineError> {
+        let _mutation = self
+            .inner
+            .approvals
+            .permission_overlay_mutation
+            .lock()
+            .await;
         self.ensure_session_owned(session_id)?;
         let session = self.inner.store.get(session_id)?;
         let root = root_id(&session.meta.origin, session_id);

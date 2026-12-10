@@ -1061,6 +1061,7 @@ impl App {
                 }
                 match result {
                     Ok(permissions) => self.permission_panel.install(SessionPermissionGetResult {
+                        suggestions: Vec::new(),
                         permissions,
                         current_mode: None,
                     }),
@@ -1552,11 +1553,8 @@ impl App {
         let status_change = event.and_then(status_change_from_event);
         let refresh_skills = event.and_then(|event| {
             (Some(event.session_id) == self.selected
-                && matches!(
-                    event.payload,
-                    EventPayload::RunStarted { .. }
-                        | EventPayload::SessionPermissionOverlaySet { .. }
-                ))
+                && (matches!(event.payload, EventPayload::RunStarted { .. })
+                    || event.payload.session_permission_overlay().is_some()))
             .then(|| event.clone())
         });
         let refresh_cost = event.and_then(|event| {
@@ -1969,10 +1967,8 @@ impl App {
 
     pub(super) fn refresh_skills_for_event(&mut self, event: &StoredEvent) {
         if Some(event.session_id) == self.selected
-            && matches!(
-                event.payload,
-                EventPayload::RunStarted { .. } | EventPayload::SessionPermissionOverlaySet { .. }
-            )
+            && (matches!(event.payload, EventPayload::RunStarted { .. })
+                || event.payload.session_permission_overlay().is_some())
         {
             self.load_skills_for_session(event.session_id);
         }
@@ -1983,10 +1979,7 @@ impl App {
     /// was written may have answered after this client's own change did.
     fn refresh_permissions_for_event(&mut self, event: &StoredEvent) {
         if Some(event.session_id) == self.selected
-            && matches!(
-                event.payload,
-                EventPayload::SessionPermissionOverlaySet { .. }
-            )
+            && event.payload.session_permission_overlay().is_some()
             && self.modal == Modal::Permissions
             && !self.permission_panel.draft
         {

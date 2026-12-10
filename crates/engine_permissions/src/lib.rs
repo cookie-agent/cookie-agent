@@ -12,8 +12,9 @@ use cookie_agent_protocol::paths::{self, PathStyle};
 use cookie_agent_protocol::{
     AgentId, AgentMode, AgentSnapshot, ApprovalEvaluation, DecisionTrace,
     EffectivePermissionAction, EffectivePermissionRule, EventPayload, MatchedPermissionRule,
-    OperationFingerprint, PermissionAction, PermissionEffect, PermissionRule, PermissionRuleSource,
-    PreparedOperationIdentity, RuntimeId, SafeCode, SessionId, SessionPermissionOverlay,
+    OperationFingerprint, PermissionAction, PermissionEffect, PermissionRule, PermissionRuleKey,
+    PermissionRuleSource, PermissionRuleSuggestion, PreparedOperationIdentity,
+    ReviewerPermissionRule, RuntimeId, SafeCode, SessionId, SessionPermissionOverlay,
     TreeApprovalGrant, TreeApprovalGrantId, WildcardPattern,
 };
 use thiserror::Error;
@@ -168,7 +169,9 @@ pub struct MergedRule<'a> {
 /// pattern, a leading `~` expanded against the scope's home as matching
 /// expands it); every other overlay rule is added. Policy rules carry the
 /// source `agent_document` until [`label_defaults`](Self::label_defaults)
-/// tells the defaults apart; overlay rules carry `session_overlay`.
+/// tells the defaults apart; owner overlay rules carry `session_overlay`.
+/// Reviewer rules are separate: they only promote an otherwise `ask` not
+/// explicitly set by the owner and never affect which tools are offered.
 ///
 /// Every permission decision reads this list: which tools are offered
 /// ([`offers`](Self::offers)), each call ([`decide`](Self::decide),
@@ -179,6 +182,7 @@ pub struct MergedRule<'a> {
 #[derive(Clone, Debug, Default)]
 pub struct MergedRules<'a> {
     rules: Vec<MergedRule<'a>>,
+    reviewer_rules: &'a [ReviewerPermissionRule],
 }
 
 impl<'a> MergedRules<'a> {
@@ -221,7 +225,10 @@ impl<'a> MergedRules<'a> {
                 source: PermissionRuleSource::SessionOverlay,
             }))
             .collect();
-        Self { rules }
+        Self {
+            rules,
+            reviewer_rules: overlay.map_or(&[], |overlay| overlay.reviewer_rules.as_slice()),
+        }
     }
 
     /// The merged list of `policy`'s frozen rules and `overlay`.
@@ -295,9 +302,23 @@ impl<'a> MergedRules<'a> {
     }
 
     /// The effect of `action` on `resource` in `scope`: the most specific
-    /// matching rule's (`specificity`), a later rule winning a tie, else
-    /// ask. The list must have been built with `scope.home`.
+    /// matching normal rule's (`specificity`), a later rule winning a tie,
+    /// else ask. A matching reviewer rule can promote ask to allow. The
+    /// list must have been built with `scope.home`.
     pub fn decide(
+        &self,
+        action: &PermissionAction,
+        resource: &str,
+        scope: PermissionScope<'_>,
+    ) -> (PermissionEffect, String) {
+        let normal = self.decide_normal(action, resource, scope);
+        apply_reviewer(normal, || {
+            self.reviewer_grant(action, Some(resource), scope)
+        })
+        .0
+    }
+
+    fn decide_normal(
         &self,
         action: &PermissionAction,
         resource: &str,
@@ -310,7 +331,7 @@ impl<'a> MergedRules<'a> {
         })
     }
 
-    /// [`Self::decide`] with path resources read in `style`.
+    /// The normal policy with path resources read in `style`.
     fn decide_in(
         &self,
         action: &PermissionAction,
@@ -322,7 +343,7 @@ impl<'a> MergedRules<'a> {
             .iter()
             .enumerate()
             .filter(|(_, merged)| rule_matches_in(merged.rule, action, resource, scope, style))
-            .max_by_key(|(index, merged)| specificity(merged.rule, *index, scope.home))
+            .max_by_key(|(index, merged)| specificity(&merged.rule.resource, merged.rule.runtime.as_ref(), *index, scope.home))
             .map_or_else(
                 Self::unmatched,
                 |(_, merged)| {
@@ -336,8 +357,17 @@ impl<'a> MergedRules<'a> {
 
     /// The effect of `action` checked by name only in `scope`: its `*`
     /// rules', a runtime-selected one over a bare one, then the later one;
-    /// ask without one.
+    /// ask without one. Only a `*` reviewer rule can promote that ask.
     pub fn decide_name_only(
+        &self,
+        action: &PermissionAction,
+        scope: PermissionScope<'_>,
+    ) -> (PermissionEffect, String) {
+        let normal = self.decide_name_only_normal(action, scope);
+        apply_reviewer(normal, || self.reviewer_grant(action, None, scope)).0
+    }
+
+    fn decide_name_only_normal(
         &self,
         action: &PermissionAction,
         scope: PermissionScope<'_>,
@@ -355,26 +385,160 @@ impl<'a> MergedRules<'a> {
             })
     }
 
+    /// The best matching reviewer rule, without consulting the normal
+    /// policy's decision. No unqualified rule can reach a runtime. Require
+    /// one rule to cover every path reading before letting it grant access.
+    fn reviewer_grant(
+        &self,
+        action: &PermissionAction,
+        resource: Option<&str>,
+        scope: PermissionScope<'_>,
+    ) -> Option<&'a ReviewerPermissionRule> {
+        // An explicit owner Ask is a request to be consulted. A reviewer
+        // cannot waive it, even with a rule of a different scope or pattern.
+        if self.reviewer_rules.is_empty()
+            || self.rules.iter().any(|merged| {
+                let rule = merged.rule;
+                merged.source == PermissionRuleSource::SessionOverlay
+                    && rule.effect == PermissionEffect::Ask
+                    && match resource {
+                        Some(resource) => rule_matches(rule, action, resource, scope),
+                        None => name_only_rule(rule, action, scope),
+                    }
+            })
+        {
+            return None;
+        }
+        self.reviewer_rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| {
+                let key = &rule.key;
+                key.action == *action
+                    && key.runtime.as_ref().map(RuntimeId::as_str) == scope.runtime
+                    && reviewer_scope_allowed(key)
+                    && key_resource_matches(key, resource, scope)
+                    && !self.rules.iter().any(|merged| {
+                        let owner = merged.rule;
+                        merged.source == PermissionRuleSource::SessionOverlay
+                            && owner.action == key.action
+                            && owner.runtime == key.runtime
+                            && rule_pattern(owner, scope.home)
+                                == expand_home_pattern(key.resource.as_str(), scope.home)
+                    })
+            })
+            .max_by_key(|(index, rule)| key_specificity(&rule.key, *index, scope.home))
+            .map(|(_, rule)| rule)
+    }
+
     /// The rules that `keep` admits, in order, as a decision trace lists
     /// them.
     fn traced(&self, keep: impl Fn(&PermissionRule) -> bool) -> Vec<MatchedPermissionRule> {
         self.rules
             .iter()
             .filter(|merged| keep(merged.rule))
-            .map(|MergedRule { rule, source }| MatchedPermissionRule {
-                source_layer: SafeCode::new(match source {
-                    PermissionRuleSource::SessionOverlay => "session_overlay",
-                    PermissionRuleSource::AgentDocument => "agent_document",
-                    PermissionRuleSource::Default => "default",
-                })
-                .expect("static safe code"),
-                action: rule.action.clone(),
-                runtime: rule.runtime.clone(),
-                resource: rule.resource.clone(),
-                effect: rule.effect,
+            .map(|MergedRule { rule, source }| {
+                matched_rule(
+                    *source,
+                    &rule.action,
+                    rule.runtime.as_ref(),
+                    &rule.resource,
+                    rule.effect,
+                )
             })
             .collect()
     }
+}
+
+fn apply_reviewer<'a>(
+    normal: (PermissionEffect, String),
+    reviewer: impl FnOnce() -> Option<&'a ReviewerPermissionRule>,
+) -> (
+    (PermissionEffect, String),
+    Option<&'a ReviewerPermissionRule>,
+) {
+    if normal.0 == PermissionEffect::Ask
+        && let Some(rule) = reviewer()
+    {
+        return (
+            (
+                PermissionEffect::Allow,
+                "approval agent rule allows an otherwise ask operation".into(),
+            ),
+            Some(rule),
+        );
+    }
+    (normal, None)
+}
+
+fn matched_rule(
+    source: PermissionRuleSource,
+    action: &PermissionAction,
+    runtime: Option<&RuntimeId>,
+    resource: &WildcardPattern,
+    effect: PermissionEffect,
+) -> MatchedPermissionRule {
+    MatchedPermissionRule {
+        source_layer: SafeCode::new(match source {
+            PermissionRuleSource::SessionOverlay => "session_overlay",
+            PermissionRuleSource::ApprovalAgent => "approval_agent",
+            PermissionRuleSource::AgentDocument => "agent_document",
+            PermissionRuleSource::Default => "default",
+        })
+        .expect("static safe code"),
+        action: action.clone(),
+        runtime: runtime.cloned(),
+        resource: resource.clone(),
+        effect,
+    }
+}
+
+fn key_resource_matches(
+    key: &PermissionRuleKey,
+    resource: Option<&str>,
+    scope: PermissionScope<'_>,
+) -> bool {
+    match resource {
+        Some(resource) => {
+            let pattern = expand_home_pattern(key.resource.as_str(), scope.home);
+            scope.styles(&key.action, resource).iter().all(|style| {
+                permission_pattern_matches(&pattern, &key.action, resource, scope.workspace, *style)
+            })
+        }
+        None => key.resource.as_str() == "*",
+    }
+}
+
+/// Enabled presets that match this approval resource, most specific first.
+/// Unqualified presets can suggest a rule on any runtime, as with normal
+/// pattern matching. Callers choose the scope of the rule saved on approval.
+pub fn matching_permission_suggestions(
+    suggestions: &[PermissionRuleSuggestion],
+    action: &PermissionAction,
+    resource: Option<&str>,
+    scope: PermissionScope<'_>,
+) -> Vec<PermissionRuleKey> {
+    let mut matching = suggestions
+        .iter()
+        .enumerate()
+        .filter(|(_, suggestion)| {
+            let key = &suggestion.key;
+            suggestion.enabled
+                && key.action == *action
+                && key
+                    .runtime
+                    .as_ref()
+                    .is_none_or(|runtime| Some(runtime.as_str()) == scope.runtime)
+                && key_resource_matches(key, resource, scope)
+        })
+        .collect::<Vec<_>>();
+    matching.sort_by_key(|(index, suggestion)| {
+        std::cmp::Reverse(key_specificity(&suggestion.key, *index, scope.home))
+    });
+    matching
+        .into_iter()
+        .map(|(_, suggestion)| suggestion.key.clone())
+        .collect()
 }
 
 /// `rule`'s identity in the merged list: its action and runtime selector,
@@ -617,16 +781,28 @@ impl PermissionPipeline {
             .zip(policy_labels)
             .map(|(resource, normalized)| {
                 let action = &resource.capability;
-                let (candidates, (effect, reason)) = match normalized {
+                let (mut candidates, normal) = match normalized {
                     Some(normalized) => (
                         merged.traced(|rule| rule_matches(rule, action, normalized, scope)),
-                        merged.decide(action, normalized, scope),
+                        merged.decide_normal(action, normalized, scope),
                     ),
                     None => (
                         merged.traced(|rule| name_only_rule(rule, action, scope)),
-                        merged.decide_name_only(action, scope),
+                        merged.decide_name_only_normal(action, scope),
                     ),
                 };
+                let ((effect, reason), reviewer) = apply_reviewer(normal, || {
+                    merged.reviewer_grant(action, normalized.as_deref(), scope)
+                });
+                if let Some(rule) = reviewer {
+                    candidates.push(matched_rule(
+                        PermissionRuleSource::ApprovalAgent,
+                        &rule.key.action,
+                        rule.key.runtime.as_ref(),
+                        &rule.key.resource,
+                        PermissionEffect::Allow,
+                    ));
+                }
                 ApprovalEvaluation {
                     resource_digest: resource.binding_digest.clone(),
                     effect,
@@ -1396,12 +1572,19 @@ fn workspace_label(workspace: &Path, style: PathStyle) -> String {
 
 /// Rule precedence among matching rules: more literal characters, then fewer
 /// wildcards, then a runtime selector over none, then later declaration.
+type Specificity = (usize, std::cmp::Reverse<usize>, bool, usize);
+
+fn key_specificity(key: &PermissionRuleKey, index: usize, home: Option<&str>) -> Specificity {
+    specificity(&key.resource, key.runtime.as_ref(), index, home)
+}
+
 fn specificity(
-    rule: &PermissionRule,
+    resource: &WildcardPattern,
+    runtime: Option<&RuntimeId>,
     declaration_index: usize,
     home: Option<&str>,
-) -> (usize, std::cmp::Reverse<usize>, bool, usize) {
-    let pattern = rule_pattern(rule, home);
+) -> Specificity {
+    let pattern = expand_home_pattern(resource.as_str(), home);
     let wildcards = pattern
         .chars()
         .filter(|character| matches!(character, '*' | '?'))
@@ -1410,7 +1593,7 @@ fn specificity(
     (
         literals,
         std::cmp::Reverse(wildcards),
-        rule.runtime.is_some(),
+        runtime.is_some(),
         declaration_index,
     )
 }
@@ -1419,17 +1602,51 @@ fn specificity(
 /// action takes none of (`message@labpc`), as agent documents do. Only
 /// commands are checked: an overlay already in a session log reads as it is.
 pub fn check_rule_selectors(rules: &[PermissionRule]) -> Result<(), String> {
-    rules.iter().try_for_each(|rule| {
-        if let Some(variable) = WildcardPattern::MEMORY_VARIABLES
-            .iter()
-            .find(|variable| rule.resource.as_str().contains(**variable))
-        {
-            return Err(format!(
-                "`{variable}` is only for agent documents' memory rules, not session rules"
-            ));
+    rules
+        .iter()
+        .try_for_each(|rule| check_selector(&rule.action, rule.runtime.as_ref(), &rule.resource))
+}
+
+pub fn check_rule_key(key: &PermissionRuleKey) -> Result<(), String> {
+    check_selector(&key.action, key.runtime.as_ref(), &key.resource)
+}
+
+fn check_selector(
+    action: &PermissionAction,
+    runtime: Option<&RuntimeId>,
+    resource: &WildcardPattern,
+) -> Result<(), String> {
+    if let Some(variable) = WildcardPattern::MEMORY_VARIABLES
+        .iter()
+        .find(|variable| resource.as_str().contains(**variable))
+    {
+        return Err(format!(
+            "`{variable}` is only for agent documents' memory rules, not session rules"
+        ));
+    }
+    action.check_runtime_selector(runtime)
+}
+
+fn reviewer_scope_allowed(key: &PermissionRuleKey) -> bool {
+    match key.runtime {
+        Some(_) => key.action.takes_runtime_selector(),
+        None => {
+            !(key.action.is_path()
+                || key.action.is_command()
+                || key.action == PermissionAction::MACHINE)
         }
-        rule.action.check_runtime_selector(rule.runtime.as_ref())
-    })
+    }
+}
+
+pub fn check_reviewer_rule_key(key: &PermissionRuleKey) -> Result<(), String> {
+    check_rule_key(key)?;
+    if !reviewer_scope_allowed(key) {
+        return Err(format!(
+            "approval agent rules for `{}` must name a runtime",
+            key.action
+        ));
+    }
+    Ok(())
 }
 
 pub fn governing_agent_for_skills(
@@ -1584,7 +1801,9 @@ fn expanded_from_defaults(
 /// default](mode_default_rules), or its memory default (`memory_default_rules`)
 /// for a root or `delegated` run, reports them with the source `default`. A
 /// session `*` rule replaces only the `*` row: the document's other patterns
-/// stay listed, because they still apply.
+/// stay listed, because they still apply. Reviewer grants also get rows so
+/// they can be revoked, including when shadowed by normal policy. An
+/// unqualified `*` grant only promotes the base wildcard when it would ask.
 pub fn effective_permission_view(
     policy: &AgentSnapshot,
     delegated: bool,
@@ -1594,7 +1813,8 @@ pub fn effective_permission_view(
     let merged = MergedRules::of(policy, Some(overlay), None).label_defaults(policy, delegated);
     let mut actions = PermissionAction::BUILT_IN.to_vec();
     let named = merged.rules().iter().map(|merged| &merged.rule.action);
-    for action in declared.iter().chain(named) {
+    let reviewer_named = merged.reviewer_rules.iter().map(|rule| &rule.key.action);
+    for action in declared.iter().chain(named).chain(reviewer_named) {
         if !actions.contains(action) {
             actions.push(action.clone());
         }
@@ -1609,30 +1829,69 @@ pub fn effective_permission_view(
             let wildcard = of_action.clone().rfind(|merged| {
                 merged.rule.runtime.is_none() && merged.rule.resource.as_str() == "*"
             });
-            let (effect, source) = wildcard.map_or(
+            let (mut effect, mut source) = wildcard.map_or(
                 (PermissionEffect::Ask, PermissionRuleSource::Default),
                 |merged| (merged.rule.effect, merged.source),
             );
-            let patterns = of_action
+            let mut patterns = of_action
                 .filter(|merged| {
                     merged.rule.runtime.is_some() || merged.rule.resource.as_str() != "*"
                 })
                 .map(|MergedRule { rule, source }| {
                     (
-                        (rule.runtime.clone(), rule.resource.as_str().to_owned()),
+                        (
+                            rule.runtime.clone(),
+                            rule.resource.as_str().to_owned(),
+                            false,
+                        ),
                         EffectivePermissionRule {
                             runtime: rule.runtime.clone(),
                             resource: rule.resource.clone(),
                             effect: rule.effect,
                             source: *source,
+                            reviewer: None,
                         },
                     )
                 })
                 .collect::<BTreeMap<_, _>>();
+            let base_grant = (effect == PermissionEffect::Ask)
+                .then(|| merged.reviewer_grant(&action, None, PermissionScope::BASE))
+                .flatten();
+            if base_grant.is_some() {
+                effect = PermissionEffect::Allow;
+                source = PermissionRuleSource::ApprovalAgent;
+            }
+            // Keep even a dormant grant removable by the user. A reviewer
+            // pattern with the same key as an agent pattern is a separate row,
+            // since it cannot replace that underlying pattern.
+            for rule in merged
+                .reviewer_rules
+                .iter()
+                .filter(|rule| rule.key.action == action)
+            {
+                if base_grant.is_some_and(|grant| std::ptr::eq(grant, rule)) {
+                    continue;
+                }
+                patterns.insert(
+                    (
+                        rule.key.runtime.clone(),
+                        rule.key.resource.as_str().to_owned(),
+                        true,
+                    ),
+                    EffectivePermissionRule {
+                        runtime: rule.key.runtime.clone(),
+                        resource: rule.key.resource.clone(),
+                        effect: PermissionEffect::Allow,
+                        source: PermissionRuleSource::ApprovalAgent,
+                        reviewer: Some(rule.attribution.clone()),
+                    },
+                );
+            }
             EffectivePermissionAction {
                 action,
                 effect,
                 source,
+                reviewer: base_grant.map(|rule| rule.attribution.clone()),
                 patterns: patterns.into_values().collect(),
             }
         })

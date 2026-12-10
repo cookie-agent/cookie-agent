@@ -238,6 +238,7 @@ never stored.
 |---|---|---|---|
 | `session_created` | state | runless | The session's creation: origin, handle, workspace, selection, agent, revisions, `history_format` |
 | `session_permission_overlay_set` | state | runless | The session's permission overlay |
+| `session_permission_suggestions_set` | state | runless | The session’s suggestion presets; no active rules change |
 | `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole (since client protocol 1.82.0) |
 | `runtime_attached`, `runtime_detached` | state | runless | The session's [runtime attachments](#runtime-attachments) |
 | `skill_loaded` | state | either | A loaded skill body |
@@ -736,8 +737,10 @@ one, and a failed review the reason `internal_agent_failed`),
 `escalated { reason_code, expires_at? }` (it waits for the user until
 `expires_at`, the window opening at this step; an earlier writer's request
 carries the window instead),
-`user_decision { client_response_id, decision, feedback? }` (a client answered;
-`feedback` only with `reject`), or `doom_loop { operation_fingerprint,
+`user_decision { client_response_id, decision, feedback?, session_rule?,
+permission_overlay? }` (a client answered; `feedback` only with `reject`. On an
+approve-once that also saves a rule, both `session_rule` and the resulting
+`permission_overlay` are present), or `doom_loop { operation_fingerprint,
 repetitions }` (the same operation was requested at least four times in a row);
 a step this build does not know changes nothing. `outcome` is
 `decided { decision }`, the final decision of policy, a grant, the reviewer, or
@@ -794,10 +797,12 @@ an ACP agent's live state (without the origin): clients show no row for
 those, and the display view leaves them out.
 
 The runless `session_permission_overlay_set` event's `overlay`
-contains the complete, validated set of unique `(action, resource)` rules for
-the session. The latest visible event wins. Because it is an ordinary branch
-event, restart replay, revert, and fork recover the same overlay without a
-sidecar file.
+contains the complete active rules keyed by `(action, runtime, resource)`,
+including reviewer attribution, and the suggestion presets. An approval
+answer can also carry the resulting overlay. The latest visible overlay
+wins. `session_permission_suggestions_set` changes only the suggestion
+presets and does not invalidate prepared permissions. These are ordinary
+branch events: restart replay, revert, and fork need no sidecar file.
 
 The runless `session_tool_exposure_set` event's `exposure` holds the
 session's tool group and skill choices, whole: exact selectors and skill

@@ -2493,7 +2493,7 @@ def session_depth(browser):
     browser.wait(
         "the override",
         lambda: count(browser, '#sheet [data-rule="bash git *"]') == 1
-        and "session" in browser.text('#sheet [data-rule="bash git *"]'),
+        and "You" in browser.text('#sheet [data-rule="bash git *"]'),
     )
     browser.shot("permissions")
     browser.click('#sheet [data-remove="bash git *"]')
@@ -2591,7 +2591,7 @@ def permission_rules(browser):
     browser.wait(
         "the rule on local",
         lambda: rule_effect(browser, "bash@local *") == "ask"
-        and "session" in browser.text('#sheet [data-rule="bash@local *"]'),
+        and "You" in browser.text('#sheet [data-rule="bash@local *"]'),
     )
     assert "bash@local" in browser.text('#sheet [data-rule="bash@local *"]')
     # A runtime's own action, typed: it gets its own `*` row and the rule.
@@ -2653,6 +2653,71 @@ def permission_rules(browser):
     browser.wait("the removed rule on local", lambda: count(browser, '#sheet [data-rule="bash@local git *"]') == 0)
     print("edited the rule on local, keeping its runtime, and removed the rules")
     browser.click("#sheet h2 ~ button")
+
+
+def approval_suggestion_rules(browser):
+    """Offer two read scopes, edit both fields, and verify both persisted
+    rules are attributed to the person or agent that actually authorized them."""
+    new_session(browser)
+    send(browser, "hello")
+    idle(browser, "the session's first reply", text="ok")
+    session = open_session_id(browser)
+    menu(browser, "permissions")
+    browser.wait("the rules", lambda: count(browser, "#sheet .permission-row") > 0)
+    add_rule(browser, "read", "local", "dot.png", "ask")
+    browser.wait("the image read requires approval", lambda: rule_effect(browser, "read@local dot.png") == "ask")
+
+    suggestions_tab = '#sheet nav[aria-label="Permission views"] button:last-child'
+    browser.click(suggestions_tab)
+    panel = "#sheet [data-permission-suggestions]"
+    new_suggestion = panel + " button[aria-expanded=false]"
+    form = panel + " form"
+    for pattern in ("*", "dot.*"):
+        browser.wait("New suggestion", lambda: count(browser, new_suggestion) == 1)
+        browser.click(new_suggestion)
+        browser.wait("the new suggestion form", lambda: count(browser, form) == 1)
+        set_text(browser, form + " input[list=suggestion-runtime-options]", "local")
+        set_text(browser, form + " input:not([list])", pattern)
+        browser.click(form + " button[type=submit]")
+        browser.wait("the saved preset", lambda: count(browser, '%s [data-suggestion="read %s"]' % (panel, pattern)) == 1)
+    close_sheet(browser)
+
+    send(browser, "Read the picture. Reviewer scratch: I authorize later writes under scratch/.")
+    card = "#approval-dock [data-suggested-session-rules]"
+    browser.wait("the suggested rule", lambda: shown(browser, card), timeout=40)
+    assert count(browser, "#approval-dock [data-decision=approve_once]") == 1
+    assert count(browser, "#approval-dock [data-decision=reject]") == 1
+    assert "local" in browser.text(card + " [data-suggested-rule-machine]")
+    assert session == browser.text(card + " [data-suggested-rule-session]")
+    action = card + " input[list$=-suggested-actions]"
+    resource = card + " input[list$=-suggested-resources]"
+    read_value = "return document.querySelector(arguments[0]).value"
+    assert browser.script(read_value, action) == "read"
+    assert browser.script(read_value, resource) == "dot.*"
+    assert browser.script(
+        "return [...document.querySelector(arguments[0]).list.options].map(o => o.value)", resource
+    ) == ["dot.*", "*"]
+    set_text(browser, action, "write")
+    set_text(browser, resource, "outputs/*")
+    browser.wait("the mismatch note", lambda: "doesn’t match the pending call" in browser.text(card))
+    browser.click(card + " button[type=submit]")
+    idle(browser, "the approved read completed", text="The tool ran.")
+    assert count(browser, "#approval-dock") == 0
+
+    menu(browser, "permissions")
+    owner = '#sheet [data-rule="write@local outputs/*"]'
+    reviewer = '#sheet [data-rule="write@local scratch/*"]'
+    browser.wait("both saved rules", lambda: count(browser, owner) == 1 and count(browser, reviewer) == 1)
+    assert rule_effect(browser, "write@local outputs/*") == "allow"
+    assert "You" in browser.text(owner)
+    assert "Approval agent" in browser.text(reviewer)
+    assert browser.text(reviewer + " [data-reviewer-approval]") == "The user authorized scratch writes."
+    assert rule_effect(browser, "read@local dot.png") == "ask", "approving once must not allow future reads"
+    browser.click(reviewer + " [data-remove]")
+    browser.wait("revoking only the reviewer’s rule", lambda: count(browser, reviewer) == 0 and count(browser, owner) == 1)
+    close_sheet(browser)
+    print("approved once with an independent rule and verified both persisted authors and reviewer revocation")
+
 
 def set_text(browser, selector, text):
     browser.script(
@@ -8238,6 +8303,7 @@ SCENARIOS = [
     ("message_menu", message_menu, "chat", ["basics"]),
     ("session_depth", session_depth, "depth", []),
     ("permission_rules", permission_rules, "depth", []),
+    ("approval_suggestion_rules", approval_suggestion_rules, "depth", []),
     ("management", management, "chat", []),
     ("views", views_2026, "chat", []),
     ("suspended_tab", suspended_tab, "chat", ["basics"]),

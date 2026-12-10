@@ -248,6 +248,7 @@ fn effect_style(effect: PermissionEffect, active: bool, theme: &Theme) -> Style 
 fn source_style(source: PermissionRuleSource, theme: &Theme) -> Style {
     match source {
         PermissionRuleSource::SessionOverlay => theme.user(),
+        PermissionRuleSource::ApprovalAgent => theme.internal(),
         PermissionRuleSource::AgentDocument => theme.muted(),
         PermissionRuleSource::Default => theme.internal(),
     }
@@ -325,6 +326,16 @@ fn row_explanation(row: &PermissionRow, has_patterns: bool, draft: bool) -> Stri
              rule wins; d removes it, Enter edits it.",
             capitalized(override_noun)
         ),
+        PermissionRuleSource::ApprovalAgent => {
+            let reason = row
+                .reviewer
+                .as_ref()
+                .map(|attribution| attribution.reason.as_str());
+            match reason {
+                Some(reason) => format!("Added by the approval agent: {reason} d removes it."),
+                None => "Added by the approval agent; d removes it.".into(),
+            }
+        }
         PermissionRuleSource::AgentDocument => {
             format!("From the agent; changing it adds {override_noun}.")
         }
@@ -361,7 +372,7 @@ pub(in crate::ui) struct PermissionHits {
 }
 
 const ACTION_COLUMNS: usize = 13;
-const SOURCE_COLUMNS: usize = 9;
+const SOURCE_COLUMNS: usize = 15;
 
 /// The effect column: a glyph and label, or on the selected row the full
 /// segmented control whose segments are returned with their offsets.
@@ -836,18 +847,21 @@ pub(in crate::ui) fn sample_permissions() -> SessionPermissionGetResult {
         EffectivePermissionAction, EffectivePermissionRule, WildcardPattern,
     };
     let rule = |resource: &str, effect, source| EffectivePermissionRule {
+        reviewer: None,
         runtime: None,
         resource: WildcardPattern::new(resource).expect("pattern"),
         effect,
         source,
     };
     let action = |action, effect, source, patterns| EffectivePermissionAction {
+        reviewer: None,
         action,
         effect,
         source,
         patterns,
     };
     SessionPermissionGetResult {
+        suggestions: Vec::new(),
         permissions: vec![
             action(
                 PermissionAction::READ,
