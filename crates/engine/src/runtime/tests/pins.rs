@@ -161,3 +161,41 @@ async fn pinned_and_cron_woken_roots_are_listed_whatever_the_window() {
 
     fixture.engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn listing_cold_cron_targets_does_not_open_session_logs() {
+    let (fixture, selection) = custom_fixture();
+    let engine = &fixture.engine;
+    let direct = engine.create_session(selection.clone()).unwrap().session_id;
+    let parent = engine.create_session(selection).unwrap().session_id;
+    for root in [direct, parent] {
+        engine.inner.store.persist_buffered_session(root).unwrap();
+    }
+    let child = create_buffered_delegated_child(engine, parent);
+    engine.inner.store.persist_buffered_session(child).unwrap();
+    for target in [CronTarget::Root(direct), CronTarget::Subagent(child)] {
+        engine
+            .create_cron(CronCreateParams {
+                title: None,
+                prompt: "Wake up.".into(),
+                schedule: CronSchedule::In("30d".into()),
+                max_runs: None,
+                target,
+                mode: None,
+                permission_mode: None,
+                max_consecutive_failures: None,
+                enabled: Some(true),
+            })
+            .await
+            .unwrap();
+    }
+    engine.shutdown().await;
+    let cold = reopen_engine(&fixture);
+    let mut expected = [direct, parent];
+    expected.sort();
+    assert_eq!(listed_out_of_window(&cold), expected);
+    for id in [direct, parent, child] {
+        assert_eq!(cold.inner.store.log_open_count(id), 0);
+    }
+    cold.shutdown().await;
+}

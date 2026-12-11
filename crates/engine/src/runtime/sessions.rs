@@ -436,12 +436,14 @@ impl Engine {
             std::collections::HashSet::new()
         } else {
             let mut busy = self.busy_roots();
+            // Placement names the root, even for a cold delegated target. Asking for
+            // its parent instead would load the entire tree to list one sidebar row.
             busy.extend(
                 self.inner
                     .crons
                     .waiting_targets()
                     .into_iter()
-                    .map(|session| self.root_session_of(session)),
+                    .filter_map(|session| self.inner.store.root_of(session).ok()),
             );
             busy
         };
