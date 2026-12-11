@@ -34,6 +34,7 @@ pub mod blobs;
 mod durability;
 mod history;
 pub mod model_context;
+mod paging;
 pub(crate) mod sorted;
 pub mod state;
 pub mod state_file;
@@ -664,6 +665,8 @@ struct EventStorage {
     /// The sequences, ascending, of the records in the file that validation left
     /// out at load: a pass leaves them out too.
     refused: Arc<Vec<u64>>,
+    /// Older-page starts with the display state folded up to each one.
+    page_bookmarks: paging::PageBookmarks,
     index: EventIndex,
     /// `ModelTurnCommitted` records.
     physical_model_turns: u64,
@@ -1222,6 +1225,7 @@ impl ReadRawLines<'_> {
 
 /// What a revert of a windowed log keeps, folded from the file before it is cut.
 struct FoldedPrefix {
+    page_prefix: cookie_agent_protocol::display_view::StateEventsFold,
     index: EventIndex,
     physical_model_turns: u64,
     validation: ValidationState,
@@ -1267,6 +1271,7 @@ impl EventStorage {
             context: false,
             view_start: None,
             refused: Arc::default(),
+            page_bookmarks: paging::PageBookmarks::default(),
             index: EventIndex::default(),
             physical_model_turns,
             lines: None,
@@ -1278,6 +1283,7 @@ impl EventStorage {
 
     fn with_lines(all: Vec<Arc<StoredEvent>>, lines: LineIndex, raw: RawLines) -> Self {
         let mut storage = Self::new(all);
+        storage.page_bookmarks = paging::PageBookmarks::of(&storage.all, &lines);
         storage.lines = Some(lines);
         storage.raw = Arc::new(raw);
         storage
@@ -1287,6 +1293,13 @@ impl EventStorage {
         let event = event.into();
         self.physical_model_turns += u64::from(is_model_turn(&event));
         self.index.observe(&event);
+        if let Some(lines) = &self.lines {
+            let offset = lines
+                .starts
+                .last()
+                .and_then(|(seq, offset)| (*seq == event.seq).then_some(*offset));
+            self.page_bookmarks.observe(&event, offset);
+        }
         if let Some(view_start) = &mut self.view_start {
             view_start.observe(&event);
         }
@@ -1462,6 +1475,12 @@ impl EventStorage {
         self.physical_model_turns =
             self.all.iter().filter(|event| is_model_turn(event)).count() as u64;
         self.rebuild_index();
+        self.page_bookmarks = self
+            .lines
+            .as_ref()
+            .map_or_else(paging::PageBookmarks::default, |lines| {
+                paging::PageBookmarks::of(&self.all, lines)
+            });
     }
 
     fn rebuild_index(&mut self) {
@@ -3144,6 +3163,45 @@ impl EventLog {
         self.pass(seqs)
     }
 
+    /// A page ending before `before`, with the same semantics as a prefix
+    /// pass. A clean windowed log can instead seek to a settled header
+    /// bookmark from its existing state snapshot.
+    #[cfg_attr(any(test, feature = "test-support"), track_caller)]
+    pub fn older_page(
+        &self,
+        before: u64,
+        view: cookie_agent_protocol::EventsView,
+        budget: usize,
+        want_header_at_end: bool,
+    ) -> Result<OlderPage, EventLogError> {
+        #[cfg(any(test, feature = "test-support"))]
+        self.note_history_call("older page");
+        let (whole, marks, hint) = {
+            // A cut must not start between observing the old storage and its
+            // generation. Release both locks before doing any file I/O.
+            let _append = self
+                .append
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let storage = self.storage();
+            let whole = self.pass_from_storage(&storage, ..before);
+            let mut marks = Arc::default();
+            let mut hint = 0;
+            if let Some(lines) = &storage.lines
+                && storage.window.is_some()
+                && !self.diagnostics.iter().any(|diagnostic| diagnostic.skipped)
+            {
+                marks = Arc::clone(&storage.page_bookmarks.marks);
+                hint = lines
+                    .start_at_or_after(before)
+                    .saturating_sub(budget as u64);
+            }
+            (whole, marks, hint)
+        };
+        let end = marks.partition_point(|mark| mark.at.seq < before);
+        whole.bookmarked_page(&marks[..end], hint, view, budget, want_header_at_end)
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     #[track_caller]
     fn note_history_call(&self, kind: &str) {
@@ -3210,7 +3268,14 @@ impl EventLog {
         &self,
         seqs: impl std::ops::RangeBounds<u64>,
     ) -> Result<History, EventLogError> {
-        let storage = self.storage();
+        Ok(self.pass_from_storage(&self.storage(), seqs))
+    }
+
+    fn pass_from_storage(
+        &self,
+        storage: &EventStorage,
+        seqs: impl std::ops::RangeBounds<u64>,
+    ) -> History {
         let events = storage.snapshot();
         let start = events.partition_point(|event| match seqs.start_bound() {
             std::ops::Bound::Included(start) => event.seq < *start,
@@ -3223,7 +3288,7 @@ impl EventLog {
             std::ops::Bound::Unbounded => true,
         });
         let Some(window) = storage.window else {
-            return Ok(History::new(events, start, end));
+            return History::new(events, start, end);
         };
         // What is pinned before the window is read from the file with the rest.
         let start = start.max(storage.window_position());
@@ -3248,8 +3313,8 @@ impl EventLog {
             std::ops::Bound::Unbounded => u64::MAX,
         }
         .min(window);
-        let file = self.file_range(&storage, from, until);
-        Ok(History::with_file(creation, file, events, start, end))
+        let file = self.file_range(storage, from, until);
+        History::with_file(creation, file, events, start, end)
     }
 
     /// A pass for the newest-first window of the whole log, as it stands now,
@@ -3605,6 +3670,7 @@ impl EventLog {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut storage = self.storage();
         Arc::make_mut(&mut storage.raw).rebase(&self.path, &lines);
+        storage.page_bookmarks = paging::PageBookmarks::of(&storage.all, &lines);
         storage.lines = Some(lines);
         self.mark_persisted();
         self.narrow(&mut storage, |storage| {
@@ -3771,6 +3837,9 @@ impl EventLog {
         let validation = match (folded, kept_validation) {
             (Some(folded), _) => {
                 events.truncate_lines(through_seq, cut_length);
+                events
+                    .page_bookmarks
+                    .truncate(through_seq, folded.page_prefix);
                 events.index = folded.index;
                 events.physical_model_turns = folded.physical_model_turns;
                 events.view_start = folded.view_start;
@@ -3865,6 +3934,7 @@ impl EventLog {
             storage.narrow_to_context();
         }
         let EventStorage {
+            page_bookmarks,
             index,
             physical_model_turns,
             view_start,
@@ -3874,6 +3944,7 @@ impl EventLog {
             ..
         } = storage;
         Ok(FoldedPrefix {
+            page_prefix: page_bookmarks.prefix,
             index,
             physical_model_turns,
             validation,

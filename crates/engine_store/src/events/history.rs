@@ -22,12 +22,22 @@ use cookie_agent_protocol::{
     display_view::{self, CacheBoundary, OlderPageReader, TailWindowReader, Window},
 };
 
-use super::{EventLogError, EventSnapshot, LineReader, blobs};
+use super::{EventLogError, EventSnapshot, LineReader, blobs, paging::Bookmark};
 
 /// How much of the file a pass reads ahead on each visit off the async worker,
 /// so a pass over small records does not leave the worker once per record. A
 /// larger line is read whole, alone.
 const READ_AHEAD_BYTES: usize = 64 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    static FILE_RECORDS_TOUCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn take_file_records_touched() -> usize {
+    FILE_RECORDS_TOUCHED.with(|count| count.replace(0))
+}
 
 /// The records of a log as it stood when the pass was asked for, in order. It
 /// holds no lock of the log, and may be read for as long as it takes.
@@ -94,6 +104,8 @@ pub(super) struct HeldFrom {
 impl HeldFrom {
     /// Whether the file at `path` still holds the record, whole, where it was.
     fn still_there(&self, path: &std::path::Path) -> bool {
+        #[cfg(test)]
+        FILE_RECORDS_TOUCHED.with(|count| count.set(count.get() + 1));
         #[derive(serde::Deserialize)]
         struct Line {
             seq: u64,
@@ -111,6 +123,22 @@ impl HeldFrom {
                 && serde_json::from_slice::<Line>(&line)
                     .is_ok_and(|line| line.seq == self.seq && line.timestamp == self.timestamp)
         })
+    }
+}
+
+impl FileRange {
+    /// Even a page served from the held records used a prefix of this file.
+    fn check_cut(&self) -> Result<(), EventLogError> {
+        if self.cuts.load(Ordering::Acquire) != self.seen_cuts
+            || self
+                .held_from
+                .is_some_and(|held| !held.still_there(&self.path))
+        {
+            return Err(EventLogError::HistoryCut {
+                path: self.path.clone(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -209,6 +237,8 @@ impl FilePass {
             // Never the log's first line by position: its creation is held,
             // and a pass starting there reads it only to skip it.
             let noted = lines.diagnostics.len();
+            #[cfg(test)]
+            FILE_RECORDS_TOUCHED.with(|count| count.set(count.get() + 1));
             let read = lines.read(1, line, &mut fetch)?;
             if self.range.undamaged
                 && lines.diagnostics[noted..]
@@ -408,6 +438,89 @@ impl History {
             );
         }
         Ok(page)
+    }
+
+    /// Try bounded suffixes of the same snapshot. The file's byte layout is
+    /// only a starting guess: a display view can omit or clip records. Back
+    /// off geometrically until the reader proves that the suffix alone
+    /// overflowed the budget, or use the original pass.
+    pub(super) fn bookmarked_page(
+        self,
+        marks: &[Arc<Bookmark>],
+        start_hint: u64,
+        view: EventsView,
+        budget: usize,
+        want_header_at_end: bool,
+    ) -> Result<OlderPage, EventLogError> {
+        let Some(file) = &self.file else {
+            return self.older_page(view, budget, want_header_at_end);
+        };
+        let file = file.range.clone();
+        let closest = marks.partition_point(|mark| mark.offset <= start_hint);
+        if closest == 0 {
+            return self.older_page(view, budget, want_header_at_end);
+        }
+        let mut step = 1;
+        while let Some(index) = closest.checked_sub(step) {
+            let mark = &marks[index];
+            file.check_cut()?;
+            if let Some(page) =
+                self.read_from_bookmark(&file, mark, view, budget, want_header_at_end)?
+            {
+                file.check_cut()?;
+                return Ok(page);
+            }
+            if index == 0 {
+                break;
+            }
+            step = (step * 2).min(closest);
+        }
+        let page = self.older_page(view, budget, want_header_at_end)?;
+        file.check_cut()?;
+        Ok(page)
+    }
+
+    fn read_from_bookmark(
+        &self,
+        file: &FileRange,
+        mark: &Bookmark,
+        view: EventsView,
+        budget: usize,
+        want_header_at_end: bool,
+    ) -> Result<Option<OlderPage>, EventLogError> {
+        if mark.at.seq < file.until_seq && file.end.is_some_and(|end| mark.offset >= end) {
+            return Err(EventLogError::HistoryCut {
+                path: file.path.clone(),
+            });
+        }
+        let range = (mark.at.seq < file.until_seq).then(|| FileRange {
+            offset: mark.offset,
+            from_seq: mark.at.seq,
+            ..file.clone()
+        });
+        let start = self
+            .next
+            .max(self.events.partition_point(|event| event.seq < mark.at.seq));
+        let mut suffix = Self::with_file(None, range, Arc::clone(&self.events), start, self.end);
+        let mut reader = OlderPageReader::after_prefix(view, budget, mark.header.clone());
+        let Some(first) = suffix.next().transpose()? else {
+            return Err(EventLogError::HistoryCut {
+                path: file.path.clone(),
+            });
+        };
+        if first.seq != mark.at.seq || first.timestamp != mark.at.timestamp {
+            return Err(EventLogError::HistoryCut {
+                path: file.path.clone(),
+            });
+        }
+        reader.observe(first);
+        for event in suffix {
+            reader.observe(event?);
+        }
+        Ok(reader.suffix_is_sufficient().then(|| OlderPage {
+            header_at_end: want_header_at_end.then(|| reader.header_at_end()),
+            window: reader.finish(),
+        }))
     }
 
     fn read_older_page(

@@ -290,7 +290,8 @@ impl Engine {
             let crate::events::OlderPage {
                 window: page,
                 header_at_end,
-            } = log.history_range(..params.before)?.older_page(
+            } = log.older_page(
+                params.before,
                 params.view,
                 cookie_agent_protocol::history_window_bytes(params.max_bytes),
                 delta,

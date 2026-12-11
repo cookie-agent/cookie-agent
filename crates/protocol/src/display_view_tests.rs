@@ -521,6 +521,40 @@ fn an_older_page_holds_at_least_one_event() {
 }
 
 #[test]
+fn an_older_page_bookmark_must_fit_the_requested_view_not_the_stored_bytes() {
+    let events = coding();
+    let start = 3;
+    let events = renumbered(events[..start].iter().map(|event| (**event).clone()).chain(
+        (0..32).map(|_| {
+            with_payload(
+                &events[0],
+                EventPayload::RecordOmitted {
+                    omitted_type: crate::EventType::new("acp_session_updated").unwrap(),
+                },
+            )
+        }),
+    ));
+    let budget = 1024;
+    let header = state_events(&events[..start]);
+    let mut display = OlderPageReader::after_prefix(EventsView::Display, budget, header.clone());
+    let mut full = OlderPageReader::after_prefix(EventsView::Full, budget, header);
+    for event in &events[start..] {
+        display.observe(Arc::clone(event));
+        full.observe(Arc::clone(event));
+    }
+    assert!(
+        !display.suffix_is_sufficient(),
+        "invisible records take no display budget"
+    );
+    assert!(full.suffix_is_sufficient());
+    assert_eq!(full.header_at_end(), state_events(&events));
+    assert_eq!(
+        full.finish(),
+        older_page(&events, u64::MAX, EventsView::Full, budget)
+    );
+}
+
+#[test]
 fn a_gap_keeps_an_approval_still_waiting() {
     let events = coding();
     let requested = events

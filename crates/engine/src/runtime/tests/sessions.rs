@@ -1745,6 +1745,47 @@ async fn a_tail_subscription_answers_the_newest_events_and_goes_live() {
     assert_eq!(tail.events.last().unwrap().seq, tip);
     assert!(tail.events.len() < full.events.len());
 
+    // Header modes must describe the same page; compare the routed result
+    // against the original prefix reader in both views.
+    let log = fixture.engine.inner.store.readable_log(session_id).unwrap();
+    for view in [
+        cookie_agent_protocol::EventsView::Display,
+        cookie_agent_protocol::EventsView::Full,
+    ] {
+        let prefix = log
+            .history_range(..gap.before_seq)
+            .unwrap()
+            .older_page(view, 2_500, true)
+            .unwrap();
+        use cookie_agent_protocol::PageHeader;
+        for header in [PageHeader::Full, PageHeader::Delta, PageHeader::None] {
+            let page = fixture
+                .engine
+                .events_page(cookie_agent_protocol::EventsPageParams {
+                    session: session_id,
+                    before: gap.before_seq,
+                    view,
+                    max_bytes: std::num::NonZeroU32::new(2_500),
+                    header,
+                })
+                .expect("an older page");
+            assert_eq!(page.events, prefix.window.events);
+            assert_eq!(page.cut, prefix.window.cut);
+            assert_eq!(page.older_cursor, prefix.window.older_cursor);
+            assert_eq!(
+                page.header,
+                match header {
+                    PageHeader::Full => prefix.window.header.clone(),
+                    PageHeader::Delta => cookie_agent_protocol::display_view::header_delta(
+                        prefix.header_at_end.as_deref().unwrap(),
+                        prefix.window.header.clone()
+                    ),
+                    PageHeader::None => Vec::new(),
+                }
+            );
+        }
+    }
+
     // Pages read into the gap until it closes, without a tail.
     let mut before = gap.before_seq;
     let mut held = seqs(&tail.events);

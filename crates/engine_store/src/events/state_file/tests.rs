@@ -27,9 +27,10 @@ use crate::session::projection;
 /// Version 18: whether the Responses reasoning-omission warning was recorded.
 /// Version 19: an approval response can also install a session rule. Neither
 /// change affects the folds of older golden logs, so the digest is unchanged.
+/// Version 20: the older-page bookmarks and their running header fold.
 const RECORDED_DIGEST: (u32, &str) = (
-    19,
-    "1b5cefe2169b17c89e734423e1e84a87572b75dcc3daea9a89ba811d1be24903",
+    20,
+    "a9596bd8a095c1ffbfe05850e660666d5b54536d2ec1d4dd39b4679dab74252f",
 );
 
 fn golden_root() -> PathBuf {
@@ -732,6 +733,188 @@ fn a_pass_ending_before_what_a_native_window_holds_gives_only_what_precedes_it()
             .expect("a page");
         assert!(page.window.events.is_empty(), "a reversed range");
     }
+}
+
+/// The real paged log has clipped tool output, state changes, and boundaries;
+/// none of those answers should depend on the bookmark used to read it.
+#[test]
+fn cold_bookmarked_older_pages_match_prefix_passes_and_touch_fewer_records() {
+    use cookie_agent_protocol::{EventsView, display_view};
+
+    let (_directory, path) = synthetic_paging_log();
+    let session = session_of(&path);
+    let log = EventLog::open_read_only(path, session).expect("a cold open");
+    assert!(log.opened_from_state_for_test());
+    let before = log.window_for_test().expect("a window");
+    let budget = cookie_agent_protocol::history_window_bytes(None);
+    for view in [EventsView::Display, EventsView::Full] {
+        history::take_file_records_touched();
+        let seek = log.older_page(before, view, budget, true).expect("a seek");
+        let sought = history::take_file_records_touched();
+        let prefix = prefix_page(&log, before, view, budget);
+        let scanned = history::take_file_records_touched();
+        eprintln!("{view:?}: seek touched {sought} records, prefix touched {scanned}");
+        assert!(
+            sought > 0 && sought * 3 < scanned,
+            "{view:?}: {sought} vs {scanned}"
+        );
+        assert_eq!(seek.window, prefix.window);
+        assert_eq!(seek.header_at_end, prefix.header_at_end);
+        assert!(seek.window.older_cursor.is_some());
+    }
+
+    let whole = log
+        .history()
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let marks = Arc::clone(&log.storage().page_bookmarks.marks);
+    assert!(marks.len() > 2);
+    for mark in marks.iter() {
+        let end = whole.partition_point(|event| event.seq < mark.at.seq);
+        assert_eq!(mark.header, display_view::state_events(&whole[..end]));
+    }
+    let mut saw_cut_output = false;
+    let mut saw_header_delta = false;
+    for before in [
+        0,
+        1,
+        2,
+        marks[0].at.seq,
+        marks[1].at.seq + 8,
+        before - 31,
+        before,
+        u64::MAX,
+    ] {
+        for budget in [1, 32 * 1024, budget] {
+            let through = whole.partition_point(|event| event.seq < before);
+            for view in [EventsView::Display, EventsView::Full] {
+                let page = log.older_page(before, view, budget, true).unwrap();
+                let window = display_view::older_page(&whole, before, view, budget);
+                assert_eq!(page.window, window, "{before}, {view:?}, {budget}");
+                let end_header = display_view::state_events(&whole[..through]);
+                assert_eq!(page.header_at_end.as_deref(), Some(end_header.as_slice()));
+                let delta = display_view::header_delta(&end_header, page.window.header);
+                saw_header_delta |= !delta.is_empty();
+                saw_cut_output |= !page.window.cut.is_empty();
+            }
+        }
+    }
+    assert!(
+        saw_header_delta,
+        "the pages exercised nonempty header deltas"
+    );
+    assert!(saw_cut_output, "the pages exercised clipped tool output");
+}
+
+#[test]
+fn a_bookmarked_older_page_falls_back_when_the_suffix_does_not_fill_its_budget() {
+    use cookie_agent_protocol::EventsView;
+
+    let (_directory, path) = synthetic_paging_log();
+    let log = EventLog::open_read_only(path.clone(), session_of(&path)).unwrap();
+    let before = log.window_for_test().unwrap();
+    let marks = Arc::clone(&log.storage().page_bookmarks.marks);
+    let end = marks.partition_point(|mark| mark.at.seq < before);
+    assert!(end > 1);
+    let budget = usize::MAX;
+    let view = EventsView::Display;
+    history::take_file_records_touched();
+    let prefix = prefix_page(&log, before, view, budget);
+    let scanned = history::take_file_records_touched();
+    // Deliberately start too late. A start hint is not a view-space budget,
+    // so the reader must reject it even if the suffix contains run boundaries.
+    let seek = log
+        .history_range(..before)
+        .unwrap()
+        .bookmarked_page(&marks[..end], u64::MAX, view, budget, true)
+        .unwrap();
+    assert!(
+        history::take_file_records_touched() > scanned,
+        "a seek was tried before the fallback"
+    );
+    assert_eq!(seek.window, prefix.window);
+    assert_eq!(seek.header_at_end, prefix.header_at_end);
+}
+
+#[test]
+fn bookmarked_older_pages_refuse_a_cut_and_discard_reused_sequences() {
+    use cookie_agent_protocol::EventsView;
+
+    let (_directory, path) = synthetic_paging_log();
+    let session = session_of(&path);
+    let read_only = EventLog::open_read_only(path.clone(), session).unwrap();
+    let owned = EventLog::open(path, session).unwrap();
+    let before = owned.window_for_test().unwrap();
+    let in_flight = owned.history_range(..before).unwrap();
+    let marks = Arc::clone(&owned.storage().page_bookmarks.marks);
+    let end = marks.partition_point(|mark| mark.at.seq < before);
+    let cut = marks[end - 1].at.seq - 1;
+    owned.truncate_after_for_test(cut).expect("a revert");
+    let view = EventsView::Display;
+    let budget = 16 * 1024;
+    assert!(matches!(
+        in_flight.bookmarked_page(&marks[..end], u64::MAX, view, budget, true),
+        Err(EventLogError::HistoryCut { .. })
+    ));
+    assert!(matches!(
+        read_only.older_page(before, view, budget, true),
+        Err(EventLogError::HistoryCut { .. })
+    ));
+    assert!(
+        owned
+            .storage()
+            .page_bookmarks
+            .marks
+            .iter()
+            .all(|mark| mark.at.seq <= cut)
+    );
+    let appended = owned
+        .append(
+            None,
+            EventOrigin::new("engine:test").unwrap(),
+            EventPayload::AutomaticRunsHeld {
+                reason: cookie_agent_protocol::Open::Known(
+                    cookie_agent_protocol::HeldReason::Stopped {},
+                ),
+            },
+        )
+        .expect("a replacement record");
+    assert_eq!(appended.seq, cut + 1);
+    let before = appended.seq + 1;
+    let page = owned.older_page(before, view, budget, true).unwrap();
+    let prefix = prefix_page(&owned, before, view, budget);
+    assert_eq!(page.window, prefix.window);
+    assert_eq!(page.header_at_end, prefix.header_at_end);
+}
+
+fn synthetic_paging_log() -> (tempfile::TempDir, PathBuf) {
+    let directory = tempdir().unwrap();
+    let path = directory
+        .path()
+        .join(synthetic::SESSION)
+        .join("events.jsonl");
+    let mut mix = synthetic::Mix::largest_times(0.25);
+    mix.delegations = 0.0;
+    synthetic::write_file(&mix, &path).expect("a synthetic log");
+    let log = EventLog::open(path.clone(), session_of(&path)).expect("an owned log");
+    let folds = projection(Arc::clone(&log)).expect("the folds");
+    let state = log.state_file(&folds).expect("a state snapshot");
+    assert!(!state.folds.page_bookmarks.marks.is_empty());
+    write_state(&path, &state);
+    (directory, path)
+}
+
+fn prefix_page(
+    log: &EventLog,
+    before: u64,
+    view: cookie_agent_protocol::EventsView,
+    budget: usize,
+) -> OlderPage {
+    log.history_range(..before)
+        .unwrap()
+        .older_page(view, budget, true)
+        .unwrap()
 }
 
 /// Damage before the offset is not read as the log opens: it shows when a pass

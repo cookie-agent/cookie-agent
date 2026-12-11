@@ -32,7 +32,7 @@ pub const STATE_FILE: &str = "state.json";
 /// or the file's shape does: a different one means folding the log from its
 /// start. The test `the_folds_of_the_golden_logs_match_their_recorded_digest`
 /// says when.
-pub const STATE_VERSION: u32 = 19;
+pub const STATE_VERSION: u32 = 20;
 
 /// How much of a log comes between two writes of [`STATE_FILE`] on a run's way,
 /// so a long run is covered and a turn does not pay for a write.
@@ -98,6 +98,7 @@ pub(super) struct LogFolds {
     /// in order: what follows still names them (section 5.6).
     pinned: Vec<Arc<StoredEvent>>,
     view_start: Option<Box<CacheStartFold>>,
+    page_bookmarks: paging::PageBookmarks,
     refused: Arc<Vec<u64>>,
     index: EventIndex,
     physical_model_turns: u64,
@@ -389,6 +390,10 @@ pub(super) fn open_from_state(
         || file.history_format != cookie_agent_protocol::HISTORY_FORMAT
         || file.session_id != session_id
         || file.folds.render_only.is_some()
+        || !file
+            .folds
+            .page_bookmarks
+            .valid_at(file.at.seq, file.at.offset)
     {
         return None;
     }
@@ -468,6 +473,7 @@ pub(super) fn open_from_state(
         window: folds.window,
         context: folds.context,
         view_start: folds.view_start,
+        page_bookmarks: folds.page_bookmarks,
         refused: folds.refused,
         index: folds.index,
         physical_model_turns: folds.physical_model_turns,
@@ -781,6 +787,7 @@ impl LogFolds {
             context: storage.context,
             pinned: storage.all[..storage.window_position()].to_vec(),
             view_start: storage.view_start.clone(),
+            page_bookmarks: storage.page_bookmarks.clone(),
             refused: Arc::clone(&storage.refused),
             index: storage.index.clone(),
             physical_model_turns: storage.physical_model_turns,

@@ -686,6 +686,20 @@ The counts in section 2 are of the lines that call each, in the engine, the stor
 - **A resident windowed session's newest window** reads from the cache's start (`newest_pass`) and not
   over the log: 11 ms against 243 ms on the largest log, holding 1.9 MB for the moment against 5.8 MB.
   When no boundary is yet known whose events on do not fit, it takes the pass.
+- **Older `event.page` reads can seek from a header bookmark.** The line index
+  gives a byte-position hint. A bounded fold stores sparse exact line offsets and
+  the settled display header before each (at most 32 bookmarks and 1 MiB of
+  encoded bookmark headers, in the existing `state.json`, not in the log).
+  A page uses a bookmark even on first request after a snapshot open, but only
+  when the records read from it alone overflow the requested **view's** budget.
+  Disk bytes cannot prove this: display omits some records and clips others.
+  When a bookmark is too recent, the reader backs off geometrically; if none
+  works, it reads the original prefix. A whole in-memory log uses the original
+  list reader. Missing or older snapshots fold from the start on open; known
+  damage or unknown line layout leaves the page on the original reader. A seek
+  does not diagnose fresh damage in unvisited prefixes; passes that read those
+  records still do. Reverts drop bookmarks after the cut and in-flight reads
+  keep the existing cut error rather than retrying against a changed log.
 - **The first title** reads two folds, `opening_inputs` (the first 16 inputs) and `first_input_of_run`,
   with a pass only when the configuration asks for more than 16, or for a run that is not the latest.
 - **`view_event_count`** answers the full view from the validation state's record count, and the
@@ -1636,8 +1650,9 @@ delta between reviews. Open:
   counterpart is the synthetic native log.
 - **Daemon RSS was not measured for native sessions**, nor for phase 5's bounds or the reviewer's log;
   the ACP numbers are phase 3's and 4's.
-- **The log's size on disk grows forever** (section 9), and with it older pages and a fold from the
-  start; only sealed chunks would bound it.
+- **The log's size on disk grows forever** (section 9), and with it a fold from the start and older
+  pages that fall back to a prefix pass. Bookmarks shorten seeks but do not put a fixed bound on
+  the bytes read; only sealed chunks would bound that.
 - **The reviewer's log**: a future history format bump starts reviewer logs over instead of converting
   them; a session whose reviewer keeps failing passes over its log once more after each restart; the
   cursor's bounds are chosen, not measured.

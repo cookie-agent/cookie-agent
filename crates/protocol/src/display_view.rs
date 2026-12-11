@@ -485,6 +485,12 @@ impl StateEventsFold {
         }
     }
 
+    /// Settles the fold and snapshots the header for a history bookmark.
+    pub fn checkpoint(&mut self) -> Vec<Arc<StoredEvent>> {
+        self.settle();
+        self.held.clone()
+    }
+
     /// [`state_events`] of the events it read.
     #[must_use]
     pub fn finish(mut self) -> Vec<Arc<StoredEvent>> {
@@ -1033,6 +1039,28 @@ impl OlderPageReader {
             dropped: false,
             before: StateEventsFold::default(),
         }
+    }
+
+    /// Starts at a bookmark with the settled state header of every event
+    /// before it. The caller must check [`Self::suffix_is_sufficient`] before
+    /// taking the answer: a short suffix might still need earlier events.
+    #[must_use]
+    pub fn after_prefix(view: EventsView, budget: usize, header: Vec<Arc<StoredEvent>>) -> Self {
+        Self {
+            before: StateEventsFold {
+                held: header,
+                unsettled: 0,
+            },
+            ..Self::new(view, budget)
+        }
+    }
+
+    /// Whether even the records read since the bookmark overflowed the
+    /// budget. Only then is it certain that earlier records cannot fit,
+    /// including when a display view assigns some records zero bytes.
+    #[must_use]
+    pub fn suffix_is_sufficient(&self) -> bool {
+        self.dropped
     }
 
     /// Reads the next event before the page's end.
