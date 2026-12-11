@@ -3,6 +3,8 @@
 mod activity;
 pub(crate) mod artifact_cleanup;
 mod cache;
+mod child_recovery;
+mod child_recovery_lifecycle;
 mod convert;
 mod delete;
 mod dirs;
@@ -620,6 +622,9 @@ impl ReadOnlyLogFingerprint {
 struct ReadOnlyLog {
     id: SessionId,
     fingerprint: ReadOnlyLogFingerprint,
+    /// A child parse can supply an owned recovery summary only if its file
+    /// identity and change times were stable across the parse and handoff.
+    child_stamp: Option<child_recovery::Stamp>,
     log: Arc<EventLog>,
     used: Instant,
 }
@@ -656,30 +661,15 @@ impl ReadOnlyLogs {
     }
 
     /// Removes `id`'s parsed log, returning it when the file still matches.
-    fn take(
-        &mut self,
-        id: SessionId,
-        fingerprint: ReadOnlyLogFingerprint,
-    ) -> Option<Arc<EventLog>> {
+    fn take(&mut self, id: SessionId, fingerprint: ReadOnlyLogFingerprint) -> Option<ReadOnlyLog> {
         let index = self.0.iter().position(|entry| entry.id == id)?;
         let entry = self.0.remove(index)?;
-        (entry.fingerprint == fingerprint).then_some(entry.log)
+        (entry.fingerprint == fingerprint).then_some(entry)
     }
 
-    fn insert(
-        &mut self,
-        id: SessionId,
-        fingerprint: ReadOnlyLogFingerprint,
-        log: Arc<EventLog>,
-        now: Instant,
-    ) {
-        self.0.retain(|entry| entry.id != id);
-        self.0.push_front(ReadOnlyLog {
-            id,
-            fingerprint,
-            log,
-            used: now,
-        });
+    fn insert(&mut self, parsed: ReadOnlyLog) {
+        self.0.retain(|entry| entry.id != parsed.id);
+        self.0.push_front(parsed);
         self.0.truncate(READ_ONLY_LOG_CACHE_ENTRIES);
         self.fit(READ_ONLY_LOG_CACHE_BYTES);
     }
@@ -1706,11 +1696,24 @@ impl SessionStore {
         if noted {
             self.note_log_open(id);
         }
+        let child_stamp = if self.is_filed_child(id) {
+            child_recovery::stamp(&path)
+        } else {
+            None
+        };
         let log = EventLog::open_read_only(path, id)?;
+        let child_stamp =
+            child_stamp.filter(|stamp| child_recovery::stamp(log.path()).as_ref() == Some(stamp));
         self.read_only_logs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, fingerprint, log.clone(), Instant::now());
+            .insert(ReadOnlyLog {
+                id,
+                fingerprint,
+                child_stamp,
+                log: log.clone(),
+                used: Instant::now(),
+            });
         Ok(log)
     }
 
@@ -1746,13 +1749,42 @@ impl SessionStore {
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .take(id, fingerprint)
             });
-        let log = match parsed.and_then(|log| log.owned_from_read_only(capability.clone())) {
+        let parsed = parsed.and_then(|entry| {
+            let child = self.is_filed_child(id);
+            let proven = if let Some(before) = entry.child_stamp
+                && let Some(after) = child_recovery::stamp(&path)
+            {
+                if before != after {
+                    return None;
+                }
+                true
+            } else {
+                false
+            };
+            let owned = entry.log.owned_from_read_only(capability.clone())?;
+            if child && !proven {
+                // The original fingerprint still lets the owned open take
+                // over, but it cannot certify a new recovery sidecar. Even a
+                // later append cannot independently prove this prefix.
+                owned.discard_child_recovery_blob_proof();
+            }
+            Some(owned)
+        });
+        let log = match parsed {
             Some(owned) => owned,
             None => EventLog::open_owned(path, id, capability)?,
         };
         // What a crash left of writing the session's caches.
         if let Some(directory) = log.path().parent() {
-            sweep_cache_temporaries(directory, &[STATE_FILE, view::VIEW_FILE, SESSION_META_FILE]);
+            sweep_cache_temporaries(
+                directory,
+                &[
+                    STATE_FILE,
+                    view::VIEW_FILE,
+                    SESSION_META_FILE,
+                    child_recovery::FILE,
+                ],
+            );
         }
         Ok(log)
     }
@@ -1800,7 +1832,13 @@ impl SessionStore {
         }
         let capability = self.write_capability(id, false)?;
         self.note_log_open(id);
-        let log = self.open_owned_log(id, session_dir.join(EVENTS_FILE), capability)?;
+        let path = session_dir.join(EVENTS_FILE);
+        let child_stamp = if self.is_filed_child(id) {
+            child_recovery::stamp(&path)
+        } else {
+            None
+        };
+        let log = self.open_owned_log(id, path, capability)?;
         let reopened = Arc::new(projection(log)?);
         #[cfg(any(test, feature = "test-support"))]
         {
@@ -1821,6 +1859,13 @@ impl SessionStore {
         if !session_dir.is_dir() {
             return Err(SessionError::Missing(id));
         }
+        let child_stamp = child_stamp
+            .filter(|stamp| child_recovery::stamp(reopened.log.path()).as_ref() == Some(stamp));
+        if self.is_filed_child(id) && child_stamp.is_none() {
+            // The ordinary reopen can still install, but a later append must
+            // not bless a prefix whose provenance this parse could not prove.
+            reopened.log.discard_child_recovery_blob_proof();
+        }
         let mut residency = self
             .residency
             .lock()
@@ -1830,6 +1875,10 @@ impl SessionStore {
         }
         residency.resident.insert(id, reopened.clone());
         residency.evicted.remove(&id);
+        drop(residency);
+        if let Some(expected) = child_stamp {
+            self.refresh_reopened_child_recovery(&reopened, expected);
+        }
         Ok(reopened)
     }
 
@@ -2208,6 +2257,7 @@ impl SessionStore {
     /// session resident.
     fn begin_write_locked(&self, id: SessionId) -> Result<WriteOpen, SessionError> {
         if self.is_owned(id) {
+            self.backfill_child_recovery(self.parent_root_of(id).unwrap_or(id));
             return Ok(WriteOpen::AlreadyOwned);
         }
         let session_dir = self.resolve_dir(id)?;
@@ -2261,6 +2311,7 @@ impl SessionStore {
     }
 
     pub fn commit_adoption(&self, id: SessionId) -> Result<(), SessionError> {
+        let _mutation = self.lock_mutation();
         self.ensure_open()?;
         let mut ownership = self
             .ownership
@@ -2292,6 +2343,13 @@ impl SessionStore {
         }
         ownership.adopting.remove(&id);
         ownership.writable.insert(id, root);
+        drop(ownership);
+        self.backfill_child_recovery(root);
+        if root != id
+            && let Some(projection) = self.get_resident(id)
+        {
+            self.refresh_child_recovery(&projection);
+        }
         Ok(())
     }
 
@@ -2390,8 +2448,14 @@ impl SessionStore {
         // and the listing's entry with it.
         self.flush_stale_meta_cache(id)?;
         self.journal_if_behind(id);
-        // Persisted child caches are refreshed after the residency guard drops.
         let parent_root = self.parent_root_of(id);
+        // Catch trailing records after settlement without writing the recovery
+        // cache on each of those appends.
+        if parent_root.is_some()
+            && let Some(projection) = self.get_resident(id)
+        {
+            self.refresh_child_recovery(&projection);
+        }
         let evicted = self.evict_locked(id)?;
         // The session's reviewer log leaves memory with it, and only then.
         if evicted {
@@ -2740,6 +2804,18 @@ impl SessionStore {
         // registry needs from a child log, so cache them per tree (§4.1.3).
         if let Some(terminal) = terminal_run_of(run, &envelope.payload) {
             self.record_terminal_run(id, terminal.0, terminal.1)?;
+        }
+        // The record is in the file and the resident fold includes it while
+        // we still hold the slot. A later delegated terminal record also
+        // settles the child, even if a run already ended. Ordinary appends
+        // do not write this cache.
+        if matches!(
+            envelope.payload,
+            EventPayload::RunFinished { .. } | EventPayload::DelegateChildTerminated { .. }
+        ) && self.is_filed_child(id)
+            && let Some(projection) = self.get_resident(id)
+        {
+            self.refresh_child_recovery(&projection);
         }
         #[cfg(any(test, feature = "test-support"))]
         if !reference_fold_skipped() {
@@ -3696,6 +3772,7 @@ impl SessionStore {
         // The child directory is durable now, so the cache may name it (§3.4).
         if let SessionLocation::Child { root } = location {
             self.persist_subagent_index(root)?;
+            self.refresh_child_recovery(projection);
         }
         Ok(())
     }
@@ -4620,12 +4697,9 @@ impl SessionStore {
         for id in unjournaled {
             self.journal_if_behind(id);
         }
-        let residency = self
-            .residency
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for session in residency.resident.values() {
+        for session in self.all() {
             session.log.suspend_writer();
+            self.refresh_child_recovery(&session);
         }
         // Dropping every tree entry drops every tree lock and every tree
         // authority, which invalidates all of their logs at once.

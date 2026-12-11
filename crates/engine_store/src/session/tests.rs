@@ -4492,6 +4492,7 @@ fn append_realistic_run(
     prompt_fingerprint: &Sha256Digest,
     mut next_turn_seq: u64,
     turns: usize,
+    tool_output: Option<&str>,
     mut on_append: impl FnMut(&cookie_agent_protocol::StoredEvent, std::time::Duration),
 ) -> u64 {
     let mut append = |run: Option<RunId>, payload: EventPayload| {
@@ -4640,8 +4641,13 @@ fn append_realistic_run(
                         outcome: cookie_agent_protocol::ToolTerminationOutcome::Completed,
                         result: Some(cookie_agent_protocol::PersistedToolResult {
                             title: SafeDisplayText::new("Read").expect("title"),
-                            output: "    let value = compute(input)?; // a line of source\n"
-                                .repeat(40),
+                            output: tool_output.map_or_else(
+                                || {
+                                    "    let value = compute(input)?; // a line of source\n"
+                                        .repeat(40)
+                                },
+                                str::to_owned,
+                            ),
                             display: Vec::new(),
                             background: None,
                             retained_output: None,
@@ -4751,6 +4757,7 @@ fn in_place_projection_matches_a_full_fold_through_truncation_and_late_usage() {
             &prompt_fingerprint,
             next_turn_seq,
             3,
+            None,
             |_, _| {},
         );
         run_end.push(store.get(session_id).unwrap().meta.last_event_seq);
@@ -4882,6 +4889,7 @@ fn session_append_timing() {
             &prompt_fingerprint,
             next_turn_seq,
             TURNS_PER_RUN,
+            None,
             |event, elapsed| {
                 last_seq = event.seq;
                 if event.seq + 1_000 > TARGET_EVENTS {
@@ -5348,6 +5356,7 @@ fn a_history_page_reads_only_the_session_log() {
 }
 
 mod artifact_ownership;
+mod child_recovery;
 mod layout;
 mod meta;
 mod restart_wait;

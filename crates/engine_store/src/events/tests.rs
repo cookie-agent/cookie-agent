@@ -2148,6 +2148,63 @@ fn shared_jsonl_read_ignores_a_torn_tail_without_truncating() {
 }
 
 #[test]
+fn child_recovery_proof_requires_complete_published_history() {
+    let directory = tempdir().expect("temporary directory");
+    let path = directory.path().join("events.jsonl");
+    let creation = stored_event();
+    let session = creation.session_id;
+    let log = EventLog::create_buffered(
+        path.clone(),
+        session,
+        EventOrigin::new("engine:test").expect("origin"),
+        creation.payload,
+    )
+    .expect("buffered log");
+    assert_eq!(log.child_recovery_blob_dependencies(), None);
+    log.mark_written(log.write_whole(&path).expect("first write"));
+    assert_eq!(log.child_recovery_blob_dependencies(), Some(Vec::new()));
+    assert_eq!(
+        EventLog::open_read_only(path.clone(), session)
+            .expect("clean reopen")
+            .child_recovery_blob_dependencies(),
+        Some(Vec::new()),
+    );
+
+    OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .expect("open history")
+        .write_all(b"{\"partial\"")
+        .expect("write torn tail");
+    for log in [
+        EventLog::open_read_only(path.clone(), session),
+        EventLog::open(path, session),
+    ] {
+        assert_eq!(
+            log.expect("reopen with damage")
+                .child_recovery_blob_dependencies(),
+            None,
+        );
+    }
+}
+
+#[test]
+fn child_recovery_blob_proof_bounds_distinct_digests() {
+    let mut proof = ChildRecoveryBlobs::empty();
+    for index in 0..64 {
+        let digest = format!("{index:064x}");
+        for _ in 0..2 {
+            proof.note(&digest);
+        }
+    }
+    assert_eq!(proof.0.as_ref().map(BTreeSet::len), Some(64));
+    proof.note(&format!("{:064x}", 64));
+    assert_eq!(proof.0, None);
+    proof.note(&format!("{:064x}", 0));
+    assert_eq!(proof.0, None);
+}
+
+#[test]
 fn read_only_event_log_rejects_appends() {
     let directory = tempdir().expect("temporary directory");
     let path = directory.path().join("events.jsonl");
@@ -4604,6 +4661,7 @@ fn a_log_keeps_only_unreproducible_lines_and_reads_the_rest_again() {
         );
         let layout = fork.write_whole(&fork_path).expect("write the fork");
         fork.mark_written(layout);
+        assert_eq!(fork.child_recovery_blob_dependencies(), None);
         let written = fs::read_to_string(&fork_path)
             .expect("read the fork")
             .lines()
@@ -4912,18 +4970,28 @@ fn a_large_tool_output_moves_to_a_blob_and_reads_back_whole() {
     let path = directory.path().join("events.jsonl");
     let log = EventLog::create(path.clone(), session, origin(), records[0].payload.clone())
         .expect("create log");
+    assert_eq!(log.child_recovery_blob_dependencies(), Some(Vec::new()));
     for record in records[1..].iter().chain([&start, &termination]) {
         log.append(record.run_id, origin(), record.payload.clone())
             .expect("append");
     }
+    let written_blobs = log
+        .child_recovery_blob_dependencies()
+        .expect("writer proof");
     drop(log);
 
     let stored = load_jsonl::<Value>(&path).expect("stored lines");
+    let fallbacks = stored[1]["payload"]["agent"]["fallback_chain_blob"]
+        .as_str()
+        .and_then(|reference| reference.strip_prefix("artifact://sha256/"))
+        .expect("this run externalizes its fallback chain");
+    assert!(written_blobs.iter().any(|digest| digest == fallbacks));
     let result = &stored.last().expect("termination")["payload"]["result"];
     assert_eq!(result["output"], output[..blobs::OUTPUT_HEAD_BYTES]);
     assert_eq!(result["output_bytes"], output.len());
     let digest = blobs::digest(output.as_bytes());
     assert_eq!(result["output_blob"], format!("artifact://sha256/{digest}"));
+    assert!(written_blobs.contains(&digest));
     let blob = directory.path().join(blobs::BLOBS_DIR).join(&digest);
     assert_eq!(fs::read(&blob).expect("the blob"), output.as_bytes());
 
@@ -4933,6 +5001,10 @@ fn a_large_tool_output_moves_to_a_blob_and_reads_back_whole() {
     ] {
         let log = log.expect("reopen");
         assert!(log.diagnostics().is_empty(), "{:?}", log.diagnostics());
+        assert_eq!(
+            log.child_recovery_blob_dependencies(),
+            Some(written_blobs.clone())
+        );
         assert_eq!(
             log.events().last().expect("termination").payload,
             termination.payload
@@ -4950,6 +5022,7 @@ fn a_large_tool_output_moves_to_a_blob_and_reads_back_whole() {
 
     fs::remove_file(&blob).expect("lose the blob");
     let log = EventLog::open_read_only(path, session).expect("the log still opens");
+    assert_eq!(log.child_recovery_blob_dependencies(), None);
     assert!(
         log.diagnostics()
             .iter()
@@ -4984,6 +5057,7 @@ fn a_read_only_open_of_a_format_one_log_writes_no_blobs() {
 
     let log = EventLog::open_read_only(path.clone(), session).expect("open");
     assert!(log.diagnostics().is_empty(), "{:?}", log.diagnostics());
+    assert_eq!(log.child_recovery_blob_dependencies(), None);
     let events = log.events();
     assert!(matches!(
         events[0].payload,

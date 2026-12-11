@@ -127,13 +127,20 @@ fn a_tree_load_harvests_the_same_from_state_files_as_from_the_logs() {
     assert_eq!(by_session(&read.summaries), by_session(&parsed.summaries));
 }
 
-/// A child with no file parses as it did, and the others still do not.
+/// A child with neither kind of cache is parsed; the root checkpoint still hits.
 #[test]
 fn a_tree_load_parses_only_the_logs_without_a_state_file() {
     let temporary = private_tempdir();
     let (root, child) = golden_acp_tree(&temporary);
     leave_memory(&store_in(&temporary), &[root]);
     let store = store_in(&temporary);
+    // Adopting the root may have backfilled its settled child. Exercise the
+    // checkpoint-only path, as on a tree with no recovery summary yet.
+    let child_dir = store.resolve_dir(child).expect("child placement");
+    let recovery_cache = child_dir.join(super::super::child_recovery::FILE);
+    if recovery_cache.exists() {
+        fs::remove_file(recovery_cache).expect("remove disposable child cache");
+    }
     let before = parses();
     store.load_tree(root).expect("a tree load");
     assert_eq!(parses(), before + 1, "the child only");

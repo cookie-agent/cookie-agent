@@ -479,6 +479,7 @@ pub(super) fn open_from_state(
         physical_model_turns: folds.physical_model_turns,
         lines: Some(folds.lines),
         raw: Arc::new(raw),
+        child_recovery_blobs: ChildRecoveryBlobs::default(),
     };
     let mut reader = LineReader::new(path);
     reader.last_observed_seq = at.seq;
@@ -586,7 +587,14 @@ pub(super) fn fold_file(
     torn_tail: TornTail,
 ) -> Option<OpenedLog> {
     let blob_dir = blobs::tree_blob_dir(path);
-    let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
+    let mut dependencies = ChildRecoveryBlobs::empty();
+    // Record only what the history decoder actually restores, not ordinary
+    // artifact references or apparent markers within a payload.
+    let mut fetch = |digest: &str| {
+        let bytes = blobs::read(&blob_dir, digest)?;
+        dependencies.note(digest);
+        Ok(bytes)
+    };
     let mut cursor = LineCursor::open(path, 0)?;
     let mut storage = EventStorage::new(Vec::new());
     storage.lines = Some(LineIndex::default());
@@ -624,6 +632,9 @@ pub(super) fn fold_file(
     let mut projection = folding.projection;
     if let Some(projection) = &mut projection {
         projection.finish_read(next_seq - 1, &diagnostics);
+        if !torn && diagnostics.is_empty() {
+            folding.storage.child_recovery_blobs = dependencies;
+        }
     }
     let raw = Arc::make_mut(&mut folding.storage.raw);
     if raw

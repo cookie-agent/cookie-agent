@@ -1477,7 +1477,7 @@ native children have no checkpoint, so no file, and the tree load parses them.
   teach `model_context` the epoch), and `LettingGo` the same, or the reviewer's log grows in memory.
 - Until then the reviewer reads its session through `history()`, a pass over the file per escalated
   approval of a windowed native session.
-- A native child without a checkpoint is parsed at each tree load (no file), as the real log above shows.
+- At the time of this measurement, a native child without a checkpoint was parsed at each tree load. For the current settled-child shortcut, see [cold recovery](tree-local-sessions.md#cold-recovery-of-settled-children).
 - `EventStorage::context`, `LettingGo`, `narrow_to_context`, and `reads_whole_for_its_model` are where a
   native window is decided; `model_context` is still the only selection, so a change to it changes what
   every native log holds, and the digest test and `assert_context_reads_as_whole` say so.
@@ -1644,8 +1644,7 @@ delta between reviews. Open:
   times the stress rate. Bounding them is the delegation registry's change.
 - **A damaged log reads whole**, at the old peak (phase 4), and so does a log of an older history format
   on a read-only open; so does a native log that went from ACP to native at its first model context.
-- **Native children with no checkpoint parse at each tree load**, as they have no `state.json`, and so
-  does any child this process never owned (phases 4 and 7).
+- **Native children with no checkpoint** have no `state.json`. A separate [settled-child recovery cache](tree-local-sessions.md#cold-recovery-of-settled-children) can skip their logs during tree recovery; it does not shorten their own model history.
 - **The long native scenario of phase 6 does not go through a real log** (phase 7): its through-disk
   counterpart is the synthetic native log.
 - **Daemon RSS was not measured for native sessions**, nor for phase 5's bounds or the reviewer's log;

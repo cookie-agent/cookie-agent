@@ -12,6 +12,7 @@ pub mod bindings;
 pub mod blocking;
 pub mod delegation_events;
 pub mod events;
+mod file_stamp;
 pub mod goal_projection;
 pub mod ownership;
 pub mod session;

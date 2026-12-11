@@ -129,6 +129,7 @@ fn kept(store: &SessionStore, logs: &mut ReadOnlyLogs, lens: &[u64]) -> Vec<Sess
         logs.0.push_front(super::super::ReadOnlyLog {
             id,
             fingerprint: fingerprint(*len),
+            child_stamp: None,
             log,
             used: now,
         });

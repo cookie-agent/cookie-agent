@@ -706,6 +706,32 @@ struct EventStorage {
     /// The bytes of the lines the log was read from; empty for a log built
     /// in memory.
     raw: Arc<RawLines>,
+    child_recovery_blobs: ChildRecoveryBlobs,
+}
+
+/// The bounded set of externalized values observed by the live writer or a
+/// clean streaming fold. Unproven prefixes (including state.json and raw
+/// forks) and logs over the budget never become proven by appending a tail.
+#[derive(Clone, Debug, Default)]
+struct ChildRecoveryBlobs(Option<BTreeSet<String>>);
+
+impl ChildRecoveryBlobs {
+    fn empty() -> Self {
+        Self(Some(BTreeSet::new()))
+    }
+
+    fn note(&mut self, digest: &str) {
+        const LIMIT: usize = 64;
+        if let Some(digests) = &mut self.0
+            && !digests.contains(digest)
+        {
+            if digests.len() == LIMIT {
+                self.0 = None;
+            } else {
+                digests.insert(digest.to_owned());
+            }
+        }
+    }
 }
 
 /// Byte offsets of the sequenced lines of an event file, in file order: of each
@@ -1304,6 +1330,7 @@ impl EventStorage {
             physical_model_turns,
             lines: None,
             raw: Arc::default(),
+            child_recovery_blobs: ChildRecoveryBlobs::default(),
         };
         storage.rebuild_index();
         storage
@@ -1770,6 +1797,7 @@ impl EventLog {
         _test_authority: Option<WriteAuthority>,
     ) -> Result<Arc<Self>, EventLogError> {
         let mut storage = EventStorage::new(Vec::new());
+        storage.child_recovery_blobs = ChildRecoveryBlobs::empty();
         if persisted {
             storage.lines = Some(LineIndex::default());
         }
@@ -2454,14 +2482,14 @@ impl EventLog {
         drop(journal);
         let commit = match write_result {
             Ok(commit) => commit,
-            // Leave disk and its redo intent alone. A new owned open must
-            // settle the transaction before any more appends can succeed.
-            Err(error) if uncertain => return Err(error),
             Err(error) => {
-                let mut events = self
-                    .events
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut events = self.storage();
+                events.child_recovery_blobs = ChildRecoveryBlobs::default();
+                // Leave disk and its redo intent alone. A new owned open must
+                // settle the transaction before any more appends can succeed.
+                if uncertain {
+                    return Err(error);
+                }
                 // Part of the record may have reached the file.
                 events.lines = None;
                 drop(events);
@@ -2480,6 +2508,11 @@ impl EventLog {
         let event = Arc::new(event);
         if written && let Some(lines) = &mut events.lines {
             lines.push(Some(event.seq), record.len() as u64);
+        }
+        // First publication of a fresh buffered log also uses `stored_line`
+        // for every record. Raw forks start without this proof.
+        for (digest, _) in &moved {
+            events.child_recovery_blobs.note(digest);
         }
         events.push(event.clone());
         if buffered_artifact_owner {
@@ -3552,6 +3585,41 @@ impl EventLog {
             .is_some_and(|event| event.timestamp == timestamp)
     }
 
+    /// A read-only parse was promoted using the ordinary open fingerprint,
+    /// not a strict proof spanning the parse and ownership handoff. It cannot
+    /// certify this prefix for the child recovery cache.
+    pub(crate) fn discard_child_recovery_blob_proof(&self) {
+        self.storage().child_recovery_blobs = ChildRecoveryBlobs::default();
+    }
+
+    /// Length of the complete lines represented by the log's in-memory index.
+    /// This does not stat or sync the file. The index advances only after a
+    /// persisted append writes its bytes, and can be absent after a failed write.
+    pub(crate) fn indexed_file_len(&self) -> Option<u64> {
+        self.storage().lines.as_ref().map(|lines| lines.len)
+    }
+
+    /// Digests read by the full current fold or externalized by the writer.
+    /// An empty set proves no externalized values were needed; `None` means
+    /// the log cannot prove a complete bounded set. The caller must separately
+    /// establish that the history file still matches this projection and that
+    /// the named blobs still have their verified contents.
+    pub(crate) fn child_recovery_blob_dependencies(&self) -> Option<Vec<String>> {
+        let storage = self.storage();
+        if !self.is_persisted() || storage.lines.is_none() {
+            return None;
+        }
+        Some(
+            storage
+                .child_recovery_blobs
+                .0
+                .as_ref()?
+                .iter()
+                .cloned()
+                .collect(),
+        )
+    }
+
     /// Where the line of the record at `seq` starts in the log's file, when
     /// the log knows the file's layout.
     #[must_use]
@@ -3867,6 +3935,9 @@ impl EventLog {
         if through_seq >= self.physical_tip_seq() {
             return Ok(());
         }
+        // The proof is for the whole previous prefix. In particular a cut
+        // may fold its new prefix from disk, independently of that proof.
+        self.storage().child_recovery_blobs = ChildRecoveryBlobs::default();
         // What stays is folded, from the file for a windowed log, before
         // anything is cut: once the file is, nothing returns early, or the log
         // would go on from records the file no longer has.

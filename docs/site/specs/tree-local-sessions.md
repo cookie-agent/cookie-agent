@@ -43,7 +43,40 @@ source, or a read that needs recovered projections — through the existing
 single bulk pass. The client display paths are separate: newest-first
 history reads one log, and `session.tree` reads metadata and falls back to
 individual logs when needed for display. Neither triggers the recovery pass.
-An explicit `session.resume` and any operation that writes still require it.
+An explicit `session.resume` and any operation that writes still require recovery.
+
+### Cold recovery of settled children
+
+The root is still folded normally. For a settled delegated child without a
+`state.json`, the bulk pass can instead read `child-recovery.json` beside the
+child's log. It contains only the child's contribution to the tree: placement,
+metadata, usage (including the accounting fields), terminal run statuses and
+interrupted run IDs. It is not a transcript or a model checkpoint. Opening
+that child to continue work still opens its own history. Children that are
+running, have grants or delegation records, need producer or input recovery,
+or have damaged or unrecognized history use the ordinary reader.
+
+The private cache binds the child and root IDs, history and fold versions,
+and the identities, lengths and change times of the log and ownership files.
+For values stored outside the log, Cookie checks their content digests when
+building the cache and their file stamps on reuse. These checks are bounded:
+a child that would need more than 64 distinct blobs, 4 MiB of blob reads, or
+a cache larger than 128 KiB uses the ordinary path. The same applies to
+children with more than 2,048 runs or 256 model rollups. A checksum detects
+accidental cache damage; it does not authenticate an untrusted store.
+Cookie rechecks the inputs before installing a cached result. Missing,
+replaced or stale cache inputs fall back to the normal reader; an error in
+the underlying history still surfaces there. Like the existing store, this
+assumes other writers respect the tree ownership lock.
+
+Only the tree owner writes the cache. It can do so at settlement and when a
+settled child leaves memory; ordinary messages do not rewrite it. On an old
+tree the first recovery may have to read the child logs. Once the owner has
+taken the tree, it can save the eligible results of those reads without a
+second history pass. Each pass stages at most 8 MiB of encoded summaries;
+later passes can pick up additional children. There is no startup backfill,
+forced compaction, or change
+to session listing, artifact ownership, or the history format.
 
 ## Requirements
 
@@ -150,8 +183,8 @@ An explicit `session.resume` and any operation that writes still require it.
 - `Engine::open` and `session.list` open zero event logs (store log-open
   counter) in a work dir containing roots with delegations, grants, and
   producer state.
-- A tree load opens each of its logs exactly once and opens no file under any
-  other root.
+- A tree load opens each needed log at most once and opens no file under any
+  other root. An unchanged eligible child with a recovery cache needs no log open.
 - Lazy consumers work after a cold start: resuming a prior child, run
   cancellation cascading to children, `session.children`, adoption recovery of
   a nonterminal background delegation, missing-child recovery, and a

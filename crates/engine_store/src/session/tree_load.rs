@@ -1,5 +1,6 @@
 //! Delegation-tree loading: gates, folds, harvests, and product delivery.
 
+use super::child_recovery_lifecycle::Candidate;
 use super::*;
 
 /// Lazy-tree state for one root session (§3.1 of the storage spec).
@@ -34,6 +35,8 @@ pub struct TreeState {
     /// [`SessionStore::summary`] refuses to serve before the tree is complete
     /// (§3.4). Cleared by the bulk pass, which installs the fold's answer.
     pub(super) stale_seeds: HashSet<SessionId>,
+    /// Stamped products from slow reads, awaiting a write under tree ownership.
+    pub(super) pending_child_recovery: Vec<Candidate>,
 }
 
 /// Products of a completed [`SessionStore::load_tree`] pass that the engine
@@ -95,26 +98,197 @@ impl ParentRunFacts {
     /// The facts of one already-read projection, from what its log folded. Never
     /// reads a log.
     pub(super) fn from_projection(projection: &SessionProjection) -> Self {
-        let (root_session_id, delegated) = match projection.meta.origin {
+        let state = projection.log.state();
+        Self::from_parts(
+            &projection.meta,
+            state.harvest().queued().to_vec(),
+            state.harvest().producer_accepted().to_vec(),
+            interrupted_runs(projection),
+        )
+    }
+
+    fn from_parts(
+        meta: &SessionMeta,
+        queued: Vec<(RunId, SessionId)>,
+        producer_accepted: Vec<cookie_agent_protocol::InvocationId>,
+        interrupted_runs: Vec<RunId>,
+    ) -> Self {
+        let (root_session_id, delegated) = match meta.origin {
             SessionOrigin::Delegated {
                 root_session_id, ..
             } => (root_session_id, true),
-            _ => (projection.meta.session_id, false),
+            _ => (meta.session_id, false),
         };
-        let state = projection.log.state();
         Self {
             root_session_id,
             delegated,
-            queued: state.harvest().queued().to_vec(),
-            producer_accepted: state.harvest().producer_accepted().to_vec(),
-            interrupted_runs: projection
-                .runs
-                .iter()
-                .filter(|(_, run)| run.status == SessionStatus::Interrupted)
-                .map(|(run_id, _)| *run_id)
-                .collect(),
+            queued,
+            producer_accepted,
+            interrupted_runs,
         }
     }
+}
+
+fn interrupted_runs(projection: &SessionProjection) -> Vec<RunId> {
+    projection
+        .runs
+        .iter()
+        .filter(|(_, run)| run.status == SessionStatus::Interrupted)
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+fn terminal_runs(projection: &SessionProjection) -> BTreeMap<RunId, SessionStatus> {
+    projection
+        .runs
+        .iter()
+        .filter(|(_, run)| is_terminal_status(run.status))
+        .map(|(id, run)| (*id, run.status))
+        .collect()
+}
+
+/// The complete contribution of a settled child that has no complex harvest.
+/// It is not a projection: it cannot serve history or be adopted for writes.
+/// No grant, delegation payload, producer message or turn content is copied.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SavedChild {
+    meta: SessionMeta,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    usage: Option<Usage>,
+    // SessionSummary's wire encoding omits observations and overflow flags.
+    // These are part of the actual in-memory tree-load product.
+    #[serde(with = "super::fold::rollup_whole")]
+    usage_rollup: UsageRollup,
+    terminal_runs: BTreeMap<RunId, SessionStatus>,
+    // Preserve the full projection's order, not the terminal map's key order.
+    interrupted_runs: Vec<RunId>,
+    pub(super) blobs: child_recovery::BlobProof,
+}
+
+impl SavedChild {
+    // Cheap preflight for the largest repeated fields before cloning them.
+    // The encoder still applies the real byte cap; these are not fold limits.
+    const MAX_RUNS: usize = 2_048;
+    const MAX_MODELS: usize = 256;
+
+    /// Capture only facts that can substitute for the *whole* contribution of
+    /// this child. If anything would need a more complicated (or potentially
+    /// sensitive) product, require the normal fold, including its taint checks.
+    pub(super) fn capture(projection: &SessionProjection) -> Option<Self> {
+        if projection.runs.len() > Self::MAX_RUNS
+            || projection.usage_rollup.by_model.len() > Self::MAX_MODELS
+            || !Self::eligible_meta(&projection.meta, projection.meta.session_id)
+            || projection.log.is_converted()
+            || projection.log.is_render_only()
+            || !projection.log.diagnostics().is_empty()
+            || projection
+                .runs
+                .values()
+                .any(|run| !is_terminal_status(run.status))
+        {
+            return None;
+        }
+        let state = projection.log.state();
+        let harvest = state.harvest();
+        if !harvest.grants().is_empty()
+            || !harvest.delegations().is_empty()
+            || !harvest.queued().is_empty()
+            || !harvest.producer_accepted().is_empty()
+            || !state.queue().is_empty()
+            || !state.carried_inputs().is_empty()
+            || !state.runless_pending_inputs().is_empty()
+            || state.open_approvals().next().is_some()
+            || crate::goal_projection::producer_state_pending(&state.producers())
+        {
+            return None;
+        }
+        let SessionSummary {
+            meta,
+            usage,
+            usage_rollup,
+        } = summary_from_projection(projection);
+        let child = Self {
+            meta,
+            usage,
+            usage_rollup,
+            terminal_runs: terminal_runs(projection),
+            interrupted_runs: interrupted_runs(projection),
+            blobs: child_recovery::BlobProof::capture(
+                projection.log.path(),
+                projection.log.child_recovery_blob_dependencies()?,
+            )?,
+        };
+        child.valid_for(projection.meta.session_id).then_some(child)
+    }
+
+    fn eligible_meta(meta: &SessionMeta, id: SessionId) -> bool {
+        let SessionOrigin::Delegated {
+            root_session_id,
+            parent_session_id,
+            depth,
+            ..
+        } = meta.origin
+        else {
+            return false;
+        };
+        meta.session_id == id
+            && root_session_id != id
+            && parent_session_id != id
+            && depth > 0
+            && (depth == 1) == (root_session_id == parent_session_id)
+            && meta.validate().is_ok()
+            && is_terminal_status(meta.status)
+            && meta.skipped_events.is_empty()
+            && meta.waiting_on.is_empty()
+            && meta.queue.is_empty()
+            && meta.needs_you.is_empty()
+    }
+
+    /// Structural checks for decoded products, in addition to the I/O layer's
+    /// version, identity, stamp and checksum checks. Placement is checked at use.
+    pub(super) fn valid_for(&self, id: SessionId) -> bool {
+        if self.terminal_runs.len() > Self::MAX_RUNS
+            || self.interrupted_runs.len() > self.terminal_runs.len()
+            || self.usage_rollup.by_model.len() > Self::MAX_MODELS
+            || !Self::eligible_meta(&self.meta, id)
+            || self
+                .terminal_runs
+                .values()
+                .any(|status| !is_terminal_status(*status))
+        {
+            return false;
+        }
+        let mut interrupted = HashSet::new();
+        self.interrupted_runs.iter().all(|id| {
+            interrupted.insert(*id)
+                && self.terminal_runs.get(id) == Some(&SessionStatus::Interrupted)
+        }) && interrupted.len()
+            == self
+                .terminal_runs
+                .values()
+                .filter(|status| **status == SessionStatus::Interrupted)
+                .count()
+    }
+
+    fn apply(self, fold: &mut TreeFold) -> child_recovery::BlobProof {
+        let facts =
+            ParentRunFacts::from_parts(&self.meta, Vec::new(), Vec::new(), self.interrupted_runs);
+        fold.apply_child(
+            SessionSummary {
+                meta: self.meta,
+                usage: self.usage,
+                usage_rollup: self.usage_rollup,
+            },
+            self.terminal_runs,
+            facts,
+        );
+        self.blobs
+    }
+}
+
+fn belongs_to_tree(meta: &SessionMeta, root: SessionId) -> bool {
+    matches!(meta.origin, SessionOrigin::Delegated { root_session_id, .. } if root_session_id == root)
 }
 
 /// Where one root's lazy tree load stands (§3.1). The gate is what a concurrent
@@ -227,6 +401,10 @@ pub type TreeLoadRejection = Box<dyn std::error::Error + Send + Sync>;
 /// pass falls back to folding with `mutation` held (L1).
 pub(super) const TREE_LOAD_RACES: usize = 3;
 
+/// A browse may leave candidates in memory until ownership is acquired.
+/// Limit each tree's staged recovery data independently of its child count.
+const CHILD_RECOVERY_BACKFILL_BYTES: usize = 8 * 1024 * 1024;
+
 /// How many driver turns one [`SessionStore::load_tree`] call allows itself:
 /// a fold, plus a couple of handovers around a rejected load.
 pub(super) const TREE_LOAD_TURNS: usize = 4;
@@ -243,9 +421,10 @@ pub(super) enum Install {
 
 /// Before/after proof that one session log did not move while it was folded.
 ///
-/// This is *the* fold-validity signal of the store, and it is deliberately not
-/// just a durable byte count: a resident log holds its newest records in a
-/// buffered writer, so the file can stay the same size while the log moves.
+/// Ordinary folds use this signal, deliberately not just a durable byte count:
+/// a resident log holds its newest records in a buffered writer, so the file
+/// can stay the same size while the log moves. Cache hits instead require
+/// nonresidency and revalidate their exact on-disk source stamps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LogFingerprint {
     /// Tip of this process's resident log for the session (`None` when the
@@ -255,6 +434,14 @@ pub struct LogFingerprint {
     pub durable_len: u64,
 }
 
+/// Sources a cache hit depended on, rechecked before it can be installed.
+struct RecoveredChild {
+    id: SessionId,
+    log: PathBuf,
+    stamp: child_recovery::Stamp,
+    blobs: child_recovery::BlobProof,
+}
+
 /// One read phase of a tree load: what was harvested, plus the fingerprints and
 /// the child listing that prove the harvest is still current when it is
 /// installed.
@@ -262,8 +449,12 @@ pub(super) struct TreeFold {
     pub(super) products: TreeLoadProducts,
     /// Children the pass based itself on, in directory order.
     pub(super) children: Vec<SessionId>,
-    /// Log fingerprint taken before each child was folded.
+    /// Log fingerprints taken before ordinary folds (including the root).
     pub(super) fingerprints: HashMap<SessionId, LogFingerprint>,
+    /// Stronger proofs required for children that skipped opening their log.
+    recovered: Vec<RecoveredChild>,
+    /// Slow folds eligible to backfill the cache once installed and owned.
+    pending_child_recovery: Vec<Candidate>,
     /// Every grant the pass saw, restart-stable or not (§4.3).
     pub(super) tree_grants: Vec<cookie_agent_protocol::TreeApprovalGrant>,
     pub(super) edges: HashMap<SessionId, Vec<SessionId>>,
@@ -280,6 +471,8 @@ impl TreeFold {
             products: TreeLoadProducts::for_root(root),
             children: Vec::new(),
             fingerprints: HashMap::new(),
+            recovered: Vec::new(),
+            pending_child_recovery: Vec::new(),
             tree_grants: Vec::new(),
             edges: HashMap::new(),
             terminal_runs: HashMap::new(),
@@ -322,11 +515,39 @@ impl TreeFold {
                 .producer_projections
                 .push((projection.meta.session_id, (*producers).clone()));
         }
-        // The registry needs these facts about the session *as a parent*;
-        // carrying them here is what keeps a rebuild from folding the same log
-        // a second time (§4.1.3).
-        self.products.parent_facts.insert(
-            projection.meta.session_id,
+    }
+
+    fn apply_child(
+        &mut self,
+        summary: SessionSummary,
+        runs: BTreeMap<RunId, SessionStatus>,
+        facts: ParentRunFacts,
+    ) {
+        let id = summary.meta.session_id;
+        let parent = match summary.meta.origin {
+            SessionOrigin::Delegated {
+                parent_session_id, ..
+            } => parent_session_id,
+            _ => self.products.root,
+        };
+        self.products.summaries.push(summary);
+        self.products.parent_facts.insert(id, facts);
+        self.edges.entry(parent).or_default().push(id);
+        if !runs.is_empty() {
+            self.terminal_runs.insert(
+                id,
+                runs.into_iter()
+                    .map(|(id, status)| (id.to_string(), status))
+                    .collect(),
+            );
+        }
+    }
+
+    fn harvest_child(&mut self, projection: &SessionProjection) {
+        self.harvest_records(projection);
+        self.apply_child(
+            summary_from_projection(projection),
+            terminal_runs(projection),
             ParentRunFacts::from_projection(projection),
         );
     }
@@ -711,14 +932,16 @@ impl SessionStore {
     /// again with `mutation` held, where no writer can move at all.
     pub(super) fn fold_tree(&self, root: SessionId) -> Result<TreeLoadProducts, SessionError> {
         for _ in 0..TREE_LOAD_RACES {
-            let fold = self.harvest_tree(root)?;
-            if self.install_tree_fold(root, &fold)? == Install::Published {
+            let mut fold = self.harvest_tree(root, true)?;
+            if self.install_tree_fold(root, &mut fold)? == Install::Published {
                 return Ok(fold.products);
             }
         }
         let _mutation = self.lock_mutation();
-        let fold = self.harvest_tree(root)?;
-        if self.install_tree_fold(root, &fold)? != Install::Published {
+        // A cache hit can never be required for progress: after losing the
+        // optimistic attempts, run the original read path under the guard.
+        let mut fold = self.harvest_tree(root, false)?;
+        if self.install_tree_fold(root, &mut fold)? != Install::Published {
             // Only a writer outside this process can move a log while `mutation`
             // is held, which the single-writer ownership model does not allow.
             return Err(SessionError::TreeContended(root));
@@ -728,7 +951,7 @@ impl SessionStore {
 
     /// The read phase of one bulk pass. No store lock is held, so the pass
     /// cannot block appends and cannot re-enter the store's write paths (D3).
-    pub(super) fn harvest_tree(&self, root: SessionId) -> Result<TreeFold, SessionError> {
+    fn harvest_tree(&self, root: SessionId, use_recovery: bool) -> Result<TreeFold, SessionError> {
         let mut fold = TreeFold::for_root(root);
         let _reads = TreeLoadReads::begin();
         // Ownership is the tree's: the root's lock is the only one this build
@@ -752,43 +975,84 @@ impl SessionStore {
         };
         if let Some(projection) = root_projection {
             fold.harvest_records(&projection);
+            fold.products.parent_facts.insert(
+                projection.meta.session_id,
+                ParentRunFacts::from_projection(&projection),
+            );
             fold.root_summary = Some(summary_from_projection(&projection));
         }
         fold.children = self.child_dir_ids(root);
+        let mut backfill_bytes = CHILD_RECOVERY_BACKFILL_BYTES;
         for child in fold.children.clone() {
-            // Captured before the read: an equal fingerprint afterwards proves
-            // nothing was appended to or synced into this log while it folded.
-            let fingerprint = self.log_fingerprint(child);
-            // A child this process already owns is folded from its resident
-            // projection. That is the freshest view there is, and reopening the
-            // file would fold bytes its writer has not synced yet.
-            let projection = match self.get_resident(child) {
-                Some(session) => session,
-                None => self.open_snapshot(child, false)?,
+            // Sample the resident tip first as for the ordinary fingerprint.
+            // Resolve this exact path the same way as the ordinary open: another
+            // placement can take precedence over the directory in this listing.
+            let resident_tip = self.resident_log_tip(child);
+            let log = self
+                .resolve_dir(child)
+                .ok()
+                .map(|dir| dir.join(EVENTS_FILE));
+            let stamp = if use_recovery
+                && resident_tip.is_none()
+                && self.cached_location(child) == Some(SessionLocation::Child { root })
+            {
+                log.as_deref().and_then(child_recovery::stamp)
+            } else {
+                None
             };
-            fold.products
-                .summaries
-                .push(summary_from_projection(&projection));
-            fold.fingerprints.insert(child, fingerprint);
-            fold.harvest_records(&projection);
-            let parent = match projection.meta.origin {
-                SessionOrigin::Delegated {
-                    parent_session_id, ..
-                } => parent_session_id,
-                _ => root,
-            };
-            fold.edges
-                .entry(parent)
-                .or_default()
-                .push(projection.meta.session_id);
-            let runs = projection
-                .runs
-                .iter()
-                .filter(|(_, run)| is_terminal_status(run.status))
-                .map(|(run_id, run)| (run_id.to_string(), run.status))
-                .collect::<BTreeMap<_, _>>();
-            if !runs.is_empty() {
-                fold.terminal_runs.insert(projection.meta.session_id, runs);
+            if let (Some(log), Some(expected)) = (&log, &stamp)
+                && let Some(saved) = child_recovery::load(log, child, expected)
+                && belongs_to_tree(&saved.meta, root)
+            {
+                let blobs = saved.apply(&mut fold);
+                fold.recovered.push(RecoveredChild {
+                    id: child,
+                    log: log.clone(),
+                    stamp: expected.clone(),
+                    blobs,
+                });
+                continue;
+            }
+
+            // Use the length already sampled with the strong stamp, if any.
+            let durable_len = stamp.as_ref().map_or_else(
+                || {
+                    log.as_ref()
+                        .and_then(|path| fs::metadata(path).ok())
+                        .map_or(0, |meta| meta.len())
+                },
+                child_recovery::Stamp::len,
+            );
+            fold.fingerprints.insert(
+                child,
+                LogFingerprint {
+                    resident_tip,
+                    durable_len,
+                },
+            );
+            // If the tip was resident, obtain the projection after sampling it
+            // to avoid pairing a stale projection with a just-appended tip. If
+            // it wasn't, the install check rejects a new resident appearing.
+            if let Some(projection) = resident_tip.and_then(|_| self.get_resident(child)) {
+                fold.harvest_child(&projection);
+            } else {
+                let projection = self.open_snapshot(child, false)?;
+                fold.harvest_child(&projection);
+                // Reserve room for one bounded encode before capturing. Only
+                // staged bytes count against the budget: an ineligible or
+                // oversized child doesn't block later candidates, and a later
+                // cold pass skips the hits we already managed to backfill.
+                if backfill_bytes >= child_recovery::LIMIT
+                    && let Some(expected) = stamp
+                    && log.as_deref() == Some(projection.log.path())
+                    && belongs_to_tree(&projection.meta, root)
+                    && let Some(candidate) =
+                        child_recovery_lifecycle::capture(&projection, expected)
+                    && let Some(remaining) = backfill_bytes.checked_sub(candidate.encoded_len())
+                {
+                    backfill_bytes = remaining;
+                    fold.pending_child_recovery.push(candidate);
+                }
             }
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -796,14 +1060,17 @@ impl SessionStore {
         Ok(fold)
     }
 
+    fn resident_log_tip(&self, id: SessionId) -> Option<u64> {
+        self.get_resident(id)
+            .map(|session| session.log.physical_tip_seq())
+    }
+
     /// Fingerprint of one session log: this process's resident tip plus the
     /// durable byte length. Both only ever grow, so equal fingerprints before
     /// and after a fold prove the snapshot being installed is the current one.
     pub(super) fn log_fingerprint(&self, id: SessionId) -> LogFingerprint {
         LogFingerprint {
-            resident_tip: self
-                .get_resident(id)
-                .map(|session| session.log.physical_tip_seq()),
+            resident_tip: self.resident_log_tip(id),
             durable_len: self
                 .resolve_dir(id)
                 .ok()
@@ -820,7 +1087,7 @@ impl SessionStore {
     pub(super) fn install_tree_fold(
         &self,
         root: SessionId,
-        fold: &TreeFold,
+        fold: &mut TreeFold,
     ) -> Result<Install, SessionError> {
         let _mutation = self.lock_mutation();
         self.ensure_open()?;
@@ -829,6 +1096,15 @@ impl SessionStore {
         }
         for (child, fingerprint) in &fold.fingerprints {
             if &self.log_fingerprint(*child) != fingerprint {
+                return Ok(Install::Stale);
+            }
+        }
+        for child in &fold.recovered {
+            if self.get_resident(child.id).is_some()
+                || self.cached_location(child.id) != Some(SessionLocation::Child { root })
+                || child_recovery::stamp(&child.log).as_ref() != Some(&child.stamp)
+                || !child.blobs.matches(&child.log)
+            {
                 return Ok(Install::Stale);
             }
         }
@@ -872,6 +1148,8 @@ impl SessionStore {
         state.stale_seeds.clear();
         state.grants = fold.tree_grants.clone();
         state.producer_sessions = fold.products.producer_sessions.clone();
+        drop(trees);
+        self.remember_child_recovery(root, std::mem::take(&mut fold.pending_child_recovery));
         Ok(Install::Published)
     }
 
