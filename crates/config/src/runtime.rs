@@ -734,6 +734,8 @@ pub struct EngineConfig {
     #[serde(default)]
     pub server: ServerConfig,
     #[serde(default)]
+    pub usage: UsageConfig,
+    #[serde(default)]
     pub tool_output: ToolOutputConfig,
     #[serde(default)]
     pub subagent_output: SubagentOutputConfig,
@@ -835,6 +837,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) small_model: Option<ConfiguredModels>,
     pub(crate) utility_model: Option<ConfiguredModels>,
     pub(crate) server: Option<ServerConfig>,
+    pub(crate) usage: Option<UsageConfig>,
     pub(crate) tool_output: Option<ToolOutputConfig>,
     pub(crate) subagent_output: Option<SubagentOutputConfig>,
     pub(crate) agent_md: Option<AgentMdConfig>,
@@ -1066,6 +1069,48 @@ fn default_host() -> String {
 }
 const fn default_port() -> u16 {
     DEFAULT_PORT
+}
+
+/// `[usage]`: snapshot settings read when the persistent daemon starts.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UsageConfig {
+    /// How often to save usage aggregates. Zero keeps them in memory and
+    /// leaves any existing snapshot untouched.
+    #[serde(
+        default = "default_snapshot_interval",
+        deserialize_with = "deserialize_snapshot_interval"
+    )]
+    pub snapshot_interval: Duration,
+}
+
+impl Default for UsageConfig {
+    fn default() -> Self {
+        Self {
+            snapshot_interval: default_snapshot_interval(),
+        }
+    }
+}
+
+const fn default_snapshot_interval() -> Duration {
+    Duration::from_secs(60)
+}
+
+fn deserialize_snapshot_interval<'de, D>(deserializer: D) -> Result<Duration, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let invalid = || {
+        serde::de::Error::custom(
+            "invalid field `snapshot_interval`: expected a nonnegative integer with an ms, s, m, \
+             h, or d suffix, or \"0\" to disable snapshots",
+        )
+    };
+    let value = String::deserialize(deserializer).map_err(|_| invalid())?;
+    if value == "0" {
+        return Ok(Duration::ZERO);
+    }
+    parse_duration(&value).ok_or_else(invalid)
 }
 
 /// Inline previews of tool output streams. Output within both limits is
@@ -2617,6 +2662,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     }
     if let Some(value) = &layer.server {
         runtime.server = value.clone();
+    }
+    if let Some(value) = layer.usage {
+        runtime.usage = value;
     }
     if let Some(value) = &layer.tool_output {
         runtime.tool_output = value.clone();

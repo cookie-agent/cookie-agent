@@ -87,6 +87,27 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
+    pub(crate) fn offers_workspace_usage(self) -> bool {
+        !self.is_guest
+            && self
+                .daemon
+                .with(|status| status.as_ref().is_some_and(|status| status.workspace_usage))
+    }
+
+    // Track phase so an open page re-reads after a redial, not on every
+    // unrelated daemon-status notification.
+    pub(crate) fn workspace_usage_client(self) -> Option<Client> {
+        if untrack(|| self.offers_workspace_usage())
+            && self
+                .phase
+                .with(|phase| matches!(phase, Phase::Connected { .. }))
+        {
+            self.client.get_value()
+        } else {
+            None
+        }
+    }
+
     fn new() -> Self {
         let guest_socket = browser::page_href()
             .as_deref()

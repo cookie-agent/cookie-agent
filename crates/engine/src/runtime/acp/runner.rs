@@ -100,6 +100,9 @@ pub(crate) struct LiveSession {
     /// first reading of a session the process resumed, loaded or forked,
     /// whose total may carry the cost recorded before.
     pub cost_reading: Arc<std::sync::Mutex<Option<u64>>>,
+    /// The dashboard's baseline for this upstream session, independent of
+    /// the transcript's cost accounting and never seeded from history.
+    pub(super) dashboard_cost_baseline: Arc<std::sync::Mutex<Option<u64>>>,
 }
 
 impl LiveSession {
@@ -324,35 +327,39 @@ fn commands_of(update: &Value) -> Vec<cookie_agent_protocol::AcpCommand> {
         .collect()
 }
 
-/// Usage of a prompt response's `usage` (`inputTokens`, `outputTokens`, ...),
-/// else of the latest `usage_update`, whose `used` counts the context.
-fn usage_of(response: Option<&Value>, update: Option<&Value>) -> Option<Usage> {
-    let number = |value: &Value, name: &str| value.get(name).and_then(Value::as_u64);
-    if let Some(usage) = response.filter(|usage| usage.is_object()) {
-        // ACP's `inputTokens` leaves the cache out (`totalTokens` is input,
-        // cache reads and writes, and output); cookie's input counts it.
-        let uncached = number(usage, "inputTokens");
-        let cache_read = number(usage, "cachedReadTokens");
-        let cache_write = number(usage, "cachedWriteTokens");
-        let input = uncached.map(|uncached| {
-            uncached
-                .saturating_add(cache_read.unwrap_or(0))
-                .saturating_add(cache_write.unwrap_or(0))
-        });
-        return Some(Usage {
-            input_tokens: input,
-            input_tokens_no_cache: uncached,
-            input_tokens_cache_read: cache_read,
-            input_tokens_cache_write: cache_write,
-            output_tokens: number(usage, "outputTokens"),
-            output_tokens_text: None,
-            output_tokens_reasoning: number(usage, "thoughtTokens"),
-        });
-    }
-    let used = update.and_then(|update| number(update, "used"))?;
+/// Metered usage of a prompt round, as reported in `idle.usage`.
+fn metered_usage_of(usage: Option<&Value>) -> Option<Usage> {
+    let usage = usage.filter(|usage| usage.is_object())?;
+    let number = |name| usage.get(name).and_then(Value::as_u64);
+    // ACP's `inputTokens` leaves the cache out (`totalTokens` is input,
+    // cache reads and writes, and output); cookie's input counts it.
+    let uncached = number("inputTokens");
+    let cache_read = number("cachedReadTokens");
+    let cache_write = number("cachedWriteTokens");
+    let input = uncached.map(|uncached| {
+        uncached
+            .saturating_add(cache_read.unwrap_or(0))
+            .saturating_add(cache_write.unwrap_or(0))
+    });
     Some(Usage {
-        input_tokens: Some(used),
-        ..Usage::default()
+        input_tokens: input,
+        input_tokens_no_cache: uncached,
+        input_tokens_cache_read: cache_read,
+        input_tokens_cache_write: cache_write,
+        output_tokens: number("outputTokens"),
+        output_tokens_text: None,
+        output_tokens_reasoning: number("thoughtTokens"),
+    })
+}
+
+/// For session history only, fall back to a context observation if the
+/// prompt round did not report metered usage.
+fn usage_of(response: Option<&Value>, update: Option<&Value>) -> Option<Usage> {
+    metered_usage_of(response).or_else(|| {
+        Some(Usage {
+            input_tokens: Some(update?.get("used")?.as_u64()?),
+            ..Usage::default()
+        })
     })
 }
 
@@ -379,13 +386,24 @@ fn cost_increment(reading: u64, before: Option<u64>, recorded: impl FnOnce() -> 
 
 /// The session's running total of cost a `usage_update` reports in US
 /// dollars, in pico-dollars.
-fn cost_of(update: Option<&Value>) -> Option<u64> {
+fn reported_cost_of(update: Option<&Value>) -> Option<f64> {
     let cost = update?.get("cost")?;
     if cost.get("currency").and_then(Value::as_str)? != "USD" {
         return None;
     }
     let amount = cost.get("amount").and_then(Value::as_f64)?;
-    (amount.is_finite() && amount >= 0.0).then(|| (amount * 1e12).round() as u64)
+    (amount.is_finite() && amount >= 0.0).then(|| (amount * 1e12).round())
+}
+
+fn cost_of(update: Option<&Value>) -> Option<u64> {
+    reported_cost_of(update).map(|amount| amount as u64)
+}
+
+/// Only two successive, valid readings establish a per-round increment.
+/// Missing readings break the chain; a decrease rebases without charging.
+fn dashboard_cost_increment(baseline: &mut Option<u64>, reading: Option<u64>) -> Option<u64> {
+    let before = std::mem::replace(baseline, reading);
+    reading?.checked_sub(before?)
 }
 
 impl Engine {
@@ -1018,6 +1036,16 @@ impl Idle {
             error,
         }
     }
+
+    fn dashboard_usage(&self, reported_cost_pico_usd: Option<u64>) -> Option<Usage> {
+        let usage = metered_usage_of(self.usage.as_ref()).unwrap_or_default();
+        // Stop limits and refusals are completed work, even if the run fails.
+        // Error/cancelled idles only count when they report actual work.
+        (!matches!(self.stop_reason.as_deref(), Some("cancelled" | "error"))
+            || crate::usage::has_observed_tokens(&usage)
+            || reported_cost_pico_usd.is_some())
+        .then_some(usage)
+    }
 }
 
 /// One of the agent's terminals: the call that shows it, once one names
@@ -1145,6 +1173,8 @@ struct Turn<'a> {
     /// The claim on the round's input, released at its first commit.
     claim: Option<crate::runtime::messaging::claims::ClaimedPrompt>,
     usage_update: Option<Value>,
+    /// The latest valid USD reading of this round, if the harness sent one.
+    dashboard_cost_reading: Option<u64>,
     /// The agent's context use as it last reported it, live.
     context: Option<cookie_agent_protocol::AcpContextUsage>,
     /// The context use the session's log last stored, which the run's end
@@ -1946,6 +1976,11 @@ impl Turn<'_> {
             // the last.
             "usage_update" => {
                 self.usage_update = Some(update.clone());
+                if let Some(reading) =
+                    reported_cost_of(Some(update)).filter(|amount| *amount < u64::MAX as f64)
+                {
+                    self.dashboard_cost_reading = Some(reading as u64);
+                }
                 if let Some(context) =
                     context_of(update).filter(|context| self.context != Some(*context))
                 {
@@ -3196,6 +3231,7 @@ impl Engine {
             input_through_seq: 0,
             claim: None,
             usage_update: None,
+            dashboard_cost_reading: None,
             context: None,
             stored_context: self.stored_acp_context(active.session),
             home,
@@ -3383,6 +3419,7 @@ impl Engine {
             turn.last_text.clear();
             turn.last_turn_seq = None;
             turn.usage_update = None;
+            turn.dashboard_cost_reading = None;
             let end = self.acp_round(turn, prompt).await?;
             // A cancel accepted while the agent was finishing its turn ends
             // the run as cancelled, as it does a model run's, rather than
@@ -3504,6 +3541,11 @@ impl Engine {
         // the `idle` after it, with no steer on its way. A listening round
         // (a wake's) sends no prompt and ends at its work's `idle`.
         if !listening {
+            // A carried reading predates this prompt: it can seed the next
+            // increment, but is not telemetry for the new work.
+            if let Some(reading) = turn.dashboard_cost_reading.take() {
+                *super::lock(&turn.live.dashboard_cost_baseline) = Some(reading);
+            }
             turn.round = RoundState::default();
         }
         let mut answered = listening;
@@ -3621,6 +3663,27 @@ impl Engine {
                 }
                 SessionEvent::Elicitation(_, incoming) => elicitation::cancel(incoming),
             }
+        }
+        // An idle after the acknowledged work is the live completion boundary,
+        // before transcript/steer cleanup. An interruption without an idle
+        // breaks the cost chain instead of charging its work to a later round.
+        let idle = turn
+            .round
+            .idle
+            .as_ref()
+            .filter(|_| answered && pending_steer.is_none() && turn.round.ended());
+        let reading = idle.and(turn.dashboard_cost_reading);
+        let dashboard_cost = dashboard_cost_increment(
+            &mut super::lock(&turn.live.dashboard_cost_baseline),
+            reading,
+        );
+        if let Some(usage) = idle.and_then(|idle| idle.dashboard_usage(dashboard_cost)) {
+            self.record_acp_dashboard_usage(
+                turn.session(),
+                &turn.live.agent.id,
+                &usage,
+                dashboard_cost,
+            );
         }
         drop(events);
         self.inner.acp.processes.unwatch_steering(turn.session());
@@ -4660,6 +4723,9 @@ impl Engine {
             cost_reading: Arc::new(std::sync::Mutex::new(
                 matches!(how, AcpSessionStart::New).then_some(0),
             )),
+            dashboard_cost_baseline: Arc::new(std::sync::Mutex::new(
+                matches!(how, AcpSessionStart::New).then_some(0),
+            )),
         };
         if matches!(how, AcpSessionStart::New) {
             self.apply_starting_options(session, run, &mut live, document)
@@ -5421,6 +5487,68 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn dashboard_tokens_come_from_idle_usage_not_the_context_window() {
+        let update =
+            json!({"used": 380, "size": 1024, "cost": {"amount": 0.025, "currency": "USD"}});
+        let idle = Idle::of(&json!({"state": "idle"}));
+        assert_eq!(metered_usage_of(idle.usage.as_ref()), None);
+        assert_eq!(cost_of(Some(&update)), Some(25_000_000_000));
+        // The session history still shows a context-only observation.
+        assert_eq!(
+            usage_of(None, Some(&update)).unwrap().input_tokens,
+            Some(380)
+        );
+
+        let idle = Idle::of(&json!({"state": "idle", "usage": {
+            "inputTokens": 10, "cachedReadTokens": 3, "cachedWriteTokens": 2, "outputTokens": 5
+        }}));
+        let usage = metered_usage_of(idle.usage.as_ref()).unwrap();
+        assert_eq!(usage.input_tokens, Some(15));
+        assert_eq!(usage.input_tokens_cache_read, Some(3));
+        assert_eq!(usage.input_tokens_cache_write, Some(2));
+        assert_eq!(usage.output_tokens, Some(5));
+    }
+
+    #[test]
+    fn dashboard_counts_only_metered_error_or_cancelled_idles() {
+        for reason in ["end_turn", "max_tokens", "max_turn_requests", "refusal"] {
+            let idle = Idle::of(&json!({"state": "idle", "stopReason": reason}));
+            assert_eq!(idle.dashboard_usage(None), Some(Usage::default()));
+        }
+        for reason in ["error", "cancelled"] {
+            let idle = Idle::of(&json!({"state": "idle", "stopReason": reason}));
+            assert_eq!(idle.dashboard_usage(None), None);
+            assert_eq!(idle.dashboard_usage(Some(0)), Some(Usage::default()));
+            let idle = Idle::of(&json!({"state": "idle", "stopReason": reason, "usage": {
+                "inputTokens": 0
+            }}));
+            assert_eq!(idle.dashboard_usage(None).unwrap().input_tokens, Some(0));
+        }
+    }
+
+    #[test]
+    fn dashboard_cost_charges_the_first_reading_only_in_a_new_session() {
+        let mut new = Some(0);
+        assert_eq!(dashboard_cost_increment(&mut new, Some(10)), Some(10));
+        assert_eq!(dashboard_cost_increment(&mut new, Some(10)), Some(0));
+        assert_eq!(dashboard_cost_increment(&mut new, Some(13)), Some(3));
+
+        let mut resumed = None;
+        assert_eq!(dashboard_cost_increment(&mut resumed, Some(80)), None);
+        assert_eq!(dashboard_cost_increment(&mut resumed, Some(82)), Some(2));
+    }
+
+    #[test]
+    fn dashboard_cost_does_not_charge_across_gaps_or_resets() {
+        let mut baseline = Some(15);
+        assert_eq!(dashboard_cost_increment(&mut baseline, None), None);
+        assert_eq!(dashboard_cost_increment(&mut baseline, Some(24)), None);
+        assert_eq!(dashboard_cost_increment(&mut baseline, Some(26)), Some(2));
+        assert_eq!(dashboard_cost_increment(&mut baseline, Some(4)), None);
+        assert_eq!(dashboard_cost_increment(&mut baseline, Some(7)), Some(3));
+    }
 
     #[test]
     fn an_image_a_display_block_stored_is_named_in_the_stored_raw_output() {

@@ -182,6 +182,7 @@ pub fn load_from_tree(tree: &ConfigTree) -> Result<LoadedConfiguration, ConfigEr
         small_model: None,
         utility_model: None,
         server: ServerConfig::default(),
+        usage: crate::UsageConfig::default(),
         tool_output: ToolOutputConfig::default(),
         subagent_output: SubagentOutputConfig::default(),
         agent_md: AgentMdConfig::default(),
@@ -649,6 +650,7 @@ fn decode_runtime_layer(
         "small_model",
         "utility_model",
         "server",
+        "usage",
         "tool_output",
         "subagent_output",
         "agent_md",
@@ -695,6 +697,13 @@ fn decode_runtime_layer(
             "{} line {}: unknown top-level field `{key}`; remove it",
             path.display(),
             key_line(text, key).unwrap_or(1)
+        )));
+    }
+    // Serde can decode a struct from a positional array, but `[usage]` is a table.
+    if table.get("usage").is_some_and(|value| !value.is_table()) {
+        return Err(ConfigError::Toml(format!(
+            "{}: `usage` must be a table",
+            path.display()
         )));
     }
     if table

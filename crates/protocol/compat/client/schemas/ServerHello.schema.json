@@ -64,6 +64,10 @@
             "$ref": "#/$defs/DaemonTask"
           },
           "type": "array"
+        },
+        "workspace_usage": {
+          "description": "Whether this daemon offers `workspace.usage` to authorized clients.",
+          "type": "boolean"
         }
       },
       "required": [

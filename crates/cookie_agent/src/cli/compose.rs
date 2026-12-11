@@ -314,6 +314,7 @@ pub(super) async fn compose_with_configuration<T: CatalogTransport + 'static>(
             runtimes: cookie_agent_coding_runtime::runtime_options(workspace),
         },
         board,
+        listener.is_some(),
     )
     .await
     .context("open manifests, rehydrate project state, and reconcile engine")?;

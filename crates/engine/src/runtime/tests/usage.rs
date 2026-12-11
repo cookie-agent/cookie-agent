@@ -37,6 +37,7 @@ async fn anthropic_prompt_caching_records_wire_markers_usage_and_rollup() {
             executed: Arc::new(TestFlag::default()),
         }),
     );
+    fixture.engine.start_dashboard_usage().await;
     let session = fixture.engine.create_session(selection.clone()).unwrap();
     for index in 0..3 {
         fixture
@@ -111,7 +112,21 @@ async fn anthropic_prompt_caching_records_wire_markers_usage_and_rollup() {
     assert_eq!(rollup.cache_read_tokens, 50);
     assert_eq!(rollup.request_count, 3);
     assert_eq!(rollup.cache_hit_rate, Some(50.0 / 90.0));
+    let data_root = fixture.engine.inner.store.data_root().to_owned();
     fixture.engine.shutdown().await;
+
+    let now = jiff::Timestamp::now();
+    let dashboard =
+        cookie_agent_engine_store::usage::dashboard::DashboardStore::open(&data_root, now)
+            .expect("shutdown saved the dashboard and released its writer lock");
+    let mut total = cookie_agent_engine_store::usage::dashboard::Totals::default();
+    for row in dashboard.view(now).rows {
+        assert_eq!(row.dimensions.agent, selection.agent);
+        assert!(row.dimensions.model.is_some());
+        total.merge(row.totals);
+    }
+    assert_eq!(total.completions, 3);
+    assert_eq!(total.cache.hit_rate(), Some(50.0 / 90.0));
 }
 
 #[tokio::test]

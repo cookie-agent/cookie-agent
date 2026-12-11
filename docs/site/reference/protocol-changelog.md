@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.6.0
+
+- [`workspace.usage`](protocol.md#workspace-usage) takes a required `days`
+  (1 through 30, including today in UTC) and returns daemon-wide usage
+  rows by day, project, agent, and model, plus collection and snapshot
+  status. Guests cannot call it. `DaemonStatus.workspace_usage` advertises
+  availability and defaults to `false` when absent.
+
 ## 3.5.0
 
 - Adds the run-scoped `scoped_agent_md_loaded` event to the client and plugin

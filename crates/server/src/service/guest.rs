@@ -23,8 +23,8 @@ use axum::{
 };
 use cookie_agent_engine::{Engine, GuestLink};
 use cookie_agent_protocol::{
-    AssetStore, ClientHello, EventOrigin, GuestHello, RunId, ServerHello, SessionId, ShareId,
-    errors, guest_origin,
+    AssetStore, ClientHello, DaemonStatus, EventOrigin, GuestHello, RunId, ServerHello, SessionId,
+    ShareId, errors, guest_origin,
 };
 use cookie_agent_protocol_transport::{ConnectionGuard, ServerFault};
 use serde::Deserialize;
@@ -123,7 +123,7 @@ fn saves_session_rule(method: &str, params: Option<&Value>) -> bool {
             .is_some_and(|rule| !rule.is_null())
 }
 
-fn refused(method: &str) -> ServerFault {
+pub(super) fn refused(method: &str) -> ServerFault {
     ServerFault::from_error(
         errors::NOT_ALLOWED_FOR_GUEST
             .error()
@@ -381,6 +381,40 @@ async fn watch_link(engine: Engine, id: ShareId, opened: GuestLink, close: Cance
     }
 }
 
+/// The guest status doesn't advertise owner-only routes. Use the same
+/// projection for the handshake, status requests, and status notifications.
+fn guest_status(
+    mut source: tokio::sync::watch::Receiver<DaemonStatus>,
+) -> tokio::sync::watch::Receiver<DaemonStatus> {
+    fn redact(mut status: DaemonStatus) -> DaemonStatus {
+        status.workspace_usage = false;
+        status
+    }
+    let (sender, receiver) =
+        tokio::sync::watch::channel(redact(source.borrow_and_update().clone()));
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                () = sender.closed() => break,
+                changed = source.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    sender.send_if_modified(|current| {
+                        let next = redact(source.borrow_and_update().clone());
+                        if *current == next {
+                            return false;
+                        }
+                        *current = next;
+                        true
+                    });
+                }
+            }
+        }
+    });
+    receiver
+}
+
 /// `/s/<id>/ws`: a guest connecting. The link is the only credential, and
 /// any `Origin` may present it: the guest page's is `null`.
 pub(super) async fn guest_upgrade(
@@ -405,9 +439,12 @@ pub(super) async fn guest_upgrade(
     let Ok((response, upgraded)) = upgrade.upgrade(socket_options()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let server = state.server;
+    let mut server = server.as_ref().clone();
     tokio::spawn(async move {
         if let Ok(socket) = upgraded.await {
+            let status = guest_status(shared.board.subscribe());
+            server.guest_status = Some(status.clone());
+            let server = Arc::new(std::sync::OnceLock::from(Arc::new(server)));
             let presence = engine.guest_presence(id.clone());
             let stream = WebSocketStream::client(socket, Arc::clone(&shared.restarting));
             let close = shared.shutdown.child_token();
@@ -421,7 +458,7 @@ pub(super) async fn guest_upgrade(
             let _ = cookie_agent_protocol_transport::serve_starting(
                 cookie_agent_protocol_transport::Startup {
                     server,
-                    status: shared.board.subscribe(),
+                    status,
                     about: cookie_agent_protocol_transport::About {
                         engine_version: cookie_agent_engine::release::version().to_owned(),
                         page_url: None,
@@ -505,6 +542,7 @@ mod tests {
         "memory.read",
         "memory.write",
         "memory.delete",
+        cookie_agent_protocol::WORKSPACE_USAGE_METHOD,
         "project.list",
         "project.get",
         "project.create",

@@ -1640,6 +1640,14 @@
       "params": "WebhookUpdateParams",
       "params_role": "command",
       "result": "WebhookResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "workspace.usage",
+      "params": "WorkspaceUsageParams",
+      "params_role": "command",
+      "result": "WorkspaceUsageResult"
     }
   ],
   "surface": "client"

@@ -9,7 +9,7 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use cookie_agent_protocol::{DaemonPhase, DaemonStatus, DaemonTask, JsonRpcError, TaskProgress};
@@ -23,6 +23,9 @@ pub struct StatusBoard {
 
 struct Inner {
     status: watch::Sender<DaemonStatus>,
+    // The collector may start before handover. Changes to this and to the
+    // advertised capability are serialized by the status watch's write lock.
+    collecting_workspace_usage: AtomicBool,
     next_id: AtomicU64,
     /// Every status the board held, for a test to read back.
     #[cfg(any(test, feature = "test-support"))]
@@ -54,6 +57,7 @@ impl StatusBoard {
                     phase,
                     ..DaemonStatus::default()
                 }),
+                collecting_workspace_usage: AtomicBool::new(false),
                 next_id: AtomicU64::new(1),
                 #[cfg(any(test, feature = "test-support"))]
                 history: None,
@@ -73,6 +77,7 @@ impl StatusBoard {
             inner: Arc::new(Inner {
                 history: Some(std::sync::Mutex::new(vec![status.clone()])),
                 status: watch::Sender::new(status),
+                collecting_workspace_usage: AtomicBool::new(false),
                 next_id: AtomicU64::new(1),
             }),
         }
@@ -142,6 +147,7 @@ impl StatusBoard {
             }
             status.phase = DaemonPhase::Stopping;
             status.restart = restart;
+            status.workspace_usage = false;
             true
         });
     }
@@ -151,6 +157,7 @@ impl StatusBoard {
         self.modify(|status| {
             status.phase = DaemonPhase::Failed;
             status.restart = false;
+            status.workspace_usage = false;
             status.error = Some(error);
             true
         });
@@ -168,6 +175,28 @@ impl StatusBoard {
         });
     }
 
+    /// Reports a running daemon collector. Its route is advertised only
+    /// while the daemon is ready to serve.
+    pub fn set_workspace_usage(&self, collecting: bool) {
+        self.modify(|status| {
+            self.inner
+                .collecting_workspace_usage
+                .store(collecting, Ordering::Relaxed);
+            let available = collecting && status.phase == DaemonPhase::Ready;
+            if status.workspace_usage == available {
+                return false;
+            }
+            status.workspace_usage = available;
+            true
+        });
+    }
+
+    /// Whether the workspace usage route is available now.
+    #[must_use]
+    pub fn workspace_usage(&self) -> bool {
+        self.inner.status.borrow().workspace_usage
+    }
+
     fn set_phase(&self, phase: DaemonPhase, restart: bool) {
         self.modify(|status| {
             if status.phase == phase && status.restart == restart {
@@ -175,6 +204,11 @@ impl StatusBoard {
             }
             status.phase = phase;
             status.restart = restart;
+            status.workspace_usage = phase == DaemonPhase::Ready
+                && self
+                    .inner
+                    .collecting_workspace_usage
+                    .load(Ordering::Relaxed);
             true
         });
     }

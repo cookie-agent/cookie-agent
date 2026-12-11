@@ -246,6 +246,7 @@ mod tool_exposure;
 mod transport;
 mod uploads;
 mod webhook;
+mod workspace_usage;
 
 pub use acp::*;
 pub use agent::*;
@@ -308,6 +309,7 @@ pub use transport::{
 };
 pub use uploads::*;
 pub use webhook::*;
+pub use workspace_usage::*;
 
 // The crate's own tests run natively.
 #[cfg(all(test, not(target_arch = "wasm32")))]

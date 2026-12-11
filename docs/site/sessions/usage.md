@@ -13,8 +13,8 @@ The event log is the source of truth. Session rollups and their per-model rows
 are rebuilt from the session's log when it is loaded and obey revert/fork
 visibility. Session-tree rollups combine the selected session with all of its
 delegated descendants, including descendants that have been evicted from memory.
-There are no rollups across sessions: usage is always read for one session or
-one session tree.
+The session Usage panel and `session.usage` read one session or session tree.
+For new activity across sessions, use the separate [Workspace dashboard](#workspace-dashboard).
 
 Open `/usage` in the TUI to compare the selected session with its session-tree
 totals; the web client's **Usage** sheet shows both too. Programmatic clients
@@ -73,3 +73,25 @@ OpenAI GPT-5.6+, use `mode = "explicit"` with both placements false. Gemini
 caching is always implicit and has no off control. Disabling authored cache
 placements is not a guarantee that provider-managed cache activity or billing
 stops; use the reported usage rather than assuming zero reads or writes.
+
+## Workspace dashboard
+
+Open **Workspace → Usage** in the web client connected to a persistent
+`cookie daemon`. This dashboard counts completed work across sessions, grouped
+by executing agent, resolved model, or provider. Select the last 7 or 30 UTC
+days and filter by project or provider. ACP activity appears under the
+reporting agent’s name (for example, **codex (ACP)**), not a guessed upstream
+provider. Open a breakdown row for attribution and token details. The session
+Usage panel is unchanged.
+
+A **Priced subtotal** includes only known prices; unpriced work is not free.
+Token totals include reported counts regardless of pricing. Cache hit rate
+uses only input with a reported cache-read count, so missing cache data is
+not a miss. An external agent can report a cost without reporting tokens or
+an attributable model; the dashboard does not treat its context-window size
+as metered usage. Estimates are not provider bills.
+
+Collection starts with new work, not with a scan of old session logs. A
+restart loads the last snapshot if enabled, so a crash can lose work since
+that checkpoint. See [Usage snapshots](../engine/configuration.md#usage-snapshots)
+for the default one-minute interval and memory-only mode.

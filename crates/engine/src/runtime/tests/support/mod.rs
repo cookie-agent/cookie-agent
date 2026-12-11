@@ -576,6 +576,7 @@ pub(crate) fn empty_configuration() -> LoadedConfiguration {
         runtime: EngineConfig {
             agents: cookie_agent_config::AgentsConfig::default(),
             transfer: cookie_agent_config::TransferConfig::default(),
+            usage: Default::default(),
             restart_recovery: cookie_agent_config::RestartRecoveryConfig::default(),
             mcp_idle_stop_after: Default::default(),
             public: cookie_agent_config::PublicConfig::default(),

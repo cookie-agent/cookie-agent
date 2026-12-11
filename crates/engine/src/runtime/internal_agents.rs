@@ -263,6 +263,29 @@ impl Engine {
                 }
                 retries += 1;
             };
+            // A completed request counts even if the parent cancels or the
+            // utility's caller rejects its output.
+            let result = result.map(|completed| {
+                let usage = crate::model_history::persist_usage(
+                    completed.finish.usage.clone(),
+                    &completed.message.content,
+                );
+                let resolved_model = wire_model(binding);
+                let estimated_cost_pico_usd = crate::usage::estimated_cost_pico_usd(
+                    &resolved_model,
+                    &usage,
+                    &self.inner.config.load().runtime.pricing,
+                    &*self.inner.model_manager.current(),
+                );
+                self.record_native_dashboard_usage(
+                    session,
+                    &policy.agent.agent,
+                    &resolved_model,
+                    &usage,
+                    estimated_cost_pico_usd,
+                );
+                (completed, resolved_model, usage, estimated_cost_pico_usd)
+            });
             if execution.cancellation.is_cancelled() {
                 self.append_internal_agent_event(
                     session,
@@ -281,19 +304,8 @@ impl Engine {
                 return Err(ModelError::abort("internal agent was cancelled").into());
             }
             match result {
-                Ok(completed) => {
-                    let usage = crate::model_history::persist_usage(
-                        completed.finish.usage.clone(),
-                        &completed.message.content,
-                    );
+                Ok((completed, resolved_model, usage, estimated_cost_pico_usd)) => {
                     let input_tokens = usage.input_tokens;
-                    let resolved_model = wire_model(binding);
-                    let estimated_cost_pico_usd = crate::usage::estimated_cost_pico_usd(
-                        &resolved_model,
-                        &usage,
-                        &self.inner.config.load().runtime.pricing,
-                        &*self.inner.model_manager.current(),
-                    );
                     self.append_internal_agent_event(
                         session,
                         parent_run,

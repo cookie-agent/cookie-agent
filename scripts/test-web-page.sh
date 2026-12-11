@@ -315,7 +315,7 @@ model = \"whisper-test\"
 "
     fi
     acp_agents=""
-    if [[ " $* " == *" acp_agents "* || " $* " == *" acp_questions "* || " $* " == *" acp_reconnect "* || " $* " == *" acp_restart "* ]]; then
+    if [[ " $* " == *" acp_agents "* || " $* " == *" acp_questions "* || " $* " == *" acp_reconnect "* || " $* " == *" acp_restart "* || " $* " == *" workspace_usage "* ]]; then
         acp_agents="
 [runtimes.local.acp.agents.fixture]
 command = [\"python3\", \"$root/crates/engine/tests/fixtures/acp_agent.py\"]
@@ -371,6 +371,17 @@ $acp_agents
 $memory_config
 $speech_config
 TOML
+    # Give the Usage scenario a priced model so its cost chart has a real bucket.
+    if [[ " $* " == *" workspace_usage "* ]]; then
+        cat >>"$allowing/.cookie-agent/config.toml" <<'TOML'
+
+[providers."custom.local".models.test.pricing]
+input_per_million_usd = "30"
+output_per_million_usd = "40"
+cache_read_per_million_usd = "1"
+cache_write_per_million_usd = "35"
+TOML
+    fi
     # A session made before the daemon starts, by another process: the daemon
     # lists it but has not loaded it, so the scenarios can hold its owner lock
     # as another cookie process would.

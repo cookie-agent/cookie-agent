@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.5.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.6.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.5.0",
+    "protocol_version": "3.6.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.5.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.6.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -245,7 +245,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `config.read` | Empty object | The documents on disk (`config.toml`, `agents/<id>.md`, `agents/<preset>/<id>.md`), each with its `text` and `fingerprint`; their `revision`; `empty_presets`; and `status` |
 | `config.apply` | `expected_revision`, `changes`: `{"put": {path, text, expected_fingerprint?}}`, `{"delete": {path, expected_fingerprint}}`, `{"set": {key, value}}` (one key of `config.toml` by its path of names; `null` removes it) | The new `revision` and `status`. A refusal changes nothing and is the error `config_apply_refused`, whose `reason` is `conflict`, `invalid_configuration`, or `invalid_change` and whose `detail` says why |
 | `config.reload` | Empty object | `status`: `applied_revision`, `restart_required` (`server`, `plugins`, `runtimes`), and `error` when the configuration on disk failed validation and was not applied, and `diagnostics` (since 1.18.0): what the applied configuration names that does not exist yet, such as a delegation target no agent has |
-| `daemon.status` | Empty object (since 1.65.0); answered in every phase, before the daemon is ready too | The daemon's status: `phase`, `restart`, `tasks`, and `error`; see [Daemon status](#daemon-status) |
+| `daemon.status` | Empty object (since 1.65.0); answered in every phase, before the daemon is ready too | The daemon's phase, tasks, and capabilities; see [Daemon status](#daemon-status) |
 | `daemon.restart` | Optional `when`: `idle` (default) or `now` (since 1.19.0) | `scheduled` (whether this call scheduled the restart rather than changed one already scheduled), `active_runs`, and `background_calls` (since 1.35.0, omitted when zero); a daemon that cannot relaunch itself answers `restart_unsupported` (see [Restarting the daemon](#restarting-the-daemon)) |
 | `onboarding.get` | Empty object (since 1.22.0) | Whether the daemon is set up: `ready`, `missing` (`provider`, `default_model`, and since 1.56.0 `default_agent`; an older daemon may send `small_model`), `providers_connected`, and the configured `default_model`, `small_model`, and `utility_model`, each field as configured: 1 to 32 entries of `{ model?, field?, variant? }` with exactly one of `model` and `field` (another field, `default_model`, `small_model`, or `utility_model`), absent when unset ([fallback lists](../specs/model-fallback-lists.md)). Since 1.74.0 also `paths` (`models`: `complete` and its `missing`; `acp`: `complete` and every ACP agent declaration as `{ id, runtime?, command, env_keys, description, enabled, preset?, runtimes }`), the `acp_presets` and `mcp_presets` onboarding offers, the configured `mcp_servers` (`{ name, runtime? }`), and the configured `default_agent`; while the ACP path is complete, `missing` no longer names `provider` or `default_model` ([onboarding with ACP agents](../specs/acp-onboarding.md)). Derived from the live configuration and runtime; nothing is stored, so setting up by hand counts the same |
 | `acp.check` | `runtime`, `agent` (a declaration's key on that runtime) (since 1.74.0) | Starts the agent there, opens a session in the runtime's home, remembers the options it offered, and closes the session: `ok`, the `stage` reached (`declared`, `start`, `session`, `ready`), the `error`, the agent's `agent_name` and `agent_version`, and its `options` |
@@ -299,6 +299,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `memory.read` | Memory `url` | The file's whole `text`, its `revision`, and why it is `invalid` when it is |
 | `memory.write` | Memory `url`, whole-file `text`, `revision` of the file it replaces | The new `revision`, and a `notice` when an `agent://` file kept the daemon's description or keywords; without `revision` the memory must not exist |
 | `memory.delete` | Memory `url`, `revision` | Empty object |
+| `workspace.usage` | Required integer `days`, 1 through 30, including today (since 3.6.0; not available to share guests) | Live usage rows and collection/checkpoint status (see [Workspace usage](#workspace-usage)) |
 | `project.list` | Empty object | Every `projects` entry, oldest first (see [Projects](#projects)); an older daemon sends them in name order |
 | `project.get` | `project` ID | The `project` and its `agents_md` (`{ text, revision }`) when it has one |
 | `project.create` | `name`, optional `emoji`, optional `defaults` | The new `project` |
@@ -857,6 +858,37 @@ A `project://` URL must name a project that exists: a write to another is
 has `project://<name>/overview`, whose description the daemon owns, kept by a
 write and reported in its `notice` like an agent file's.
 
+### Workspace usage
+
+Since 3.6.0, `workspace.usage` reports work observed across the daemon, not
+what remains in session history after a revert or fork. It is available to
+full-access clients only while [Daemon status](#daemon-status) advertises
+`workspace_usage: true`. The request requires `days`, an integer from 1
+through 30, counting the current UTC day.
+
+- `today` is the daemon's UTC date (`YYYY-MM-DD`); `collection_started_at`
+  is the timestamp when collection began. Earlier usage is not backfilled.
+- `snapshots_enabled` says whether the collector writes snapshots.
+  `checkpointed_at`, when present, is the timestamp of the last successful
+  disk checkpoint. The rows include live usage, even after that checkpoint.
+  `snapshot_error`, when present, describes a snapshot issue without
+  preventing live reporting.
+- Each `rows` entry aggregates a UTC `day` (`YYYY-MM-DD`), `project` (if
+  assigned at the time of the work), `agent`, and `model` (if known).
+  Dates without observations need not have a row.
+- `totals` counts `completions` and those with `token_reports`. Its cost
+  counts are `priced` (estimated or reported, including zero), `unpriced`
+  (token usage but no price), and `not_reported` (neither). The known cost
+  subtotals are `estimated_cost_usd` and `reported_cost_usd`.
+- The optional token sums are `input_tokens`, `output_tokens`,
+  `fresh_input_tokens`, `cache_read_tokens`, `cache_write_tokens`, and
+  `reasoning_tokens`. Token and cost sums are absent when no applicable
+  value was observed and may be partial. Cache splits can already be part
+  of input; reasoning can already be part of output.
+- `cache_rate_read_tokens` and `cache_rate_input_tokens` are the numerator
+  and denominator from completions with comparable counts. Add each across
+  rows before dividing; a zero denominator means no rate is available.
+
 ### Projects
 
 Since 1.8.0 the daemon keeps projects: named bodies of work a session may
@@ -1401,6 +1433,8 @@ in the handshake's `status`, the `daemon.status` method, and the
   `wav` (16 kHz mono WAV) or `compressed` (the browser's own format); absent
   or unknown, a client records WAV. A configuration reload that adds or removes
   `[speech]` changes it.
+- **`workspace_usage`** (since 3.6.0) is `true` while [workspace
+  usage](#workspace-usage) is available to this client. Absent means `false`.
 - **The notification** carries the whole status. It goes out at most once
   every 250 ms, so a task that starts and ends within that window may
   never be seen, but a phase change goes out at once.

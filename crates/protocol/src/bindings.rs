@@ -366,6 +366,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(MEMORY_READ_METHOD, ToDaemon, MemoryReadParams => MemoryReadResult),
         request!(MEMORY_WRITE_METHOD, ToDaemon, MemoryWriteParams => MemoryWriteResult),
         request!(MEMORY_DELETE_METHOD, ToDaemon, MemoryDeleteParams => MemoryDeleteResult),
+        request!(WORKSPACE_USAGE_METHOD, ToDaemon, WorkspaceUsageParams => WorkspaceUsageResult),
         request!(PROJECT_LIST_METHOD, ToDaemon, ProjectsListParams => ProjectsListResult),
         request!(PROJECT_GET_METHOD, ToDaemon, ProjectGetParams => ProjectGetResult),
         request!(PROJECT_CREATE_METHOD, ToDaemon, ProjectCreateParams => ProjectResult),

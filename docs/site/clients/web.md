@@ -1319,6 +1319,16 @@ setup disabled.
   cookie's website, documentation, and GitHub repository, cookie's
   license and the third-party notices, and the [credits](#credits).
 
+## Workspace Usage
+
+**Usage** in the Workspace section of the sidebar shows cost, token usage,
+cache hit rates, and reporting coverage across sessions on the connected
+persistent daemon. Filter by date, project, or provider, switch the breakdown
+between agents, models, and providers, or open a row for details. ACP activity
+is listed under the reporting agent’s name. A priced subtotal is not a
+bill, and missing telemetry is shown separately from zero. This is not the
+**Usage** tab for the current session. See [Usage and Cost](../sessions/usage.md#workspace-dashboard).
+
 ## Files
 
 **Files** in the sidebar browses the files of every connected machine,

@@ -8,11 +8,12 @@ layouts with sample data.
 
 Add **Workspace → Usage** in the web client for the connected daemon's session
 store. Start with the last seven UTC calendar days (including today); also offer
-30 days and a project filter. Show cost in USD, inclusive input and output
-tokens, prompt-cache hit rate, and token-reporting coverage. A trend switches
-between cost, tokens, and cache rate. A sortable breakdown switches between
-**By agent** and **By model**; opening a row shows the other dimension and its
-token split. These controls all use the same selection and accounting rules.
+30 days, plus project and provider filters. Show cost in USD, inclusive input
+and output tokens, prompt-cache hit rate, and token-reporting coverage. A trend
+switches between cost, tokens, and cache rate. A sortable breakdown switches between
+**By agent**, **By model**, and **By provider**. Opening a row shows its
+attribution and token split; native provider detail lists the models used.
+These controls all use the same selection and accounting rules.
 
 Keep the current [session Usage](../sessions/usage.md) sheet, the TUI's
 `/usage`, and `session.usage` unchanged: they describe the selected session
@@ -38,9 +39,11 @@ attribution, and merging multiple daemons' stores are out of scope.
   usage; moving a session does not reattribute earlier activity.
 - Attribute native model usage to the resolved **provider ID + model ID**,
   not just a display label or the session's current model. For ACP, use the
-  harness's agent ID. Do not infer the upstream provider/model from the
-  selected model or event label: use an **Unknown model** bucket for activity
-  that cannot be attributed. Do not split an ACP round across upstream models
+  harness's agent ID. In the Provider filter and breakdown, label each
+  harness as its own reporting source (for example, **codex (ACP)**),
+  separate from native providers even if their IDs match. Do not infer the
+  upstream provider or model from the selected model or event label. Use an
+  **Unknown model** bucket for activity without an attributed model. Do not split an ACP round across upstream models
   without a usage breakdown identifying those models.
 - Take only metered token usage: normalized native usage and ACP prompt usage
   when reported. An ACP context-window observation alone is not a token bill
@@ -61,9 +64,9 @@ observation lacks a price. The dashboard nevertheless sums the available
 estimates or reported cost increments and labels the result **Priced subtotal**
 with an unpriced count. For example, `$29.08 · 57 unpriced` means only the
 priced activity contributes to `$29.08`; those 57 are not `$0`. A selection
-with no priced observations displays **—**, including in per-agent and
-per-model rows. An explicitly recorded zero price is a price. A chart bucket
-with no priced observation is missing, not a zero-cost observation. Cost
+with no priced observations displays **—**, including in per-agent,
+per-model, and per-provider rows. An explicitly recorded zero price is a price.
+A chart bucket with no priced observation is missing, not a zero-cost observation. Cost
 sorting and percentage shares use priced amounts only, with unpriced rows
 last. This does not change the current session/tree complete-cost rule.
 

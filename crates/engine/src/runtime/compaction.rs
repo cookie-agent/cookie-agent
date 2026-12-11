@@ -1298,6 +1298,18 @@ impl Engine {
         );
         let abort = AbortBridge::new(input.cancellation.child_token());
         let result = model.model().compact(compact_request, abort.signal()).await;
+        if let Ok(result) = &result {
+            // The compaction endpoint reports tokens, but the model's normal
+            // request rates need not apply to this separate operation.
+            let usage = model_history::persist_usage(result.usage.clone(), &[]);
+            self.record_native_dashboard_usage(
+                input.session,
+                &input.owner_policy.agent.agent,
+                &resolved_model,
+                &usage,
+                None,
+            );
+        }
         self.publish_transient(
             input.session,
             input.run,

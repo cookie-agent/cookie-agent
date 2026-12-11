@@ -3846,6 +3846,81 @@ def choose(browser, selector, value):
     )
 
 
+def workspace_usage(browser):
+    """Native and ACP completions are counted separately. Date, project,
+    provider, grouping, and metric controls work on desktop and phone."""
+    root = "#workspace-usage"
+    rows = root + " [data-usage-row]"
+    detail = "#page dialog[data-usage-detail][open]"
+    browser.resize(1280, 940)
+    view(browser, "usage")
+    browser.wait("the empty report, without historical backfill", lambda: shown(browser, root + " [data-usage-empty]"))
+    assert count(browser, rows) == 0
+
+    new_session(browser)
+    send(browser, "a plain reply for the usage dashboard")
+    idle(browser, "the scripted model completion", text="ok")
+
+    new_session(browser)
+    browser.click("#agent-chip")
+    fixture = '#sheet [data-agent="fixture"]'
+    browser.wait("the ACP fixture", lambda: shown(browser, fixture))
+    browser.click(fixture)
+    browser.wait("the picked ACP agent", lambda: "fixture" in browser.text("#agent-chip"))
+    send(browser, "work")
+    idle(browser, "the scripted ACP completion", text="Done.")
+
+    view(browser, "usage")
+    browser.wait("native and ACP usage rows", lambda: count(browser, rows) == 2)
+    buckets = root + " [data-usage-bucket]"
+    assert count(browser, buckets) == 7, "the week is not shown by UTC day"
+    browser.click(root + " [data-usage-group=provider]")
+    browser.wait("the provider breakdown", lambda: count(browser, root + ' [data-usage-group=provider][aria-pressed="true"]') == 1)
+    assert count(browser, rows) == 2
+    themed_shots(browser, "workspace-usage-desktop")
+    provider = root + " [data-usage-provider]"
+    all_totals = browser.text(root + " [data-usage-summary]")
+    choose(browser, provider, "acp:fixture")
+    browser.wait("the ACP-only breakdown", lambda: count(browser, rows) == 1)
+    assert "fixture (ACP)" in browser.text(rows)
+    assert browser.text(root + " [data-usage-summary]") != all_totals
+    browser.click(rows)
+    browser.wait("the ACP detail", lambda: shown(browser, detail))
+    assert "Unknown model" in browser.text(detail)
+    browser.type(detail + " button", ESCAPE)
+    browser.wait("the closed ACP detail", lambda: not shown(browser, detail))
+
+    choose(browser, provider, "native:custom.local")
+    browser.wait("the native-only breakdown", lambda: count(browser, rows) == 1 and "custom.local" in browser.text(rows))
+    choose(browser, root + " [data-usage-days]", "30")
+    browser.wait("the month's five-day buckets", lambda: count(browser, buckets) == 6)
+    assert browser.script("return document.querySelector(arguments[0]).value", provider) == "native:custom.local"
+    choose(browser, root + " [data-usage-project]", "unassigned")
+    browser.wait("the unassigned request", lambda: count(browser, rows) > 0)
+    browser.click(root + " [data-usage-group=model]")
+    browser.wait("the model breakdown", lambda: count(browser, root + ' [data-usage-group=model][aria-pressed="true"]') == 1)
+    assert count(browser, rows) == 1
+    browser.click(root + " [data-usage-sort=tokens]")
+    assert count(browser, root + ' th[aria-sort="descending"] [data-usage-sort=tokens]') == 1
+    browser.click(rows)
+    browser.wait("the model detail", lambda: shown(browser, detail))
+    browser.shot("workspace-usage-detail")
+    browser.type(detail + " button", ESCAPE)
+    browser.wait("the closed model detail", lambda: not shown(browser, detail))
+
+    browser.phone(390, 844)
+    browser.click(root + " [data-usage-metric=cache]")
+    browser.wait("cache selected on the phone", lambda: count(browser, root + ' [data-usage-metric=cache][aria-pressed="true"]') == 1)
+    assert browser.script("return document.documentElement.scrollWidth <= innerWidth + 1"), \
+        "the Usage page overflows the phone viewport"
+    assert browser.script("return [...document.querySelectorAll(arguments[0] + ' [data-view-actions] select')]"
+                          ".every(e => e.getBoundingClientRect().right <= innerWidth + 1)", root), \
+        "a Usage filter is clipped on the phone"
+    browser.script("document.querySelector(arguments[0]).scrollIntoView({block:'start'})", root)
+    browser.shot("workspace-usage-phone")
+    print("workspace usage: native and ACP traffic can be grouped, inspected, and filtered")
+
+
 def webhooks(browser):
     """Webhooks (docs/site/specs/webhooks-view.md): the ⋮ menu's "Add a
     webhook" opens the form for the open session; a new webhook's page opens
@@ -8306,6 +8381,8 @@ SCENARIOS = [
     ("approval_suggestion_rules", approval_suggestion_rules, "depth", []),
     ("management", management, "chat", []),
     ("views", views_2026, "chat", []),
+    # Isolated daemon: startup has no cross-session usage to backfill.
+    ("workspace_usage", workspace_usage, "usage", []),
     ("suspended_tab", suspended_tab, "chat", ["basics"]),
     ("reconnects", reconnects, "chat", []),
     ("foreign_session", foreign_session, "chat", []),

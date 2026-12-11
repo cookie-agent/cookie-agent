@@ -27,7 +27,7 @@ impl Workspace {
         // the list.
         self.asset_page.set(None);
         match view {
-            View::Chat => {}
+            View::Chat | View::Usage => {}
             View::Agents => self.open_config(),
             View::Skills => self.poll_skill_list(),
             View::Assets => self.open_assets(),
@@ -96,7 +96,7 @@ impl Workspace {
             View::Mcp => self.poll_mcp(),
             View::Forwards => self.poll_forwards(),
             View::Files => self.list_files(),
-            View::Chat | View::Machines | View::Cron | View::Webhooks => {}
+            View::Chat | View::Machines | View::Cron | View::Webhooks | View::Usage => {}
         }
         match self.panel.get_untracked() {
             Some(Panel::Skills) => self.load_skills(),
@@ -178,7 +178,12 @@ impl Workspace {
                 !self.forward_form.get() && self.forward_selected.with(Option::is_none)
             }
             View::Assets => self.asset_page.with(Option::is_none),
-            View::Skills | View::Mcp | View::Machines | View::Sharing | View::Files => true,
+            View::Skills
+            | View::Mcp
+            | View::Machines
+            | View::Sharing
+            | View::Files
+            | View::Usage => true,
         }
     }
 
@@ -218,7 +223,8 @@ impl Workspace {
             | View::Mcp
             | View::Machines
             | View::Sharing
-            | View::Files => false,
+            | View::Files
+            | View::Usage => false,
         };
         if editing {
             layers.push(Layer::Editor);

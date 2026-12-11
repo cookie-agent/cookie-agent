@@ -459,6 +459,48 @@ fn the_guest_page_frames_its_viewers_whatever_its_opaque_origin() {
 }
 
 #[tokio::test]
+async fn workspace_usage_is_neither_advertised_nor_allowed_for_share_guests() {
+    let daemon = daemon().await;
+    let board = daemon.harness.engine.status_board();
+    // Exercise redaction on the actual share socket even though this
+    // test harness doesn't run the daemon's persistent collector.
+    board.set_workspace_usage(true);
+    assert!(daemon.owner.daemon_status().await.unwrap().workspace_usage);
+
+    let id = daemon.link(true).await;
+    let guest = daemon.guest(&id).await;
+    let mut deliveries = guest.subscribe_deliveries().unwrap();
+    let hello = guest.handshake().await.unwrap();
+    assert!(hello.guest.unwrap().can_send);
+    assert!(!hello.status.unwrap().workspace_usage);
+    assert!(!guest.daemon_status().await.unwrap().workspace_usage);
+    assert!(is_refused(
+        guest
+            .workspace_usage(cookie_agent_protocol::WorkspaceUsageParams { days: 1 })
+            .await
+    ));
+
+    let task = board.start("Guest status projection test", false);
+    tokio::time::timeout(WAIT, async {
+        while let Some(delivery) = deliveries.recv().await {
+            if let ClientDelivery::DaemonStatus(status) = delivery
+                && status
+                    .tasks
+                    .iter()
+                    .any(|entry| entry.label == "Guest status projection test")
+            {
+                assert!(!status.workspace_usage);
+                return;
+            }
+        }
+        panic!("guest disconnected before receiving status");
+    })
+    .await
+    .expect("guest receives the redacted notification");
+    drop(task);
+}
+
+#[tokio::test]
 async fn the_guest_page_runs_in_a_sandbox_and_its_files_answer_any_origin() {
     let daemon = daemon().await;
     let id = daemon.link(true).await;

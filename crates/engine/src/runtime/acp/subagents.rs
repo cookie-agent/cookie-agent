@@ -246,6 +246,7 @@ impl Engine {
             wanted: Arc::default(),
             waiting: Arc::default(),
             cost_reading: Arc::new(std::sync::Mutex::new(Some(0))),
+            dashboard_cost_baseline: Arc::new(std::sync::Mutex::new(Some(0))),
             rounds: Arc::default(),
         };
         // What the agent passes its subagent of what cookie gave it: the

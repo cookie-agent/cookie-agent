@@ -1961,6 +1961,15 @@ impl Client {
         .await
     }
 
+    /// Observed workspace usage over `params.days` UTC days, including today.
+    pub async fn workspace_usage(
+        &self,
+        params: cookie_agent_protocol::WorkspaceUsageParams,
+    ) -> Result<cookie_agent_protocol::WorkspaceUsageResult, ClientError> {
+        self.call(cookie_agent_protocol::WORKSPACE_USAGE_METHOD, &params)
+            .await
+    }
+
     /// Every project, in name order.
     pub async fn list_projects(
         &self,

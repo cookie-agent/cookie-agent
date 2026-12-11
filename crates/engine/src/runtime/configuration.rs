@@ -106,6 +106,8 @@ impl Engine {
             || now.port != then.port
             || now.token != then.token
             || now.runtime_token != then.runtime_token
+            || (self.inner.dashboard_usage.is_running()
+                && applied.runtime.usage != started.runtime.usage)
         {
             restart_required.push(RestartRequiredPart::Server);
         }
@@ -219,6 +221,7 @@ impl Engine {
         diagnostics.extend(self.official_skills_diagnostic());
         diagnostics.extend(self.official_agents_diagnostics());
         diagnostics.extend(self.inner.machines.save_diagnostic());
+        diagnostics.extend(self.inner.dashboard_usage.diagnostic());
         diagnostics.extend(self.default_agent_diagnostic(&published));
         diagnostics.extend(self.approval_cache_diagnostics(&published));
         diagnostics.extend(self.shell_environment_diagnostics());

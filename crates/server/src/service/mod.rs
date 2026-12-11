@@ -43,6 +43,8 @@ pub struct Server {
     pub(crate) push: Arc<crate::push::PushService>,
     /// What the server shares with its listener.
     pub(crate) shared: Arc<Shared>,
+    /// A share connection sees daemon status without owner-only capabilities.
+    guest_status: Option<tokio::sync::watch::Receiver<cookie_agent_protocol::DaemonStatus>>,
 }
 
 /// A daemon's listener, which serves clients from before the daemon has
@@ -202,6 +204,7 @@ impl Server {
             restarting: Arc::clone(&shared.restarting),
             shared,
             push,
+            guest_status: None,
         }
     }
 

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Requests usage over a bounded window of UTC calendar days.",
+  "properties": {
+    "days": {
+      "description": "How many days to include, counting today (1 through 30).",
+      "format": "uint8",
+      "maximum": 30,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "days"
+  ],
+  "title": "WorkspaceUsageParams",
+  "type": "object"
+}

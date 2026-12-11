@@ -1,0 +1,215 @@
+{
+  "$defs": {
+    "WorkspaceUsageRow": {
+      "description": "One usage bucket for a UTC date and attribution tuple.",
+      "properties": {
+        "agent": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
+          "type": "string"
+        },
+        "day": {
+          "description": "The completion date in UTC as `YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The attributed model, when known.",
+          "maxLength": 512,
+          "minLength": 3,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The project at observation time, if any.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "totals": {
+          "$ref": "#/$defs/WorkspaceUsageTotals"
+        }
+      },
+      "required": [
+        "day",
+        "agent",
+        "totals"
+      ],
+      "type": "object"
+    },
+    "WorkspaceUsageTotals": {
+      "description": "Additive totals. An absent cost or token sum means it was not observed,\nnot that its value was zero; sums can be partial.",
+      "properties": {
+        "cache_rate_input_tokens": {
+          "description": "Inclusive-input denominator for the same completions; zero means no rate.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cache_rate_read_tokens": {
+          "description": "Cache-read numerator from completions with comparable read and input counts.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cache_read_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_write_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "completions": {
+          "description": "Completed native requests and external agent rounds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "estimated_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fresh_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "description": "Inclusive input, which can already include the cache splits.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "not_reported": {
+          "description": "Completions with neither token usage nor price.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "description": "Inclusive output, which can already include reasoning.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "priced": {
+          "description": "Completions with either an estimated or reported cost, including zero.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reasoning_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reported_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "token_reports": {
+          "description": "Completions with observed token usage.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unpriced": {
+          "description": "Completions with token usage but no price.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "completions",
+        "token_reports",
+        "priced",
+        "unpriced",
+        "not_reported",
+        "cache_rate_read_tokens",
+        "cache_rate_input_tokens"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Usage aggregated by day, project, agent, and model.",
+  "properties": {
+    "checkpointed_at": {
+      "description": "The last successful disk checkpoint, when available.",
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "collection_started_at": {
+      "description": "When collection began; earlier work is not included.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/WorkspaceUsageRow"
+      },
+      "type": "array"
+    },
+    "snapshot_error": {
+      "description": "A snapshot diagnostic, if any; does not prevent live reporting.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "snapshots_enabled": {
+      "description": "Whether the collector writes snapshots.",
+      "type": "boolean"
+    },
+    "today": {
+      "description": "The daemon's current UTC date as `YYYY-MM-DD`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "today",
+    "collection_started_at",
+    "snapshots_enabled",
+    "rows"
+  ],
+  "title": "WorkspaceUsageResult",
+  "type": "object"
+}

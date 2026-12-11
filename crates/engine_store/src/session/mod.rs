@@ -75,10 +75,10 @@ use std::{
 
 use cookie_agent_protocol::{
     AgentSnapshot, ChildSummary, ClientRenameId, ClientRunId, EventPayload,
-    EventSubscriptionMessage, EventsSubscribeResult, RunId, RunSelection, SessionId, SessionMeta,
-    SessionOrigin, SessionPermissionOverlay, SessionRenameRecord, SessionStatus, SessionTitle,
-    SessionTitleChange, SessionTree, StoredEvent, ToolCallId, TransientEvent, Usage, UsageRollup,
-    WaitingOn,
+    EventSubscriptionMessage, EventsSubscribeResult, ProjectId, RunId, RunSelection, SessionId,
+    SessionMeta, SessionOrigin, SessionPermissionOverlay, SessionRenameRecord, SessionStatus,
+    SessionTitle, SessionTitleChange, SessionTree, StoredEvent, ToolCallId, TransientEvent, Usage,
+    UsageRollup, WaitingOn,
 };
 use thiserror::Error;
 use tokio::sync::mpsc;
@@ -4394,6 +4394,18 @@ impl SessionStore {
         );
         self.record_child_edge(root, parent, id);
         Ok(())
+    }
+
+    /// Project of a session that has already been loaded, inheriting its
+    /// root's project without opening or rebuilding either session log.
+    pub fn project_of_loaded_session(&self, id: SessionId) -> Option<ProjectId> {
+        let meta = self.summary_meta(id).ok()?;
+        match meta.origin {
+            SessionOrigin::Root => meta.project,
+            SessionOrigin::Delegated {
+                root_session_id, ..
+            } => self.summary_meta(root_session_id).ok()?.project,
+        }
     }
 
     /// Metadata for a tree member without rebuilding its log.

@@ -2686,6 +2686,25 @@ impl Engine {
                 };
                 match result {
                     Ok(mut turn) => {
+                        // The model completed even if persistence or a hook rejects its turn.
+                        let resolved_model = wire_model(binding);
+                        let usage = crate::model_history::persist_usage(
+                            turn.finish.usage.clone(),
+                            &turn.message.content,
+                        );
+                        let dashboard_cost = crate::usage::estimated_cost_pico_usd(
+                            &resolved_model,
+                            &usage,
+                            &self.inner.config.load().runtime.pricing,
+                            &*self.inner.model_manager.current(),
+                        );
+                        self.record_native_dashboard_usage(
+                            session,
+                            &policy.agent.agent,
+                            &resolved_model,
+                            &usage,
+                            dashboard_cost,
+                        );
                         if let Some((_, reason)) =
                             deferral_retry.take_if(|(retried, _)| *retried == entry)
                         {
@@ -2798,7 +2817,6 @@ impl Engine {
                                 _ => None,
                             })
                             .collect::<HashSet<_>>();
-                        let resolved_model = wire_model(binding);
                         let estimated_cost_pico_usd = crate::usage::estimated_cost_pico_usd(
                             &resolved_model,
                             &turn.usage,

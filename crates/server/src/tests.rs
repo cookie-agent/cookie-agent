@@ -141,6 +141,27 @@ fn harness_built(
     listener: Option<&crate::DaemonListener>,
     customize: impl FnOnce(&mut LoadedConfiguration),
 ) -> Harness {
+    let (directory, options) = harness_options(mcp_servers, customize);
+    let engine = Engine::open_reporting(
+        options,
+        listener.map_or_else(Default::default, |listener| listener.board().clone()),
+    )
+    .expect("empty engine");
+    let server = Arc::new(listener.map_or_else(
+        || Server::new(engine.clone()),
+        |listener| listener.server(engine.clone()),
+    ));
+    Harness {
+        _directory: directory,
+        engine,
+        server,
+    }
+}
+
+fn harness_options(
+    mcp_servers: BTreeMap<String, LoadedMcpServer>,
+    customize: impl FnOnce(&mut LoadedConfiguration),
+) -> (TempDir, EngineOptions) {
     let directory = private_tempdir();
     let project = directory.path().join(".cookie-agent");
     create_private_test_dir(&project);
@@ -187,6 +208,7 @@ fn harness_built(
             model_cache_ttls: std::collections::BTreeMap::new(),
             agents: cookie_agent_config::AgentsConfig::default(),
             transfer: cookie_agent_config::TransferConfig::default(),
+            usage: Default::default(),
             restart_recovery: cookie_agent_config::RestartRecoveryConfig::default(),
             mcp_idle_stop_after: Default::default(),
             public: cookie_agent_config::PublicConfig::default(),
@@ -235,26 +257,133 @@ fn harness_built(
         skills: cookie_agent_config::SkillRegistry::default(),
     };
     customize(&mut config);
-    let engine = Engine::open_reporting(
-        EngineOptions {
-            data_dir: directory.path().join("data"),
-            cwd: directory.path().to_owned(),
-            config,
-            model_manager: manager,
-            runtimes: cookie_agent_runtime_api::RuntimeOptions::new(directory.path()),
-        },
-        listener.map_or_else(Default::default, |listener| listener.board().clone()),
-    )
-    .expect("empty engine");
-    let server = Arc::new(listener.map_or_else(
-        || Server::new(engine.clone()),
-        |listener| listener.server(engine.clone()),
-    ));
-    Harness {
-        _directory: directory,
-        engine,
-        server,
+    let options = EngineOptions {
+        data_dir: directory.path().join("data"),
+        cwd: directory.path().to_owned(),
+        config,
+        model_manager: manager,
+        runtimes: cookie_agent_runtime_api::RuntimeOptions::new(directory.path()),
+    };
+    (directory, options)
+}
+
+#[tokio::test]
+async fn workspace_usage_is_only_available_once_the_persistent_daemon_is_ready() {
+    use cookie_agent_engine::status::StatusBoard;
+    use cookie_agent_protocol::{DaemonPhase, WORKSPACE_USAGE_METHOD, WorkspaceUsageParams};
+    use cookie_agent_protocol_transport::Client;
+
+    let (_directory, options) = harness_options(BTreeMap::new(), |config| {
+        config.runtime.usage.snapshot_interval = std::time::Duration::ZERO;
+    });
+    let listener = crate::DaemonListener::new(StatusBoard::new(DaemonPhase::Starting));
+    let token = crate::generate_token().unwrap();
+    let running = listener
+        .serve_on(([127, 0, 0, 1], 0).into(), token.clone(), None)
+        .await
+        .unwrap();
+    let engine = Engine::open_async_reporting(options, listener.board().clone(), true)
+        .await
+        .unwrap();
+    let client =
+        Client::connect_websocket_with_token(&format!("ws://{}/ws", running.address()), &token)
+            .await
+            .unwrap();
+    let mut deliveries = client.subscribe_deliveries().unwrap();
+    let params = WorkspaceUsageParams { days: 1 };
+    assert!(
+        !client
+            .handshake()
+            .await
+            .unwrap()
+            .status
+            .unwrap()
+            .workspace_usage
+    );
+    assert_eq!(
+        client
+            .workspace_usage(params)
+            .await
+            .unwrap_err()
+            .error_code(),
+        Some("daemon_starting")
+    );
+
+    let server = Arc::new(listener.server(engine.clone()));
+    listener.hand_over(Arc::clone(&server));
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(delivery) = deliveries.recv().await {
+            if let ClientDelivery::DaemonStatus(status) = delivery
+                && status.phase == DaemonPhase::Ready
+            {
+                assert!(status.workspace_usage);
+                return;
+            }
+        }
+        panic!("the client disconnected before handover");
+    })
+    .await
+    .unwrap();
+    assert!(client.daemon_status().await.unwrap().workspace_usage);
+
+    for days in [1, 30] {
+        let view = client
+            .workspace_usage(WorkspaceUsageParams { days })
+            .await
+            .unwrap();
+        assert!(view.rows.is_empty());
+        assert_eq!(view.today.len(), 10);
+        assert!(!view.snapshots_enabled);
+        assert_eq!(view.checkpointed_at, None);
+        assert_eq!(view.snapshot_error, None);
     }
+    for params in [
+        json!({"days": 0}),
+        json!({"days": 31}),
+        json!({"days": -1}),
+        json!({"days": 256}),
+        json!({"days": 1.5}),
+        json!({"days": "1"}),
+        json!({}),
+    ] {
+        let error = client
+            .call::<_, Value>(WORKSPACE_USAGE_METHOD, &params)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.error_code(),
+            Some("invalid_params"),
+            "{params}: {error}"
+        );
+        let cookie_agent_protocol_transport::ClientError::Rpc(error) = error else {
+            panic!("expected a JSON-RPC error");
+        };
+        assert_eq!(error.code, cookie_agent_protocol::errors::INVALID_PARAMS);
+    }
+
+    engine.shutdown().await;
+    assert!(!client.daemon_status().await.unwrap().workspace_usage);
+    server.shutdown();
+}
+
+#[tokio::test]
+async fn workspace_usage_is_not_available_in_an_ephemeral_server() {
+    let harness = harness();
+    let client = Arc::clone(&harness.server).connect_in_process();
+    assert!(
+        !client
+            .handshake()
+            .await
+            .unwrap()
+            .status
+            .unwrap()
+            .workspace_usage
+    );
+    let error = client
+        .workspace_usage(cookie_agent_protocol::WorkspaceUsageParams { days: 1 })
+        .await
+        .unwrap_err();
+    assert_eq!(error.error_code(), Some("method_not_found"));
 }
 
 #[tokio::test]
@@ -471,6 +600,7 @@ fn harness_with_catalog_and_mcp(
             model_cache_ttls: std::collections::BTreeMap::new(),
             agents: cookie_agent_config::AgentsConfig::default(),
             transfer: cookie_agent_config::TransferConfig::default(),
+            usage: Default::default(),
             restart_recovery: cookie_agent_config::RestartRecoveryConfig::default(),
             mcp_idle_stop_after: Default::default(),
             public: cookie_agent_config::PublicConfig::default(),

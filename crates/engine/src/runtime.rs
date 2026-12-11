@@ -68,6 +68,7 @@ mod blocking_io;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
 pub mod content;
+mod dashboard_usage;
 pub(crate) mod delegation;
 mod exposure_api;
 pub(crate) mod files_api;
@@ -1089,6 +1090,7 @@ pub(crate) struct Inner {
     pub(crate) artifacts: Arc<ArtifactRouter>,
     mutation_locks: Mutex<HashMap<PreparedSerializationKey, Arc<tokio::sync::Mutex<()>>>>,
     pub(crate) store: Arc<SessionStore>,
+    dashboard_usage: dashboard_usage::DashboardUsage,
     pub(crate) delegation_events: Arc<DelegationEventStore>,
     pub(crate) grant_journals: GrantJournals,
     pub(crate) model_manager: Arc<ModelManager>,
@@ -1217,6 +1219,14 @@ impl Engine {
         options: EngineOptions,
         status: crate::status::StatusBoard,
     ) -> Result<Self, EngineError> {
+        Self::open_in_process(options, status, dashboard_usage::DashboardUsage::default())
+    }
+
+    fn open_in_process(
+        options: EngineOptions,
+        status: crate::status::StatusBoard,
+        dashboard_usage: dashboard_usage::DashboardUsage,
+    ) -> Result<Self, EngineError> {
         let local_workspace = local_workspace(&options)?;
         let local_tools = match &options.runtimes.local {
             cookie_agent_runtime_api::LocalRuntime::InProcess(tools) => Arc::clone(tools),
@@ -1250,24 +1260,36 @@ impl Engine {
             local,
             crate::runtimes::McpHub::new(),
             status,
+            dashboard_usage,
         )
     }
 
     /// Opens an engine, first starting its local coding runtime and
     /// initializing it over the runtime protocol when it runs behind it.
     pub async fn open_async(options: EngineOptions) -> Result<Self, EngineError> {
-        Self::open_async_reporting(options, crate::status::StatusBoard::default()).await
+        Self::open_async_reporting(options, crate::status::StatusBoard::default(), false).await
     }
 
     /// [`Self::open_async`], reporting its slow steps on `status`, which
-    /// the engine keeps ([`Self::status_board`]).
+    /// the engine keeps ([`Self::status_board`]). `persistent_daemon` enables
+    /// the workspace usage collector before any background work can start.
     pub async fn open_async_reporting(
         options: EngineOptions,
         status: crate::status::StatusBoard,
+        persistent_daemon: bool,
     ) -> Result<Self, EngineError> {
+        let dashboard_usage = dashboard_usage::DashboardUsage::default();
+        if persistent_daemon {
+            dashboard_usage
+                .start(
+                    options.data_dir.clone(),
+                    options.config.runtime.usage.snapshot_interval,
+                )
+                .await;
+        }
         let cookie_agent_runtime_api::LocalRuntime::Protocol(connector) = &options.runtimes.local
         else {
-            return Self::open_reporting(options, status);
+            return Self::open_in_process(options, status, dashboard_usage);
         };
         let local_workspace = local_workspace(&options)?;
         let mcp_hub = crate::runtimes::McpHub::new();
@@ -1293,7 +1315,14 @@ impl Engine {
             EngineError::Runtime(format!("runtime `local` failed to start: {reason}"))
         })?;
         drop(starting_local);
-        Self::open_started(options, local_template, local, mcp_hub, status)
+        Self::open_started(
+            options,
+            local_template,
+            local,
+            mcp_hub,
+            status,
+            dashboard_usage,
+        )
     }
 
     fn open_started(
@@ -1302,6 +1331,7 @@ impl Engine {
         local: crate::StartedRuntime,
         mcp_hub: Arc<crate::runtimes::McpHub>,
         status: crate::status::StatusBoard,
+        dashboard_usage: dashboard_usage::DashboardUsage,
     ) -> Result<Self, EngineError> {
         let mut provider_ids = HashSet::new();
         for provider in options.runtimes.global_tools.iter().chain(&local.providers) {
@@ -1497,6 +1527,7 @@ impl Engine {
                 artifacts,
                 mutation_locks: Mutex::new(HashMap::new()),
                 store,
+                dashboard_usage,
                 delegation_events,
                 grant_journals,
                 model_manager: options.model_manager,
@@ -1635,6 +1666,9 @@ impl Engine {
         engine.start_cache_expiry_scheduler();
         engine.install_acp();
         engine.publish_speech_status();
+        engine
+            .status_board()
+            .set_workspace_usage(engine.inner.dashboard_usage.is_running());
         Ok(engine)
     }
 
@@ -2272,6 +2306,7 @@ impl Engine {
     /// Stops new session mailbox traffic and cancels active work. Existing
     /// client clones may keep a session mailbox alive.
     pub async fn shutdown(&self) {
+        self.status_board().set_workspace_usage(false);
         let waiting_roots = self.freeze_restart_waits();
         self.inner.model_diagnostics.stop_cleanup();
         // Cancelled before admission closes: a run that calls into admission
@@ -2401,6 +2436,7 @@ impl Engine {
                 .map(crate::runtimes::RuntimeClient::shutdown),
         )
         .await;
+        self.inner.dashboard_usage.stop().await;
         self.inner.store.release_ownership();
     }
 }

@@ -22,7 +22,8 @@ use cookie_agent_protocol::{
     SessionRevertParams, SessionRevertResult, SessionSetPermissionModeParams,
     SessionSetPermissionModeResult, SessionSubmitInputParams, SessionSubmitInputResult,
     SessionTreeParams, SessionTreeResult, SessionUsageParams, SessionUsageResult, SkillsGetParams,
-    SkillsGetResult, SkillsListParams, SkillsListResult,
+    SkillsGetResult, SkillsListParams, SkillsListResult, WORKSPACE_USAGE_METHOD,
+    WorkspaceUsageParams, WorkspaceUsageResult,
 };
 use cookie_agent_protocol_transport::{ServerContext, ServerFault, ServerProtocol};
 
@@ -58,7 +59,11 @@ impl ServerProtocol for Server {
     }
 
     fn status(&self) -> Option<tokio::sync::watch::Receiver<cookie_agent_protocol::DaemonStatus>> {
-        Some(self.engine.status_board().subscribe())
+        Some(
+            self.guest_status
+                .clone()
+                .unwrap_or_else(|| self.engine.status_board().subscribe()),
+        )
     }
 
     fn engine_version(&self) -> String {
@@ -193,6 +198,18 @@ impl ServerProtocol for Server {
                 .session_usage(params.session)
                 .map_err(protocol_fault)
         }
+    }
+
+    async fn workspace_usage(&self, params: WorkspaceUsageParams) -> Result<WorkspaceUsageResult> {
+        if self.guest_status.is_some() {
+            return Err(super::guest::refused(WORKSPACE_USAGE_METHOD));
+        }
+        if !(1..=30).contains(&params.days) {
+            return Err(ServerFault::invalid_params("days must be between 1 and 30"));
+        }
+        self.engine
+            .workspace_usage(params.days)
+            .ok_or_else(|| ServerFault::method_not_found(WORKSPACE_USAGE_METHOD))
     }
 
     async fn session_tree(&self, params: SessionTreeParams) -> Result<SessionTreeResult> {

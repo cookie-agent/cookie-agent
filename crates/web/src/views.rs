@@ -78,6 +78,7 @@ mod sidebar;
 mod skills;
 mod star;
 mod tool_groups;
+mod usage;
 mod webhook_form;
 mod webhooks;
 
@@ -250,6 +251,12 @@ pub fn WorkspaceView(
             .flatten()
         {
             listener.remove();
+        }
+    });
+    let usage_offered = Memo::new(move |_| connection.offers_workspace_usage());
+    Effect::new(move |_| {
+        if !usage_offered.get() && workspace.view.get() == View::Usage {
+            workspace.open_view(View::Chat, None);
         }
     });
     let chat = move || workspace.view.get() == View::Chat;

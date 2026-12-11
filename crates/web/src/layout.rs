@@ -34,15 +34,18 @@ pub enum View {
     Sharing,
     /// A machine's files (client protocol 1.112.0).
     Files,
+    /// The connected daemon’s cost, tokens, and caching across sessions.
+    Usage,
 }
 
 impl View {
     /// The views in the sidebar's order: Chat is the session list itself,
     /// and Settings comes at the sidebar's foot, after every other view.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Chat,
         Self::Assets,
         Self::Files,
+        Self::Usage,
         Self::Sharing,
         Self::Agents,
         Self::Skills,
@@ -71,6 +74,7 @@ impl View {
             Self::Assets => "Assets",
             Self::Sharing => "Sharing",
             Self::Files => "Files",
+            Self::Usage => "Usage",
         }
     }
 
@@ -94,7 +98,8 @@ impl View {
             | Self::Machines
             | Self::Assets
             | Self::Sharing
-            | Self::Files => None,
+            | Self::Files
+            | Self::Usage => None,
         }
     }
 
@@ -114,6 +119,7 @@ impl View {
             Self::Assets => "assets",
             Self::Sharing => "sharing",
             Self::Files => "files",
+            Self::Usage => "usage",
         }
     }
 }

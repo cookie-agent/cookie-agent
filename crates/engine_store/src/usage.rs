@@ -7,6 +7,8 @@ use cookie_agent_protocol::{
     UsageRollup,
 };
 
+pub mod dashboard;
+
 const PICO_USD_PER_USD: u128 = 1_000_000_000_000;
 const TOKENS_PER_MILLION: u128 = 1_000_000;
 

@@ -916,6 +916,11 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::MemoryDeleteParams,
     ) -> Result<cookie_agent_protocol::MemoryDeleteResult, ServerFault>;
+    /// Reads the workspace's observed usage over recent UTC days.
+    async fn workspace_usage(
+        &self,
+        params: cookie_agent_protocol::WorkspaceUsageParams,
+    ) -> Result<cookie_agent_protocol::WorkspaceUsageResult, ServerFault>;
     /// Lists the projects.
     async fn list_projects(
         &self,
@@ -2402,6 +2407,13 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::MEMORY_DELETE_METHOD => {
             value(server.delete_memory(decode(params)?).await?)
+        }
+        cookie_agent_protocol::WORKSPACE_USAGE_METHOD => {
+            let params: cookie_agent_protocol::WorkspaceUsageParams = decode(params)?;
+            if !(1..=30).contains(&params.days) {
+                return Err(ServerFault::invalid_params("days must be between 1 and 30"));
+            }
+            value(server.workspace_usage(params).await?)
         }
         cookie_agent_protocol::PROJECT_LIST_METHOD => {
             value(server.list_projects(decode_default(params)?).await?)

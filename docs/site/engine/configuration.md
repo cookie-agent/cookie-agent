@@ -43,6 +43,7 @@ Every key is optional. Unknown keys, including removed top-level `pricing`, fail
 | `small_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${small_model}`, for subagents that carry out work |
 | `utility_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${utility_model}`, for the internal approval and title agents |
 | `server` | [Server](server.md): where the daemon listens, its token, and the daemon clients on this machine use |
+| `usage` | [Usage snapshots](#usage-snapshots): how often the persistent daemon saves usage aggregates |
 | `tool_output` | [Tool Output](tool_output.md) |
 | `subagent_output` | [Subagent Output](subagent_output.md) |
 | `agent_md` | [AGENTS.md Context](agent_md.md) |
@@ -175,6 +176,25 @@ next write, at daemon startup, or during its 15-minute cleanup checks.
 Turning capture off stops new files; existing ones still expire normally.
 Capture is best-effort and does not change the result of the run.
 
+## Usage snapshots
+
+Only the persistent daemon collects dashboard usage. Set how often it saves
+changed usage aggregates to `usage.json` in the daemon's data folder:
+
+```toml
+[usage]
+snapshot_interval = "1m"
+```
+
+The default is `"1m"` (one minute). Use a quoted nonnegative integer with an
+`ms`, `s`, `m`, `h`, or `d` suffix; for example, `"1h"` saves hourly. The
+persistent daemon also saves pending changes on normal shutdown. Use `"0s"`
+(or `"0"`) to collect in memory only: the daemon does not open an existing
+snapshot or write one, even on shutdown. An existing snapshot is left untouched.
+
+This setting is read at daemon startup. The ephemeral daemon ignores it and
+neither collects dashboard usage nor opens a snapshot.
+
 ## Changes while the daemon runs
 
 The daemon reads `config.toml` and the agent documents when it starts. Clients
@@ -202,6 +222,7 @@ error. Applying a configuration does this:
 | `runtimes.<id>.mcp`, `runtimes.<id>.acp` | At once, for a connected runtime: added servers and agents start, removed ones stop, changed ones restart (see [Runtime templates](../runtimes/templates.md)) |
 | `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](shell_environment.md)) |
 | `server` (its other keys), `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
+| `usage.snapshot_interval` | Only after the persistent daemon restarts; changing it is reported as needing a daemon restart |
 
 Skills are not reloaded.
 

@@ -105,6 +105,9 @@ pub struct DaemonStatus {
     /// (client protocol 1.98.0); absent, clients show no microphone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech: Option<crate::SpeechStatus>,
+    /// Whether this daemon offers `workspace.usage` to authorized clients.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace_usage: bool,
 }
 
 impl DaemonStatus {

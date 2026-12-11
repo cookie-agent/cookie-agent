@@ -69,6 +69,7 @@ fn nav_entry(workspace: Workspace, view: View) -> impl IntoView {
             type="button"
             class=move || if workspace.narrow.get() { NAV_TILE } else { NAV_ROW }
             data-view=view.id()
+            data-workspace-view=view.id()
             aria-current=move || current().then_some("page")
             class:hidden=move || !offered()
             on:click=move |_| workspace.open_from_sidebar(view)
@@ -133,7 +134,12 @@ pub fn Sidebar(
                 </button>
                 // Two columns on a desktop, so the sessions keep the room
                 // (docs/site/specs/web-polish.md, P1); a phone's tiles.
-                <div class=move || if workspace.narrow.get() { "mt-2 grid grid-cols-4 gap-1" } else { "mt-1.5 grid grid-cols-2 gap-x-1 gap-y-px" }>{nav}</div>
+                <div class=move || if workspace.narrow.get() { "mt-2 grid grid-cols-4 gap-1" } else { "mt-1.5 grid grid-cols-2 gap-x-1 gap-y-px" }>
+                    {nav}
+                    <Show when=move || connection.offers_workspace_usage()>
+                        {nav_entry(workspace, View::Usage)}
+                    </Show>
+                </div>
             </nav>
             <SessionList workspace=workspace />
             <div class="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1.5">

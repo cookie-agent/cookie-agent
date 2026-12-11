@@ -32,6 +32,7 @@
 <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
 <symbol id="arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m-5-5 5 5 5-5"/></symbol>
 <symbol id="arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m-5 5 5-5 5 5"/></symbol>
+<symbol id="plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v4a6 6 0 0 1-12 0V8Zm6 10v3"/></symbol>
 <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
 <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8h-4.5a2 2 0 1 0 0 4h3a2 2 0 1 1 0 4H9m3-9v10"/></symbol>
 <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Zm-9 9 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
@@ -74,6 +75,7 @@
         <div><h1>Usage</h1><p>Model costs, tokens, and prompt caching across sessions.</p></div>
         <div class="toolbar filters" aria-label="Usage filters">
           <label class="control"><svg class="ico select-icon" aria-hidden="true"><use href="#folder"/></svg><span class="visually-hidden">Project</span><select id="project"><option value="all">All projects</option><option>cookie-agent</option><option>unienv-sim</option><option>Unassigned</option></select><svg class="ico select-arrow" aria-hidden="true"><use href="#down"/></svg></label>
+          <label class="control"><svg class="ico select-icon" aria-hidden="true"><use href="#plug"/></svg><span class="visually-hidden">Provider</span><select id="provider"><option value="all">All providers</option><option>Anthropic</option><option>OpenAI</option><option>codex (ACP)</option></select><svg class="ico select-arrow" aria-hidden="true"><use href="#down"/></svg></label>
           <label class="control"><svg class="ico select-icon" aria-hidden="true"><use href="#calendar"/></svg><span class="visually-hidden">Date range</span><select id="range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><svg class="ico select-arrow" aria-hidden="true"><use href="#down"/></svg></label>
         </div>
       </div>
@@ -84,7 +86,7 @@
         <div class="chart-foot"><div class="legend" id="legend"></div><span id="chart-note"></span></div>
       </section>
       <section class="card breakdown" aria-labelledby="breakdown-heading">
-        <div class="panel-head"><div><h2 id="breakdown-heading">Breakdown</h2><p>Open a row to see its token and cost details.</p></div><div class="segments" role="group" aria-label="Group usage by" id="groups"><button type="button" data-group="agent" aria-pressed="true">By agent</button><button type="button" data-group="model" aria-pressed="false">By model</button></div></div>
+        <div class="panel-head"><div><h2 id="breakdown-heading">Breakdown</h2><p>Open a row to see its token and cost details.</p></div><div class="segments" role="group" aria-label="Group usage by" id="groups"><button type="button" data-group="agent" aria-pressed="true">By agent</button><button type="button" data-group="model" aria-pressed="false">By model</button><button type="button" data-group="provider" aria-pressed="false">By provider</button></div></div>
         <table class="usage-table" aria-labelledby="breakdown-heading"><colgroup><col><col><col><col><col class="desktop"><col class="desktop"></colgroup><thead id="table-head"></thead><tbody id="table-body"></tbody></table>
       </section>
       <p class="page-foot"><button type="button" class="text-btn" data-accounting>How usage is counted</button> · Totals reflect available usage data, not provider invoices.</p>
@@ -123,6 +125,11 @@ const models = {
   'Claude Haiku 4.5': {note:'Anthropic',letter:'A',rate:[1,5,.1,1.25]},
   'Unknown model': {note:'Not attributed by agent',letter:'?'}
 };
+const providers = {
+  'Anthropic': {letter:'A'},
+  'OpenAI': {letter:'O'},
+  'codex (ACP)': {note:'Upstream model not reported',letter:'X'}
+};
 const projects = ['cookie-agent','unienv-sim','Unassigned'];
 const profiles = [
   // agent, model, typical turns/day, fresh, read, write, output tokens/turn
@@ -148,7 +155,7 @@ for(let offset=-29;offset<=0;offset++){
       const input=reported?fresh+(read??0)+(write??0):null;
       const rates=models[m].rate;
       const cost=rates && reported?(fresh*rates[0]+out*rates[1]+read*rates[2]+write*rates[3])/1e6:null;
-      fixture.push({agent:a,model:m,project,offset,turns,reported,input,out:reported?out:null,read:reported?read:null,write:reported?write:null,cost});
+      fixture.push({agent:a,model:m,provider:a==='codex'?'codex (ACP)':models[m].note,project,offset,turns,reported,input,out:reported?out:null,read:reported?read:null,write:reported?write:null,cost});
     }
   }
 }
@@ -165,8 +172,8 @@ function total(rows){
   z.coverage=z.turns?z.reported/z.turns:null;
   return z;
 }
-const state={range:7,project:'all',metric:'cost',group:'agent',sort:'cost',asc:false};
-const selected=()=>fixture.filter(x=>x.offset>=1-state.range && (state.project==='all'||x.project===state.project));
+const state={range:7,project:'all',provider:'all',metric:'cost',group:'agent',sort:'cost',asc:false};
+const selected=()=>fixture.filter(x=>x.offset>=1-state.range && (state.project==='all'||x.project===state.project) && (state.provider==='all'||x.provider===state.provider));
 const dates=(start,last)=>{
   const a=new Date(end+start*day),b=new Date(end+last*day);
   return start===last?dateFormat.format(a):dateFormat.formatRange(a,b);
@@ -176,7 +183,7 @@ const card = (label,id,value,note,extra='') => `<div class="card stat ${extra}">
 function renderSummary(rows){
   const t=total(rows);
   $('#stats').innerHTML=[
-    card('Estimated cost','coin',usd(t.cost),t.priced<t.reported?`Priced subtotal · ${number.format(t.reported-t.priced)} unpriced`:'Priced usage · USD'),
+    card(t.cost!==null&&t.priced<t.turns?'Priced subtotal':'Estimated cost','coin',usd(t.cost),t.cost===null?'No priced activity':t.priced<t.turns?`${number.format(t.turns-t.priced)} without a price · USD`:'Priced usage · USD'),
     card('Total tokens','layers',tokens(t.tokens),`${tokens(t.input)} input · ${tokens(t.out)} output`),
     card('Cache hit rate','cache',percent(t.cache),`${tokens(t.read)} cached input tokens`),
     card('Usage coverage','check',`${percent(t.coverage)}`,`${number.format(t.reported)} of ${number.format(t.turns)} turns reported`,'coverage')
@@ -234,25 +241,25 @@ function groups(rows,group){
   return Array.from(byKey,([key,rs])=>({key,rs,t:total(rs)}));
 }
 function renderTable(rows){
-  const isAgent=state.group==='agent', meta=isAgent?agents:models, all=total(rows);
+  const dimension=state.group, isModel=dimension==='model', meta={agent:agents,model:models,provider:providers}[dimension], all=total(rows);
   const columns=[['cost','Est. cost'],['tokens','Tokens'],['cache','Cache rate'],['turns','Turns','desktop']];
-  $('#table-head').innerHTML=`<tr><th scope="col">${isAgent?'Agent':'Model'}</th>${columns.map(([field,label,cls=''])=>{const on=state.sort===field;return `<th scope="col" class="${cls}" ${on?`aria-sort="${state.asc?'ascending':'descending'}"`:''}><button class="sort" type="button" data-sort="${field}" aria-pressed="${on}">${label}${on?icon(state.asc?'arrow-up':'arrow-down'):''}</button></th>`;}).join('')}<th class="desktop"><span class="visually-hidden">Details</span></th></tr>`;
+  $('#table-head').innerHTML=`<tr><th scope="col">${{agent:'Agent',model:'Model',provider:'Provider'}[dimension]}</th>${columns.map(([field,label,cls=''])=>{const on=state.sort===field;return `<th scope="col" class="${cls}" ${on?`aria-sort="${state.asc?'ascending':'descending'}"`:''}><button class="sort" type="button" data-sort="${field}" aria-pressed="${on}">${label}${on?icon(state.asc?'arrow-up':'arrow-down'):''}</button></th>`;}).join('')}<th class="desktop"><span class="visually-hidden">Details</span></th></tr>`;
   const list=groups(rows,state.group).sort((a,b)=>{const x=a.t[state.sort],y=b.t[state.sort];if(x===null)return y===null?0:1;if(y===null)return -1;return (state.asc?x-y:y-x)||a.key.localeCompare(b.key);});
   $('#table-body').innerHTML=list.map(({key,rs,t},i)=>{
     const m=meta[key], share=t.cost===null||!all.cost?null:t.cost/all.cost;
-    const cross=new Set(rs.map(x=>x[isAgent?'model':'agent'])).size;
-    const sub=`${m.note}${cross>1?' · '+cross+(isAgent?' models':' agents'):''}`;
+    const cross=new Set(rs.map(x=>x[isModel?'agent':'model'])).size;
+    const sub=[m.note,dimension==='provider'&&m.note?null:cross+(isModel?' agent':' model')+(cross===1?'':'s')].filter(Boolean).join(' · ');
     return `<tr><td><button type="button" class="row-open" aria-label="View details for ${key}" data-row="${i}"><span class="row-label"><span class="avatar" ${m.color?`style="color:var(${m.color})"`:''}>${m.letter}</span><span style="min-width:0"><span class="row-title">${key}</span><span class="row-sub">${sub}</span></span></span></button></td><td class="num"><span class="main-num">${usd(t.cost)}</span><span class="secondary-num">${share===null?'Not priced':`${Math.round(share*100)}% <span class="mix" aria-hidden="true"><i style="width:${share*100}%"></i></span>`}</span></td><td class="num"><span class="main-num">${tokens(t.tokens)}</span>${t.input===null?'<span class="secondary-num">Not reported</span>':`<span class="secondary-num">${tokens(t.input)} in · ${tokens(t.out)} out</span>`}</td><td class="num"><span class="main-num">${percent(t.cache)}</span>${t.cache===null?'<span class="secondary-num">No cache data</span>':`<span class="secondary-num">${tokens(t.read)} read</span>`}</td><td class="desktop num"><span class="main-num">${number.format(t.turns)}</span>${t.reported!==t.turns?`<span class="secondary-num">${t.reported} reported</span>`:''}</td><td class="row-end row-chevron desktop">${icon('right')}</td></tr>`;
   }).join('');
-  $('#table-body').onclick=e=>{const row=e.target.closest('tr');if(row)openDetail(list[row.sectionRowIndex],isAgent);};
+  $('#table-body').onclick=e=>{const row=e.target.closest('tr');if(row)openDetail(list[row.sectionRowIndex],dimension);};
   $('#table-head').onclick=e=>{const b=e.target.closest('button[data-sort]');if(!b)return;const field=b.dataset.sort;state.asc=state.sort===field?!state.asc:false;state.sort=field;renderTable(rows);$(`[data-sort="${field}"]`).focus();};
 }
-function openDetail({key,rs,t},isAgent){
+function openDetail({key,rs,t},dimension){
   $('#detail-title').textContent=key;
-  $('#detail-subtitle').textContent=`${dates(1-state.range,0)}, 2026 · ${state.project==='all'?'All projects':state.project}`;
-  const peer=groups(rs,isAgent?'model':'agent').sort((a,b)=>(b.t.cost??-1)-(a.t.cost??-1));
+  $('#detail-subtitle').textContent=`${dates(1-state.range,0)}, 2026 · ${state.project==='all'?'All projects':state.project}${state.provider==='all'?'':' · '+state.provider}`;
+  const peer=groups(rs,dimension==='model'?'agent':'model').sort((a,b)=>(b.t.cost??-1)-(a.t.cost??-1));
   const bits=[['Input, excluding cache reads and writes',t.input===null||t.cacheTurns!==t.reported?null:t.input-t.read-t.write],['Cache reads',t.read],['Cache writes',t.write],['Output',t.out]];
-  $('#detail-body').innerHTML=`<div class="detail-metrics num"><div><small>Estimated cost</small><strong>${usd(t.cost)}</strong></div><div><small>Total tokens</small><strong>${tokens(t.tokens)}</strong></div><div><small>Cache hit rate</small><strong>${percent(t.cache)}</strong></div></div><h3>${isAgent?'Models used':'Agents using this model'}</h3><table class="detail-table num" aria-label="Attribution breakdown">${peer.map(g=>`<tr><td><strong>${g.key}</strong><small>${number.format(g.t.reported)} turns with usage</small></td><td>${tokens(g.t.tokens)} tokens</td><td>${usd(g.t.cost)}</td></tr>`).join('')}</table><h3>Token detail</h3><table class="detail-table num" aria-label="Token detail">${bits.map(([label,v])=>`<tr><td>${label}</td><td>${v===null?'—':number.format(v)}</td></tr>`).join('')}</table><p class="callout"><strong>${number.format(t.reported)} of ${number.format(t.turns)} turns with token data.</strong> ${t.reported!==t.priced?'Unpriced activity is excluded from estimated cost. ':''}${t.cacheTurns!==t.reported?'Some reported tokens have no cache breakdown. ':''}A dash means unavailable, not zero.</p>`;
+  $('#detail-body').innerHTML=`<div class="detail-metrics num"><div><small>Estimated cost</small><strong>${usd(t.cost)}</strong></div><div><small>Total tokens</small><strong>${tokens(t.tokens)}</strong></div><div><small>Cache hit rate</small><strong>${percent(t.cache)}</strong></div></div><h3>${dimension==='model'?'Agents using this model':key==='codex (ACP)'?'Upstream model':'Models used'}</h3><table class="detail-table num" aria-label="Attribution breakdown">${peer.map(g=>`<tr><td><strong>${g.key}</strong><small>${number.format(g.t.reported)} turns with usage</small></td><td>${tokens(g.t.tokens)} tokens</td><td>${usd(g.t.cost)}</td></tr>`).join('')}</table><h3>Token detail</h3><table class="detail-table num" aria-label="Token detail">${bits.map(([label,v])=>`<tr><td>${label}</td><td>${v===null?'—':number.format(v)}</td></tr>`).join('')}</table><p class="callout"><strong>${number.format(t.reported)} of ${number.format(t.turns)} turns with token data.</strong> ${t.reported!==t.priced?'Unpriced activity is excluded from estimated cost. ':''}${t.cacheTurns!==t.reported?'Some reported tokens have no cache breakdown. ':''}A dash means unavailable, not zero.</p>`;
   $('#detail').showModal();
 }
 function openAccounting(){
@@ -263,6 +270,7 @@ function openAccounting(){
 function render(){const r=selected();renderSummary(r);renderChart(r);renderTable(r);}
 $('#range').onchange=e=>{state.range=Number(e.target.value);render();};
 $('#project').onchange=e=>{state.project=e.target.value;render();};
+$('#provider').onchange=e=>{state.provider=e.target.value;render();};
 for(const [selector,key] of [['#metrics','metric'],['#groups','group']]){
   $(selector).onclick=e=>{const b=e.target.closest('button');if(!b)return;state[key]=b.dataset[key];$(selector).querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',el===b));key==='group'?renderTable(selected()):renderChart(selected());};
 }

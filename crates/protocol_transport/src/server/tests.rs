@@ -449,6 +449,29 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::MemoryDeleteResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn workspace_usage(
+        &self,
+        params: cookie_agent_protocol::WorkspaceUsageParams,
+    ) -> Result<cookie_agent_protocol::WorkspaceUsageResult, ServerFault> {
+        Ok(cookie_agent_protocol::WorkspaceUsageResult {
+            today: "2026-12-08".to_owned(),
+            collection_started_at: "2026-12-08T00:00:00Z".parse().unwrap(),
+            checkpointed_at: None,
+            snapshots_enabled: false,
+            snapshot_error: None,
+            rows: vec![cookie_agent_protocol::WorkspaceUsageRow {
+                day: "2026-12-08".to_owned(),
+                project: None,
+                agent: cookie_agent_protocol::AgentId::new("build").unwrap(),
+                model: None,
+                totals: cookie_agent_protocol::WorkspaceUsageTotals {
+                    completions: u64::from(params.days),
+                    not_reported: u64::from(params.days),
+                    ..Default::default()
+                },
+            }],
+        })
+    }
     async fn list_projects(
         &self,
         _: cookie_agent_protocol::ProjectsListParams,
@@ -1338,6 +1361,63 @@ async fn a_replacement_session_tail_forwards_after_the_tail_it_replaces() {
     assert_eq!(next_gap(&mut outbound).await, 2);
     drop(replaced_sender);
     assert_eq!(next_gap(&mut outbound).await, 3);
+}
+
+#[tokio::test]
+async fn workspace_usage_requires_strict_params_and_a_bounded_day_count() {
+    let mut connection = Connection::open(Arc::new(StubServer::default())).await;
+    for params in [
+        json!(null),
+        json!({}),
+        json!({"days": 0}),
+        json!({"days": 31}),
+        json!({"days": 1.5}),
+        json!({"days": "1"}),
+        json!({"days": 1, "extra": true}),
+    ] {
+        connection.send(1, "workspace.usage", params);
+        let reply = connection.next().await;
+        assert_eq!(
+            reply["error"]["code"],
+            cookie_agent_protocol::errors::INVALID_PARAMS,
+            "{reply}"
+        );
+    }
+    connection
+        .requests
+        .send(MessageFrame::Value(json!({
+            "jsonrpc": "2.0", "id": 2, "method": "workspace.usage"
+        })))
+        .unwrap();
+    let reply = connection.next().await;
+    assert_eq!(
+        reply["error"]["code"],
+        cookie_agent_protocol::errors::INVALID_PARAMS,
+        "{reply}"
+    );
+}
+
+#[tokio::test]
+async fn workspace_usage_client_reaches_the_server_at_both_day_boundaries() {
+    let (client, server) = cookie_agent_protocol::in_process_pair(8);
+    tokio::spawn(serve(
+        Arc::new(StubServer::default()),
+        server,
+        CancellationToken::new(),
+        Authentication::Authenticated,
+    ));
+    let client = crate::Client::connect_stream(client);
+    client.handshake().await.unwrap();
+
+    for days in [1, 30] {
+        let result = client
+            .workspace_usage(cookie_agent_protocol::WorkspaceUsageParams { days })
+            .await
+            .unwrap();
+        assert_eq!(result.today, "2026-12-08");
+        assert_eq!(result.rows[0].totals.completions, u64::from(days));
+        assert_eq!(result.rows[0].totals.input_tokens, None);
+    }
 }
 
 #[tokio::test]
