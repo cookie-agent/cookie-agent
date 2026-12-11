@@ -93,6 +93,10 @@ impl Daemon {
 
     /// [`Self::start`] with `env` set too.
     fn start_with(home: &Path, port: u16, env: &[(&str, &str)]) -> Self {
+        Self::spawn(home, port, env, Stdio::inherit())
+    }
+
+    fn spawn(home: &Path, port: u16, env: &[(&str, &str)], stderr: Stdio) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cookie"));
         command
             .args(["daemon", "--port", &port.to_string()])
@@ -106,7 +110,7 @@ impl Daemon {
             .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
+            .stderr(stderr);
         if let Some(root) = std::env::var_os("SystemRoot") {
             command.env("SystemRoot", root);
         }
@@ -133,13 +137,22 @@ impl Daemon {
             .to_owned()
     }
 
+    fn stdout_line(&mut self) -> String {
+        let mut line = String::new();
+        let read = self.stdout.read_line(&mut line).expect("read the daemon");
+        assert!(read > 0, "the daemon closed its output before serving");
+        assert!(
+            !line.contains("cookie_daemon_timing"),
+            "timing goes to stderr"
+        );
+        line
+    }
+
     /// Reads up to the next listening line.
     fn ready(&mut self) -> Ready {
         let mut endpoint = None;
         loop {
-            let mut line = String::new();
-            let read = self.stdout.read_line(&mut line).expect("read the daemon");
-            assert!(read > 0, "the daemon closed its output before serving");
+            let line = self.stdout_line();
             if let Some(frame) = line.strip_prefix("daemon-ready ") {
                 let frame: serde_json::Value =
                     serde_json::from_str(frame.trim()).expect("the ready frame");
@@ -229,7 +242,17 @@ async fn connect(ready: &Ready) -> Client {
 async fn the_daemon_restarts_through_the_rpc_and_clients_reconnect() {
     let home = ScratchHome::new();
     let port = free_port();
-    let mut daemon = Daemon::start(home.path(), port);
+    let stderr_path = home.path().join("daemon.stderr");
+    let stderr = std::fs::File::create(&stderr_path).expect("capture the daemon's stderr");
+    let mut daemon = Daemon::spawn(
+        home.path(),
+        port,
+        &[
+            ("RUST_LOG", "cookie_daemon_timing=debug"),
+            ("COOKIE_AGENT_TEST_STARTUP_HOLD_MS", "200"),
+        ],
+        Stdio::from(stderr),
+    );
     let first = tokio::task::block_in_place(|| daemon.ready());
     let client = connect(&first).await;
     let mut deliveries = client.subscribe_deliveries().expect("deliveries");
@@ -280,6 +303,65 @@ async fn the_daemon_restarts_through_the_rpc_and_clients_reconnect() {
     let again = connect(&second).await;
     assert!(again.runtime_snapshot().await.is_ok());
     again.shutdown();
+
+    // Read past the listener announcement to synchronize with the new engine's
+    // ready diagnostic. The old engine's timing includes the delayed close.
+    tokio::task::block_in_place(
+        || {
+            while daemon.stdout_line().trim() != "cookie daemon ready" {}
+        },
+    );
+    let log = std::fs::read_to_string(stderr_path).expect("read daemon stderr");
+    let timing: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("cookie_daemon_timing:"))
+        .collect();
+    let phases: Vec<_> = timing
+        .iter()
+        .map(|line| {
+            assert!(!line.contains(&first.token));
+            assert!(!line.contains(&first.url));
+            assert!(!line.contains(home.path().to_str().expect("the scratch path")));
+            line.split_once("phase=\"")
+                .and_then(|(_, value)| value.split('"').next())
+                .expect("timing phase")
+        })
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            "pre_bind",
+            "client_bind",
+            "engine_ready",
+            "restart_due",
+            "engine_shutdown",
+            "daemon_shutdown",
+            "runtime_shutdown",
+            "relaunch_handoff",
+            "pre_bind",
+            "client_bind",
+            "engine_ready",
+        ],
+    );
+    let elapsed = |line: &str, field: &str| -> u64 {
+        line.split_whitespace()
+            .find_map(|word| word.strip_prefix(field)?.strip_prefix('='))
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| panic!("missing duration {field}"))
+    };
+    let shutdown = timing[5];
+    let ready = timing[10];
+    if cfg!(debug_assertions) {
+        assert!(elapsed(shutdown, "listeners_ms") >= 250);
+        assert!(elapsed(ready, "compose_and_handover_ms") >= 150);
+    }
+    assert!(elapsed(shutdown, "elapsed_ms") >= elapsed(shutdown, "listeners_ms"));
+    let engine_shutdown = timing[4];
+    for stage in ["run_drain_ms", "plugins_ms", "mcp_ms", "state_flush_ms"] {
+        assert!(elapsed(engine_shutdown, "elapsed_ms") >= elapsed(engine_shutdown, stage));
+    }
+    assert!(timing[9].contains("restarted=true"));
+    assert!(elapsed(ready, "since_main_ms") >= elapsed(ready, "since_bind_ms"));
 }
 
 /// A client that connects while the daemon starts is told so, refused

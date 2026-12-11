@@ -457,3 +457,22 @@ above:
   token (same PID on Unix, a new one on Windows); TUI tests for `/restart`,
   the `/config` buttons, and the hover sweep; and the `restart_daemon`
   browser scenario.
+
+### 11.6 Timing diagnostics
+
+Set `RUST_LOG=cookie_daemon_timing=debug` in the **daemon's** environment
+when launching it to get a few timing summaries on stderr. This traces the
+wait until restart is due, shutdown (push, refresh tasks, engine teardown,
+and listener/client close), async runtime shutdown, and relaunch preparation.
+The engine breakdown separates run drain, ACP, plugins, MCP, runtime
+connections, and state writes. On the way back up, look at `pre_bind`,
+`client_bind` (including retries), and `engine_ready`: a bound listener
+can answer status requests before the engine can serve them.
+
+The `*_ms` fields are monotonic elapsed milliseconds. Totals include their
+substeps; don't add both. `relaunch_handoff` is recorded just before Unix
+`exec` or Windows spawn, and `since_main_ms` starts at the new image's `main`;
+neither measures time between the two images. Set the same filter on the
+`cookie daemon restart` command for its own request-to-ready and reconnect
+measurements, which span that handoff. Timing does not change readiness
+stdout or include arguments, paths, credentials, or IDs.

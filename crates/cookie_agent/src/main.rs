@@ -1,4 +1,7 @@
-use std::{env, time::Duration};
+use std::{
+    env,
+    time::{Duration, Instant},
+};
 
 use clap::Parser;
 
@@ -9,6 +12,7 @@ const RUNTIME_TOKEN_ENV: &str = "COOKIE_RUNTIME_TOKEN";
 
 /// How this process was started, for `cookie daemon` to restart itself.
 struct Launch {
+    started_at: Instant,
     /// The command to start again; `None` when it could not be found, and
     /// the daemon then refuses `daemon.restart`.
     relaunch: Option<daemon_restart::Relaunch>,
@@ -45,12 +49,14 @@ fn limit_malloc_arenas() {
 }
 
 fn main() {
+    let started_at = Instant::now();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     limit_malloc_arenas();
     let cli = cli::Cli::parse();
     // Before anything changes the environment: how to start this command
     // again.
     let mut launch = Launch {
+        started_at,
         relaunch: daemon_restart::Relaunch::capture(),
         restarted: env::var_os(daemon_restart::RESTARTED_ENV).is_some(),
         relaunch_now: false,
@@ -94,7 +100,10 @@ fn main() {
     {
         // Every task and socket goes with the runtime before the new image
         // starts.
+        let started = Instant::now();
         runtime.shutdown_timeout(Duration::from_secs(5));
+        tracing::debug!(target: "cookie_daemon_timing", phase = "runtime_shutdown",
+            elapsed_ms = started.elapsed().as_millis());
         let error = daemon_restart::relaunch(relaunch);
         eprintln!(
             "cookie: {}",

@@ -3,7 +3,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context as _;
@@ -82,15 +82,18 @@ pub(super) async fn serve(
     tls: Option<(PathBuf, PathBuf)>,
     launch: &mut Launch,
 ) -> anyhow::Result<()> {
+    let started = Instant::now();
     let tls = match tls {
         Some((cert, key)) => {
             Some(cookie_agent_server::load_tls(&cert, &key).context("load TLS identity")?)
         }
         None => None,
     };
+    let tls_loaded = Instant::now();
     let load =
         || cookie_agent_config::load().context("load user configuration, agents, and skills");
     let mut configuration = load()?;
+    let config_loaded = Instant::now();
     let tokens = daemon_tokens(
         &configuration.runtime.server,
         configuration.config_paths.user.as_deref(),
@@ -106,6 +109,12 @@ pub(super) async fn serve(
             port.unwrap_or(configuration.runtime.server.port),
         ))
     });
+    tracing::debug!(target: "cookie_daemon_timing", phase = "pre_bind",
+        restarted = launch.restarted,
+        process_setup_ms = started.duration_since(launch.started_at).as_millis(),
+        tls_ms = tls_loaded.duration_since(started).as_millis(),
+        config_ms = config_loaded.duration_since(tls_loaded).as_millis(),
+        tokens_and_reload_ms = config_loaded.elapsed().as_millis());
     let exit = run_daemon(
         workspace,
         configuration,
@@ -180,11 +189,20 @@ pub(super) async fn run_daemon(
     let public_listen = configuration.runtime.public.listen;
     let mut signals =
         cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;
+    let bind_started = Instant::now();
+    let mut attempts = 0u32;
     let running = daemon_restart::bind_retrying(bind_wait, || {
+        attempts += 1;
         listener.serve_on(address, token.clone(), tls.clone())
     })
-    .await
-    .map_err(|error| anyhow::Error::new(error).context("start WebSocket daemon"))?;
+    .await;
+    let bound = Instant::now();
+    tracing::debug!(target: "cookie_daemon_timing", phase = "client_bind",
+        restarted = launch.restarted, success = running.is_ok(), attempts,
+        since_main_ms = bound.duration_since(launch.started_at).as_millis(),
+        bind_ms = bound.duration_since(bind_started).as_millis());
+    let running =
+        running.map_err(|error| anyhow::Error::new(error).context("start WebSocket daemon"))?;
     let url = format!("{scheme}://{}/ws", running.address());
     // Launchers wait for this line: the daemon takes connections from here
     // on, and tells them it is starting until it is ready.
@@ -214,6 +232,7 @@ pub(super) async fn run_daemon(
         },
         None => None,
     };
+    let compose_started = Instant::now();
     let compose = async {
         #[cfg(debug_assertions)]
         hold_start_for_test(listener.board()).await;
@@ -255,6 +274,13 @@ pub(super) async fn run_daemon(
             .set_restart_hook(Box::new(move || restart.cancel()));
     }
     listener.hand_over(std::sync::Arc::clone(&runtime.server));
+    let ready = Instant::now();
+    tracing::debug!(target: "cookie_daemon_timing", phase = "engine_ready",
+        restarted = launch.restarted,
+        since_main_ms = ready.duration_since(launch.started_at).as_millis(),
+        since_bind_ms = ready.duration_since(bound).as_millis(),
+        listener_setup_ms = compose_started.duration_since(bound).as_millis(),
+        compose_and_handover_ms = ready.duration_since(compose_started).as_millis());
     println!("cookie daemon ready");
     // Phones with push notifications hear the daemon is up again.
     runtime.server.announce_started();
@@ -265,27 +291,41 @@ pub(super) async fn run_daemon(
         () = signals.recv() => DaemonExit::Stopped,
         () = restart.cancelled() => DaemonExit::Restart,
     };
+    let stopping = Instant::now();
     exit_on_next_stop(signals);
-    match exit {
+    let (push_ms, catalog_ms, engine_ms, listeners_ms) = match exit {
         DaemonExit::Stopped => {
+            let started = Instant::now();
             runtime.server.shutdown();
             runtime.stop_catalog_refresh().await;
+            let catalog_ms = started.elapsed().as_millis();
+            let started = Instant::now();
             running.wait().await;
             if let Some(shares) = shares {
                 shares.wait().await;
             }
+            let listeners_ms = started.elapsed().as_millis();
+            let started = Instant::now();
             runtime.engine.shutdown().await;
+            (0, catalog_ms, started.elapsed().as_millis(), listeners_ms)
         }
         DaemonExit::Restart => {
             println!("cookie daemon restarting");
             // Before anything stops: phones with push notifications hear it,
             // but the one whose page asked.
+            let started = Instant::now();
             runtime.server.announce_restarting().await;
+            let push_ms = started.elapsed().as_millis();
             // The engine stops first, while clients are still connected:
             // they see the interrupted turns end, then the connection close
             // saying the daemon is restarting.
+            let started = Instant::now();
             runtime.stop_catalog_refresh().await;
+            let catalog_ms = started.elapsed().as_millis();
+            let started = Instant::now();
             runtime.engine.shutdown().await;
+            let engine_ms = started.elapsed().as_millis();
+            let started = Instant::now();
             runtime.server.shutdown_for_restart();
             // Returns once every client connection sent that close frame
             // (bounded), so the relaunch does not cut it off.
@@ -293,8 +333,17 @@ pub(super) async fn run_daemon(
             if let Some(shares) = shares {
                 shares.wait().await;
             }
+            (
+                push_ms,
+                catalog_ms,
+                engine_ms,
+                started.elapsed().as_millis(),
+            )
         }
-    }
+    };
+    tracing::debug!(target: "cookie_daemon_timing", phase = "daemon_shutdown",
+        restart = matches!(exit, DaemonExit::Restart), elapsed_ms = stopping.elapsed().as_millis(),
+        push_ms, catalog_ms, engine_ms, listeners_ms);
     Ok(exit)
 }
 

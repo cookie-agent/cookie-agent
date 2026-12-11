@@ -5,6 +5,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
+    time::Instant,
 };
 
 use arc_swap::ArcSwap;
@@ -2306,6 +2307,14 @@ impl Engine {
     /// Stops new session mailbox traffic and cancels active work. Existing
     /// client clones may keep a session mailbox alive.
     pub async fn shutdown(&self) {
+        let started = Instant::now();
+        let mut previous = started;
+        // Consecutive checkpoints give one breakdown for the whole shutdown.
+        let mut stage_ms = || {
+            let now = Instant::now();
+            now.duration_since(std::mem::replace(&mut previous, now))
+                .as_millis()
+        };
         self.status_board().set_workspace_usage(false);
         let waiting_roots = self.freeze_restart_waits();
         self.inner.model_diagnostics.stop_cleanup();
@@ -2318,10 +2327,12 @@ impl Engine {
             .delegation
             .admission_tasks_closing
             .store(true, Ordering::Release);
+        let cancel_work_ms = stage_ms();
         {
             let engine = self.clone();
             let _ = tokio::task::spawn_blocking(move || engine.flush_shares()).await;
         }
+        let share_flush_ms = stage_ms();
         let janitor = self
             .inner
             .janitor_task
@@ -2369,6 +2380,7 @@ impl Engine {
                 eprintln!("admission blocking task stopped during shutdown: {error}");
             }
         }
+        let background_and_admission_ms = stage_ms();
         // Again, for runs an admission task started since the first pass.
         self.cancel_active_runs_for_shutdown();
         // Joined here, before the plugin and MCP transports go away and well
@@ -2377,6 +2389,7 @@ impl Engine {
         // `RunCancelled`. Anything still running when the bound expires is
         // aborted, so shutdown stays bounded.
         self.join_run_tasks(RUN_TASK_SHUTDOWN_TIMEOUT).await;
+        let run_drain_ms = stage_ms();
         for session in waiting_roots {
             if let Err(error) = self.recover_root_after_restart(
                 session,
@@ -2386,9 +2399,13 @@ impl Engine {
                 eprintln!("session {session} shutdown hold failed: {error}");
             }
         }
+        let restart_holds_ms = stage_ms();
         self.inner.acp.processes.stop_all().await;
+        let acp_ms = stage_ms();
         self.inner.plugins.shutdown().await;
+        let plugins_ms = stage_ms();
         self.inner.mcp.shutdown().await;
+        let mcp_ms = stage_ms();
         self.inner
             .plugin_diagnostics
             .accumulator
@@ -2423,6 +2440,7 @@ impl Engine {
             task.abort();
             let _ = task.await;
         }
+        let plugin_diagnostics_ms = stage_ms();
         self.inner
             .sessions
             .actors
@@ -2436,8 +2454,14 @@ impl Engine {
                 .map(crate::runtimes::RuntimeClient::shutdown),
         )
         .await;
+        let runtime_disconnect_ms = stage_ms();
         self.inner.dashboard_usage.stop().await;
         self.inner.store.release_ownership();
+        let state_flush_ms = stage_ms();
+        tracing::debug!(target: "cookie_daemon_timing", phase = "engine_shutdown",
+            elapsed_ms = started.elapsed().as_millis(), cancel_work_ms, share_flush_ms,
+            background_and_admission_ms, run_drain_ms, restart_holds_ms, acp_ms, plugins_ms,
+            mcp_ms, plugin_diagnostics_ms, runtime_disconnect_ms, state_flush_ms);
     }
 }
 

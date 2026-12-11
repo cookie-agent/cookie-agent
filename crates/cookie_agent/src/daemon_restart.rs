@@ -179,12 +179,16 @@ impl Relaunch {
 #[cfg(unix)]
 pub(crate) fn relaunch(relaunch: &Relaunch) -> anyhow::Error {
     use std::os::unix::process::CommandExt as _;
+    let preparing = Instant::now();
     flush_standard_streams();
     mark_descriptors_close_on_exec();
     let mut command = relaunch.command();
     if let Some(name) = relaunch.arguments.first() {
         command.arg0(name);
     }
+    // A successful exec cannot report back from this process image.
+    tracing::debug!(target: "cookie_daemon_timing", phase = "relaunch_handoff",
+        method = "exec", prepare_ms = preparing.elapsed().as_millis());
     let error = command.exec();
     anyhow::Error::new(error).context(format!("relaunch {}", relaunch.executable.display()))
 }
@@ -193,8 +197,12 @@ pub(crate) fn relaunch(relaunch: &Relaunch) -> anyhow::Error {
 /// the reason, when starting it fails.
 #[cfg(windows)]
 pub(crate) fn relaunch(relaunch: &Relaunch) -> anyhow::Error {
+    let preparing = Instant::now();
     flush_standard_streams();
-    match relaunch.command().spawn() {
+    let mut command = relaunch.command();
+    tracing::debug!(target: "cookie_daemon_timing", phase = "relaunch_handoff",
+        method = "spawn", prepare_ms = preparing.elapsed().as_millis());
+    match command.spawn() {
         Ok(_) => std::process::exit(0),
         Err(error) => {
             anyhow::Error::new(error).context(format!("relaunch {}", relaunch.executable.display()))
@@ -301,10 +309,12 @@ pub(crate) async fn run_restart(url: &str, token: &str, now: bool) -> anyhow::Re
     } else {
         RestartWhen::Idle
     };
+    let requested = Instant::now();
     let result = client
         .restart_daemon(when)
         .await
         .context("restart the daemon")?;
+    let acknowledged = Instant::now();
     println!("{}", scheduled_line(when, &result));
     let mut notice = None;
     if (result.active_runs, result.background_calls) != (0, 0) && when == RestartWhen::Idle {
@@ -329,11 +339,18 @@ pub(crate) async fn run_restart(url: &str, token: &str, now: bool) -> anyhow::Re
         }
     }
     drop(client);
-    let deadline = Instant::now() + RECONNECT_WAIT;
+    let disconnected = Instant::now();
+    let deadline = disconnected + RECONNECT_WAIT;
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
         match reconnect(url, token).await {
             Ok(engine_version) => {
+                let ready = Instant::now();
+                tracing::debug!(target: "cookie_daemon_timing", phase = "client_reconnected",
+                    elapsed_ms = ready.duration_since(requested).as_millis(),
+                    request_ms = acknowledged.duration_since(requested).as_millis(),
+                    until_disconnect_ms = disconnected.duration_since(acknowledged).as_millis(),
+                    reconnect_ms = ready.duration_since(disconnected).as_millis());
                 if engine_version == hello.engine_version {
                     println!("The daemon is back.");
                 } else {

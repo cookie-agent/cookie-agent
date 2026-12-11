@@ -51,6 +51,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["codec"] }
 toml.workspace = true
+tracing.workspace = true
 unicode-properties.workspace = true
 unicode-segmentation.workspace = true
 uuid.workspace = true

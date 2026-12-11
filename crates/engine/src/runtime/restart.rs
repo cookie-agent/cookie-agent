@@ -19,7 +19,7 @@ use std::{
         Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use cookie_agent_protocol::RestartWhen;
@@ -137,6 +137,7 @@ impl Engine {
     /// Schedules a restart `when` asked. A second call changes the `when`
     /// of the scheduled one; `now` wins over `idle`.
     pub fn schedule_restart(&self, when: RestartWhen) -> Result<RestartScheduled, EngineError> {
+        let scheduled_at = Instant::now();
         let restart = &self.inner.restart;
         if !restart.supported.load(Ordering::Acquire) {
             return Err(EngineError::RestartUnsupported);
@@ -161,7 +162,7 @@ impl Engine {
         let background_calls = self.restart_background_calls();
         if scheduled {
             let engine = self.clone();
-            let task = async move { engine.wait_for_restart().await };
+            let task = async move { engine.wait_for_restart(scheduled_at).await };
             match &self.inner.runtime {
                 Some(runtime) => drop(runtime.spawn(task)),
                 None => drop(tokio::spawn(task)),
@@ -221,7 +222,7 @@ impl Engine {
     /// Publishes the restart's progress until it is due, then calls the
     /// hook. While it waits the daemon stays ready, with a non-blocking task
     /// saying what the restart waits for; once due, it is `stopping`.
-    async fn wait_for_restart(self) {
+    async fn wait_for_restart(self, scheduled_at: Instant) {
         let restart = &self.inner.restart;
         let task = self.inner.status.start("Restarting when idle", false);
         loop {
@@ -256,6 +257,9 @@ impl Engine {
             });
             if due {
                 self.inner.status.stopping(true);
+                tracing::debug!(target: "cookie_daemon_timing", phase = "restart_due",
+                    elapsed_ms = scheduled_at.elapsed().as_millis(),
+                    immediate = when == RestartWhen::Now);
                 break;
             }
             task.set_label(match when {
