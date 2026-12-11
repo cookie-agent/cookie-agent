@@ -6864,6 +6864,129 @@ def connect(browser):
     assert browser.script("return location.hash") == "", "the token stayed in the address bar"
 
 
+def catalog_refresh():
+    """Both refresh entry points share one request, and the live menu keeps
+    its own focus, query and keyboard highlight across catalog notifications."""
+    fixture_path = os.path.join(os.path.dirname(__file__), "catalog-refresh.js")
+    with open(fixture_path, encoding="utf-8") as file:
+        fixture = file.read()
+
+    def start(browser, old=False):
+        browser.cdp("Page.addScriptToEvaluateOnNewDocument", {
+            "source": ("window.catalogOldDaemon = true;\n" if old else "") + fixture
+        })
+        connect(browser)
+        browser.wait("the initial model catalog", lambda: browser.script("return catalogFixture.ready()"))
+
+    settings = "#page [data-refresh-models]"
+    shortcut = "#sheet [data-refresh-models]"
+    search = "#sheet [data-model-search]"
+    models = "#sheet [data-model-list] [data-model]"
+    status = "[role=status][data-refresh-status]"
+    existing = models + '[data-model="custom.local/test"]'
+    earlier = models + '[data-model="custom.local/earlier"]'
+    arrow_down = "\ue015"
+
+    def focused(browser, selector):
+        return browser.script("return document.activeElement.matches(arguments[0])", selector)
+
+    def requests(browser):
+        return browser.script("return catalogFixture.requests.length")
+
+    def shot(browser, name):
+        if not SCREENSHOTS:
+            return
+        for scheme in ("dark", "light"):
+            browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+            settle(browser)
+            browser.shot(f"{name}-{scheme}")
+
+    browser = Browser()
+    try:
+        start(browser)
+        open_section(browser, "settings", "providers")
+        set_text(browser, "#provider-search", "openai")
+        provider = '#page [data-provider="openai"]'
+        browser.wait("the provider list", lambda: count(browser, provider) == 1)
+        browser.click(settings)
+        browser.wait("the pending refresh", lambda: count(browser, "#page " + status + '[data-refresh-status=pending]') == 1)
+        assert count(browser, provider) == 1 and focused(browser, settings)
+        browser.script("document.querySelector(arguments[0]).click()", settings)
+        assert requests(browser) == 1
+        shot(browser, "catalog-refresh-settings-pending")
+
+        close_sheet(browser)
+        new_session(browser)
+        browser.click("#model-chip")
+        browser.wait("the model menu", lambda: count(browser, existing) == 1 and focused(browser, search))
+        assert count(browser, shortcut + '[aria-disabled=true]') == 1
+        browser.script("document.querySelector(arguments[0]).click()", shortcut)
+        assert requests(browser) == 1, "switching surfaces did not start another refresh"
+        set_text(browser, search, "scripted")
+        browser.type(search, arrow_down)
+        highlighted = existing + "[data-active=true]"
+        browser.wait("the highlighted model", lambda: count(browser, highlighted) == 1)
+        browser.script("catalogFixture.reply(0, {result: {models_dev: 'unavailable', chatgpt: 'changed'}})")
+        partial = "#sheet " + status + "[data-refresh-status=unavailable]"
+        browser.wait("the partial result", lambda: count(browser, partial) == 1 and bool(browser.text(partial)))
+        assert count(browser, highlighted) == 1 and focused(browser, search)
+        shot(browser, "catalog-refresh-menu-partial")
+
+        browser.click(shortcut)
+        browser.wait("a retry from the menu", lambda: requests(browser) == 2)
+        assert focused(browser, shortcut) and count(browser, existing) == 1
+        browser.script("catalogFixture.reply(1, {error: {code: -32603, message: 'fixture error'}})")
+        browser.wait("the failure", lambda: count(browser, "#sheet " + status + "[data-refresh-status=failed]") == 1)
+        assert focused(browser, shortcut) and count(browser, highlighted) == 1
+
+        # Another client inserts a matching model before the active one.
+        browser.script("document.querySelector(arguments[0]).focus()", search)
+        browser.script("catalogFixture.publish(['earlier', 'test'])")
+        browser.wait("the new model", lambda: count(browser, earlier) == 1)
+        assert browser.script("return document.activeElement.value") == "scripted" and focused(browser, search)
+        assert count(browser, highlighted) == 1
+        assert requests(browser) == 2
+
+        # If the highlighted model is removed, Enter cannot pick its old
+        # neighbour. If a focused row leaves, focus returns to search.
+        browser.script("document.querySelector(arguments[0]).focus()", existing)
+        browser.script("catalogFixture.publish(['earlier'])")
+        browser.wait("the removed model", lambda: count(browser, existing) == 0 and focused(browser, search))
+        browser.type(search, ENTER)
+        assert count(browser, shortcut) == 1, "Enter picked a different row after the highlighted one was removed"
+        browser.script("catalogFixture.publish([])")
+        browser.wait("an empty catalog", lambda: count(browser, "#sheet [data-model-none]") == 1)
+        assert count(browser, models) == 0 and count(browser, shortcut) == 1 and focused(browser, search)
+        browser.script("catalogFixture.publish(['test'])")
+        browser.wait("the model returned", lambda: count(browser, existing) == 1)
+        assert count(browser, "#sheet [data-active=true]") == 0 and focused(browser, search)
+        browser.type(search, arrow_down + ENTER)
+        browser.wait("explicitly choosing the returned model", lambda: count(browser, "#sheet") == 0)
+        browser.phone(390, 844)
+        settle(browser)
+        browser.click("#model-chip")
+        browser.wait("the phone's refresh shortcut", lambda: count(browser, shortcut + "[aria-label]") == 1)
+        assert not focused(browser, search), "the model menu opened the phone's keyboard"
+        shot(browser, "catalog-refresh-phone")
+        browser.check()
+    finally:
+        browser.close()
+
+    browser = Browser()
+    try:
+        start(browser, old=True)
+        open_section(browser, "settings", "providers")
+        assert count(browser, settings) == 0
+        close_sheet(browser)
+        new_session(browser)
+        browser.click("#model-chip")
+        browser.wait("the old daemon's models", lambda: count(browser, existing) == 1)
+        assert count(browser, shortcut) == 0 and requests(browser) == 0
+        browser.check()
+    finally:
+        browser.close()
+
+
 def basics(browser):
     """The fresh page, the manifest and the service worker, then a first
     session: streamed markdown, a tool call that asks for approval, and a
@@ -7492,6 +7615,7 @@ def acp_agents(browser):
     browser.click("#model-chip")
     large = '#sheet [data-acp-model="large"]'
     browser.wait("the agent's models", lambda: count(browser, large) == 1)
+    assert count(browser, "#sheet [data-refresh-models]") == 0
     # The effort is the effort pill (docs/site/specs/web-polish.md, section 6).
     assert count(browser, '#sheet [data-effort-pill] [data-effort-level="high"]') == 1
     # In each name's tooltip, the ID an agent document's `models` writes.
@@ -8386,6 +8510,7 @@ SCENARIOS = [
     ("permission_rules", permission_rules, "depth", []),
     ("approval_suggestion_rules", approval_suggestion_rules, "depth", []),
     ("management", management, "chat", []),
+    ("catalog_refresh", catalog_refresh, "catalog_refresh", []),
     ("views", views_2026, "chat", []),
     # Isolated daemon: startup has no cross-session usage to backfill.
     ("workspace_usage", workspace_usage, "usage", []),

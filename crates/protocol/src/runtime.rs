@@ -206,6 +206,29 @@ pub struct RuntimeSnapshotResult {
     pub snapshot: ModelCatalogView,
 }
 
+/// The result of an explicit catalog refresh, reported separately for each source.
+/// Fetch and credentials diagnostics are not part of this result.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct CatalogRefreshResult {
+    pub models_dev: CatalogRefreshOutcome,
+    pub chatgpt: CatalogRefreshOutcome,
+}
+
+crate::open_enum! {
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum CatalogRefreshOutcome {
+        /// The refresh accepted new catalog data from this source.
+        Changed,
+        /// The refresh validated this source without changing its catalog data.
+        Unchanged,
+        /// This source was not eligible for refresh.
+        Skipped,
+        /// The refresh could not obtain or apply usable data from this source.
+        Unavailable,
+    }
+}
+
 crate::open_enum! {
     #[derive(
         Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
@@ -266,6 +289,9 @@ impl<'de> Deserialize<'de> for RuntimeChangedNotification {
 }
 
 pub const CATALOG_GET_METHOD: &str = "catalog.get";
+pub const CATALOG_REFRESH_METHOD: &str = "catalog.refresh";
+/// The client protocol version that first includes `catalog.refresh`.
+pub const CATALOG_REFRESH_SINCE: crate::SemVer = crate::SemVer::new(3, 7, 0);
 pub const CATALOG_CHANGED_METHOD: &str = "catalog.changed";
 pub const PROVIDER_CONNECT_METHOD: &str = "provider.connect";
 pub const PROVIDER_DISCONNECT_METHOD: &str = "provider.disconnect";
@@ -277,3 +303,8 @@ pub const PROVIDER_AUTH_COMPLETED_METHOD: &str = "provider.auth.completed";
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeSnapshotGetParams {}
+
+/// `catalog.refresh` takes no arguments.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogRefreshParams {}

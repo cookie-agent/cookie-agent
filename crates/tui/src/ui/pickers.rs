@@ -66,10 +66,13 @@ pub(crate) fn render_search_input(
     area: Rect,
     state: &mut SearchPickerState,
     theme: &Theme,
+    catalog_refresh: bool,
 ) -> RenderedInput {
-    let title = match state.focus {
-        SearchPickerFocus::Input => "Search · Down/Tab/Enter: results",
-        SearchPickerFocus::List => "Search · Esc/BackTab: edit",
+    let title = match (state.focus, catalog_refresh) {
+        (SearchPickerFocus::Input, false) => "Search · Down/Tab/Enter: results",
+        (SearchPickerFocus::List, false) => "Search · Esc/BackTab: edit",
+        (SearchPickerFocus::Input, true) => "F5: refresh · Search · Down/Tab/Enter: results",
+        (SearchPickerFocus::List, true) => "F5: refresh · Search · Esc/BackTab: edit",
     };
     input::render(
         frame,

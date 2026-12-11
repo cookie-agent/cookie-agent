@@ -458,11 +458,13 @@ impl App {
                 paint_panel(frame, area, &self.theme);
                 let input_height = 3.min(area.height);
                 let input_area = Rect::new(area.x, area.y, area.width, input_height);
+                let catalog_refresh = self.catalog_refresh_available();
                 let rendered_input = crate::ui::pickers::render_search_input(
                     frame,
                     input_area,
                     &mut self.provider_search,
                     &self.theme,
+                    catalog_refresh,
                 );
                 self.hit_map.picker_input = Some(InputHit {
                     rect: input_area,
@@ -1250,6 +1252,7 @@ impl App {
             input_area,
             &mut self.agent_search,
             &self.theme,
+            false,
         );
         self.hit_map.picker_input = Some(InputHit {
             rect: input_area,
@@ -1325,11 +1328,13 @@ impl App {
         paint_panel(frame, area, &self.theme);
         let input_height = 3.min(area.height);
         let input_area = Rect::new(area.x, area.y, area.width, input_height);
+        let catalog_refresh = self.catalog_refresh_available();
         let rendered_input = crate::ui::pickers::render_search_input(
             frame,
             input_area,
             &mut self.model_search,
             &self.theme,
+            catalog_refresh,
         );
         self.hit_map.picker_input = Some(InputHit {
             rect: input_area,
@@ -1449,6 +1454,7 @@ impl App {
             input_area,
             &mut self.session_search,
             &self.theme,
+            false,
         );
         self.hit_map.picker_input = Some(InputHit {
             rect: input_area,

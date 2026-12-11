@@ -893,6 +893,9 @@ impl App {
     pub(super) fn variant_step_options(&self) -> Vec<Option<VariantId>> {
         self.variant_step_model
             .as_ref()
+            // A refresh can remove the model while the variant step is
+            // open. Never apply its variant to the draft's other model.
+            .filter(|model| self.draft_models().iter().any(|row| &row.model == *model))
             .map(|model| self.variants_for(model))
             .unwrap_or_default()
     }
@@ -958,14 +961,12 @@ impl App {
         match key.code {
             KeyCode::Esc => {
                 let model = self.variant_step_model.take();
-                let row = model
-                    .and_then(|model| {
-                        self.filtered_draft_models()
-                            .iter()
-                            .position(|selection| selection.model == model)
-                    })
-                    .unwrap_or(0);
-                self.picker_state.select(Some(row));
+                let row = model.and_then(|model| {
+                    self.filtered_draft_models()
+                        .iter()
+                        .position(|selection| selection.model == model)
+                });
+                self.picker_state.select(row);
                 self.model_search.focus_list();
                 self.modal = Modal::Models;
             }
@@ -1053,6 +1054,9 @@ impl App {
                 KeyCode::Esc => self.close_model_picker(),
                 KeyCode::Down | KeyCode::Tab | KeyCode::Enter if count > 0 => {
                     self.model_search.focus_list();
+                    if self.picker_state.selected().is_none() {
+                        self.picker_state.select(Some(0));
+                    }
                     self.clamp_picker_selection();
                 }
                 KeyCode::Backspace => {
@@ -1093,12 +1097,16 @@ impl App {
                 self.model_search.focus_input();
             }
             KeyCode::Up => move_picker_selection(&mut self.picker_state, count, true),
+            KeyCode::Down | KeyCode::Tab if count > 0 && self.picker_state.selected().is_none() => {
+                self.picker_state.select(Some(0));
+            }
             KeyCode::Down | KeyCode::Tab => {
                 move_picker_selection(&mut self.picker_state, count, false)
             }
             KeyCode::Enter => {
-                self.choose_picker_entry(self.picker_state.selected().unwrap_or(0))
-                    .await
+                if let Some(index) = self.picker_state.selected() {
+                    self.choose_picker_entry(index).await;
+                }
             }
             KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
                 self.model_search.reset();

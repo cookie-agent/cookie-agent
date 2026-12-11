@@ -543,6 +543,7 @@ mod tests {
         "memory.write",
         "memory.delete",
         cookie_agent_protocol::WORKSPACE_USAGE_METHOD,
+        cookie_agent_protocol::CATALOG_REFRESH_METHOD,
         "project.list",
         "project.get",
         "project.create",

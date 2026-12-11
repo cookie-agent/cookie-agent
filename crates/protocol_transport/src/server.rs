@@ -1476,6 +1476,15 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: RuntimeSnapshotGetParams,
     ) -> Result<RuntimeSnapshotResult, ServerFault>;
+    /// Refreshes the daemon's model catalog, reporting only per-source outcomes.
+    async fn refresh_model_catalog(
+        &self,
+        _params: cookie_agent_protocol::CatalogRefreshParams,
+    ) -> Result<cookie_agent_protocol::CatalogRefreshResult, ServerFault> {
+        Err(ServerFault::method_not_found(
+            cookie_agent_protocol::CATALOG_REFRESH_METHOD,
+        ))
+    }
     async fn connect_provider(
         &self,
         params: ProviderConnectParams,
@@ -2761,6 +2770,18 @@ async fn dispatch<S: ServerProtocol>(
         cookie_agent_protocol::CATALOG_GET_METHOD if has_request_id => {
             value(server.runtime_snapshot(decode_default(params)?).await?)
         }
+        cookie_agent_protocol::CATALOG_REFRESH_METHOD if has_request_id => {
+            if params.as_ref().is_some_and(|params| !params.is_object()) {
+                return Err(ServerFault::invalid_params(
+                    "params must be an empty object",
+                ));
+            }
+            value(
+                server
+                    .refresh_model_catalog(decode_default(params)?)
+                    .await?,
+            )
+        }
         cookie_agent_protocol::PROVIDER_CONNECT_METHOD if has_request_id => {
             value(server.connect_provider(decode(params)?).await?)
         }
@@ -2768,6 +2789,7 @@ async fn dispatch<S: ServerProtocol>(
             value(server.disconnect_provider(decode(params)?).await?)
         }
         cookie_agent_protocol::CATALOG_GET_METHOD
+        | cookie_agent_protocol::CATALOG_REFRESH_METHOD
         | cookie_agent_protocol::PROVIDER_CONNECT_METHOD
         | cookie_agent_protocol::PROVIDER_DISCONNECT_METHOD => Err(ServerFault::from_error(
             cookie_agent_protocol::errors::REQUEST_ID_REQUIRED

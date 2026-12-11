@@ -54,6 +54,7 @@ pub(crate) mod assets;
 pub(crate) mod attachments;
 pub(crate) mod background_tasks;
 pub(crate) mod cache_expiry;
+mod catalog_refresh;
 pub mod chatgpt;
 pub(crate) mod cron;
 pub(crate) mod machines;
@@ -1098,6 +1099,7 @@ pub(crate) struct Inner {
     pub(crate) delegation_events: Arc<DelegationEventStore>,
     pub(crate) grant_journals: GrantJournals,
     pub(crate) model_manager: Arc<ModelManager>,
+    catalog_refresh: catalog_refresh::CatalogRefresh,
     model_diagnostics: model_diagnostics::FailedRequestStore,
     published_runtime: ArcSwap<PublishedRuntime>,
     runtime_mutation: Mutex<()>,
@@ -1542,6 +1544,7 @@ impl Engine {
                 delegation_events,
                 grant_journals,
                 model_manager: options.model_manager,
+                catalog_refresh: catalog_refresh::CatalogRefresh::default(),
                 published_runtime: ArcSwap::from(published_runtime),
                 runtime_mutation: Mutex::new(()),
                 runtime_notifications,

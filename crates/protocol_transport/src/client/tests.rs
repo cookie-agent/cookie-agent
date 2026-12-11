@@ -150,6 +150,98 @@ impl MessageStream for ScriptedStream {
 }
 
 #[tokio::test]
+async fn catalog_refresh_only_sends_to_supporting_daemons() {
+    use cookie_agent_protocol::{
+        CATALOG_REFRESH_METHOD, CATALOG_REFRESH_SINCE, CatalogRefreshOutcome, CatalogRefreshResult,
+        SemVer,
+    };
+
+    async fn next_request(sent: &mut mpsc::UnboundedReceiver<MessageFrame>) -> Value {
+        request_json(
+            tokio::time::timeout(Duration::from_secs(1), sent.recv())
+                .await
+                .expect("request in time")
+                .expect("connection open"),
+        )
+    }
+
+    for (version, available) in [
+        (SemVer::new(3, 6, 0), false),
+        (CATALOG_REFRESH_SINCE, true),
+        (SemVer::new(3, 8, 0), true),
+    ] {
+        let (incoming, incoming_rx) = mpsc::unbounded_channel();
+        let (sent, mut sent_rx) = mpsc::unbounded_channel();
+        let client = Client::connect_stream(ScriptedStream {
+            incoming: incoming_rx,
+            sent,
+        });
+        assert!(!client.supports_catalog_refresh());
+        assert!(matches!(
+            client.refresh_model_catalog().await,
+            Err(ClientError::UnsupportedMethod { .. })
+        ));
+
+        let handshake = tokio::spawn({
+            let client = client.clone();
+            async move { client.handshake().await }
+        });
+        let request = next_request(&mut sent_rx).await;
+        assert_eq!(request["method"], "handshake");
+        incoming
+            .send(MessageFrame::Value(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request["id"],
+                "result": {
+                    "protocol_version": version,
+                    "engine_version": "test",
+                    "origin": "client:test-00000000000000000000000000000001",
+                },
+            })))
+            .expect("handshake response");
+        handshake.await.expect("handshake task").expect("handshake");
+        assert_eq!(client.supports_catalog_refresh(), available);
+
+        if available {
+            let refresh = tokio::spawn({
+                let client = client.clone();
+                async move { client.refresh_model_catalog().await }
+            });
+            let request = next_request(&mut sent_rx).await;
+            assert_eq!(request["method"], CATALOG_REFRESH_METHOD);
+            assert_eq!(request["params"], serde_json::json!({}));
+            incoming
+                .send(MessageFrame::Value(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request["id"],
+                    "result": {
+                        "models_dev": "changed",
+                        "chatgpt": "future_outcome",
+                        "future_source": "unchanged",
+                    },
+                })))
+                .expect("refresh response");
+            assert_eq!(
+                refresh.await.expect("refresh task").expect("refresh"),
+                CatalogRefreshResult {
+                    models_dev: CatalogRefreshOutcome::Changed,
+                    chatgpt: CatalogRefreshOutcome::Unknown,
+                }
+            );
+        } else {
+            assert!(matches!(
+                client.refresh_model_catalog().await,
+                Err(ClientError::UnsupportedMethod { .. })
+            ));
+            assert!(matches!(
+                sent_rx.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+        }
+    }
+}
+
+#[tokio::test]
 async fn goal_and_producer_calls_use_the_public_wire_contracts() {
     let session_id = SessionId::new_v7();
     let goal_id = cookie_agent_protocol::GoalId::new_v7();

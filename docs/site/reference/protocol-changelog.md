@@ -5,6 +5,13 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 3.7.0
+
+- [`catalog.refresh`](protocol.md#refreshing-the-catalog) lets owner clients
+  check models.dev and ChatGPT for updated model data. The reply contains
+  only per-source outcomes; catalog views still arrive via `catalog.get`
+  and `catalog.changed`.
+
 ## 3.6.0
 
 - [`workspace.usage`](protocol.md#workspace-usage) takes a required `days`

@@ -1305,6 +1305,11 @@ impl App {
             Modal::Sessions => self.handle_session_picker(key).await,
             Modal::Presets | Modal::AgentOptions => self.handle_selection_picker(key).await,
             Modal::Agents => self.handle_agent_picker_key(key).await,
+            Modal::Models | Modal::ConnectProviders
+                if key.code == KeyCode::F(5) && key.modifiers.is_empty() =>
+            {
+                self.request_catalog_refresh();
+            }
             Modal::Models => self.handle_model_picker_key(key).await,
             Modal::Variants => self.handle_variant_picker_key(key).await,
             Modal::ConnectProviders => self.handle_connect_provider_key(key),

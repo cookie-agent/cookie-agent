@@ -2371,6 +2371,18 @@ impl ServerProtocol for Server {
         self.engine.runtime_snapshot().map_err(protocol_fault)
     }
 
+    async fn refresh_model_catalog(
+        &self,
+        _: cookie_agent_protocol::CatalogRefreshParams,
+    ) -> Result<cookie_agent_protocol::CatalogRefreshResult> {
+        if self.guest_status.is_some() {
+            return Err(super::guest::refused(
+                cookie_agent_protocol::CATALOG_REFRESH_METHOD,
+            ));
+        }
+        Ok(self.engine.refresh_model_catalog().await)
+    }
+
     async fn connect_provider(
         &self,
         params: ProviderConnectParams,

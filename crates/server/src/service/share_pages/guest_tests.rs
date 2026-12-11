@@ -253,6 +253,18 @@ async fn a_link_set_to_watch_only_closes_its_guests_and_then_refuses_every_act()
 }
 
 #[tokio::test]
+async fn share_guests_can_read_but_cannot_refresh_the_catalog() {
+    let daemon = daemon().await;
+    for can_send in [false, true] {
+        let id = daemon.link(can_send).await;
+        let guest = daemon.guest(&id).await;
+        guest.handshake().await.expect("guest handshake");
+        guest.runtime_snapshot().await.expect("guests can read");
+        assert!(is_refused(guest.refresh_model_catalog().await));
+    }
+}
+
+#[tokio::test]
 async fn a_guest_acts_in_the_session_but_cannot_choose_its_agent_or_model() {
     let daemon = daemon().await;
     let id = daemon.link(true).await;

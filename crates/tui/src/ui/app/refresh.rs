@@ -317,6 +317,27 @@ impl App {
         true
     }
 
+    pub(super) fn catalog_refresh_available(&self) -> bool {
+        !self.reconnecting && self.client.supports_catalog_refresh()
+    }
+
+    pub(super) fn request_catalog_refresh(&mut self) {
+        if self.catalog_refresh_in_flight || !self.catalog_refresh_available() {
+            return;
+        }
+        self.catalog_refresh_in_flight = true;
+        self.status = "Refreshing model catalog…".into();
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let result = client
+                .refresh_model_catalog()
+                .await
+                .map_err(|error| error.to_string());
+            let _ = updates.send(RpcUpdate::CatalogRefreshFinished(result));
+        });
+    }
+
     pub(in crate::ui) fn request_runtime_resync(&mut self) {
         if !self.runtime_resync.start() {
             return;
@@ -349,6 +370,32 @@ impl App {
         &mut self,
         snapshot: cookie_agent_protocol::ModelCatalogView,
     ) {
+        // Keep the highlighted row, not its old index: a catalog change
+        // from any client can insert or reorder matches above it.
+        let selected = self.picker_state.selected();
+        let model = selected
+            .filter(|_| self.modal == Modal::Models)
+            .and_then(|index| {
+                self.filtered_draft_models()
+                    .into_iter()
+                    .nth(index)
+                    .map(|selection| selection.model)
+            });
+        let provider = selected
+            .filter(|_| self.modal == Modal::ConnectProviders)
+            .and_then(|index| {
+                self.filtered_providers()
+                    .get(index)
+                    .map(|row| row.id.clone())
+            });
+        let picking_new_session = self.new_session_draft.is_some();
+        let draft_model = self
+            .new_session_draft
+            .as_ref()
+            .or(self.draft.as_ref())
+            .map(|draft| &draft.model.model)
+            .filter(|model| self.model_descriptor(model).is_some())
+            .cloned();
         self.catalog_view_revision = Some(snapshot.revision);
         self.providers = snapshot.providers;
         self.models = snapshot.models;
@@ -367,10 +414,40 @@ impl App {
         self.revalidate_new_session_draft();
         if self.runtime.is_empty() && self.watching_root_session() {
             self.draft = None;
-            self.status = EMPTY_RUNTIME_GUIDANCE.into();
+            // The open pickers already explain an empty listing, and an
+            // arriving notification must not overwrite the refresh outcome.
+            if !matches!(self.modal, Modal::Models | Modal::ConnectProviders) {
+                self.status = EMPTY_RUNTIME_GUIDANCE.into();
+            }
         } else if self.draft.is_none() {
             self.draft = self.default_draft_selection();
         }
+        let draft = if picking_new_session {
+            self.new_session_draft.as_ref()
+        } else {
+            self.draft.as_ref()
+        };
+        if let (Some(previous), Some(replacement)) = (draft_model, draft.map(|d| &d.model.model))
+            && self.model_descriptor(&previous).is_none()
+            && &previous != replacement
+        {
+            self.status = format!("{previous} is no longer available · next draft: {replacement}");
+        }
+        let restored = match self.modal {
+            Modal::Models => model.and_then(|key| {
+                self.filtered_draft_models()
+                    .iter()
+                    .position(|row| row.model == key)
+            }),
+            Modal::ConnectProviders => provider.and_then(|id| {
+                self.filtered_providers()
+                    .iter()
+                    .position(|row| row.id == id)
+            }),
+            _ => return,
+        };
+        // A removed row must not silently retarget Enter to its successor.
+        self.picker_state.select(restored);
     }
 
     pub(in crate::ui) fn refresh_tree_background(&mut self) {
@@ -465,7 +542,8 @@ impl App {
             RpcUpdate::PublishDraft {
                 session_id,
                 generation,
-            } => self.finish_draft_publish(session_id, generation),
+                selection,
+            } => self.finish_draft_publish(session_id, generation, *selection),
             RpcUpdate::RetrySubscription { session_id } => self.retry_subscription(session_id),
             RpcUpdate::RuntimeResynced { result } => {
                 let again = self.runtime_resync.landed();
@@ -480,6 +558,15 @@ impl App {
                 if again {
                     self.request_runtime_resync();
                 }
+            }
+            RpcUpdate::CatalogRefreshFinished(result) => {
+                self.catalog_refresh_in_flight = false;
+                // `catalog.changed` alone replaces the listing. An unchanged
+                // refresh may publish nothing, but still answers the user.
+                self.status = match result {
+                    Ok(result) => cookie_agent_client_state::catalog_refresh_status(&result),
+                    Err(error) => format!("Model catalog refresh failed: {error}"),
+                };
             }
             RpcUpdate::HistoryPageLoaded { request, page } => {
                 self.store.apply_history_page(request, page);

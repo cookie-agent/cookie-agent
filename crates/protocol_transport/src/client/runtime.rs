@@ -1,7 +1,8 @@
 //! Protocol-10 coherent runtime and provider mutation RPCs.
 
 use cookie_agent_protocol::{
-    ProviderConnectParams, ProviderConnectResult, ProviderDisconnectParams,
+    CATALOG_REFRESH_METHOD, CATALOG_REFRESH_SINCE, CLIENT_PROTOCOL_VERSION, CatalogRefreshParams,
+    CatalogRefreshResult, ProviderConnectParams, ProviderConnectResult, ProviderDisconnectParams,
     ProviderDisconnectResult, RuntimeSnapshotGetParams, RuntimeSnapshotResult,
 };
 use serde_json::Value;
@@ -25,6 +26,26 @@ impl Client {
             &RuntimeSnapshotGetParams {},
         )
         .await
+    }
+
+    /// Whether the negotiated client protocol includes `catalog.refresh`.
+    /// This is a version check only; share guests cannot refresh the catalog.
+    #[must_use]
+    pub fn supports_catalog_refresh(&self) -> bool {
+        self.daemon_version().is_some_and(|version| {
+            version.is_compatible_with(CLIENT_PROTOCOL_VERSION) && version >= CATALOG_REFRESH_SINCE
+        })
+    }
+
+    pub async fn refresh_model_catalog(&self) -> Result<CatalogRefreshResult, ClientError> {
+        if !self.supports_catalog_refresh() {
+            return Err(ClientError::UnsupportedMethod {
+                method: CATALOG_REFRESH_METHOD,
+                since: CATALOG_REFRESH_SINCE,
+            });
+        }
+        self.call(CATALOG_REFRESH_METHOD, &CatalogRefreshParams {})
+            .await
     }
 
     pub fn connect_provider(

@@ -168,7 +168,8 @@ delegating every call to `Engine`.
   `ServerContext::client_origin` hands to every mutating method.
 - **Request dispatch.** Incoming requests are correlated by JSON-RPC id and
   dispatched to the `ServerProtocol` implementation; `catalog.get`,
-  `provider.connect`, and `provider.disconnect` additionally require a request id.
+  `catalog.refresh`, `provider.connect`, and `provider.disconnect` additionally
+  require a request ID.
 - **Notification demux.** `ServerContext::notify` queues one JSON-RPC
   notification per connection; the session loop interleaves it with incoming
   frames. The server implementation uses this for `catalog.changed`, event

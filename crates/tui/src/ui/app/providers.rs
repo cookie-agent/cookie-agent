@@ -56,6 +56,9 @@ impl App {
                 KeyCode::Esc => self.close_provider_picker(),
                 KeyCode::Down | KeyCode::Tab | KeyCode::Enter if count > 0 => {
                     self.provider_search.focus_list();
+                    if self.picker_state.selected().is_none() {
+                        self.picker_state.select(Some(0));
+                    }
                     self.clamp_picker_selection();
                 }
                 KeyCode::Backspace => {
@@ -98,12 +101,17 @@ impl App {
                 self.provider_search.focus_input();
             }
             KeyCode::Up => move_picker_selection(&mut self.picker_state, count, true),
+            KeyCode::Down | KeyCode::Tab if count > 0 && self.picker_state.selected().is_none() => {
+                self.picker_state.select(Some(0));
+            }
             KeyCode::Down | KeyCode::Tab => {
                 move_picker_selection(&mut self.picker_state, count, false)
             }
             KeyCode::BackTab => self.provider_search.focus_input(),
             KeyCode::Enter => {
-                let index = self.picker_state.selected().unwrap_or(0);
+                let Some(index) = self.picker_state.selected() else {
+                    return;
+                };
                 if let Some(provider) = self
                     .filtered_providers()
                     .get(index)

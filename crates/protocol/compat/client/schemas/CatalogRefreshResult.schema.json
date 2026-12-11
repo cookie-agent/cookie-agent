@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "CatalogRefreshOutcome": {
+      "oneOf": [
+        {
+          "const": "changed",
+          "description": "The refresh accepted new catalog data from this source.",
+          "type": "string"
+        },
+        {
+          "const": "unchanged",
+          "description": "The refresh validated this source without changing its catalog data.",
+          "type": "string"
+        },
+        {
+          "const": "skipped",
+          "description": "This source was not eligible for refresh.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "The refresh could not obtain or apply usable data from this source.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The result of an explicit catalog refresh, reported separately for each source.\nFetch and credentials diagnostics are not part of this result.",
+  "properties": {
+    "chatgpt": {
+      "$ref": "#/$defs/CatalogRefreshOutcome"
+    },
+    "models_dev": {
+      "$ref": "#/$defs/CatalogRefreshOutcome"
+    }
+  },
+  "required": [
+    "models_dev",
+    "chatgpt"
+  ],
+  "title": "CatalogRefreshResult",
+  "type": "object"
+}

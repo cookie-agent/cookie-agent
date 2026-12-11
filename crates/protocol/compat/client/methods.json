@@ -260,6 +260,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "catalog.refresh",
+      "params": "CatalogRefreshParams",
+      "params_role": "command",
+      "result": "CatalogRefreshResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "client.presence",
       "params": "ClientPresenceParams",
       "params_role": "command",

@@ -51,8 +51,8 @@ impl CatalogTransport for RunCatalogTransport {
 
 /// Whether this is a debug build under the binary's test switch
 /// (`COOKIE_AGENT_TEST_BUNDLED_CATALOG=1`), which keeps it off the network:
-/// the bundled catalog for models.dev (a daemon does not refresh it at
-/// all), and no official skills or agents unless a test serves them.
+/// the bundled catalog for models.dev (a daemon skips the scheduled
+/// refresh), and no official skills or agents unless a test serves them.
 fn test_bundled_catalog() -> bool {
     cfg!(debug_assertions)
         && matches!(
@@ -85,6 +85,7 @@ pub(super) struct Runtime {
 impl Runtime {
     pub(super) async fn stop_catalog_refresh(&mut self) {
         self.catalog_refresh_shutdown.cancel();
+        self.engine.stop_model_catalog_refresh().await;
         if let Some(task) = self.catalog_refresh_task.take() {
             let _ = task.await;
         }
@@ -218,7 +219,7 @@ pub(super) async fn compose_for_daemon(
     let mut runtime = compose_with_configuration(
         workspace,
         configuration,
-        || HttpCatalogTransport::new().context("construct fixed catalog transport"),
+        run_catalog_transport,
         CatalogManager::standard,
         ProviderStore::standard,
         data_dir,
@@ -318,17 +319,17 @@ pub(super) async fn compose_with_configuration<T: CatalogTransport + 'static>(
     )
     .await
     .context("open manifests, rehydrate project state, and reconcile engine")?;
+    engine.set_catalog_manager(catalog_manager);
     let server = Arc::new(listener.map_or_else(
         || Server::new(engine.clone()),
         |listener| listener.server(engine.clone()),
     ));
-    let catalog_refresh_shutdown = CancellationToken::new();
-    // A daemon under the test switch keeps the catalog startup served: a
-    // refresh would recompile every model, seconds of CPU in a debug build,
-    // under the lock that creating a session and submitting wait for.
+    let catalog_refresh_shutdown = engine.catalog_refresh_shutdown_token();
+    // A daemon under the test switch keeps serving the startup catalog: a
+    // scheduled refresh could spend seconds recompiling models while a
+    // test is trying to create a session or submit a prompt.
     let catalog_refresh_task = (!(listener.is_some() && test_bundled_catalog())).then(|| {
         tokio::spawn(run_catalog_refresh_loop(
-            catalog_manager,
             engine.clone(),
             catalog_refresh_shutdown.clone(),
             CATALOG_REFRESH_INTERVAL,
@@ -348,47 +349,17 @@ pub(super) async fn compose_with_configuration<T: CatalogTransport + 'static>(
     })
 }
 
-async fn run_catalog_refresh_loop<T: CatalogTransport + 'static>(
-    catalog_manager: CatalogManager<T>,
-    engine: Engine,
-    shutdown: CancellationToken,
-    cadence: Duration,
-) {
+async fn run_catalog_refresh_loop(engine: Engine, shutdown: CancellationToken, cadence: Duration) {
     // The first check runs immediately, since startup served the cache.
-    let mut first = true;
     loop {
-        if !std::mem::take(&mut first) {
-            tokio::select! {
-                () = shutdown.cancelled() => return,
-                () = tokio::time::sleep(cadence) => {}
-            }
-        }
-        let refreshed = tokio::select! {
+        tokio::select! {
+            biased;
             () = shutdown.cancelled() => return,
-            refreshed = catalog_manager.refresh() => refreshed,
-        };
-        let Ok(catalog) = refreshed else {
-            continue;
-        };
-        if !catalog_publication_changed(&engine, &catalog) {
-            continue;
+            _ = engine.refresh_model_catalog() => {}
         }
-        // Recompiling every model takes seconds in a debug build; on an
-        // async worker it would hold up every request that worker serves.
-        let refreshing = engine.clone();
-        let _ = tokio::task::spawn_blocking(move || refreshing.refresh_catalog(Arc::new(catalog)))
-            .await;
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = tokio::time::sleep(cadence) => {}
+        }
     }
-}
-
-/// Republishing recompiles every model, so it happens only when the models
-/// could differ: a new catalog revision or a change in availability. A server
-/// confirming the cached body (source `cache` becoming `network`) is not one.
-fn catalog_publication_changed(
-    engine: &Engine,
-    catalog: &cookie_agent_models::catalog::CatalogSnapshot,
-) -> bool {
-    let current = engine.current_runtime();
-    let current = current.models.catalog();
-    current.revision != catalog.revision || current.state.availability != catalog.state.availability
 }

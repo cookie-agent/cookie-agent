@@ -776,7 +776,7 @@ fn provider_step(workspace: Workspace) -> impl IntoView {
                 .into_any()
             }
         }}
-        {super::manage::connect_sheet(workspace)}
+        {super::manage::connect_sheet(workspace, false)}
     }
 }
 

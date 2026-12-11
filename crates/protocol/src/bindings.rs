@@ -470,6 +470,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(SPEECH_TRANSCRIBE_FINISH_METHOD, ToDaemon, SpeechTranscribeFinishParams => SpeechTranscribeFinishResult),
         request!(SPEECH_TRANSCRIBE_CANCEL_METHOD, ToDaemon, SpeechTranscribeCancelParams => SpeechTranscribeCancelResult),
         request!(CATALOG_GET_METHOD, ToDaemon, RuntimeSnapshotGetParams => RuntimeSnapshotResult),
+        request!(CATALOG_REFRESH_METHOD, ToDaemon, CatalogRefreshParams => CatalogRefreshResult),
         request!(PROVIDER_CONNECT_METHOD, ToDaemon, ProviderConnectParams => ProviderConnectResult),
         request!(PROVIDER_DISCONNECT_METHOD, ToDaemon, ProviderDisconnectParams => ProviderDisconnectResult),
         request!(PROVIDER_AUTH_BEGIN_METHOD, ToDaemon, ProviderAuthBeginParams => ProviderAuthBeginResult),

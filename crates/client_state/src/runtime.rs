@@ -1,11 +1,43 @@
 //! Coherent protocol-10 runtime snapshot state machine.
 
 use cookie_agent_protocol::{
-    CatalogSource, ModelCatalogView, ProviderConfigurationState, RuntimeChangedNotification,
-    ViewRevision,
+    CatalogRefreshOutcome, CatalogRefreshResult, CatalogSource, ModelCatalogView,
+    ProviderConfigurationState, RuntimeChangedNotification, ViewRevision,
 };
 
 pub const EMPTY_RUNTIME_GUIDANCE: &str = "type /connect to continue";
+
+/// A status line containing only safe, per-source refresh outcomes.
+#[must_use]
+pub fn catalog_refresh_status(result: &CatalogRefreshResult) -> String {
+    use CatalogRefreshOutcome::{Skipped, Unavailable, Unchanged};
+
+    if result.models_dev == Unchanged && matches!(result.chatgpt, Unchanged | Skipped) {
+        return "Models are up to date".into();
+    }
+
+    fn label(outcome: CatalogRefreshOutcome) -> &'static str {
+        match outcome {
+            CatalogRefreshOutcome::Changed => "updated",
+            CatalogRefreshOutcome::Unchanged => "unchanged",
+            CatalogRefreshOutcome::Skipped => "not checked",
+            CatalogRefreshOutcome::Unavailable => "unavailable",
+            CatalogRefreshOutcome::Unknown => "unknown result",
+        }
+    }
+
+    let models_dev = if result.models_dev == Unavailable {
+        "unavailable (using current catalog)"
+    } else {
+        label(result.models_dev)
+    };
+    let chatgpt = if result.chatgpt == Unavailable {
+        "unavailable (keeping any saved models)"
+    } else {
+        label(result.chatgpt)
+    };
+    format!("models.dev {models_dev}; ChatGPT {chatgpt}")
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RuntimePhase {
@@ -208,6 +240,44 @@ pub fn default_agent_id(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_refresh_status_treats_no_chatgpt_sign_in_as_normal() {
+        use CatalogRefreshOutcome::{Skipped, Unchanged};
+        let status = |chatgpt| {
+            catalog_refresh_status(&CatalogRefreshResult {
+                models_dev: Unchanged,
+                chatgpt,
+            })
+        };
+        let unchanged = status(Unchanged);
+        assert_eq!(unchanged, status(Skipped));
+        assert!(!unchanged.contains("ChatGPT"));
+    }
+
+    #[test]
+    fn catalog_refresh_status_attributes_partial_failures_to_their_sources() {
+        use CatalogRefreshOutcome::{Changed, Skipped, Unavailable};
+        let status = |models_dev, chatgpt| {
+            catalog_refresh_status(&CatalogRefreshResult {
+                models_dev,
+                chatgpt,
+            })
+        };
+        let models_failed = status(Unavailable, Changed);
+        let chatgpt_failed = status(Changed, Unavailable);
+        let both_failed = status(Unavailable, Unavailable);
+        let skipped_chatgpt = status(Unavailable, Skipped);
+        let (models_dev, chatgpt) = both_failed.split_once(';').expect("per-source statuses");
+        assert!(models_dev.contains("models.dev"));
+        assert!(chatgpt.contains("ChatGPT"));
+        assert!(models_failed.starts_with(models_dev));
+        assert!(!chatgpt_failed.starts_with(models_dev));
+        assert!(chatgpt_failed.ends_with(chatgpt));
+        assert!(!models_failed.ends_with(chatgpt));
+        assert!(skipped_chatgpt.starts_with(models_dev));
+        assert!(!skipped_chatgpt.ends_with(chatgpt));
+    }
 
     fn snapshot(with_model: bool) -> ModelCatalogView {
         let model = cookie_agent_protocol::AvailableModelDescriptor {

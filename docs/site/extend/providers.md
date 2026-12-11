@@ -33,6 +33,16 @@ any agent. Claude on Vertex AI (the
 `@ai-sdk/google-vertex/anthropic`) is unsupported: it needs the Anthropic
 Messages `rawPredict` wire, which cookie-agent does not implement.
 
+**To check for new models now**, choose **Refresh models** in the web client’s
+**Settings › Providers** or in Cookie’s model picker. In the TUI, press **F5**
+while browsing `/connect` or choosing a Cookie model in `/model`. The daemon
+checks models.dev and, if you’re signed in, your ChatGPT plan’s model list.
+You can keep using the current list during the check. A changed catalog reaches
+other connected clients too; if a source is unavailable, its saved models stay
+available. Refreshing does not sign you in, choose a different model, or restart
+the daemon. An external ACP agent supplies its own models, so its picker has no
+Cookie catalog refresh action.
+
 This is a complete `config.toml` alternative to `/connect`, with credentials
 supplied by the environment:
 

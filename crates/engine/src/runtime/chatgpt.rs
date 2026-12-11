@@ -12,16 +12,16 @@ use cookie_agent_models::chatgpt::{
     ChatGptCredentials, ChatGptError, KEEPALIVE_INTERVAL, PROVIDER_ID, REDIRECT_PATH,
 };
 use cookie_agent_protocol::{
-    ProviderAuthBeginParams, ProviderAuthBeginResult, ProviderAuthCancelParams,
-    ProviderAuthCancelResult, ProviderAuthCompleteParams, ProviderAuthCompleteResult,
-    ProviderAuthCompletedNotification, ProviderId, RuntimeChangeReason, SafeDisplayText,
-    SignInAccountDescriptor,
+    CatalogRefreshOutcome, ProviderAuthBeginParams, ProviderAuthBeginResult,
+    ProviderAuthCancelParams, ProviderAuthCancelResult, ProviderAuthCompleteParams,
+    ProviderAuthCompleteResult, ProviderAuthCompletedNotification, ProviderId, RuntimeChangeReason,
+    SafeDisplayText, SignInAccountDescriptor,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{Engine, EngineError, on_blocking_pool};
 
-/// How often the model list is fetched again and the sign-in kept alive.
+/// How often to check whether the sign-in needs to be kept alive.
 pub const CHATGPT_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// How long the daemon's own listener waits for the browser.
 const LISTENER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -148,26 +148,56 @@ impl Engine {
         Ok(())
     }
 
+    /// Maps the plan's refresh to the safe catalog outcome shared by callers.
+    pub(super) async fn refresh_chatgpt_models_outcome(&self) -> CatalogRefreshOutcome {
+        match self.refresh_chatgpt_models().await {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                eprintln!("cookie-agent: could not list the ChatGPT plan's models: {error}");
+                CatalogRefreshOutcome::Unavailable
+            }
+        }
+    }
+
     /// Fetches the signed-in plan's models and publishes the runtime they
     /// compile to. Does nothing without a usable sign-in.
-    pub async fn refresh_chatgpt_models(&self) -> Result<(), EngineError> {
+    async fn refresh_chatgpt_models(&self) -> Result<CatalogRefreshOutcome, EngineError> {
         let Some(credentials) = self.inner.model_manager.chatgpt().cloned() else {
-            return Ok(());
+            return Ok(CatalogRefreshOutcome::Skipped);
         };
-        if credentials
+        let changes = credentials.subscribe();
+        let Some(account) = credentials
             .account()
-            .is_none_or(|account| account.needs_sign_in)
-        {
-            return Ok(());
-        }
+            .filter(|account| !account.needs_sign_in)
+        else {
+            return Ok(CatalogRefreshOutcome::Skipped);
+        };
         let provider_id =
             ProviderId::new(PROVIDER_ID).map_err(|_| EngineError::RuntimeCompileFailed)?;
-        let models = match credentials.fetch_models().await {
+        let Some(fetched) = self
+            .inner
+            .catalog_refresh
+            .shutdown
+            .run_until_cancelled(credentials.fetch_models())
+            .await
+        else {
+            return Ok(CatalogRefreshOutcome::Unavailable);
+        };
+        let models = match fetched {
             Ok(models) => models,
             // A sign-in that broke while listing is published as such.
             Err(ChatGptError::SignInRequired) => {
                 self.publish_chatgpt_account().await;
-                return Ok(());
+                return Ok(
+                    if credentials
+                        .account()
+                        .is_none_or(|current| current.subject != account.subject)
+                    {
+                        CatalogRefreshOutcome::Skipped
+                    } else {
+                        CatalogRefreshOutcome::Unavailable
+                    },
+                );
             }
             Err(error) => return Err(sign_in_error(&provider_id, error)),
         };
@@ -178,6 +208,14 @@ impl Engine {
                 .runtime_mutation
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Never publish a list for an account that signed out or was
+            // replaced while the request was on the wire.
+            if changes.has_changed().unwrap_or(true)
+                || models.subject != account.subject
+                || !credentials.is_signed_in_as(&models.subject)
+            {
+                return Ok(CatalogRefreshOutcome::Skipped);
+            }
             let previous = engine.current_runtime();
             let replaced =
                 engine
@@ -197,8 +235,10 @@ impl Engine {
                     })?;
             if let Some((_, publication)) = replaced {
                 engine.publish(publication);
+                Ok(CatalogRefreshOutcome::Changed)
+            } else {
+                Ok(CatalogRefreshOutcome::Unchanged)
             }
-            Ok(())
         })
         .await
     }
@@ -238,8 +278,9 @@ impl Engine {
         }
     }
 
-    /// Keeps the sign-in alive, refreshes the model list hourly, and
-    /// publishes the account's state whenever it changes, until `shutdown`.
+    /// Keeps the sign-in alive and publishes the account's state whenever
+    /// it changes, until `shutdown`. The daemon schedules the model-list
+    /// refresh alongside models.dev through `refresh_model_catalog`.
     pub async fn run_chatgpt_maintenance(
         self,
         shutdown: tokio_util::sync::CancellationToken,
@@ -262,9 +303,6 @@ impl Engine {
                 _ = tick.tick() => {
                     if let Err(error) = credentials.keep_alive(KEEPALIVE_INTERVAL).await {
                         eprintln!("cookie-agent: could not keep the ChatGPT sign-in alive: {error}");
-                    }
-                    if let Err(error) = self.refresh_chatgpt_models().await {
-                        eprintln!("cookie-agent: could not list the ChatGPT plan's models: {error}");
                     }
                 }
             }

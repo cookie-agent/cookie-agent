@@ -4,6 +4,7 @@
 //! [`super::agents`], and `/memory` [`super::memory`].
 
 use cookie_agent_client_state::{
+    catalog_refresh_status,
     mcp::{
         McpFields, McpTransport, PersistChoice, StateTone, edit_refusal, runtime_label, scope_note,
         server_definition_display, server_message, server_state_label, server_tone,
@@ -19,7 +20,7 @@ use cookie_agent_client_state::{
     runtimes::{RuntimeChoice, attach_parameters, runtime_choices, status_label},
 };
 use cookie_agent_protocol::{
-    McpServerInfo, McpServerState, ProviderDescriptor, RuntimeInstanceStatus,
+    CatalogRefreshOutcome, McpServerInfo, McpServerState, ProviderDescriptor, RuntimeInstanceStatus,
 };
 use leptos::prelude::*;
 use wasm_bindgen::JsCast as _;
@@ -30,7 +31,7 @@ use super::{
 use crate::{
     browser,
     icons::Glyph,
-    workspace::{RUNTIMES_POLL, Workspace},
+    workspace::{CatalogRefresh, RUNTIMES_POLL, Workspace},
 };
 
 pub(super) const FIELD: &str = "min-h-11 w-full rounded-lg bg-surface px-3 font-mono text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] transition-shadow placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none lg:min-h-9";
@@ -1035,7 +1036,72 @@ pub(crate) fn mcp_form(
 
 // ---- /connect --------------------------------------------------------------
 
-pub fn connect_sheet(workspace: Workspace) -> impl IntoView {
+/// The same page-wide request from Settings and the Cookie model menu.
+pub(super) fn refresh_models(workspace: Workspace, alongside: Option<AnyView>) -> impl IntoView {
+    let in_menu = alongside.is_some();
+    let pending = move || {
+        workspace
+            .catalog_refresh
+            .with(|state| matches!(state, CatalogRefresh::Pending))
+    };
+    let status = Memo::new(move |_| {
+        workspace.catalog_refresh.with(|state| match state {
+            CatalogRefresh::Idle => ("idle", String::new(), NOTE),
+            CatalogRefresh::Pending => ("pending", "Refreshing models…".into(), NOTE),
+            CatalogRefresh::Finished(Ok(result)) => {
+                let unavailable = result.models_dev == CatalogRefreshOutcome::Unavailable
+                    || result.chatgpt == CatalogRefreshOutcome::Unavailable;
+                (
+                    if unavailable {
+                        "unavailable"
+                    } else {
+                        "finished"
+                    },
+                    catalog_refresh_status(result),
+                    if unavailable { WARNING } else { NOTE },
+                )
+            }
+            CatalogRefresh::Finished(Err(error)) => {
+                ("failed", format!("Model refresh failed: {error}"), WARNING)
+            }
+        })
+    });
+    view! {
+        <div class="flex flex-col items-start gap-1">
+            <div class="flex w-full items-start">
+                {alongside}
+                <Show when=move || workspace.supports_catalog_refresh.get()>
+                    // aria-disabled keeps the button focused while the request runs.
+                    <button
+                        type="button"
+                        class=if in_menu { format!("{ICON_BUTTON} mr-1 gap-1 px-2 text-xs font-medium") } else { PRIMARY.into() }
+                        class:cursor-progress=pending
+                        aria-disabled=move || pending().to_string()
+                        aria-label="Refresh models"
+                        title="Refresh models"
+                        data-refresh-models
+                        on:click=move |_| workspace.refresh_model_catalog()
+                    >
+                        <span class=move || if pending() { "animate-spin motion-reduce:animate-none" } else { "" }>
+                            <Glyph icon=icondata::LuRefreshCw />
+                        </span>
+                        <span class=in_menu.then_some("max-sm:sr-only")>"Refresh models"</span>
+                    </button>
+                </Show>
+            </div>
+            <Show when=move || workspace.supports_catalog_refresh.get()>
+                <p role="status" aria-atomic="true"
+                    data-refresh-status=move || status.with(|(state, _, _)| *state)
+                    class=move || status.with(|(_, _, class)| *class)
+                >
+                    {move || status.with(|(_, text, _)| text.clone())}
+                </p>
+            </Show>
+        </div>
+    }
+}
+
+pub fn connect_sheet(workspace: Workspace, refresh: bool) -> impl IntoView {
     let search = RwSignal::new(String::new());
     let open = RwSignal::new(None::<ProviderDescriptor>);
     let confirm_disconnect = RwSignal::new(false);
@@ -1043,6 +1109,7 @@ pub fn connect_sheet(workspace: Workspace) -> impl IntoView {
         {move || match open.get() {
             Some(provider) => provider_view(workspace, provider, open, confirm_disconnect).into_any(),
             None => view! {
+                {refresh.then(|| refresh_models(workspace, None))}
                 <input
                     type="search"
                     id="provider-search"

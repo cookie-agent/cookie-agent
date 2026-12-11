@@ -3127,3 +3127,5 @@ async fn session_pin_set_checks_its_ids_and_skips_unknown_sessions() {
         "{skipped}"
     );
 }
+
+mod catalog_refresh;

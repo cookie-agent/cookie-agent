@@ -1080,6 +1080,16 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::RuntimeSnapshotResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn refresh_model_catalog(
+        &self,
+        _: cookie_agent_protocol::CatalogRefreshParams,
+    ) -> Result<cookie_agent_protocol::CatalogRefreshResult, ServerFault> {
+        use cookie_agent_protocol::{CatalogRefreshOutcome, CatalogRefreshResult};
+        Ok(CatalogRefreshResult {
+            models_dev: CatalogRefreshOutcome::Unchanged,
+            chatgpt: CatalogRefreshOutcome::Skipped,
+        })
+    }
     async fn connect_provider(
         &self,
         _: cookie_agent_protocol::ProviderConnectParams,
@@ -1208,6 +1218,41 @@ async fn an_unauthenticated_connection_may_only_handshake_with_the_token() {
     );
     connection.send(4, "session.list", json!({}));
     assert_eq!(connection.next().await["result"]["sessions"], json!([]));
+}
+
+#[tokio::test]
+async fn catalog_refresh_requires_a_request_id_and_empty_params() {
+    use cookie_agent_protocol::CATALOG_REFRESH_METHOD;
+
+    let mut connection = Connection::open(Arc::new(StubServer::default())).await;
+    for params in [json!({ "force": true }), json!([])] {
+        connection.send(1, CATALOG_REFRESH_METHOD, params);
+        assert_eq!(
+            connection.next().await["error"]["code"],
+            cookie_agent_protocol::errors::INVALID_PARAMS,
+        );
+    }
+    connection.send(2, CATALOG_REFRESH_METHOD, json!({}));
+    assert_eq!(
+        connection.next().await["result"],
+        json!({ "models_dev": "unchanged", "chatgpt": "skipped" }),
+    );
+
+    let (outbound, _) = mpsc::channel(1);
+    let context = ServerContext::new(outbound, CancellationToken::new(), None);
+    let failure = dispatch(
+        &StubServer::default(),
+        CATALOG_REFRESH_METHOD,
+        Some(json!({})),
+        &context,
+        false,
+    )
+    .await
+    .expect_err("notification must not trigger a refresh");
+    assert_eq!(
+        failure.data.expect("fault data")["code"],
+        "request_id_required"
+    );
 }
 
 #[tokio::test]

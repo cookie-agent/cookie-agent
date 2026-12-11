@@ -736,7 +736,7 @@ impl App {
         if self.new_session_draft.is_some() {
             return;
         }
-        let Some(session_id) = self.selected else {
+        let (Some(session_id), Some(selection)) = (self.selected, self.draft.clone()) else {
             return;
         };
         let generation = self.draft_publish.schedule();
@@ -746,17 +746,25 @@ impl App {
             let _ = updates.send(RpcUpdate::PublishDraft {
                 session_id,
                 generation,
+                selection: Box::new(selection),
             });
         });
     }
 
-    pub(super) fn finish_draft_publish(&mut self, session_id: SessionId, generation: u64) {
-        if !self.draft_publish.is_current(generation) || self.selected != Some(session_id) {
+    pub(super) fn finish_draft_publish(
+        &mut self,
+        session_id: SessionId,
+        generation: u64,
+        selection: RunSelection,
+    ) {
+        // Catalog revalidation can replace an invalid local draft without
+        // a user pick. Never publish its fallback on behalf of the old pick.
+        if !self.draft_publish.is_current(generation)
+            || self.selected != Some(session_id)
+            || self.draft.as_ref() != Some(&selection)
+        {
             return;
         }
-        let Some(selection) = self.draft.clone() else {
-            return;
-        };
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {

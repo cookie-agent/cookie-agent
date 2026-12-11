@@ -5651,24 +5651,12 @@ fn acp_models_sheet(workspace: Workspace) -> impl IntoView {
                     option
                         .values
                         .iter()
-                        .map(|value| {
-                            let (option_id, value_id) = (option.id.clone(), value.value.clone());
-                            let label = format!("{}: {}", option.name, value.name);
-                            model_menu::MenuModel {
-                                id: value.value.clone(),
-                                name: value.name.clone(),
-                                provider: String::new(),
-                                description: value.description.clone(),
-                                chosen: value.value == option.current_value,
-                                pick: Callback::new(move |()| {
-                                    workspace.choose_agent_option(
-                                        option_id.clone(),
-                                        value_id.clone(),
-                                        label.clone(),
-                                    );
-                                    workspace.panel.set(None);
-                                }),
-                            }
+                        .map(|value| model_menu::MenuModel {
+                            id: value.value.clone(),
+                            name: value.name.clone(),
+                            provider: String::new(),
+                            description: value.description.clone(),
+                            chosen: value.value == option.current_value,
                         })
                         .collect()
                 })
@@ -5712,7 +5700,20 @@ fn acp_models_sheet(workspace: Workspace) -> impl IntoView {
                 {efforts}
             }
             .into_any();
-            model_menu::model_menu(workspace, rows, true, Some(foot)).into_any()
+            let pick = Callback::new(move |id: String| {
+                if let Some(option) = &model
+                    && let Some(value) = option.values.iter().find(|value| value.value == id)
+                {
+                    workspace.choose_agent_option(
+                        option.id.clone(),
+                        id,
+                        format!("{}: {}", option.name, value.name),
+                    );
+                    workspace.panel.set(None);
+                }
+            });
+            model_menu::model_menu(workspace, Signal::stored(rows), pick, true, Some(foot))
+                .into_any()
         },
     )
 }
@@ -5947,89 +5948,104 @@ fn edit_providers_link(workspace: Workspace, pinned: bool) -> impl IntoView {
 
 fn models_sheet(workspace: Workspace) -> impl IntoView {
     built_on(
-        move || (workspace.draft_is_acp(), workspace.models()),
-        move || models_sheet_rows(workspace),
+        move || workspace.draft_is_acp(),
+        move || {
+            if workspace.draft_is_acp() {
+                acp_models_sheet(workspace).into_any()
+            } else {
+                cookie_models_sheet(workspace).into_any()
+            }
+        },
     )
 }
 
-fn models_sheet_rows(workspace: Workspace) -> impl IntoView {
-    if workspace.draft_is_acp() {
-        return acp_models_sheet(workspace).into_any();
-    }
-    let current = workspace.draft.get_untracked().map(|draft| draft.model);
-    let models = workspace.models();
-    if models.is_empty() {
-        return empty_state(
-            icondata::LuCpu,
-            "No model is available. Connect a provider in Settings › Providers.",
-        )
-        .into_any();
-    }
-    // The level the current selection runs: its variant, else its model's
-    // default.
-    let current_level = current.as_ref().and_then(|current| {
-        current
-            .variant
-            .as_ref()
-            .map(ToString::to_string)
-            .or_else(|| {
+fn cookie_models_sheet(workspace: Workspace) -> impl IntoView {
+    let current = Memo::new(move |_| {
+        workspace
+            .draft
+            .with(|draft| draft.as_ref().map(|draft| draft.model.clone()))
+    });
+    let models = Memo::new(move |_| workspace.models());
+    let current_model = Memo::new(move |_| {
+        current.with(|current| {
+            let current = current.as_ref()?;
+            models.with(|models| {
                 models
                     .iter()
                     .find(|model| model.key == current.model)
-                    .and_then(|model| model.default_variant.as_ref().map(ToString::to_string))
+                    .cloned()
             })
-    });
-    let rows = models
-        .iter()
-        .map(|model| {
-            let key = model.key.clone();
-            let chosen = current.as_ref().is_some_and(|current| current.model == key);
-            // Another model keeps the level when it offers it, else takes
-            // its own default (docs/site/specs/web-polish.md, section 6).
-            let selection = ModelSelection {
-                model: key.clone(),
-                variant: cookie_agent_client_state::effort::native(model)
-                    .carried(current_level.as_deref())
-                    .and_then(|id| cookie_agent_protocol::VariantId::new(id).ok()),
-            };
-            model_menu::MenuModel {
-                id: key.to_string(),
-                name: model.display_name.to_string(),
-                provider: key.provider_id().to_string(),
-                description: None,
-                chosen,
-                pick: Callback::new(move |()| {
-                    workspace.pick_model(selection.clone());
-                    workspace.panel.set(None);
-                }),
-            }
         })
-        .collect();
-    // The current model's levels, pinned at the foot.
-    let foot = current.and_then(|current| {
-        let model = models.iter().find(|model| model.key == current.model)?;
-        let levels = cookie_agent_client_state::effort::native(model);
+    });
+    // The current level is the selected variant, or the model's default.
+    let current_level = Memo::new(move |_| {
+        current
+            .with(|current| current.as_ref().and_then(|current| current.variant.clone()))
+            .or_else(|| {
+                current_model.with(|model| {
+                    model
+                        .as_ref()
+                        .and_then(|model| model.default_variant.clone())
+                })
+            })
+            .map(|id| id.to_string())
+    });
+    let rows = Memo::new(move |_| {
+        let current = current.get();
+        models.with(|models| {
+            models
+                .iter()
+                .map(|model| model_menu::MenuModel {
+                    id: model.key.to_string(),
+                    name: model.display_name.to_string(),
+                    provider: model.key.provider_id().to_string(),
+                    description: None,
+                    chosen: current
+                        .as_ref()
+                        .is_some_and(|current| current.model == model.key),
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+    let pick = Callback::new(move |id: String| {
+        let selection = models.with_untracked(|models| {
+            let key = id.parse::<cookie_agent_protocol::ModelKey>().ok()?;
+            let model = models.iter().find(|model| model.key == key)?;
+            // Keep the current level when offered, else take the new default.
+            Some(ModelSelection {
+                model: key,
+                variant: cookie_agent_client_state::effort::native(model)
+                    .carried(current_level.get_untracked().as_deref())
+                    .and_then(|id| cookie_agent_protocol::VariantId::new(id).ok()),
+            })
+        });
+        if let Some(selection) = selection {
+            workspace.pick_model(selection);
+            workspace.panel.set(None);
+        }
+    });
+    let effort = move || {
+        let model = current_model.get()?;
+        let levels = cookie_agent_client_state::effort::native(&model);
         if levels.form() == cookie_agent_client_state::effort::Form::Hidden {
             return None;
         }
         let on_choose = Callback::new(move |id: String| {
             if let Ok(variant) = cookie_agent_protocol::VariantId::new(id) {
                 workspace.pick_model(ModelSelection {
-                    model: current.model.clone(),
+                    model: model.key.clone(),
                     variant: Some(variant),
                 });
             }
         });
-        Some(
-            view! {
-                <div class="px-1 pt-1">
-                    <effort::EffortControl levels current=current_level.clone() on_choose large=workspace.narrow.get_untracked() />
-                </div>
-            }
-            .into_any(),
-        )
-    });
-    model_menu::model_menu(workspace, rows, false, foot).into_any()
+        Some(view! {
+            <div class="px-1 pt-1">
+                <effort::EffortControl levels current=current_level.get() on_choose large=workspace.narrow.get_untracked() />
+            </div>
+        })
+    };
+    let foot = view! { {effort} }.into_any();
+    model_menu::model_menu(workspace, rows.into(), pick, false, Some(foot))
 }
 
 /// The presets to start the session with, built again as they change.

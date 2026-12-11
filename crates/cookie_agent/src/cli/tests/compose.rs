@@ -138,7 +138,7 @@ async fn hourly_catalog_refresh_skips_noops_publishes_fallback_once_and_cancels(
     );
 
     tokio::time::advance(CATALOG_REFRESH_INTERVAL).await;
-    tokio::task::yield_now().await;
+    catalog_refresh_settled().await;
     assert_eq!(fetches.load(Ordering::SeqCst), 2);
     assert!(matches!(
         changes.try_recv(),
@@ -164,7 +164,7 @@ async fn hourly_catalog_refresh_skips_noops_publishes_fallback_once_and_cancels(
     catalog_refresh_settled().await;
 
     tokio::time::advance(CATALOG_REFRESH_INTERVAL).await;
-    tokio::task::yield_now().await;
+    catalog_refresh_settled().await;
     assert!(matches!(
         changes.try_recv(),
         Err(tokio::sync::broadcast::error::TryRecvError::Empty)
@@ -176,4 +176,155 @@ async fn hourly_catalog_refresh_skips_noops_publishes_fallback_once_and_cancels(
     assert_eq!(fetches.load(Ordering::SeqCst), before_shutdown);
     runtime.server.shutdown();
     runtime.engine.shutdown().await;
+}
+
+/// Holds the daemon's startup refresh on the wire until both manual callers
+/// are waiting for it, then provides an identical 200 and a transport error.
+#[derive(Default)]
+struct CatalogGate {
+    fetches: AtomicUsize,
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    exited: tokio::sync::Notify,
+}
+
+struct GatedCatalog(Arc<CatalogGate>);
+
+struct NotifyOnDrop<'a>(&'a tokio::sync::Notify);
+
+impl Drop for NotifyOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+impl CatalogTransport for GatedCatalog {
+    fn fetch(&self, _: Option<String>) -> cookie_agent_models::catalog::CatalogTransportFuture<'_> {
+        Box::pin(async move {
+            use cookie_agent_models::catalog::{CatalogTransportError, CatalogTransportResponse};
+
+            let check = self.0.fetches.fetch_add(1, Ordering::SeqCst);
+            if check == 0 {
+                let _exited = NotifyOnDrop(&self.0.exited);
+                self.0.entered.notify_one();
+                self.0.release.notified().await;
+            }
+            if check < 2 {
+                Ok(CatalogTransportResponse::from_bytes(
+                    200,
+                    unsupported_catalog().as_ref().clone(),
+                ))
+            } else {
+                Err(CatalogTransportError::RequestFailed)
+            }
+        })
+    }
+}
+
+async fn compose_with_blocked_startup_catalog(root: &Path, gate: &Arc<CatalogGate>) -> Runtime {
+    private_directory(root);
+    let workspace = root.join("workspace");
+    let cache_anchor = root.join("cache-anchor");
+    write_empty_config(&workspace);
+    private_directory(&cache_anchor);
+    let runtime = compose_isolated(
+        &workspace,
+        || Ok(GatedCatalog(Arc::clone(gate))),
+        |transport| CatalogManager::in_directory(transport, &cache_anchor, "catalog"),
+        || ProviderStore::open(root.join("providers")),
+        || Ok(root.join("data")),
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), gate.entered.notified())
+        .await
+        .expect("scheduled startup refresh to reach the fake catalog");
+    runtime
+}
+
+#[tokio::test]
+async fn manual_and_scheduled_catalog_refresh_share_the_in_flight_check() {
+    use cookie_agent_protocol::CatalogRefreshOutcome::{Changed, Skipped, Unavailable, Unchanged};
+
+    let temporary = tempfile::tempdir().unwrap();
+    let gate = Arc::new(CatalogGate::default());
+    let mut runtime = compose_with_blocked_startup_catalog(temporary.path(), &gate).await;
+    let mut changes = runtime.engine.subscribe_runtime_changes();
+    let engine = runtime.engine.clone();
+    let mut first = std::pin::pin!(engine.refresh_model_catalog());
+    let mut second = std::pin::pin!(engine.refresh_model_catalog());
+    tokio::select! {
+        biased;
+        result = &mut first => panic!("refresh returned before the response: {result:?}"),
+        result = &mut second => panic!("refresh returned before the response: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    gate.release.notify_one();
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!(first, second);
+    assert_eq!(first.models_dev, Changed);
+    assert_eq!(first.chatgpt, Skipped);
+    assert_eq!(gate.fetches.load(Ordering::SeqCst), 1);
+    let changed = changes.try_recv().unwrap();
+    assert_eq!(
+        changed.reasons,
+        vec![cookie_agent_protocol::RuntimeChangeReason::CatalogRefreshed]
+    );
+
+    let catalog_revision = engine.current_runtime().models.catalog().revision.clone();
+    assert_eq!(engine.refresh_model_catalog().await.models_dev, Unchanged);
+    assert_eq!(gate.fetches.load(Ordering::SeqCst), 2);
+    assert!(matches!(
+        changes.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
+
+    let failed = engine.refresh_model_catalog().await;
+    assert_eq!(failed.models_dev, Unavailable);
+    assert_eq!(failed.chatgpt, Skipped);
+    assert_eq!(gate.fetches.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        engine.current_runtime().models.catalog().revision,
+        catalog_revision
+    );
+    let fallback = changes.try_recv().unwrap();
+    assert_eq!(
+        fallback.reasons,
+        vec![cookie_agent_protocol::RuntimeChangeReason::CatalogFallback]
+    );
+    runtime.stop_catalog_refresh().await;
+    runtime.server.shutdown();
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn catalog_refresh_shutdown_cancels_the_shared_fetch_and_does_not_publish() {
+    use cookie_agent_protocol::CatalogRefreshOutcome::Unavailable;
+
+    let temporary = tempfile::tempdir().unwrap();
+    let gate = Arc::new(CatalogGate::default());
+    let mut runtime = compose_with_blocked_startup_catalog(temporary.path(), &gate).await;
+    let mut changes = runtime.engine.subscribe_runtime_changes();
+    let engine = runtime.engine.clone();
+    let mut manual = std::pin::pin!(engine.refresh_model_catalog());
+    tokio::select! {
+        biased;
+        result = &mut manual => panic!("refresh returned before shutdown: {result:?}"),
+        () = std::future::ready(()) => {}
+    }
+    tokio::time::timeout(Duration::from_secs(30), runtime.stop_catalog_refresh())
+        .await
+        .expect("shutdown to cancel the gated fetch without a response");
+    tokio::time::timeout(Duration::from_secs(1), gate.exited.notified())
+        .await
+        .expect("the gated fetch future to have been dropped");
+    assert_eq!(manual.await.models_dev, Unavailable);
+    assert_eq!(engine.refresh_model_catalog().await.models_dev, Unavailable);
+    assert_eq!(gate.fetches.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        changes.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
+    runtime.server.shutdown();
+    engine.shutdown().await;
 }

@@ -257,6 +257,12 @@ pub enum ClientError {
     /// no HTTP status for that: it sees only this, with `code` 1006.
     #[error("{}", refused_before_handshake(*.code, .reason))]
     ConnectionRefusedBeforeHandshake { code: u16, reason: String },
+    /// A typed request needs a newer version than the handshake negotiated.
+    #[error("{method} requires client protocol {since} or later in the same major")]
+    UnsupportedMethod {
+        method: &'static str,
+        since: cookie_agent_protocol::SemVer,
+    },
     #[error("a subscription replay is already in progress")]
     ReplayInProgress,
     #[error("subscription replay response timed out")]

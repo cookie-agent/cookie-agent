@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.6.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `3.7.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.6.0",
+    "protocol_version": "3.7.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.6.0", "engine_version": "0.3.0",
+{ "protocol_version": "3.7.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -237,6 +237,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 |---|---|---|
 | `handshake` | `protocol_version`, `client` identity, optional `token` | The daemon's `protocol_version` and `engine_version`, the connection's event `origin`, and `machine` when the daemon has one (see [Handshake and authentication](#handshake-and-authentication)) |
 | `catalog.get` | Empty object | The daemon's current [catalog view](#the-catalog-view) |
+| `catalog.refresh` | Empty object (since 3.7.0; not available to share guests) | One outcome per source (see [Refreshing the catalog](#refreshing-the-catalog)) |
 | `provider.connect` | Provider, the `expected_revision` of the catalog view, setup/auth values, client ID | Durable connection, effective auth, the new catalog view, replay state |
 | `provider.disconnect` | Provider, the `expected_revision` of the catalog view, expected connection generation, client ID | Disconnect receipt (ID and time), effective auth, the new catalog view, replay state |
 | `provider.auth.begin` | `provider_id`, one of its `sign_in_methods` as `method`, and `redirect_uri`: `http://127.0.0.1:<port><redirect_path>` the client catches or the user pastes back, or null for the daemon to catch it on its own machine (since 1.49.0; see [Provider sign-in](#provider-sign-in)) | `authorization_url` to open in a browser and the `redirect_uri` the sign-in uses |
@@ -1692,6 +1693,32 @@ revokes the sign-in. Every failure is `provider_sign_in_rejected`, whose
 `invalid_redirect_uri`, `invalid_callback`, `sign_in_required`,
 `sign_in_failed`, `sign_in_unsupported`, `sign_in_method_unknown`, or
 `sign_in_method_not_connectable`.
+
+### Refreshing the catalog
+
+`catalog.refresh` asks the daemon to check models.dev and, when there is a
+usable ChatGPT sign-in, the ChatGPT model list. It requires a JSON-RPC
+request ID and takes no arguments. Only owner connections may call it;
+share guests can still read `catalog.get`. Clients on older daemons keep
+reading the catalog without offering a refresh.
+
+The reply reports each source separately, for example:
+
+```json
+{ "models_dev": "unchanged", "chatgpt": "skipped" }
+```
+
+| Outcome | Meaning |
+| --- | --- |
+| `changed` | The daemon accepted new catalog data from this source. |
+| `unchanged` | The source was checked and its catalog data did not change. |
+| `skipped` | The source was not eligible for refresh, for example when ChatGPT is not signed in. |
+| `unavailable` | The daemon could not obtain or apply usable catalog data from the source. |
+
+A source failure does not make the whole RPC fail. The reply contains no
+upstream errors, credentials, or snapshot. Continue to read the model view
+through `catalog.get` and the `catalog.changed` stream: the daemon publishes
+view changes there, including availability changes with unchanged catalog data.
 
 ### The catalog view
 

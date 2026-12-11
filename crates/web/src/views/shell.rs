@@ -290,7 +290,7 @@ fn settings_page(workspace: Workspace, connection: Connection) -> impl IntoView 
                         <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3">
                             {match section {
                                 SettingsSection::Configuration => config_sheet(workspace).into_any(),
-                                SettingsSection::Providers => connect_sheet(workspace).into_any(),
+                                SettingsSection::Providers => connect_sheet(workspace, true).into_any(),
                                 SettingsSection::Plugins => plugins_sheet(workspace).into_any(),
                                 SettingsSection::Notifications => super::notifications::notifications_section(workspace, connection).into_any(),
                                 SettingsSection::Display => display_section(workspace).into_any(),

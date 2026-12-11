@@ -40,7 +40,7 @@ use cookie_agent_protocol::{
 use cookie_agent_protocol_transport::ClientDelivery;
 use leptos::{prelude::*, task::spawn_local};
 
-use super::{Panel, Workspace};
+use super::{CatalogRefresh, Panel, Workspace};
 use crate::{
     layout::{SettingsSection, View},
     machines::{SshTemplate, has_template},
@@ -878,6 +878,31 @@ impl Workspace {
     }
 
     // ---- /connect ---------------------------------------------------------
+
+    /// Requests a daemon-wide refresh once, even if the user moves between
+    /// Settings and the model menu while the request is in flight.
+    pub(crate) fn refresh_model_catalog(self) {
+        if !self.supports_catalog_refresh.get_untracked()
+            || self
+                .catalog_refresh
+                .with_untracked(|state| matches!(state, CatalogRefresh::Pending))
+        {
+            return;
+        }
+        let Some(client) = self.client() else {
+            return;
+        };
+        let connection = self.connection.get_value();
+        self.catalog_refresh.set(CatalogRefresh::Pending);
+        spawn_local(async move {
+            let result = client.refresh_model_catalog().await;
+            if self.is_current(connection) {
+                self.catalog_refresh.set(CatalogRefresh::Finished(
+                    result.map_err(|error| crate::errors::describe(&error)),
+                ));
+            }
+        });
+    }
 
     /// The providers the catalog lists.
     pub fn providers(self) -> Vec<ProviderDescriptor> {

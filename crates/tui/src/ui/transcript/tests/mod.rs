@@ -7,6 +7,7 @@ mod approvals;
 mod assistant;
 mod attachments;
 mod attempts;
+mod catalog_refresh;
 mod chrome;
 mod commands;
 mod config_panel;

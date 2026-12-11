@@ -162,6 +162,15 @@ pub struct UsageView {
     pub tree: Result<(UsageRollup, u64), String>,
 }
 
+/// The result of a manual refresh on this page. The catalog itself continues
+/// to follow daemon notifications, including refreshes started elsewhere.
+#[derive(Clone)]
+pub(crate) enum CatalogRefresh {
+    Idle,
+    Pending,
+    Finished(Result<cookie_agent_protocol::CatalogRefreshResult, String>),
+}
+
 /// A waiting producer message opened whole from the queue box
 /// ([`Panel::QueueItem`]): its row's text until `session.queue.read`
 /// answers, then the message's title and body.
@@ -487,6 +496,8 @@ pub struct Workspace {
     /// A callback to finish once the page is connected: the server, the
     /// address, and the sign-in's state.
     sign_in_waiting: StoredValue<Option<(String, String, Option<String>)>>,
+    pub(crate) supports_catalog_refresh: RwSignal<bool>,
+    pub(crate) catalog_refresh: RwSignal<CatalogRefresh>,
     pub provider_operations: RwSignal<
         HashMap<
             cookie_agent_protocol::ProviderId,
@@ -903,6 +914,8 @@ impl Workspace {
             sign_ins: RwSignal::new(crate::oauth::waiting()),
             sign_in_outcome: RwSignal::new(None),
             sign_in_waiting: StoredValue::new(None),
+            supports_catalog_refresh: RwSignal::new(false),
+            catalog_refresh: RwSignal::new(CatalogRefresh::Idle),
             provider_operations: RwSignal::new(HashMap::new()),
             config: RwSignal::new(None),
             config_drafts: RwSignal::new(HashMap::new()),
@@ -1102,6 +1115,9 @@ impl Workspace {
                     .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
                     .is_some_and(|minor| minor >= 3)
             }));
+        self.supports_catalog_refresh
+            .set(full && client.supports_catalog_refresh());
+        self.catalog_refresh.set(CatalogRefresh::Idle);
         self.client.set_value(Some(client));
         self.refresh_config_status();
         self.refresh_shares();

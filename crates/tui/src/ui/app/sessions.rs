@@ -606,14 +606,16 @@ impl App {
         }
     }
 
+    /// A catalog picker may deliberately have no selection after a row
+    /// disappears; rendering must not highlight a replacement on its own.
     pub(super) fn clamp_picker_selection(&mut self) {
         let count = self.picker_entry_count();
         if count == 0 {
             self.picker_state.select(None);
-        } else {
-            self.picker_state.select(Some(
-                self.picker_state.selected().unwrap_or(0).min(count - 1),
-            ));
+        } else if let Some(selected) = self.picker_state.selected() {
+            self.picker_state.select(Some(selected.min(count - 1)));
+        } else if !matches!(self.modal, Modal::Models | Modal::ConnectProviders) {
+            self.picker_state.select(Some(0));
         }
     }
 

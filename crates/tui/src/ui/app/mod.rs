@@ -871,6 +871,8 @@ pub struct App {
     /// revision chain: another such notification while it is on its way
     /// may be newer than what it read, so it reads once more.
     pub(super) runtime_resync: ListingRefresh,
+    /// A user-requested `catalog.refresh` whose outcome has not landed yet.
+    pub(super) catalog_refresh_in_flight: bool,
     /// `runtime.list` read for the runtimes' homes alone.
     pub(super) runtime_homes_refresh: ListingRefresh,
     /// Redials the daemon when its connection drops (`cookie attach`);
@@ -1189,6 +1191,7 @@ pub(in crate::ui) enum RpcUpdate {
     PublishDraft {
         session_id: SessionId,
         generation: u64,
+        selection: Box<RunSelection>,
     },
     /// Subscribe a session afresh once its recovery gave up.
     RetrySubscription {
@@ -1275,6 +1278,7 @@ pub(in crate::ui) enum RpcUpdate {
     RuntimeResynced {
         result: Result<Box<cookie_agent_protocol::ModelCatalogView>, String>,
     },
+    CatalogRefreshFinished(Result<cookie_agent_protocol::CatalogRefreshResult, String>),
     /// A submission steered, queued, or was handled by a plugin instead of
     /// starting the run it was tracked as.
     InputNotStarted {
@@ -1872,6 +1876,7 @@ impl App {
             rpc_updates_tx,
             rpc_updates_rx,
             runtime_resync: ListingRefresh::default(),
+            catalog_refresh_in_flight: false,
             runtime_homes_refresh: ListingRefresh::default(),
             reconnector: None,
             reconnecting: false,

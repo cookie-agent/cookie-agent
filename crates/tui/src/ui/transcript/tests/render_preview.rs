@@ -13,7 +13,8 @@
 //! (replay only the first N events), `PREVIEW_DARK` (dark theme),
 //! `PREVIEW_OPEN_WORK` (open the reduced mode's work rows too), and
 //! `PREVIEW_TAIL_BYTES` (open the session newest first, as the display view
-//! sends a window of that many bytes).
+//! sends a window of that many bytes), `PREVIEW_PICKER` (`model` or `connect`),
+//! and `PREVIEW_FILTER` (a search query in that picker).
 
 use std::{collections::HashSet, path::Path};
 
@@ -121,6 +122,31 @@ async fn render_preview() {
         };
         app.runtime_machines =
             Some(cookie_agent_client_state::call_machines::RuntimeMachines::from_listing(&listing));
+    }
+
+    if let Ok(picker) = std::env::var("PREVIEW_PICKER") {
+        use crate::ui::slash::SlashCommand;
+        let (client, _) = answering_client(|method, _| match method {
+            "handshake" => Ok(serde_json::json!({
+                "protocol_version": cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
+                "engine_version": "0.4.0",
+                "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
+                "features": []
+            })),
+            _ => Err(serde_json::json!({"code": -32601, "message": "not scripted"})),
+        });
+        client.handshake().await.expect("preview handshake");
+        app.client = client;
+        app.providers = vec![catalog_provider()];
+        let command = match picker.as_str() {
+            "model" => SlashCommand::Model,
+            "connect" => SlashCommand::Connect,
+            _ => panic!("PREVIEW_PICKER must be model or connect"),
+        };
+        app.run_command(command).await;
+        if let Ok(filter) = std::env::var("PREVIEW_FILTER") {
+            type_input(&mut app, &filter).await;
+        }
     }
 
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

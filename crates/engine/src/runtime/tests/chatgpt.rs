@@ -17,9 +17,9 @@ use cookie_agent_models::{
     secure_store::SecureDirectory,
 };
 use cookie_agent_protocol::{
-    AuthMethodId, ClientConnectId, ProviderAuthBeginParams, ProviderAuthCancelParams,
-    ProviderAuthCompleteParams, ProviderConnectParams, ProviderCredentialValues,
-    ProviderDescriptor, ProviderId,
+    AuthMethodId, CatalogRefreshOutcome, ClientConnectId, ProviderAuthBeginParams,
+    ProviderAuthCancelParams, ProviderAuthCompleteParams, ProviderConnectParams,
+    ProviderCredentialValues, ProviderDescriptor, ProviderId,
 };
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -33,6 +33,7 @@ struct FakeOpenAi {
     base: String,
     paths: Arc<Mutex<Vec<String>>>,
     nonce: Arc<Mutex<String>>,
+    model: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl FakeOpenAi {
@@ -41,10 +42,16 @@ impl FakeOpenAi {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let paths = Arc::new(Mutex::new(Vec::new()));
         let nonce = Arc::new(Mutex::new(String::new()));
-        let (log, current_nonce) = (Arc::clone(&paths), Arc::clone(&nonce));
+        let model = Arc::new(Mutex::new(Some("gpt-6-luna")));
+        let (log, current_nonce, current_model) =
+            (Arc::clone(&paths), Arc::clone(&nonce), Arc::clone(&model));
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                let (log, current_nonce) = (Arc::clone(&log), Arc::clone(&current_nonce));
+                let (log, current_nonce, current_model) = (
+                    Arc::clone(&log),
+                    Arc::clone(&current_nonce),
+                    Arc::clone(&current_model),
+                );
                 tokio::spawn(async move {
                     let mut buffer = Vec::new();
                     let mut chunk = [0_u8; 4096];
@@ -73,6 +80,8 @@ impl FakeOpenAi {
                         break head.split(' ').nth(1).unwrap_or_default().to_owned();
                     };
                     log.lock().unwrap().push(path.clone());
+                    let slug = *current_model.lock().unwrap();
+                    let mut status = "200 OK";
                     let body = match path.as_str() {
                         "/token" => json!({
                             "access_token": "access-1",
@@ -92,8 +101,12 @@ impl FakeOpenAi {
                             "scope": "openid email offline_access resource.invoke chatgpt.tokens.use.direct",
                         })
                         .to_string(),
+                        "/v1/models" if slug.is_none() => {
+                            status = "503 Service Unavailable";
+                            String::new()
+                        }
                         "/v1/models" => json!({"models": [{
-                            "slug": "gpt-6-luna",
+                            "slug": slug.unwrap(),
                             "display_name": "GPT-6-Luna",
                             "visibility": "list",
                             "supported_in_api": true,
@@ -106,14 +119,19 @@ impl FakeOpenAi {
                         _ => String::new(),
                     };
                     let response = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     let _ = stream.write_all(response.as_bytes()).await;
                 });
             }
         });
-        Self { base, paths, nonce }
+        Self {
+            base,
+            paths,
+            nonce,
+            model,
+        }
     }
 
     fn endpoints(&self) -> ChatGptEndpoints {
@@ -224,6 +242,72 @@ async fn wait_for(
     .await
 }
 
+async fn sign_in_with_plan(
+    fixture: &ChatGptFixture,
+) -> cookie_agent_protocol::ProviderAuthCompleteResult {
+    let engine = &fixture.engine;
+    let redirect = "http://127.0.0.1:1455/auth/callback".to_owned();
+    let began = engine
+        .begin_provider_auth(ProviderAuthBeginParams {
+            provider_id: chatgpt(),
+            method: method(),
+            redirect_uri: Some(redirect.clone()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(began.redirect_uri, redirect);
+    let state = fixture.server.authorized(&began.authorization_url);
+    engine
+        .complete_provider_auth(ProviderAuthCompleteParams {
+            provider_id: chatgpt(),
+            callback_url: format!("{redirect}?code=c&state={state}&client_id=oaiapp_issued"),
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn manual_catalog_refresh_reports_chatgpt_outcomes_and_retains_last_good_models() {
+    use CatalogRefreshOutcome::{Changed, Skipped, Unavailable, Unchanged};
+
+    let fixture = chatgpt_fixture().await;
+    let engine = &fixture.engine;
+    let signed_out = engine.refresh_model_catalog().await;
+    assert_eq!(signed_out.chatgpt, Skipped);
+    assert!(fixture.server.paths().is_empty());
+
+    sign_in_with_plan(&fixture).await;
+    wait_for(engine, |provider| provider.model_counts.available > 0).await;
+    assert_eq!(engine.refresh_model_catalog().await.chatgpt, Unchanged);
+
+    *fixture.server.model.lock().unwrap() = Some("gpt-6-test-update");
+    // Both sources need not be usable for one source's
+    // publication: only ChatGPT is configured for this engine.
+    let refreshed = engine.refresh_model_catalog().await;
+    assert_eq!(refreshed.chatgpt, Changed);
+    assert_eq!(refreshed.models_dev, Unavailable);
+    let snapshot = || engine.runtime_snapshot().unwrap().snapshot;
+    let live = snapshot();
+    assert!(
+        live.models
+            .iter()
+            .any(|model| model.key.to_string() == "chatgpt/gpt-6-test-update")
+    );
+
+    *fixture.server.model.lock().unwrap() = None;
+    assert_eq!(engine.refresh_model_catalog().await.chatgpt, Unavailable);
+    assert_eq!(snapshot().revision, live.revision);
+    let cached = engine
+        .inner
+        .model_manager
+        .chatgpt()
+        .unwrap()
+        .cached_models();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].slug, "gpt-6-test-update");
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sign_in_connects_the_account_lists_its_plan_and_signs_out() {
     let fixture = chatgpt_fixture().await;
@@ -242,24 +326,7 @@ async fn a_sign_in_connects_the_account_lists_its_plan_and_signs_out() {
     assert!(before.sign_in_account.is_none());
     assert!(before.durable_connection.is_none());
 
-    let redirect = "http://127.0.0.1:1455/auth/callback".to_owned();
-    let began = engine
-        .begin_provider_auth(ProviderAuthBeginParams {
-            provider_id: chatgpt(),
-            method: method(),
-            redirect_uri: Some(redirect.clone()),
-        })
-        .await
-        .unwrap();
-    assert_eq!(began.redirect_uri, redirect);
-    let state = fixture.server.authorized(&began.authorization_url);
-    let completed = engine
-        .complete_provider_auth(ProviderAuthCompleteParams {
-            provider_id: chatgpt(),
-            callback_url: format!("{redirect}?code=c&state={state}&client_id=oaiapp_issued"),
-        })
-        .await
-        .unwrap();
+    let completed = sign_in_with_plan(&fixture).await;
     assert_eq!(
         completed.account.email.as_ref().map(|email| email.as_str()),
         Some("me@example.com")
