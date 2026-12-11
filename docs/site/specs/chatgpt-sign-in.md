@@ -560,6 +560,23 @@ Each entry maps to a managed model:
 **`ultra` reasoning is left out.** Codex describes it as "automatic task
 delegation", which is its multi-agent mode, and SIWC refuses `multi_agent`.
 
+**A new reasoning label does not disable a model.** For both freshly
+fetched and cached plan lists, Cookie offers the fixed efforts it knows, in
+plan order, without duplicates. If there are none, the model is still
+selectable without an explicit effort. This applies to the plan's catalog,
+not to user-authored settings.
+
+For example, `gpt-6.3-astra` advertises `persistent` beside its five fixed
+efforts. [OpenAI's persistent reasoning guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+specifies a different Responses mode: omit `reasoning.effort`, set
+`reasoning.experimental.persistent.deadline` to `"24h"`, and include the
+hosted `clock` tool. Cookie does **not** send `effort: "persistent"` or
+substitute `max`. The guide's background example is not a token-sharing
+recipe: the [SIWC preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+require `store: false` and `stream: true` for HTTP and exclude `background`.
+Until that route is verified to accept the persistent settings and clock,
+Cookie leaves the mode out of the ChatGPT picker.
+
 **No Fast tier in v1** (user, 2026-10-28). Variants stay reasoning
 efforts. Cookie ignores `service_tiers` (every model in phase 0 listed
 `priority`, which Codex labels "Fast: 2x speed, increased usage"), and

@@ -3142,14 +3142,37 @@ fn the_built_in_chatgpt_provider_lists_its_plan_and_compiles_once_signed_in() {
         ProviderModelId::new("gpt-6-luna").unwrap(),
     )
     .unwrap();
+    let sol = ModelKey::new(
+        provider.clone(),
+        ProviderModelId::new("gpt-6.1-sol").unwrap(),
+    )
+    .unwrap();
+    let credentials = signed_in_chatgpt(&temporary, "user-123");
+    // Start from a cache written before projection knew to filter these labels.
+    let mut cached_luna = chatgpt_model("gpt-6-luna", 5);
+    cached_luna.efforts = ["high", "persistent", "low", "high", "ultra"]
+        .map(str::to_owned)
+        .into();
+    let mut cached_sol = chatgpt_model("gpt-6.1-sol", 1);
+    cached_sol.efforts = ["persistent", "future"].map(str::to_owned).into();
+    let cached = vec![cached_sol, cached_luna];
+    let cache = serde_json::json!({"subject": "user-123", "fetched_at": 0, "models": &cached});
+    cookie_agent_models::secure_store::SecureDirectory::open_in(temporary.path(), "chatgpt")
+        .unwrap()
+        .lock("chatgpt-models.lock")
+        .unwrap()
+        .atomic_replace("chatgpt-models.json", cache.to_string().as_bytes())
+        .unwrap();
+    let models = credentials.cached_models();
+    assert_eq!(models, cached);
     let manager = ModelManager::new_with_chatgpt(
         BTreeMap::new(),
         BTreeMap::new(),
         catalog(),
         store(&temporary),
         Some(cookie_agent_models::manager::ChatGptManagerInputs {
-            credentials: signed_in_chatgpt(&temporary, "user-123"),
-            models: vec![chatgpt_model("gpt-6-luna", 5)],
+            credentials,
+            models,
         }),
     )
     .unwrap();
@@ -3194,6 +3217,36 @@ fn the_built_in_chatgpt_provider_lists_its_plan_and_compiles_once_signed_in() {
         cookie_agent_models::DeferredToolsSupport::Native
     );
     assert_eq!(model.capabilities.input_tokens, Some(272_000));
+    assert_eq!(
+        model
+            .variant_order
+            .iter()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        ["high", "low"]
+    );
+    assert_eq!(model.variants.len(), 2);
+    for effort in ["high", "low"] {
+        let resolved = runtime
+            .resolve(&cookie_agent_identity::ModelSelection {
+                model: luna.clone(),
+                variant: Some(cookie_agent_identity::VariantId::new(effort).unwrap()),
+            })
+            .unwrap();
+        let request = resolved.prepare_request(oven_sdk::Request::new(vec![]));
+        assert_eq!(request.inference.reasoning_effort.as_deref(), Some(effort));
+    }
+    // The all-unknown model is selectable at base, without a fabricated effort.
+    assert!(runtime.model(&sol).unwrap().model.variants.is_empty());
+    let base = runtime
+        .resolve(&cookie_agent_identity::ModelSelection {
+            model: sol.clone(),
+            variant: None,
+        })
+        .unwrap();
+    let request = base.prepare_request(oven_sdk::Request::new(vec![]));
+    assert!(request.inference.reasoning_effort.is_none());
+
     // Token sharing compacts in the stream: the request carries the threshold.
     let resolved = runtime
         .resolve(&cookie_agent_identity::ModelSelection {
@@ -3241,6 +3294,7 @@ fn the_built_in_chatgpt_provider_lists_its_plan_and_compiles_once_signed_in() {
             .count(),
         2
     );
+    assert_eq!(runtime.model(&sol).unwrap().model.variants.len(), 2);
     // The same list changes nothing.
     assert!(
         manager

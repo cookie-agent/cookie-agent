@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use cookie_agent_identity::{ProviderId, ProviderModelId};
-use serde::{Deserialize, Serialize};
+use cookie_agent_protocol::ReasoningEffort;
+use serde::{Deserialize, Serialize, de::value};
 use serde_json::Value;
 
 use super::{
@@ -197,6 +198,27 @@ fn parse_models(body: &[u8]) -> Result<Vec<ChatGptModel>, ChatGptError> {
     Ok(models)
 }
 
+fn reasoning_options(efforts: &[String]) -> Vec<CatalogReasoningOption> {
+    // Project both fetched and cached labels here: unknown efforts fail
+    // variant compilation. Keep only the first occurrence of each known label.
+    let mut values: Vec<Option<String>> = Vec::new();
+    for effort in efforts {
+        if UNSUPPORTED_EFFORTS.contains(&effort.as_str())
+            || values.iter().any(|value| value.as_ref() == Some(effort))
+            || ReasoningEffort::deserialize(value::StrDeserializer::<value::Error>::new(effort))
+                .is_err()
+        {
+            continue;
+        }
+        values.push(Some(effort.clone()));
+    }
+    if values.is_empty() {
+        Vec::new()
+    } else {
+        vec![CatalogReasoningOption::Effort { values }]
+    }
+}
+
 /// The built-in provider's catalog row for `models`. Output limits, dates
 /// and prices come from the models.dev `openai` record of the same model when
 /// it has one; a model's configured `pricing` still wins over that price.
@@ -254,13 +276,7 @@ pub fn provider_entry(
                 },
                 shape: Some("responses".to_owned()),
                 provider: None,
-                reasoning_options: if model.efforts.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![CatalogReasoningOption::Effort {
-                        values: model.efforts.iter().cloned().map(Some).collect(),
-                    }]
-                },
+                reasoning_options: reasoning_options(&model.efforts),
                 cost: known.and_then(|record| record.cost.clone()),
                 interleaved: None,
                 canonical_provenance: None,

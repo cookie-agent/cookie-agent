@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::*;
-use crate::secure_store::SecureDirectory;
+use crate::{catalog::CatalogReasoningOption, secure_store::SecureDirectory};
 
 #[test]
 fn redirect_uris_are_loopback_ip_with_the_callback_path_only() {
@@ -605,7 +605,7 @@ async fn signing_out_revokes_and_keeps_the_client_registration() {
 
 const LISTING: &str = r#"{"models": [
     {"slug": "gpt-6-luna", "display_name": "GPT-6-Luna", "description": "Small.", "visibility": "list", "supported_in_api": true, "context_window": 272000, "input_modalities": ["text", "image"], "supported_reasoning_levels": [{"effort": "low"}, {"effort": "max"}], "priority": 5},
-    {"slug": "gpt-6.1-sol", "display_name": "GPT-6.1-Sol", "description": "Big.", "visibility": "list", "supported_in_api": true, "context_window": 500000, "input_modalities": ["text", "image"], "supported_reasoning_levels": [{"effort": "high"}, {"effort": "ultra"}], "priority": 1, "service_tiers": [{"id": "priority"}]},
+    {"slug": "gpt-6.1-sol", "display_name": "GPT-6.1-Sol", "description": "Big.", "visibility": "list", "supported_in_api": true, "context_window": 500000, "input_modalities": ["text", "image"], "supported_reasoning_levels": [{"effort": "high"}, {"effort": "persistent"}, {"effort": "low"}, {"effort": "high"}, {"effort": "ultra"}], "priority": 1, "service_tiers": [{"id": "priority"}]},
     {"slug": "gpt-reserve", "display_name": "Hidden", "visibility": "hide", "supported_in_api": true, "priority": 4},
     {"slug": "no-api", "display_name": "No API", "visibility": "list", "supported_in_api": false, "priority": 2}
 ]}"#;
@@ -620,7 +620,7 @@ fn the_listing_keeps_listed_api_models_in_codex_order_without_ultra() {
             .collect::<Vec<_>>(),
         ["gpt-6.1-sol", "gpt-6-luna"]
     );
-    assert_eq!(models[0].efforts, ["high"]);
+    assert_eq!(models[0].efforts, ["high", "persistent", "low", "high"]);
     assert_eq!(models[1].efforts, ["low", "max"]);
     let entry = provider_entry(&models, None);
     let record = entry.record.unwrap();
@@ -653,6 +653,21 @@ async fn the_model_list_is_fetched_with_the_token_and_cached_per_account() {
     let list = credentials.fetch_models().await.unwrap();
     assert_eq!(list.subject, "user-123");
     assert_eq!(list.models.len(), 2);
+    assert_eq!(
+        list.models[0].efforts,
+        ["high", "persistent", "low", "high"]
+    );
+    let record = provider_entry(&list.models, None).record.unwrap();
+    let sol = record.models[&cookie_agent_identity::ProviderModelId::new("gpt-6.1-sol").unwrap()]
+        .record
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        sol.reasoning_options,
+        [CatalogReasoningOption::Effort {
+            values: vec![Some("high".to_owned()), Some("low".to_owned())],
+        }]
+    );
     assert_eq!(open(&directory, &server).cached_models(), list.models);
     server.respond(|_| (200, String::new()));
     credentials.sign_out().await.unwrap();
