@@ -198,10 +198,17 @@ pub mod method {
     pub const FS_READ_OPEN: &str = "fs/read_open";
     /// daemon → runtime: the next bytes of a read handle (since 1.13.0).
     pub const FS_READ_CHUNK: &str = "fs/read_chunk";
+    /// daemon → runtime: streams an open file read handle to the HTTP relay
+    /// with PUT (since 1.24.0, negotiated [`super::FS_HTTP_TRANSFER`]).
+    pub const FS_READ_HTTP: &str = "fs/read_http";
     /// daemon → runtime: opens a prepared route to write (since 1.13.0).
     pub const FS_WRITE_OPEN: &str = "fs/write_open";
     /// daemon → runtime: the next bytes of a write handle (since 1.13.0).
     pub const FS_WRITE_CHUNK: &str = "fs/write_chunk";
+    /// daemon → runtime: streams the HTTP relay's GET body into an open
+    /// write handle, without committing (since 1.24.0, negotiated
+    /// [`super::FS_HTTP_TRANSFER`]).
+    pub const FS_WRITE_HTTP: &str = "fs/write_http";
     /// daemon → runtime: puts what a write handle received in place
     /// (since 1.13.0).
     pub const FS_WRITE_COMMIT: &str = "fs/write_commit";
@@ -264,8 +271,9 @@ pub struct InitializeParams {
     pub protocol_version: crate::SemVer,
     /// The daemon's own version, for logs and diagnostics.
     pub engine_version: String,
-    /// What the daemon offers the runtime: [`MCP_ON_DEMAND`]. A runtime
-    /// ignores one it does not know.
+    /// What the daemon offers the runtime: [`MCP_ON_DEMAND`] and, where the
+    /// relay is available, [`FS_HTTP_TRANSFER`]. A runtime ignores one it
+    /// does not know.
     #[serde(default)]
     pub features: Vec<String>,
     /// The runtime's ID.
@@ -673,8 +681,9 @@ pub struct McpReconnectParams {
 pub struct InitializeResult {
     /// The runtime's [`crate::RUNTIME_PROTOCOL_VERSION`].
     pub protocol_version: crate::SemVer,
-    /// What the runtime takes of the daemon's offer: [`MCP_ON_DEMAND`]. The
-    /// daemon ignores one it does not know, with a diagnostic.
+    /// What the runtime takes of the daemon's offer: [`MCP_ON_DEMAND`],
+    /// [`FS_HTTP_TRANSFER`]. The daemon ignores one it does not know, with
+    /// a diagnostic.
     #[serde(default)]
     pub features: Vec<String>,
     /// Operating system, as Rust's `std::env::consts::OS` names it, for a

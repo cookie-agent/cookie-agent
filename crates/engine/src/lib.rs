@@ -47,6 +47,7 @@ mod test_support;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 mod threads;
+pub mod transfer_relay;
 mod webhook_tools;
 pub mod webhooks;
 

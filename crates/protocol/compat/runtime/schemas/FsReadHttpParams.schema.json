@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`fs/read_http`: stream a regular file to the relay in one PUT request.",
+  "properties": {
+    "handle": {
+      "description": "An open regular-file read handle, not a route or a path.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ticket": {
+      "description": "Single-use upload ticket; send as `Authorization: Bearer`, never in\nthe URL.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "handle",
+    "ticket"
+  ],
+  "title": "FsReadHttpParams",
+  "type": "object"
+}

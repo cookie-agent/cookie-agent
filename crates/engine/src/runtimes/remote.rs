@@ -906,6 +906,8 @@ struct ClientInner {
     /// The runtime answers transfers' `fs/*` requests, from its initialize
     /// reply.
     files: std::sync::atomic::AtomicBool,
+    /// This runtime accepted HTTP streaming on this dial-in connection.
+    fs_http_transfer: std::sync::atomic::AtomicBool,
     /// The runtime answers `net/*` (runtime protocol 1.19.0).
     net: std::sync::atomic::AtomicBool,
     /// The user may browse the runtime's files (runtime protocol 1.20.0).
@@ -1078,6 +1080,45 @@ impl RuntimeClient {
         shutdown_grace: Duration,
         mcp_hub: Option<Arc<McpHub>>,
     ) -> Result<(Self, InitializeResult), String> {
+        Self::initialize_on(
+            connection,
+            runtime_id,
+            settings,
+            shutdown_grace,
+            mcp_hub,
+            false,
+        )
+        .await
+    }
+
+    /// Initializes a runtime dialing in to the daemon's HTTP listener,
+    /// which also serves the transfer relay.
+    pub(super) async fn initialize_dial_in(
+        connection: RuntimeConnection,
+        runtime_id: &str,
+        settings: &RuntimeSettings,
+        shutdown_grace: Duration,
+        mcp_hub: Option<Arc<McpHub>>,
+    ) -> Result<(Self, InitializeResult), String> {
+        Self::initialize_on(
+            connection,
+            runtime_id,
+            settings,
+            shutdown_grace,
+            mcp_hub,
+            true,
+        )
+        .await
+    }
+
+    async fn initialize_on(
+        connection: RuntimeConnection,
+        runtime_id: &str,
+        settings: &RuntimeSettings,
+        shutdown_grace: Duration,
+        mcp_hub: Option<Arc<McpHub>>,
+        offer_http_transfer: bool,
+    ) -> Result<(Self, InitializeResult), String> {
         let (peer, incoming) = Peer::start(connection.transport);
         let definitions = mcp_definitions(settings);
         let inner = Arc::new(ClientInner {
@@ -1107,6 +1148,7 @@ impl RuntimeClient {
             acp_agents: Mutex::default(),
             protocol_version: OnceLock::new(),
             files: std::sync::atomic::AtomicBool::new(false),
+            fs_http_transfer: std::sync::atomic::AtomicBool::new(false),
             net: std::sync::atomic::AtomicBool::new(false),
             browse: std::sync::atomic::AtomicBool::new(false),
             filesystem: OnceLock::new(),
@@ -1114,6 +1156,10 @@ impl RuntimeClient {
             shell_environment: Mutex::default(),
         });
         tokio::spawn(handle_incoming(Arc::downgrade(&inner), incoming));
+        let mut features = vec![protocol::MCP_ON_DEMAND.to_owned()];
+        if offer_http_transfer {
+            features.push(protocol::FS_HTTP_TRANSFER.to_owned());
+        }
         let reply: serde_json::Value = inner
             .peer
             .request(
@@ -1121,7 +1167,7 @@ impl RuntimeClient {
                 &InitializeParams {
                     protocol_version: cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION,
                     engine_version: env!("CARGO_PKG_VERSION").to_owned(),
-                    features: vec![protocol::MCP_ON_DEMAND.to_owned()],
+                    features,
                     runtime_id: runtime_id.to_owned(),
                     settings: settings.clone(),
                 },
@@ -1132,6 +1178,9 @@ impl RuntimeClient {
             read_handshake(cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION, reply)
                 .map_err(|reason| format!("runtime `{runtime_id}`: {reason}"))?;
         let _ = inner.protocol_version.set(result.protocol_version);
+        let shared_minor = result
+            .protocol_version
+            .shared_minor(cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION);
         inner
             .files
             .store(result.files, std::sync::atomic::Ordering::Release);
@@ -1149,6 +1198,14 @@ impl RuntimeClient {
                 inner
                     .mcp_on_demand
                     .store(true, std::sync::atomic::Ordering::Release);
+                continue;
+            }
+            if feature == protocol::FS_HTTP_TRANSFER {
+                let supported = offer_http_transfer
+                    && result.files
+                    && shared_minor
+                        .is_some_and(|minor| minor >= protocol::FS_HTTP_TRANSFER_SINCE.minor());
+                inner.fs_http_transfer.store(supported, Ordering::Release);
                 continue;
             }
             eprintln!(
@@ -1345,6 +1402,7 @@ impl RuntimeClient {
             acp_agents: Mutex::default(),
             protocol_version: OnceLock::new(),
             files: std::sync::atomic::AtomicBool::new(false),
+            fs_http_transfer: std::sync::atomic::AtomicBool::new(false),
             net: std::sync::atomic::AtomicBool::new(false),
             browse: std::sync::atomic::AtomicBool::new(false),
             filesystem: OnceLock::new(),
@@ -3033,7 +3091,7 @@ impl PreparedExecutor for RemoteExecutor {
 #[cfg(test)]
 mod corpus_tests;
 mod files;
-pub(crate) use files::FsFault;
+pub(crate) use files::{FsFault, FsHttpFault};
 mod net;
 #[cfg(test)]
 mod tests;

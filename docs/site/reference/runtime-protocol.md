@@ -10,7 +10,7 @@ and speaks it over the child's stdin and stdout. The
 local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
-The current runtime protocol version is `1.23.0`. The plugin protocol
+The current runtime protocol version is `1.24.0`. The plugin protocol
 (`3.4.0`) versions its event stream separately.
 
 The wire types live in the Apache-2.0 protocol crate's
@@ -87,8 +87,8 @@ reason for an ID it refuses, which a runtime can only treat as transient.
   one closes the connection.
 - **Information and commands.** Every message is information except the
   ones a runtime sends that ask the daemon to act (`tool/progress`,
-  `tool/detachable`, and the `producer/*` requests) and `tool/context`, which
-  asks a runtime to read selected files. Information ignores
+  `tool/detachable`, and the `producer/*` requests), `tool/context`, and
+  `fs/read_http` and `fs/write_http`. Information ignores
   members its reader does not know, at any depth, and reads an enum value it
   does not know as that enum's fallback (see [Open enums](#open-enums)), so
   either end may be newer. A command is checked against its schema before
@@ -135,7 +135,7 @@ plugin protocol adds its own (see
 
 ## Version
 
-The protocol version is a semver string, currently **1.21.0**
+The protocol version is a semver string, currently **1.24.0**
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`). The daemon sends its
 version in `runtime/initialize` and the runtime answers with its own. Each end
 reads the other's `protocol_version` from the raw JSON before it decodes
@@ -149,8 +149,9 @@ build from before the freeze, and a build from before semver versions, which
 sends an integer, are refused the same way.
 
 Both ends also send `features`: what their configuration enables, never what
-a version already implies. None are defined yet for runtimes; an end ignores
-a feature it does not know, and the daemon says so in its log.
+a version already implies. The daemon offers features and the runtime
+answers with the ones it will use on that connection. An end ignores a
+feature it does not know, and the daemon says so in its log.
 
 Versions before 0.7.0 were integers. 3 removed `tool/stdin` and the `stdin`
 flag of `tool/execute`: tools no longer take input while they run. It also
@@ -248,6 +249,9 @@ of `runtime/initialize`'s result, `fs/prepare_path`, `fs/list`, and
 1.21.0 added changing files to browsing: `expect` on `fs/write_open`,
 `digest` on `fs/prepare_path`, `fs/rename`, `fs/remove`, and the
 `fs_conflict` and `fs_cross_device` errors.
+1.24.0 added [HTTP file streaming](#http-file-streaming): the negotiated
+`fs_http_transfer` feature, `fs/read_http` and `fs/write_http`, and the
+`fs_http_unavailable` error.
 
 ## Capabilities and instances
 
@@ -421,6 +425,7 @@ that dials in after its instances failed reopens them. Calls are never retried t
 | `fs/prepare` | daemon → runtime | request | Normalize a transfer's path and resolve its route once; since 1.13.0 (see [Transfers](#transfers)) |
 | `fs/read_open`, `fs/read_chunk` | daemon → runtime | request | Open a prepared route to read, and read it a chunk at a time; since 1.13.0 |
 | `fs/write_open`, `fs/write_chunk`, `fs/write_commit` | daemon → runtime | request | Open a prepared route to write, write it a chunk at a time, and put it in place; since 1.13.0 |
+| `fs/read_http`, `fs/write_http` | daemon → runtime | request | Stream an open file handle to or from the HTTP relay, without committing; since 1.24.0, only on a connection that negotiated `fs_http_transfer` |
 | `fs/copy` | daemon → runtime | request | Copy one prepared route to another on the runtime's machine; since 1.13.0 |
 | `fs/close` | daemon → runtime | request | Release a route or handle, removing an uncommitted copy; since 1.13.0 |
 
@@ -433,7 +438,7 @@ ignored.
 |---|---|
 | `protocol_version` | The daemon's protocol version (see [Version](#version)). |
 | `engine_version` | The daemon's own version, for logs. |
-| `features` | What the daemon offers the runtime: `mcp_on_demand` (since 1.17.0), MCP servers that start only when `mcp/wanted` names them. A runtime ignores a feature it does not know. |
+| `features` | What the daemon offers the runtime: `mcp_on_demand` (since 1.17.0), MCP servers that start only when `mcp/wanted` names them; `fs_http_transfer` (since 1.24.0), on a dial-in connection to a listener serving the transfer relay. A runtime ignores a feature it does not know. |
 | `runtime_id` | The runtime's ID, `[a-z][a-z0-9_]{0,31}`. |
 | `settings.tool_output` | The `[tool_output]` preview limits: `max_lines`, `max_bytes`, `head_lines`, `tail_lines`. |
 | `settings.agent_md` | `max_bytes`: files larger than this are skipped. At most the `AGENTS.md` event bound. |
@@ -448,7 +453,7 @@ or enables OAuth, which stays with the daemon's global runtime.
 | Result field | Meaning |
 |---|---|
 | `protocol_version` | The runtime's protocol version. |
-| `features` | Optional: what the runtime takes of the daemon's offer: `mcp_on_demand` when it starts no MCP server until `mcp/wanted` names it. A runtime that does not list it connects every server as before, and is never sent `mcp/wanted`. |
+| `features` | Optional: what the runtime takes of the daemon's offer: `mcp_on_demand` when it starts no MCP server until `mcp/wanted` names it. A runtime that does not list it connects every server as before, and is never sent `mcp/wanted`. Echo `fs_http_transfer` only with `files: true` on a supported connection when the daemon offers it and the shared protocol is at least 1.24.0. |
 | `platform` | Optional: the operating system, as Rust's `std::env::consts::OS` names it, for a runtime where it matters. Shown in the system prompt with the runtime's machine. |
 | `machine` | Optional, since 1.1.0: the machine the runtime runs on, `{ id, host_name? }`. `id` is a stable, opaque ID of 1 to 128 printable ASCII bytes; runtimes reporting one ID belong to one machine. `host_name` (at most 255 bytes) names a machine the daemon has not seen. `cookie runtime serve` reports the digest `cookie` uses as its machine ID and the host name; a runtime that cannot tell leaves it out, and the daemon reads a malformed one as left out. See [Machines](#machines). |
 | `home` | Optional, since 1.3.0: the home directory of the user the runtime runs as, a canonical absolute path on its machine (`/home/ada`, `C:\Users\ada`), at most 4096 bytes without control characters. The coding runtime reports its user's home, canonicalized. The daemon reads one that is not an absolute path as left out. See [Home](#home). |
@@ -931,6 +936,41 @@ runtime.
 
 Failures are `fs_failed`, with the reason in `detail`.
 
+#### HTTP file streaming
+
+Since 1.24.0, large, known-size regular files can use the
+[HTTP relay](../specs/streaming-file-transfers.md) instead of base64 chunk
+requests. Both runtimes must report `files` and echo `fs_http_transfer` in
+`runtime/initialize` after the daemon offers it. The daemon offers it on
+WebSocket dial-in connections with the relay, not in-process or stdio
+connections. A missing offer or echo, or a shared minor below 24, leaves the
+existing chunk path unchanged.
+
+| Method | Params | Result |
+|---|---|---|
+| `fs/read_http` | `handle` from `fs/read_open`, `ticket` (upload) | `FsStreamSummary`: `sha256` (lowercase hex), `bytes` actually sent, `files: 1`, `skipped: 0` |
+| `fs/write_http` | `handle` from `fs/write_open`, `ticket` (download) | `bytes` written to the open handle; nothing is published |
+
+Both requests accept only a numeric `handle` and a string `ticket`; they
+never take an HTTP URL or file path. Derive the endpoint from the active
+WebSocket connection: keep the host, port, and configured base path, map
+`wss` to `https` (or `ws` to `http` where plaintext is already allowed),
+and replace the WebSocket route with `/_cookie/transfer` under that base
+path. Do not copy the WebSocket query, follow redirects, or downgrade TLS.
+Use the ticket only as `Authorization: Bearer <ticket>`. The relay issues
+one single-use ticket per leg; do not log it or send connection credentials
+on these requests.
+
+The destination makes one streaming GET, and the source makes one streaming
+PUT once the destination is attached. The control connection stays open;
+`fs/close` cancels a leg, and a control disconnect stops it. Only
+`fs/write_commit` verifies the expected digest and publishes the temporary
+file. An unavailable route can be reported as `fs_http_unavailable` (not for
+permission, size or integrity refusals); the daemon may use chunk requests
+only if it confirms that neither leg moved bytes and the handles remain
+usable. After any bytes flow, an error aborts the transfer instead of
+starting it over.
+
 ### Browsing
 
 Since 1.20.0 a runtime that reports `browse: true` lets the user browse its
@@ -1043,6 +1083,7 @@ protocol crate's registry (`cookie_agent_protocol::errors`):
 | `-32000` | `agent_failed` | `agent/start` or `agent/mcp_open` for an ACP agent the runtime does not host, a disabled one, one it could not start, or a bridge it could not open; `data.agent` names the agent (since 1.7.0). |
 | `-32000` | `unknown_handle` | Unknown prepared call, instance, or transfer handle. |
 | `-32000` | `fs_failed` | An `fs/*` request failed: the path is missing or exists already, it could not be read or written, or the bytes written do not match the source (since 1.13.0). |
+| `-32000` | `fs_http_unavailable` | A streaming file leg could not use the HTTP route, not a refusal of the transfer (since 1.24.0). |
 | `-32000` | `fs_conflict` | A write's `expect` no longer holds, or a rename's destination exists; `data.sha256` and `data.modified` describe what is at the path now (since 1.21.0). |
 | `-32000` | `fs_cross_device` | `fs/rename` between two file systems (since 1.21.0). |
 | `-32000` | `context_failed` | Reading the runtime's context failed; `data.path` names the file. |

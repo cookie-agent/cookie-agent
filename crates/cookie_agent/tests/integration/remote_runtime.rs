@@ -5,6 +5,10 @@
 //! `cookie runtime serve --daemon`, driven by an in-process daemon and a
 //! scripted model.
 
+mod stream_bench;
+mod streaming_fixture;
+mod streaming_tests;
+
 use std::{
     collections::VecDeque,
     fs,

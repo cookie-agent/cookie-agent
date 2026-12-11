@@ -46,7 +46,7 @@ async fn relay(
         .await?;
     let reader = source.read_open(from.route, None, None).await?;
     let writer = destination
-        .write_open(to.route, reader.kind, false, None)
+        .write_open(to.route, reader.kind, false, None, None)
         .await?;
     let mut offset = 0;
     let summary = loop {
@@ -154,7 +154,7 @@ async fn a_chunk_out_of_order_or_a_digest_that_differs_fails_and_leaves_nothing(
         .await
         .unwrap();
     let handle = files
-        .write_open(route.route, FsKind::File, false, None)
+        .write_open(route.route, FsKind::File, false, None, None)
         .await
         .unwrap();
     files.write_chunk(handle, 0, "aGVsbG8=").await.unwrap();
@@ -194,7 +194,7 @@ async fn closing_an_uncommitted_write_removes_its_partial_copy() {
             .await
             .unwrap();
         let handle = files
-            .write_open(route.route, kind, false, None)
+            .write_open(route.route, kind, false, None, None)
             .await
             .unwrap();
         assert_eq!(partials(&workspace).len(), 1, "{kind:?}");

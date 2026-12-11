@@ -2476,15 +2476,16 @@ made by that runtime (`fs/copy`). A folder moves with its files, folders,
 and links, mode bits, and modification times; devices, sockets, FIFOs, and
 links that would lead outside it are left out and counted. A destination is
 written to a hidden sibling and put in place once its SHA-256 matches the
-source's, so nobody sees half of it; a stopped or failed transfer leaves
-nothing. `[transfer] max_bytes` limits what one call moves. An artifact
+source's, so nobody sees a partial file. If the final acknowledgement is
+lost, the file may already be in place: check the destination before retrying. `[transfer] max_bytes` limits what one call moves. An artifact
 source is a user's upload, named by its [file label](protocol.md#media), or
 retained tool output; the model can never write the artifact store. A
 named-stream artifact copies one stream with `stream`, or a combined file
 without it: each stream's stored text under its `[name]` heading, without
 line numbers or a page limit. For older manifests the file notes any stream
-that wasn't stored. Both runtimes need runtime protocol 1.13.0 (see
-[Transfers](runtime-protocol.md#transfers)).
+that wasn't stored. Both runtimes need runtime protocol 1.13.0. Large regular
+files can use simultaneous HTTP upload and download when both dial-in runtimes
+support the 1.24.0 feature (see [Transfers](runtime-protocol.md#transfers)).
 
 ## Cron tools
 

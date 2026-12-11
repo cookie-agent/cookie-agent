@@ -304,7 +304,10 @@ user.
 ## Compatibility
 
 The plugin protocol follows the runtime protocol's
-[rules](../reference/runtime-protocol.md#framing):
+[rules](../reference/runtime-protocol.md#framing). Runtime protocol 1.24.0's
+[HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)
+is negotiated on runtime dial-in connections only; it is not a plugin
+protocol feature.
 
 - **Information is read tolerantly.** Everything the daemon sends a plugin
   (initialize params, hook params, events, bus events, `plugin/emit_result`,

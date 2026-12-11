@@ -32,6 +32,24 @@ impl DialInClaim {
         self,
         transport: Box<dyn cookie_agent_protocol::Transport>,
     ) -> Result<(), DialInRefusal> {
+        self.accept_on(transport, false).await
+    }
+
+    /// Accepts a runtime from a WebSocket listener serving the HTTP file
+    /// relay on the same origin and base path. Offers the relay in the
+    /// runtime handshake; [`Self::accept`] does not.
+    pub async fn accept_with_transfer_relay(
+        self,
+        transport: Box<dyn cookie_agent_protocol::Transport>,
+    ) -> Result<(), DialInRefusal> {
+        self.accept_on(transport, true).await
+    }
+
+    async fn accept_on(
+        self,
+        transport: Box<dyn cookie_agent_protocol::Transport>,
+        transfer_relay: bool,
+    ) -> Result<(), DialInRefusal> {
         let inner = &self.engine.inner;
         let runtime_id = crate::runtimes::RuntimeTemplate::runtime_id(self.template.as_ref());
         let settings = crate::runtimes::runtime_settings(&inner.config.load(), runtime_id);
@@ -41,6 +59,7 @@ impl DialInClaim {
                 cookie_agent_runtime_api::RuntimeConnection::new(transport),
                 &settings,
                 Some(Arc::clone(&inner.mcp_hub)),
+                transfer_relay,
             )
             .await
             .map_err(|reason| DialInRefusal::Initialize(runtime_id.to_owned(), reason))?;

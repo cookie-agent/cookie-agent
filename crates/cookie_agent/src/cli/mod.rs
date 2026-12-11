@@ -821,7 +821,10 @@ fn resolve_daemon_target(
             (url.unwrap_or_else(|| server.client_url()), token)
         }
     };
-    validate_websocket_url(&url)?;
+    match presenter {
+        Presenter::Client => validate_websocket_url(&url)?,
+        Presenter::Runtime => cookie_agent_protocol_transport::validate_page_websocket_url(&url)?,
+    }
     Ok(DaemonTarget {
         url,
         token: Zeroizing::new(token),

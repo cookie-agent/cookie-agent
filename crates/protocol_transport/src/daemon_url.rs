@@ -40,11 +40,15 @@ pub fn validate_websocket_url(value: &str) -> Result<(), WebSocketUrlError> {
 /// `/ws`, for a daemon a proxy serves under a subpath
 /// (`wss://example.org/cookie/ws`).
 pub fn validate_page_websocket_url(value: &str) -> Result<(), WebSocketUrlError> {
+    parse_page_websocket_url(value).map(drop)
+}
+
+fn parse_page_websocket_url(value: &str) -> Result<Url, WebSocketUrlError> {
     let url = parse_websocket_url(value)?;
     if !url.path().ends_with("/ws") || url.query().is_some() || url.fragment().is_some() {
         return Err(WebSocketUrlError::InvalidPageEndpoint);
     }
-    Ok(())
+    Ok(url)
 }
 
 pub(super) fn parse_daemon_url(value: &str) -> Result<Url, WebSocketUrlError> {
@@ -69,17 +73,40 @@ fn parse_websocket_url(value: &str) -> Result<Url, WebSocketUrlError> {
 }
 
 /// The dial-in endpoint for runtime `runtime_id` of the daemon whose client
-/// endpoint is `value`: the same host with the path `/runtime?id=<id>`.
+/// endpoint is `value`: the same origin and base path, with `/ws` replaced
+/// by `/runtime?id=<id>`.
 pub fn runtime_dial_in_url(value: &str, runtime_id: &str) -> Result<String, WebSocketUrlError> {
-    let mut url = parse_daemon_url(value)?;
-    url.set_path("/runtime");
+    let mut url = parse_page_websocket_url(value)?;
+    let base = url
+        .path()
+        .strip_suffix("/ws")
+        .ok_or(WebSocketUrlError::InvalidPageEndpoint)?;
+    let path = format!("{base}/runtime");
+    url.set_path(&path);
     url.query_pairs_mut().append_pair("id", runtime_id);
     Ok(url.into())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{WebSocketUrlError, validate_page_websocket_url, validate_websocket_url};
+    use super::{
+        WebSocketUrlError, runtime_dial_in_url, validate_page_websocket_url, validate_websocket_url,
+    };
+
+    #[test]
+    fn a_runtime_dial_in_keeps_the_configured_base_path() {
+        assert_eq!(
+            runtime_dial_in_url("wss://example.com:8443/a%2Fb/c/ws", "labpc").unwrap(),
+            "wss://example.com:8443/a%2Fb/c/runtime?id=labpc"
+        );
+        assert_eq!(
+            runtime_dial_in_url("ws://[::1]//ws", "labpc").unwrap(),
+            "ws://[::1]//runtime?id=labpc"
+        );
+        assert!(runtime_dial_in_url("wss://user:secret@example.com/a/ws", "labpc").is_err());
+        assert!(runtime_dial_in_url("wss://example.com/a/ws?token=x", "labpc").is_err());
+        assert!(runtime_dial_in_url("wss://example.com/a/ws#token", "labpc").is_err());
+    }
 
     #[test]
     fn a_page_may_reach_the_daemon_under_a_subpath_ending_in_ws() {

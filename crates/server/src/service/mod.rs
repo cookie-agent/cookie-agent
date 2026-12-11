@@ -8,6 +8,7 @@ mod routes;
 mod runtime_notifications;
 mod share_landing;
 mod share_pages;
+mod transfer_route;
 mod webhook_route;
 mod websocket;
 pub use page::page_url;
@@ -17,7 +18,7 @@ use std::{
     io,
     net::SocketAddr,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -65,6 +66,7 @@ pub(crate) type ServerSlot = Arc<std::sync::OnceLock<Arc<Server>>>;
 /// What a daemon's listener and its server share.
 pub(crate) struct Shared {
     pub(crate) board: StatusBoard,
+    transfer_listeners: Mutex<TransferListeners>,
     pub(crate) shutdown: CancellationToken,
     /// Set when the daemon shuts down to restart: client connections then
     /// close with code 1012 and the reason `restarting`.
@@ -91,6 +93,53 @@ pub(crate) struct Shared {
     pub(crate) share_url: std::sync::RwLock<Option<String>>,
 }
 
+impl Shared {
+    fn stop(&self) {
+        let mut listeners = self.transfer_listeners.lock().expect("listener lock");
+        self.shutdown.cancel();
+        listeners.lease = None;
+    }
+}
+
+#[derive(Default)]
+struct TransferListeners {
+    native: usize,
+    lease: Option<cookie_agent_engine::transfer_relay::RelayListener>,
+}
+
+impl TransferListeners {
+    fn enable(&mut self, server: &ServerSlot) {
+        if self.native != 0 && self.lease.is_none() {
+            self.lease = server
+                .get()
+                .map(|server| server.engine.transfer_relay().begin_listening());
+        }
+    }
+}
+
+struct NativeTransferListener(Arc<Shared>);
+
+impl NativeTransferListener {
+    fn register(shared: &Arc<Shared>, server: &ServerSlot) -> Self {
+        let mut listeners = shared.transfer_listeners.lock().expect("listener lock");
+        listeners.native += 1;
+        if !shared.shutdown.is_cancelled() {
+            listeners.enable(server);
+        }
+        Self(Arc::clone(shared))
+    }
+}
+
+impl Drop for NativeTransferListener {
+    fn drop(&mut self) {
+        let mut listeners = self.0.transfer_listeners.lock().expect("listener lock");
+        listeners.native -= 1;
+        if listeners.native == 0 {
+            listeners.lease = None;
+        }
+    }
+}
+
 impl DaemonListener {
     /// A listener reporting `board`, the status the daemon's engine opens
     /// with.
@@ -100,6 +149,7 @@ impl DaemonListener {
             server: Arc::new(std::sync::OnceLock::new()),
             shared: Arc::new(Shared {
                 board,
+                transfer_listeners: Mutex::default(),
                 shutdown: CancellationToken::new(),
                 restarting: Arc::new(AtomicBool::new(false)),
                 connections: Arc::new(tokio::sync::watch::Sender::new(())),
@@ -159,7 +209,19 @@ impl DaemonListener {
 
     /// Serves `server` from now on, and says the daemon is ready.
     pub fn hand_over(&self, server: Arc<Server>) {
-        let _ = self.server.set(server);
+        {
+            // Serialize handover with native listener registration. Either may
+            // happen first, but the broker only exists once both are present.
+            let mut listeners = self
+                .shared
+                .transfer_listeners
+                .lock()
+                .expect("listener lock");
+            let _ = self.server.set(server);
+            if !self.shared.shutdown.is_cancelled() {
+                listeners.enable(&self.server);
+            }
+        }
         self.shared.board.ready();
     }
 
@@ -174,12 +236,12 @@ impl DaemonListener {
                 .build(),
         );
         let _ = tokio::time::timeout(wait, self.shared.connections.closed()).await;
-        self.shared.shutdown.cancel();
+        self.shared.stop();
     }
 
     /// Stops listening.
     pub fn shutdown(&self) {
-        self.shared.shutdown.cancel();
+        self.shared.stop();
     }
 }
 
@@ -211,7 +273,7 @@ impl Server {
     /// Stops serving: the daemon is `stopping`.
     pub fn shutdown(&self) {
         self.engine.status_board().stopping(false);
-        self.shutdown.cancel();
+        self.shared.stop();
     }
 
     /// Tells the devices with push notifications that the daemon goes down
@@ -238,7 +300,7 @@ impl Server {
     pub fn shutdown_for_restart(&self) {
         self.engine.status_board().stopping(true);
         self.restarting.store(true, Ordering::Release);
-        self.shutdown.cancel();
+        self.shared.stop();
     }
 
     /// Serves one client connection that authenticates as `authentication`

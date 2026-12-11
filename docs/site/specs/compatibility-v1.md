@@ -1657,6 +1657,7 @@ protocols.
   | `plugin/intercept/*` | information | information |
   | `tool/prepare`, `tool/revalidate`, `tool/execute` | information | information |
   | `tool/context` (runtime protocol 1.23.0) | command | information |
+  | `fs/read_http`, `fs/write_http` (runtime protocol 1.24.0) | command | information |
   | `tool/release`, `tool/cancel`, `plugin/event`, `plugin/bus_event`, `plugin/emit_result`, `plugin/shutdown`, `producer/recovery/start` | information | – |
   | `runtime/tools_changed`, `capability/tools_changed`, `mcp/changed` (declarations to the daemon) | information | – |
   | `tool/progress`, `producer/register`, `producer/send`, `producer/unregister`, `producer/discard`, `producer/recovery/complete` | command | information |

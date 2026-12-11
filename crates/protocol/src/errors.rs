@@ -1332,6 +1332,14 @@ error_codes! {
         hint: None,
         description: "An `fs/*` request failed: the path is missing or exists already, it could not be read or written, or the bytes written do not match the source.",
     }
+    FS_HTTP_UNAVAILABLE {
+        code: "fs_http_unavailable",
+        rpc: APPLICATION_ERROR,
+        fields: [],
+        message: "The runtime could not use the HTTP transfer relay.",
+        hint: None,
+        description: "`fs/read_http` or `fs/write_http` could not use the HTTP route, not a refusal of the transfer. The daemon may fall back only if neither leg moved bytes and the handles are still usable.",
+    }
     FS_CONFLICT {
         code: "fs_conflict",
         rpc: APPLICATION_ERROR,

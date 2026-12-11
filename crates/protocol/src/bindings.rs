@@ -14,14 +14,15 @@ use crate::runtime_protocol::{
     CapabilityToolsChangedParams, ContextParams, ContextResult, DetachableParams, Empty,
     ExecuteParams, ExecuteResult, FsCopyParams, FsHandle, FsListParams, FsListResult,
     FsMkdirParams, FsMkdirResult, FsPathResult, FsPrepareParams, FsPreparePathParams,
-    FsPrepareResult, FsReadChunkParams, FsReadChunkResult, FsReadOpenParams, FsReadOpenResult,
-    FsRemoveParams, FsRenameParams, FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
-    FsWritten, InitializeParams, InitializeResult, McpChangedParams, McpReconnectParams,
-    McpWantedParams, NetAcceptedParams, NetAckParams, NetCloseParams, NetConnectParams,
-    NetConnectResult, NetDataParams, NetDatagramParams, NetListenParams, NetListenResult,
-    NetListenerRef, Outcome, PrepareParams, PrepareResult, PreparedRef, RuntimeMcpChangedParams,
-    RuntimeMcpReconnectParams, RuntimeSettingsChangedParams, RuntimeTools, ShellEnvironmentReport,
-    ToolContextParams, ToolProgressParams, method as runtime_method,
+    FsPrepareResult, FsReadChunkParams, FsReadChunkResult, FsReadHttpParams, FsReadOpenParams,
+    FsReadOpenResult, FsRemoveParams, FsRenameParams, FsStreamSummary, FsWriteChunkParams,
+    FsWriteCommitParams, FsWriteHttpParams, FsWriteHttpResult, FsWriteOpenParams, FsWritten,
+    InitializeParams, InitializeResult, McpChangedParams, McpReconnectParams, McpWantedParams,
+    NetAcceptedParams, NetAckParams, NetCloseParams, NetConnectParams, NetConnectResult,
+    NetDataParams, NetDatagramParams, NetListenParams, NetListenResult, NetListenerRef, Outcome,
+    PrepareParams, PrepareResult, PreparedRef, RuntimeMcpChangedParams, RuntimeMcpReconnectParams,
+    RuntimeSettingsChangedParams, RuntimeTools, ShellEnvironmentReport, ToolContextParams,
+    ToolProgressParams, method as runtime_method,
 };
 use crate::*;
 
@@ -620,8 +621,16 @@ fn runtime_methods() -> Vec<MethodSpec> {
         request!(runtime_method::FS_PREPARE, FromDaemon, FsPrepareParams => FsPrepareResult),
         request!(runtime_method::FS_READ_OPEN, FromDaemon, FsReadOpenParams => FsReadOpenResult),
         request!(runtime_method::FS_READ_CHUNK, FromDaemon, FsReadChunkParams => FsReadChunkResult),
+        MethodSpec {
+            params_role: Role::Command,
+            ..request!(runtime_method::FS_READ_HTTP, FromDaemon, FsReadHttpParams => FsStreamSummary)
+        },
         request!(runtime_method::FS_WRITE_OPEN, FromDaemon, FsWriteOpenParams => FsHandle),
         request!(runtime_method::FS_WRITE_CHUNK, FromDaemon, FsWriteChunkParams => Empty),
+        MethodSpec {
+            params_role: Role::Command,
+            ..request!(runtime_method::FS_WRITE_HTTP, FromDaemon, FsWriteHttpParams => FsWriteHttpResult)
+        },
         request!(runtime_method::FS_WRITE_COMMIT, FromDaemon, FsWriteCommitParams => FsWritten),
         request!(runtime_method::FS_CLOSE, FromDaemon, FsHandle => Empty),
         request!(runtime_method::FS_COPY, FromDaemon, FsCopyParams => FsWritten),

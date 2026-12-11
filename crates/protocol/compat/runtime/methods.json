@@ -156,6 +156,14 @@
     {
       "direction": "from_daemon",
       "kind": "request",
+      "method": "fs/read_http",
+      "params": "FsReadHttpParams",
+      "params_role": "command",
+      "result": "FsStreamSummary"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
       "method": "fs/read_open",
       "params": "FsReadOpenParams",
       "params_role": "information",
@@ -192,6 +200,14 @@
       "params": "FsWriteCommitParams",
       "params_role": "information",
       "result": "FsWritten"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "request",
+      "method": "fs/write_http",
+      "params": "FsWriteHttpParams",
+      "params_role": "command",
+      "result": "FsWriteHttpResult"
     },
     {
       "direction": "from_daemon",

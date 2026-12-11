@@ -1521,6 +1521,181 @@ fn fake_hello() -> serde_json::Value {
     })
 }
 
+/// HTTP streaming requires an offer on a dial-in connection, a matching
+/// reply from a file runtime, and support in the shared protocol version.
+#[tokio::test]
+async fn http_transfer_negotiates_only_on_a_supported_connection() {
+    use cookie_agent_protocol::{
+        RUNTIME_PROTOCOL_VERSION, SemVer, runtime_protocol::FS_HTTP_TRANSFER,
+    };
+    use serde_json::json;
+
+    let old = SemVer::new(1, 23, 0);
+    let current = RUNTIME_PROTOCOL_VERSION;
+    let settings = runtime_settings(&custom_fixture().0.config, "fake");
+    for (dial_in, version, files, echo, expected) in [
+        (true, current, true, true, true),
+        (true, current, true, false, false),
+        (true, current, false, true, false),
+        (true, old, true, false, false),
+        (true, old, true, true, false),
+        (false, current, true, true, false),
+    ] {
+        let (daemon, runtime) = in_process_pair(8);
+        let (peer, mut requests) = cookie_agent_protocol::peer::Peer::start(Box::new(runtime));
+        let fake = tokio::spawn(async move {
+            let Some(cookie_agent_protocol::peer::Incoming::Request(request)) =
+                requests.recv().await
+            else {
+                panic!("runtime/initialize");
+            };
+            assert_eq!(request.method, method::INITIALIZE);
+            let params: cookie_agent_protocol::runtime_protocol::InitializeParams =
+                request.params().unwrap();
+            assert_eq!(
+                params.features.iter().any(|f| f == FS_HTTP_TRANSFER),
+                dial_in
+            );
+            let mut hello = fake_hello();
+            hello["protocol_version"] = json!(version);
+            hello["files"] = json!(files);
+            if echo {
+                hello["features"] = json!([FS_HTTP_TRANSFER]);
+            }
+            request.respond(&hello).await.unwrap();
+            while let Some(incoming) = requests.recv().await {
+                if let cookie_agent_protocol::peer::Incoming::Request(request) = incoming {
+                    panic!("unnegotiated request: {}", request.method);
+                }
+            }
+        });
+        let connection = cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon));
+        let initialized = if dial_in {
+            RuntimeClient::initialize_dial_in(connection, "fake", &settings, WAIT, None).await
+        } else {
+            RuntimeClient::initialize(connection, "fake", &settings, WAIT, None).await
+        };
+        let (client, _) = initialized.unwrap();
+        assert_eq!(client.fs_http_transfer(), expected);
+        if !expected {
+            assert!(matches!(
+                tokio::time::timeout(WAIT, client.fs_read_http(1, "test-ticket".to_owned()))
+                    .await
+                    .unwrap(),
+                Err(super::FsHttpFault::Unavailable(_))
+            ));
+        }
+        drop(client);
+        peer.close();
+        fake.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn http_transfer_sends_handles_and_tickets_and_preserves_failure_class() {
+    use cookie_agent_protocol::{
+        errors,
+        peer::{Incoming, Peer},
+        runtime_protocol::FS_HTTP_TRANSFER,
+    };
+    use serde_json::{Value, json};
+
+    let (daemon, runtime) = in_process_pair(8);
+    let (_peer, mut requests) = Peer::start(Box::new(runtime));
+    let fake = tokio::spawn(async move {
+        let Some(Incoming::Request(initialize)) = requests.recv().await else {
+            panic!("runtime/initialize");
+        };
+        let mut hello = fake_hello();
+        hello["files"] = json!(true);
+        hello["features"] = json!([FS_HTTP_TRANSFER]);
+        initialize.respond(&hello).await.unwrap();
+        for (method, handle, ticket, result) in [
+            (
+                method::FS_WRITE_HTTP,
+                12,
+                "sink-ticket",
+                Ok(json!({"bytes": 9, "future": true})),
+            ),
+            (
+                method::FS_READ_HTTP,
+                13,
+                "source-ticket",
+                Ok(json!({
+                    "bytes": 9, "files": 1, "sha256": "a".repeat(64), "skipped": 0, "future": true,
+                })),
+            ),
+            (
+                method::FS_READ_HTTP,
+                14,
+                "one-use-ticket",
+                Err(errors::FS_HTTP_UNAVAILABLE
+                    .error()
+                    .detail("offline (one-use-ticket)")
+                    .try_build()
+                    .unwrap()),
+            ),
+            (
+                method::FS_WRITE_HTTP,
+                15,
+                "another-ticket",
+                Err(errors::FS_FAILED
+                    .error()
+                    .detail("rejected")
+                    .try_build()
+                    .unwrap()),
+            ),
+        ] {
+            let Some(Incoming::Request(request)) = requests.recv().await else {
+                panic!("{method}");
+            };
+            assert_eq!(request.method, method);
+            assert_eq!(
+                request.params::<Value>().unwrap(),
+                json!({"handle": handle, "ticket": ticket})
+            );
+            match result {
+                Ok(result) => request.respond(&result).await.unwrap(),
+                Err(error) => request.fail(error.into()).await.unwrap(),
+            }
+        }
+    });
+    let settings = runtime_settings(&custom_fixture().0.config, "fake");
+    let (client, _) = RuntimeClient::initialize_dial_in(
+        cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
+        "fake",
+        &settings,
+        WAIT,
+        None,
+    )
+    .await
+    .unwrap();
+    let downloaded = client
+        .fs_write_http(12, "sink-ticket".to_owned())
+        .await
+        .unwrap();
+    assert_eq!(downloaded.bytes, 9);
+    let uploaded = client
+        .fs_read_http(13, "source-ticket".to_owned())
+        .await
+        .unwrap();
+    assert_eq!(uploaded.bytes, 9);
+    assert_eq!(uploaded.sha256, "a".repeat(64));
+    let error = client
+        .fs_read_http(14, "one-use-ticket".to_owned())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, super::FsHttpFault::Unavailable(ref detail) if detail.contains("offline") && !detail.contains("one-use-ticket"))
+    );
+    let error = client
+        .fs_write_http(15, "another-ticket".to_owned())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, super::FsHttpFault::Other(_)));
+    fake.await.unwrap();
+}
+
 /// [`initialize_fake`] with the initialize reply `hello`.
 async fn initialize_fake_with(
     hello: serde_json::Value,
@@ -3245,6 +3420,7 @@ async fn a_connected_runtime_lists_its_servers_before_any_workspace_opens() {
             cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
             &settings,
             Some(Arc::clone(&fixture.engine.inner.mcp_hub)),
+            false,
         )
         .await
         .expect("dialed in");

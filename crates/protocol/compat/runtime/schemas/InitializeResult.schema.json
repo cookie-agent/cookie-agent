@@ -223,7 +223,7 @@
     },
     "features": {
       "default": [],
-      "description": "What the runtime takes of the daemon's offer: [`MCP_ON_DEMAND`]. The\ndaemon ignores one it does not know, with a diagnostic.",
+      "description": "What the runtime takes of the daemon's offer: [`MCP_ON_DEMAND`],\n[`FS_HTTP_TRANSFER`]. The daemon ignores one it does not know, with\na diagnostic.",
       "items": {
         "type": "string"
       },

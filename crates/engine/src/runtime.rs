@@ -1113,6 +1113,7 @@ pub(crate) struct Inner {
     runtime_revision_index: Mutex<RuntimeRevisionIndex>,
     /// The base layer, runtime templates, and running runtime instances.
     pub(crate) runtimes: Arc<crate::runtimes::RuntimeRegistry>,
+    transfer_relay: crate::transfer_relay::RelayBroker,
     /// The machines runtimes run on.
     pub(crate) machines: Arc<crate::machines::MachineRegistry>,
     /// What each runtime capability offered the last time it ran
@@ -1202,6 +1203,12 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The daemon's bounded HTTP file relay, enabled only by a native listener.
+    #[must_use]
+    pub fn transfer_relay(&self) -> &crate::transfer_relay::RelayBroker {
+        &self.inner.transfer_relay
+    }
+
     /// The daemon's status, which the engine reports its slow work on and
     /// which clients see in `daemon.status`.
     #[must_use]
@@ -1547,6 +1554,7 @@ impl Engine {
                 },
                 runtime_revision_index: Mutex::new(runtime_revision_index),
                 runtimes,
+                transfer_relay: Default::default(),
                 machines,
                 runtime_groups,
                 mcp_wanted: mcp_wanted::McpWanted::default(),

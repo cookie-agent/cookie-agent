@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `fs/write_http` received. The handle is not committed; only\n`fs/write_commit` verifies the digest and publishes the file.",
+  "properties": {
+    "bytes": {
+      "description": "The number of bytes written into the open handle.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "bytes"
+  ],
+  "title": "FsWriteHttpResult",
+  "type": "object"
+}

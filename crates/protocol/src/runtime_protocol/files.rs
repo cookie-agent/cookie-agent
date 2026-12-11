@@ -2,7 +2,8 @@
 //! `docs/site/specs/machines-on-demand.md` section 6.3). The daemon makes
 //! them of a runtime that reported `files` in its `runtime/initialize`
 //! result and relays the bytes between two runtimes a chunk at a time,
-//! storing none of them.
+//! storing none of them. When both peers negotiate [`FS_HTTP_TRANSFER`]
+//! (1.24.0), files can instead move in two concurrent HTTP bodies.
 //!
 //! A path is prepared once (`fs/prepare`): the runtime normalizes it as the
 //! file tools do and resolves its route, which later requests use, so a link
@@ -16,6 +17,20 @@
 //! without an instance (`fs/prepare_path`), and reads a range of a file.
 
 use serde::{Deserialize, Serialize};
+
+/// An initialize feature (runtime protocol 1.24.0). The daemon offers it
+/// on connections whose listener serves the HTTP relay. A runtime with
+/// `files` echoes it only if it can derive the relay endpoint from its
+/// WebSocket connection, and the shared protocol supports the feature.
+pub const FS_HTTP_TRANSFER: &str = "fs_http_transfer";
+
+/// First runtime protocol version with [`FS_HTTP_TRANSFER`].
+pub const FS_HTTP_TRANSFER_SINCE: crate::SemVer = crate::SemVer::new(1, 24, 0);
+
+/// The HTTP relay path, appended to the daemon's configured base path.
+/// The runtime derives the origin and base path locally from its
+/// WebSocket connection, never from an `fs/*` request or HTTP redirect.
+pub const FS_HTTP_TRANSFER_PATH: &str = "/_cookie/transfer";
 
 /// The most bytes one `fs/read_chunk` returns, and one `fs/write_chunk`
 /// takes.
@@ -168,6 +183,54 @@ pub struct FsStreamSummary {
     /// Entries of a folder left out: devices, sockets, and FIFOs.
     #[serde(default)]
     pub skipped: u64,
+}
+
+/// `fs/read_http`: stream a regular file to the relay in one PUT request.
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FsReadHttpParams {
+    /// An open regular-file read handle, not a route or a path.
+    pub handle: u64,
+    /// Single-use upload ticket; send as `Authorization: Bearer`, never in
+    /// the URL.
+    pub ticket: String,
+}
+
+impl std::fmt::Debug for FsReadHttpParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FsReadHttpParams")
+            .field("handle", &self.handle)
+            .field("ticket", &"<redacted>")
+            .finish()
+    }
+}
+
+/// `fs/write_http`: stream the relay's GET body into a temporary file.
+#[derive(Clone, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FsWriteHttpParams {
+    /// An open regular-file write handle, not a route or a path.
+    pub handle: u64,
+    /// Single-use download ticket; send as `Authorization: Bearer`, never in
+    /// the URL.
+    pub ticket: String,
+}
+
+impl std::fmt::Debug for FsWriteHttpParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FsWriteHttpParams")
+            .field("handle", &self.handle)
+            .field("ticket", &"<redacted>")
+            .finish()
+    }
+}
+
+/// What `fs/write_http` received. The handle is not committed; only
+/// `fs/write_commit` verifies the digest and publishes the file.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct FsWriteHttpResult {
+    /// The number of bytes written into the open handle.
+    pub bytes: u64,
 }
 
 /// `fs/write_open`.

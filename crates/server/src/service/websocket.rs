@@ -19,7 +19,9 @@ use tokio::net::{TcpListener, TcpStream};
 use yawc::{Frame, HttpWebSocket, IncomingUpgrade, OpCode, Options, close::CloseCode};
 use zeroize::Zeroizing;
 
-use super::{DaemonListener, RunningServer, Server, ServerError, ServerSlot, Shared};
+use super::{
+    DaemonListener, NativeTransferListener, RunningServer, Server, ServerError, ServerSlot, Shared,
+};
 use cookie_agent_protocol::{
     MAX_WEBSOCKET_MESSAGE_BYTES, MessageFrame, MessageStream, TransportError,
 };
@@ -313,9 +315,9 @@ pub fn load_tls(cert: &Path, key: &Path) -> Result<TlsConfig, ServerError> {
         .map_err(|error| failed(cert, error.to_string()))
 }
 
-/// The daemon's routes: clients on `/ws`, dial-in runtimes on `/runtime`,
-/// and the web page on every other path. `server` may still be empty while
-/// the daemon starts.
+/// The daemon's native listener: clients on `/ws`, dial-in runtimes on
+/// `/runtime`, the HTTP transfer relay, and browser routes. `server` may
+/// still be empty while the daemon starts.
 fn router(
     shared: Arc<Shared>,
     server: ServerSlot,
@@ -331,6 +333,7 @@ fn router(
     Router::new()
         .route("/ws", get(websocket_upgrade))
         .route("/runtime", get(runtime_upgrade))
+        .merge(super::transfer_route::routes())
         .route(
             "/plugins/{*path}",
             axum::routing::any(super::plugin_pages::plugin_pages),
@@ -370,20 +373,29 @@ async fn listen(
     router: Router,
     address: SocketAddr,
     tls: Option<Arc<rustls::ServerConfig>>,
-    shared: &Shared,
+    shared: &Arc<Shared>,
+    native_server: Option<&ServerSlot>,
 ) -> Result<RunningServer, ServerError> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(ServerError::Listen)?;
     let address = listener.local_addr().map_err(ServerError::Listen)?;
+    let native = native_server.map(|server| NativeTransferListener::register(shared, server));
     let shutdown = shared.shutdown.clone();
+    let stopped = shutdown.clone();
+    let stop = async move {
+        stopped.cancelled().await;
+        // Disable new relays and cancel any live ones before axum waits for
+        // connections to close; the relay bodies may be awaiting each other.
+        drop(native);
+    };
     let task = match tls {
         None => tokio::spawn(async move {
             let _ = axum::serve(
                 listener,
                 router.into_make_service_with_connect_info::<PeerAddress>(),
             )
-            .with_graceful_shutdown(shutdown.cancelled_owned())
+            .with_graceful_shutdown(stop)
             .await;
         }),
         Some(tls) => {
@@ -393,7 +405,7 @@ async fn listen(
                     listener,
                     router.into_make_service_with_connect_info::<PeerAddress>(),
                 )
-                .with_graceful_shutdown(shutdown.cancelled_owned())
+                .with_graceful_shutdown(stop)
                 .await;
             })
         }
@@ -439,13 +451,13 @@ impl DaemonListener {
             Arc::clone(&self.server),
             Arc::new(Zeroizing::new(String::new())),
         );
-        listen(router, address, None, &self.shared).await
+        listen(router, address, None, &self.shared, None).await
     }
 
     /// Serves clients (`/ws`), dial-in runtimes (`/runtime`), and the web
     /// page on `address`, over TLS when `tls` is given, before the daemon
-    /// is ready too: see [`DaemonListener`]. Every connection presents
-    /// `token`.
+    /// is ready too: see [`DaemonListener`]. The file-transfer route uses
+    /// its own per-transfer tickets instead of `token`.
     pub async fn serve_on(
         &self,
         address: SocketAddr,
@@ -458,7 +470,7 @@ impl DaemonListener {
             Arc::new(token),
             tls.is_some(),
         );
-        listen(router, address, tls, &self.shared).await
+        listen(router, address, tls, &self.shared, Some(&self.server)).await
     }
 }
 
@@ -481,7 +493,8 @@ impl Server {
     /// `address`, over TLS when `tls` is given. Every connection presents
     /// `token`: a runtime in `Authorization`, a client there or in its
     /// handshake. A client may come from any web origin, or none: the
-    /// token is the guard.
+    /// token is the guard. The HTTP file-transfer route uses per-transfer
+    /// tickets instead.
     pub async fn serve_on(
         self: Arc<Self>,
         address: SocketAddr,
@@ -492,10 +505,16 @@ impl Server {
         let slot = Arc::new(std::sync::OnceLock::new());
         let _ = slot.set(self);
         listen(
-            router(Arc::clone(&shared), slot, Arc::new(token), tls.is_some()),
+            router(
+                Arc::clone(&shared),
+                Arc::clone(&slot),
+                Arc::new(token),
+                tls.is_some(),
+            ),
             address,
             tls,
             &shared,
+            Some(&slot),
         )
         .await
     }
@@ -753,7 +772,7 @@ async fn runtime_upgrade(
             return;
         };
         let (stream, choice) = WebSocketStream::choosing_close(socket);
-        let frame = match claim.accept(Box::new(stream)).await {
+        let frame = match claim.accept_with_transfer_relay(Box::new(stream)).await {
             Ok(()) => CloseFrame::normal(),
             Err(refusal) => {
                 eprintln!("cookie-agent: {refusal}");

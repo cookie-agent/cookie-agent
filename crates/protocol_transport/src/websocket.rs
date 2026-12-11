@@ -145,6 +145,8 @@ pub struct WebSocketTransport {
     /// Pings a quiet connection and ends a silent one; `None` waits for the
     /// other end as long as it takes.
     keepalive: Option<Keepalive>,
+    /// The actual upgrade URL, only on an outbound runtime connection.
+    runtime_url: Option<String>,
 }
 
 /// A connection's keepalive: when it last heard a frame, and whether a ping
@@ -220,6 +222,7 @@ impl WebSocketTransport {
         Ok(Self {
             socket,
             keepalive: None,
+            runtime_url: None,
         })
     }
 
@@ -256,6 +259,7 @@ impl WebSocketTransport {
             Ok(socket) => Ok(Self {
                 socket,
                 keepalive: None,
+                runtime_url: Some(url),
             }
             .keep_alive(DIAL_IN_PING_AFTER, DIAL_IN_DEAD_AFTER)),
             Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
@@ -282,6 +286,13 @@ impl WebSocketTransport {
                 permanent: false,
             }),
         }
+    }
+
+    /// The WebSocket URL successfully upgraded by [`Self::connect_runtime`].
+    /// Absent on connections made by any other constructor.
+    #[must_use]
+    pub fn runtime_url(&self) -> Option<&str> {
+        self.runtime_url.as_deref()
     }
 
     /// Upgrade `stream`, an open TCP connection to the host of the `ws://`
@@ -314,6 +325,7 @@ impl WebSocketTransport {
         Ok(Self {
             socket,
             keepalive: None,
+            runtime_url: None,
         })
     }
 
@@ -381,6 +393,7 @@ impl WebSocketTransport {
         Ok(Self {
             socket,
             keepalive: None,
+            runtime_url: None,
         })
     }
 }
@@ -630,6 +643,39 @@ mod tests {
             "transport error: nothing arrived from the daemon for 250 ms"
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    #[allow(clippy::result_large_err)] // The tungstenite callback fixes the error type.
+    async fn a_runtime_dial_in_keeps_the_configured_base_path_in_the_upgrade() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_hdr_async(stream, |request: &Request, response: Response| {
+                assert_eq!(
+                    request.uri().path_and_query().unwrap().as_str(),
+                    "/proxy/a%2Fb/runtime?id=labpc"
+                );
+                Ok(response)
+            })
+            .await
+            .unwrap();
+        });
+        let transport = super::WebSocketTransport::connect_runtime(
+            &format!("ws://{address}/proxy/a%2Fb/ws"),
+            &"A".repeat(43),
+            "labpc",
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            transport.runtime_url().unwrap(),
+            format!("ws://{address}/proxy/a%2Fb/runtime?id=labpc")
+        );
+        server.await.unwrap();
     }
 
     /// A peer that accepts the connection and never answers the upgrade

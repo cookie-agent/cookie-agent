@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`fs/write_http`: stream the relay's GET body into a temporary file.",
+  "properties": {
+    "handle": {
+      "description": "An open regular-file write handle, not a route or a path.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ticket": {
+      "description": "Single-use download ticket; send as `Authorization: Bearer`, never in\nthe URL.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "handle",
+    "ticket"
+  ],
+  "title": "FsWriteHttpParams",
+  "type": "object"
+}

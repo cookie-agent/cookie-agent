@@ -1965,6 +1965,7 @@ async fn a_session_with_an_acp_agent_is_refused_while_its_runtime_is_away() {
             cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
             &settings,
             Some(Arc::clone(&engine.inner.mcp_hub)),
+            false,
         )
         .await
         .expect("dial-in runtime connected");
@@ -2154,6 +2155,7 @@ async fn a_delegation_target_no_runtime_reported_yet_is_a_diagnostic_until_one_d
             cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
             &settings,
             Some(Arc::clone(&engine.inner.mcp_hub)),
+            false,
         )
         .await
         .expect("dial-in runtime connected");
@@ -2777,6 +2779,7 @@ pub(super) async fn dial_in(
             cookie_agent_runtime_api::RuntimeConnection::new(Box::new(daemon)),
             &settings,
             Some(Arc::clone(&engine.inner.mcp_hub)),
+            false,
         )
         .await
         .expect("dial-in runtime connected");

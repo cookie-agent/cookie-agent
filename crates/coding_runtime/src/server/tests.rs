@@ -144,6 +144,90 @@ async fn a_ping_is_answered_before_and_after_initialize() {
 }
 
 #[tokio::test]
+async fn fs_http_relay_requires_a_supported_dial_in_and_feature_negotiation() {
+    use cookie_agent_protocol::runtime_protocol::{
+        FS_HTTP_TRANSFER, FsReadHttpParams, FsStreamSummary,
+    };
+
+    for (url, offer, version, active) in [
+        (None, true, RUNTIME_PROTOCOL_VERSION, false),
+        (
+            Some("https://localhost/runtime"),
+            true,
+            RUNTIME_PROTOCOL_VERSION,
+            false,
+        ),
+        (
+            Some("ws://localhost/runtime?id=labpc"),
+            false,
+            RUNTIME_PROTOCOL_VERSION,
+            false,
+        ),
+        (
+            Some("wss://localhost/runtime?id=labpc"),
+            true,
+            cookie_agent_protocol::SemVer::new(1, 23, 0),
+            false,
+        ),
+        (
+            Some("wss://localhost/runtime?id=labpc"),
+            true,
+            RUNTIME_PROTOCOL_VERSION,
+            true,
+        ),
+    ] {
+        let (daemon_end, runtime_end) = in_process_pair(16);
+        let server = tokio::spawn(super::serve_connected(
+            Box::new(runtime_end),
+            ServeOptions::default(),
+            url,
+        ));
+        let (daemon, _incoming) = Peer::start(Box::new(daemon_end));
+        let mut params = initialize_params();
+        params.protocol_version = version;
+        if offer {
+            params.features.push(FS_HTTP_TRANSFER.to_owned());
+        }
+        let reply: InitializeResult = daemon.request(method::INITIALIZE, &params).await.unwrap();
+        assert_eq!(
+            reply
+                .features
+                .iter()
+                .any(|feature| feature == FS_HTTP_TRANSFER),
+            active
+        );
+        let result = daemon
+            .request::<_, FsStreamSummary>(
+                method::FS_READ_HTTP,
+                &FsReadHttpParams {
+                    handle: 99,
+                    ticket: "ticket".into(),
+                },
+            )
+            .await;
+        assert_eq!(
+            result.unwrap_err().data_code(),
+            Some(if active {
+                "unknown_handle"
+            } else {
+                "method_not_found"
+            })
+        );
+        if active {
+            let result = daemon
+                .request::<_, FsStreamSummary>(
+                    method::FS_READ_HTTP,
+                    &json!({ "handle": 99, "ticket": "ticket", "url": "http://localhost/other" }),
+                )
+                .await;
+            assert_eq!(result.unwrap_err().data_code(), Some("unknown_field"));
+        }
+        daemon.close();
+        tokio::time::timeout(WAIT, server).await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_daemon_of_another_version_fails_initialize_with_both_versions() {
     let next_major = cookie_agent_protocol::SemVer::new(RUNTIME_PROTOCOL_VERSION.major() + 1, 0, 0);
     for (version, named) in [

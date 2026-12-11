@@ -221,9 +221,11 @@ pub(super) async fn dial_in(
             Ok(transport) => {
                 eprintln!("cookie runtime: connected to {daemon} as `{id}`");
                 let started = std::time::Instant::now();
-                let reason = cookie_agent_coding_runtime::server::serve(
+                let connected_url = transport.runtime_url().map(str::to_owned);
+                let reason = cookie_agent_coding_runtime::server::serve_connected(
                     Box::new(transport),
                     options.clone(),
+                    connected_url.as_deref(),
                 )
                 .await;
                 if stop.is_cancelled() {

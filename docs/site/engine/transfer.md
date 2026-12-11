@@ -25,3 +25,17 @@ size is known only as it is read, fails once it passes the limit and leaves
 nothing at the destination. A folder copied within one runtime under a limit
 is relayed through the daemon, which counts it, rather than copied by the
 runtime on its own.
+
+For a regular file of **1 MiB or larger** between two dial-in runtimes that support runtime
+protocol 1.24.0's HTTP transfer feature, the sender uploads and the receiver
+downloads at the same time. They use the same daemon address and TLS policy
+as their control connections. A reverse proxy must forward `PUT` and `GET`
+on `/_cookie/transfer` under the configured base path and stream both bodies
+without buffering. No new listener or token needs to be configured.
+
+Small files and older runtimes still use WebSocket chunks. If the HTTP route
+is unavailable before the daemon accepts any bytes, Cookie can use the existing
+route under the same approval. Once bytes have arrived it does not silently
+restart the copy. If the connection is lost during the final rename, check the
+destination before retrying: the file may already be there. See the
+[streaming transfer spec](../specs/streaming-file-transfers.md).

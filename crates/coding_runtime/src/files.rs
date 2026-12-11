@@ -21,7 +21,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, SystemTime},
 };
@@ -37,6 +37,8 @@ use tokio::{
     io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _},
     sync::mpsc,
 };
+
+pub(crate) mod http;
 
 /// What every hidden partial copy's name holds.
 const PARTIAL_MARKER: &str = ".cookie-partial-";
@@ -57,6 +59,8 @@ pub(crate) enum FsError {
     Invalid(String),
     /// The file system refused.
     Failed(String),
+    /// An HTTP leg can be retried with chunks only if the broker saw no bytes.
+    HttpUnavailable(String),
     /// A write's `expect` no longer holds, or a rename's destination
     /// exists: what is at the path now (runtime protocol 1.21.0).
     Conflict {
@@ -89,17 +93,52 @@ struct Route {
 
 enum Entry {
     Route(Route),
-    Read(Arc<tokio::sync::Mutex<Reader>>),
-    Write(Arc<tokio::sync::Mutex<Writer>>),
+    Read(Arc<OpenHandle<Reader>>),
+    Write(Arc<OpenHandle<Writer>>),
     /// An `fs/copy` under way, under its destination route's ID: closing
     /// that stops it.
     Copying(tokio_util::sync::CancellationToken),
+}
+
+/// Cancelling an HTTP leg does not require waiting for its handle lock.
+struct OpenHandle<T> {
+    stream: tokio::sync::Mutex<T>,
+    closed: tokio_util::sync::CancellationToken,
+}
+
+impl<T> OpenHandle<T> {
+    fn new(stream: T) -> Arc<Self> {
+        Arc::new(Self {
+            stream: tokio::sync::Mutex::new(stream),
+            closed: tokio_util::sync::CancellationToken::new(),
+        })
+    }
+
+    async fn lock(&self, id: u64) -> FsResult<tokio::sync::MutexGuard<'_, T>> {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(FsError::UnknownHandle(id)),
+            stream = self.stream.lock() => Ok(stream),
+        }
+    }
+}
+
+impl Entry {
+    fn cancel(self) {
+        match self {
+            Self::Copying(stop) => stop.cancel(),
+            Self::Read(reader) => reader.closed.cancel(),
+            Self::Write(writer) => writer.closed.cancel(),
+            Self::Route(_) => {}
+        }
+    }
 }
 
 /// The routes and open handles of one connection. Dropping it, with the
 /// connection, removes every uncommitted destination.
 pub(crate) struct Files {
     next: AtomicU64,
+    stopped: AtomicBool,
     entries: Mutex<HashMap<u64, Entry>>,
     /// Where partial copies are recorded while they exist, so a later start
     /// removes those a crash left behind; `None` keeps no record.
@@ -116,15 +155,38 @@ impl Files {
     pub(crate) fn new(journal: Option<PathBuf>) -> Self {
         Self {
             next: AtomicU64::new(1),
+            stopped: AtomicBool::new(false),
             entries: Mutex::default(),
             journal,
         }
     }
 
-    fn insert(&self, entry: Entry) -> u64 {
+    fn insert(&self, entry: Entry) -> FsResult<u64> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        lock(&self.entries).insert(id, entry);
-        id
+        self.insert_at(id, entry)?;
+        Ok(id)
+    }
+
+    fn insert_at(&self, id: u64, entry: Entry) -> FsResult<()> {
+        let mut entries = lock(&self.entries);
+        if self.stopped.load(Ordering::Relaxed) {
+            return Err(FsError::Failed("the runtime connection closed".into()));
+        }
+        entries.insert(id, entry);
+        Ok(())
+    }
+
+    /// Close even idle handles as the connection ends, without depending on
+    /// the lifetime of unrelated requests that also hold the server alive.
+    pub(crate) fn stop(&self) {
+        let entries = {
+            let mut entries = lock(&self.entries);
+            self.stopped.store(true, Ordering::Relaxed);
+            std::mem::take(&mut *entries)
+        };
+        for entry in entries.into_values() {
+            entry.cancel();
+        }
     }
 
     fn take_route(&self, id: u64, direction: FsDirection) -> FsResult<Route> {
@@ -145,7 +207,7 @@ impl Files {
         }
     }
 
-    fn reader(&self, id: u64) -> FsResult<Arc<tokio::sync::Mutex<Reader>>> {
+    fn reader(&self, id: u64) -> FsResult<Arc<OpenHandle<Reader>>> {
         match lock(&self.entries).get(&id) {
             Some(Entry::Read(reader)) => Ok(Arc::clone(reader)),
             Some(_) => Err(FsError::Invalid(format!("{id} is no read handle"))),
@@ -153,7 +215,7 @@ impl Files {
         }
     }
 
-    fn writer(&self, id: u64) -> FsResult<Arc<tokio::sync::Mutex<Writer>>> {
+    fn writer(&self, id: u64) -> FsResult<Arc<OpenHandle<Writer>>> {
         match lock(&self.entries).get(&id) {
             Some(Entry::Write(writer)) => Ok(Arc::clone(writer)),
             Some(_) => Err(FsError::Invalid(format!("{id} is no write handle"))),
@@ -207,7 +269,7 @@ impl Files {
             modified,
             sha256,
         };
-        let id = self.insert(Entry::Route(route));
+        let id = self.insert(Entry::Route(route))?;
         Ok(FsPrepareResult {
             route: id,
             ..result
@@ -234,7 +296,7 @@ impl Files {
             kind: reader.kind(),
             size: reader.size(),
         };
-        let handle = self.insert(Entry::Read(Arc::new(tokio::sync::Mutex::new(reader))));
+        let handle = self.insert(Entry::Read(OpenHandle::new(reader)))?;
         Ok(FsReadOpenResult { handle, ..result })
     }
 
@@ -245,7 +307,7 @@ impl Files {
         max_bytes: u64,
     ) -> FsResult<FsReadChunkResult> {
         let reader = self.reader(handle)?;
-        let mut reader = reader.lock().await;
+        let mut reader = reader.lock(handle).await?;
         let max = usize::try_from(max_bytes.clamp(1, MAX_FS_CHUNK_BYTES)).unwrap_or(PIPE_CHUNK);
         let (data, summary) = reader.chunk(max).await?;
         Ok(FsReadChunkResult {
@@ -262,11 +324,13 @@ impl Files {
         kind: FsKind,
         overwrite: bool,
         expect: Option<FsExpect>,
+        size: Option<u64>,
     ) -> FsResult<u64> {
         let route = self.take_route(route, FsDirection::Write)?;
         let journal = self.journal.clone();
-        let writer = Writer::open_expecting(route, kind, overwrite, expect, journal).await?;
-        Ok(self.insert(Entry::Write(Arc::new(tokio::sync::Mutex::new(writer)))))
+        let mut writer = Writer::open_expecting(route, kind, overwrite, expect, journal).await?;
+        writer.expected_http_bytes = size;
+        self.insert(Entry::Write(OpenHandle::new(writer)))
     }
 
     /// `fs/write_chunk`.
@@ -280,15 +344,21 @@ impl Files {
             )));
         }
         let writer = self.writer(handle)?;
-        let mut writer = writer.lock().await;
+        let mut writer = writer.lock(handle).await?;
+        if writer.completed_http {
+            return Err(FsError::Invalid(
+                "the HTTP write is already complete".into(),
+            ));
+        }
         writer.write(offset, data).await
     }
 
     /// `fs/write_commit`: the handle is spent either way.
     pub(crate) async fn write_commit(&self, handle: u64, sha256: &str) -> FsResult<FsWritten> {
         let writer = self.writer(handle)?;
-        let result = writer.lock().await.commit(sha256).await;
-        lock(&self.entries).remove(&handle);
+        let mut writer = writer.lock(handle).await?;
+        let result = writer.commit(sha256).await;
+        self.close(handle);
         result
     }
 
@@ -296,10 +366,9 @@ impl Files {
     /// already.
     pub(crate) fn close(&self, handle: u64) {
         let entry = lock(&self.entries).remove(&handle);
-        if let Some(Entry::Copying(stop)) = &entry {
-            stop.cancel();
+        if let Some(entry) = entry {
+            entry.cancel();
         }
-        drop(entry);
     }
 
     /// `fs/copy`: both routes on this runtime, copied without the daemon.
@@ -315,7 +384,7 @@ impl Files {
             )));
         }
         let stop = tokio_util::sync::CancellationToken::new();
-        lock(&self.entries).insert(to, Entry::Copying(stop.clone()));
+        self.insert_at(to, Entry::Copying(stop.clone()))?;
         let copied = tokio::select! {
             copied = Self::copy_open(source, destination, overwrite, self.journal.clone()) => copied,
             () = stop.cancelled() => Err(FsError::Failed("the copy was stopped".into())),
@@ -606,6 +675,7 @@ enum Reader {
     File {
         file: tokio::fs::File,
         size: u64,
+        start: u64,
         read: u64,
         /// Bytes still to read of a range; `None` reads to the end.
         remaining: Option<u64>,
@@ -649,6 +719,7 @@ impl Reader {
                 Ok(Self::File {
                     file,
                     size,
+                    start: offset,
                     read: 0,
                     remaining: length.map(|length| length.min(size - offset)),
                     hasher: Sha256::new(),
@@ -954,8 +1025,16 @@ struct Writer {
     journal_entry: Option<PathBuf>,
     sink: Sink,
     taken: u64,
+    expected_http_bytes: Option<u64>,
+    completed_http: bool,
     hasher: Sha256,
     committed: bool,
+}
+
+async fn write_file(file: &mut tokio::fs::File, shown: &Path, data: &[u8]) -> FsResult<()> {
+    file.write_all(data)
+        .await
+        .map_err(|error| FsError::io("writing", shown, &error))
 }
 
 impl Writer {
@@ -1057,6 +1136,8 @@ impl Writer {
             journal_entry,
             sink,
             taken: 0,
+            expected_http_bytes: None,
+            completed_http: false,
             hasher: Sha256::new(),
             committed: false,
         })
@@ -1072,10 +1153,7 @@ impl Writer {
         self.hasher.update(&data);
         self.taken += data.len() as u64;
         match &mut self.sink {
-            Sink::File(file) => file
-                .write_all(&data)
-                .await
-                .map_err(|error| FsError::io("writing", &self.route.shown, &error)),
+            Sink::File(file) => write_file(file, &self.route.shown, &data).await,
             Sink::Folder { pieces, unpacking } => {
                 let sent = match pieces {
                     Some(pieces) => pieces.send(data).await.is_ok(),

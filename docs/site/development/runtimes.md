@@ -138,8 +138,14 @@ call's selected paths. Preparing a call does not read its instructions.
 Producer messaging, for runtimes that send
 messages into sessions on their own, is negotiated at initialize; see
 [Producer messaging](../reference/runtime-protocol.md#producer-messaging).
+A dial-in runtime can opt in to [HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)
+with `fs_http_transfer` (runtime protocol 1.24.0). Take the feature only when
+it is offered and you can derive the relay endpoint from your control
+WebSocket. A runtime that does not take it keeps serving the existing
+`fs/*` chunk requests if it reports `files`.
+
 Answer a request you do not know with `-32601`, and ignore notifications and
-members you do not know.
+information members you do not know.
 
 ## A minimal runtime
 

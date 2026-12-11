@@ -4,15 +4,19 @@
 //! the bytes a chunk at a time and keeps none of them: the call's output is
 //! a summary, and its progress is display only.
 
+mod streaming;
+
 use cookie_agent_protocol::{
     ApprovalResourceSource, PermissionAction, PersistedToolResult as ToolResult,
     PreparedBindingLifetime, ToolCallId, human_bytes,
-    runtime_protocol::{FsDirection, FsKind, FsPrepareResult, FsStreamSummary, MAX_FS_CHUNK_BYTES},
+    runtime_protocol::{
+        FsDirection, FsKind, FsPrepareResult, FsStreamSummary, FsWritten, MAX_FS_CHUNK_BYTES,
+    },
 };
 use cookie_agent_runtime_api::{
-    PreparedExecutor, PreparedTool, ToolCall, ToolCompletion, ToolConcurrency, ToolError,
-    ToolExecutionContext, ToolPreparationContext, ToolProgress, ToolResultTruncationPolicy,
-    ToolSpec,
+    Detachable, PreparedExecutor, PreparedTool, ToolCall, ToolCompletion, ToolConcurrency,
+    ToolError, ToolExecutionContext, ToolPreparationContext, ToolProgress,
+    ToolResultTruncationPolicy, ToolSpec,
     authoring::{parse_args, prepared_operation, prepared_resource, safe_title, schema},
 };
 use schemars::JsonSchema;
@@ -169,6 +173,21 @@ impl Drop for Held {
             let id = self.id;
             handle.spawn(async move { client.fs_close(id).await });
         }
+    }
+}
+
+/// An open consumes a route but returns a new handle. If the tool stops
+/// while the runtime is opening it, let the task receive and close that
+/// handle rather than losing its ID by abandoning the RPC.
+async fn open_held<T: Send + 'static>(
+    context: &ToolExecutionContext,
+    open: impl Future<Output = Result<T, String>> + Send + 'static,
+) -> Result<T, String> {
+    let task = tokio::spawn(open);
+    tokio::select! {
+        biased;
+        () = context.cancellation.cancelled() => Err("the transfer was stopped".into()),
+        result = task => result.map_err(|error| format!("opening the transfer failed: {error}"))?,
     }
 }
 
@@ -484,21 +503,27 @@ impl TransferExecutor {
 }
 
 impl TransferExecutor {
-    /// Relays the source to the destination through the daemon.
+    /// Relays the source to the destination through the daemon, using the
+    /// same approved routes and open handles for either transport.
     async fn relay(
         &mut self,
         context: &ToolExecutionContext,
         moved: &mut Moved,
-    ) -> Result<cookie_agent_protocol::runtime_protocol::FsWritten, String> {
+    ) -> Result<FsWritten, String> {
+        if context.cancellation.is_cancelled() {
+            return Err("the transfer was stopped".into());
+        }
+        let http_size = self.http_size();
         let (reader, kind, size) = match &mut self.source {
             SourceEnd::Machine(end) => {
                 let route = end.route.spend();
-                let opened = end.route.client.fs_read_open(route).await?;
-                (
-                    Some(Held::new(end.route.client.clone(), opened.handle)),
-                    opened.kind,
-                    opened.size,
-                )
+                let client = end.route.client.clone();
+                let (reader, kind, size) = open_held(context, async move {
+                    let opened = client.fs_read_open(route).await?;
+                    Ok((Held::new(client, opened.handle), opened.kind, opened.size))
+                })
+                .await?;
+                (Some(reader), kind, size)
             }
             SourceEnd::Artifact { data: artifact, .. } => {
                 (None, artifact.kind(), Some(artifact.size))
@@ -513,21 +538,75 @@ impl TransferExecutor {
                 human_bytes(limit)
             ));
         }
+        if let Some(expected) = http_size
+            && (kind != FsKind::File || size != Some(expected))
+        {
+            return Err("the source changed type or length after preparation".into());
+        }
         let client = self.destination.route.client.clone();
+        if context.cancellation.is_cancelled() {
+            return Err("the transfer was stopped".into());
+        }
         let route = self.destination.route.spend();
-        let mut writer = Held::new(
-            client.clone(),
-            client
-                .fs_write_open(route, kind, self.overwrite, size)
-                .await?,
-        );
+        let overwrite = self.overwrite;
+        let mut writer = open_held(context, async move {
+            let handle = client.fs_write_open(route, kind, overwrite, size).await?;
+            Ok(Held::new(client, handle))
+        })
+        .await?;
+
+        if let (Some(reader), Some(size)) = (&reader, http_size)
+            && let Some(written) = self
+                .stream(context, reader, &mut writer, size, moved)
+                .await?
+        {
+            return Ok(written);
+        }
+        let summary = tokio::select! {
+            biased;
+            () = context.cancellation.cancelled() => return Err("the transfer was stopped".into()),
+            result = self.relay_chunks(context, reader.as_ref(), &writer, size, http_size, moved) => result?,
+        };
+        // A streamed attempt that falls back still uses the same verified
+        // publish rule; once commit is sent, a missing reply is not a retry.
+        if let Some(size) = http_size {
+            if moved.bytes != size {
+                return Err("the copied length does not match the approved file length".into());
+            }
+            return streaming::commit_file(context, &mut writer, size, summary).await;
+        }
+        let id = writer.spend();
+        let mut written = tokio::select! {
+            () = context.cancellation.cancelled() => return Err("the transfer was stopped".into()),
+            result = writer.client.fs_write_commit(id, summary.sha256) => result?,
+        };
+        written.skipped += summary.skipped;
+        if kind == FsKind::Folder {
+            written.bytes = summary.bytes;
+        }
+        Ok(written)
+    }
+
+    async fn relay_chunks(
+        &self,
+        context: &ToolExecutionContext,
+        reader: Option<&Held>,
+        writer: &Held,
+        size: Option<u64>,
+        approved_size: Option<u64>,
+        moved: &mut Moved,
+    ) -> Result<FsStreamSummary, String> {
+        let client = &writer.client;
         let mut reported = std::time::Instant::now();
         let mut offset = 0;
         // One chunk is read while the one before it is written.
-        let mut next = self.read(reader.as_ref(), 0).await?;
+        let mut next = self.read(reader, 0).await?;
         let summary = loop {
             let (data, summary) = next;
             let length = decoded_length(&data);
+            if approved_size.is_some_and(|size| offset + length > size) {
+                return Err("the source grew beyond the approved file length".into());
+            }
             if let Some(limit) = self.limit
                 && offset + length > limit
             {
@@ -544,7 +623,7 @@ impl TransferExecutor {
                 break summary;
             }
             let write = client.fs_write_chunk(writer.id, offset, data);
-            let read = self.read(reader.as_ref(), offset + length);
+            let read = self.read(reader, offset + length);
             let (written, read) = tokio::join!(write, read);
             written?;
             offset += length;
@@ -556,14 +635,7 @@ impl TransferExecutor {
             }
         };
         moved.bytes = offset;
-        let id = writer.spend();
-        let mut written = client.fs_write_commit(id, summary.sha256).await?;
-        written.skipped += summary.skipped;
-        if kind == FsKind::Folder {
-            written.bytes = summary.bytes;
-        }
-        drop(reader);
-        Ok(written)
+        Ok(summary)
     }
 
     /// Copies on the one runtime both ends are on.
@@ -600,8 +672,20 @@ impl PreparedExecutor for TransferExecutor {
         if context.session != self.session {
             return Err(ToolError::operation_changed("session changed"));
         }
-        context.detachable(None);
         let to = self.destination.shown();
+        if self.http_size().is_some() {
+            // The run host normally replaces a cancelled tool's result.
+            // Preserve the commit caveat for user interrupts without claiming
+            // that a pre-commit cancellation actually published anything.
+            context.detach.reached_with(Detachable {
+                on_user_interrupt: Some(format!(
+                    "Transfer interrupted. If publishing had begun, the commit outcome is unknown. Check {to} before retrying."
+                )),
+                ..Detachable::default()
+            });
+        } else {
+            context.detachable(None);
+        }
         let from = match &mut self.source {
             SourceEnd::Machine(end) => end.shown(),
             SourceEnd::Artifact { data: artifact, .. } => {
@@ -623,11 +707,7 @@ impl PreparedExecutor for TransferExecutor {
         let result = if self.same_runtime && !folder_limited {
             self.copy(&context).await
         } else {
-            let cancellation = context.cancellation.clone();
-            tokio::select! {
-                relayed = self.relay(&context, &mut moved) => relayed,
-                () = cancellation.cancelled() => Err("the transfer was stopped".into()),
-            }
+            self.relay(&context, &mut moved).await
         };
         let written = result.map_err(|error| {
             ToolError::execution(if moved.bytes > 0 {

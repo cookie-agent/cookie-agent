@@ -160,14 +160,29 @@ impl DialInTemplate {
         connection: cookie_agent_runtime_api::RuntimeConnection,
         settings: &RuntimeSettings,
         mcp_hub: Option<Arc<McpHub>>,
+        transfer_relay: bool,
     ) -> Result<RuntimeClient, String> {
-        let initialize = RuntimeClient::initialize(
-            connection,
-            &self.runtime_id,
-            settings,
-            DIAL_IN_SHUTDOWN_GRACE,
-            mcp_hub,
-        );
+        let initialize = async {
+            if transfer_relay {
+                RuntimeClient::initialize_dial_in(
+                    connection,
+                    &self.runtime_id,
+                    settings,
+                    DIAL_IN_SHUTDOWN_GRACE,
+                    mcp_hub,
+                )
+                .await
+            } else {
+                RuntimeClient::initialize(
+                    connection,
+                    &self.runtime_id,
+                    settings,
+                    DIAL_IN_SHUTDOWN_GRACE,
+                    mcp_hub,
+                )
+                .await
+            }
+        };
         let (client, result) = tokio::time::timeout(DIAL_IN_TIMEOUT, initialize)
             .await
             .unwrap_or_else(|_| {

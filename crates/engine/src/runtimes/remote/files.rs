@@ -7,10 +7,13 @@ use std::time::Duration;
 use cookie_agent_protocol::runtime_protocol::{
     FsCopyParams, FsDirection, FsExpect, FsHandle, FsKind, FsListParams, FsListResult,
     FsMkdirParams, FsMkdirResult, FsPathResult, FsPrepareParams, FsPreparePathParams,
-    FsPrepareResult, FsReadChunkParams, FsReadChunkResult, FsReadOpenParams, FsReadOpenResult,
-    FsRemoveParams, FsRenameParams, FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
-    FsWritten, method,
+    FsPrepareResult, FsReadChunkParams, FsReadChunkResult, FsReadHttpParams, FsReadOpenParams,
+    FsReadOpenResult, FsRemoveParams, FsRenameParams, FsStreamSummary, FsWriteChunkParams,
+    FsWriteCommitParams, FsWriteHttpParams, FsWriteHttpResult, FsWriteOpenParams, FsWritten,
+    method,
 };
+
+use cookie_agent_runtime_api::rpc::RpcError;
 
 use super::{InstanceConnection, RuntimeClient};
 
@@ -22,6 +25,13 @@ impl RuntimeClient {
     /// Whether the runtime takes part in transfers.
     pub(crate) fn files(&self) -> bool {
         self.inner.files.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Whether this connection negotiated streaming file transfers.
+    pub(crate) fn fs_http_transfer(&self) -> bool {
+        self.inner
+            .fs_http_transfer
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Whether the user may browse the runtime's files (runtime protocol
@@ -224,6 +234,49 @@ impl RuntimeClient {
         .await
     }
 
+    /// Streams a read handle to the HTTP relay (PUT), returning the source
+    /// summary. The relay supervises the body; the chunk deadline does not
+    /// apply to this whole-file request.
+    pub(crate) async fn fs_read_http(
+        &self,
+        handle: u64,
+        ticket: String,
+    ) -> Result<FsStreamSummary, FsHttpFault> {
+        let params = FsReadHttpParams { handle, ticket };
+        self.fs_http(method::FS_READ_HTTP, &params, &params.ticket)
+            .await
+    }
+
+    /// Streams the relay's HTTP response (GET) into an open write handle.
+    /// This does not verify or publish the destination.
+    pub(crate) async fn fs_write_http(
+        &self,
+        handle: u64,
+        ticket: String,
+    ) -> Result<FsWriteHttpResult, FsHttpFault> {
+        let params = FsWriteHttpParams { handle, ticket };
+        self.fs_http(method::FS_WRITE_HTTP, &params, &params.ticket)
+            .await
+    }
+
+    async fn fs_http<P, R>(&self, method: &str, params: &P, ticket: &str) -> Result<R, FsHttpFault>
+    where
+        P: serde::Serialize + Sync,
+        R: serde::de::DeserializeOwned,
+    {
+        if !self.fs_http_transfer() {
+            return Err(FsHttpFault::Unavailable(format!(
+                "runtime `{}` did not negotiate HTTP transfers",
+                self.runtime_id()
+            )));
+        }
+        self.inner
+            .peer
+            .request(method, params)
+            .await
+            .map_err(|error| fs_http_fault(self.runtime_id(), &error, ticket))
+    }
+
     pub(crate) async fn fs_write_open(
         &self,
         route: u64,
@@ -270,11 +323,25 @@ impl RuntimeClient {
         handle: u64,
         sha256: String,
     ) -> Result<FsWritten, String> {
-        self.fs(
-            method::FS_WRITE_COMMIT,
-            &FsWriteCommitParams { handle, sha256 },
-        )
-        .await
+        self.fs_write_commit_rpc(handle, sha256)
+            .await
+            .map_err(|error| fs_failure(self.runtime_id(), &error))
+    }
+
+    /// Commits a write handle, preserving the difference between a remote
+    /// error and an uncertain outcome after loss of the reply.
+    pub(crate) async fn fs_write_commit_rpc(
+        &self,
+        handle: u64,
+        sha256: String,
+    ) -> Result<FsWritten, RpcError> {
+        self.inner
+            .request_within(
+                method::FS_WRITE_COMMIT,
+                &FsWriteCommitParams { handle, sha256 },
+                FS_REQUEST_DEADLINE,
+            )
+            .await
     }
 
     /// Releases a route or handle; a runtime that is gone has released it.
@@ -381,6 +448,34 @@ fn fs_fault(runtime_id: &str, error: &cookie_agent_runtime_api::rpc::RpcError) -
         },
         Some("fs_cross_device") => FsFault::CrossDevice(detail),
         _ => FsFault::Other(detail),
+    }
+}
+
+/// What a whole-file HTTP leg failed with. An unavailable route is a
+/// fallback candidate only when the relay independently confirms that no
+/// bytes flowed and both handles can still be used.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum FsHttpFault {
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+fn fs_http_fault(runtime_id: &str, error: &RpcError, ticket: &str) -> FsHttpFault {
+    let detail = fs_failure(runtime_id, error);
+    let detail = if ticket.is_empty() {
+        detail
+    } else {
+        detail.replace(ticket, "<redacted>")
+    };
+    if matches!(error, RpcError::Remote { data: Some(data), .. }
+        if data.get("code").and_then(serde_json::Value::as_str)
+            == Some(cookie_agent_protocol::errors::FS_HTTP_UNAVAILABLE.code))
+    {
+        FsHttpFault::Unavailable(detail)
+    } else {
+        FsHttpFault::Other(detail)
     }
 }
 

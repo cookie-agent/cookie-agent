@@ -238,6 +238,17 @@ pub async fn serve_stdio(options: ServeOptions) {
 /// the transport ends, or [`ServeOptions::stop`] is cancelled. Calls still
 /// running are cancelled when it returns. Returns why the connection ended.
 pub async fn serve(transport: Box<dyn Transport>, options: ServeOptions) -> String {
+    serve_connected(transport, options, None).await
+}
+
+/// As [`serve`], with the actual, successfully upgraded `/runtime` URL of
+/// an outbound WebSocket, if any. Only a dial-in transport may supply this
+/// URL; it must not come from the daemon's messages or server settings.
+pub async fn serve_connected(
+    transport: Box<dyn Transport>,
+    options: ServeOptions,
+    connected_url: Option<&str>,
+) -> String {
     let (peer, mut incoming) = Peer::start(transport);
     let stop = options.stop.child_token();
     let bridge_command = if options.bridge_command.is_empty() {
@@ -266,6 +277,7 @@ pub async fn serve(transport: Box<dyn Transport>, options: ServeOptions) -> Stri
         net: crate::net::Net::new(peer.clone(), stop.clone()),
         stop,
         files: crate::files::Files::new(options_journal.clone()),
+        http_relay: connected_url.and_then(crate::files::http::HttpRelay::from_connected_url),
     });
     if let Some(journal) = options_journal {
         tokio::task::spawn_blocking(move || crate::files::sweep_stale_partials(&journal));
@@ -292,6 +304,7 @@ pub async fn serve(transport: Box<dyn Transport>, options: ServeOptions) -> Stri
     // `runtime/shutdown`.
     let shut_down = stopped && !server.options.stop.is_cancelled();
     server.stop.cancel();
+    server.files.stop();
     // The agents go with the runtime, before it returns.
     server.acp.stop_all().await;
     lock(&server.prepared).clear();
@@ -347,6 +360,8 @@ struct Server {
     stop: CancellationToken,
     /// Transfers' routes and handles; dropped with the connection.
     files: crate::files::Files,
+    /// Only dial-in WebSocket transports have a same-origin HTTP endpoint.
+    http_relay: Option<crate::files::http::HttpRelay>,
     /// Forwards' listeners and connections; closed with the connection.
     net: Arc<crate::net::Net>,
 }
@@ -368,6 +383,7 @@ struct Initialized {
     /// protocol 1.12.0).
     reports_shell_environment: bool,
     scoped_agent_md: bool,
+    fs_http_transfer: bool,
     settings: Mutex<RuntimeSettings>,
     /// The MCP servers and ACP agents the runtime hosts: the daemon's, or
     /// [`ServeOptions`]'s when it sends none.
@@ -590,6 +606,9 @@ fn fs_error(error: crate::files::FsError) -> RpcError {
         crate::files::FsError::UnknownHandle(id) => unknown_handle("transfer handle", id),
         crate::files::FsError::Invalid(detail) => errors::BAD_PARAMS.error().detail(detail).into(),
         crate::files::FsError::Failed(detail) => errors::FS_FAILED.error().detail(detail).into(),
+        crate::files::FsError::HttpUnavailable(detail) => {
+            errors::FS_HTTP_UNAVAILABLE.error().detail(detail).into()
+        }
         crate::files::FsError::Conflict {
             detail,
             sha256,
@@ -1000,12 +1019,25 @@ impl Server {
         }
     }
 
+    fn http_transfer(&self, method: &str) -> Result<&crate::files::http::HttpRelay, RpcError> {
+        self.http_relay
+            .as_ref()
+            .filter(|_| self.state.get().is_some_and(|state| state.fs_http_transfer))
+            .ok_or_else(|| {
+                errors::UNKNOWN_METHOD
+                    .error()
+                    .field("method", method)
+                    .into()
+            })
+    }
+
     /// The `fs/*` requests of transfers.
     async fn handle_files(&self, request: IncomingRequest) {
         use cookie_agent_protocol::runtime_protocol::{
             FsCopyParams, FsHandle, FsListParams, FsMkdirParams, FsPrepareParams,
-            FsPreparePathParams, FsReadChunkParams, FsReadOpenParams, FsRemoveParams,
-            FsRenameParams, FsWriteChunkParams, FsWriteCommitParams, FsWriteOpenParams,
+            FsPreparePathParams, FsReadChunkParams, FsReadHttpParams, FsReadOpenParams,
+            FsRemoveParams, FsRenameParams, FsWriteChunkParams, FsWriteCommitParams,
+            FsWriteHttpParams, FsWriteHttpResult, FsWriteOpenParams,
         };
 
         let files = &self.files;
@@ -1059,11 +1091,29 @@ impl Server {
                 .await;
                 reply(request, result).await;
             }
+            method::FS_READ_HTTP => {
+                let result = async {
+                    let relay = self.http_transfer(method::FS_READ_HTTP)?;
+                    let params: FsReadHttpParams = request.command()?;
+                    files
+                        .read_http(relay, params.handle, &params.ticket, &self.stop)
+                        .await
+                        .map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
             method::FS_WRITE_OPEN => {
                 let result = async {
                     let params: FsWriteOpenParams = request.params()?;
                     files
-                        .write_open(params.route, params.kind, params.overwrite, params.expect)
+                        .write_open(
+                            params.route,
+                            params.kind,
+                            params.overwrite,
+                            params.expect,
+                            params.size,
+                        )
                         .await
                         .map(|handle| FsHandle { handle })
                         .map_err(fs_error)
@@ -1078,6 +1128,19 @@ impl Server {
                         .write_chunk(params.handle, params.offset, &params.data)
                         .await
                         .map(|()| Empty {})
+                        .map_err(fs_error)
+                }
+                .await;
+                reply(request, result).await;
+            }
+            method::FS_WRITE_HTTP => {
+                let result = async {
+                    let relay = self.http_transfer(method::FS_WRITE_HTTP)?;
+                    let params: FsWriteHttpParams = request.command()?;
+                    files
+                        .write_http(relay, params.handle, &params.ticket, &self.stop)
+                        .await
+                        .map(|bytes| FsWriteHttpResult { bytes })
                         .map_err(fs_error)
                 }
                 .await;
@@ -1221,6 +1284,19 @@ impl Server {
             .features
             .iter()
             .any(|feature| feature == cookie_agent_protocol::runtime_protocol::MCP_ON_DEMAND);
+        let fs_http_transfer = self.http_relay.is_some()
+            && params.protocol_version >= protocol::FS_HTTP_TRANSFER_SINCE
+            && params
+                .features
+                .iter()
+                .any(|feature| feature == protocol::FS_HTTP_TRANSFER);
+        let mut features = Vec::new();
+        if mcp_on_demand {
+            features.push(protocol::MCP_ON_DEMAND.to_owned());
+        }
+        if fs_http_transfer {
+            features.push(protocol::FS_HTTP_TRANSFER.to_owned());
+        }
         // Before any process starts: they wait for the capture.
         cookie_agent_runtime_api::shell_environment::configure(
             params.settings.shell_environment.as_ref(),
@@ -1254,6 +1330,7 @@ impl Server {
             shared_mcp,
             reports_shell_environment: params.protocol_version >= SHELL_ENVIRONMENT_REPORTS,
             scoped_agent_md: params.protocol_version >= protocol::SCOPED_AGENT_MD_SINCE,
+            fs_http_transfer,
             settings: Mutex::new(params.settings),
             hosted: Mutex::new(hosted),
             runtime_mcp: Mutex::new(runtime_mcp),
@@ -1267,11 +1344,7 @@ impl Server {
         }
         Ok(InitializeResult {
             protocol_version: RUNTIME_PROTOCOL_VERSION,
-            features: if mcp_on_demand {
-                vec![cookie_agent_protocol::runtime_protocol::MCP_ON_DEMAND.to_owned()]
-            } else {
-                Vec::new()
-            },
+            features,
             platform: Some(std::env::consts::OS.to_owned()),
             machine: cookie_agent_protocol::runtime_protocol::RuntimeMachine::this_machine(),
             home: crate::runtime_home()
