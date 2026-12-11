@@ -113,10 +113,11 @@ file is unchanged. Such a page completes no tree and opens nothing for
 writing, so it never waits on the session's actor either. The tree load
 starts on a blocking thread from a replay's first page, and the final
 page, which registers the live tail and so opens the session as before,
-waits for it there, off the async workers. Anything else that needs the
-tree (`session.tree`, `session.children`, approvals of the tree, a run)
-waits for it as today. History pages are the session's own events, so no
-tree-load product can be missing from them (review L5 in
+waits for it there, off the async workers. Operations that need recovered
+state (adoption, approvals of the tree, or a run) still wait for it. The
+newest-first subscription and tree browsing have separate read paths (4.5).
+History pages are the session's own events, so no tree-load product can
+be missing from them (review L5 in
 `SessionStore::get` concerns cached summaries, not logs).
 
 ### 2.5 Rendering as pages arrive
@@ -579,22 +580,27 @@ the TUI's open as client protocol 1.64.0. Where it settles what 4.1 and
   change. A read that loses that race reads again; a fourth holds the
   slot throughout. A session this process does not own is answered the
   same way without a tail (it was `snapshot_events`, which completed the
-  tree too). Either starts the tree load in the background.
-- **Deviation: no adoption in the background.** Subscribing never adopted
-  a session (a session this process does not own got a snapshot, and a
-  client calls `session.resume`, which adopts it, then subscribes again
-  live), so the open path adopts nothing now either.
-- **The clients' open.** The web client sends `session.resume` and the
-  subscription together and shows the snapshot at once. The TUI awaited
-  `session.resume` before it subscribed, so its first paint waited for the
-  tree and the adoption; it now subscribes first and classifies the
-  session in the background, its composer taking input meanwhile as after
-  a reconnect (the daemon takes the session for what is sent, or refuses
-  it and the message goes back to the composer). A session the TUI just
-  created is its own at once. So that a session the daemon already owns
-  is not subscribed twice (once before the classification, once after),
-  the answer that registered the tail says `live: true` (1.64.0), and both
-  clients take such a subscription as live.
+  tree too). Neither path starts a tree load in the background.
+- **Browsing the tree.** `session.tree` assembles a display snapshot from
+  resident projections and per-session `metadata` without adopting the
+  root, repairing the child index, or bulk-loading the tree. Current
+  `metadata` includes display-only child membership and an ACP subagent
+  marker, tied to the events file's fingerprint. Legacy metadata without
+  these facts falls back to the parents' logs and to unreserved children
+  that may be ACP sessions; a stale metadata cache falls back to that
+  session's log alone. These caches do not stand in for recovery state.
+- **The clients' open.** The web client sends `session.resume` alongside
+  the subscription and shows the snapshot without waiting for the resume.
+  The TUI also applies and draws the replay through its event loop
+  (including on startup), without waiting for the tree, background-call
+  listing, or ownership classification. The composer can take input in
+  the meantime for an opened session, as after a reconnect (the daemon
+  takes the session for what is sent, or refuses it and the message goes
+  back to the composer). The clients' `session.resume` still performs
+  full tree load, adoption, and interrupted-work recovery on a cold open;
+  unlike a subscription, it is a request to take ownership. A session the
+  daemon already owns can return `live: true` (1.64.0) on the first
+  subscription, which both clients take as already live.
 - **Older pages' headers** (1.64.0): `events.page` takes `header: "delta"`,
   which the clients send for older history (the header they hold is the
   one of `before`); the answer holds only the header events the client
@@ -632,9 +638,10 @@ The answers' events and windows were byte for byte the same.
 | ACP, 9.3 MB root (16.9 MB in format 1), idle | 253 → 51 ms | 212 → 54 ms | 233 → 61 ms |
 | same, busy | 807 → 91 ms | 830 → 87 ms | 1,035 → 159 ms |
 
-The TUI's first paint was `session.resume` and then the answer: 270–490 ms
-idle and 0.8–2.3 s busy; it is now the answer sent alongside, the last
-column. `session.resume` itself takes as long as before (0.23–0.85 s
+Before concurrent opening, the TUI waited for `session.resume` and then
+the answer: 270–490 ms idle and 0.8–2.3 s busy. The last column measures
+the subscription answer when resume runs alongside it, not a terminal
+frame. `session.resume` itself takes as long as before (0.23–0.85 s
 idle, 0.8–3.3 s busy): it loads the tree. Without a `view.json` (a
 session no build wrote one for yet), the first answer skips only the
 tree: 64–253 ms idle, 163–1,046 ms busy, the ACP log's full parse the

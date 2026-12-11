@@ -210,7 +210,7 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
         .session_id;
     let mut app = App::new(client.clone()).await.expect("app");
     let _deliveries = app.take_deliveries();
-    app.open_session(existing).await;
+    app.open_session(existing);
     app.run_command(SlashCommand::New).await;
     // The first Enter moves to the agent list, the second picks the agent.
     app.handle_key(key(KeyCode::Enter)).await;

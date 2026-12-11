@@ -49,7 +49,7 @@ async fn open(
     deliveries: &mut mpsc::UnboundedReceiver<ClientDelivery>,
     session: SessionId,
 ) {
-    app.open_session(session).await;
+    app.open_session(session);
     settle(app, deliveries).await;
     assert_eq!(app.selected, Some(session));
 }
@@ -161,4 +161,124 @@ async fn a_new_connection_subscribes_each_watched_session_once_again() {
     assert_eq!(resubscribes.count(first), 1);
     assert_eq!(resubscribes.count(second), 1);
     assert_eq!(subscribes.total(), 2, "nothing more on the dead connection");
+}
+
+#[tokio::test]
+async fn local_startup_creates_a_fresh_root_while_attach_keeps_existing_selection() {
+    let (_directory, server) = crate::tests::in_process_server();
+    let existing = create_session(&server).await;
+
+    let (mut attached, mut deliveries, _) = attached_app(&server).await;
+    assert_eq!(attached.selected, Some(existing));
+    super::live_stream::pump_until(
+        &mut attached,
+        &mut deliveries,
+        existing,
+        "startup replay",
+        |app| {
+            app.store
+                .sessions
+                .get(&existing)
+                .is_some_and(|state| state.creation_agent.is_some())
+        },
+    )
+    .await;
+    assert_eq!(attached.store.sessions.len(), 1);
+
+    let local = server.connect_in_process();
+    local.handshake().await.expect("local handshake");
+    let local_app = App::new_with_new_session(local)
+        .await
+        .expect("local TUI config");
+    assert!(local_app.selected.is_none());
+    assert!(local_app.store.sessions.is_empty());
+}
+
+/// Keep unrelated RPCs pending at the transport while real replay messages
+/// from the daemon still come through. In particular, this exercises startup
+/// before the terminal loop has taken ownership of the delivery receiver.
+#[tokio::test]
+async fn startup_and_switch_replay_without_tree_background_or_adoption() {
+    use cookie_agent_protocol::{MessageFrame, Transport, TransportError};
+
+    struct ReplayOnly {
+        inner: cookie_agent_protocol::InProcessStream,
+        held: mpsc::UnboundedSender<String>,
+    }
+
+    #[async_trait::async_trait]
+    impl Transport for ReplayOnly {
+        async fn send(&mut self, frame: MessageFrame) -> Result<(), TransportError> {
+            let value = match &frame {
+                MessageFrame::Value(value) => value.clone(),
+                MessageFrame::Text(text) => serde_json::from_str(text).unwrap_or_default(),
+                MessageFrame::Bytes(bytes) => serde_json::from_slice(bytes).unwrap_or_default(),
+            };
+            if let Some(
+                method @ ("session.tree"
+                | "session.resume"
+                | cookie_agent_protocol::SESSION_BACKGROUND_LIST_METHOD),
+            ) = value["method"].as_str()
+            {
+                let _ = self.held.send(method.to_owned());
+                return Ok(());
+            }
+            self.inner.send(frame).await
+        }
+
+        async fn recv(&mut self) -> Result<Option<MessageFrame>, TransportError> {
+            self.inner.recv().await
+        }
+    }
+
+    let (_directory, server) = crate::tests::in_process_server();
+    let startup = create_session(&server).await;
+    rename_elsewhere(&server, startup).await;
+    let (inner, service) = cookie_agent_protocol::in_process_pair(128);
+    tokio::spawn(Arc::clone(&server).serve_stream(
+        service,
+        cookie_agent_protocol_transport::Authentication::Authenticated,
+    ));
+    let (held, mut requests) = mpsc::unbounded_channel();
+    let client = crate::Client::connect_stream(ReplayOnly { inner, held });
+    client.handshake().await.expect("handshake");
+    let mut app = tokio::time::timeout(std::time::Duration::from_secs(1), App::new(client))
+        .await
+        .expect("startup must not wait for ancillary RPCs")
+        .expect("app");
+    let mut deliveries = app.take_deliveries();
+    super::live_stream::pump_until(&mut app, &mut deliveries, startup, "first replay", |app| {
+        app.store
+            .sessions
+            .get(&startup)
+            .is_some_and(|state| state.last_seq >= 2)
+            && app.subscription_state_for_test(startup) == "live"
+    })
+    .await;
+    assert_eq!(app.selected, Some(startup));
+    assert!(app.tree.is_none());
+    // None of these responded, yet the projection is already available to
+    // draw and the subscription was marked live.
+    let mut pending = std::collections::HashSet::new();
+    for _ in 0..3 {
+        pending.insert(
+            tokio::time::timeout(std::time::Duration::from_secs(1), requests.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    assert_eq!(pending.len(), 3);
+
+    let other = create_session(&server).await;
+    rename_elsewhere(&server, other).await;
+    app.open_session(other);
+    assert_eq!(app.selected, Some(other));
+    super::live_stream::pump_until(&mut app, &mut deliveries, other, "switched replay", |app| {
+        app.store
+            .sessions
+            .get(&other)
+            .is_some_and(|state| state.last_seq >= 2)
+    })
+    .await;
 }

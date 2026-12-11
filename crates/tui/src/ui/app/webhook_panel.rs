@@ -1018,7 +1018,7 @@ impl App {
                     }
                 });
                 if let Some(session) = session {
-                    self.open_webhook_session(session).await;
+                    self.open_webhook_session(session);
                 }
                 return;
             }
@@ -1039,9 +1039,9 @@ impl App {
     }
 
     /// Shows `session`'s transcript, closing the panel.
-    pub(in crate::ui) async fn open_webhook_session(&mut self, session: SessionId) {
+    pub(in crate::ui) fn open_webhook_session(&mut self, session: SessionId) {
         self.modal = Modal::None;
-        self.open_session(session).await;
+        self.open_session(session);
     }
 
     pub(super) fn render_webhook_panel(&mut self, frame: &mut Frame) {

@@ -1119,7 +1119,7 @@ impl App {
                 if let Some(session_id) = self.session_search_ids().get(index).copied() {
                     self.modal = Modal::None;
                     self.session_search.reset();
-                    self.open_session(session_id).await;
+                    self.open_session(session_id);
                 }
             }
             Modal::Agents => {

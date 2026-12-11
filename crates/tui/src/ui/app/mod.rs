@@ -956,9 +956,6 @@ pub struct App {
     /// Each session's `event.subscribe` state on this connection, and the
     /// recently viewed trees whose sessions stay subscribed.
     pub(super) subscriptions: cookie_agent_client_state::subscriptions::Subscriptions,
-    /// Becomes `true` once the subscribe in flight for a session has
-    /// finished, for a session switch that waits on its replay.
-    pub(super) subscription_done: HashMap<SessionId, tokio::sync::watch::Receiver<bool>>,
     pub(super) tree_refresh_in_flight: Option<(u64, u64)>,
     pub(super) tree_refresh_pending: bool,
     pub(super) next_tree_refresh_id: u64,
@@ -1736,9 +1733,6 @@ pub(super) enum ProviderMutationOutcome {
 
 const MAX_TRANSIENT_NOTICES: usize = 4;
 const TREE_REFRESH_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long selecting a session waits inline for its replay before letting
-/// the UI run again. The replay itself is not cancelled.
-const SELECT_SUBSCRIPTION_WAIT: Duration = Duration::from_secs(6);
 const SESSION_COST_DEBOUNCE: Duration = Duration::from_millis(250);
 impl App {
     #[cfg(test)]
@@ -1927,7 +1921,6 @@ impl App {
             ownership_classifications: HashMap::new(),
             next_ownership_classification: 0,
             subscriptions: Default::default(),
-            subscription_done: HashMap::new(),
             tree_refresh_in_flight: None,
             tree_refresh_pending: false,
             next_tree_refresh_id: 0,
@@ -2045,7 +2038,7 @@ impl App {
                 .or_else(|| app.default_draft_selection());
             app.selected = None;
         } else if let Some(session_id) = Self::preferred_startup_session(&app.sessions) {
-            app.open_session(session_id).await;
+            app.open_session(session_id);
         }
         if app.draft.is_none() {
             app.draft = app.default_draft_selection();
@@ -2082,14 +2075,13 @@ impl App {
     /// makes the subscription live. Until it answers the composer takes
     /// input, as after a reconnect: the daemon takes the session for what
     /// is sent, or refuses it and the message goes back to the composer.
-    pub(in crate::ui) async fn open_session(&mut self, session_id: SessionId) {
+    pub(in crate::ui) fn open_session(&mut self, session_id: SessionId) {
         let generation = self.track_ownership_classification(session_id);
+        self.reroot_tree(session_id);
+        self.subscribe_session(session_id, SubscribeIntent::Open);
         self.spawn_classification(session_id, generation);
-        self.select_session(session_id).await;
-        if self.deliveries.is_some() {
-            self.drain_replay(session_id).await;
-        }
-        self.refresh_tree().await;
+        // Startup and the picker both return control to the renderer now.
+        // Replay is applied by the same delivery loop as the live tail.
     }
 
     /// Starts classifying a watched session: one this connection was
@@ -2112,11 +2104,10 @@ impl App {
         generation
     }
 
-    /// Classify a watched session's ownership in the background. Returns
-    /// whether a classification is pending; its outcome then subscribes the
-    /// session, so the subscription knows whether it gets a live tail.
-    fn classify_session_background(&mut self, session_id: SessionId) -> bool {
-        self.classify_in_background(session_id, true)
+    /// Classify a watched session's ownership in the background. Its
+    /// snapshot subscription can be promoted to live after classification.
+    fn classify_session_background(&mut self, session_id: SessionId) {
+        self.classify_in_background(session_id, true);
     }
 
     /// [`Self::classify_session_background`] for the open session after a
@@ -2125,16 +2116,15 @@ impl App {
     /// so what the user typed meanwhile was lost. Input sent before the
     /// answer is safe: the daemon takes the session for it, or refuses it
     /// and the message goes back to the composer.
-    pub(super) fn classify_again_background(&mut self, session_id: SessionId) -> bool {
-        self.classify_in_background(session_id, false)
+    pub(super) fn classify_again_background(&mut self, session_id: SessionId) {
+        self.classify_in_background(session_id, false);
     }
 
-    fn classify_in_background(&mut self, session_id: SessionId, hold_input: bool) -> bool {
-        if self.owned_sessions.contains(&session_id) {
-            return false;
-        }
-        if self.ownership_classifications.contains_key(&session_id) {
-            return true;
+    fn classify_in_background(&mut self, session_id: SessionId, hold_input: bool) {
+        if self.owned_sessions.contains(&session_id)
+            || self.ownership_classifications.contains_key(&session_id)
+        {
+            return;
         }
         let generation = if hold_input {
             self.begin_ownership_classification(session_id)
@@ -2142,7 +2132,6 @@ impl App {
             self.track_ownership_classification(session_id)
         };
         self.spawn_classification(session_id, generation);
-        true
     }
 
     /// Asks the daemon who owns `session_id`; the answer arrives as an
@@ -2277,7 +2266,7 @@ impl App {
                 // The daemon that created it owns it: it opens live at once.
                 self.owned_sessions.insert(session_id);
                 self.read_only_sessions.remove(&session_id);
-                self.open_session(session_id).await;
+                self.open_session(session_id);
                 self.new_session_draft = None;
                 self.status = format!(
                     "New root session opened with agent {agent}. Press / or Ctrl-P for commands."

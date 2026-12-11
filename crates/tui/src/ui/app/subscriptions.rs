@@ -60,8 +60,6 @@ impl App {
         // them first; older history loads as the user scrolls up.
         self.client
             .use_history(cookie_agent_protocol_transport::HistoryReading::Newest);
-        let (finished, done) = tokio::sync::watch::channel(false);
-        self.subscription_done.insert(session_id, done);
         let background = self.store.background_mark(session_id);
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
@@ -70,13 +68,6 @@ impl App {
             // and a long history can take several pages.
             let outcome = match client.subscribe_events(session_id, cursor).await {
                 Ok(()) => {
-                    if let Ok(listed) = client.list_background(session_id).await {
-                        let _ = updates.send(RpcUpdate::BackgroundCalls {
-                            session_id,
-                            mark: background,
-                            calls: listed.calls,
-                        });
-                    }
                     if client.subscription_is_live(session_id).await {
                         SubscriptionOutcome::Live
                     } else {
@@ -86,12 +77,24 @@ impl App {
                 Err(crate::ClientError::ReplayInProgress) => SubscriptionOutcome::ReplayInProgress,
                 Err(error) => SubscriptionOutcome::Failed(error.to_string()),
             };
-            let _ = finished.send(true);
+            let subscribed = matches!(
+                outcome,
+                SubscriptionOutcome::Live | SubscriptionOutcome::Established
+            );
             let _ = updates.send(RpcUpdate::SubscriptionFinished {
                 session_id,
                 attempt,
                 outcome,
             });
+            // Background jobs supplement a replay; they do not establish
+            // the subscription or hold up its upgrade from snapshot to live.
+            if subscribed && let Ok(listed) = client.list_background(session_id).await {
+                let _ = updates.send(RpcUpdate::BackgroundCalls {
+                    session_id,
+                    mark: background,
+                    calls: listed.calls,
+                });
+            }
         });
     }
 
@@ -227,7 +230,6 @@ impl App {
     /// The connection closed; nothing is subscribed on it any more.
     pub(super) fn reset_subscriptions(&mut self) {
         self.subscriptions.reset();
-        self.subscription_done.clear();
     }
 
     /// Starts redialing the daemon after the connection dropped, when this
@@ -302,28 +304,6 @@ impl App {
             self.refresh_permission_mode_for_session(selected);
         }
         self.refresh_tree_background();
-    }
-
-    /// Wait (bounded) for an in-flight subscribe of `session_id` to deliver
-    /// its replay. The replay itself is never cancelled.
-    pub(super) async fn wait_for_subscription(&mut self, session_id: SessionId) {
-        if !matches!(
-            self.subscriptions.state(session_id),
-            Some(SubscriptionState::Subscribing { .. })
-        ) {
-            return;
-        }
-        let Some(mut done) = self.subscription_done.get(&session_id).cloned() else {
-            return;
-        };
-        if tokio::time::timeout(SELECT_SUBSCRIPTION_WAIT, done.wait_for(|done| *done))
-            .await
-            .is_err()
-        {
-            // The replay keeps going without us and lands through the
-            // delivery stream; only the wait is bounded.
-            self.status = "still loading session history".into();
-        }
     }
 
     #[cfg(test)]

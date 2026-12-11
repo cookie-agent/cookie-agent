@@ -39,9 +39,11 @@ tree's data. The only work-dir-level session operation is listing root
 `metadata` files.
 
 A tree is *loaded* when it is first used — resume, open for mutation, fork
-source, `session.get`, `session.tree`, `session.children`, `session.usage`,
-`session.tree_usage`, or any child access — through the existing single bulk
-pass. Nothing else counts as use.
+source, or a read that needs recovered projections — through the existing
+single bulk pass. The client display paths are separate: newest-first
+history reads one log, and `session.tree` reads metadata and falls back to
+individual logs when needed for display. Neither triggers the recovery pass.
+An explicit `session.resume` and any operation that writes still require it.
 
 ## Requirements
 

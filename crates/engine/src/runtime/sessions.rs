@@ -625,6 +625,14 @@ impl Engine {
             .is_ok_and(|child| child.log.is_acp_subagent())
     }
 
+    /// A client-facing tree snapshot, not a request to load or adopt its root.
+    pub fn browse_tree(
+        &self,
+        id: SessionId,
+    ) -> Result<cookie_agent_protocol::SessionTree, EngineError> {
+        Ok(self.inner.store.browse_tree(id)?)
+    }
+
     pub fn tree(&self, id: SessionId) -> Result<cookie_agent_protocol::SessionTree, EngineError> {
         self.ensure_tree_loaded(id)?;
         let known = self.delegation_membership();

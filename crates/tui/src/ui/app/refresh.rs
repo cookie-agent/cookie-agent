@@ -55,38 +55,6 @@ impl App {
         session
     }
 
-    pub(in crate::ui) async fn drain_replay(&mut self, session_id: SessionId) {
-        loop {
-            let delivery = match tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                self.deliveries
-                    .as_mut()
-                    .expect("app delivery receiver attached")
-                    .recv(),
-            )
-            .await
-            {
-                Ok(Some(delivery)) => delivery,
-                Ok(None) => return,
-                Err(_) => {
-                    for replay_session in self.store.abandon_replays() {
-                        self.recover_session(replay_session);
-                    }
-                    self.status = "replay timed out; retrying recovery".into();
-                    return;
-                }
-            };
-            let finished = matches!(
-                &delivery,
-                ClientDelivery::ReplayEnd { session_id: replay_session, .. } if *replay_session == session_id
-            );
-            self.handle_delivery(delivery).await;
-            if finished {
-                return;
-            }
-        }
-    }
-
     pub(in crate::ui) async fn refresh_lists(&mut self) {
         self.refresh_session_list().await;
         self.refresh_coherent_lists().await;
@@ -1306,6 +1274,7 @@ impl App {
         self.clamp_tree_view();
     }
 
+    #[cfg(test)]
     pub(in crate::ui) async fn refresh_tree(&mut self) {
         if let Some(root) = self.tree_root {
             let generation = self.selection_generation;

@@ -37,11 +37,7 @@ pub(in crate::runtime::tests) fn assert_answers_as_reopened(log: &Arc<EventLog>,
                 "{context}: the newest window"
             );
             let before = tip / 2;
-            let page = log
-                .history_range(..before)
-                .unwrap()
-                .older_page(view, budget, true)
-                .unwrap();
+            let page = log.older_page(before, view, budget, true).unwrap();
             let whole = reopened
                 .history_range(..before)
                 .unwrap()

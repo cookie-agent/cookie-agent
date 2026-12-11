@@ -503,10 +503,10 @@ impl App {
             PointerTarget::MemoryAction(action) => self.activate_memory_action(action),
             PointerTarget::CronRow(index) => self.cron_panel.selection.select(Some(index)),
             PointerTarget::CronAction(action) => self.activate_cron_action(action),
-            PointerTarget::CronSession(session) => self.open_cron_session(session).await,
+            PointerTarget::CronSession(session) => self.open_cron_session(session),
             PointerTarget::WebhookRow(index) => self.webhook_panel.selection.select(Some(index)),
             PointerTarget::WebhookAction(action) => self.activate_webhook_action(action),
-            PointerTarget::WebhookSession(session) => self.open_webhook_session(session).await,
+            PointerTarget::WebhookSession(session) => self.open_webhook_session(session),
             PointerTarget::WebhookEvent(index) => self.open_webhook_event(index),
             PointerTarget::OnboardingNotice(action) | PointerTarget::OnboardingAction(action) => {
                 self.activate_onboarding_action(action);

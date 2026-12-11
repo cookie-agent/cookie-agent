@@ -14,6 +14,7 @@ mod publication;
 pub mod queue;
 mod restart_wait;
 mod reviewer;
+mod tree_browse;
 mod tree_load;
 mod view;
 
@@ -592,7 +593,7 @@ const READ_ONLY_LOG_IDLE: Duration = Duration::from_secs(5 * 60);
 /// Identity of an `events.jsonl` as last parsed. Logs only grow by appends
 /// and shrink by torn-tail repair, so an unchanged length and modification
 /// time mean the parsed copy is current.
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 struct ReadOnlyLogFingerprint {
     len: u64,
     modified: Option<SystemTime>,
@@ -2423,8 +2424,13 @@ impl SessionStore {
     /// the file is a rebuildable cache of the log) and clears any deferred tip.
     /// The caller holds the session's slot or the exclusive lock, so no append
     /// can interleave.
-    fn refresh_meta_cache(&self, id: SessionId, meta: &SessionMeta) -> Result<(), SessionError> {
-        write_cache(&self.meta_cache_path(id)?, meta, CacheSync::Atomic)?;
+    fn refresh_meta_cache(
+        &self,
+        id: SessionId,
+        meta: &SessionMeta,
+        log: &EventLog,
+    ) -> Result<(), SessionError> {
+        write_projection_cache(&self.meta_cache_path(id)?, meta, log, CacheSync::Atomic)?;
         self.residency
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -2436,7 +2442,7 @@ impl SessionStore {
     /// Writes the resident meta of `id` if an in-run append deferred its cache
     /// tip. The caller holds the session's slot or the exclusive lock.
     fn flush_stale_meta_cache(&self, id: SessionId) -> Result<(), SessionError> {
-        let meta = {
+        let session = {
             let mut residency = self
                 .residency
                 .lock()
@@ -2445,14 +2451,14 @@ impl SessionStore {
                 return Ok(());
             }
             match residency.resident.get(&id) {
-                Some(session) if session.log.is_persisted() => session.meta.clone(),
+                Some(session) if session.log.is_persisted() => Arc::clone(session),
                 _ => {
                     residency.stale_meta_caches.remove(&id);
                     return Ok(());
                 }
             }
         };
-        self.refresh_meta_cache(id, &meta)
+        self.refresh_meta_cache(id, &session.meta, &session.log)
     }
 
     /// Test-only: whether an in-run append left `id`'s `metadata` tip pending.
@@ -2663,7 +2669,7 @@ impl SessionStore {
                 let projection = self.get(id)?;
                 self.persist_buffered(id, &projection)?;
             } else if let Some(meta) = refresh {
-                self.refresh_meta_cache(id, &meta)?;
+                self.refresh_meta_cache(id, &meta, &log)?;
             }
         } else {
             let previous = self.get_resident(id);
@@ -2676,7 +2682,7 @@ impl SessionStore {
             if first_user_message {
                 self.persist_buffered(id, &rebuilt)?;
             } else if log.is_persisted() {
-                self.refresh_meta_cache(id, &rebuilt.meta)?;
+                self.refresh_meta_cache(id, &rebuilt.meta, &log)?;
             }
             let mut residency = self
                 .residency
@@ -2783,7 +2789,7 @@ impl SessionStore {
         self.revert_reviewer(id, through_seq);
         let rebuilt = Arc::new(refold(log.clone(), None)?);
         if log.is_persisted() {
-            self.refresh_meta_cache(id, &rebuilt.meta)?;
+            self.refresh_meta_cache(id, &rebuilt.meta, &log)?;
         }
         let reverted_meta = rebuilt.meta.clone();
         let runs = rebuilt
@@ -3411,9 +3417,10 @@ impl SessionStore {
             #[cfg(windows)]
             create_windows_session_file(&log_path)?;
             let lines = log.write_whole(&log_path)?;
-            write_cache(
+            write_projection_cache(
                 &temporary.join(SESSION_META_FILE),
                 &fork_projection.meta,
+                &log,
                 CacheSync::Durable,
             )?;
             if matches!(location, SessionLocation::Root) {
@@ -3534,9 +3541,10 @@ impl SessionStore {
             #[cfg(windows)]
             create_windows_session_file(&log_path)?;
             let lines = projection.log.write_whole(&log_path)?;
-            write_cache(
+            write_projection_cache(
                 &temporary.join(SESSION_META_FILE),
                 &projection.meta,
+                &projection.log,
                 CacheSync::Durable,
             )?;
             #[cfg(unix)]

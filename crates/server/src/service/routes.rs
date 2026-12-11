@@ -213,8 +213,10 @@ impl ServerProtocol for Server {
     }
 
     async fn session_tree(&self, params: SessionTreeParams) -> Result<SessionTreeResult> {
-        self.engine
-            .tree(params.session)
+        let engine = self.engine.clone();
+        tokio::task::spawn_blocking(move || engine.browse_tree(params.session))
+            .await
+            .map_err(|_| ServerFault::from(RpcFault::internal()))?
             .map(|tree| SessionTreeResult { tree })
             .map_err(protocol_fault)
     }
@@ -259,8 +261,13 @@ impl ServerProtocol for Server {
         &self,
         params: SessionPermissionGetParams,
     ) -> Result<SessionPermissionGetResult> {
-        self.engine
-            .get_session_permissions(params.session)
+        // A client refreshes this alongside the first replay. Reading the
+        // permission projection may load a cold tree; it must not occupy
+        // the async worker delivering that replay.
+        let engine = self.engine.clone();
+        tokio::task::spawn_blocking(move || engine.get_session_permissions(params.session))
+            .await
+            .map_err(|_| ServerFault::from(RpcFault::internal()))?
             .map_err(protocol_fault)
     }
 
@@ -353,10 +360,16 @@ impl ServerProtocol for Server {
     }
 
     async fn list_skills(&self, params: SkillsListParams) -> Result<SkillsListResult> {
-        match params.session {
-            Some(session_id) => self.engine.list_skills(session_id).map_err(protocol_fault),
-            None => Ok(self.engine.list_daemon_skills()),
-        }
+        let Some(session_id) = params.session else {
+            return Ok(self.engine.list_daemon_skills());
+        };
+        // The session's skills, like its permissions, are supplemental to
+        // first paint and may require a cold projection.
+        let engine = self.engine.clone();
+        tokio::task::spawn_blocking(move || engine.list_skills(session_id))
+            .await
+            .map_err(|_| ServerFault::from(RpcFault::internal()))?
+            .map_err(protocol_fault)
     }
 
     async fn agent_documents(

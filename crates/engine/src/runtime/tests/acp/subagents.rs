@@ -559,3 +559,113 @@ async fn a_turn_that_left_a_subagent_working_is_not_pushed_when_it_ends() {
         "a settle for the turn: {late:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cold_tree_browsing_keeps_reserved_and_acp_children_without_recovery() {
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\n";
+    let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
+    let engine = acp.engine();
+    let root = engine.create_session(selection()).unwrap().session_id;
+    turn(engine, root, "publish", "say ready").await;
+    let metadata = |session| {
+        engine
+            .inner
+            .store
+            .resolve_dir(session)
+            .unwrap()
+            .join(crate::session::SESSION_META_FILE)
+    };
+    let before_delegation = std::fs::read(metadata(root)).unwrap();
+    let call = format!(
+        "mcp call delegate_subagent {}",
+        serde_json::json!({
+            "description": "Cookie's child",
+            "prompt": "say from the child",
+            "agent_type": "fixture",
+        })
+    );
+    turn(engine, root, "delegate", &call).await;
+    let reserved = subagent_of(engine, root).await;
+    turn(engine, root, "native", "subagent reviewer check the tests").await;
+    let reviewer = engine
+        .children(root)
+        .unwrap()
+        .into_iter()
+        .find(|child| child.session_id != reserved)
+        .unwrap()
+        .session_id;
+    first_run(engine, reviewer).await;
+    let orphan = super::super::messaging::tree_session(engine, root, root, 1);
+    engine
+        .inner
+        .store
+        .append(
+            orphan,
+            None,
+            origin(),
+            EventPayload::SessionPermissionOverlaySet {
+                overlay: cookie_agent_protocol::SessionPermissionOverlay::default(),
+            },
+        )
+        .expect("publish a filed child without a reservation");
+    engine.shutdown().await;
+
+    let workspace = acp.fixture._directory.path();
+    let open = || crate::session::SessionStore::open(&workspace.join("data"), workspace).unwrap();
+    let assert_children = |store: &crate::session::SessionStore| {
+        let tree = store.browse_tree(root).expect("display tree");
+        assert_eq!(tree.children.len(), 2);
+        assert!(
+            tree.children
+                .iter()
+                .any(|node| node.session.session_id == reserved)
+        );
+        let reviewer = tree
+            .children
+            .iter()
+            .find(|node| node.session.session_id == reviewer)
+            .expect("the ACP reviewer is visible");
+        assert_eq!(
+            reviewer.session.status,
+            cookie_agent_protocol::SessionStatus::Completed
+        );
+        assert!(!store.is_tree_loaded(root));
+        assert!(!store.is_owned(root));
+        assert_eq!(
+            store.log_open_count(reserved),
+            0,
+            "settled child is metadata-only"
+        );
+        assert_eq!(
+            store.log_open_count(orphan),
+            0,
+            "orphan with modern metadata needs no log"
+        );
+    };
+    let cold = open();
+    assert_children(&cold);
+    assert_eq!(cold.log_open_count(root), 0);
+    assert_eq!(cold.log_open_count(reviewer), 0);
+
+    // A physically replaced but stale cache can look newer than the events
+    // file. Its old fingerprint must not hide the later reservation.
+    std::fs::write(metadata(root), before_delegation).unwrap();
+    let stale = open();
+    assert_children(&stale);
+    assert_eq!(stale.log_open_count(root), 1);
+    assert_eq!(stale.log_open_count(reviewer), 0);
+
+    // Older metadata has no display facts. Fold the parent and any
+    // unconfirmed ACP leaf, not all of its settled native children.
+    for session in [root, reviewer, reserved] {
+        let path = metadata(session);
+        let mut meta: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        meta.as_object_mut().unwrap().remove("browse");
+        std::fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    }
+    let legacy = open();
+    assert_children(&legacy);
+    assert_eq!(legacy.log_open_count(root), 1);
+    assert_eq!(legacy.log_open_count(reviewer), 1);
+}

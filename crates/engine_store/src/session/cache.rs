@@ -213,6 +213,90 @@ pub(super) fn write_cache(
     replace_cache_file(path, &bytes, sync)
 }
 
+/// Display-only facts stored beside the wire-shaped metadata. Older caches
+/// have no facts; the browser can consult the corresponding log on demand.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(super) struct BrowseFacts {
+    pub(super) acp_subagent: bool,
+    pub(super) children: BTreeMap<cookie_agent_protocol::InvocationId, SessionId>,
+}
+
+impl BrowseFacts {
+    pub(super) fn from_log(id: SessionId, log: &EventLog) -> Self {
+        Self {
+            acp_subagent: log.is_acp_subagent(),
+            children: crate::delegation_events::browse_membership(id, log),
+        }
+    }
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct BrowseCache {
+    fingerprint: ReadOnlyLogFingerprint,
+    facts: BrowseFacts,
+}
+
+pub(super) fn write_projection_cache(
+    path: &Path,
+    meta: &SessionMeta,
+    log: &EventLog,
+    sync: CacheSync,
+) -> Result<(), SessionError> {
+    let Ok(fingerprint) = ReadOnlyLogFingerprint::of(&path.with_file_name(EVENTS_FILE)) else {
+        return write_cache(path, meta, sync);
+    };
+    // These are facts about the current event index, not another log scan.
+    // There is no additional replacement or sync on the write path.
+    #[derive(serde::Serialize)]
+    struct Metadata<'a> {
+        #[serde(flatten)]
+        meta: &'a SessionMeta,
+        browse: BrowseCache,
+    }
+    let bytes = serde_json::to_vec_pretty(&Metadata {
+        meta,
+        browse: BrowseCache {
+            fingerprint,
+            facts: BrowseFacts::from_log(meta.session_id, log),
+        },
+    })
+    .map_err(|source| SessionError::Json {
+        path: path.to_owned(),
+        source,
+    })?;
+    replace_cache_file(path, &bytes, sync)
+}
+
+/// A display snapshot of metadata and, if the cache has them, tree facts.
+/// A changed log may have a title, status, or reservation the cache missed.
+pub(super) fn read_browse_cache(directory: &Path) -> Option<(SessionMeta, Option<BrowseFacts>)> {
+    #[derive(serde::Deserialize)]
+    struct Metadata {
+        #[serde(flatten)]
+        meta: SessionMeta,
+        // Decode optional facts separately: invalid facts don't invalidate
+        // otherwise usable legacy metadata.
+        browse: Option<serde_json::Value>,
+    }
+    let path = meta_path(directory);
+    let modified = fs::metadata(&path).ok()?.modified().ok()?;
+    let bytes = cookie_agent_models::secure_store::read_replaced(&path).ok()?;
+    let meta: Metadata = serde_json::from_slice(&bytes).ok()?;
+    let fingerprint = ReadOnlyLogFingerprint::of(&directory.join(EVENTS_FILE)).ok()?;
+    if modified < fingerprint.modified? {
+        return None;
+    }
+    let facts = match meta
+        .browse
+        .and_then(|value| serde_json::from_value::<BrowseCache>(value).ok())
+    {
+        Some(cache) if cache.fingerprint != fingerprint => return None,
+        Some(cache) => Some(cache.facts),
+        None => None,
+    };
+    Some((meta.meta, facts))
+}
+
 /// Retries a replacement that lost a race for the staged source or the target.
 /// `replace_windows_path` prefers a superseding POSIX rename, which tolerates an
 /// open target, so the remaining contention is an antivirus scanner or indexer

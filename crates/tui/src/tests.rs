@@ -1147,36 +1147,6 @@ async fn same_connection_approval_response_and_finalization_run_end_to_end() {
         .expect("cancel test run");
 }
 
-#[tokio::test]
-async fn local_startup_creates_a_fresh_root_while_attach_keeps_existing_selection() {
-    let (_directory, server) = in_process_server();
-    let setup = server.clone().connect_in_process();
-    setup.handshake().await.expect("setup handshake");
-    let existing = setup
-        .create_session(SessionCreateParams::new(test_run_selection()))
-        .await
-        .expect("existing session")
-        .session;
-
-    let attached = server.clone().connect_in_process();
-    attached.handshake().await.expect("attach handshake");
-    let attached_app = App::new(attached).await.expect("attached TUI config");
-    assert_eq!(attached_app.store.sessions.len(), 1);
-    assert!(
-        attached_app
-            .store
-            .sessions
-            .contains_key(&existing.session_id)
-    );
-
-    let local = server.connect_in_process();
-    local.handshake().await.expect("local handshake");
-    let local_app = App::new_with_new_session(local)
-        .await
-        .expect("local TUI config");
-    assert!(local_app.store.sessions.is_empty());
-}
-
 #[test]
 fn state_store_reduces_events_and_surfaces_gap_cursor() {
     let session = SessionId::new_v7();

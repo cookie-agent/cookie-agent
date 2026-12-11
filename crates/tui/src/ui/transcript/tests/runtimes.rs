@@ -58,7 +58,7 @@ async fn the_runtime_panel_detaches_and_attaches_and_the_status_line_follows() {
         .session_id;
     let mut app = App::new(client.clone()).await.expect("app");
     let mut deliveries = app.take_deliveries();
-    app.open_session(session).await;
+    app.open_session(session);
     pump_until(&mut app, &mut deliveries, |app| {
         app.store
             .sessions
@@ -248,7 +248,7 @@ async fn the_machines_view_regroups_runtimes_and_renames_and_merges_machines() {
         .session_id;
     let mut app = App::new(client.clone()).await.expect("app");
     let mut deliveries = app.take_deliveries();
-    app.open_session(session).await;
+    app.open_session(session);
     app.run_command(SlashCommand::Runtime).await;
     // The Machines tab opens the view.
     rendered_frame(&mut app, 120, 40);
@@ -418,7 +418,7 @@ async fn the_machines_view_manages_a_runtimes_servers_and_acp_agents() {
         .session_id;
     let mut app = App::new(client.clone()).await.expect("app");
     let mut deliveries = app.take_deliveries();
-    app.open_session(session).await;
+    app.open_session(session);
     app.run_command(SlashCommand::Runtime).await;
     app.handle_key(key(KeyCode::Char('m'))).await;
     pump_until(&mut app, &mut deliveries, |app| {

@@ -1830,7 +1830,7 @@ async fn a_tail_subscription_answers_the_newest_events_and_goes_live() {
 }
 
 #[tokio::test]
-async fn a_tail_subscription_answers_before_the_tree_loads() {
+async fn a_tail_subscription_does_not_load_the_tree() {
     let (fixture, selection) = custom_fixture();
     let session = fixture.engine.create_session(selection).expect("session");
     let session_id = session.session_id;
@@ -1864,31 +1864,9 @@ async fn a_tail_subscription_answers_before_the_tree_loads() {
         .expect("idle janitor pass");
     assert_eq!(evicted, vec![session_id]);
 
-    // The tree's next load waits until it is let go, also when an
-    // assertion below fails.
-    struct Release(Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
-    impl Drop for Release {
-        fn drop(&mut self) {
-            let (released, wake) = &*self.0;
-            *released
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
-            wake.notify_all();
-        }
-    }
     let (reached, loading) = std::sync::mpsc::channel();
-    let release = Release(Arc::new((
-        std::sync::Mutex::new(false),
-        std::sync::Condvar::new(),
-    )));
-    let held = Arc::clone(&release.0);
     store.install_tree_load_read_hook_for_test(move |_| {
         let _ = reached.send(());
-        let (released, wake) = &*held;
-        let mut released = released.lock().unwrap();
-        while !*released {
-            released = wake.wait(released).unwrap();
-        }
     });
     let (tail, receiver) = with_watchdog(
         "a tail answer without the tree",
@@ -1904,10 +1882,6 @@ async fn a_tail_subscription_answers_before_the_tree_loads() {
     assert!(receiver.is_some(), "an owned session goes live");
     assert_eq!(tail.events.last().unwrap().seq, tip);
     assert!(!store.is_resident(session_id), "a view opens nothing");
-    // The tree loads behind the answer.
-    loading
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the tree loads in the background");
     let snapshot = fixture
         .engine
         .snapshot_tail(
@@ -1917,5 +1891,16 @@ async fn a_tail_subscription_answers_before_the_tree_loads() {
         )
         .expect("snapshot");
     assert_eq!(snapshot.events, tail.events);
-    drop(release);
+    assert!(
+        matches!(
+            loading.recv_timeout(std::time::Duration::from_millis(100)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "neither kind of tail starts a tree load, even in the background"
+    );
+    assert!(!store.is_tree_loaded(session_id));
+
+    fixture.engine.resume(session_id).await.expect("resume");
+    loading.try_recv().expect("resume performed the load");
+    assert!(store.is_tree_loaded(session_id));
 }

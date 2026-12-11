@@ -263,7 +263,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.goal.set` | `session`, objective, optional `selection: RunSelection` | Activated `goal: GoalState` |
 | `session.goal.lifecycle` | `session`, goal ID, expected revision, pause/resume/cancel action, optional `selection` for resume only | Updated `goal: GoalState` |
 | `session.usage` | `session`, `tree?` (default false) | The `session`, its token/request rollup, cache hit rate, optional estimated cost, and per-model breakdown. With `tree`, the rollup of the whole tree the session belongs to and `session_count`; a session or delegation record of the tree that is gone or damaged is `tree_usage_session_missing` or `tree_usage_delegation_corrupt` |
-| `session.tree` | `session` | Recursive session tree |
+| `session.tree` | `session` | Recursive display snapshot; does not adopt or recover the tree |
 | `session.resume` | `session` | Resumed session metadata with skipped-event diagnostics, and the session's `runtimes` |
 | `session.rename` | `session`, client rename ID, set/clear/reset change | Session metadata and client ID |
 | `session.project.set` | `session` (a root session), required nullable `project` | The session's metadata; it moved into the project, or out of any with `null` (see [Projects](#projects)) |

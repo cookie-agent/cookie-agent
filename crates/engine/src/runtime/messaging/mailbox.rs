@@ -238,8 +238,8 @@ impl Engine {
     /// own: see [`Self::snapshot_tail`].
     ///
     /// It waits for neither the session's tree nor its opening
-    /// ([`crate::session::SessionStore::subscribe_tail`]): the tree loads in
-    /// the background, for what the client asks next.
+    /// ([`crate::session::SessionStore::subscribe_tail`]). A display read
+    /// never starts recovery; explicit adoption or work still loads the tree.
     pub async fn subscribe_tail(
         &self,
         session: SessionId,
@@ -258,7 +258,6 @@ impl Engine {
         }
         let store = Arc::clone(&self.inner.store);
         let (answer, receiver) = off_worker(|| store.subscribe_tail(session, view, budget, owner))?;
-        self.load_tree_in_background(session);
         Ok((answer, Some(receiver)))
     }
 
@@ -271,9 +270,7 @@ impl Engine {
         budget: usize,
     ) -> Result<EventsSubscribeResult, EngineError> {
         let store = Arc::clone(&self.inner.store);
-        let answer = off_worker(|| store.snapshot_tail(session, view, budget))?;
-        self.load_tree_in_background(session);
-        Ok(answer)
+        Ok(off_worker(|| store.snapshot_tail(session, view, budget))?)
     }
 
     /// Older history of `session` (`event.page`), cut from its own log

@@ -111,6 +111,25 @@ impl DelegationState {
     }
 }
 
+/// Validated child membership for display, folded from the log's already
+/// harvested records. This never updates the engine's recovery registry.
+pub(crate) fn browse_membership(
+    session: SessionId,
+    log: &crate::events::EventLog,
+) -> std::collections::BTreeMap<InvocationId, SessionId> {
+    let mut state = DelegationState::default();
+    for record in log.state().harvest().delegations() {
+        if !log.delegation_record_tainted(&record.payload, record.seq) {
+            state.apply_stored(session, record.run, record.payload.clone());
+        }
+    }
+    state
+        .entries
+        .into_iter()
+        .map(|(id, entry)| (id, entry.reservation.child_session_id))
+        .collect()
+}
+
 #[derive(Debug)]
 pub struct DelegationEventStore {
     sessions: Arc<SessionStore>,

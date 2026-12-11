@@ -216,16 +216,6 @@ impl UnreadSortHold {
 }
 
 impl App {
-    /// Show a session as the root of its own tree. A session this
-    /// connection already follows live is only switched to: its tail has
-    /// kept it current. Otherwise it is subscribed (or its snapshot re-read)
-    /// and its replay awaited briefly.
-    pub(in crate::ui) async fn select_session(&mut self, session_id: SessionId) {
-        self.reroot_tree(session_id);
-        self.subscribe_session(session_id, SubscribeIntent::Open);
-        self.wait_for_subscription(session_id).await;
-    }
-
     /// Watch a session inside the current delegation tree: the conversation
     /// and highlight change, but the tree root, tree snapshot, and cursor are
     /// never cleared or rerooted. All tree refreshes keep querying the
@@ -241,9 +231,9 @@ impl App {
         } else {
             self.reroot_tree(session_id);
         }
-        if !self.classify_session_background(session_id) {
-            self.subscribe_session(session_id, SubscribeIntent::Follow);
-        }
+        self.classify_session_background(session_id);
+        // Watching a child can paint a read-only snapshot before adoption.
+        self.subscribe_session(session_id, SubscribeIntent::Follow);
     }
 
     /// Intentionally reroot the delegation tree at a separate session. The

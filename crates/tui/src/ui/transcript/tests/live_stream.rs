@@ -502,7 +502,7 @@ async fn switching_away_and_back_mid_reply_streams_each_delta_once() {
         (Chunk::Text(" two"), "one two"),
         (Chunk::Text(" three"), "one two three"),
     ] {
-        app.open_session(other).await;
+        app.open_session(other);
         settle(&mut app, &mut deliveries).await;
         stream_step(
             &mut app,
@@ -514,7 +514,7 @@ async fn switching_away_and_back_mid_reply_streams_each_delta_once() {
         )
         .await;
         assert_eq!(shown(&app, other), (String::new(), String::new()));
-        app.open_session(session).await;
+        app.open_session(session);
         settle(&mut app, &mut deliveries).await;
         assert_eq!(
             shown(&app, session),
