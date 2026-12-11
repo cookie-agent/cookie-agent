@@ -1,3 +1,5 @@
+mod responses_switch;
+
 use std::collections::{BTreeMap, HashSet};
 
 use cookie_agent_protocol::{

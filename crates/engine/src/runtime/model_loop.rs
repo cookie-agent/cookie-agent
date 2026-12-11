@@ -1093,8 +1093,17 @@ impl Engine {
                 .last_attempt_model(run)
                 .cloned()
         });
+        let detail = cookie_agent_protocol::diagnostics::error_chain(error);
+        let detail = match error {
+            EngineError::ModelHistory(
+                crate::model_history::HistoryError::UnsafeResponsesModelSwitch { .. },
+            ) => format!(
+                "{detail}. Switch back to the previous model and resend your input, or start a new session on the selected model and paste in a handoff summary."
+            ),
+            _ => detail,
+        };
         Event::run_finished(cookie_agent_protocol::RunOutcome::Failed {
-            error: safe_error(&cookie_agent_protocol::diagnostics::error_chain(error)),
+            error: safe_error(&detail),
             model_error,
             resolved_model,
         })
@@ -2155,7 +2164,9 @@ impl Engine {
                     .unwrap_or(request_events);
                 // A provider window alone that this request cannot use is
                 // summarized from the log first, once (native compaction spec
-                // section 7).
+                // section 7). Other assembly failures, including an unsafe
+                // Responses model switch, terminate locally. Only failures of
+                // an actual model attempt enter the retry/fallback policy.
                 let (request_events, context) = match self.request_context(
                     &request_events,
                     binding,

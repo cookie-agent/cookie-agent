@@ -638,6 +638,15 @@ agents validate the transport parts while using the text for summaries,
 approval decisions, and titles. Older saved turns may lack witnesses that were
 not captured at the time; historical events are not rewritten to invent them.
 
+When switching between Responses models (for example, two ChatGPT models),
+the new model can continue from visible messages and completed tool calls
+and results without receiving the old model's encrypted reasoning. Cookie
+builds that history for the request; it does not rewrite the transcript or
+execute the old calls again. A selection made while a tool is running or
+awaiting approval does not change the model handling that work. If the saved
+turn cannot be carried across safely, Cookie explains how to hand off instead
+of treating the model switch as a provider outage.
+
 ### Assets
 
 A reply's `<attach …/>` tag ([Assets and attachments](../sessions/assets.md))

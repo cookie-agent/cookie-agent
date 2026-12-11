@@ -1111,7 +1111,7 @@ impl Engine {
         match self.request_context(events, binding, composed_prompt, model.model().as_ref()) {
             Err(EngineError::ModelHistory(
                 model_history::HistoryError::UnsummarizedNativeCheckpoint,
-            )) => Ok(model_history::assemble_summary_view(
+            )) => Ok(model_history::assemble_summary_request_view(
                 events,
                 &self.inner.artifacts,
                 binding,

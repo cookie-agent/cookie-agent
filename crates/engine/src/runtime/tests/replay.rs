@@ -900,3 +900,144 @@ async fn a_compaction_refused_for_a_thinking_binding_retries_without_reasoning()
         if matches!(&commit.checkpoint, cookie_agent_protocol::ContextCheckpoint::InternalSummary { checkpoint, .. } if checkpoint.summary() == "the summary"))));
     fixture.engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn responses_model_switch_blocks_locally_on_an_unreplayable_tool_turn() {
+    use std::sync::Arc;
+
+    use cookie_agent_protocol::{
+        ClientRunId, EventOrigin, InputDelivery, Open, PermissionMode, RunOutcome, RunStartParams,
+        SessionSubmitInputParams, SessionSubmitInputResult,
+    };
+    use serde_json::json;
+
+    let reasoning = json!({"type": "reasoning", "id": "rs_tool", "summary": [],
+        "encrypted_content": "opaque-tool-state"});
+    let call = json!({"type": "function_call", "id": "fc_write", "status": "completed",
+        "call_id": "call_write", "name": "write", "arguments": "{}"});
+    let first = responses_metadata_sse(vec![
+        json!({"type": "response.output_item.done", "output_index": 0, "item": reasoning}),
+        json!({"type": "response.output_item.done", "output_index": 1, "item": call}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_encrypted_tool", "model": "group/fallback", "status": "completed",
+            "output": [reasoning, call],
+        }}),
+    ]);
+    let (endpoint, requests) = responses_route_server(
+        vec![],
+        vec![
+            (200, first),
+            responses_text_stream("unexpected retry or fallback"),
+        ],
+    )
+    .await;
+    let (fixture, target) = custom_fixture_with_capabilities(
+        &endpoint,
+        "---\ndescription: Responses model switch test\nmode: primary\nenabled: true\nmodels:\n  - { model: \"custom.test/group/model\", variant: base }\n  - { model: \"custom.test/group/fallback\", variant: base }\npermissions: { write: ask }\n---\nTest switching Responses models.\n",
+        None,
+        None,
+        false,
+        None,
+        None,
+        8192,
+        None,
+        "openai-responses",
+        Some(&RESPONSES_REPLAY_CAPABILITIES.replace("reasoning = false", "reasoning = true")),
+    );
+    let engine = &fixture.engine;
+    let executed = Arc::new(TestFlag::default());
+    engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(TestWriteProvider {
+            executed: Arc::clone(&executed),
+        }),
+    );
+    let mut source = target.clone();
+    source.model.model = "custom.test/group/fallback".parse().unwrap();
+    let session = engine.create_session(source.clone()).unwrap().session_id;
+    let origin = EventOrigin::new("client:test").unwrap();
+    engine
+        .set_permission_mode(session, PermissionMode::Ask, origin.clone())
+        .await
+        .unwrap();
+    let source_run = engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session,
+                client_run_id: ClientRunId::new("source").unwrap(),
+                selection: source,
+                content: "source input".into(),
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap()
+        .run_id;
+    wait_for_escalated_approval(engine, session).await;
+    engine.cancel_run(source_run, origin.clone()).await.unwrap();
+    wait_for_session_not_running(engine, session).await;
+    wait_for_run_inactive(engine, source_run).await;
+    assert!(!executed.is_set());
+
+    // The target's configured fallback is the original model. A request
+    // assembly refusal must neither retry the target nor fall back to it.
+    assert!(
+        engine
+            .select_model(session, target, origin.clone())
+            .await
+            .unwrap()
+    );
+    let SessionSubmitInputResult::Started { run_id } = engine
+        .submit_input(
+            SessionSubmitInputParams {
+                session,
+                client_run_id: ClientRunId::new("target").unwrap(),
+                content: "continue with the new model".into(),
+                mode: InputDelivery::Queue,
+                selection: None,
+                reset_fallback: false,
+            },
+            origin,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("the previous run is no longer active");
+    };
+    wait_for_session_not_running(engine, session).await;
+    let events = engine.inner.store.log(session).unwrap().events();
+    assert_eq!(run_outcomes(&events), ["cancelled", "failed"]);
+    assert!(events.iter().any(|event| event.run_id == Some(run_id)
+        && matches!(&event.payload, EventPayload::RunStarted { agent, .. }
+            if agent.selected_suffix().len() == 2)));
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        1,
+        "no request for the refused switch"
+    );
+    assert!(!events.iter().any(|event| event.run_id == Some(run_id)
+        && matches!(
+            event.payload,
+            EventPayload::ModelAttemptStarted { .. } | EventPayload::ModelFallback { .. }
+        )));
+    let error = events
+        .iter()
+        .filter(|event| event.run_id == Some(run_id))
+        .find_map(|event| match &event.payload {
+            EventPayload::RunFinished {
+                outcome:
+                    Open::Known(RunOutcome::Failed {
+                        error,
+                        model_error: None,
+                        resolved_model: None,
+                    }),
+            } => Some(error),
+            _ => None,
+        })
+        .expect("local failure, not an upstream provider error");
+    assert!(error.as_str().contains("previous model"));
+    assert!(error.as_str().contains("handoff summary"));
+    assert!(!error.as_str().contains("opaque-tool-state"));
+    engine.shutdown().await;
+}

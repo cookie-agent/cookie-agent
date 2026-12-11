@@ -102,8 +102,10 @@ impl Engine {
         Err(EngineError::SessionRunning(session))
     }
 
-    /// Makes `selection` the session's model selection, which later runs use
-    /// unless a request names its own and every client's draft follows.
+    /// Makes `selection` the session's model selection. Client drafts follow
+    /// it, and later runs use it unless the request names its own. An active
+    /// run (including its tools and approvals) and already queued inputs
+    /// keep their selections.
     /// Validated as a run start would validate it. Returns false when the
     /// session already had it.
     pub async fn select_model(

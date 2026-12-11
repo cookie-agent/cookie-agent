@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use cookie_agent_protocol::{
-    ClientRunId, EventOrigin, EventPayload, InputDelivery, QueuedInputs, SessionStatus,
-    SessionSubmitInputParams, SessionSubmitInputResult,
+    ApprovalStatus, ClientRunId, EventOrigin, EventPayload, InputDelivery, PermissionMode,
+    QueuedInputs, SessionStatus, SessionSubmitInputParams, SessionSubmitInputResult,
 };
 
 use super::support::*;
@@ -408,4 +408,137 @@ async fn any_client_recalls_another_clients_queued_input() {
         .expect("the recall");
     assert_eq!(recall.origin, Some(origin("client:tui-a")));
     release.notify_one();
+}
+
+#[tokio::test]
+async fn model_pick_waits_for_the_run_with_a_pending_tool_approval() {
+    let (endpoint, captured, _, _) = scripted_server_with_delayed_response(
+        vec![
+            scripted_tool_batch_body(&[("call-write", "write", serde_json::json!({}))]),
+            text_response("tool round done"),
+            text_response("first queued turn done"),
+            text_response("second queued turn done"),
+        ],
+        usize::MAX,
+    )
+    .await;
+    let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
+        &endpoint,
+        "---\ndescription: Model pick with a live approval\nmode: primary\nenabled: true\nmodels:\n  - { model: \"custom.test/group/model\", variant: base }\n  - { model: \"custom.test/group/fallback\", variant: base }\npermissions: { write: ask }\n---\nTest model selection boundaries.\n",
+    );
+    let executed = Arc::new(TestFlag::default());
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(TestWriteProvider {
+            executed: Arc::clone(&executed),
+        }),
+    );
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    fixture
+        .engine
+        .set_permission_mode(session, PermissionMode::Ask, origin("client:test"))
+        .await
+        .unwrap();
+    let SessionSubmitInputResult::Started { run_id } = fixture
+        .engine
+        .submit_input(
+            submit(session, "write once", InputDelivery::Queue, "first"),
+            origin("client:test"),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("expected a new run");
+    };
+    let approval = wait_for_escalated_approval(&fixture.engine, session).await;
+    assert!(matches!(
+        fixture
+            .engine
+            .submit_input(
+                submit(
+                    session,
+                    "queued before the pick",
+                    InputDelivery::Queue,
+                    "before-pick"
+                ),
+                origin("client:test"),
+            )
+            .await
+            .unwrap(),
+        SessionSubmitInputResult::Queued { .. }
+    ));
+
+    let mut picked = selection;
+    picked.model.model = "custom.test/group/fallback".parse().unwrap();
+    assert!(
+        fixture
+            .engine
+            .select_model(session, picked, origin("client:other"))
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        fixture
+            .engine
+            .submit_input(
+                submit(session, "after the approval", InputDelivery::Queue, "next"),
+                origin("client:other")
+            )
+            .await
+            .unwrap(),
+        SessionSubmitInputResult::Queued { .. }
+    ));
+    assert_eq!(fixture.engine.session_of_active_run(run_id), Some(session));
+    assert!(!executed.is_set());
+    assert_eq!(
+        approve_once(&fixture.engine, &approval, "approve-original-run")
+            .await
+            .approval
+            .status,
+        ApprovalStatus::Approved
+    );
+
+    let requests = with_watchdog("tool continuation and queued turn", captured)
+        .await
+        .unwrap();
+    assert!(executed.is_set());
+    let models = requests
+        .iter()
+        .map(|request| request_body(request)["model"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        models,
+        [
+            "group/model",
+            "group/model",
+            "group/model",
+            "group/fallback"
+        ],
+        "the active round and the already-queued input use the original model"
+    );
+    assert!(
+        request_body(&requests[1])["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message["role"] == "tool" && message["tool_call_id"] == "call-write")
+    );
+    await_projection(
+        &fixture.engine,
+        session,
+        "all three runs completed",
+        |projection| {
+            projection.runs.len() == 3
+                && projection
+                    .runs
+                    .values()
+                    .all(|run| run.status == SessionStatus::Completed)
+        },
+    )
+    .await;
+    fixture.engine.shutdown().await;
 }

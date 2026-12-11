@@ -274,7 +274,7 @@ fn replay_projection_deduplicates_logical_transitions_without_losing_evidence() 
                 .collect::<Vec<_>>()
         };
         assert_eq!(occurrences("discarded foreign adapter"), [2]);
-        assert_eq!(occurrences("discarded foreign model selection"), [1]);
+        assert_eq!(occurrences("other/model"), [1]);
         assert_eq!(occurrences("discarded foreign variant"), [1]);
         let reconstructions = projected
             .iter()

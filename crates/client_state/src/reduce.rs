@@ -3856,17 +3856,7 @@ pub(super) fn render_replay_decision(decision: &ReplayDecision) -> (EventLevel, 
         ReplayDisposition::DiscardedForeignModelSelection { found, expected } => (
             EventLevel::Warning,
             format!(
-                "discarded foreign model selection {}/{} (expected {}/{})",
-                found.model,
-                found
-                    .variant
-                    .as_ref()
-                    .map_or("base".into(), |variant| variant.to_string()),
-                expected.model,
-                expected
-                    .variant
-                    .as_ref()
-                    .map_or("base".into(), |variant| variant.to_string())
+                "{found} → {expected}: using conversation history without the previous model’s private replay state"
             ),
         ),
         ReplayDisposition::DiscardedForeignVariant { found, expected } => (

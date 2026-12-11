@@ -30,6 +30,7 @@ use thiserror::Error;
 use crate::{ArtifactRouter, SessionArtifacts, goal_projection::GoalProducerProjection};
 
 mod acp;
+mod responses_switch;
 mod scoped_agent_md;
 pub(crate) use scoped_agent_md::ScopedRequestVisibility;
 
@@ -112,6 +113,11 @@ pub enum HistoryError {
         "the session's latest checkpoint is a provider window this model cannot use, and it has no summary"
     )]
     UnsummarizedNativeCheckpoint,
+    /// A local request-assembly failure, not a provider failure to retry.
+    #[error(
+        "cannot safely replay Responses history after changing models (turn {turn_seq}): {reason}"
+    )]
+    UnsafeResponsesModelSwitch { turn_seq: u64, reason: &'static str },
 }
 
 impl From<ModelError> for HistoryError {
@@ -133,7 +139,7 @@ pub(crate) fn persist_turn(
 ) -> Result<(PersistedModelTurn, Vec<SafeErrorMessage>), HistoryError> {
     turn.finish
         .provider_metadata
-        .remove("cookie_agent.replay_source_wire_model_id");
+        .remove(responses_switch::SOURCE_WIRE_MODEL);
     if let Some(source) = turn
         .finish
         .native_replay
@@ -141,7 +147,7 @@ pub(crate) fn persist_turn(
         .and_then(OvenReplayArtifact::source_wire_model_id)
     {
         turn.finish.provider_metadata.insert(
-            "cookie_agent.replay_source_wire_model_id".into(),
+            responses_switch::SOURCE_WIRE_MODEL.into(),
             serde_json::Value::String(source.as_str().into()),
         );
     }
@@ -256,6 +262,8 @@ enum LogicalTurn<'a> {
 struct AssistantRecord<'a> {
     /// Owned only when dropping unanswered calls has to edit the turn.
     turn: std::borrow::Cow<'a, PersistedModelTurn>,
+    run_id: Option<cookie_agent_protocol::RunId>,
+    model_turn_seq: u64,
     resolved_model: &'a ResolvedModelRef,
     calls: Vec<CallRecord<'a>>,
     /// The turn an interrupt cut off. The marker that annotates it is injected
@@ -337,6 +345,12 @@ impl<'a> CheckpointTail<'a> {
 
 struct CallRecord<'a> {
     model_call_id: &'a cookie_agent_protocol::ModelCallId,
+    provider_item_id: Option<&'a cookie_agent_protocol::ProviderItemId>,
+    content_index: usize,
+    /// Unlike ordinary history restoration, Responses switch replay needs a
+    /// result from this exact call occurrence, not a best-effort ID match.
+    exact_owner: bool,
+    result_seq: Option<u64>,
     engine_call_id: Option<ToolCallId>,
     result: Option<ToolResultPart>,
     additional_messages: &'a [ToolEmittedMessage],
@@ -705,6 +719,7 @@ pub(crate) fn project_summary_context<E: Borrow<StoredEvent>>(
         Floors::fresh_at(source_through_seq.saturating_add(1)),
         fresh,
         None,
+        false,
     )
 }
 
@@ -722,6 +737,7 @@ fn summary_context(
     floors: Floors,
     fresh: Option<&FreshTurns>,
     checkpoint_seq: Option<u64>,
+    project_responses_switch: bool,
 ) -> Result<ModelContext, HistoryError> {
     let mut selected = selected_checkpoint_events(
         events,
@@ -742,7 +758,8 @@ fn summary_context(
         binding,
         composed_prompt,
         floors,
-        ReplayExtras::new(fresh, marker.as_ref()),
+        ReplayExtras::new(fresh, marker.as_ref())
+            .project_responses_switch(project_responses_switch),
     )?;
     if !marker.is_some_and(|marker| marker.seeded_by == checkpoint_seq) {
         insert_summary(&mut assembled, events, summary, floors, fresh);
@@ -783,7 +800,7 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
     let events = crate::events::event_refs(events);
     let events = events.as_slice();
     let Some(recent_from_seq) = recent_from_seq else {
-        return Ok(assemble_summary_view(events, store, binding, composed_prompt)?.history);
+        return Ok(summary_view(events, store, binding, composed_prompt, false)?.history);
     };
     let marker = acp::replay_marker(events);
     let (mut visible, prior_summary) =
@@ -1030,16 +1047,16 @@ struct AssembledHistory {
     scoped_instructions: scoped_agent_md::RenderedScopedRounds,
 }
 
-/// The context a request on `binding` sends, any provider window allowed:
-/// [`assemble_model_context_with`] for a caller that knows of no provider
-/// refusing windows.
+/// The assembled history view for readers, using the same window selection
+/// as a request but without request-only model-switch projection.
 pub(crate) fn assemble_model_context<E: Borrow<StoredEvent>>(
     events: &[E],
     store: &ArtifactRouter,
     binding: &FrozenModelBinding,
     composed_prompt: &str,
 ) -> Result<ModelContext, HistoryError> {
-    assemble_model_context_with(events, store, binding, composed_prompt, true)
+    let events = crate::events::event_refs(events);
+    model_context(&events, store, binding, composed_prompt, true, false)
 }
 
 /// The context a request on `binding` sends. The latest checkpoint's
@@ -1055,9 +1072,28 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
     use_windows: bool,
 ) -> Result<ModelContext, HistoryError> {
     let events = crate::events::event_refs(events);
-    let events = events.as_slice();
+    model_context(&events, store, binding, composed_prompt, use_windows, true)
+}
+
+fn model_context(
+    events: &[&StoredEvent],
+    store: &ArtifactRouter,
+    binding: &FrozenModelBinding,
+    composed_prompt: &str,
+    use_windows: bool,
+    project_responses_switch: bool,
+) -> Result<ModelContext, HistoryError> {
+    let summary = || {
+        summary_view(
+            events,
+            store,
+            binding,
+            composed_prompt,
+            project_responses_switch,
+        )
+    };
     let Some(commit) = latest_checkpoint(events) else {
-        return assemble_summary_view(events, store, binding, composed_prompt);
+        return summary();
     };
     if let Some((source_through_seq, native_context)) = usable_window(commit, binding, use_windows)
     {
@@ -1074,7 +1110,7 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             if latest_summary_checkpoint(events)
                 .is_some_and(|(checkpoint, _, _)| marker.seeded_by == Some(checkpoint.seq))
             {
-                return assemble_summary_view(events, store, binding, composed_prompt);
+                return summary();
             }
             select_acp_replay(events, &mut selected, marker);
         }
@@ -1085,7 +1121,8 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             binding,
             composed_prompt,
             Floors::default(),
-            ReplayExtras::new(None, marker.as_ref()),
+            ReplayExtras::new(None, marker.as_ref())
+                .project_responses_switch(project_responses_switch),
         )?;
         return Ok(ModelContext {
             history: assembled.history,
@@ -1099,7 +1136,7 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
     if matches!(commit.checkpoint, ContextCheckpoint::NativeWindow { .. }) {
         return Err(HistoryError::UnsummarizedNativeCheckpoint);
     }
-    assemble_summary_view(events, store, binding, composed_prompt)
+    summary()
 }
 
 /// The window `commit` holds and the last event it covers, when a request
@@ -1135,7 +1172,28 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
     composed_prompt: &str,
 ) -> Result<ModelContext, HistoryError> {
     let events = crate::events::event_refs(events);
-    let events = events.as_slice();
+    summary_view(&events, store, binding, composed_prompt, false)
+}
+
+/// The summary view as an outbound native-compaction request. A legacy
+/// native-window-only checkpoint may require compacting from the log.
+pub(crate) fn assemble_summary_request_view<E: Borrow<StoredEvent>>(
+    events: &[E],
+    store: &ArtifactRouter,
+    binding: &FrozenModelBinding,
+    composed_prompt: &str,
+) -> Result<ModelContext, HistoryError> {
+    let events = crate::events::event_refs(events);
+    summary_view(&events, store, binding, composed_prompt, true)
+}
+
+fn summary_view(
+    events: &[&StoredEvent],
+    store: &ArtifactRouter,
+    binding: &FrozenModelBinding,
+    composed_prompt: &str,
+    project_responses_switch: bool,
+) -> Result<ModelContext, HistoryError> {
     match latest_summary_checkpoint(events) {
         // What the summary covers sits before the conversation.
         Some((checkpoint, commit, summary)) => summary_context(
@@ -1152,6 +1210,7 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
             Floors::pinning(commit.boundaries.source_through_seq.saturating_add(1)),
             None,
             Some(checkpoint.seq),
+            project_responses_switch,
         ),
         None => {
             let marker = acp::replay_marker(events);
@@ -1167,7 +1226,8 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
                 binding,
                 composed_prompt,
                 Floors::default(),
-                ReplayExtras::new(None, marker.as_ref()),
+                ReplayExtras::new(None, marker.as_ref())
+                    .project_responses_switch(project_responses_switch),
             )?;
             Ok(ModelContext {
                 history: assembled.history,
@@ -1211,6 +1271,7 @@ struct ReplayExtras<'a> {
     acp_summary: Option<(u64, &'a str)>,
     /// Uncompacted history can show ACP's reasoning; native requests cannot replay it.
     retain_acp_reasoning: bool,
+    project_responses_switch: bool,
 }
 
 impl<'a> ReplayExtras<'a> {
@@ -1218,8 +1279,13 @@ impl<'a> ReplayExtras<'a> {
         Self {
             fresh,
             acp_summary: marker.map(|marker| (marker.before_seq, marker.summary)),
-            retain_acp_reasoning: false,
+            ..Self::default()
         }
+    }
+
+    fn project_responses_switch(mut self, project: bool) -> Self {
+        self.project_responses_switch = project;
+        self
     }
 }
 
@@ -1241,7 +1307,11 @@ fn assemble_history_with_replay(
         fresh,
         mut acp_summary,
         retain_acp_reasoning,
+        project_responses_switch,
     } = extras;
+    let mut responses_switch = project_responses_switch
+        .then(|| responses_switch::Projection::new(binding))
+        .flatten();
     let drop_acp_reasoning = !retain_acp_reasoning
         && binding.selection.model.provider_id().as_str() != ACP_MODEL_PROVIDER;
     // Attachments resolve in the tree of the session whose log this is.
@@ -1266,6 +1336,9 @@ fn assemble_history_with_replay(
     // In-place additions before this are in the turns before the conversation.
     let folded = refreshed.max(fresh_floor);
     for event in context_events {
+        if let Some(projection) = &mut responses_switch {
+            projection.record(event);
+        }
         match &event.payload {
             EventPayload::NativeReplayCut { through_seq, .. } => {
                 replay_cut = replay_cut.max(Some(*through_seq));
@@ -1518,6 +1591,7 @@ fn assemble_history_with_replay(
                 }
             }
             EventPayload::ModelTurnCommitted {
+                model_turn_seq,
                 resolved_model,
                 turn,
                 prefix_fingerprint,
@@ -1536,12 +1610,22 @@ fn assemble_history_with_replay(
                         _ => None,
                     })
                     .collect::<std::collections::HashSet<_>>();
-                for part in &turn.content {
-                    if let PersistedAssistantPart::ToolCall { id, name, .. } = part {
+                for (content_index, part) in turn.content.iter().enumerate() {
+                    if let PersistedAssistantPart::ToolCall {
+                        id,
+                        name,
+                        provider_item_id,
+                        ..
+                    } = part
+                    {
                         let call_index = calls.len();
                         let in_stream_result = in_stream_results.contains(id.as_str());
                         calls.push(CallRecord {
                             model_call_id: id,
+                            provider_item_id: provider_item_id.as_ref(),
+                            content_index,
+                            exact_owner: false,
+                            result_seq: None,
                             engine_call_id: None,
                             result: None,
                             additional_messages: &[],
@@ -1565,6 +1649,8 @@ fn assemble_history_with_replay(
                 }
                 logical.push(LogicalTurn::Assistant(Box::new(AssistantRecord {
                     turn: std::borrow::Cow::Borrowed(turn),
+                    run_id: envelope.run_id,
+                    model_turn_seq: *model_turn_seq,
                     resolved_model,
                     calls,
                     // A turn that an interrupt cut off is annotated for the next
@@ -1596,8 +1682,18 @@ fn assemble_history_with_replay(
                             "tool call mapped to a non-assistant turn".into(),
                         ));
                     };
-                    assistant.calls[call_index].engine_call_id = Some(start.tool_call_id);
-                    engine_calls.insert((run_id, start.tool_call_id), (logical_index, call_index));
+                    let call = &mut assistant.calls[call_index];
+                    call.engine_call_id = Some(start.tool_call_id);
+                    call.exact_owner = start.owner.model_turn_seq == assistant.model_turn_seq
+                        && start.owner.content_index as usize == call.content_index
+                        && start.owner.provider_item_id.as_ref() == call.provider_item_id
+                        && !engine_calls.contains_key(&(run_id, start.tool_call_id));
+                    if let Some((prior_turn, prior_call)) = engine_calls
+                        .insert((run_id, start.tool_call_id), (logical_index, call_index))
+                        && let LogicalTurn::Assistant(prior) = &mut logical[prior_turn]
+                    {
+                        prior.calls[prior_call].exact_owner = false;
+                    }
                 }
             }
             EventPayload::ScopedAgentMdLoaded {
@@ -1679,8 +1775,8 @@ fn assemble_history_with_replay(
                     attach_result(
                         &mut logical,
                         &engine_calls,
-                        envelope.run_id,
-                        termination.tool_call_id,
+                        envelope,
+                        termination,
                         result_part,
                         additional_messages,
                     )?;
@@ -1721,8 +1817,8 @@ fn assemble_history_with_replay(
                 attach_result(
                     &mut logical,
                     &engine_calls,
-                    envelope.run_id,
-                    termination.tool_call_id,
+                    envelope,
+                    termination,
                     ToolResultPart {
                         tool_call_id: String::new(),
                         content,
@@ -1775,6 +1871,13 @@ fn assemble_history_with_replay(
                 assistant_prefixes.push(AssistantPrefix::default());
             }
             LogicalTurn::Assistant(mut assistant) => {
+                // Check the original call/result set before normal history has a
+                // chance to prune unanswered calls or recovery cuts omit reasoning.
+                let projected = if let Some(projection) = &responses_switch {
+                    projection.restore(&assistant, store)?
+                } else {
+                    None
+                };
                 let retained = assistant
                     .calls
                     .iter()
@@ -1848,7 +1951,12 @@ fn assemble_history_with_replay(
                 // After deliberately omitting reasoning, send the remaining
                 // turn as normalized history without a replay warning
                 // (frozen context spec, section 7.1).
-                let forced_disposition = if omit_reasoning {
+                let forced_disposition = if projected.is_some() {
+                    Some(ReplayDisposition::DiscardedForeignModelSelection {
+                        found: assistant.resolved_model.selection.clone(),
+                        expected: binding.selection.clone(),
+                    })
+                } else if omit_reasoning {
                     Some(ReplayDisposition::ReconstructedNormalizedHistory)
                 } else if retained.len() != original_call_count
                     && assistant.turn.native_replay.is_some()
@@ -1862,7 +1970,9 @@ fn assemble_history_with_replay(
                 } else {
                     None
                 };
-                let restored = if assistant.turn.content.is_empty() {
+                let restored = if let Some(projected) = projected {
+                    Some((projected, None))
+                } else if assistant.turn.content.is_empty() {
                     None
                 } else {
                     Some(restore_turn_with_store(
@@ -2206,6 +2316,13 @@ pub(crate) fn assert_assembles_as_whole(
             assemble_model_context_with(whole, store, binding, whole_prompt, use_windows),
         );
     }
+    let summary_request =
+        |events| assemble_summary_request_view(events, store, binding, composed_prompt);
+    same(
+        "the summary request view",
+        summary_request(selected),
+        summary_request(whole),
+    );
     let summary_view = |events| assemble_summary_view(events, store, binding, composed_prompt);
     same(
         "the summary view",
@@ -2259,15 +2376,16 @@ pub(crate) fn assert_assembles_as_whole(
 fn attach_result<'a>(
     logical: &mut [LogicalTurn<'a>],
     engine_calls: &HashMap<(cookie_agent_protocol::RunId, ToolCallId), (usize, usize)>,
-    run_id: Option<cookie_agent_protocol::RunId>,
-    tool_call_id: ToolCallId,
+    event: &StoredEvent,
+    termination: &cookie_agent_protocol::ToolCallTermination,
     mut result: ToolResultPart,
     additional_messages: &'a [ToolEmittedMessage],
 ) -> Result<(), HistoryError> {
-    let Some(run_id) = run_id else {
+    let Some(run_id) = event.run_id else {
         return Ok(());
     };
-    let Some(&(logical_index, call_index)) = engine_calls.get(&(run_id, tool_call_id)) else {
+    let Some(&(logical_index, call_index)) = engine_calls.get(&(run_id, termination.tool_call_id))
+    else {
         return Ok(());
     };
     let LogicalTurn::Assistant(assistant) = &mut logical[logical_index] else {
@@ -2275,9 +2393,23 @@ fn attach_result<'a>(
             "tool result mapped to a non-assistant turn".into(),
         ));
     };
-    result.tool_call_id = assistant.calls[call_index].model_call_id.to_string();
-    assistant.calls[call_index].result = Some(result);
-    assistant.calls[call_index].additional_messages = additional_messages;
+    let call = &mut assistant.calls[call_index];
+    result.tool_call_id = call.model_call_id.to_string();
+    call.result_seq = (call.result.is_none()
+        && termination.owner.model_turn_seq == assistant.model_turn_seq
+        && termination.owner.content_index as usize == call.content_index
+        && termination.owner.model_call_id == *call.model_call_id
+        && termination.owner.provider_item_id.as_ref() == call.provider_item_id
+        && termination.outcome == ToolTerminationOutcome::Completed
+        && termination.result.as_ref().is_some_and(|result| {
+            result
+                .retained_output
+                .as_ref()
+                .is_none_or(|output| !output.incomplete)
+        }))
+    .then_some(event.seq);
+    call.result = Some(result);
+    call.additional_messages = additional_messages;
     Ok(())
 }
 
@@ -2825,6 +2957,9 @@ fn persist_replay(
     if artifact.adapter_id() != &binding.descriptor.adapter_id
         || artifact.scope().provider_id.as_str() != wire_provider
         || artifact.scope().model_id.as_str() != wire_model
+        || artifact
+            .source_wire_model_id()
+            .is_some_and(|source| source.as_str() != wire_model)
     {
         return Err(HistoryError::Corrupt(
             "native replay artifact does not match its exact frozen model binding".into(),
@@ -3113,7 +3248,7 @@ fn restore_turn_with_store(
                     resolved_model,
                     binding,
                     turn.provider_metadata
-                        .get("cookie_agent.replay_source_wire_model_id")
+                        .get(responses_switch::SOURCE_WIRE_MODEL)
                         .and_then(serde_json::Value::as_str),
                 )
             });

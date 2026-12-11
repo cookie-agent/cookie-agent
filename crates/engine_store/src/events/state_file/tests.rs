@@ -30,8 +30,10 @@ use crate::session::projection;
 /// Version 20: the older-page bookmarks and their running header fold.
 /// Re-recorded for the new format-6 golden trees: earlier state files are
 /// already invalidated by the independent history-format stamp.
+/// Version 21: a model selection made during a run is not replaced by that
+/// run's subsequent fallback.
 const RECORDED_DIGEST: (u32, &str) = (
-    20,
+    21,
     "0fcaeca660b054dbad4a7ae3108e6099b26b2300ada023350d03ecf88a1c9f46",
 );
 

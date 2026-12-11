@@ -35,6 +35,10 @@ impl SessionModelState {
             {
                 self.selection = Some(selection.clone());
                 self.successful_fallback = false;
+                // Only the next run may settle this choice onto a fallback.
+                // An already-admitted run still uses its own frozen chain.
+                self.run = None;
+                self.chain.clear();
             }
             EventPayload::RunStarted {
                 selection, agent, ..
@@ -233,6 +237,42 @@ mod tests {
             state.continuation(&a, &[a.model.clone(), b.model.clone()], false),
             a
         );
+    }
+
+    #[test]
+    fn a_pending_pick_is_not_replaced_by_the_active_runs_fallback() {
+        let a = selection("a");
+        let b = selection("b");
+        let c = selection("c");
+        let run = Some(RunId::new_v7());
+        let mut state = SessionModelState {
+            selection: Some(a.clone()),
+            run,
+            chain: vec![a.model.clone(), b.model.clone(), c.model.clone()],
+            successful_fallback: false,
+        };
+        state.apply(
+            None,
+            &EventPayload::SessionModelSelected {
+                selection: a.clone(),
+            },
+        );
+        state.apply(run, &committed(&b, ModelFinishReason::ToolCalls));
+        assert_eq!(state.selection, Some(b));
+        assert!(
+            state.successful_fallback,
+            "a same-selection pick is a no-op"
+        );
+
+        state.apply(
+            None,
+            &EventPayload::SessionModelSelected {
+                selection: a.clone(),
+            },
+        );
+        state.apply(run, &committed(&c, ModelFinishReason::Stop));
+        assert_eq!(state.selection, Some(a));
+        assert!(!state.successful_fallback);
     }
 
     #[test]
