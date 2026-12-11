@@ -737,9 +737,25 @@ impl SessionStore {
     }
 
     fn notify_upserted(&self, meta: &SessionMeta) {
+        let session = self.for_clients(meta.clone());
+        let root = matches!(session.origin, SessionOrigin::Root);
+        if root {
+            // Only a broadcast reaches every sidebar. A concurrent list or tree
+            // read by a single client must not mark these counts as announced.
+            self.reported_subagents
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(
+                    session.session_id,
+                    SubagentCounts {
+                        total: session.subagents,
+                        running: session.running_subagents,
+                    },
+                );
+        }
         self.notify_index_change(
             cookie_agent_protocol::SessionsChangedNotification::Upserted {
-                session: Box::new(self.for_clients(meta.clone())),
+                session: Box::new(session),
             },
         );
         if let SessionOrigin::Delegated {
@@ -830,10 +846,6 @@ impl SessionStore {
         meta.needs_you = self.needs_you_below(meta.session_id);
         if root {
             let counts = self.subagent_counts(meta.session_id);
-            self.reported_subagents
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(meta.session_id, counts);
             meta.subagents = counts.total;
             meta.running_subagents = counts.running;
         }

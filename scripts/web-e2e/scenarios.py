@@ -2199,7 +2199,13 @@ def session_depth(browser):
     browser.shot("tree-expanded")
     click_row(browser, open_row(browser))
     browser.wait("the collapsed tree", lambda: tree_state(browser) == "collapsed")
-    # The non-open root keeps showing its waiting child as well.
+    # The parent's own turn ends before the grandchild's. Its active branch
+    # stays visible without expanding it, even after opening a different chat.
+    browser.wait(
+        "the waiting root with its grandchild still running",
+        lambda: count(browser, 'aside [data-session-row="%s"] [data-session-activity=waiting]' % deep) == 1
+        and count(browser, nested + " [data-session-activity=running]") == 1,
+    )
     click_row(browser, 'aside [data-session="%s"]' % root)
     browser.wait("another session", lambda: browser.text("#session-title") == root_title)
     browser.wait(

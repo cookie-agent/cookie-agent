@@ -1238,7 +1238,7 @@ fn session_row(
     // Any other root with subagents keeps a chevron too, which expands its
     // tree under it; collapsed, its running and waiting subagents show
     // there. Its tree is read only while the row shows it.
-    let has_subagents = session.subagents > 0;
+    let has_subagents = Workspace::row_may_have_subagents(&session);
     let row_tree = move || has_subagents && workspace.tree_root.get() != Some(session_id);
     let row_expanded = move || workspace.row_tree_expanded(session_id);
     {

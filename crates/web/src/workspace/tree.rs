@@ -57,7 +57,7 @@ impl RowTreeHint {
     }
 
     fn shows_tree(self, expanded: bool) -> bool {
-        self.total > 0 && (expanded || self.running > 0 || self.waits_on_subagent)
+        (expanded && self.total > 0) || self.running > 0 || self.waits_on_subagent
     }
 }
 
@@ -391,6 +391,12 @@ impl Workspace {
         self.row_tree_toggled.notify();
     }
 
+    /// The row needs a place to show its children even when the root's
+    /// wait notification arrives before its updated count.
+    pub fn row_may_have_subagents(session: &SessionMeta) -> bool {
+        RowTreeHint::of(session).shows_tree(true)
+    }
+
     /// Whether `session`'s row, which is not open, shows subagents:
     /// expanded with any, or if some might be running or waiting.
     fn row_shows_tree(self, session: &SessionMeta, expanded: bool) -> bool {
@@ -402,6 +408,9 @@ impl Workspace {
     /// row excluded: all of them when expanded, else the live ones
     /// under their dimmed ancestors; none before its tree is read.
     pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeRow> {
+        // A memo first evaluated while this was the viewed tree must wake
+        // when it becomes an ordinary row again, even if no metadata changed.
+        self.tree_root.track();
         if !self.row_shows_tree(session, expanded) {
             return Vec::new();
         }
@@ -424,6 +433,7 @@ impl Workspace {
 
     /// Whether `session`'s row shows subagents whose tree is not read yet.
     pub fn row_tree_loading(self, session: &SessionMeta, expanded: bool) -> bool {
+        self.tree_root.track();
         self.row_shows_tree(session, expanded)
             && !self
                 .row_trees
@@ -641,6 +651,16 @@ fn collect_live(tree: &SessionTree, sessions: &mut Vec<SessionId>) {
 mod tests {
     use super::{RowTreeHint, SessionStatus, WaitingOn};
     use crate::tree::tests::meta;
+
+    #[test]
+    fn a_waiting_root_shows_its_collapsed_tree_before_its_count_arrives() {
+        let mut root = meta("primary", SessionStatus::Completed);
+        root.subagents = 0;
+        assert!(!super::Workspace::row_may_have_subagents(&root));
+        root.waiting_on.push(WaitingOn::Subagent);
+        assert!(super::Workspace::row_may_have_subagents(&root));
+        assert!(RowTreeHint::of(&root).shows_tree(false));
+    }
 
     #[test]
     fn an_unopened_collapsed_root_reads_its_tree_when_a_subagent_keeps_it_waiting() {

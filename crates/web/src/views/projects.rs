@@ -237,6 +237,7 @@ fn folded_shows(session: &SessionMeta, selected: Option<SessionId>) -> bool {
     session.unread
         || session.pinned
         || selected == Some(session.session_id)
+        || session.running_subagents > 0
         || cookie_agent_client_state::activity::session_at_work(session)
 }
 
@@ -1217,5 +1218,21 @@ fn EmojiPicker(workspace: Workspace, open: RwSignal<bool>) -> impl IntoView {
                 </button>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folded_shows;
+    use crate::tree::tests::meta;
+    use cookie_agent_protocol::SessionStatus;
+
+    #[test]
+    fn a_folded_project_keeps_an_idle_root_while_its_subagent_runs() {
+        let mut root = meta("primary", SessionStatus::Completed);
+        root.subagents = 2;
+        assert!(!folded_shows(&root, None));
+        root.running_subagents = 1;
+        assert!(folded_shows(&root, None));
     }
 }

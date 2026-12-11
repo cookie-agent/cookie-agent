@@ -3045,6 +3045,51 @@ fn live_waits_join_the_goal_in_announcements_but_never_the_cache() {
     assert_eq!(store.for_clients(meta).waiting_on, [WaitingOn::Goal]);
 }
 
+/// A concurrent list/tree read is not a notification to other sidebars.
+#[test]
+fn reading_a_root_does_not_swallow_its_subagent_count_announcement() {
+    let temp = private_tempdir();
+    let cwd = temp.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temp.path().join("data"), &cwd).unwrap();
+    let root = create_buffered_test_session(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let log = store.get(child).unwrap().log.clone();
+    let run = log.last_event().unwrap().run_id.unwrap();
+    let (syncing, release) = log.install_sync_hook_for_test();
+    let mut changes = store.subscribe_index_changes();
+    let writer = Arc::clone(&store);
+    let finish = thread::spawn(move || {
+        writer
+            .append(
+                child,
+                Some(run),
+                test_origin(),
+                EventPayload::RunFinished {
+                    outcome: cookie_agent_protocol::RunOutcome::completed(None).into(),
+                },
+            )
+            .unwrap();
+    });
+    syncing.recv().unwrap();
+    // The projection already changed; its notification waits for disk sync.
+    let read = store.for_clients(store.meta(root).unwrap());
+    release.send(()).unwrap();
+    finish.join().unwrap();
+    assert_eq!((read.subagents, read.running_subagents), (1, 0));
+    let root_changes: Vec<_> = std::iter::from_fn(|| changes.try_recv().ok())
+        .filter_map(|change| match change {
+            cookie_agent_protocol::SessionsChangedNotification::Upserted { session }
+                if session.session_id == root =>
+            {
+                Some((session.subagents, session.running_subagents))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(root_changes, [(1, 0)]);
+}
+
 /// Records `kinds` for `id` and announces it when that changed, as the
 /// engine's `refresh_live_waiting` does.
 fn set_live_waiting(store: &SessionStore, id: SessionId, kinds: Vec<WaitingOn>) {
