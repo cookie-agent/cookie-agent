@@ -386,6 +386,7 @@ impl Engine {
         &self,
         mut input: CompactionInput<'_>,
     ) -> Result<crate::events::EventSnapshot, EngineError> {
+        let _artifact_handoff = self.inner.artifacts.hold(input.session).await;
         let Some(context_limit) = input.binding.descriptor.capabilities.limits.context else {
             return Ok(input.events);
         };

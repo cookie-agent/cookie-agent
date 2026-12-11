@@ -299,7 +299,7 @@ async fn parallel_tools_start_in_model_order_and_terminate_in_completion_order()
 }
 
 #[tokio::test]
-async fn opt_out_completion_never_allocates_capture_files_or_waits_for_publication() {
+async fn opt_out_completion_never_allocates_capture_files() {
     let (endpoint, responses, captured) = scripted_channel_server(2).await;
     responses
         .send(MatchedScriptedResponse::last_message_role(
@@ -342,13 +342,6 @@ async fn opt_out_completion_never_allocates_capture_files_or_waits_for_publicati
             }
             Ok(())
         }));
-    let publication = fixture
-        .engine
-        .inner
-        .artifacts
-        .publication()
-        .write_owned()
-        .await;
     let session = fixture.engine.create_session(selection.clone()).unwrap();
     fixture
         .engine
@@ -401,7 +394,6 @@ async fn opt_out_completion_never_allocates_capture_files_or_waits_for_publicati
             .len(),
         2
     );
-    drop(publication);
     fixture.engine.shutdown().await;
 }
 

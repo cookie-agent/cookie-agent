@@ -8,6 +8,18 @@ use crate::events::blobs::{self, BLOBS_DIR, LEGACY_ARTIFACTS_DIR};
 use crate::events::convert::{self as history, ConvertError};
 use crate::ownership::{SessionOwnership, try_acquire};
 
+mod artifact_migration;
+pub(super) use artifact_migration::artifact_owner_logs;
+#[cfg(any(test, feature = "test-support"))]
+pub use artifact_migration::strip_artifact_ownership_for_test;
+
+/// Seals a new tree while it is still staged for publication. Writers have
+/// already installed its owner journals from the records they serialized.
+pub(super) fn seal_artifact_ownership(root_dir: &Path) -> Result<(), SessionError> {
+    artifact_migration::begin(root_dir)?;
+    artifact_migration::finish(root_dir)
+}
+
 /// What converting one session tree did.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TreeConversion {
@@ -42,8 +54,9 @@ struct Staged {
 
 /// The blobs a conversion stopped naming, as a JSON list beside the tree's
 /// root log. Backups of the old logs need them, so they stay until the backups
-/// go ([`remove_obsolete_blobs`]).
-pub(super) const OBSOLETE_BLOBS_FILE: &str = "blobs.obsolete";
+/// go ([`queue_obsolete_blobs`]).
+pub(super) const OBSOLETE_BLOBS_FILE: &str = "artifact-ownership.obsolete";
+const LEGACY_OBSOLETE_BLOBS_FILE: &str = "blobs.obsolete";
 
 const STAGED_SUFFIX: &str = "convert.tmp";
 
@@ -65,39 +78,50 @@ const STAGED_SUFFIX: &str = "convert.tmp";
 /// its open to judge. Each step can be repeated, so a conversion a crash cut
 /// short goes on at the next.
 pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, SessionError> {
-    let artifacts_moved = move_legacy_artifacts(root_dir)?;
-    let mut members = vec![(root, root_dir.to_owned())];
-    if let Ok(entries) = fs::read_dir(root_dir.join(SUBAGENTS_DIR)) {
-        for entry in entries.flatten() {
-            if let Some(id) = entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.parse::<SessionId>().ok())
-                && entry.path().is_dir()
-            {
-                members.push((id, entry.path()));
-            }
+    use artifact_migration::State;
+
+    match artifact_migration::state(root_dir)? {
+        State::Sealed => {
+            artifact_migration::recover(root_dir)?;
+            artifact_migration::finish_archiving(root_dir)?;
+            queue_obsolete_blobs(root_dir)?;
+            return Ok(TreeConversion::default());
         }
+        State::Legacy => artifact_migration::begin(root_dir)?,
+        State::Converting => {}
     }
-    // A session's reviewer log converts with it, or would start over at its
-    // next review: an owned open refuses an older format.
-    let sessions = members.len();
-    let reviewers = members
-        .iter()
-        .filter_map(|(_, dir)| {
-            let dir = dir.join(super::REVIEWER_DIR);
-            let id = super::reviewer::first_record_session(&dir.join(EVENTS_FILE))?;
-            Some((id, dir))
+    quarantine_legacy_obsolete_blobs(root_dir)?;
+    let artifacts_moved = move_legacy_artifacts(root_dir)?;
+    let members = artifact_migration::logs(root_dir)?
+        .into_iter()
+        .map(|log| {
+            let dir = log.parent().expect("log belongs to a member");
+            let reviewer = dir.file_name().and_then(|name| name.to_str()) == Some(REVIEWER_DIR);
+            let id = if dir == root_dir {
+                Some(root)
+            } else if reviewer {
+                super::reviewer::first_record_session(&log)
+            } else {
+                dir.file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| name.parse::<SessionId>().ok())
+            };
+            let id = id.ok_or_else(|| {
+                SessionError::Event(EventLogError::Corrupt {
+                    path: log.clone(),
+                    message: "missing session ID during ownership migration".to_owned(),
+                })
+            })?;
+            Ok((id, dir.to_owned(), !reviewer))
         })
-        .collect::<Vec<_>>();
-    members.extend(reviewers);
+        .collect::<Result<Vec<_>, SessionError>>()?;
     let mut staged = Vec::new();
     let mut conversion = TreeConversion {
         artifacts_moved,
         ..TreeConversion::default()
     };
-    for (index, (id, dir)) in members.iter().enumerate() {
-        match stage(*id, dir, index < sessions) {
+    for (id, dir, with_metadata) in &members {
+        match stage(*id, dir, *with_metadata) {
             Ok(Stage::Staged(log)) => {
                 conversion.converted.push((*id, log.format));
                 staged.push(log);
@@ -132,6 +156,10 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
             }
         }
     }
+    if conversion.left.is_empty() {
+        artifact_migration::index_history(root_dir)?;
+        artifact_migration::finish(root_dir)?;
+    }
     Ok(conversion)
 }
 
@@ -139,7 +167,7 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
 /// any that a log of the tree still names.
 fn record_obsolete_blobs(
     root_dir: &Path,
-    members: &[(SessionId, PathBuf)],
+    members: &[(SessionId, PathBuf, bool)],
     staged: &[Staged],
 ) -> Result<(), SessionError> {
     let mut obsolete = staged
@@ -149,7 +177,7 @@ fn record_obsolete_blobs(
     if obsolete.is_empty() {
         return Ok(());
     }
-    for (_, dir) in members {
+    for (_, dir, _) in members {
         let path = staged
             .iter()
             .find(|log| log.dir == *dir)
@@ -157,12 +185,14 @@ fn record_obsolete_blobs(
         keep_unnamed(&path, &mut obsolete)?;
     }
     let path = root_dir.join(OBSOLETE_BLOBS_FILE);
-    obsolete.extend(read_obsolete_blobs(root_dir));
+    obsolete.extend(read_obsolete_blobs(root_dir)?);
     let bytes = serde_json::to_vec(&obsolete).map_err(|source| SessionError::Json {
         path: path.clone(),
         source,
     })?;
-    write_staged(&path, &bytes)?;
+    let temporary = root_dir.join("artifact-ownership.obsolete.tmp");
+    write_staged(&temporary, &bytes)?;
+    replace(&temporary, &path)?;
     fsync_directory(root_dir)?;
     Ok(())
 }
@@ -190,20 +220,46 @@ fn keep_unnamed(path: &Path, digests: &mut BTreeSet<String>) -> Result<(), Sessi
     Ok(())
 }
 
-fn read_obsolete_blobs(root_dir: &Path) -> BTreeSet<String> {
-    fs::read(root_dir.join(OBSOLETE_BLOBS_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<BTreeSet<String>>(&bytes).ok())
-        .unwrap_or_default()
+/// Older maintenance code recognizes `blobs.obsolete` and tries to decide
+/// what may be unlinked using bare history digests. Retire that name *before*
+/// converting any history so it cannot authorize deletion in a v6 tree.
+fn quarantine_legacy_obsolete_blobs(root_dir: &Path) -> Result<(), SessionError> {
+    let old = root_dir.join(LEGACY_OBSOLETE_BLOBS_FILE);
+    let new = root_dir.join(OBSOLETE_BLOBS_FILE);
+    match fs::symlink_metadata(&old) {
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => return Err(SessionError::Io { path: old, source }),
+        Ok(meta)
+            if !meta.is_file()
+                || new.try_exists().map_err(|source| SessionError::Io {
+                    path: new.clone(),
+                    source,
+                })? =>
+        {
+            return Err(SessionError::Io {
+                path: old,
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "conflicting or invalid backup blob records",
+                ),
+            });
+        }
+        Ok(_) => {}
+    }
+    replace(&old, &new)?;
+    fsync_directory(root_dir)?;
+    Ok(())
 }
 
-/// The logs of the tree at `root_dir`: its root's and each child's.
-fn member_dirs(root_dir: &Path) -> Vec<PathBuf> {
-    let mut members = vec![root_dir.to_owned()];
-    if let Ok(entries) = fs::read_dir(root_dir.join(SUBAGENTS_DIR)) {
-        members.extend(entries.flatten().map(|entry| entry.path()));
+fn read_obsolete_blobs(root_dir: &Path) -> Result<BTreeSet<String>, SessionError> {
+    let path = root_dir.join(OBSOLETE_BLOBS_FILE);
+    match fs::read(&path) {
+        Ok(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|source| SessionError::Json { path, source })
+        }
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(source) => Err(SessionError::Io { path, source }),
     }
-    members
 }
 
 /// Whether the file `name` is the backup of a converted log.
@@ -213,46 +269,47 @@ pub(super) fn is_log_backup(name: &str) -> bool {
         .is_some_and(|format| format.parse::<u32>().is_ok())
 }
 
-/// Deletes the blobs the tree at `root_dir` recorded as obsolete, once no
-/// backup beside a log needs them, and the record. A blob that a log has named
-/// again stays. The caller holds the tree's lock. Each step can be repeated.
-pub(super) fn remove_obsolete_blobs(root_dir: &Path) -> Result<(), SessionError> {
+pub(super) fn mark_history_archive(root_dir: &Path) -> Result<(), SessionError> {
+    artifact_migration::mark_archiving(root_dir)
+}
+
+pub(super) fn finish_history_archive(root_dir: &Path) -> Result<(), SessionError> {
+    artifact_migration::finish_archiving(root_dir)
+}
+
+/// An external backup can be discarded only once the tree is sealed and
+/// its indexed conversion has survived recovery. The tree lock is held.
+pub(super) fn validate_history_backup_disposal(root_dir: &Path) -> Result<(), SessionError> {
+    artifact_migration::sealed_inventory(root_dir)?;
+    artifact_migration::recover(root_dir)
+}
+
+/// Transfers the legacy obsolete list to the ordinary candidate queue once
+/// neither local nor archived backups need it. Conversion never unlinks a
+/// sealed tree's blobs; only the normal collector can recheck live and
+/// temporary owners and unlink. The caller holds the tree lock.
+pub(super) fn queue_obsolete_blobs(root_dir: &Path) -> Result<(), SessionError> {
     let path = root_dir.join(OBSOLETE_BLOBS_FILE);
-    if !path.exists() {
-        return Ok(());
-    }
-    let members = member_dirs(root_dir);
-    let backed_up = members.iter().any(|dir| {
-        fs::read_dir(dir).is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|entry| entry.file_name().to_str().is_some_and(is_log_backup))
-        })
-    });
-    if backed_up {
-        return Ok(());
-    }
-    let mut obsolete = read_obsolete_blobs(root_dir);
-    for dir in &members {
-        keep_unnamed(&dir.join(EVENTS_FILE), &mut obsolete)?;
-    }
-    let folder = root_dir.join(BLOBS_DIR);
-    for digest in obsolete.iter().filter(|digest| blobs::is_digest(digest)) {
-        match fs::remove_file(folder.join(digest)) {
-            Ok(()) => {}
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(SessionError::Io {
-                    path: folder.join(digest),
-                    source,
-                });
-            }
-        }
-    }
-    fs::remove_file(&path).map_err(|source| SessionError::Io {
+    if !path.try_exists().map_err(|source| SessionError::Io {
         path: path.clone(),
         source,
-    })
+    })? {
+        return Ok(());
+    }
+    let logs = artifact_migration::sealed_inventory(root_dir)?;
+    if artifact_migration::backups_present(root_dir, &logs)? {
+        return Ok(());
+    }
+    let obsolete = read_obsolete_blobs(root_dir)?;
+    super::artifact_cleanup::queue_candidates(root_dir, obsolete).map_err(|source| {
+        SessionError::Io {
+            path: path.clone(),
+            source,
+        }
+    })?;
+    fs::remove_file(&path).map_err(|source| SessionError::Io { path, source })?;
+    fsync_directory(root_dir)?;
+    Ok(())
 }
 
 /// Moves the tree's artifacts from `artifacts/`, where trees kept them
@@ -285,15 +342,22 @@ fn move_legacy_artifacts(root_dir: &Path) -> Result<bool, SessionError> {
         let source = entry.path();
         let name = entry.file_name();
         let into = target.join(&name);
-        let keep =
-            name.to_str().is_some_and(blobs::is_digest) && fs::symlink_metadata(&into).is_err();
-        if keep {
-            replace(&source, &into)?;
-        } else {
-            // The blob is there already under its address, or this is a
-            // temporary a writer left.
-            fs::remove_file(&source).map_err(io_error(&source))?;
+        if let Some(digest) = name.to_str().filter(|name| blobs::is_digest(name)) {
+            match fs::symlink_metadata(&into) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    replace(&source, &into)?;
+                    continue;
+                }
+                Err(source) => return Err(io_error(&into)(source)),
+                Ok(_) => {
+                    // Do not discard the old copy solely because a name was
+                    // already installed by a previous interrupted move.
+                    blobs::read(&target, digest).map_err(io_error(&into))?;
+                }
+            }
         }
+        // Only a verified duplicate, or a temporary a writer left.
+        fs::remove_file(&source).map_err(io_error(&source))?;
     }
     fsync_directory(&target)?;
     fs::remove_dir(&legacy).map_err(io_error(&legacy))?;

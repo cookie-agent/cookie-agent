@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeSet, VecDeque},
     fs::File,
     io::{BufRead, BufReader, Seek, SeekFrom},
 };
@@ -165,6 +165,7 @@ impl ArtifactIoTestHook {
 #[derive(Debug, Default)]
 struct VerifiedBytesCache {
     entries: VecDeque<(String, Bytes)>,
+    generation: u64,
 }
 
 impl VerifiedBytesCache {
@@ -180,7 +181,7 @@ impl VerifiedBytesCache {
     }
 
     fn insert(&mut self, digest: String, bytes: Bytes) {
-        self.evict(&digest);
+        self.entries.retain(|(key, _)| key != &digest);
         self.entries.push_back((digest, bytes));
         let mut total = self
             .entries
@@ -195,6 +196,7 @@ impl VerifiedBytesCache {
     }
 
     fn evict(&mut self, digest: &str) {
+        self.generation = self.generation.wrapping_add(1);
         if let Some(index) = self.entries.iter().position(|(cached, _)| cached == digest) {
             self.entries.remove(index);
         }
@@ -248,83 +250,11 @@ mod verified_bytes_cache_tests {
     }
 }
 
-const ARTIFACT_URI_PREFIX: &str = "artifact://sha256/";
-
-/// Adds every artifact `value` names, the one scan of stored JSON for what
-/// keeps an artifact alive: each `artifact://sha256/<digest>` in its strings,
-/// a mention inside longer text included, and each [`ArtifactRef`] object
-/// (`sha256`, `byte_length`, `media_type`), such as a user file part. For
-/// deciding what to keep, a superset of the references is the safe side.
-///
-/// [`ArtifactRef`]: cookie_agent_protocol::ArtifactRef
-pub(crate) fn collect_artifact_references(value: &serde_json::Value, live: &mut HashSet<String>) {
-    match value {
-        serde_json::Value::String(text) => {
-            for (index, _) in text.match_indices(ARTIFACT_URI_PREFIX) {
-                if let Some(digest) = text
-                    .get(index + ARTIFACT_URI_PREFIX.len()..)
-                    .and_then(|rest| rest.get(..64))
-                    .filter(|digest| is_digest_name_common(digest))
-                {
-                    live.insert(digest.to_owned());
-                }
-            }
-        }
-        serde_json::Value::Array(values) => {
-            for value in values {
-                collect_artifact_references(value, live);
-            }
-        }
-        serde_json::Value::Object(members) => {
-            if let Some(digest) = members
-                .get("sha256")
-                .and_then(serde_json::Value::as_str)
-                .filter(|digest| is_digest_name_common(digest))
-                && members.contains_key("byte_length")
-                && members.contains_key("media_type")
-            {
-                live.insert(digest.to_owned());
-            }
-            for value in members.values() {
-                collect_artifact_references(value, live);
-            }
-        }
-        _ => {}
-    }
-}
-
 pub(crate) fn is_digest_name_common(name: &str) -> bool {
     name.len() == 64
         && name
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn expand_transitive_artifact_references(
-    live: &mut HashSet<String>,
-    mut read: impl FnMut(&str) -> std::io::Result<Option<Vec<u8>>>,
-) -> std::io::Result<()> {
-    let mut pending = live.iter().cloned().collect::<VecDeque<_>>();
-    let mut inspected = HashSet::new();
-    while let Some(digest) = pending.pop_front() {
-        if !inspected.insert(digest.clone()) {
-            continue;
-        }
-        let Some(bytes) = read(&digest)? else {
-            continue;
-        };
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-            continue;
-        };
-        let mut nested = HashSet::new();
-        collect_artifact_references(&value, &mut nested);
-        for digest in nested {
-            if live.insert(digest.clone()) {
-                pending.push_back(digest);
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Streams the whole of `file` to `sink`, in chunks, while it checks the
@@ -485,25 +415,34 @@ impl ArtifactStore {
         }))
     }
 
+    #[cfg(test)]
     pub(crate) fn retain(
         &self,
         content: &[u8],
     ) -> std::io::Result<(cookie_agent_protocol::ArtifactReference, String)> {
-        use std::io::Write as _;
-
         let digest = sha256_hex(content);
-        if !self.holds(&digest, content.len() as u64)? {
+        self.retain_digest(content, &digest, false)?;
+        Ok((artifact_reference(&digest), digest))
+    }
+
+    fn retain_digest(&self, content: &[u8], digest: &str, durable: bool) -> std::io::Result<()> {
+        use std::io::Write as _;
+        if !self.holds(digest, content.len() as u64)? {
             let temporary_name = format!(".{digest}.{}.tmp", uuid::Uuid::now_v7());
             let result = (|| -> std::io::Result<()> {
                 self.directory.create(&temporary_name)?.write_all(content)?;
-                self.publish(&temporary_name, &digest, content.len() as u64)
+                self.publish(&temporary_name, digest, content.len() as u64, durable)
             })();
             if result.is_err() {
                 let _ = self.directory.remove(&temporary_name);
             }
             result?;
+        } else if durable {
+            // Also make a deduplicated blob durable: it may have been written
+            // by a build that did not sync artifacts, or by an interrupted publish.
+            self.sync_blob(digest)?;
         }
-        Ok((artifact_reference(&digest), digest))
+        Ok(())
     }
 
     /// Whether a blob of `byte_length` bytes is stored under `digest`. Names
@@ -513,63 +452,66 @@ impl ArtifactStore {
         Ok(self.directory.len(digest)? == Some(byte_length))
     }
 
-    /// Gives a fully written temporary its content address. There is no lock
-    /// and no fsync: the rename is atomic per name, two writers of one digest
-    /// write the same bytes, and a blob a crash loses reads as unavailable
-    /// rather than wrong.
-    fn publish(&self, temporary: &str, digest: &str, byte_length: u64) -> std::io::Result<()> {
+    /// Gives a fully written temporary its content address. Durable stores
+    /// sync the file and directory before a durable reference can name it.
+    fn publish(
+        &self,
+        temporary: &str,
+        digest: &str,
+        byte_length: u64,
+        durable: bool,
+    ) -> std::io::Result<()> {
         if self.holds(digest, byte_length)? {
             self.directory.remove(temporary)?;
-            return Ok(());
+            return if durable {
+                self.sync_blob(digest)
+            } else {
+                Ok(())
+            };
+        }
+        if durable {
+            self.directory.sync_file(temporary)?;
         }
         match self.directory.rename(temporary, digest) {
-            Ok(()) => Ok(()),
+            Ok(()) => {}
             // A concurrent writer of the same content took the name first, and
             // Windows cannot always replace a blob a reader holds open.
             Err(_) if self.holds(digest, byte_length)? => {
                 self.directory.remove(temporary)?;
-                Ok(())
+                return if durable {
+                    self.sync_blob(digest)
+                } else {
+                    Ok(())
+                };
             }
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
         }
+        if durable {
+            self.directory.sync(&self.path)?;
+        }
+        Ok(())
     }
 
-    /// Deletes blobs by digest, returning how many existed.
-    pub(crate) fn remove<'a>(
-        &self,
-        digests: impl IntoIterator<Item = &'a String>,
-    ) -> std::io::Result<usize> {
-        let mut deleted = 0;
-        for digest in digests {
-            if !is_digest_name_common(digest) {
-                continue;
-            }
-            self.verified_reads
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .evict(digest);
-            self.verified_ranges
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .evict(digest);
-            self.verified_attachment_bytes
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .evict(digest);
-            if self.directory.remove(digest)? {
-                deleted += 1;
-            }
-            // A blob's thumbnail goes with it.
-            for format in crate::assets::thumbnail::Format::ALL {
-                match std::fs::remove_file(self.thumbnail_path(digest, format)) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(error);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Ok(deleted)
+    fn sync_blob(&self, digest: &str) -> std::io::Result<()> {
+        self.directory.sync_file(digest)?;
+        self.directory.sync(&self.path)
+    }
+
+    /// Invalidate both before and after unlink: checked-out readers may finish
+    /// on their old handles, but no subsequent read should return that content.
+    fn evict(&self, digest: &str) {
+        self.verified_reads
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .evict(digest);
+        self.verified_ranges
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .evict(digest);
+        self.verified_attachment_bytes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .evict(digest);
     }
 
     /// Where blob `digest` is, for a tool that reads it by path; readers
@@ -606,7 +548,7 @@ impl ArtifactStore {
 
     /// Keeps `picture` as the thumbnail of blob `digest` while the store
     /// holds the blob, beside the tree's blobs so it goes with the tree and
-    /// with the blob ([`Self::remove`]).
+    /// with the blob.
     pub(crate) fn keep_thumbnail(
         &self,
         digest: &str,
@@ -885,10 +827,11 @@ impl ArtifactStore {
         name: &str,
         digest: &str,
         byte_length: u64,
+        durable: bool,
     ) -> std::io::Result<cookie_agent_protocol::ArtifactReference> {
         #[cfg(test)]
         self.io_test_hook.run("capture_finalize", name)?;
-        self.publish(name, digest, byte_length)?;
+        self.publish(name, digest, byte_length, durable)?;
         Ok(artifact_reference(digest))
     }
 
@@ -909,17 +852,19 @@ impl ArtifactStore {
         {
             return Err(invalid("attachment reference and digest do not match"));
         }
-        if let Some(bytes) = self
-            .verified_attachment_bytes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(attachment.sha256.as_str())
-        {
-            if bytes.len() as u64 != attachment.byte_length {
-                return Err(invalid("attachment artifact digest or length is corrupt"));
+        let generation = {
+            let mut cache = self
+                .verified_attachment_bytes
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if let Some(bytes) = cache.get(attachment.sha256.as_str()) {
+                if bytes.len() as u64 != attachment.byte_length {
+                    return Err(invalid("attachment artifact digest or length is corrupt"));
+                }
+                return Ok(bytes);
             }
-            return Ok(bytes);
-        }
+            cache.generation
+        };
         let mut file = self
             .directory
             .open(attachment.sha256.as_str())?
@@ -942,10 +887,13 @@ impl ArtifactStore {
             return Err(invalid("attachment artifact digest or length is corrupt"));
         }
         let bytes = Bytes::from(bytes);
-        self.verified_attachment_bytes
+        let mut cache = self
+            .verified_attachment_bytes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(attachment.sha256.to_string(), bytes.clone());
+            .unwrap_or_else(|p| p.into_inner());
+        if cache.generation == generation {
+            cache.insert(attachment.sha256.to_string(), bytes.clone());
+        }
         Ok(bytes)
     }
 }
@@ -1214,7 +1162,7 @@ mod store_tests {
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 use cookie_agent_protocol::{ArtifactReference, SessionId, ToolAttachment};
@@ -1222,20 +1170,58 @@ use cookie_agent_protocol::{ArtifactReference, SessionId, ToolAttachment};
 /// Keyed placement decision: which root tree directory owns a session's writes.
 type TreeResolver = Arc<dyn Fn(SessionId) -> Option<SessionId> + Send + Sync>;
 
-/// Directory holding a tree's own artifacts (`<root>/artifacts`).
 /// A tree's artifacts: its `blobs/` folder, which also holds the large
 /// values of its session logs (history format 2).
 pub(crate) const ARTIFACTS_DIR: &str = crate::events::blobs::BLOBS_DIR;
 /// The folder beside a tree's blobs that keeps their thumbnails.
 pub(crate) const ARTIFACT_THUMBNAILS_DIR: &str = "thumbnails";
 
+/// Weak slots keep inactive trees (including ones only visited by the
+/// janitor) cold. Bounded pruning avoids a global walk on first use of a
+/// tree's gate.
+#[derive(Default)]
+struct TreeGateRegistry<T> {
+    entries: std::collections::BTreeMap<SessionId, Weak<T>>,
+    scan_after: Option<SessionId>,
+}
+
+type TreeGates<T> = Mutex<TreeGateRegistry<T>>;
+
+fn tree_gate<T: Default>(gates: &TreeGates<T>, tree: SessionId) -> Arc<T> {
+    use std::ops::Bound::{Excluded, Unbounded};
+
+    const PRUNE_PAGE: usize = 16;
+    let mut gates = gates.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(gate) = gates.entries.get(&tree).and_then(Weak::upgrade) {
+        return gate;
+    }
+    let after = gates.scan_after.map_or(Unbounded, Excluded);
+    let page = gates
+        .entries
+        .range((after, Unbounded))
+        .take(PRUNE_PAGE)
+        .map(|(&id, gate)| (id, gate.strong_count() == 0))
+        .collect::<Vec<_>>();
+    gates.scan_after = page
+        .last()
+        .filter(|_| page.len() == PRUNE_PAGE)
+        .map(|(id, _)| *id);
+    for (id, expired) in page {
+        if expired {
+            gates.entries.remove(&id);
+        }
+    }
+    let gate = Arc::new(T::default());
+    gates.entries.insert(tree, Arc::downgrade(&gate));
+    gate
+}
+
 /// Content-addressed artifacts, each belonging to exactly one root tree
 /// (tree-local sessions, D).
 ///
-/// A work-dir router keeps every tree's artifacts in that root's `artifacts/`
-/// directory: a session writes to and reads from its own tree only, a fork
-/// links what it references into its new tree, and a revert deletes from its
-/// tree only what the reverted events alone referenced. A flat router — a
+/// A router keeps each tree's artifacts in its own `blobs/` directory. A
+/// fork links the blobs its staged owners reference, and only the durable
+/// index decides which candidates a tree can collect. A flat router — a
 /// standalone tool context with no sessions around it — keeps everything in
 /// the one directory it was opened on.
 pub(crate) struct ArtifactRouter {
@@ -1246,9 +1232,14 @@ pub(crate) struct ArtifactRouter {
     /// The session store, whose month folders hold the per-root tree
     /// directories.
     sessions_dir: PathBuf,
-    /// A capture holds this until its terminal event is in the log, so a
-    /// revert sweep never deletes output a log is about to reference.
-    publication: Arc<tokio::sync::RwLock<()>>,
+    store: Option<Arc<crate::session::SessionStore>>,
+    /// A publication holds its tree's read gate until the durable handoff.
+    /// Collection never waits on a busy tree and does not block other trees.
+    publication: TreeGates<tokio::sync::RwLock<()>>,
+    /// Explicit tree deletion is allowed to cancel background work rather
+    /// than waiting for its handoff. This short guard prevents a concurrent
+    /// publisher from recreating the directory after that deletion.
+    namespaces: TreeGates<Mutex<()>>,
     #[cfg(test)]
     io_test_hook: Arc<ArtifactIoTestHook>,
     roots: Mutex<HashMap<SessionId, Arc<ArtifactStore>>>,
@@ -1330,13 +1321,14 @@ impl std::fmt::Debug for ArtifactRouter {
 impl ArtifactRouter {
     /// Store router: each root session directory under `sessions_dir` keeps
     /// its tree's artifacts in its own `artifacts/`.
+    #[cfg(test)]
     pub(crate) fn open(sessions_dir: PathBuf) -> std::io::Result<Arc<Self>> {
-        Ok(Self::with_layout(None, sessions_dir))
+        Ok(Self::with_layout(None, sessions_dir, None))
     }
 
     /// Router for an open store, which partitions artifacts by tree (§5.1).
-    pub(crate) fn for_store(store: &crate::session::SessionStore) -> std::io::Result<Arc<Self>> {
-        Self::open(store.sessions_dir_path().to_path_buf())
+    pub(crate) fn for_store(store: Arc<crate::session::SessionStore>) -> Arc<Self> {
+        Self::with_layout(None, store.sessions_dir_path().to_path_buf(), Some(store))
     }
 
     /// Flat router: every session reads and writes the one store at `directory`.
@@ -1348,7 +1340,7 @@ impl ArtifactRouter {
             .map_or_else(|| PathBuf::from("."), PathBuf::from)
             .join(crate::session::SESSIONS_ROOT_DIR);
         #[cfg_attr(not(test), allow(unused_mut))]
-        let mut router = Self::with_layout(Some(store), sessions_dir);
+        let mut router = Self::with_layout(Some(store), sessions_dir, None);
         #[cfg(test)]
         {
             let inner = Arc::get_mut(&mut router).expect("a new router is unshared");
@@ -1360,13 +1352,19 @@ impl ArtifactRouter {
         Ok(router)
     }
 
-    fn with_layout(flat: Option<Arc<ArtifactStore>>, sessions_dir: PathBuf) -> Arc<Self> {
+    fn with_layout(
+        flat: Option<Arc<ArtifactStore>>,
+        sessions_dir: PathBuf,
+        store: Option<Arc<crate::session::SessionStore>>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             flat,
             #[cfg(test)]
             flat_directory: None,
             sessions_dir,
-            publication: Arc::new(tokio::sync::RwLock::new(())),
+            store,
+            publication: Mutex::default(),
+            namespaces: Mutex::default(),
             #[cfg(test)]
             io_test_hook: Arc::new(ArtifactIoTestHook::default()),
             roots: Mutex::new(HashMap::new()),
@@ -1379,11 +1377,11 @@ impl ArtifactRouter {
         self.tree_of(session).unwrap_or(session)
     }
 
-    /// The store a session writes to, created on first write.
-    pub(crate) fn write_store(&self, session: SessionId) -> std::io::Result<Arc<ArtifactStore>> {
+    /// The store of a resolved root, created on first write.
+    fn write_store(&self, tree: SessionId) -> std::io::Result<Arc<ArtifactStore>> {
         match &self.flat {
             Some(flat) => Ok(Arc::clone(flat)),
-            None => self.tree_store(self.tree_for(session)),
+            None => self.tree_store(tree),
         }
     }
 
@@ -1433,7 +1431,12 @@ impl ArtifactRouter {
         session: SessionId,
         content: &[u8],
     ) -> std::io::Result<(ArtifactReference, String)> {
-        self.write_store(session)?.retain(content)
+        let tree = self.tree_for(session);
+        let digest = sha256_hex(content);
+        self.publish_candidate(tree, &digest, |store, durable| {
+            store.retain_digest(content, &digest, durable)
+        })?;
+        Ok((artifact_reference(&digest), digest))
     }
 
     pub(crate) fn create_capture_file(
@@ -1441,7 +1444,18 @@ impl ArtifactRouter {
         session: SessionId,
         name: &str,
     ) -> std::io::Result<File> {
-        self.write_store(session)?.create_capture_file(name)
+        let tree = self.tree_for(session);
+        let namespace = self.namespace(tree);
+        let _namespace = namespace.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(store) = &self.store
+            && !store.session_exists(session)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "session missing",
+            ));
+        }
+        self.write_store(tree)?.create_capture_file(name)
     }
 
     /// Opens the capture file `name` for reading, while its writer still
@@ -1451,11 +1465,15 @@ impl ArtifactRouter {
         session: SessionId,
         name: &str,
     ) -> std::io::Result<File> {
-        self.write_store(session)?
-            .open_existing(name)?
-            .ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, "capture file missing")
-            })
+        if let Some(store) = self.read_store(session)?
+            && let Some(file) = store.open_existing(name)?
+        {
+            return Ok(file);
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "capture file missing",
+        ))
     }
 
     pub(crate) fn commit_capture(
@@ -1465,8 +1483,9 @@ impl ArtifactRouter {
         digest: &str,
         byte_length: u64,
     ) -> std::io::Result<ArtifactReference> {
-        self.write_store(session)?
-            .commit_capture(name, digest, byte_length)
+        self.publish_candidate(self.tree_for(session), digest, |store, durable| {
+            store.commit_capture(name, digest, byte_length, durable)
+        })
     }
 
     pub(crate) fn discard_capture(&self, session: SessionId, name: &str) {
@@ -1562,18 +1581,14 @@ impl ArtifactRouter {
         }
     }
 
-    /// Hard-links every artifact `digests` names — and every artifact those
-    /// name in turn, such as a named-stream manifest's streams — from
-    /// `source`'s tree into the artifact `directory` of a new tree, so a fork
-    /// never depends on the tree it came from (tree-local D2). Blobs are
-    /// immutable, so both trees share one copy on disk. Content the source no
-    /// longer holds is skipped, exactly as a read of it would fail there; any
-    /// other failure fails the fork.
+    /// Hard-links the staged owners' blobs into a fork before it is published.
+    /// `digests` already includes transitive owner edges; no history or
+    /// manifest walk is needed here.
     pub(crate) fn link_into(
         &self,
         source: SessionId,
         directory: &Path,
-        digests: &HashSet<String>,
+        digests: &BTreeSet<String>,
     ) -> std::io::Result<()> {
         if self.flat.is_some() || digests.is_empty() {
             return Ok(());
@@ -1581,50 +1596,11 @@ impl ArtifactRouter {
         let Some(from) = self.read_store(source)? else {
             return Ok(());
         };
-        let mut all = digests.clone();
-        expand_transitive_artifact_references(&mut all, |digest| {
-            read_small_artifact(&from, digest)
-        })?;
         let into = ArtifactStore::open(directory.to_path_buf())?;
-        for digest in &all {
+        for digest in digests {
             from.link_to(&into, digest)?;
         }
-        Ok(())
-    }
-
-    /// Deletes what a revert cut away from `session`'s tree: each artifact
-    /// `dropped` names, directly or through a manifest, that `live` — the
-    /// references the tree's remaining logs hold — does not keep. Returns how
-    /// many blobs were deleted.
-    ///
-    /// Nothing is deleted while a capture is publishing, because its terminal
-    /// event is not in any log yet, and `live` answers `None` to skip the sweep
-    /// when it cannot see every reference, such as while the tree runs.
-    pub(crate) fn collect_reverted(
-        &self,
-        session: SessionId,
-        mut dropped: HashSet<String>,
-        live: impl FnOnce() -> std::io::Result<Option<HashSet<String>>>,
-    ) -> std::io::Result<usize> {
-        if dropped.is_empty() {
-            return Ok(0);
-        }
-        let Ok(_publication) = self.publication.try_write() else {
-            return Ok(0);
-        };
-        let Some(store) = self.read_store(session)? else {
-            return Ok(0);
-        };
-        let Some(mut live) = live()? else {
-            return Ok(0);
-        };
-        expand_transitive_artifact_references(&mut dropped, |digest| {
-            read_small_artifact(&store, digest)
-        })?;
-        expand_transitive_artifact_references(&mut live, |digest| {
-            read_small_artifact(&store, digest)
-        })?;
-        store.remove(dropped.difference(&live))
+        into.directory.sync(directory)
     }
 
     /// Teach the router which root tree a session belongs to; a session the
@@ -1644,9 +1620,64 @@ impl ArtifactRouter {
             .and_then(|resolve| resolve(session))
     }
 
-    /// Gate for revert collection across every store this router owns.
-    pub(crate) fn publication(&self) -> Arc<tokio::sync::RwLock<()>> {
-        Arc::clone(&self.publication)
+    /// Gate for publication and collection of this tree's blobs.
+    pub(crate) fn publication(&self, tree: SessionId) -> Arc<tokio::sync::RwLock<()>> {
+        tree_gate(&self.publication, tree)
+    }
+
+    pub(crate) fn namespace(&self, tree: SessionId) -> Arc<Mutex<()>> {
+        tree_gate(&self.namespaces, tree)
+    }
+
+    pub(crate) async fn hold(&self, session: SessionId) -> tokio::sync::OwnedRwLockReadGuard<()> {
+        self.publication(self.tree_for(session)).read_owned().await
+    }
+
+    fn try_publication(
+        &self,
+        tree: SessionId,
+    ) -> std::io::Result<tokio::sync::OwnedRwLockReadGuard<()>> {
+        self.publication(tree).try_read_owned().map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "artifact collection in progress",
+            )
+        })
+    }
+
+    /// The short namespace lock prevents root deletion from intervening
+    /// between candidate creation and publication. A buffered root first
+    /// becomes a published, exclusively owned tree: no daemon may publish an
+    /// artifact into another daemon's private pending scaffold.
+    fn publish_candidate<T>(
+        &self,
+        tree: SessionId,
+        digest: &str,
+        publish: impl FnOnce(&ArtifactStore, bool) -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        let _publishing = self.try_publication(tree)?;
+        let namespace = self.namespace(tree);
+        let mut namespace_guard = namespace.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(store) = &self.store {
+            let mut queued = store.queue_artifact_candidate(tree, digest);
+            if matches!(queued, Err(crate::session::SessionError::TreeBusy(_)))
+                && store.holds_tree(tree)
+            {
+                // Publishing a buffered session can first complete a lazy
+                // tree load. Don't hold the namespace through those hooks.
+                drop(namespace_guard);
+                store
+                    .persist_buffered_session(tree)
+                    .map_err(std::io::Error::other)?;
+                namespace_guard = namespace.lock().unwrap_or_else(|p| p.into_inner());
+                queued = store.queue_artifact_candidate(tree, digest);
+            }
+            queued.map_err(std::io::Error::other)?;
+        }
+        let blobs = self.write_store(tree)?;
+        let result = publish(&blobs, self.store.is_some());
+        drop(namespace_guard);
+        result
     }
 
     #[cfg(test)]
@@ -1676,7 +1707,12 @@ impl ArtifactRouter {
         if let Some(store) = roots.get(&tree) {
             return Ok(Arc::clone(store));
         }
-        let store = self.new_store(self.tree_dir(tree).join(ARTIFACTS_DIR))?;
+        let directory = self.tree_dir(tree).join(ARTIFACTS_DIR);
+        let new_directory = self.store.is_some() && !is_dir(&directory)?;
+        let store = self.new_store(directory)?;
+        if new_directory {
+            crate::events::fsync_directory(&self.tree_dir(tree)).map_err(std::io::Error::other)?;
+        }
         roots.insert(tree, Arc::clone(&store));
         Ok(store)
     }
@@ -1690,7 +1726,7 @@ impl ArtifactRouter {
             .remove(&tree);
     }
 
-    fn cached_tree_store(&self, tree: SessionId) -> Option<Arc<ArtifactStore>> {
+    pub(super) fn cached_tree_store(&self, tree: SessionId) -> Option<Arc<ArtifactStore>> {
         self.roots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1762,37 +1798,6 @@ impl SessionArtifacts<'_> {
                 "artifact missing",
             )),
         }
-    }
-}
-
-/// Adds every artifact the lines of `log` in `seqs` reference
-/// ([`collect_artifact_references`]). The lines the log was read from are
-/// scanned as they were read, so a record this build skipped, or a member
-/// it does not know, keeps what it names alive too.
-pub(crate) fn artifact_references_in_log(
-    log: &crate::events::EventLog,
-    seqs: impl std::ops::RangeBounds<u64>,
-    references: &mut HashSet<String>,
-) -> std::io::Result<()> {
-    log.visit_json(seqs, |value| collect_artifact_references(value, references))
-        .map_err(std::io::Error::other)
-}
-
-#[cfg(test)]
-mod reference_tests {
-    use std::collections::HashSet;
-
-    use super::collect_artifact_references;
-
-    #[test]
-    fn a_reference_in_a_raw_output_keeps_its_file_alive() {
-        let digest = "a".repeat(64);
-        let metadata = serde_json::json!({"acp": {"raw_output": [
-            {"source": {"data": format!("artifact://sha256/{digest}")}},
-        ]}});
-        let mut live = HashSet::new();
-        collect_artifact_references(&metadata, &mut live);
-        assert_eq!(live, HashSet::from([digest]));
     }
 }
 

@@ -17,7 +17,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use cookie_agent_engine::{ContentEntry, ContentStore, Engine};
+use cookie_agent_engine::{ContentEntry, ContentReadHold, ContentStore, Engine};
 use cookie_agent_protocol::FolderManifest;
 
 use super::{share_pages, websocket::WebSocketState};
@@ -176,6 +176,7 @@ pub(crate) async fn serve(
     request: &HeaderMap,
     shared: bool,
 ) -> Response {
+    let hold = engine.hold_content(&store).await;
     let Ok(Some(entry)) = engine
         .content_entry(store.clone(), wanted.sha256.clone())
         .await
@@ -187,7 +188,7 @@ pub(crate) async fn serve(
             let name = name
                 .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
                 .unwrap_or_else(|| "folder".to_owned());
-            return zip_response(engine.clone(), store, manifest, name, shared);
+            return zip_response(engine.clone(), store, manifest, name, shared, hold);
         }
         ContentEntry::Folder(manifest) => {
             let path = if wanted.rest.is_empty() {
@@ -332,8 +333,10 @@ fn zip_response(
     manifest: FolderManifest,
     name: String,
     shared: bool,
+    hold: ContentReadHold,
 ) -> Response {
     struct State {
+        _hold: ContentReadHold,
         engine: Engine,
         store: ContentStore,
         manifest: FolderManifest,
@@ -344,6 +347,7 @@ fn zip_response(
         done: bool,
     }
     let state = State {
+        _hold: hold,
         engine,
         store,
         manifest,

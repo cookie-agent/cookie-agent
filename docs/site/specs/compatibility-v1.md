@@ -556,7 +556,8 @@ A writer stamps `"skippable": true` in the envelope of every audit event.
 [session storage v3](session-storage-v3.md), 3 since an ACP tool's images are
 [stored once](history-format-3.md), 4 since permission actions were
 [renamed](tool-naming.md), 5 since cron and webhook IDs carry their
-[prefixes](tool-naming.md)). A reader handles a log as
+[prefixes](tool-naming.md), and 6 since writers must track
+[artifact ownership](history-format-6.md)). A reader handles a log as
 follows:
 
 - **No `history_format`:** a pre-1.0 log. It is not converted, and the open
@@ -2710,3 +2711,13 @@ or runtime protocol changed: readers read every value back.
   file labels, which format-1 snapshots predate. The native-compaction
   scenarios' fake server answered only two requests, from when native
   compaction did not yet run beside a summary; it now answers by path.
+
+### History format 6
+
+[Format 6](history-format-6.md) is the compatibility boundary for tree-local
+artifact ownership. The `v5_to_v6` step preserves all records and their
+storage encodings; the conversion chain updates `session_created`'s stamp.
+The session store builds and validates ownership under the tree's lock
+before permitting artifact collection. A read-only conversion changes no
+files, builds no ownership records, and does not permit writes. The new
+stamp changes no event shape and none of the three protocol versions.

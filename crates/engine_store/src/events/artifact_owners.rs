@@ -1,0 +1,699 @@
+//! Durable event owners. This module does not unlink artifacts.
+//!
+//! A published member contains both its log and its owner journal. An update
+//! syncs the prerequisites (including the old log prefix and any new blobs),
+//! writes and syncs a redo intent, mutates and syncs the log, then appends and
+//! syncs its owner commit. The intent is replaceable after that commit. On
+//! recovery we compare journal heads and redo using only offsets, lengths and
+//! bytes in the intent, never records read from the log.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+};
+
+use cookie_agent_protocol::SessionId;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use super::{EventLogError, blobs, fsync_directory};
+pub(crate) mod stamp;
+
+const INDEX: &str = ".artifact-owners";
+const INTENT: &str = ".artifact-owners.pending";
+const FORMAT: u32 = 1;
+
+type Digests = BTreeSet<String>;
+pub(crate) type Snapshot = BTreeMap<u64, Digests>;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Frame {
+    data: String,
+    hash: String,
+}
+
+impl Frame {
+    fn encode(data: &impl Serialize) -> io::Result<Self> {
+        let data = serde_json::to_string(data)?;
+        let hash = blobs::digest(data.as_bytes());
+        Ok(Self { data, hash })
+    }
+
+    fn decode<T: DeserializeOwned>(&self) -> io::Result<T> {
+        if blobs::digest(self.data.as_bytes()) != self.hash {
+            return Err(invalid("artifact owner checksum mismatch"));
+        }
+        Ok(serde_json::from_str(&self.data)?)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Initial {
+    version: u32,
+    generation: SessionId,
+    length: u64,
+    owners: Snapshot,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Commit {
+    previous: String,
+    id: SessionId,
+    length: u64,
+    change: Change,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Change {
+    Add { seq: u64, digests: Digests },
+    Cut { through_seq: u64 },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Intent {
+    commit: Commit,
+    before: u64,
+    /// Exact serialized record, including the newline, for an append.
+    record: Option<String>,
+}
+
+/// A live entry is identified by (log, seq, introduced). A cut removes the
+/// ordered suffix; a later append at a reused seq has a different identity.
+#[derive(Debug)]
+struct Owner {
+    _introduced: SessionId,
+    digests: Digests,
+}
+
+#[derive(Debug)]
+pub(super) struct Journal {
+    head: String,
+    last: SessionId,
+    length: u64,
+    owners: BTreeMap<u64, Owner>,
+    /// Local proof: these externalized files were synced by a successful
+    /// append in this open. A cut may release any of those owners, so it
+    /// invalidates the proof. Never infer it from a legacy owner record.
+    synced_values: Digests,
+    /// Once a durable step can have failed part-way through, a new owned
+    /// open has to recover it before the in-memory log can write again.
+    uncertain: bool,
+}
+
+impl Journal {
+    pub(super) fn open(log: &Path) -> Result<Option<Self>, EventLogError> {
+        Self::load(log, true).map_err(|source| index_error(log, source))
+    }
+
+    pub(super) fn open_without_recovery(log: &Path) -> Result<Option<Self>, EventLogError> {
+        Self::load(log, false).map_err(|source| index_error(log, source))
+    }
+
+    fn load(log: &Path, recover: bool) -> io::Result<Option<Self>> {
+        let index = log.with_file_name(INDEX);
+        let mut journal = match regular_file(&index).and_then(|_| File::open(&index)) {
+            Ok(file) => BufReader::new(file),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return if log.with_file_name(INTENT).try_exists()? {
+                    Err(invalid("artifact owner intent without its journal"))
+                } else {
+                    Ok(None)
+                };
+            }
+            Err(error) => return Err(error),
+        };
+        let mut line = Vec::new();
+        journal.read_until(b'\n', &mut line)?;
+        if !line.ends_with(b"\n") {
+            return Err(invalid("incomplete artifact owner header"));
+        }
+        let initial: Frame = serde_json::from_slice(&line)?;
+        let Initial {
+            version,
+            generation,
+            length,
+            owners,
+        } = initial.decode()?;
+        if version != FORMAT
+            || owners
+                .iter()
+                .any(|(seq, digests)| !valid_owner(*seq, digests))
+        {
+            return Err(invalid("invalid artifact owner header"));
+        }
+        let mut state = Self {
+            head: initial.hash,
+            last: generation,
+            length,
+            owners: owners
+                .into_iter()
+                .map(|(seq, digests)| {
+                    (
+                        seq,
+                        Owner {
+                            _introduced: generation,
+                            digests,
+                        },
+                    )
+                })
+                .collect(),
+            synced_values: Digests::new(),
+            uncertain: false,
+        };
+        let mut usable = line.len() as u64;
+        let torn = loop {
+            line.clear();
+            if journal.read_until(b'\n', &mut line)? == 0 {
+                break false;
+            }
+            if !line.ends_with(b"\n") {
+                break true;
+            }
+            let frame: Frame = serde_json::from_slice(&line)?;
+            state.apply(frame.decode()?, frame.hash)?;
+            usable += line.len() as u64;
+        };
+        drop(journal);
+        let pending = log.with_file_name(INTENT);
+        let intent = match regular_file(&pending).and_then(|_| fs::read(&pending)) {
+            Ok(bytes) => Some(serde_json::from_slice::<Frame>(&bytes)?.decode::<Intent>()?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if intent.is_none() && state.last != generation {
+            return Err(invalid("artifact owner commit is missing its intent"));
+        }
+        if let Some(intent) = intent
+            .as_ref()
+            .filter(|intent| intent.commit.id == state.last)
+            && Frame::encode(&intent.commit)?.hash != state.head
+        {
+            return Err(invalid("artifact owner intent disagrees with its commit"));
+        }
+        if let Some(intent) = intent.filter(|intent| intent.commit.id != state.last) {
+            state.validate_intent(&intent)?;
+            if !recover {
+                return Err(invalid("uncommitted artifact owner operation"));
+            }
+            if torn {
+                // Only a pending operation could have written these bytes.
+                let index = OpenOptions::new()
+                    .write(true)
+                    .open(log.with_file_name(INDEX))?;
+                index.set_len(usable)?;
+                index.sync_all()?;
+            }
+            intent.redo(log)?;
+            state.finish(log, intent.commit)?;
+        } else if torn {
+            return Err(invalid(
+                "torn artifact owner journal without a matching intent",
+            ));
+        }
+        if regular_file(log)?.len() < state.length {
+            return Err(invalid(
+                "event log is shorter than its committed artifact owners",
+            ));
+        }
+        Ok(Some(state))
+    }
+
+    fn digests(self) -> Digests {
+        self.owners
+            .into_values()
+            .flat_map(|owner| owner.digests)
+            .collect()
+    }
+
+    pub(super) fn covered_length(&self) -> u64 {
+        self.length
+    }
+
+    pub(super) fn previously_synced_value(&self, digest: &str) -> bool {
+        self.synced_values.contains(digest)
+    }
+
+    pub(super) fn remember_synced_values(&mut self, values: blobs::Blobs) {
+        self.synced_values.extend(values.into_keys());
+    }
+
+    pub(super) fn is_uncertain(&self) -> bool {
+        self.uncertain
+    }
+
+    pub(super) fn check_writable(&self, log: &Path) -> Result<(), EventLogError> {
+        if self.uncertain {
+            Err(index_error(
+                log,
+                invalid("artifact owner update needs recovery"),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn append(
+        &mut self,
+        log: &Path,
+        before: u64,
+        seq: u64,
+        digests: Digests,
+        record: &[u8],
+    ) -> Result<Pending, EventLogError> {
+        let record =
+            std::str::from_utf8(record).map_err(|error| index_error(log, invalid(error)))?;
+        let end = before
+            .checked_add(record.len() as u64)
+            .ok_or_else(|| index_error(log, invalid("artifact owner offset overflow")))?;
+        self.prepare(
+            log,
+            before,
+            end,
+            Change::Add { seq, digests },
+            Some(record.to_owned()),
+        )
+    }
+
+    pub(super) fn cut(
+        &mut self,
+        log: &Path,
+        through_seq: u64,
+        after: u64,
+    ) -> Result<Pending, EventLogError> {
+        let before = fs::metadata(log)
+            .map_err(|source| index_error(log, source))?
+            .len();
+        self.prepare(log, before, after, Change::Cut { through_seq }, None)
+    }
+
+    fn prepare(
+        &mut self,
+        log: &Path,
+        before: u64,
+        length: u64,
+        change: Change,
+        record: Option<String>,
+    ) -> Result<Pending, EventLogError> {
+        self.check_writable(log)?;
+        let intent = Intent {
+            commit: Commit {
+                previous: self.head.clone(),
+                id: SessionId::new_v7(),
+                length,
+                change,
+            },
+            before,
+            record,
+        };
+        self.validate_intent(&intent)
+            .map_err(|source| index_error(log, source))?;
+        self.uncertain = true;
+        atomic_write(
+            log,
+            INTENT,
+            &Frame::encode(&intent).map_err(|source| index_error(log, source))?,
+        )?;
+        Ok(Pending(intent.commit))
+    }
+
+    pub(super) fn commit(&mut self, log: &Path, pending: Pending) -> Result<(), EventLogError> {
+        self.finish(log, pending.0)
+            .map_err(|source| index_error(log, source))?;
+        self.uncertain = false;
+        Ok(())
+    }
+
+    fn finish(&mut self, log: &Path, commit: Commit) -> io::Result<()> {
+        let frame = Frame::encode(&commit)?;
+        let mut bytes = serde_json::to_vec(&frame)?;
+        bytes.push(b'\n');
+        let mut journal = OpenOptions::new()
+            .append(true)
+            .open(log.with_file_name(INDEX))?;
+        journal.write_all(&bytes)?;
+        journal.sync_all()?;
+        self.apply(commit, frame.hash)
+    }
+
+    fn validate_change(&self, commit: &Commit) -> io::Result<()> {
+        if commit.previous != self.head || commit.id == self.last {
+            return Err(invalid("broken artifact owner journal chain"));
+        }
+        match &commit.change {
+            Change::Add { seq, digests }
+                if valid_owner(*seq, digests)
+                    && self
+                        .owners
+                        .last_key_value()
+                        .is_none_or(|(last, _)| last < seq)
+                    && commit.length > self.length =>
+            {
+                Ok(())
+            }
+            Change::Cut { through_seq } if *through_seq > 0 && commit.length > 0 => Ok(()),
+            _ => Err(invalid("invalid artifact owner change")),
+        }
+    }
+
+    fn validate_intent(&self, intent: &Intent) -> io::Result<()> {
+        self.validate_change(&intent.commit)?;
+        if intent.before < self.length {
+            return Err(invalid(
+                "artifact owner intent would overwrite a committed prefix",
+            ));
+        }
+        match (&intent.commit.change, &intent.record) {
+            (Change::Add { .. }, Some(record))
+                if record.ends_with('\n')
+                    && intent.before.checked_add(record.len() as u64)
+                        == Some(intent.commit.length) =>
+            {
+                Ok(())
+            }
+            (Change::Cut { .. }, None) if intent.commit.length < intent.before => Ok(()),
+            _ => Err(invalid("invalid artifact owner intent")),
+        }
+    }
+
+    fn apply(&mut self, commit: Commit, hash: String) -> io::Result<()> {
+        self.validate_change(&commit)?;
+        match commit.change {
+            Change::Add { seq, digests } => {
+                self.owners.insert(
+                    seq,
+                    Owner {
+                        _introduced: commit.id,
+                        digests,
+                    },
+                );
+            }
+            Change::Cut { through_seq } => {
+                self.synced_values.clear();
+                if let Some(first) = through_seq.checked_add(1) {
+                    drop(self.owners.split_off(&first));
+                }
+            }
+        }
+        self.last = commit.id;
+        self.head = hash;
+        self.length = commit.length;
+        Ok(())
+    }
+}
+
+pub(super) struct Pending(Commit);
+
+impl Intent {
+    fn redo(&self, log: &Path) -> io::Result<()> {
+        let length = regular_file(log)?.len();
+        let mut file = OpenOptions::new().write(true).open(log)?;
+        let after = self.commit.length;
+        if let Some(record) = &self.record {
+            if !(self.before..=after).contains(&length) {
+                return Err(invalid(
+                    "event log length is incompatible with owner append intent",
+                ));
+            }
+            file.seek(SeekFrom::Start(self.before))?;
+            file.write_all(record.as_bytes())?;
+        } else {
+            if length != self.before && length != after {
+                return Err(invalid(
+                    "event log length is incompatible with owner cut intent",
+                ));
+            }
+            file.set_len(after)?;
+        }
+        file.sync_all()
+    }
+}
+
+fn regular_file(path: &Path) -> io::Result<fs::Metadata> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(invalid(format!(
+            "{} is not a regular artifact ownership file",
+            path.display()
+        )));
+    }
+    Ok(meta)
+}
+
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+fn index_error(log: &Path, source: io::Error) -> EventLogError {
+    EventLogError::Io {
+        path: log.with_file_name(INDEX),
+        source,
+    }
+}
+
+fn valid_owner(seq: u64, digests: &Digests) -> bool {
+    seq > 0 && !digests.is_empty() && digests.iter().all(|digest| blobs::is_digest(digest))
+}
+
+fn atomic_write(log: &Path, name: &str, frame: &Frame) -> Result<(), EventLogError> {
+    let directory = log.parent().unwrap_or_else(|| Path::new("."));
+    let destination = directory.join(name);
+    let stage = directory.join(format!("{name}.{}.tmp", SessionId::new_v7()));
+    let mut bytes = serde_json::to_vec(frame).map_err(|error| index_error(log, error.into()))?;
+    bytes.push(b'\n');
+    let result = (|| {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&stage)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        #[cfg(unix)]
+        fs::rename(&stage, &destination)?;
+        #[cfg(windows)]
+        crate::session::replace_windows_path_with_retry(&stage, &destination)?;
+        Ok::<_, io::Error>(())
+    })();
+    if let Err(source) = result {
+        let _ = fs::remove_file(&stage);
+        return Err(index_error(log, source));
+    }
+    fsync_directory(directory)
+}
+
+pub(crate) fn initialize(log: &Path, length: u64, owners: Snapshot) -> Result<(), EventLogError> {
+    let initial = Initial {
+        version: FORMAT,
+        generation: SessionId::new_v7(),
+        length,
+        owners,
+    };
+    atomic_write(
+        log,
+        INDEX,
+        &Frame::encode(&initial).map_err(|source| index_error(log, source))?,
+    )
+}
+
+pub(crate) fn path(log: &Path) -> PathBuf {
+    log.with_file_name(INDEX)
+}
+
+pub(crate) fn recover_existing(log: &Path) -> Result<(), EventLogError> {
+    Journal::open(log)?
+        .map(|_| ())
+        .ok_or_else(|| index_error(log, invalid("missing artifact owner journal")))
+}
+
+/// Strict read-only accounting for the janitor. Never repairs a journal, even
+/// when it can tell that only an uncompleted operation stands in the way.
+pub(crate) fn committed_digests(log: &Path) -> Result<BTreeSet<String>, EventLogError> {
+    Journal::load(log, false)
+        .map_err(|source| index_error(log, source))?
+        .map(Journal::digests)
+        .ok_or_else(|| index_error(log, invalid("missing artifact owner journal")))
+}
+
+/// Recovery on an owned open, before taking a cached log fingerprint. Logs
+/// without a pending file cannot require replay.
+pub(crate) fn recover_if_pending(log: &Path) -> Result<(), EventLogError> {
+    if log
+        .with_file_name(INTENT)
+        .try_exists()
+        .map_err(|source| index_error(log, source))?
+    {
+        recover_existing(log)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PREFIX: &[u8] = b"this deliberately is not a parseable event record\n";
+    const RECORD: &[u8] = b"{\"seq\":2}\n";
+
+    fn contents(log: &Path) -> Journal {
+        Journal::open(log)
+            .expect("owner recovery")
+            .expect("indexed log")
+    }
+
+    #[test]
+    fn append_intent_repairs_a_partial_record_and_torn_commit() {
+        for boundary in ["intent only", "partial event", "full event", "torn commit"] {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("events.jsonl");
+            fs::write(&log, PREFIX).unwrap();
+            initialize(&log, PREFIX.len() as u64, Snapshot::new()).unwrap();
+            let wanted = Digests::from([blobs::digest(b"kept")]);
+            let mut index = contents(&log);
+            let pending = index
+                .append(&log, PREFIX.len() as u64, 2, wanted.clone(), RECORD)
+                .unwrap();
+            let id = pending.0.id;
+            let bytes = match boundary {
+                "intent only" => &[][..],
+                "partial event" => &RECORD[..4],
+                _ => RECORD,
+            };
+            fs::write(&log, [PREFIX, bytes].concat()).unwrap();
+            if boundary == "torn commit" {
+                let mut index = OpenOptions::new().append(true).open(path(&log)).unwrap();
+                index.write_all(br#"{"data":"#).unwrap();
+                index.sync_all().unwrap();
+            }
+            assert!(
+                committed_digests(&log).is_err(),
+                "uncommitted state is not a deletion proof"
+            );
+            let repaired = contents(&log);
+            assert_eq!(repaired.owners.len(), 1);
+            assert_eq!(repaired.owners[&2]._introduced, id);
+            assert_eq!(fs::read(&log).unwrap(), [PREFIX, RECORD].concat());
+            assert_eq!(committed_digests(&log).unwrap(), wanted);
+            let len = fs::metadata(path(&log)).unwrap().len();
+            assert_eq!(contents(&log).owners[&2]._introduced, id);
+            assert_eq!(fs::metadata(path(&log)).unwrap().len(), len);
+        }
+    }
+
+    #[test]
+    fn cut_intent_drops_only_its_range_and_reuses_sequence_safely() {
+        for already_cut in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("events.jsonl");
+            let before = [PREFIX, RECORD].concat();
+            fs::write(&log, &before).unwrap();
+            let shared = blobs::digest(b"shared");
+            let removed = blobs::digest(b"only the old event owns this");
+            initialize(
+                &log,
+                before.len() as u64,
+                Snapshot::from([
+                    (1, Digests::from([shared.clone()])),
+                    (2, Digests::from([shared.clone(), removed.clone()])),
+                ]),
+            )
+            .unwrap();
+            let mut index = contents(&log);
+            let old_identity = index.owners[&2]._introduced;
+            let _ = index.cut(&log, 1, PREFIX.len() as u64).unwrap();
+            if already_cut {
+                fs::write(&log, PREFIX).unwrap();
+            }
+            assert!(committed_digests(&log).is_err());
+            let mut repaired = contents(&log);
+            assert_eq!(fs::read(&log).unwrap(), PREFIX);
+            assert_eq!(
+                committed_digests(&log).unwrap(),
+                Digests::from([shared.clone()])
+            );
+            let new_grant = blobs::digest(b"new grant");
+            let pending = repaired
+                .append(
+                    &log,
+                    PREFIX.len() as u64,
+                    2,
+                    Digests::from([new_grant.clone()]),
+                    RECORD,
+                )
+                .unwrap();
+            fs::write(&log, &before).unwrap();
+            repaired.commit(&log, pending).unwrap();
+            assert_ne!(contents(&log).owners[&2]._introduced, old_identity);
+            assert_eq!(
+                committed_digests(&log).unwrap(),
+                Digests::from([shared, new_grant])
+            );
+        }
+    }
+
+    #[test]
+    fn a_cut_invalidates_the_local_externalized_value_sync_proof() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events.jsonl");
+        fs::write(&log, PREFIX).unwrap();
+        initialize(&log, PREFIX.len() as u64, Snapshot::new()).unwrap();
+        let mut index = contents(&log);
+        let bytes = b"blob bytes".to_vec();
+        let digest = blobs::digest(&bytes);
+        let pending = index
+            .append(
+                &log,
+                PREFIX.len() as u64,
+                2,
+                Digests::from([digest.clone()]),
+                RECORD,
+            )
+            .unwrap();
+        fs::write(&log, [PREFIX, RECORD].concat()).unwrap();
+        index.commit(&log, pending).unwrap();
+        index.remember_synced_values(blobs::Blobs::from([(digest.clone(), bytes)]));
+        assert!(index.previously_synced_value(&digest));
+        assert!(!contents(&log).previously_synced_value(&digest));
+        let pending = index.cut(&log, 1, PREFIX.len() as u64).unwrap();
+        fs::write(&log, PREFIX).unwrap();
+        index.commit(&log, pending).unwrap();
+        assert!(!index.previously_synced_value(&digest));
+    }
+
+    #[test]
+    fn damaged_owner_records_fail_closed_locally() {
+        let temporary = tempfile::tempdir().unwrap();
+        let mut logs = Vec::new();
+        for name in ["healthy", "damaged"] {
+            let dir = temporary.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            let log = dir.join("events.jsonl");
+            fs::write(&log, PREFIX).unwrap();
+            initialize(&log, PREFIX.len() as u64, Snapshot::new()).unwrap();
+            logs.push(log);
+        }
+        let journal = path(&logs[1]);
+        let mut bytes = fs::read(&journal).unwrap();
+        let byte = bytes
+            .iter_mut()
+            .rev()
+            .find(|byte| byte.is_ascii_hexdigit())
+            .unwrap();
+        *byte = if *byte == b'a' { b'b' } else { b'a' };
+        fs::write(&journal, bytes).unwrap();
+        assert!(recover_existing(&logs[1]).is_err());
+        assert!(committed_digests(&logs[1]).is_err());
+        assert!(recover_existing(&logs[0]).is_ok());
+        assert!(committed_digests(&logs[0]).unwrap().is_empty());
+        assert_eq!(fs::read(&logs[1]).unwrap(), PREFIX);
+    }
+}

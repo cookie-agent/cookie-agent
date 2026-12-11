@@ -300,7 +300,7 @@ async fn a_revert_sweep_skips_output_whose_terminal_event_is_not_persisted() {
     )
     .await
     .unwrap();
-    let result = capture
+    capture
         .finish(
             completion(ToolCompletionOutput::Single {
                 text: "one\ntwo\n".into(),
@@ -309,21 +309,19 @@ async fn a_revert_sweep_skips_output_whose_terminal_event_is_not_persisted() {
         )
         .await
         .unwrap();
-    let digest = result.retained_output.unwrap().streams[0]
-        .sha256
-        .as_ref()
-        .unwrap()
-        .to_string();
-    let sweep = |store: &ArtifactRouter| {
+    assert!(
+        store.publication(session).try_write().is_err(),
+        "publication is still in flight"
+    );
+    assert!(
         store
-            .collect_reverted(session, [digest.clone()].into_iter().collect(), || {
-                Ok(Some(std::collections::HashSet::new()))
-            })
-            .unwrap()
-    };
-    assert_eq!(sweep(&store), 0, "the publication is still in flight");
+            .publication(cookie_agent_protocol::SessionId::new_v7())
+            .try_write()
+            .is_ok(),
+        "another tree can reap"
+    );
     capture.release_publication();
-    assert_eq!(sweep(&store), 1);
+    assert!(store.publication(session).try_write().is_ok());
 }
 
 #[tokio::test]
@@ -653,15 +651,10 @@ async fn cancelled_append_awaiter_cannot_lose_bytes_or_let_finalization_overtake
 async fn capture_finalization_does_not_block_async_workers_or_publication_release() {
     let directory = tempfile::tempdir().unwrap();
     let store = ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
-    let capture = OutputCapture::new(
-        store.clone(),
-        crate::test_session_id(),
-        Default::default(),
-        10,
-        4,
-    )
-    .await
-    .unwrap();
+    let session = crate::test_session_id();
+    let capture = OutputCapture::new(store.clone(), session, Default::default(), 10, 4)
+        .await
+        .unwrap();
     append(
         &capture,
         &[ToolOutputChunk {
@@ -687,11 +680,11 @@ async fn capture_finalization_does_not_block_async_workers_or_publication_releas
     // An aborted terminal owner must not wait on the capture's heavy state lock,
     // and an in-flight finalizer must not restore publication protection later.
     capture.release_publication();
-    assert!(store.publication().try_write().is_err());
+    assert!(store.publication(session).try_write().is_err());
     release.send(()).unwrap();
     let result = finishing.await.unwrap().unwrap();
     assert_eq!(result.retained_output.unwrap().streams[0].byte_length, 9);
-    assert!(store.publication().try_write().is_ok());
+    assert!(store.publication(session).try_write().is_ok());
 }
 
 #[tokio::test]

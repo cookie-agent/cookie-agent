@@ -114,6 +114,12 @@ pub(crate) struct FinishedOutput {
     whole: Vec<Option<String>>,
 }
 
+impl FinishedOutput {
+    pub(super) fn artifact_digest(&self) -> Option<&str> {
+        self.digest.as_deref()
+    }
+}
+
 /// A page of a capture's output, read while the call runs or after.
 #[derive(Debug)]
 pub(crate) struct CapturePage {
@@ -927,7 +933,7 @@ impl OutputCapture {
             .acquire_owned()
             .await
             .map_err(|_| ToolError::execution("output capture closed"))?;
-        let publication = self.0.store.publication().read_owned().await;
+        let publication = self.0.store.hold(self.session()).await;
         let capture = self.clone();
         blocking_io::run(move || {
             let _operation = operation;

@@ -91,6 +91,18 @@ impl Engine {
         let _adoption = adoption_lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let namespace = self.inner.artifacts.namespace(root);
+        let _namespace = namespace.lock().unwrap_or_else(|p| p.into_inner());
+        // Match the reaper and upload finisher: lease lock before store
+        // mutation. Explicit root deletion removes the entire tree, including
+        // live upload leases (it is not a candidate sweep).
+        let lease_state = self.inner.uploads.lease_state(root);
+        #[cfg(test)]
+        self.inner
+            .artifacts
+            .io_test_hook()
+            .run("before_delete_leases", &root.to_string())?;
+        let mut leases = lease_state.lock().unwrap_or_else(|p| p.into_inner());
         let deletion = self
             .inner
             .store
@@ -117,7 +129,7 @@ impl Engine {
         }
         // Nothing of the tree may keep running or keep a file open in it.
         self.kill_deleted_background_jobs(&members);
-        self.inner.uploads.forget_tree(root);
+        self.inner.uploads.forget_uploads(root);
         self.inner.artifacts.forget_tree(root);
         let acp_sessions = deletion
             .members()
@@ -133,7 +145,11 @@ impl Engine {
                 (!records.is_empty()).then_some((*member, records))
             })
             .collect();
-        Ok((deletion.commit()?, acp_sessions))
+        let deleted = deletion.commit()?;
+        leases.clear();
+        drop(leases);
+        self.inner.uploads.prune_lease_state(root, &lease_state);
+        Ok((deleted, acp_sessions))
     }
 
     /// Whether a session of the tree rooted at `root` has an active run, a

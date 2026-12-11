@@ -149,12 +149,13 @@ fn a_reviewer_log_is_hidden_narrows_at_each_epoch_and_reopens_from_its_file() {
     assert_eq!(cuts(&reopened), [3, 5, 7, 9, 11]);
     drop(store);
 
-    // A file that cannot be read starts over.
+    // A file shorter than its ownership records is unsafe. Keep the review
+    // rather than treating unknown owner state as invitations to delete.
     let store = SessionStore::open(&data, &cwd).expect("store");
     store.open_for_write(session).expect("an adoption");
     fs::write(directory.join(EVENTS_FILE), b"not a log\n").expect("a write");
-    assert!(store.reviewer_log(session).expect("a lookup").is_none());
-    assert!(!directory.exists());
+    assert!(store.reviewer_log(session).is_err());
+    assert!(directory.exists());
 }
 
 /// A revert of the reviewed session keeps the turns whose verdicts stay and

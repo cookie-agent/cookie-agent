@@ -182,16 +182,62 @@ pub(super) fn first_record_session(path: &Path) -> Option<SessionId> {
         .map(|envelope| envelope.session_id)
 }
 
-/// Removes a reviewer log's files, so the next review starts it over.
-fn remove_files(directory: &Path) {
-    match fs::remove_dir_all(directory) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => eprintln!(
-            "the reviewer log at {} could not be removed: {error}",
-            directory.display()
-        ),
-    }
+/// A bad review may start over, but its owners leave only when the whole
+/// reviewer directory is durably retired.
+fn remove_files(directory: &Path) -> Result<(), SessionError> {
+    retire_member_dir(directory)
+}
+
+fn stage_reviewer(
+    reviewed: &EventLog,
+    records: Vec<EventPayload>,
+    capability: &WriteCapability,
+    path: PathBuf,
+    staging: &Path,
+    source: &Path,
+    owner_root: &Path,
+) -> Result<(Arc<EventLog>, crate::events::LineIndex, BTreeSet<String>), SessionError> {
+    let Some(EventPayload::SessionCreated {
+        short_id,
+        cwd_identity,
+        creation_selection,
+        creation_agent,
+        revisions,
+        ..
+    }) = reviewed.creation().map(|creation| creation.payload.clone())
+    else {
+        return Err(SessionError::Missing(reviewed.session_id()));
+    };
+    let creation = EventPayload::SessionCreated {
+        history_format: cookie_agent_protocol::HISTORY_FORMAT,
+        origin: SessionOrigin::Root,
+        short_id,
+        cwd_identity,
+        creation_selection,
+        creation_agent,
+        revisions,
+        cron: None,
+        webhook: None,
+    };
+    #[cfg(unix)]
+    create_unix_session_directory_all(staging)?;
+    #[cfg(windows)]
+    create_windows_session_directory(staging)?;
+    let staged_path = staging.join(EVENTS_FILE);
+    #[cfg(windows)]
+    create_windows_session_file(&staged_path)?;
+    let log = EventLog::create_buffered_owned(
+        path,
+        SessionId::new_v7(),
+        cookie_agent_protocol::EventOrigin::new(REVIEWER_ORIGIN)
+            .expect("static event origin is valid"),
+        creation,
+        records,
+        capability.clone(),
+    )?;
+    let (lines, digests) = log.write_whole_indexed(&staged_path, source, owner_root)?;
+    fsync_directory(staging)?;
+    Ok((log, lines, digests))
 }
 
 impl SessionStore {
@@ -206,6 +252,7 @@ impl SessionStore {
     /// has none, or when its file cannot be opened, which removes it: the next
     /// review starts it over from the session's log.
     pub fn reviewer_log(&self, parent: SessionId) -> Result<Option<Arc<EventLog>>, SessionError> {
+        let _mutation = self.lock_session(parent);
         if let Some(open) = self.reviewers.get(parent) {
             return Ok(Some(Arc::clone(&open.log)));
         }
@@ -215,6 +262,9 @@ impl SessionStore {
         if !path.exists() {
             return Ok(None);
         }
+        // A damaged ownership journal is not a corrupt review we can simply
+        // discard. Keep the log and its evidence, and pause deletion.
+        crate::events::artifact_owners::recover_existing(&path)?;
         let opened = first_record_session(&path)
             .ok_or_else(|| SessionError::Missing(parent))
             .and_then(|id| Ok(EventLog::open_owned(path, id, capability)?))
@@ -231,7 +281,7 @@ impl SessionStore {
                 eprintln!(
                     "session {parent}: the reviewer log could not be opened and starts over: {error}"
                 );
-                remove_files(&directory);
+                remove_files(&directory)?;
                 Ok(None)
             }
         }
@@ -247,6 +297,7 @@ impl SessionStore {
         records: Vec<EventPayload>,
     ) -> Result<Arc<EventLog>, SessionError> {
         let reviewed = self.log(parent)?;
+        let _mutation = self.lock_session(parent);
         self.create_reviewer_log_of(parent, &reviewed, records)
     }
 
@@ -261,48 +312,43 @@ impl SessionStore {
         if !reviewed.is_persisted() {
             return Err(SessionError::SessionLocked(parent));
         }
-        let Some(EventPayload::SessionCreated {
-            short_id,
-            cwd_identity,
-            creation_selection,
-            creation_agent,
-            revisions,
-            ..
-        }) = reviewed.creation().map(|creation| creation.payload.clone())
-        else {
-            return Err(SessionError::Missing(parent));
-        };
-        let creation = EventPayload::SessionCreated {
-            history_format: cookie_agent_protocol::HISTORY_FORMAT,
-            origin: SessionOrigin::Root,
-            short_id,
-            cwd_identity,
-            creation_selection,
-            creation_agent,
-            revisions,
-            cron: None,
-            webhook: None,
-        };
-        if let Some(open) = self.reviewers.remove(parent) {
-            open.log.suspend_writer();
-        }
         let directory = self.reviewer_dir(parent)?;
-        remove_files(&directory);
-        #[cfg(unix)]
-        create_unix_session_directory_all(&directory)?;
-        #[cfg(windows)]
-        create_windows_session_directory(&directory)?;
+        let temporary = directory.with_file_name(format!(".reviewer-{}.tmp", SessionId::new_v7()));
         let epoch = records.iter().any(starts_epoch);
-        let log = EventLog::create_persisted_owned(
-            directory.join(EVENTS_FILE),
-            SessionId::new_v7(),
-            cookie_agent_protocol::EventOrigin::new(REVIEWER_ORIGIN)
-                .expect("static event origin is valid"),
-            creation,
-            records,
-            capability,
-        )?;
-        fsync_directory(&directory)?;
+        let path = directory.join(EVENTS_FILE);
+        if path.exists() {
+            crate::events::artifact_owners::committed_digests(&path)?;
+        }
+        let tree_blobs = crate::events::artifact_refs::tree_blobs(&path);
+        let owner_root = tree_blobs
+            .parent()
+            .expect("tree blob directory has a parent");
+        let result = (|| {
+            let (log, lines, _) = stage_reviewer(
+                reviewed,
+                records,
+                &capability,
+                path.clone(),
+                &temporary,
+                &path,
+                owner_root,
+            )?;
+            if let Some(open) = self.reviewers.remove(parent) {
+                open.log.suspend_writer();
+            }
+            remove_files(&directory)?;
+            fs::rename(&temporary, &directory).map_err(|source| SessionError::Io {
+                path: directory.clone(),
+                source,
+            })?;
+            fsync_directory(directory.parent().expect("reviewer has a parent"))?;
+            log.mark_written(lines);
+            Ok::<_, SessionError>(log)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&temporary);
+        }
+        let log = result?;
         let open = ReviewerLog::open(Arc::clone(&log))?;
         if epoch {
             // In tests, a reopening and a state file of this moment answer as
@@ -324,6 +370,7 @@ impl SessionStore {
         parent: SessionId,
         payload: EventPayload,
     ) -> Result<Arc<StoredEvent>, SessionError> {
+        let _mutation = self.lock_session(parent);
         let capability = self.write_capability(parent, false)?;
         let open = self
             .reviewers
@@ -451,37 +498,58 @@ impl SessionStore {
             Ok(())
         };
         if let Err(error) = cut() {
-            eprintln!(
-                "session {parent}: the reviewer log could not follow a revert and starts over: {error}"
-            );
             if let Some(open) = self.reviewers.remove(parent) {
                 open.log.suspend_writer();
             }
             if let Ok(directory) = self.reviewer_dir(parent) {
-                remove_files(&directory);
+                let log = directory.join(EVENTS_FILE);
+                if log.exists() && crate::events::artifact_owners::committed_digests(&log).is_err()
+                {
+                    eprintln!(
+                        "session {parent}: retaining reviewer with uncertain ownership: {error}"
+                    );
+                    return;
+                }
+            }
+            eprintln!(
+                "session {parent}: the reviewer log could not follow a revert and starts over: {error}"
+            );
+            if let Ok(directory) = self.reviewer_dir(parent)
+                && let Err(error) = remove_files(&directory)
+            {
+                eprintln!("could not retire reviewer log for {parent}: {error}");
             }
         }
     }
 
-    /// Gives `fork`, a fork of `source` through `through_seq`, a reviewer log
-    /// of its own holding the turns of `source`'s that the fork keeps, from the
-    /// latest epoch among them. A failure leaves the fork without one, so its
-    /// first review starts it over.
-    pub(super) fn fork_reviewer(&self, source: SessionId, fork: SessionId, through_seq: u64) {
-        let copy = || -> Result<(), SessionError> {
-            let Some((kept, _)) = self.kept_reviewer_turns(source, through_seq)? else {
-                return Ok(());
-            };
-            if kept.is_empty() {
-                return Ok(());
-            }
-            let reviewed = self.get_resident(fork).ok_or(SessionError::Missing(fork))?;
-            self.create_reviewer_log_of(fork, &reviewed.log, kept)?;
-            Ok(())
-        };
-        if let Err(error) = copy() {
-            eprintln!("session {fork}: the reviewer log of its source was not copied: {error}");
+    /// Stages the reviewer's kept turns as part of the fork, so its owners
+    /// and the copied artifact bytes publish together with the session.
+    pub(super) fn stage_fork_reviewer(
+        &self,
+        source: SessionId,
+        through_seq: u64,
+        fork: &EventLog,
+        temporary: &Path,
+        owner_root: &Path,
+        capability: &WriteCapability,
+    ) -> Result<BTreeSet<String>, SessionError> {
+        if self.write_capability(source, false).is_err() {
+            // A reviewer's log belongs to its writer. As before, a fork of a
+            // foreign read-only session starts with no reviewer conversation.
+            return Ok(BTreeSet::new());
         }
+        let Some((kept, _)) = self.kept_reviewer_turns(source, through_seq)? else {
+            return Ok(BTreeSet::new());
+        };
+        if kept.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let source = self.reviewer_dir(source)?.join(EVENTS_FILE);
+        let target = temporary.join(REVIEWER_DIR);
+        let path = target.join(EVENTS_FILE);
+        let (_, _, digests) =
+            stage_reviewer(fork, kept, capability, path, &target, &source, owner_root)?;
+        Ok(digests)
     }
 
     /// Test-only: whether this store holds `parent`'s reviewer log open.

@@ -1234,6 +1234,7 @@ impl Engine {
                                 by,
                                 started_at,
                                 note: detachable.note,
+                                artifact_handoff: engine.inner.artifacts.hold(active.session).await,
                                 execution: invoke,
                                 progress: progress_rx,
                                 capture,

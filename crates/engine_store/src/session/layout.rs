@@ -651,7 +651,11 @@ fn back_up_converted(sessions_dir: &Path, tree: &OldTree) {
             .into_iter()
             .map(|child| Path::new(SUBAGENTS_DIR).join(child.to_string())),
     );
-    for relative in members {
+    let mut marked = false;
+    for relative in members
+        .into_iter()
+        .flat_map(|member| [member.join(super::REVIEWER_DIR), member])
+    {
         let Ok(entries) = fs::read_dir(tree.dir.join(&relative)) else {
             continue;
         };
@@ -659,6 +663,16 @@ fn back_up_converted(sessions_dir: &Path, tree: &OldTree) {
             let name = entry.file_name();
             if !name.to_str().is_some_and(convert::is_log_backup) {
                 continue;
+            }
+            if !marked {
+                if let Err(error) = convert::mark_history_archive(&tree.dir) {
+                    eprintln!(
+                        "cookie-agent: the originals of {} stay beside it: {error}",
+                        tree.dir.display()
+                    );
+                    return;
+                }
+                marked = true;
             }
             let original = entry.path();
             let backup = sessions_dir
@@ -849,15 +863,7 @@ fn merge_runtime_revisions(sessions_dir: &Path, work_dirs: &[PathBuf]) -> Result
 fn sweep_top_level(sessions_dir: &Path, pending: &[PendingTree]) -> Vec<SessionId> {
     let deleted = delete::sweep_tombstones(sessions_dir, true);
     let backup = sessions_dir.join(BACKUP_DIR);
-    remove_backed_up_obsolete_blobs(sessions_dir, &backup);
-    if backup.exists()
-        && let Err(error) = fs::remove_dir_all(&backup)
-    {
-        eprintln!(
-            "cookie-agent: {} could not be removed: {error}",
-            backup.display()
-        );
-    }
+    retire_history_backups(sessions_dir, &backup);
     remove_staged_files(sessions_dir);
     for work_dir in old_work_dirs(sessions_dir) {
         let keeps_pending = pending
@@ -870,17 +876,28 @@ fn sweep_top_level(sessions_dir: &Path, pending: &[PendingTree]) -> Vec<SessionI
     deleted
 }
 
-/// Deletes the blobs the trees in `backup` stopped naming, before their backups
-/// go, so a crash in between does this again at the next start. A tree another
-/// process holds keeps them.
-fn remove_backed_up_obsolete_blobs(sessions_dir: &Path, backup: &Path) {
+/// Discards each external history backup under its own tree lock. Only
+/// after that removal is durable do we queue obsolete blobs for reaping. A tree that
+/// is foreign or still in a work directory keeps its external backup.
+fn retire_history_backups(sessions_dir: &Path, backup: &Path) {
     for root in session_dir_ids(backup) {
         let dir = root_dir_in(sessions_dir, root);
-        if !dir.is_dir() {
+        if !dir.join(EVENTS_FILE).is_file() {
             continue;
         }
+        let external = backup.join(root.to_string());
         let removed = match try_acquire(&dir) {
-            Ok(SessionOwnership::Owned(_lock)) => convert::remove_obsolete_blobs(&dir),
+            Ok(SessionOwnership::Owned(_lock)) => (|| {
+                convert::validate_history_backup_disposal(&dir)?;
+                convert::mark_history_archive(&dir)?;
+                fs::remove_dir_all(&external).map_err(|source| SessionError::Io {
+                    path: external,
+                    source,
+                })?;
+                fsync_directory(backup)?;
+                convert::finish_history_archive(&dir)?;
+                convert::queue_obsolete_blobs(&dir)
+            })(),
             Ok(SessionOwnership::Foreign) => continue,
             Err(source) => Err(SessionError::Io {
                 path: dir.clone(),
@@ -889,10 +906,14 @@ fn remove_backed_up_obsolete_blobs(sessions_dir: &Path, backup: &Path) {
         };
         if let Err(error) = removed {
             eprintln!(
-                "cookie-agent: the old blobs of {} stay: {error}",
+                "cookie-agent: history backup or obsolete blobs of {} stay: {error}",
                 dir.display()
             );
         }
+    }
+    // Do not remove other trees' backups as a side effect of retiring one.
+    if fs::remove_dir(backup).is_ok() {
+        let _ = fsync_directory(sessions_dir);
     }
 }
 

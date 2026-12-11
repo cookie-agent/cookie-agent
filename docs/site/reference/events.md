@@ -39,7 +39,7 @@ turns, their origin is `engine:tool-result`: the engine authors the durable
 turn from a validated tool result, and the tool name remains payload context.
 
 The first record is always `session_created`. It carries `history_format`
-(currently `2`, the `HISTORY_FORMAT` constant of `cookie_agent_protocol`),
+(currently `6`, the `HISTORY_FORMAT` constant of `cookie_agent_protocol`),
 and the optional `short_id`, the tree-unique model-facing handle. Events on
 the wire carry whole values whatever the log's format, so a client reads a
 `session_created` of any format.
@@ -209,6 +209,13 @@ The formats:
   `engine:cron-cron_<id>` or `engine:webhook-wh_<id>`. Nothing else
   changes. `crons.json` and `webhooks.json` go to version 2 with the same
   rewrite when a daemon reads them.
+- **6** requires [tree-local artifact ownership](../specs/history-format-6.md).
+  The converter from 5 changes only the creation stamp. The store migration
+  builds and validates ownership separately, under the tree's owner lock.
+  Older writers cannot adopt a format-6 log to append events. This does not
+  make concurrent mixed-version access safe: [stop all older writers before
+  converting a shared store](../sessions/index.md#history-formats). The event
+  and protocol shapes are unchanged.
 
 `crates/engine/tests/fixtures/history/<format>/` holds session trees recorded
 from scripted runs against fake model providers, with snapshots of what the

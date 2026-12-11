@@ -843,6 +843,8 @@ fn a_store_without_journals_or_a_readable_marker_is_checked_again() {
 /// values in every log, the artifacts in `artifacts/`, no `blobs/`.
 fn demote_to_format_one(root_dir: &Path) {
     use crate::events::blobs::{self, BLOBS_DIR, LEGACY_ARTIFACTS_DIR};
+    super::super::convert::strip_artifact_ownership_for_test(root_dir)
+        .expect("strip ownership sidecars");
     let blob_dir = root_dir.join(BLOBS_DIR);
     let mut logs = vec![root_dir.join(EVENTS_FILE)];
     if let Ok(children) = fs::read_dir(root_dir.join(SUBAGENTS_DIR)) {
@@ -1032,10 +1034,80 @@ fn a_conversion_cut_short_by_a_crash_goes_on_at_the_next_start() {
     );
 }
 
+#[test]
+fn format_six_cutover_waits_for_the_old_tree_owner() {
+    use crate::ownership::{SessionOwnership, try_acquire};
+
+    let temporary = private_tempdir();
+    let data = temporary.path().join("data");
+    let store = open_store(&data);
+    let root = persist_test_session(&store);
+    drop(store);
+    let sessions_dir = sessions(&data);
+    let dir = root_dir_in(&sessions_dir, root);
+    super::super::convert::strip_artifact_ownership_for_test(&dir)
+        .expect("strip ownership sidecars");
+    let log = dir.join(EVENTS_FILE);
+    let text = fs::read_to_string(&log).expect("log");
+    let mut lines = text.lines();
+    let mut creation: serde_json::Value =
+        serde_json::from_str(lines.next().expect("creation")).expect("creation JSON");
+    creation["payload"]["history_format"] = 5.into();
+    let original = std::iter::once(creation.to_string())
+        .chain(lines.map(str::to_owned))
+        .map(|line| line + "\n")
+        .collect::<String>();
+    fs::write(&log, &original).expect("format-5 log");
+    fs::write(
+        sessions_dir.join(LAYOUT_MARKER_FILE),
+        r#"{"version": 3, "history_format": 5, "pending": []}"#,
+    )
+    .expect("format-5 store marker");
+
+    let old_owner = try_acquire(&dir).expect("old owner takes the tree lock");
+    assert!(matches!(old_owner, SessionOwnership::Owned(_)));
+    let store = open_store(&data);
+    let layout = read_layout(&sessions_dir).unwrap().unwrap();
+    assert_eq!(layout.history_format, 6);
+    assert_eq!(layout.pending.len(), 1);
+    assert_eq!(layout.pending[0].root_session_id, root);
+    assert!(store.get(root).is_ok(), "read-only conversion is available");
+    assert!(
+        matches!(store.open_for_write(root), Err(SessionError::SessionLocked(id)) if id == root)
+    );
+    assert_eq!(fs::read_to_string(&log).unwrap(), original);
+
+    // An old process may keep the lock for its whole lifetime, even if the
+    // session has been evicted. Only after it exits can a new owner migrate.
+    drop(old_owner);
+    store
+        .open_for_write(root)
+        .expect("migrate while adopting the tree");
+    assert_eq!(first_line_format(&log), 6);
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("{EVENTS_FILE}.v5.bak"))).expect("old log backup"),
+        original
+    );
+    assert!(matches!(
+        try_acquire(&dir).expect("try the old lock again"),
+        SessionOwnership::Foreign
+    ));
+    drop(store);
+    // Reacquiring the bare lock is possible. An earlier process must still
+    // check the history stamp on open; this is not a cross-version lease.
+    assert!(matches!(
+        try_acquire(&dir).expect("take the free lock"),
+        SessionOwnership::Owned(_)
+    ));
+    assert_eq!(first_line_format(&log), 6);
+}
+
 /// A format-2 tree whose log holds a tool result with an image in `raw_output`:
 /// its log, the image's digest, and the digest of the blob holding the base64.
 fn tree_with_a_stored_image(dir: &Path) -> (String, String) {
     use base64::Engine as _;
+    super::super::convert::strip_artifact_ownership_for_test(dir)
+        .expect("strip ownership sidecars");
     let log = dir.join(EVENTS_FILE);
     let text = fs::read_to_string(&log).expect("log");
     let mut lines = text
@@ -1086,7 +1158,7 @@ fn format_two_marker(sessions_dir: &Path) {
 }
 
 #[test]
-fn a_stores_conversion_deletes_the_old_blobs_when_the_backups_go() {
+fn a_stores_conversion_queues_the_old_blobs_when_the_backups_go() {
     let temporary = private_tempdir();
     let data = temporary.path().join("data");
     let store = open_store(&data);
@@ -1097,11 +1169,19 @@ fn a_stores_conversion_deletes_the_old_blobs_when_the_backups_go() {
     let (image, json_blob) = tree_with_a_stored_image(&dir);
     format_two_marker(&sessions_dir);
 
-    drop(open_store(&data));
+    let store = open_store(&data);
 
     let folder = dir.join(blobs::BLOBS_DIR);
     assert!(folder.join(&image).is_file(), "the image stays");
+    assert!(
+        folder.join(&json_blob).is_file(),
+        "conversion only queues obsolete bytes"
+    );
+    store
+        .reap_artifact_candidates(root, 100, |_| false)
+        .expect("only the reaper unlinks");
     assert!(!folder.join(&json_blob).exists(), "its base64 goes");
+    assert!(folder.join(&image).is_file(), "the live image stays");
     let log = fs::read_to_string(dir.join(EVENTS_FILE)).expect("log");
     assert!(log.contains(&format!("artifact://sha256/{image}")));
     assert!(!log.contains(&json_blob));
@@ -1126,7 +1206,7 @@ fn old_blobs_stay_while_a_backup_beside_the_log_needs_them() {
     let backup = dir.join(format!("{EVENTS_FILE}.v2.bak"));
     assert!(backup.is_file());
     let folder = dir.join(blobs::BLOBS_DIR);
-    super::super::convert::remove_obsolete_blobs(&dir).expect("removes nothing");
+    super::super::convert::queue_obsolete_blobs(&dir).expect("keeps the backup hold");
     assert!(folder.join(&json_blob).is_file(), "the backup names it");
     // The backup can still be read whole.
     assert!(
@@ -1137,7 +1217,11 @@ fn old_blobs_stay_while_a_backup_beside_the_log_needs_them() {
 
     // Once the user deleted it, the blob can go.
     fs::remove_file(&backup).expect("the user deletes the backup");
-    super::super::convert::remove_obsolete_blobs(&dir).expect("removes it");
+    super::super::convert::queue_obsolete_blobs(&dir).expect("hands the list to the reaper");
+    assert!(folder.join(&json_blob).is_file());
+    open_store(&data)
+        .reap_artifact_candidates(root, 100, |_| false)
+        .expect("reap after backup removal");
     assert!(!folder.join(&json_blob).exists());
 }
 
@@ -1150,20 +1234,31 @@ fn an_old_blob_a_log_still_names_stays() {
     drop(store);
     let dir = root_dir_in(&sessions(&data), root);
     let (_, json_blob) = tree_with_a_stored_image(&dir);
-    super::super::convert::convert_tree(root, &dir).expect("convert");
+    let store = open_store(&data);
+    store
+        .open_for_write(root)
+        .expect("convert under the tree lock");
+    // A new event claims the digest through the indexed writer, even though
+    // conversion initially recorded the digest as obsolete.
+    store
+        .append(
+            root,
+            None,
+            cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
+            EventPayload::Diagnostic {
+                source: cookie_agent_protocol::DiagnosticSource::engine("test").unwrap(),
+                kind: cookie_agent_protocol::DiagnosticKind::new("kept_blob").unwrap(),
+                message: "Reused a backup blob".into(),
+                count: None,
+                detail: Some(serde_json::json!({"ref": format!("artifact://sha256/{json_blob}")})),
+            },
+        )
+        .expect("append a new owner");
     fs::remove_file(dir.join(format!("{EVENTS_FILE}.v2.bak"))).expect("no backup");
-    // Something named it since the conversion, as a record or anything else.
-    let log = dir.join(EVENTS_FILE);
-    let mut text = fs::read_to_string(&log).expect("log");
-    let last = text.lines().last().expect("a line").to_owned();
-    let mut record = serde_json::from_str::<serde_json::Value>(&last).expect("line");
-    record["seq"] = serde_json::json!(record["seq"].as_u64().expect("seq") + 1);
-    record["payload"] = serde_json::json!({"type": "from_a_newer_build", "names": json_blob});
-    text.push_str(&(serde_json::to_string(&record).expect("line") + "\n"));
-    fs::write(&log, text).expect("append");
-
-    super::super::convert::remove_obsolete_blobs(&dir).expect("removes nothing");
-
+    super::super::convert::queue_obsolete_blobs(&dir).expect("hands the list to the reaper");
+    store
+        .reap_artifact_candidates(root, 100, |_| false)
+        .expect("reap after backup removal");
     assert!(dir.join(blobs::BLOBS_DIR).join(&json_blob).is_file());
 }
 

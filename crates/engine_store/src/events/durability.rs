@@ -26,6 +26,12 @@ use super::{EventLogError, fsync_directory};
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Commit(u64);
 
+impl Commit {
+    pub(super) fn is_start(self) -> bool {
+        self.0 == 0
+    }
+}
+
 /// The sync state of one log: what was written, what a finished sync
 /// covers, and the descriptor syncs run on.
 #[derive(Debug)]

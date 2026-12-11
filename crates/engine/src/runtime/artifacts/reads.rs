@@ -521,16 +521,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            store
-                .collect_reverted(
-                    crate::test_session_id(),
-                    [digest.clone()].into_iter().collect(),
-                    || Ok(Some(std::collections::HashSet::new())),
-                )
-                .unwrap(),
-            1
-        );
+        let blobs = store.read_store(crate::test_session_id()).unwrap().unwrap();
+        blobs.evict(&digest);
+        std::fs::remove_file(blobs.blob_file(&digest)).unwrap();
+        blobs.evict(&digest);
         release.send(()).unwrap();
         assert_eq!(reading.await.unwrap().unwrap().page.text, "1: verified\n");
         assert!(

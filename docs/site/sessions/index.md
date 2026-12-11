@@ -111,10 +111,20 @@ still reconciles its own interrupted work the first time it is written.
 ## History formats
 
 A session log records its history format. A build that reads a newer format
-cannot open the session and asks for a newer cookie. A daemon of a newer
-format converts every stored session once as it starts, before it accepts
-connections, and records the format in `sessions/layout.json`, so later
-starts skip the scan; the originals are deleted once every tree converted.
+cannot open the session and asks for a newer cookie. **Before upgrading a
+store to format 6, stop every older process that can write or maintain it,**
+including daemons and `cookie sessions upgrade` commands on other hosts that
+share the same data directory. Take a backup of the session trees and their
+blobs before conversion. Do not run mixed-version storage writers or point
+an older build back at a converted store; to roll back, restore a pre-upgrade
+copy into a separate data directory. Format 6 blocks old log opens and cold
+store starts, but a process that already opened the old store can still run
+maintenance or whole-tree deletion without opening the newer log.
+
+A daemon of a newer format converts the stored sessions as it starts, before
+accepting connections. It records the format in `sessions/layout.json` so
+later starts skip the scan; successful startup conversions may discard their
+staging backups after the marker is written.
 A session another cookie process held then is converted the first time this
 one takes its tree for writing, keeping each original log beside the new one
 as `events.jsonl.v<N>.bak`; until then a read-only view converts in memory

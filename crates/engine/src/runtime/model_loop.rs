@@ -435,6 +435,13 @@ impl Engine {
         if let Some(offers) = run_policy.acp_agent() {
             self.place_acp_agent(params.session, offers)?;
         }
+        // ACP does not validate the files for a model, but their handoff
+        // into the submitted input still holds the tree.
+        let _acp_input_handoff = if acp && !producer_start {
+            Some(self.inner.artifacts.hold(params.session).await)
+        } else {
+            None
+        };
         // The run's model takes the input's files, or nothing is recorded.
         let _input_artifacts = if producer_start || acp {
             None
@@ -1098,6 +1105,7 @@ impl Engine {
         run_id: RunId,
         active: Arc<ActiveRun>,
     ) -> Result<(), EngineError> {
+        let _artifact_handoff = self.inner.artifacts.hold(active.session).await;
         // Sticky chain position belongs to this run, not one agent-loop pass.
         let mut fallback_entry = 0_usize;
         let mut replay_audit = ReplayWarningAudit::default();

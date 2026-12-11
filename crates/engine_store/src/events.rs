@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Borrow,
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -30,6 +30,9 @@ use tokio::sync::mpsc;
 
 use crate::ownership::{WriteAuthority, WriteCapability};
 
+pub(crate) mod artifact_owners;
+pub(crate) mod artifact_refs;
+pub use artifact_refs::expand_artifact_lease_manifests;
 pub mod blobs;
 mod durability;
 mod history;
@@ -115,6 +118,10 @@ pub struct EventLog {
     validation: Mutex<ValidationState>,
     next_seq: AtomicU64,
     persisted: AtomicBool,
+    /// A successful store append may not hand off its temporary holds while
+    /// the owner is only in an unpublished log. Remains set on a failed
+    /// first publication, so a retry can persist the buffered owners.
+    buffered_artifact_owners: AtomicBool,
     read_only: bool,
     /// A read-only open found a torn final record and left it in the file;
     /// an owned open cuts it.
@@ -131,6 +138,9 @@ pub struct EventLog {
     #[cfg(any(test, feature = "test-support"))]
     append_authorization_hook: Mutex<Option<AppendAuthorizationHook>>,
     writer: Mutex<Option<EventLogWriter>>,
+    /// Loaded on the first mutation of an owned log, after any pending update
+    /// was recovered on open. Standalone logs may have no ownership journal.
+    artifact_owners: Mutex<Option<Option<artifact_owners::Journal>>>,
     /// What of the file is synced; shared with the writer.
     durability: Arc<durability::Durability>,
     /// How many cuts of the file began: a pass that reads the file sees it
@@ -158,6 +168,24 @@ pub struct EventLog {
 enum TornTail {
     Truncate,
     Ignore,
+}
+
+struct ArtifactJournalGuard<'a>(
+    std::sync::MutexGuard<'a, Option<Option<artifact_owners::Journal>>>,
+);
+
+impl std::ops::Deref for ArtifactJournalGuard<'_> {
+    type Target = Option<artifact_owners::Journal>;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().expect("journal state initialized")
+    }
+}
+
+impl std::ops::DerefMut for ArtifactJournalGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.as_mut().expect("journal state initialized")
+    }
 }
 
 /// The open append handle of a persisted log. Every record is written before
@@ -1756,6 +1784,7 @@ impl EventLog {
             validation: Mutex::new(ValidationState::default()),
             next_seq: AtomicU64::new(1),
             persisted: AtomicBool::new(persisted),
+            buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
             converted: false,
@@ -1766,6 +1795,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
             opened: Mutex::default(),
@@ -1791,22 +1821,6 @@ impl EventLog {
             log.sync_through(commit)?;
         }
         Ok(log)
-    }
-
-    /// Creates a log holding `creation` followed by `records`, written to its
-    /// file at once and synced: a log no session's publication waits for,
-    /// as the approval reviewer's own is.
-    pub fn create_persisted_owned(
-        path: PathBuf,
-        session_id: SessionId,
-        origin: EventOrigin,
-        creation: EventPayload,
-        records: Vec<EventPayload>,
-        capability: WriteCapability,
-    ) -> Result<Arc<Self>, EventLogError> {
-        Self::create_owned(
-            path, session_id, origin, creation, records, capability, true, None,
-        )
     }
 
     /// The session whose log this is.
@@ -1858,6 +1872,8 @@ impl EventLog {
         Self::open_with_mode(path, session_id, false, Some(capability), Some(authority))
     }
 
+    /// Opens an owned log. The store settles any ownership intent under its
+    /// mutation guard before asking the history reader to see the file.
     pub fn open_owned(
         path: PathBuf,
         session_id: SessionId,
@@ -1925,6 +1941,7 @@ impl EventLog {
             validation: Mutex::new(validation),
             next_seq: AtomicU64::new(next_seq),
             persisted: AtomicBool::new(true),
+            buffered_artifact_owners: AtomicBool::new(false),
             read_only,
             torn_tail_ignored: torn_tail && read_only,
             converted: false,
@@ -1935,6 +1952,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
             opened: Mutex::new(projection.map(|folds| (next_seq - 1, folds))),
@@ -2018,6 +2036,7 @@ impl EventLog {
             validation: Mutex::new(validation),
             next_seq: AtomicU64::new(loaded.next_seq),
             persisted: AtomicBool::new(true),
+            buffered_artifact_owners: AtomicBool::new(false),
             read_only,
             torn_tail_ignored: loaded.torn_tail,
             converted: loaded.converted,
@@ -2028,6 +2047,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
             opened: Mutex::default(),
@@ -2162,6 +2182,7 @@ impl EventLog {
             validation: Mutex::new(validation),
             next_seq: AtomicU64::new(next_seq),
             persisted: AtomicBool::new(false),
+            buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
             converted: false,
@@ -2172,6 +2193,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
             opened: Mutex::default(),
@@ -2211,6 +2233,7 @@ impl EventLog {
             validation: Mutex::new(validation),
             next_seq: AtomicU64::new(self.next_seq.load(Ordering::Acquire)),
             persisted: AtomicBool::new(true),
+            buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
             converted: false,
@@ -2221,6 +2244,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            artifact_owners: Mutex::new(None),
             durability: Arc::new(durability::Durability::new(&self.path)),
             cuts: Arc::default(),
             opened: Mutex::new(
@@ -2365,6 +2389,35 @@ impl EventLog {
             source,
         })?;
         record.push(b'\n');
+        let written = self.persisted.load(Ordering::Acquire);
+        let buffered_artifact_owner = if !written && artifact_refs::may_reference(&record) {
+            // An externalization that will be written during first publication
+            // is not itself a handoff from a publisher. Keep the session
+            // buffered unless its original event names external bytes.
+            let logical;
+            let bytes = if moved.is_empty() {
+                record.as_slice()
+            } else {
+                logical =
+                    cookie_agent_protocol::write_stored_history(|| serde_json::to_vec(&event))
+                        .map_err(|source| EventLogError::Json {
+                            path: self.path.clone(),
+                            source,
+                        })?;
+                logical.as_slice()
+            };
+            !artifact_refs::references(bytes, &mut |_| {
+                Err(io::Error::other("missing buffered externalized value"))
+            })
+            .map_err(|source| EventLogError::Io {
+                path: self.path.clone(),
+                source,
+            })?
+            .is_empty()
+        } else {
+            false
+        };
+        let mut journal = written.then(|| self.artifact_owners()).transpose()?;
         let mut validation = self
             .validation
             .lock()
@@ -2383,15 +2436,27 @@ impl EventLog {
         }
         drop(validation);
         drop(events);
-        let written = self.persisted.load(Ordering::Acquire);
-        let write_result = if written {
-            self.write_blobs(&moved)
-                .and_then(|()| self.write_record(&record, syncs_on_append(&event.payload)))
+        let write_result = if let Some(ownership) = journal.as_mut() {
+            self.write_owned_record(
+                ownership.as_mut(),
+                &record,
+                event.seq,
+                &moved,
+                syncs_on_append(&event.payload),
+            )
         } else {
             Ok(None)
         };
+        let uncertain = journal
+            .as_ref()
+            .and_then(|state| state.as_ref())
+            .is_some_and(artifact_owners::Journal::is_uncertain);
+        drop(journal);
         let commit = match write_result {
             Ok(commit) => commit,
+            // Leave disk and its redo intent alone. A new owned open must
+            // settle the transaction before any more appends can succeed.
+            Err(error) if uncertain => return Err(error),
             Err(error) => {
                 let mut events = self
                     .events
@@ -2417,6 +2482,9 @@ impl EventLog {
             lines.push(Some(event.seq), record.len() as u64);
         }
         events.push(event.clone());
+        if buffered_artifact_owner {
+            self.buffered_artifact_owners.store(true, Ordering::Release);
+        }
         self.next_seq.store(event.seq + 1, Ordering::Release);
         if written {
             self.narrow(&mut events, |storage| storage.narrow_after(&event));
@@ -2618,9 +2686,51 @@ impl EventLog {
             !raw.partial,
             "a log written whole holds all its records and lines"
         );
+        self.write_whole_inner(path, &events, &raw, None)
+    }
+
+    /// Collects owners in the same pass that writes the staged log. A fork's
+    /// raw lines still name the source's external values at this point.
+    pub(crate) fn write_whole_indexed(
+        &self,
+        path: &Path,
+        source: &Path,
+        owner_root: &Path,
+    ) -> Result<(LineIndex, BTreeSet<String>), EventLogError> {
+        let (events, raw) = {
+            let storage = self.storage();
+            (storage.snapshot(), Arc::clone(&storage.raw))
+        };
+        debug_assert!(!raw.partial);
+        let tree_blobs = artifact_refs::tree_blobs(source);
+        let mut staged = StagedOwners {
+            source,
+            values: blobs::tree_blob_dir(source),
+            graph: artifact_refs::ManifestGraph::new(&tree_blobs),
+            snapshot: artifact_owners::Snapshot::new(),
+        };
+        let lines = self.write_whole_inner(path, &events, &raw, Some(&mut staged))?;
+        let digests = staged.snapshot.values().flatten().cloned().collect();
+        artifact_refs::record_unresolved(owner_root, staged.graph.missing()).map_err(|source| {
+            EventLogError::Io {
+                path: owner_root.to_owned(),
+                source,
+            }
+        })?;
+        artifact_owners::initialize(path, lines.len, staged.snapshot)?;
+        Ok((lines, digests))
+    }
+
+    fn write_whole_inner(
+        &self,
+        path: &Path,
+        events: &[Arc<StoredEvent>],
+        raw: &RawLines,
+        owners: Option<&mut StagedOwners<'_>>,
+    ) -> Result<LineIndex, EventLogError> {
         crate::blocking::off_worker(|| {
             cookie_agent_protocol::read_stored_history(|| {
-                write_event_jsonl_in_place(path, self.session_id, &events, &raw.read(&..))
+                write_event_jsonl_in_place(path, self.session_id, events, &raw.read(&..), owners)
             })
         })
     }
@@ -3657,6 +3767,10 @@ impl EventLog {
         self.persisted.load(Ordering::Acquire)
     }
 
+    pub(crate) fn has_buffered_artifact_owners(&self) -> bool {
+        !self.is_persisted() && self.buffered_artifact_owners.load(Ordering::Acquire)
+    }
+
     pub fn mark_persisted(&self) {
         self.persisted.store(true, Ordering::Release);
     }
@@ -3822,9 +3936,22 @@ impl EventLog {
                 },
                 None => scanned_cut_from(&self.path, 0, through_seq)?,
             };
+            let mut ownership = self.artifact_owners()?;
+            let pending = if let Some(journal) = ownership.as_mut() {
+                // The prior prefix must survive before recovery may redo the cut.
+                self.sync_existing_prefix()?;
+                Some(journal.cut(&self.path, through_seq, length)?)
+            } else {
+                None
+            };
             let synced = cut_event_file_then_sync(&self.path, length)?;
             cut_length = Some(length);
-            cut_synced = synced.and_then(|()| self.durability.cut());
+            cut_synced = synced.and_then(|()| {
+                if let (Some(journal), Some(pending)) = (ownership.as_mut(), pending) {
+                    journal.commit(&self.path, pending)?;
+                }
+                self.durability.cut()
+            });
         }
         let mut events = self
             .events
@@ -3953,6 +4080,105 @@ impl EventLog {
             context,
             held: Arc::unwrap_or_clone(all),
         })
+    }
+
+    fn sync_existing_prefix(&self) -> Result<(), EventLogError> {
+        OpenOptions::new()
+            .write(true)
+            .open(&self.path)
+            .and_then(|file| file.sync_all())
+            .map_err(|source| EventLogError::Io {
+                path: self.path.clone(),
+                source,
+            })
+    }
+
+    fn artifact_owners(&self) -> Result<ArtifactJournalGuard<'_>, EventLogError> {
+        let mut state = self
+            .artifact_owners
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.is_none() {
+            *state = Some(artifact_owners::Journal::open_without_recovery(&self.path)?);
+        }
+        if let Some(journal) = state.as_ref().and_then(Option::as_ref) {
+            journal.check_writable(&self.path)?;
+        }
+        Ok(ArtifactJournalGuard(state))
+    }
+
+    fn write_owned_record(
+        &self,
+        journal: Option<&mut artifact_owners::Journal>,
+        record: &[u8],
+        seq: u64,
+        moved: &[(String, Vec<u8>)],
+        sync: bool,
+    ) -> Result<Option<Commit>, EventLogError> {
+        let Some(journal) = journal else {
+            self.write_blobs(moved)?;
+            return self.write_record(record, sync);
+        };
+        if moved.is_empty() && !artifact_refs::may_reference(record) {
+            return self.write_record(record, sync);
+        }
+        let directory = blobs::tree_blob_dir(&self.path);
+        let mut digests = artifact_refs::references(record, &mut |digest| match moved
+            .iter()
+            .find(|(name, _)| name == digest)
+        {
+            Some((_, bytes)) => Ok(bytes.clone()),
+            None => blobs::read(&directory, digest),
+        })
+        .map_err(|source| EventLogError::Io {
+            path: self.path.clone(),
+            source,
+        })?;
+        if digests.is_empty() {
+            return self.write_record(record, sync);
+        }
+        let to_publish = moved
+            .iter()
+            .filter(|(digest, bytes)| {
+                !journal.previously_synced_value(digest)
+                    || !fs::symlink_metadata(directory.join(digest))
+                        .is_ok_and(|file| file.is_file() && file.len() == bytes.len() as u64)
+            })
+            .cloned()
+            .collect::<blobs::Blobs>();
+        if !is_reviewer_log(&self.path) {
+            queue_externalized(&directory, &to_publish)?;
+        }
+        write_owned_blobs(&directory, &to_publish)?;
+        artifact_refs::expand_and_track(&artifact_refs::tree_blobs(&self.path), &mut digests)
+            .map_err(|source| EventLogError::Io {
+                path: self.path.clone(),
+                source,
+            })?;
+        let before = fs::metadata(&self.path)
+            .map_err(|source| EventLogError::Io {
+                path: self.path.clone(),
+                source,
+            })?
+            .len();
+        let latest = self.latest_commit();
+        if latest.is_start() && before > journal.covered_length() {
+            // Reopening can inherit an owner-free tail from a process that
+            // died without syncing it. No local Commit represents that
+            // prefix. Make it durable before saving its end as a redo offset.
+            self.sync_existing_prefix()?;
+        } else {
+            // Some local non-commit records can ride along since the last sync.
+            self.sync_through(latest)?;
+        }
+        let pending = journal.append(&self.path, before, seq, digests, record)?;
+        let commit = self
+            .write_record(record, true)?
+            .expect("ownership append is a commit point");
+        self.sync_through(commit)?;
+        journal.commit(&self.path, pending)?;
+        journal.remember_synced_values(to_publish);
+        Ok(Some(commit))
     }
 
     /// Stores the blobs a record about to be written names, unsynced: the
@@ -7408,6 +7634,65 @@ fn stored_line(
     })
 }
 
+fn is_reviewer_log(log: &Path) -> bool {
+    log.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == crate::session::REVIEWER_DIR)
+}
+
+fn queue_externalized(blob_dir: &Path, moved: &blobs::Blobs) -> Result<(), EventLogError> {
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let tree = blob_dir
+        .parent()
+        .expect("blob directory belongs to a session");
+    crate::session::artifact_cleanup::queue_candidates(tree, moved.keys()).map_err(|source| {
+        EventLogError::Io {
+            path: tree.to_owned(),
+            source,
+        }
+    })
+}
+
+/// Sync the parent of `blobs/` too. A first externalized append in a child
+/// can create that directory at the root, not at the log's own directory
+/// where the redo intent is made durable.
+fn write_owned_blobs(directory: &Path, moved: &blobs::Blobs) -> Result<(), EventLogError> {
+    if moved.is_empty() {
+        return Ok(());
+    }
+    for (digest, bytes) in moved {
+        let path = directory.join(digest);
+        blobs::write(directory, digest, bytes)
+            // A matching existing file might be from a different publisher.
+            // Flush it before the intent begins, whichever publisher won.
+            .and_then(|_| {
+                if !fs::symlink_metadata(&path)?.is_file() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "externalized artifact is not a regular file",
+                    ));
+                }
+                OpenOptions::new().write(true).open(&path)?.sync_all()
+            })
+            .map_err(|source| EventLogError::Io { path, source })?;
+    }
+    fsync_directory(directory)?;
+    fsync_directory(
+        directory
+            .parent()
+            .expect("blob directory belongs to a session"),
+    )
+}
+
+struct StagedOwners<'a> {
+    source: &'a Path,
+    values: PathBuf,
+    graph: artifact_refs::ManifestGraph<'a>,
+    snapshot: artifact_owners::Snapshot,
+}
+
 /// Writes `events` as the content of the new log at `path` through one
 /// buffered writer and syncs the file once. Every line `raw` holds (each
 /// record read from disk, and each line the read skipped or quarantined) is
@@ -7419,6 +7704,7 @@ fn write_event_jsonl_in_place(
     session_id: SessionId,
     events: &[Arc<StoredEvent>],
     raw: &ReadRawLines<'_>,
+    mut owners: Option<&mut StagedOwners<'_>>,
 ) -> Result<LineIndex, EventLogError> {
     let io_error = |source| EventLogError::Io {
         path: path.to_owned(),
@@ -7456,9 +7742,10 @@ fn write_event_jsonl_in_place(
             let event = events.peek().filter(|event| event.seq == seq);
             raw.bytes(line, event.map(AsRef::as_ref))
         });
-        if let Some(bytes) = read {
-            copy_raw_line(bytes, session_id, &mut record).map_err(json_error)?;
+        let raw_value = if let Some(bytes) = read {
+            let value = copy_raw_line(bytes, session_id, &mut record).map_err(json_error)?;
             events.next_if(|event| event.seq == seq);
+            Some(value)
         } else if line.is_some() && events.peek().is_none_or(|event| event.seq != seq) {
             // A line with neither its bytes nor a record: nothing to write.
             continue;
@@ -7468,8 +7755,26 @@ fn write_event_jsonl_in_place(
                 moved.insert(digest.to_owned(), bytes);
             })
             .map_err(json_error)?;
-        }
+            None
+        };
         record.push(b'\n');
+        if let Some(staged) = owners.as_mut()
+            && (raw_value.is_some() || artifact_refs::may_reference(&record))
+        {
+            let mut fetch = |digest: &str| match moved.get(digest) {
+                Some(bytes) => Ok(bytes.clone()),
+                None => blobs::read(&staged.values, digest),
+            };
+            let mut digests = match raw_value {
+                Some(value) => artifact_refs::references_in_value(value, &mut fetch),
+                None => artifact_refs::references(&record, &mut fetch),
+            }
+            .map_err(io_error)?;
+            if !digests.is_empty() {
+                staged.graph.expand(&mut digests).map_err(io_error)?;
+                staged.snapshot.insert(seq, digests);
+            }
+        }
         writer.write_all(&record).map_err(io_error)?;
         lines.push(Some(seq), record.len() as u64);
     }
@@ -7477,10 +7782,17 @@ fn write_event_jsonl_in_place(
         .into_inner()
         .map_err(|error| io_error(error.into_error()))?;
     let directory = blobs::tree_blob_dir(path);
-    blobs::write_synced(&directory, &moved).map_err(|source| EventLogError::Io {
-        path: directory,
-        source,
-    })?;
+    if let Some(staged) = owners {
+        if !is_reviewer_log(staged.source) {
+            queue_externalized(&directory, &moved)?;
+        }
+        write_owned_blobs(&directory, &moved)?;
+    } else {
+        blobs::write_synced(&directory, &moved).map_err(|source| EventLogError::Io {
+            path: directory,
+            source,
+        })?;
+    }
     file.sync_all().map_err(io_error)?;
     Ok(lines)
 }
@@ -7491,7 +7803,7 @@ fn copy_raw_line(
     line: &[u8],
     session_id: SessionId,
     record: &mut Vec<u8>,
-) -> Result<(), serde_json::Error> {
+) -> Result<Value, serde_json::Error> {
     let mut value = serde_json::from_slice::<Value>(line)?;
     let session = serde_json::to_value(session_id)?;
     match value.get_mut("session_id") {
@@ -7502,7 +7814,7 @@ fn copy_raw_line(
         }
         None => record.extend_from_slice(line),
     }
-    Ok(())
+    Ok(value)
 }
 
 #[cfg(unix)]

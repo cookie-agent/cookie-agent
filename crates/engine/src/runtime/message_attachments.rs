@@ -145,6 +145,7 @@ impl Engine {
         let agent = agent.clone();
         tokio::spawn(async move {
             for (count, (key, tag)) in tags.into_iter().enumerate() {
+                let handoff = engine.inner.artifacts.hold(session).await;
                 let outcome = if count >= ATTACH_MAX_PER_MESSAGE {
                     AttachmentOutcome::Failed {
                         reason: format!(
@@ -157,7 +158,7 @@ impl Engine {
                         .await
                 };
                 engine
-                    .record_attachment(key, tag, outcome, default_machine.clone())
+                    .record_attachment(key, tag, outcome, default_machine.clone(), handoff)
                     .await;
             }
         });
@@ -171,6 +172,7 @@ impl Engine {
         tag: AttachTag,
         outcome: AttachmentOutcome,
         default_machine: Option<String>,
+        handoff: tokio::sync::OwnedRwLockReadGuard<()>,
     ) {
         {
             let state = &self.inner.message_attachments;
@@ -209,6 +211,7 @@ impl Engine {
         let session = key.session;
         let appended = self
             .on_actor(session, move |engine| {
+                let _artifact_handoff = handoff;
                 engine.append_direct(session, None, event_origin("engine:attachments"), event)
             })
             .await;
@@ -686,7 +689,12 @@ impl Engine {
                 }
             },
         };
+        let handoff = self.inner.artifacts.hold(params.session).await;
         let outcome = if params.allow {
+            // An approval can be picked up after restart. The artifact
+            // publisher needs the tree's writer authority before appending
+            // the attachment outcome.
+            crate::blocking::off_worker(|| self.ensure_session_owned(params.session))?;
             self.resolve_attachment(key, &waiting.tag, waiting.default_machine.as_deref(), None)
                 .await
         } else {
@@ -694,7 +702,7 @@ impl Engine {
                 reason: "the user did not allow it".into(),
             }
         };
-        self.record_attachment(key, waiting.tag, outcome, waiting.default_machine)
+        self.record_attachment(key, waiting.tag, outcome, waiting.default_machine, handoff)
             .await;
         Ok(AttachmentDecideResult {})
     }

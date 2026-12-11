@@ -181,6 +181,7 @@ nav:
           - "The Webhooks view, polished, and titles for webhook sessions": specs/webhooks-view.md
           - "Web polish: a second pass after Quiet Ink": specs/web-polish.md
           - Webhooks: specs/webhooks.md
+          - "History format 6: artifact ownership": specs/history-format-6.md
           - "History format 3: an ACP tool's images stored once": specs/history-format-3.md
           - The web page opens a session newest first: specs/web-newest-first.md
           - The machine on a tool call: specs/tool-call-machines.md

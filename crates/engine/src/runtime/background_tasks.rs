@@ -13,7 +13,7 @@
 //! execution without a report, and so does engine shutdown.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     future::Future,
     pin::Pin,
     sync::Mutex,
@@ -64,6 +64,39 @@ impl Default for BackgroundTaskState {
 }
 
 impl BackgroundTaskState {
+    /// Installs the cache's bounded artifact owner before releasing the
+    /// capture's broader publication guard. The caller still holds its
+    /// operation handoff (the tree's publication read guard).
+    fn remember_finished(&self, job: FinishedJob) {
+        let mut finished = self.finished.lock().unwrap_or_else(|p| p.into_inner());
+        if finished.len() == FINISHED_JOBS_KEPT {
+            finished.pop_front();
+        }
+        finished.push_back(job);
+        finished
+            .back()
+            .expect("just queued the finished job")
+            .capture
+            .release_publication();
+    }
+
+    pub(super) fn finished_artifacts(&self, tree: SessionId) -> BTreeSet<String> {
+        self.finished
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .filter(|job| job.tree == tree)
+            .filter_map(|job| job.capture.finished()?.artifact_digest().map(str::to_owned))
+            .collect()
+    }
+
+    pub(super) fn forget_finished_sessions(&self, deleted: &HashSet<SessionId>) {
+        self.finished
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|job| !deleted.contains(&job.session));
+    }
+
     /// The background calls of `session` still running whose tool is one of
     /// `tools`, as `job (tool)`.
     pub(crate) fn running_calls_of(
@@ -140,6 +173,7 @@ struct Job {
 /// A background call that ended, kept so its job ID still reads.
 struct FinishedJob {
     session: SessionId,
+    tree: SessionId,
     job: String,
     tool: String,
     display: Option<String>,
@@ -222,6 +256,7 @@ pub(super) struct DetachedCall {
     pub(super) started_at: jiff::Timestamp,
     /// The tool's line for the immediate result.
     pub(super) note: Option<String>,
+    pub(super) artifact_handoff: tokio::sync::OwnedRwLockReadGuard<()>,
     pub(super) execution: Pin<Box<dyn Future<Output = Result<ToolCompletion, ToolError>> + Send>>,
     pub(super) progress: mpsc::Receiver<ToolProgress>,
     pub(super) capture: Option<OutputCapture>,
@@ -314,6 +349,7 @@ impl Engine {
             tool,
             display,
             started_at,
+            artifact_handoff: _artifact_handoff,
             mut execution,
             mut progress,
             capture,
@@ -396,17 +432,9 @@ impl Engine {
             .as_ref()
             .filter(|capture| capture.finished().is_some())
         {
-            let mut finished = self
-                .inner
-                .background
-                .finished
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            if finished.len() == FINISHED_JOBS_KEPT {
-                finished.pop_front();
-            }
-            finished.push_back(FinishedJob {
+            self.inner.background.remember_finished(FinishedJob {
                 session,
+                tree: self.inner.artifacts.tree_for(session),
                 job: job.clone(),
                 tool: tool.clone(),
                 display: display.clone(),
@@ -442,8 +470,10 @@ impl Engine {
         let mut backoff = super::helpers::RETRY_BACKOFF.delays();
         loop {
             let (summary, body, retained) = (summary.clone(), body.clone(), retained.clone());
+            let handoff = self.inner.artifacts.hold(session).await;
             let committed = self
                 .on_actor(session, move |engine| {
+                    let _artifact_handoff = handoff;
                     engine.commit_background_completion_direct(
                         session,
                         tool_call_id,
@@ -694,6 +724,7 @@ impl Engine {
         let root = self
             .session_root(session)
             .map_err(|error| ToolError::execution(error.to_string()))?;
+        let _hold = self.inner.artifacts.publication(root).read_owned().await;
         let same_tree = |owner: SessionId| {
             self.session_root(owner)
                 .is_ok_and(|owner_root| owner_root == root)
@@ -1338,5 +1369,93 @@ mod tests {
             "<background_result job=\"job_1\" tool=\"a&quot;&lt;b\" status=\"stopped\">\nUser stopped \
              this background call.\ncancelled\n</background_result>"
         );
+    }
+}
+
+#[cfg(test)]
+mod artifact_handoff_tests {
+    use super::*;
+    use crate::runtime::tests::support::custom_fixture;
+    use cookie_agent_protocol::{ToolCompletionOutput, ToolOutputDeclaration};
+    use cookie_agent_runtime_api::text_tools::LineRequest;
+
+    #[tokio::test]
+    async fn a_finished_job_keeps_only_its_output_until_cache_eviction() {
+        let (fixture, selection) = custom_fixture();
+        let engine = &fixture.engine;
+        let root = engine.create_session(selection.clone()).unwrap().session_id;
+        let other = engine.create_session(selection).unwrap().session_id;
+        let router = &engine.inner.artifacts;
+        let capture =
+            OutputCapture::new(router.clone(), root, ToolOutputDeclaration::Single, 1, 30)
+                .await
+                .unwrap();
+        let mut completion = super::super::tool_execution::incomplete_completion("capture");
+        completion.output = ToolCompletionOutput::Single {
+            text: "first line\na middle line that must be read from the blob\nlast line\n".into(),
+        };
+        let result = capture.finish(completion, false).await.unwrap();
+        let retained = result.retained_output.unwrap();
+        let stream = &retained.streams[0];
+        assert!(stream.truncated);
+        let digest = stream.sha256.as_ref().unwrap().as_str();
+        let (_, orphan) = router.retain(root, b"unrelated orphan").unwrap();
+        let cache = &engine.inner.background;
+        let now = jiff::Timestamp::now();
+        let job = "job_00000000";
+        let snapshot = |tree, job: String, capture| FinishedJob {
+            session: tree,
+            tree,
+            job,
+            tool: "test".into(),
+            display: None,
+            started_at: now,
+            ended_at: now,
+            status: "completed",
+            capture,
+        };
+        cache.remember_finished(snapshot(root, job.into(), capture));
+        engine.reap_tree_artifacts(root, std::time::Instant::now());
+        assert!(router.blob_path(root, digest).is_file());
+        assert!(
+            !router.blob_path(root, &orphan).exists(),
+            "the cache does not pin its whole tree"
+        );
+        let read = engine
+            .read_job(
+                root,
+                job,
+                None,
+                Some(LineRequest::new(Some(2), Some(1)).unwrap()),
+            )
+            .await
+            .unwrap();
+        assert!(
+            read.output
+                .contains("a middle line that must be read from the blob")
+        );
+
+        let other_capture =
+            OutputCapture::new(router.clone(), other, ToolOutputDeclaration::Single, 2, 100)
+                .await
+                .unwrap();
+        let mut completion = super::super::tool_execution::incomplete_completion("other");
+        completion.output = ToolCompletionOutput::Single {
+            text: "other job\n".into(),
+        };
+        other_capture.finish(completion, false).await.unwrap();
+        for index in 1..=FINISHED_JOBS_KEPT {
+            cache.remember_finished(snapshot(
+                other,
+                format!("job_{index:08x}"),
+                other_capture.clone(),
+            ));
+        }
+        engine.reap_tree_artifacts(root, std::time::Instant::now());
+        assert!(
+            !router.blob_path(root, digest).exists(),
+            "eviction released the last temporary owner"
+        );
+        engine.shutdown().await;
     }
 }

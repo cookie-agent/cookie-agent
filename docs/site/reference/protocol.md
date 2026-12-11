@@ -478,12 +478,13 @@ that was still only in memory.
 
 An unknown or another connection's `upload_id` is `upload_not_found`.
 
-**Leases.** A finished upload is kept for an hour while no event references
-it, then removed. Once an input that names it is submitted, its event keeps
-it, as tool attachments are kept: a revert that removes every reference
-removes it after its lease, and a fork takes it into the fork's tree. A
-daemon restart forgets leases; an upload no event referenced then stays in
-the store.
+**Leases.** A finished upload gets a one-hour temporary hold. Submitting an
+input that names it adds a durable owner; a tool result or a folder in the
+same tree can also own the same bytes. Expiry releases only the upload's
+hold. Reverting the input releases only that input's ownership, and a fork
+keeps the bytes it needs in its own tree. Restart drops the temporary holds,
+not the durable owners. Cleanup can reclaim an abandoned upload after restart
+without rereading the conversation.
 
 **File labels.** Each `file` part reaches the model with its label just
 before it, `[file Screenshot.jpg attached to this user message · image/jpeg

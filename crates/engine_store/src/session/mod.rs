@@ -1,6 +1,7 @@
 //! Session directories, projections, and rebuildable metadata caches.
 
 mod activity;
+pub(crate) mod artifact_cleanup;
 mod cache;
 mod convert;
 mod delete;
@@ -24,6 +25,8 @@ pub use cache::meta_path;
 #[cfg(windows)]
 pub use cache::replace_windows_path_with_retry;
 use cache::*;
+#[cfg(any(test, feature = "test-support"))]
+pub use convert::strip_artifact_ownership_for_test;
 pub use convert::{TreeConversion, TreeUpgrade, upgrade_sessions};
 #[cfg(unix)]
 pub use dirs::create_unix_session_directory_all;
@@ -52,7 +55,7 @@ pub use tree_load::{TreeLoadObserver, TreeLoadRejection};
 pub use view::VIEW_FILE;
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fs,
     hash::Hash,
     io::Write,
@@ -478,6 +481,7 @@ pub struct SessionStore {
     /// Where roots whose ids are not UUIDv7 were found or created.
     root_months: Mutex<HashMap<SessionId, Month>>,
     activity: activity::ActivityJournals,
+    artifact_cleanup: Mutex<artifact_cleanup::ArtifactCleanup>,
     cwd: PathBuf,
     /// id -> where it lives on disk. Roots are inserted at discovery; children
     /// lazily (tree load, index cache, or direct-address locate).
@@ -710,13 +714,17 @@ const INDEX_CHANGE_CAPACITY: usize = 256;
 #[derive(Clone, Copy)]
 pub struct ForkHooks<'a> {
     /// Called with the unpublished tree directory of a fork that opens a
-    /// tree of its own, so what it adds there (the fork's artifacts)
-    /// publishes with the fork or not at all.
-    pub prepare_tree: &'a dyn Fn(&Path) -> std::io::Result<()>,
+    /// tree of its own, and the digests in its staged owner records, so the
+    /// artifacts publish with the fork or not at all.
+    pub prepare_tree: &'a PrepareForkTree<'a>,
+
     /// The ACP sessions a fork through the given sequence of the source's log
     /// leaves behind, which the fork records as detached.
     pub acp_detached: &'a AcpDetachedOnFork,
 }
+
+/// See [`ForkHooks::prepare_tree`].
+pub type PrepareForkTree<'a> = dyn Fn(&Path, &BTreeSet<String>) -> std::io::Result<()> + 'a;
 
 /// See [`ForkHooks::acp_detached`].
 pub type AcpDetachedOnFork =
@@ -1110,6 +1118,7 @@ impl SessionStore {
         let store = Arc::new(Self {
             data_root: data_root.to_owned(),
             activity: activity::ActivityJournals::open(&sessions_dir),
+            artifact_cleanup: Mutex::default(),
             sessions_dir,
             layout: prepared.layout,
             root_months: Mutex::new(HashMap::new()),
@@ -1339,9 +1348,10 @@ impl SessionStore {
     ///
     /// A root's directory can already exist as a placement scaffold: a child
     /// created while the root was still buffered is filed under `<root>/subagents/`
-    /// which brings `<root>` into being before the root itself publishes. Such a
-    /// scaffold holds *nothing but* that directory, so the prepared files are
-    /// merged into it. Anything else present — another file, a foreign directory,
+    /// which brings `<root>` into being before the root itself publishes. The
+    /// scaffold can hold the shared blob directory and artifact candidate queue
+    /// too; the prepared files are merged into those. Anything else present —
+    /// another file, a foreign directory,
     /// or an empty directory that is not a scaffold at all — means the location is
     /// genuinely taken and the publish fails closed instead of replacing bytes
     /// another writer owns (D6, review L11).
@@ -1367,24 +1377,48 @@ impl SessionStore {
         let existing = scaffold_listing(final_dir)?.unwrap_or_default();
         let merged_scaffold = !existing.is_empty()
             && existing.iter().all(|entry| {
-                (entry.file_name() == SUBAGENTS_DIR || entry.file_name() == BLOBS_DIR)
-                    && entry.path().is_dir()
+                let name = entry.file_name();
+                entry.file_type().is_ok_and(|kind| {
+                    (name == SUBAGENTS_DIR
+                        || name == BLOBS_DIR
+                        || name == artifact_cleanup::CANDIDATES_DIR)
+                        && kind.is_dir()
+                        || crate::events::artifact_refs::is_unresolved_scaffold_entry(
+                            &name,
+                            kind.is_file(),
+                        )
+                })
             });
         if !final_dir.is_dir() || !merged_scaffold {
             return Err(SessionError::SessionLocked(session_id));
         }
-        let prepared = scaffold_listing(temporary)?.ok_or(SessionError::Io {
+        crate::events::artifact_refs::merge_staged_unresolved(temporary, final_dir).map_err(
+            |source| SessionError::Io {
+                path: final_dir.to_owned(),
+                source,
+            },
+        )?;
+        let mut prepared = scaffold_listing(temporary)?.ok_or(SessionError::Io {
             path: temporary.to_owned(),
             source: std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "prepared session directory vanished",
             ),
         })?;
+        // A merged scaffold cannot be replaced as a directory. Durably move
+        // the ownership sidecars and blobs before exposing the event file.
+        prepared.sort_by_key(|entry| entry.file_name() == EVENTS_FILE);
         for entry in &prepared {
+            if entry.file_name() == EVENTS_FILE {
+                fsync_directory(final_dir)?;
+            }
             let destination = final_dir.join(entry.file_name());
-            // The children's blobs and the root's share the tree's folder;
-            // a blob is its content's address, so one already there is it.
-            if entry.file_name() == BLOBS_DIR && destination.is_dir() {
+            // Blobs and candidate marks share the tree's folders. Both use
+            // the content address, so an entry already there is it.
+            if (entry.file_name() == BLOBS_DIR
+                || entry.file_name() == artifact_cleanup::CANDIDATES_DIR)
+                && destination.is_dir()
+            {
                 merge_blobs(&entry.path(), &destination)?;
                 continue;
             }
@@ -1698,6 +1732,12 @@ impl SessionStore {
         path: PathBuf,
         capability: WriteCapability,
     ) -> Result<Arc<EventLog>, EventLogError> {
+        {
+            // Reopening an evicted session parses outside mutation, but an
+            // ownership redo changes the log and must exclude the janitor.
+            let _mutation = self.lock_session(id);
+            crate::events::artifact_owners::recover_if_pending(&path)?;
+        }
         let parsed = ReadOnlyLogFingerprint::of(&path)
             .ok()
             .and_then(|fingerprint| {
@@ -2584,7 +2624,7 @@ impl SessionStore {
         self.ensure_open()?;
         let capability = self.write_capability(id, recovery)?;
         let (log, was_persisted) = self.resident_log(id)?;
-        let first_user_message = !was_persisted
+        let first_persistence = !was_persisted
             && matches!(
                 event,
                 EventPayload::UserInputAdmitted { .. }
@@ -2608,6 +2648,7 @@ impl SessionStore {
             origin
         };
         let (envelope, commit) = log.write_owned(&capability, run, origin, event)?;
+        let first_persistence = first_persistence || log.has_buffered_artifact_owners();
         // The event is folded into the resident projection in place; only a
         // usage record that cannot be taken back exactly refolds the whole
         // log. The resident is updated before the
@@ -2643,11 +2684,11 @@ impl SessionStore {
                             }
                             let root = matches!(resident.meta.origin, SessionOrigin::Root);
                             residency.evicted.remove(&id);
-                            index_changed = durable_meta || first_user_message;
+                            index_changed = durable_meta || first_persistence;
                             if !index_changed && root && log.is_persisted() {
                                 residency.unjournaled.insert(id);
                             }
-                            Some(if first_user_message || !log.is_persisted() {
+                            Some(if first_persistence || !log.is_persisted() {
                                 None
                             } else if !durable_meta
                                 && resident.meta.status == SessionStatus::Running
@@ -2665,7 +2706,7 @@ impl SessionStore {
             }
         };
         if let Some(refresh) = applied {
-            if first_user_message {
+            if first_persistence {
                 let projection = self.get(id)?;
                 self.persist_buffered(id, &projection)?;
             } else if let Some(meta) = refresh {
@@ -2679,7 +2720,7 @@ impl SessionStore {
             }
             let rebuilt = Arc::new(rebuilt);
             drop(previous);
-            if first_user_message {
+            if first_persistence {
                 self.persist_buffered(id, &rebuilt)?;
             } else if log.is_persisted() {
                 self.refresh_meta_cache(id, &rebuilt.meta, &log)?;
@@ -2692,7 +2733,7 @@ impl SessionStore {
             residency.evicted.remove(&id);
         }
         // The publish that just happened changed the child's durable summary.
-        if first_user_message && let Some(root) = self.parent_root_of(id) {
+        if first_persistence && let Some(root) = self.parent_root_of(id) {
             self.persist_subagent_index(root)?;
         }
         // Run-terminal events are rare and are the only thing the delegation
@@ -2896,11 +2937,7 @@ impl SessionStore {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&id);
-            match fs::remove_dir_all(&dir) {
-                Ok(()) => {}
-                Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-                Err(source) => return Err(SessionError::Io { path: dir, source }),
-            }
+            retire_member_dir(&dir)?;
             self.notify_index_change(
                 cookie_agent_protocol::SessionsChangedNotification::Removed { session_id: id },
             );
@@ -3230,7 +3267,7 @@ impl SessionStore {
             through_seq,
             origin,
             ForkHooks {
-                prepare_tree: &|_| Ok(()),
+                prepare_tree: &|_, _| Ok(()),
                 acp_detached: &|_, _| Ok(Vec::new()),
             },
         )
@@ -3416,7 +3453,24 @@ impl SessionStore {
             let log_path = temporary.join(EVENTS_FILE);
             #[cfg(windows)]
             create_windows_session_file(&log_path)?;
-            let lines = log.write_whole(&log_path)?;
+            let existing_root;
+            let owner_root = if matches!(location, SessionLocation::Root) {
+                temporary.as_path()
+            } else {
+                existing_root = self.tree_root_dir(root);
+                existing_root.as_path()
+            };
+            let (lines, mut digests) =
+                log.write_whole_indexed(&log_path, source.log.path(), owner_root)?;
+            let reviewer = self.stage_fork_reviewer(
+                source_id,
+                through_seq,
+                &log,
+                &temporary,
+                owner_root,
+                &capability,
+            )?;
+            digests.extend(reviewer);
             write_projection_cache(
                 &temporary.join(SESSION_META_FILE),
                 &fork_projection.meta,
@@ -3424,10 +3478,17 @@ impl SessionStore {
                 CacheSync::Durable,
             )?;
             if matches!(location, SessionLocation::Root) {
-                prepare_tree(&temporary).map_err(|source| SessionError::Io {
+                prepare_tree(&temporary, &digests).map_err(|source| SessionError::Io {
                     path: temporary.clone(),
                     source,
                 })?;
+                artifact_cleanup::queue_candidates(&temporary, &digests).map_err(|source| {
+                    SessionError::Io {
+                        path: temporary.clone(),
+                        source,
+                    }
+                })?;
+                convert::seal_artifact_ownership(&temporary)?;
             }
             // Only a root opens a tree, and only a root takes a lock: on unix
             // inside the temporary directory that is about to become the root,
@@ -3501,8 +3562,6 @@ impl SessionStore {
             if let SessionLocation::Child { root } = location {
                 self.persist_subagent_index(root)?;
             }
-            // The fork's reviewer conversation starts as its source's did.
-            self.fork_reviewer(source_id, session_id, through_seq);
             Ok(session_id)
         })();
         if result.is_err() {
@@ -3540,7 +3599,20 @@ impl SessionStore {
             let log_path = temporary.join(EVENTS_FILE);
             #[cfg(windows)]
             create_windows_session_file(&log_path)?;
-            let lines = projection.log.write_whole(&log_path)?;
+            let existing_root;
+            let owner_root = if matches!(location, SessionLocation::Root) {
+                temporary.as_path()
+            } else {
+                existing_root = self.tree_root_dir(root);
+                existing_root.as_path()
+            };
+            let (lines, _) =
+                projection
+                    .log
+                    .write_whole_indexed(&log_path, projection.log.path(), owner_root)?;
+            if matches!(location, SessionLocation::Root) {
+                convert::seal_artifact_ownership(&temporary)?;
+            }
             write_projection_cache(
                 &temporary.join(SESSION_META_FILE),
                 &projection.meta,
@@ -4520,6 +4592,10 @@ impl SessionStore {
         self.release_reviewers();
         self.closed.store(true, Ordering::Release);
         let _mutation = self.lock_mutation();
+        *self
+            .artifact_cleanup
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Default::default();
         // Best effort, like the writer suspension below: a tip an in-run append
         // deferred is written before the tree is released to other processes.
         let stale = self
@@ -4575,6 +4651,32 @@ impl Drop for SessionStore {
     fn drop(&mut self) {
         self.release_ownership();
     }
+}
+
+/// Removes a member from the owner set as one durable directory move. A
+/// crash during recursive unlink can only leave a hidden tombstone, not a
+/// published log missing its owner records (or a log whose deletion returns
+/// on a power failure after a janitor has collected its blobs).
+fn retire_member_dir(directory: &Path) -> Result<(), SessionError> {
+    let parent = directory.parent().expect("session member has a parent");
+    let tombstone = parent.join(format!(".retired-{}.tmp", SessionId::new_v7()));
+    match fs::rename(directory, &tombstone) {
+        Ok(()) => fsync_directory(parent)?,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(SessionError::Io {
+                path: directory.to_owned(),
+                source,
+            });
+        }
+    }
+    if let Err(error) = fs::remove_dir_all(&tombstone) {
+        eprintln!(
+            "could not remove retired session member {}: {error}",
+            tombstone.display()
+        );
+    }
+    Ok(())
 }
 
 /// The gate for `key` in a map of lazily created per-session gates.

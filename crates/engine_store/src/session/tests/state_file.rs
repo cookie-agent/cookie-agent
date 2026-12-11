@@ -8,14 +8,15 @@ use cookie_agent_protocol::EventsView;
 use super::super::{STATE_FILE, SessionLocation};
 use super::*;
 
-const ACP_ROOT: &str = "01a24fd9-804a-7351-a594-a5a1cc162202";
-const ACP_CHILD: &str = "01a24fd9-bdaf-7242-bbf7-71289cf1";
-
 fn copy_directory(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("a directory");
     for entry in fs::read_dir(from).expect("a directory") {
         let entry = entry.expect("a directory entry");
         let target = to.join(entry.file_name());
+        // Start without any derived state; the tests exercise who writes it.
+        if entry.file_name() == STATE_FILE {
+            continue;
+        }
         if entry.path().is_dir() {
             copy_directory(&entry.path(), &target);
         } else {
@@ -33,23 +34,28 @@ fn store_in(temporary: &tempfile::TempDir) -> Arc<SessionStore> {
 /// A store holding a copy of the golden ACP tree, with its root and child.
 fn golden_acp_tree(temporary: &tempfile::TempDir) -> (SessionId, SessionId) {
     let store = store_in(temporary);
-    let root: SessionId = ACP_ROOT.parse().expect("a session");
-    let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let scenario = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
         .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
-        .join("acp")
-        .join(ACP_ROOT);
+        .join("acp");
+    let golden = fs::read_dir(scenario)
+        .expect("the golden ACP scenario")
+        .map(|entry| entry.expect("a directory entry").path())
+        .find(|path| path.join(crate::session::SUBAGENTS_DIR).is_dir())
+        .expect("the golden ACP tree with a child");
+    let root = golden
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let target = store.path_for(SessionLocation::Root, root);
     copy_directory(&golden, &target);
     let child = fs::read_dir(target.join(crate::session::SUBAGENTS_DIR))
         .expect("the tree's subagents")
         .map(|entry| entry.expect("a directory entry").file_name())
-        .find_map(|name| {
-            name.to_str()
-                .filter(|name| name.starts_with(ACP_CHILD))?
-                .parse()
-                .ok()
-        })
+        .find_map(|name| name.to_str()?.parse().ok())
         .expect("the golden ACP scenario's child");
     (root, child)
 }

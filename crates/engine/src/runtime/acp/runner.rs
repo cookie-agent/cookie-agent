@@ -3127,6 +3127,7 @@ impl Engine {
         run_id: RunId,
         active: Arc<ActiveRun>,
     ) -> Result<(), EngineError> {
+        let _artifact_handoff = self.inner.artifacts.hold(active.session).await;
         let offers =
             active.policy.acp_agent().cloned().ok_or_else(|| {
                 EngineError::Acp("the run's agent is not an ACP agent".to_owned())

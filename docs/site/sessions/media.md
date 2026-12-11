@@ -139,11 +139,15 @@ session tree's files and deletes it with the file or the session.
 
 ## How long a file is kept
 
-An uploaded file no message references is kept for an hour, then removed.
-Once a message names it, it lives as long as the session history references
-it: a revert that removes every message naming it removes the file once its
-hour is up, and a fork takes it into the forked session. A daemon restart
-forgets the hour; a file no message referenced then stays in the store.
+A finished upload is held for an hour so you have time to send it. Sending
+it keeps it in the conversation. If a tool result or a folder in the same
+session tree already used those bytes, it keeps its copy too: expiring the
+upload or reverting one message does not break the other result. A fork
+keeps the files its own history needs.
+
+Restarting the daemon ends the temporary upload hold. An upload that nothing
+else needs can then be cleaned up; files that the conversation still uses
+remain available.
 
 Any artifact of a session, an uploaded file, a tool's attachment, or the full
 output behind a truncated tool display, can be read back with

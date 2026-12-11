@@ -994,6 +994,9 @@ enum SessionCommand {
         call: ActorCall,
     },
     Append {
+        // Moved into the mailbox so a cancelled caller cannot release the
+        // hold before the actor appends the event that takes ownership.
+        _artifact_handoff: tokio::sync::OwnedRwLockReadGuard<()>,
         run: Option<RunId>,
         origin: cookie_agent_protocol::EventOrigin,
         event: Box<Event>,
@@ -1398,7 +1401,7 @@ impl Engine {
         let shares = Arc::new(crate::shares::ShareStore::new(&options.data_dir));
         let forwards = crate::forwards::Forwards::open(&options.data_dir)?;
         drop(restoring);
-        let artifacts = ArtifactRouter::for_store(&store)?;
+        let artifacts = ArtifactRouter::for_store(Arc::clone(&store));
         // Every write belongs to the directory of the writing session's root.
         let placement = Arc::clone(&store);
         artifacts.install_tree_resolver(Arc::new(move |session| {

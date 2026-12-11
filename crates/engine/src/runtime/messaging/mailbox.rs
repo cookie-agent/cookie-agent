@@ -428,7 +428,9 @@ impl Engine {
         origin: EventOrigin,
         event: Event,
     ) -> Result<(), EngineError> {
+        let handoff = self.inner.artifacts.hold(session).await;
         self.request(session, |reply| SessionCommand::Append {
+            _artifact_handoff: handoff,
             run,
             origin,
             event: Box::new(event),
@@ -472,7 +474,9 @@ impl Engine {
         presentation: Option<cookie_agent_protocol::PreparedPresentation>,
     ) -> Result<bool, EngineError> {
         // A tool termination touches nothing producer reconciliation reads.
+        let handoff = self.inner.artifacts.hold(session).await;
         self.on_actor_unreconciled(session, move |engine| {
+            let _artifact_handoff = handoff;
             let pending = engine.inner.store.get(session).is_ok_and(|projection| {
                 projection
                     .runs
@@ -1491,6 +1495,7 @@ impl Engine {
         match command {
             SessionCommand::Call { call, .. } => call(self.clone()).await,
             SessionCommand::Append {
+                _artifact_handoff,
                 run,
                 origin,
                 event,

@@ -165,7 +165,7 @@ fn reads_resolve_only_in_the_readers_tree() {
 /// Tree-local sessions D2: content copied into a fork's tree includes what a
 /// manifest names, and survives the source tree going away.
 #[test]
-fn linking_into_a_tree_takes_manifests_and_their_streams_along() {
+fn linking_staged_owners_copies_manifests_and_their_streams() {
     let fixture = placement();
     let (source, target) = (fixture.roots[0], fixture.roots[1]);
     let (_, stream) = fixture
@@ -185,7 +185,7 @@ fn linking_into_a_tree_takes_manifests_and_their_streams_along() {
         .link_into(
             source,
             &tree_dir(fixture.workdir.path(), target).join(super::ARTIFACTS_DIR),
-            &[manifest_digest.clone(), "f".repeat(64)]
+            &[manifest_digest.clone(), stream.clone(), "f".repeat(64)]
                 .into_iter()
                 .collect(),
         )

@@ -66,7 +66,25 @@ pub enum ContentEntry {
     Folder(FolderManifest),
 }
 
+/// Keeps artifact content available while a reader traverses its folder or
+/// streams its response. Dropping it (including on disconnect) ends the hold.
+pub struct ContentReadHold {
+    _artifacts: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+}
+
 impl Engine {
+    pub async fn hold_content(&self, store: &ContentStore) -> ContentReadHold {
+        let artifacts = match store {
+            ContentStore::Artifacts(root) => {
+                Some(self.inner.artifacts.publication(*root).read_owned().await)
+            }
+            ContentStore::Assets(_) => None,
+        };
+        ContentReadHold {
+            _artifacts: artifacts,
+        }
+    }
+
     /// What `sha256` is in `store`: a file, or a folder; `None` when the
     /// store does not hold it as content, such as an asset's earlier
     /// content.

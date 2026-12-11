@@ -70,11 +70,11 @@ impl Engine {
                 engine.refresh_mcp_wanted();
                 let sweeper = engine.clone();
                 if let Err(error) = crate::runtime::blocking_io::run(move || {
-                    sweeper.sweep_upload_leases(std::time::Instant::now());
+                    sweeper.sweep_artifact_candidates(std::time::Instant::now());
                 })
                 .await
                 {
-                    eprintln!("upload lease sweep failed: {error}");
+                    eprintln!("artifact collection failed: {error}");
                 }
                 engine.inner.store.prune_read_only_logs();
                 // Last, so what this pass paged out goes back at once. A pass

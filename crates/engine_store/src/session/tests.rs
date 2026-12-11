@@ -5084,6 +5084,8 @@ fn format_zero_tree() -> FormatZeroTree {
     let root_dir = owner.session_dir(root);
     let child_dir = root_dir.join(SUBAGENTS_DIR).join(child.to_string());
     drop(owner);
+    super::convert::strip_artifact_ownership_for_test(&root_dir)
+        .expect("strip ownership sidecars from the legacy fixture");
     let originals = [
         rewrite_as_format_zero(&root_dir.join(EVENTS_FILE)),
         rewrite_as_format_zero(&child_dir.join(EVENTS_FILE)),
@@ -5116,7 +5118,8 @@ fn staged_files(dir: &Path) -> Vec<String> {
         .expect("read session dir")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.contains("convert") || name.ends_with(".bak"))
+        // The persistent ownership conversion intent is not a staged log.
+        .filter(|name| name.ends_with(".convert.tmp") || name.ends_with(".bak"))
         .collect()
 }
 
@@ -5273,8 +5276,11 @@ fn upgrading_reports_a_log_written_before_history_formats() {
     let data = temporary.path().join("data");
     let owner = SessionStore::open(&data, &cwd).expect("owner store");
     let root = persist_test_session(&owner);
-    let log = owner.session_dir(root).join(EVENTS_FILE);
+    let root_dir = owner.session_dir(root);
+    let log = root_dir.join(EVENTS_FILE);
     drop(owner);
+    super::convert::strip_artifact_ownership_for_test(&root_dir)
+        .expect("strip ownership sidecars from the legacy fixture");
     let mut lines = fs::read_to_string(&log)
         .expect("log")
         .lines()
@@ -5341,6 +5347,7 @@ fn a_history_page_reads_only_the_session_log() {
     assert!(last.is_none(), "the page reaching the tip is the final one");
 }
 
+mod artifact_ownership;
 mod layout;
 mod meta;
 mod restart_wait;
@@ -5445,6 +5452,8 @@ fn converting_a_format_one_tree_moves_its_artifacts_and_large_values_to_blobs() 
 
     // The same tree as history format 1 wrote it: whole values, and the
     // artifacts in `artifacts/`.
+    super::convert::strip_artifact_ownership_for_test(&root_dir)
+        .expect("strip ownership sidecars from the legacy fixture");
     let blob_dir = root_dir.join(BLOBS_DIR);
     for dir in [&root_dir, &child_dir] {
         let path = dir.join(EVENTS_FILE);

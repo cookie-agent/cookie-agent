@@ -78,10 +78,7 @@ configuration reference.
 | [Tree-local sessions](tree-local-sessions.md) | Implemented; tree isolation for all session state, metadata-only listing, no cross-session usage rollups |
 | [Store lock retention](store-lock-retention.md) | Implemented; bounded acquisition, commit-time CAS, lock-free OAuth reads, and per-run daemon token for `~/.cookie-agent` secure stores |
 | [Tool output streams and artifact reads](tool-output-streams.md) | Implemented; correctness and performance/code-quality reviews passed |
-
-## Queued for implementation
-
-- [Artifact ownership and cleanup](artifact-ownership.md) — approved. Track temporary holds and durable owners per session tree. Scan existing event logs during migration only; after migration, expiry, revert accounting and ownership recovery must not scan history.
+| [Artifact ownership and cleanup](artifact-ownership.md) | History format 6; tree-local ownership for shared uploads, tool results and manifests. |
 
 ## Drafts and records
 

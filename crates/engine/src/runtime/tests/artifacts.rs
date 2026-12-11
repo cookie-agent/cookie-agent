@@ -396,10 +396,10 @@ async fn retained_tool_result_artifacts_remain_readable_after_elision_and_revert
 
 #[tokio::test]
 async fn artifact_read_uses_bearer_uris_and_bounds_pages() {
-    let fixture = fixture();
+    let (fixture, selection) = custom_fixture();
     // Reads resolve in the reading session's own tree, so one writer both
     // stores and reads every artifact here.
-    let writer = crate::test_session_id();
+    let writer = fixture.engine.create_session(selection).unwrap().session_id;
     let content = "line\n".repeat(2_002);
     let (_, artifact_id) = fixture
         .engine
@@ -407,7 +407,7 @@ async fn artifact_read_uses_bearer_uris_and_bounds_pages() {
         .artifacts
         .retain(writer, content.as_bytes())
         .unwrap();
-    // There is no session or tool event referencing this artifact.
+    // No event references this artifact.
     let page = fixture
         .engine
         .read_artifact(writer, &artifact_id, None, page_window(1, usize::MAX))
@@ -561,8 +561,8 @@ async fn artifact_read_uses_bearer_uris_and_bounds_pages() {
 
 #[tokio::test]
 async fn artifact_read_rejects_invalid_missing_and_corrupt_artifacts() {
-    let fixture = fixture();
-    let reader = crate::test_session_id();
+    let (fixture, selection) = custom_fixture();
+    let reader = fixture.engine.create_session(selection).unwrap().session_id;
     for id in [
         String::new(),
         format!("artifact://sha256/{}", "a".repeat(64)),
@@ -783,14 +783,6 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
     .unwrap();
 
     let reopened = reopen_engine(&fixture);
-    let log = reopened.inner.store.log(session.session_id).unwrap();
-    let mut referenced = std::collections::HashSet::new();
-    crate::runtime::artifacts::artifact_references_in_log(&log, .., &mut referenced).unwrap();
-    assert!(
-        referenced.contains(&part_digest),
-        "the skipped event's file part"
-    );
-    assert!(referenced.contains(&uri_digest), "the unknown member's URI");
     let fork = reopened
         .fork_session(
             session.session_id,
@@ -831,6 +823,76 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
             .expect("the fork's tree holds the artifact");
     }
     reopened.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_foreign_root_fork_refuses_a_concurrent_source_cut() {
+    let (fixture, selection) = custom_fixture();
+    let root = fixture.engine.create_session(selection).unwrap().session_id;
+    fixture
+        .engine
+        .inner
+        .store
+        .persist_buffered_session(root)
+        .unwrap();
+    let cut = fixture.engine.session_meta(root).unwrap().last_event_seq;
+    let (reference, _) = fixture
+        .engine
+        .inner
+        .artifacts
+        .retain(root, b"fork source bytes")
+        .unwrap();
+    fixture
+        .engine
+        .append(
+            root,
+            None,
+            crate::runtime::event_origin("engine:test"),
+            EventPayload::ProducerMessageAccepted {
+                message_id: cookie_agent_protocol::ProducerMessageId::new_v7(),
+                producer_owner: cookie_agent_protocol::ProducerOwner::Tool {
+                    tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+                },
+                mode: cookie_agent_protocol::ProducerDeliveryMode::Steer,
+                idempotency_key: cookie_agent_protocol::ProducerIdempotencyKey::new("fork-cut")
+                    .unwrap(),
+                description: cookie_agent_protocol::SafeDisplayText::new("Tool output").unwrap(),
+                body: reference.uri.into(),
+                reminder: None,
+                agent_hop: None,
+                retained_output: None,
+            },
+        )
+        .await
+        .unwrap();
+    let tip = fixture.engine.session_meta(root).unwrap().last_event_seq;
+    let reader = reopen_engine(&fixture);
+    assert!(!reader.inner.store.holds_tree(root));
+    let owner = std::sync::Arc::clone(&fixture.engine.inner.store);
+    reader
+        .inner
+        .artifacts
+        .io_test_hook()
+        .set(std::sync::Arc::new(move |operation, _| {
+            if operation == "fork_linked" {
+                owner.truncate(root, cut).map_err(std::io::Error::other)?;
+            }
+            Ok(())
+        }));
+    let failed = reader
+        .fork_session(root, tip, crate::runtime::event_origin("client:test"), None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(failed, crate::EngineError::Session(crate::session::SessionError::Io { source, .. }) if source.kind() == std::io::ErrorKind::WouldBlock)
+    );
+    assert_eq!(
+        reader.list_sessions().len(),
+        1,
+        "the staged fork never published"
+    );
+    reader.shutdown().await;
+    fixture.engine.shutdown().await;
 }
 
 /// A revert deletes the artifacts only the cut events referenced, and keeps

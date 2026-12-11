@@ -35,7 +35,7 @@ use super::{EventLog, EventLogError, LineReader, blobs, stored_line};
 
 /// The session every synthetic log is: the golden ACP scenario's, whose creation
 /// it starts with.
-pub const SESSION: &str = "01a24fd9-804a-7351-a594-a5a1cc162202";
+pub const SESSION: &str = "01a263ac-b1db-7070-a6fa-5ab55bc08541";
 
 /// How long a synthetic log is, and what it holds per run. The defaults of
 /// [`Self::largest_times`] are this store's largest log, 12.5 MB of 7,033 records,
@@ -208,9 +208,8 @@ struct Templates(HashMap<String, Value>);
 
 impl Templates {
     fn golden_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../engine/tests/fixtures/history")
-            .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        // The recorded session IDs below belong to this immutable fixture set.
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/history/6")
     }
 
     /// The ACP scenario's records first, so what it holds is an ACP agent's, and
@@ -222,7 +221,7 @@ impl Templates {
         let acp = root.join("acp").join(SESSION).join("events.jsonl");
         let compaction = root
             .join("native-compaction")
-            .join("01a24fd9-6ddb-7422-8e3b-c4986c285717")
+            .join("01a263ac-9d98-7ff2-bfd1-e99b206df963")
             .join("events.jsonl");
         let order = if native {
             [&compaction, &acp]

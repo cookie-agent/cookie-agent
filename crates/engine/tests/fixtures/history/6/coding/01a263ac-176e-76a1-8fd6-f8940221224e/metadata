@@ -1,0 +1,45 @@
+{
+  "agent_revision": "sha256:86997aa530e5c8aabca3b456109eec42b73714d2b10d4233f5aa85a27255912f",
+  "attachments": [
+    {
+      "capability": "global",
+      "kind": "global",
+      "name": "global",
+      "runtime_id": "global"
+    },
+    {
+      "capability": "coding",
+      "kind": "coding",
+      "name": "local_tmpzh44nl",
+      "runtime_id": "local",
+      "workspace": "/tmp/.tmpZh44nl"
+    }
+  ],
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "cwd_identity": "/tmp/.tmpZh44nl",
+  "last_activity": "2026-12-11T05:56:03.260615304Z",
+  "last_agent_activity": "2026-12-11T05:56:01.147575395Z",
+  "last_event_seq": 167,
+  "last_incoming_message": "2026-12-11T05:56:00.789077824Z",
+  "manifest_revision": "sha256:8a7428558fc4aa1c0e208908afcb467d0dceea308a6bf6e819c69e08af3752cc",
+  "model_revision": "sha256:6330d4ede69ba6263f5f1fa705008562b9ee323ef8e1f9f8b916070a5a482ac0",
+  "origin": {
+    "type": "root"
+  },
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "runtime_revision": "sha256:0f1936b508a8d601dcadebbd7e61f4e7167933326b7cbcaad09281afd843a913",
+  "session_id": "01a263ac-176e-76a1-8fd6-f8940221224e",
+  "short_id": "primary_7d015258",
+  "skipped_events": [],
+  "status": "completed",
+  "title": null,
+  "title_updated_seq": 0
+}

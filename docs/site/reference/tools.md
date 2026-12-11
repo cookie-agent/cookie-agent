@@ -920,13 +920,17 @@ power loss can lose an artifact a durable event already references. Reads then
 report the output as unavailable, and model history replaces a lost attachment
 with a short note instead of failing.
 
-Artifacts are collected only when a session is reverted. The revert deletes
-the digests that the cut-away events (and any delegated children the revert
-deletes) referenced, directly or through a generic manifest, unless an event
-still in the tree's logs references them too. The sweep is skipped while any
-session of the tree runs or a capture is still publishing its terminal
-references. Artifacts orphaned any other way, such as by a crash or a cancelled
-capture, stay in the tree's `blobs/` directory until the tree is deleted.
+Within a session tree, identical bytes share one blob. For example, uploading
+a copy of a tool result does not give the upload an exclusive claim on it.
+When the upload expires, the tool result still keeps the bytes. A folder or
+named-stream result also keeps the files it contains.
+
+Reverting history removes the references belonging to the removed events.
+Cleanup works from a persistent list of candidates and the tree's ownership
+index, not by rereading its conversation. A blob can be collected only when
+no durable owner and no temporary hold remains. Collection may wait for work
+in the tree to finish; candidates survive a daemon restart. If the index
+cannot be trusted, cleanup leaves the tree's blobs alone.
 
 ### `read_artifact`
 

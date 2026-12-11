@@ -159,8 +159,9 @@ impl Engine {
             UserInputInterception::Accepted { content, original } => {
                 let session = active.session;
                 // Each request decides what its model gets of the files.
-                let _input_artifacts = self.admit_input_media(session, &content).await?;
+                let input_artifacts = self.admit_input_media(session, &content).await?;
                 self.on_actor(session, move |engine| {
+                    let _input_artifacts = input_artifacts;
                     engine.active_run_in(session, run_id)?;
                     if !engine.run_is_running(session, run_id)? {
                         return Ok(RunSteerResult {

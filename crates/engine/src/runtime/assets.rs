@@ -358,6 +358,8 @@ impl Engine {
             );
         }
         self.inner.store.get(session)?;
+        let tree = self.inner.artifacts.tree_for(session);
+        let handoff = self.inner.artifacts.publication(tree).read_owned().await;
         let not_found = |reason: &str| MediaError::ArtifactNotFound {
             sha256: sha256.to_owned(),
             reason: reason.to_owned(),
@@ -408,7 +410,7 @@ impl Engine {
         let made = match kept {
             Some(kept) => Made::Picture(kept),
             None => {
-                self.draw_artifact_thumbnail(store, &drawn, media_type)
+                self.draw_artifact_thumbnail(tree, store, &drawn, media_type, handoff)
                     .await
             }
         };
@@ -433,9 +435,11 @@ impl Engine {
     /// `media_type`, and keeps it.
     async fn draw_artifact_thumbnail(
         &self,
+        tree: SessionId,
         store: Arc<super::artifacts::ArtifactStore>,
         sha256: &str,
         media_type: Option<&'static str>,
+        handoff: tokio::sync::OwnedRwLockReadGuard<()>,
     ) -> Made {
         let stores = Arc::clone(&self.inner.assets);
         let Some(drawer) = media_type.and_then(Drawer::of) else {
@@ -456,8 +460,17 @@ impl Engine {
             Made::Picture(picture) => {
                 let kept = picture.clone();
                 let digest = sha256.to_owned();
-                let written =
-                    super::blocking_io::run(move || store.keep_thumbnail(&digest, &kept)).await;
+                let namespace = self.inner.artifacts.namespace(tree);
+                let sessions = Arc::clone(&self.inner.store);
+                let written = super::blocking_io::run(move || {
+                    let _hold = handoff;
+                    let _namespace = namespace.lock().unwrap_or_else(|p| p.into_inner());
+                    if sessions.session_exists(tree) {
+                        store.keep_thumbnail(&digest, &kept)?;
+                    }
+                    Ok::<(), std::io::Error>(())
+                })
+                .await;
                 if !matches!(written, Ok(Ok(()))) {
                     eprintln!("cookie-agent: an artifact thumbnail was not kept");
                 }

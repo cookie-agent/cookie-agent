@@ -12,7 +12,7 @@ use std::{
 use cookie_agent_protocol::SessionId;
 use tokio::task::JoinHandle;
 
-use super::{Engine, Event, Inner, SessionCommand};
+use super::{Engine, Event, Inner};
 
 const PLUGIN_DIAGNOSTIC_BATCH_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
@@ -197,19 +197,19 @@ pub(super) async fn run_plugin_diagnostic_aggregator(
                     block.notified().await;
                 }
                 engine
-                    .request(session_id, |reply| SessionCommand::Append {
-                        run: None,
-                        origin: cookie_agent_protocol::EventOrigin::new("engine:plugin-host")
+                    .append(
+                        session_id,
+                        None,
+                        cookie_agent_protocol::EventOrigin::new("engine:plugin-host")
                             .expect("static event origin is valid"),
-                        event: Box::new(Event::Diagnostic {
+                        Event::Diagnostic {
                             source: plugin_source.clone(),
                             kind: kind.label(),
                             message,
                             count: (count > 1).then_some(count),
                             detail: None,
-                        }),
-                        reply,
-                    })
+                        },
+                    )
                     .await
             };
             if tokio::time::timeout(PLUGIN_DIAGNOSTIC_APPEND_TIMEOUT, append)

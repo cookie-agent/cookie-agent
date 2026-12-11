@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "children": [
+    {
+      "summary": {
+        "meta": {
+          "session_id": "01a263ac-4aa4-78d0-b4c2-965fbea50b38",
+          "origin": {
+            "type": "delegated",
+            "root_session_id": "01a263ac-49d6-7f11-8859-3d16c698bcf4",
+            "parent_session_id": "01a263ac-49d6-7f11-8859-3d16c698bcf4",
+            "parent_run_id": "01a263ac-49ea-71d3-a25d-f699c3828a5f",
+            "parent_tool_call_id": "01a263ac-4a93-7801-9ff7-901889e0596e",
+            "invocation_id": "a5af2db9-3330-876e-9bb4-76a717a5364a",
+            "depth": 1
+          },
+          "short_id": "worker_3f640ccd",
+          "cwd_identity": "/tmp/.tmpOYY7ZN",
+          "creation_selection": {
+            "agent": "worker",
+            "model": {
+              "model": "custom.test/group/model",
+              "variant": null
+            }
+          },
+          "runtime_revision": "sha256:ef25bf024d4a2636103c2f4d740efdcaecad8e53520f4eb7be79eb8498c66f85",
+          "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+          "model_revision": "sha256:0dc09f216958cc81d93468a24f01bef25d6abc766d79a5cd9c20c7cdaa8b1d96",
+          "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+          "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+          "manifest_revision": "sha256:c19f6b971d1a370797a3c135b85de8acba322ddb624444e0bc972ca5d54faec2",
+          "title": "Survey the module",
+          "title_updated_seq": 4,
+          "last_event_seq": 44,
+          "last_activity": "2026-12-11T05:56:08.600027076Z",
+          "last_agent_activity": "2026-12-11T05:56:05.520456137Z",
+          "status": "completed",
+          "skipped_events": []
+        },
+        "usage": {
+          "input_tokens": null,
+          "input_tokens_no_cache": null,
+          "input_tokens_cache_read": null,
+          "input_tokens_cache_write": null,
+          "output_tokens": null,
+          "output_tokens_text": null,
+          "output_tokens_reasoning": null
+        },
+        "usage_rollup": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "request_count": 3,
+          "cache_hit_rate": null,
+          "estimated_cost_usd": null,
+          "by_model": {
+            "custom.test/group/model": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "reasoning_tokens": 0,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "request_count": 3,
+              "cache_hit_rate": null,
+              "estimated_cost_usd": null
+            }
+          }
+        }
+      },
+      "terminal_runs": {
+        "01a263ac-4ac3-7153-ab08-5fb2f634cbd8": "completed",
+        "01a263ac-552d-7793-ae7c-436d5758ead0": "completed",
+        "01a263ac-5673-7583-9b0f-27302f738532": "completed"
+      }
+    },
+    {
+      "summary": {
+        "meta": {
+          "session_id": "01a263ac-4c15-7ef2-8e98-b2c5c33fada8",
+          "origin": {
+            "type": "delegated",
+            "root_session_id": "01a263ac-49d6-7f11-8859-3d16c698bcf4",
+            "parent_session_id": "01a263ac-49d6-7f11-8859-3d16c698bcf4",
+            "parent_run_id": "01a263ac-49ea-71d3-a25d-f699c3828a5f",
+            "parent_tool_call_id": "01a263ac-4bf9-7581-8a69-da349db3190c",
+            "invocation_id": "6dde05ba-ab95-1fde-e088-28e19a079d58",
+            "depth": 1
+          },
+          "short_id": "worker_6443cfc4",
+          "cwd_identity": "/tmp/.tmpOYY7ZN",
+          "creation_selection": {
+            "agent": "worker",
+            "model": {
+              "model": "custom.test/group/model",
+              "variant": null
+            }
+          },
+          "runtime_revision": "sha256:ef25bf024d4a2636103c2f4d740efdcaecad8e53520f4eb7be79eb8498c66f85",
+          "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+          "model_revision": "sha256:0dc09f216958cc81d93468a24f01bef25d6abc766d79a5cd9c20c7cdaa8b1d96",
+          "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+          "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+          "manifest_revision": "sha256:c19f6b971d1a370797a3c135b85de8acba322ddb624444e0bc972ca5d54faec2",
+          "title": "Write the report",
+          "title_updated_seq": 4,
+          "last_event_seq": 31,
+          "last_activity": "2026-12-11T05:56:08.774234533Z",
+          "last_agent_activity": "2026-12-11T05:56:05.91195902Z",
+          "status": "completed",
+          "skipped_events": []
+        },
+        "usage": {
+          "input_tokens": null,
+          "input_tokens_no_cache": null,
+          "input_tokens_cache_read": null,
+          "input_tokens_cache_write": null,
+          "output_tokens": null,
+          "output_tokens_text": null,
+          "output_tokens_reasoning": null
+        },
+        "usage_rollup": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "request_count": 2,
+          "cache_hit_rate": null,
+          "estimated_cost_usd": null,
+          "by_model": {
+            "custom.test/group/model": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "reasoning_tokens": 0,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "request_count": 2,
+              "cache_hit_rate": null,
+              "estimated_cost_usd": null
+            }
+          }
+        }
+      },
+      "terminal_runs": {
+        "01a263ac-4c41-74c0-b893-1d5f0ea6374b": "completed",
+        "01a263ac-5738-7633-9178-9c7c080f28dc": "completed"
+      }
+    }
+  ]
+}

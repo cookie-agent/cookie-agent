@@ -901,14 +901,12 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
 }
 
 fn golden_acp_session() -> SessionId {
-    "01a24fd9-eb6e-7c53-b816-2a16e1c4ac01".parse().unwrap()
+    "01a263ad-2608-7600-acdd-39b8fe8e66d9".parse().unwrap()
 }
 
 fn golden_acp_root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/history")
-        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
-        .join("acp")
+        .join("tests/fixtures/history/6/acp")
         .join(golden_acp_session().to_string())
         .join("events.jsonl")
 }

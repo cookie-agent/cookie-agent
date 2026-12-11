@@ -87,6 +87,23 @@ mod unix {
             Ok(renameat(&self.0, from, &self.0, to)?)
         }
 
+        pub(in crate::runtime::artifacts) fn sync_file(&self, name: &str) -> std::io::Result<()> {
+            let file = openat(
+                &self.0,
+                name,
+                OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            fs::File::from(file).sync_all()
+        }
+
+        pub(in crate::runtime::artifacts) fn sync(
+            &self,
+            _: &std::path::Path,
+        ) -> std::io::Result<()> {
+            self.0.sync_all()
+        }
+
         /// Removes `name`, reporting whether it existed.
         pub(in crate::runtime::artifacts) fn remove(&self, name: &str) -> std::io::Result<bool> {
             match unlinkat(&self.0, name, AtFlags::empty()) {
@@ -198,9 +215,22 @@ mod windows {
             from: &str,
             to: &str,
         ) -> std::io::Result<()> {
-            // A plain rename: unlike the secure store's replace, it does not
-            // flush the directory, and artifacts are not fsynced anyway.
+            // Publication syncs independently of the rename.
             fs::rename(self.0.join(from), self.0.join(to))
+        }
+
+        pub(in crate::runtime::artifacts) fn sync_file(&self, name: &str) -> std::io::Result<()> {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(self.0.join(name))?
+                .sync_all()
+        }
+
+        pub(in crate::runtime::artifacts) fn sync(
+            &self,
+            path: &std::path::Path,
+        ) -> std::io::Result<()> {
+            crate::events::fsync_directory(path).map_err(std::io::Error::other)
         }
 
         /// Removes `name`, reporting whether it existed.

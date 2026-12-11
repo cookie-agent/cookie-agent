@@ -189,7 +189,10 @@ enum SourceEnd {
     Machine(MachineEnd),
     /// An artifact of the tree; a folder's is sent as its `tar` stream,
     /// whose length is then used.
-    Artifact(ArtifactTransfer),
+    Artifact {
+        data: ArtifactTransfer,
+        _handoff: tokio::sync::OwnedRwLockReadGuard<()>,
+    },
 }
 
 pub(super) async fn prepare(
@@ -245,13 +248,17 @@ pub(super) async fn prepare(
             SourceEnd::Machine(end)
         }
         Source::Artifact(from) => {
+            let handoff = engine.inner.artifacts.hold(ctx.session).await;
             let artifact = engine
                 .transfer_artifact(ctx.session, from.artifact.clone(), from.stream.clone())
                 .await?;
             if let Some(error) = too_large(artifact.size) {
                 return Err(error);
             }
-            SourceEnd::Artifact(artifact)
+            SourceEnd::Artifact {
+                data: artifact,
+                _handoff: handoff,
+            }
         }
     };
     let prepared = destination_endpoint
@@ -269,7 +276,7 @@ pub(super) async fn prepare(
     };
     let source_kind = match &source {
         SourceEnd::Machine(end) => end.prepared.kind.unwrap_or(FsKind::File),
-        SourceEnd::Artifact(artifact) => artifact.kind(),
+        SourceEnd::Artifact { data: artifact, .. } => artifact.kind(),
     };
     // Refused before anyone is asked to approve it.
     match destination.prepared.kind {
@@ -310,7 +317,7 @@ pub(super) async fn prepare(
         SourceEnd::Machine(end) => {
             end.route.client.runtime_id() == destination.route.client.runtime_id()
         }
-        SourceEnd::Artifact(_) => false,
+        SourceEnd::Artifact { .. } => false,
     };
     let executor = TransferExecutor {
         engine,
@@ -414,7 +421,7 @@ impl TransferExecutor {
                     .await?;
                 Ok((chunk.data, chunk.summary))
             }
-            (SourceEnd::Artifact(artifact), _) => {
+            (SourceEnd::Artifact { data: artifact, .. }, _) => {
                 let size = artifact.size;
                 let length = MAX_FS_CHUNK_BYTES.min(size.saturating_sub(offset));
                 let (data, summary) = match &artifact.data {
@@ -493,7 +500,9 @@ impl TransferExecutor {
                     opened.size,
                 )
             }
-            SourceEnd::Artifact(artifact) => (None, artifact.kind(), Some(artifact.size)),
+            SourceEnd::Artifact { data: artifact, .. } => {
+                (None, artifact.kind(), Some(artifact.size))
+            }
         };
         if let (Some(limit), Some(size)) = (self.limit, size)
             && size > limit
@@ -595,7 +604,7 @@ impl PreparedExecutor for TransferExecutor {
         let to = self.destination.shown();
         let from = match &mut self.source {
             SourceEnd::Machine(end) => end.shown(),
-            SourceEnd::Artifact(artifact) => {
+            SourceEnd::Artifact { data: artifact, .. } => {
                 artifact
                     .spool_combined(&context.cancellation)
                     .await

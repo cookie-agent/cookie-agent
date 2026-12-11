@@ -2699,11 +2699,15 @@ async fn record_delegation(scenario: &Path) {
 
 // --- what a newer build adds ------------------------------------------------
 
-/// Rewrites every log of a copy of `scenario` as a newer build of the same
-/// history format could have written it: unknown members in envelopes,
-/// payloads, and tool results, a display block of an unknown kind, and a
-/// final record of an unknown type (`skippable` as given).
+/// Simulates an unindexed format-5 tree with additive event changes.
+/// Edit only copies; the owned open builds ownership over the modified logs.
 fn add_future_data(copy: &Path, skippable: bool) {
+    for root in scenario_roots(copy) {
+        cookie_agent_engine_store::session::strip_artifact_ownership_for_test(
+            &copy.join(root.to_string()),
+        )
+        .expect("strip ownership sidecars from the fixture copy");
+    }
     for entry in walkdir(copy) {
         if entry
             .file_name()
@@ -2716,6 +2720,7 @@ fn add_future_data(copy: &Path, skippable: bool) {
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .collect::<Vec<_>>();
+        lines[0]["payload"]["history_format"] = json!(5);
         for line in &mut lines {
             line["future_envelope"] = json!({"written_by": "a newer build"});
             line["payload"]["future_member"] = json!([1, "two"]);
@@ -2772,7 +2777,7 @@ fn walkdir(directory: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Golden trees as a newer build of their format could have written them
+/// The golden trees with additive events and fields in legacy logs still
 /// read as the recorded ones: unknown members are ignored, a display block of
 /// an unknown kind is not sent to clients, and an unknown record that says it
 /// is skippable is skipped. A fork copies every record as it was read,

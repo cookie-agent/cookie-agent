@@ -324,9 +324,10 @@ impl Engine {
             None => self.current_selection(session)?,
         };
         let content = params.content.clone();
-        let _input_artifacts = self.admit_input_media(session, &content).await?;
+        let input_artifacts = self.admit_input_media(session, &content).await?;
         let client_run_id = params.client_run_id.clone();
         self.on_actor(session, move |engine| {
+            let _input_artifacts = input_artifacts;
             let projection = engine.inner.store.get(session)?;
             if running_run_of(&projection).is_none() {
                 return Ok(None);

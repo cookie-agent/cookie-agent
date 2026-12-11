@@ -544,9 +544,13 @@ impl Engine {
         let shown = shown_body(&request, &parsed, inline);
         // The artifact stays out of a revert's collection until the message
         // naming it is accepted.
-        let publication = self.inner.artifacts.publication();
-        let _publishing = publication.read().await;
+        let publishing = self.inner.artifacts.hold(session).await;
         let artifact = if shown.wants_artifact() {
+            // Delivery can target a cold tree after daemon restart. Obtain
+            // writer authority before publishing bytes, not only when the
+            // producer's event is subsequently appended.
+            crate::blocking::off_worker(|| self.ensure_session_owned(session))
+                .map_err(|error| error.to_string())?;
             Some(self.store_webhook_artifact(session, &request.body)?)
         } else {
             None
@@ -587,6 +591,7 @@ impl Engine {
             .map_err(|error| error.to_string())?;
         let accepted = self
             .on_actor(session, move |engine| {
+                let _publishing = publishing;
                 engine.accept_producer_with_output_direct(
                     &authority,
                     ProducerSendParams {
@@ -616,7 +621,6 @@ impl Engine {
         let write = || -> std::io::Result<cookie_agent_protocol::ArtifactReference> {
             let mut file = artifacts.create_capture_file(session, &name)?;
             std::io::Write::write_all(&mut file, body)?;
-            file.sync_all()?;
             drop(file);
             let digest = format!("{:x}", sha2::Sha256::digest(body));
             artifacts.commit_capture(session, &name, &digest, body.len() as u64)

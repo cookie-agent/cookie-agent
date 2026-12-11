@@ -1,6 +1,6 @@
 # Artifact ownership and cleanup
 
-Status: approved and queued for implementation; not yet implemented. This supersedes the proposed scan-based upload expiry fix. The one-hour upload grace period and the memory system are unchanged.
+Status: implemented in [history format 6](history-format-6.md). This supersedes the proposed scan-based upload expiry fix. The one-hour upload grace period and the memory system are unchanged.
 
 ## The rule
 
@@ -26,3 +26,50 @@ Queue candidates for deletion so a restart can reclaim abandoned uploads even th
 - Two folders share a file: reverting one keeps the file; reverting the last owner makes it reclaimable. Cover named output streams, externalized log values and forks too.
 - Interrupt save, revert and migration at the persistence boundaries. Recovery must not double-count an edge or delete a referenced blob. Test a corrupt index: other trees continue, and deletion pauses for the affected tree.
 - Instrument artifact accounting after migration: **zero event-log records read for expiry, removal of owners during revert, or normal ownership recovery**. Measure append latency, sync count and index growth before switching deletion over.
+
+## What the store writes
+
+Each root, child and reviewer keeps a checksummed journal next to its events.
+When an event has artifact references, Cookie records enough information to
+finish the update after a crash: the event bytes, their offset, and which
+digests the event owns. A revert records a cut instead. The log change is
+synced before committing the ownership change. Recovery uses these operation
+records; it does not replay the conversation to reconstruct ownership. Events
+without artifact references do not add an ownership record, and streaming a
+tool's output does not write one per chunk.
+
+The journal stores the files reached by an owner's manifest along with the
+manifest itself. This makes cleanup independent of the old log, at the cost
+of recording that list again when another event owns the same folder. A
+textual reference may name a manifest before it exists; a separate bounded
+list tracks these cases. If Cookie cannot account for all of them, it pauses
+collection for that tree rather than deleting on a guess.
+
+The list of cleanup candidates survives restart. The daemon checks a page at
+a time and leaves a candidate in place while a durable owner or a live upload
+protects it. The last 64 finished background jobs also keep the output they
+advertise readable while it remains in the cache; eviction releases that
+hold. Active work can defer cleanup for its tree. This is not a general
+sweep of temporary files: a private upload interrupted before it ever acquired
+a digest is not an indexed blob. Backups still awaiting disposal can also
+delay cleanup; see [cutover and rollback](history-format-6.md#cutover-and-rollback)
+before upgrading a store shared by more than one daemon.
+
+## Cost measured on a disposable store
+
+On a Linux development build, four paired rounds of 128 appends compared
+this implementation with the previous store. An event with no artifact kept
+its single sync. An event referencing an already stored blob took four: redo
+intent, directory, log and owner journal. The median for a repeated digest
+went from 5.9 ms to 23.0 ms; for distinct digests it went from 7.6 ms to
+22.1 ms. Host load varied; the sync counts are more portable than the times.
+In a separate 256-append trace the permanent journal grew about 352 bytes
+per single-digest event. The replaceable redo record adds write traffic, not
+a second permanent copy of every event. These measurements do not include
+writing a new large artifact or a wide folder manifest.
+
+In a second fixture, cleanup covered 1,100 candidates with a 128-entry page.
+After a restart it removed an abandoned upload and kept the file owned by
+history. Cleanup and sealed ownership recovery read zero event-log bytes;
+they did read the ownership sidecars. These are accounting measurements,
+not a claim that serving, forking or reverting a transcript needs no history.

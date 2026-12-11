@@ -82,6 +82,11 @@ impl TreeDeletion<'_> {
             root_last_seq: _,
         } = self;
         let root_dir = store.tree_root_dir(root);
+        store
+            .artifact_cleanup
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .forget(root);
         // No handle may stay open inside the directory: Windows refuses to
         // rename a directory with an open file.
         {

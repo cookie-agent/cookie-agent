@@ -28,9 +28,11 @@ use crate::session::projection;
 /// Version 19: an approval response can also install a session rule. Neither
 /// change affects the folds of older golden logs, so the digest is unchanged.
 /// Version 20: the older-page bookmarks and their running header fold.
+/// Re-recorded for the new format-6 golden trees: earlier state files are
+/// already invalidated by the independent history-format stamp.
 const RECORDED_DIGEST: (u32, &str) = (
     20,
-    "a9596bd8a095c1ffbfe05850e660666d5b54536d2ec1d4dd39b4679dab74252f",
+    "0fcaeca660b054dbad4a7ae3108e6099b26b2300ada023350d03ecf88a1c9f46",
 );
 
 fn golden_root() -> PathBuf {
@@ -106,7 +108,12 @@ fn copy_of(log: &Path) -> (tempfile::TempDir, PathBuf) {
         &golden_root().join(&scenario).join(&root),
         &directory.path().join(&root),
     );
-    let copied = directory.path().join(&root).join(parts.as_path());
+    let copied_root = directory.path().join(&root);
+    // These tests corrupt, truncate and fork logs below the session-store
+    // layer to exercise the state cache, not the artifact ownership journal.
+    crate::session::strip_artifact_ownership_for_test(&copied_root)
+        .expect("strip ownership sidecars from the fixture copy");
+    let copied = copied_root.join(parts.as_path());
     (directory, copied)
 }
 

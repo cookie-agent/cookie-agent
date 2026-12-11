@@ -7,21 +7,18 @@
 //! began it. Finishing it checks the digest, recognizes the content, and
 //! publishes the blob under its digest with a lease of [`UPLOAD_LEASE`].
 //!
-//! **Leases and pins.** One lock, [`UploadState::leases`], guards three
-//! things: the leases, the pins admission takes on the artifacts an input
-//! names, and every deletion that could remove such an artifact (a lease
-//! sweep, and a revert's sweep). A blob that is leased or pinned is never
-//! deleted. Admission pins an input's artifacts and checks that they exist
-//! under that lock, and keeps the pins until the event that references them
-//! is in the log; a sweep deletes under the same lock only what no log of
-//! the tree references. So a sweep either ran first, and admission finds
-//! the artifact gone, or it runs after, and finds it pinned or referenced.
+//! Publication/admission holds the tree's read gate through the durable
+//! handoff. Collection takes the write gate without waiting, then the
+//! tree's upload lease lock, then the store mutation guard. Finishing an
+//! upload records a durable candidate before publishing, while holding the
+//! lease lock through installation of its one-hour lease. After restart,
+//! a candidate is still discoverable but its dead operation's lease is not.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs::File,
     io::{Read as _, Seek as _, SeekFrom, Write as _},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -42,6 +39,7 @@ use crate::runtime::{
 
 /// How long a finished upload no event references is kept.
 pub(crate) const UPLOAD_LEASE: Duration = Duration::from_secs(60 * 60);
+const LEASES_PER_PAGE: usize = 64;
 /// The most uploads one connection may have in progress. Each holds a
 /// temporary file, never its bytes in memory.
 pub const MAX_UPLOADS_PER_CONNECTION: usize = 8;
@@ -84,89 +82,123 @@ impl From<MediaError> for EngineError {
     }
 }
 
-/// The engine's uploads in progress and its leases.
+/// The engine's uploads in progress and its per-tree leases.
 #[derive(Debug, Default)]
 pub(crate) struct UploadState {
     in_progress: Mutex<HashMap<UploadId, InProgress>>,
-    pub(crate) leases: Mutex<Leases>,
+    leases: Mutex<LeaseRegistry>,
 }
 
-/// An upload in progress and the connection it belongs to. The connection
-/// is kept outside the upload's own lock, which a chunk holds while it
-/// writes.
+#[derive(Debug, Default)]
+struct LeaseRegistry {
+    roots: BTreeMap<SessionId, Arc<Mutex<Leases>>>,
+    scan_after: Option<SessionId>,
+}
+
+/// Immutable identity is outside the upload lock so deleting a tree need not
+/// wait on a chunk or a finisher while holding the store mutation guard.
 #[derive(Debug)]
 struct InProgress {
     connection: u64,
+    tree: SessionId,
     upload: Arc<Mutex<Upload>>,
 }
 
-/// One tree's artifact, by its tree's root and its digest.
-type TreeArtifact = (SessionId, String);
-
-/// Finished uploads not yet known to be referenced, and the artifacts
-/// admission holds while the input naming them is written.
 #[derive(Debug, Default)]
 pub(crate) struct Leases {
-    expiry: HashMap<TreeArtifact, Instant>,
-    pins: HashMap<TreeArtifact, usize>,
+    expiry: HashMap<String, Instant>,
+    deadlines: BTreeSet<(Instant, String)>,
 }
 
 impl UploadState {
-    /// Drops the uploads in progress into `tree` and the leases of its
-    /// finished uploads, for a tree that is being deleted. A chunk being
-    /// written finishes first; its upload then goes with its last handle.
-    pub(crate) fn forget_tree(&self, tree: SessionId) {
-        let uploads = self
-            .in_progress
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .iter()
-            .map(|(id, entry)| (id.clone(), Arc::clone(&entry.upload)))
-            .collect::<Vec<_>>();
-        let dropped = uploads
-            .into_iter()
-            .filter(|(_, upload)| {
-                upload
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .tree
-                    == tree
-            })
-            .map(|(id, _)| id)
-            .collect::<HashSet<_>>();
-        let removed = {
-            let mut in_progress = self
-                .in_progress
+    pub(crate) fn lease_state(&self, tree: SessionId) -> Arc<Mutex<Leases>> {
+        let mut states = self.leases.lock().unwrap_or_else(|p| p.into_inner());
+        Arc::clone(states.roots.entry(tree).or_default())
+    }
+
+    /// Removes an unused empty slot without allowing two locks for one tree.
+    pub(crate) fn prune_lease_state(&self, tree: SessionId, state: &Arc<Mutex<Leases>>) {
+        let mut states = self.leases.lock().unwrap_or_else(|p| p.into_inner());
+        if Arc::strong_count(state) == 2
+            && state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            dropped
-                .iter()
-                .filter_map(|id| in_progress.remove(id))
-                .collect::<Vec<_>>()
+                .unwrap_or_else(|p| p.into_inner())
+                .expiry
+                .is_empty()
+        {
+            states.roots.remove(&tree);
+        }
+    }
+
+    /// An owned digest can lose its candidate marker before its upload lease
+    /// expires. Age out such leases too, independently of disk discovery, in
+    /// bounded pages so an idle janitor pass need not visit every active tree.
+    fn expire_upload_leases(&self, now: Instant) {
+        use std::ops::Bound::{Excluded, Unbounded};
+
+        const LEASE_ROOTS_PER_PASS: usize = 64;
+        let page = {
+            let mut states = self.leases.lock().unwrap_or_else(|p| p.into_inner());
+            let after = states.scan_after.map_or(Unbounded, Excluded);
+            let page = states
+                .roots
+                .range((after, Unbounded))
+                .take(LEASE_ROOTS_PER_PASS)
+                .map(|(&tree, state)| (tree, Arc::clone(state)))
+                .collect::<Vec<_>>();
+            states.scan_after = page
+                .last()
+                .filter(|_| page.len() == LEASE_ROOTS_PER_PASS)
+                .map(|(tree, _)| *tree);
+            page
         };
-        drop(removed);
-        self.leases
+        for (tree, state) in page {
+            let Ok(mut leases) = state.try_lock() else {
+                continue;
+            };
+            leases.expire(now, LEASES_PER_PAGE);
+            drop(leases);
+            self.prune_lease_state(tree, &state);
+        }
+    }
+
+    /// Drops private upload handles before deleting a tree, while holding its
+    /// lease lock. A late finisher cannot republish into the deleted tree.
+    pub(crate) fn forget_uploads(&self, tree: SessionId) {
+        self.in_progress
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .expiry
-            .retain(|(of, _), _| *of != tree);
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|_, upload| upload.tree != tree);
     }
 }
 
 impl Leases {
-    /// The digests of `tree` no sweep may delete: leased or pinned.
-    pub(crate) fn held(&self, tree: SessionId) -> HashSet<String> {
-        self.expiry
-            .keys()
-            .chain(self.pins.keys())
-            .filter(|(of, _)| *of == tree)
-            .map(|(_, digest)| digest.clone())
-            .collect()
+    /// Call only after root deletion committed. A failed deletion must not
+    /// revoke the leases on a tree that still exists.
+    pub(crate) fn clear(&mut self) {
+        self.expiry.clear();
+        self.deadlines.clear();
     }
 
-    fn lease(&mut self, key: TreeArtifact, until: Instant) {
-        let expiry = self.expiry.entry(key).or_insert(until);
-        *expiry = (*expiry).max(until);
+    fn lease(&mut self, digest: String, until: Instant) {
+        if let Some(previous) = self.expiry.get(&digest).copied() {
+            if previous >= until {
+                return;
+            }
+            self.deadlines.remove(&(previous, digest.clone()));
+        }
+        self.expiry.insert(digest.clone(), until);
+        self.deadlines.insert((until, digest));
+    }
+
+    fn expire(&mut self, now: Instant, limit: usize) {
+        for _ in 0..limit {
+            if self.deadlines.first().is_none_or(|(when, _)| *when > now) {
+                break;
+            }
+            let (_, digest) = self.deadlines.pop_first().expect("the next lease was due");
+            self.expiry.remove(&digest);
+        }
     }
 }
 
@@ -192,36 +224,12 @@ impl Drop for Upload {
     }
 }
 
-/// Artifacts admission holds for an input until the event naming them is
-/// written; dropping it releases them.
+/// A tree's blobs stay put until admission has committed its event (or
+/// abandoned the request). This also holds any transitive manifest files
+/// and avoids a manifest traversal in admission merely to enumerate pins.
 #[must_use = "the artifacts are held only while the pin lives"]
 pub(crate) struct PinnedArtifacts {
-    inner: Weak<Inner>,
-    keys: Vec<TreeArtifact>,
-}
-
-impl Drop for PinnedArtifacts {
-    fn drop(&mut self) {
-        if self.keys.is_empty() {
-            return;
-        }
-        let Some(inner) = self.inner.upgrade() else {
-            return;
-        };
-        let mut leases = inner
-            .uploads
-            .leases
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for key in self.keys.drain(..) {
-            if let Some(count) = leases.pins.get_mut(&key) {
-                *count -= 1;
-                if *count == 0 {
-                    leases.pins.remove(&key);
-                }
-            }
-        }
-    }
+    _publication: tokio::sync::OwnedRwLockReadGuard<()>,
 }
 
 impl Engine {
@@ -286,46 +294,50 @@ impl Engine {
         self.inner.store.get(session)?;
         self.ensure_session_owned(session)?;
         let tree = self.inner.artifacts.tree_for(session);
-        let temporary = format!(".upload-{}.tmp", uuid::Uuid::now_v7());
-        let created = {
-            let temporary = temporary.clone();
-            let inner = Arc::clone(&self.inner);
-            blocking_io::run(move || {
-                // A session created in memory is published first: its tree's
-                // directory, where the store lives, exists only from then.
+        let publishing = self.inner.artifacts.hold(session).await;
+        let inner = Arc::clone(&self.inner);
+        let upload = blocking_io::run(move || {
+            let _publishing = publishing;
+            let namespace = inner.artifacts.namespace(tree);
+            let _namespace = namespace.lock().unwrap_or_else(|p| p.into_inner());
+            // Publish the root too when starting in a buffered child. The
+            // daemon must own the tree before any finished upload can lease it.
+            inner.store.persist_buffered_session(tree)?;
+            if tree != session {
                 inner.store.persist_buffered_session(session)?;
-                let store = inner.artifacts.write_store(session)?;
-                let file = store.create_upload_file(&temporary)?;
-                Ok::<_, EngineError>((store, file))
+            }
+            let store = inner.artifacts.write_store(tree)?;
+            let temporary = format!(".upload-{}.tmp", uuid::Uuid::now_v7());
+            let file = store.create_upload_file(&temporary)?;
+            Ok::<_, EngineError>(Upload {
+                tree,
+                store,
+                temporary,
+                file,
+                byte_length,
+                received: 0,
+                hasher: Sha256::new(),
+                filename,
+                kind,
+                published: false,
             })
-            .await
-            .map_err(|error| EngineError::ToolFailed(error.to_string()))?
-        };
-        let (store, file) = created?;
-        let upload = Upload {
-            tree,
-            store,
-            temporary,
-            file,
-            byte_length,
-            received: 0,
-            hasher: Sha256::new(),
-            filename,
-            kind,
-            published: false,
-        };
+        })
+        .await
+        .map_err(|error| EngineError::ToolFailed(error.to_string()))??;
+        // Do not register from the blocking closure: if the request is
+        // cancelled while that closure runs, the returned Upload drops and
+        // removes its temporary file without adding a connection entry.
         let mut in_progress = self
             .inner
             .uploads
             .in_progress
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(|p| p.into_inner());
         let held = in_progress
             .values()
             .filter(|held| held.connection == connection)
             .count();
         if held >= MAX_UPLOADS_PER_CONNECTION {
-            // Dropping `upload` removes its temporary file.
             return Err(MediaError::TooManyUploads {
                 max_uploads: MAX_UPLOADS_PER_CONNECTION,
             }
@@ -337,6 +349,7 @@ impl Engine {
             id.clone(),
             InProgress {
                 connection,
+                tree,
                 upload: Arc::new(Mutex::new(upload)),
             },
         );
@@ -358,7 +371,7 @@ impl Engine {
             ))
             .into());
         }
-        let upload = self.connection_upload(connection, upload)?;
+        let (_, upload) = self.connection_upload(connection, upload)?;
         blocking_io::run(move || {
             let mut upload = upload
                 .lock()
@@ -397,13 +410,17 @@ impl Engine {
         id: &UploadId,
         sha256: &str,
     ) -> Result<ArtifactUploadFinishResult, EngineError> {
-        let upload = self.connection_upload(connection, id)?;
+        let (tree, upload) = self.connection_upload(connection, id)?;
+        let publishing = self.inner.artifacts.publication(tree).read_owned().await;
         let expected = sha256.to_owned();
         let inner = Arc::clone(&self.inner);
         let id = id.clone();
-        blocking_io::run(move || finish(&inner, &upload, &id, &expected, Instant::now()))
-            .await
-            .map_err(|error| EngineError::ToolFailed(error.to_string()))?
+        blocking_io::run(move || {
+            let _publishing = publishing;
+            finish(&inner, &upload, &id, &expected, Instant::now())
+        })
+        .await
+        .map_err(|error| EngineError::ToolFailed(error.to_string()))?
     }
 
     /// Drops one of `connection`'s uploads in progress.
@@ -468,10 +485,12 @@ impl Engine {
             .into());
         }
         self.inner.store.get(session)?;
+        let hold = self.inner.artifacts.hold(session).await;
         let artifacts = Arc::clone(&self.inner.artifacts);
         let digest = sha256.to_owned();
         let wanted = path.map(str::to_owned);
         let read = blocking_io::run(move || {
+            let _hold = hold;
             let Some(store) = artifacts.read_store(session)? else {
                 return Ok(None);
             };
@@ -603,92 +622,123 @@ impl Engine {
         }
     }
 
-    /// Sweeps the finished uploads whose lease ended by `now` and that no
-    /// log of their tree references. A tree that is running, or a store
-    /// publishing a capture, keeps its leases until a later sweep.
-    pub(crate) fn sweep_upload_leases(&self, now: Instant) {
-        let mut leases = self
+    /// Finds persisted candidates without consulting session logs or residency.
+    /// A busy or uncertified tree does not prevent other trees from collecting.
+    /// This only collects content-addressed blobs, not private partial uploads
+    /// that never got far enough to have a digest candidate.
+    pub(crate) fn sweep_artifact_candidates(&self, now: Instant) {
+        const DISCOVERY_LIMIT: usize = 256;
+        self.inner.uploads.expire_upload_leases(now);
+        let roots = match self
             .inner
-            .uploads
-            .leases
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut due = HashMap::<SessionId, Vec<String>>::new();
-        for ((tree, digest), expiry) in &leases.expiry {
-            if *expiry <= now && !leases.pins.contains_key(&(*tree, digest.clone())) {
-                due.entry(*tree).or_default().push(digest.clone());
+            .store
+            .discover_artifact_candidate_roots(DISCOVERY_LIMIT)
+        {
+            Ok(roots) => roots,
+            Err(error) => {
+                eprintln!("artifact candidate discovery failed: {error}");
+                return;
             }
-        }
-        if due.is_empty() {
-            return;
-        }
-        let Ok(_publication) = self.inner.artifacts.publication().try_write_owned() else {
-            return;
         };
-        for (tree, digests) in due {
-            if let Err(crate::session::SessionError::Missing(_)) = self.inner.store.get(tree) {
-                // The tree is gone, and its store with it.
-                for digest in digests {
-                    leases.expiry.remove(&(tree, digest));
-                }
-                continue;
-            }
-            let live = match self.tree_artifact_references(tree) {
-                Ok(Some(live)) => live,
-                // The tree runs and may still add a reference: try later.
-                Ok(None) => continue,
-                Err(error) => {
-                    eprintln!("upload lease sweep of tree {tree} failed: {error}");
-                    continue;
-                }
-            };
-            let unreferenced = digests
-                .iter()
-                .filter(|digest| !live.contains(*digest))
-                .collect::<Vec<_>>();
-            if !unreferenced.is_empty() {
-                let removed = self
-                    .inner
-                    .artifacts
-                    .read_store(tree)
-                    .and_then(|store| match store {
-                        Some(store) => store.remove(unreferenced.iter().copied()).map(|_| ()),
-                        None => Ok(()),
-                    });
-                if let Err(error) = removed {
-                    eprintln!("upload lease sweep of tree {tree} failed: {error}");
-                    continue;
-                }
-            }
-            for digest in digests {
-                leases.expiry.remove(&(tree, digest));
-            }
+        for tree in roots {
+            self.reap_tree_artifacts(tree, now);
         }
     }
 
-    /// Pins every artifact `content` names in the store of `session`'s tree
-    /// and checks that it is there, so no sweep deletes it before the event
-    /// naming it is written; the pins last as long as the result.
+    pub(crate) fn reap_tree_artifacts(&self, tree: SessionId, now: Instant) {
+        self.reap_tree_artifacts_with_lease_limit(tree, now, 4096);
+    }
+
+    pub(in crate::runtime) fn reap_tree_artifacts_with_lease_limit(
+        &self,
+        tree: SessionId,
+        now: Instant,
+        lease_graph_limit: usize,
+    ) {
+        const REAP_LIMIT: usize = 64;
+        let Ok(_publication) = self.inner.artifacts.publication(tree).try_write_owned() else {
+            return;
+        };
+        let state = self.inner.uploads.lease_state(tree);
+        let Ok(mut leases) = state.try_lock() else {
+            return;
+        };
+        leases.expire(now, LEASES_PER_PAGE);
+        if leases.expiry.len() > lease_graph_limit {
+            return;
+        }
+        // A finished upload can itself be a manifest (even as a generic
+        // file). Keep its children for the lease as well. Fail closed when
+        // this bounded batch cannot establish the complete temporary set.
+        let mut held = self.inner.background.finished_artifacts(tree);
+        held.extend(leases.expiry.keys().cloned());
+        if !held.is_empty()
+            && let Err(error) = crate::events::expand_artifact_lease_manifests(
+                &self.inner.store.root_dir(tree).join(super::ARTIFACTS_DIR),
+                &mut held,
+                lease_graph_limit,
+            )
+        {
+            eprintln!("artifact collection of tree {tree} deferred by temporary owners: {error}");
+            return;
+        }
+        let cached = self.inner.artifacts.cached_tree_store(tree);
+        let mut invalidated = Vec::new();
+        let removed = self
+            .inner
+            .store
+            .reap_artifact_candidates(tree, REAP_LIMIT, |digest| {
+                if held.contains(digest) {
+                    return true;
+                }
+                if let Some(store) = &cached {
+                    store.evict(digest);
+                    invalidated.push(digest.to_owned());
+                }
+                false
+            });
+        if let Some(store) = cached {
+            for digest in invalidated {
+                store.evict(&digest);
+            }
+        }
+        drop(leases);
+        self.inner.uploads.prune_lease_state(tree, &state);
+        match removed {
+            Ok(_)
+            | Err(
+                crate::session::SessionError::Missing(_)
+                | crate::session::SessionError::SessionLocked(_)
+                | crate::session::SessionError::TreeBusy(_)
+                | crate::session::SessionError::TreeContended(_),
+            ) => {}
+            Err(error) => eprintln!("artifact collection of tree {tree} deferred: {error}"),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn pin_input_artifacts(
         &self,
         session: SessionId,
         artifacts: &[&ArtifactRef],
     ) -> Result<PinnedArtifacts, EngineError> {
-        let tree = self.inner.artifacts.tree_for(session);
-        let mut pinned = PinnedArtifacts {
-            inner: Arc::downgrade(&self.inner),
-            keys: Vec::new(),
-        };
+        let pin = self
+            .inner
+            .artifacts
+            .try_publication(self.inner.artifacts.tree_for(session))?;
+        self.check_input_artifacts(session, artifacts)?;
+        Ok(PinnedArtifacts { _publication: pin })
+    }
+
+    fn check_input_artifacts(
+        &self,
+        session: SessionId,
+        artifacts: &[&ArtifactRef],
+    ) -> Result<(), EngineError> {
         if artifacts.is_empty() {
-            return Ok(pinned);
+            return Ok(());
         }
         let store = self.inner.artifacts.read_store(session)?;
-        let mut leases = self
-            .inner
-            .uploads
-            .leases
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for artifact in artifacts {
             let stored = match &store {
                 Some(store) => store.holds(&artifact.sha256, artifact.byte_length)?,
@@ -701,11 +751,8 @@ impl Engine {
                 }
                 .into());
             }
-            let key = (tree, artifact.sha256.clone());
-            *leases.pins.entry(key.clone()).or_default() += 1;
-            pinned.keys.push(key);
         }
-        Ok(pinned)
+        Ok(())
     }
 
     /// Admits the file parts of `content`, an input to a run (section
@@ -728,7 +775,10 @@ impl Engine {
                 .validate()
                 .map_err(|error| MediaError::InvalidRequest(error.to_string()))?;
         }
-        let pinned = self.pin_input_artifacts(session, &files)?;
+        let pinned = PinnedArtifacts {
+            _publication: self.inner.artifacts.hold(session).await,
+        };
+        self.check_input_artifacts(session, &files)?;
         let artifacts = Arc::clone(&self.inner.artifacts);
         let owned = files.into_iter().cloned().collect::<Vec<_>>();
         blocking_io::run(move || {
@@ -751,7 +801,8 @@ impl Engine {
         sha256: &str,
         now: Instant,
     ) -> Result<ArtifactUploadFinishResult, EngineError> {
-        let upload = self.connection_upload(connection, id)?;
+        let (tree, upload) = self.connection_upload(connection, id)?;
+        let _publishing = self.inner.artifacts.try_publication(tree)?;
         finish(&self.inner, &upload, id, sha256, now)
     }
 
@@ -759,7 +810,7 @@ impl Engine {
         &self,
         connection: u64,
         id: &UploadId,
-    ) -> Result<Arc<Mutex<Upload>>, EngineError> {
+    ) -> Result<(SessionId, Arc<Mutex<Upload>>), EngineError> {
         self.inner
             .uploads
             .in_progress
@@ -767,7 +818,7 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(id)
             .filter(|held| held.connection == connection)
-            .map(|held| Arc::clone(&held.upload))
+            .map(|held| (held.tree, Arc::clone(&held.upload)))
             .ok_or_else(|| MediaError::UploadNotFound.into())
     }
 }
@@ -792,12 +843,16 @@ fn finish(
     }
     // From here the upload ends whatever happens: refused content is not
     // retried, and stored content is no longer in progress.
-    inner
+    if inner
         .uploads
         .in_progress
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(id);
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(id)
+        .is_none()
+    {
+        return Err(MediaError::UploadNotFound.into());
+    }
     let digest = format!("{:x}", upload.hasher.clone().finalize());
     if digest != expected {
         return Err(MediaError::DigestMismatch { actual: digest }.into());
@@ -850,18 +905,17 @@ fn finish(
     })?;
     drop(bytes);
     {
-        // Publishing under the lease lock: a sweep of an earlier lease of
-        // the same content cannot delete what this publishes.
-        let mut leases = inner
-            .uploads
-            .leases
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Queue before even a deduplicated publication. If queuing fails the
+        // upload never becomes a finished lease, and a crash after this point
+        // leaves a candidate for the next daemon.
+        let state = inner.uploads.lease_state(upload.tree);
+        let mut leases = state.lock().unwrap_or_else(|p| p.into_inner());
+        inner.store.queue_artifact_candidate(upload.tree, &digest)?;
         upload
             .store
-            .commit_capture(&upload.temporary, &digest, upload.byte_length)?;
+            .commit_capture(&upload.temporary, &digest, upload.byte_length, true)?;
         upload.published = true;
-        leases.lease((upload.tree, digest.clone()), now + UPLOAD_LEASE);
+        leases.lease(digest.clone(), now + UPLOAD_LEASE);
     }
     Ok(ArtifactUploadFinishResult {
         artifact: ArtifactRef {

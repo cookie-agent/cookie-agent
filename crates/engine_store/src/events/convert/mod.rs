@@ -61,6 +61,7 @@ mod v1_to_v2;
 mod v2_to_v3;
 mod v3_to_v4;
 mod v4_to_v5;
+mod v5_to_v6;
 
 /// Format 4's change to a record of an older format: its permission rules
 /// under their new action names, for readers of recorded snapshots.
@@ -154,6 +155,10 @@ const CONVERTERS: &[Converter] = &[
     Converter {
         from: 4,
         convert: v4_to_v5::convert,
+    },
+    Converter {
+        from: 5,
+        convert: v5_to_v6::convert,
     },
 ];
 

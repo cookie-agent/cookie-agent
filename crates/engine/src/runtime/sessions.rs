@@ -765,6 +765,7 @@ impl Engine {
                 .retain(|session, _| !deleted.contains(session));
         }
         self.kill_deleted_background_jobs(deleted);
+        self.inner.background.forget_finished_sessions(deleted);
         forget(&self.inner.sessions.actors, deleted);
         forget(&self.inner.sessions.producers, deleted);
         forget(&self.inner.skills_runtime.grants, deleted);
@@ -908,7 +909,7 @@ impl Engine {
             }
         }
         let session = session_id;
-        let (result, dropped) = self
+        let (result, acp_removed) = self
             .on_actor_async(session, move |engine| async move {
                 if !engine.reserve_compaction(session) {
                     return Err(EngineError::SessionRunning(session));
@@ -944,23 +945,6 @@ impl Engine {
                         crate::runtime::acp::lifecycle::AcpSessions::read(&projection.log, cut)?;
                     let acp_detached = acp_sessions.revert_detached();
                     let acp_removed = acp_sessions.revert_removed();
-                    // What the cut events and deleted children referenced is all a
-                    // revert can orphan; the sweep below keeps what is still used.
-                    let mut dropped = HashSet::new();
-                    crate::runtime::artifacts::artifact_references_in_log(
-                        &projection.log,
-                        cut + 1..,
-                        &mut dropped,
-                    )?;
-                    for child in &deleted {
-                        if let Ok(child) = engine.inner.store.get(*child) {
-                            crate::runtime::artifacts::artifact_references_in_log(
-                                &child.log,
-                                ..,
-                                &mut dropped,
-                            )?;
-                        }
-                    }
                     engine.inner.store.truncate(session, cut)?;
                     // A failed first review's turn may hold what the cut removed.
                     engine.forget_reviews(&HashSet::from([session]));
@@ -1001,91 +985,31 @@ impl Engine {
                             session: engine.inner.store.get(session)?.metadata(),
                             instructions_override,
                         },
-                        (dropped, acp_removed),
+                        acp_removed,
                     ))
                 })();
                 engine.release_compaction_direct(session).await;
                 result
             })
             .await?;
-        let (dropped, acp_removed) = dropped;
         if !acp_removed.is_empty() {
             let engine = self.clone();
             tokio::spawn(async move {
                 engine.delete_acp_sessions(session, acp_removed).await;
             });
         }
-        self.collect_reverted_artifacts(session, dropped).await;
+        let root = self.inner.artifacts.tree_for(session);
+        let engine = self.clone();
+        if let Err(error) = super::blocking_io::run(move || {
+            engine.reap_tree_artifacts(root, std::time::Instant::now());
+        })
+        .await
+        {
+            eprintln!("artifact collection after revert failed: {error}");
+        }
         Ok(result)
     }
 
-    /// Deletes the artifacts only the reverted events referenced, off the async
-    /// workers. A failure leaves orphans behind, never a broken session.
-    ///
-    /// An upload still leased, or an artifact an input being admitted holds,
-    /// is kept: the lease lock is held throughout, so neither can change
-    /// while the sweep decides (see [`super::artifacts::uploads`]).
-    async fn collect_reverted_artifacts(&self, session: SessionId, dropped: HashSet<String>) {
-        if dropped.is_empty() {
-            return;
-        }
-        let engine = self.clone();
-        let collected = super::blocking_io::run(move || {
-            let leases = engine
-                .inner
-                .uploads
-                .leases
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let held = leases.held(engine.inner.artifacts.tree_for(session));
-            let dropped = dropped.difference(&held).cloned().collect();
-            engine
-                .inner
-                .artifacts
-                .collect_reverted(session, dropped, || {
-                    engine.tree_artifact_references(session)
-                })
-        })
-        .await;
-        match collected {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => eprintln!("artifact collection after revert failed: {error}"),
-            Err(error) => eprintln!("artifact collection after revert failed: {error}"),
-        }
-    }
-
-    /// Every artifact reference the logs of `session`'s tree hold, or `None`
-    /// while a session of the tree runs and may still add one.
-    pub(super) fn tree_artifact_references(
-        &self,
-        session: SessionId,
-    ) -> std::io::Result<Option<HashSet<String>>> {
-        let store = &self.inner.store;
-        let projection = store.get(session).map_err(std::io::Error::other)?;
-        let root = root_id(&projection.meta.origin, session);
-        let children = store.tree_child_ids(root).map_err(std::io::Error::other)?;
-        // All logs placed in the tree share its blob directory. Even a child
-        // with a missing parent can keep a blob reachable.
-        let members = std::iter::once(root).chain(children.into_values().flatten());
-        let mut seen = HashSet::new();
-        let mut references = HashSet::new();
-        for id in members.filter(|id| seen.insert(*id)) {
-            let projection = match store.get(id) {
-                Ok(projection) => projection,
-                Err(SessionError::Missing(_)) => continue,
-                Err(error) => return Err(std::io::Error::other(error)),
-            };
-            if projection.status == SessionStatus::Running {
-                return Ok(None);
-            }
-            crate::runtime::artifacts::artifact_references_in_log(
-                &projection.log,
-                ..,
-                &mut references,
-            )?;
-        }
-        Ok(Some(references))
-    }
     /// Forks `session_id` through `through_seq`. A retry with the same
     /// `client_fork_id` returns the fork the first request made, for as long
     /// as this engine runs; reusing the key for another fork is
@@ -1114,6 +1038,28 @@ impl Engine {
                 Err(EngineError::ForkIdempotencyConflict)
             };
         }
+        let store = &self.inner.store;
+        let foreign_source =
+            if store.root_of(session_id)? == session_id && !store.holds_tree(session_id) {
+                let path = store
+                    .resolve_dir(session_id)?
+                    .join(crate::session::EVENTS_FILE);
+                let before = ForeignForkStamp::read(&path)?;
+                Some((path, before))
+            } else {
+                None
+            };
+        let check_source = || -> std::io::Result<()> {
+            if let Some((path, before)) = &foreign_source
+                && ForeignForkStamp::read(path)? != *before
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "the source session changed during the fork; retry",
+                ));
+            }
+            Ok(())
+        };
         let requested_through_seq = through_seq;
         // A fork to just before a message leaves out the run that message
         // starts, as a revert there does.
@@ -1182,27 +1128,34 @@ impl Engine {
         // A fork into a new tree takes the artifacts its history references
         // along, so it never resolves anything in the tree it came from
         // (tree-local D2).
-        let mut referenced = HashSet::new();
-        crate::runtime::artifacts::artifact_references_in_log(
-            &*self.inner.store.log(session_id)?,
-            ..=through_seq,
-            &mut referenced,
-        )?;
-        let forked = self.inner.store.fork_with(
-            session_id,
-            through_seq,
-            origin,
-            crate::session::ForkHooks {
-                prepare_tree: &|tree| {
-                    self.inner.artifacts.link_into(
-                        session_id,
-                        &tree.join(crate::runtime::artifacts::ARTIFACTS_DIR),
-                        &referenced,
-                    )
+        let forked = {
+            let _publishing = self.inner.artifacts.hold(session_id).await;
+            self.inner.store.fork_with(
+                session_id,
+                through_seq,
+                origin,
+                crate::session::ForkHooks {
+                    prepare_tree: &|tree, referenced| {
+                        check_source()?;
+                        self.inner.artifacts.link_into(
+                            session_id,
+                            &tree.join(crate::runtime::artifacts::ARTIFACTS_DIR),
+                            referenced,
+                        )?;
+                        #[cfg(test)]
+                        self.inner
+                            .artifacts
+                            .io_test_hook()
+                            .run("fork_linked", &session_id.to_string())?;
+                        // The staged hard links are independent now. Until
+                        // they were in place a foreign daemon could have
+                        // truncated the source and collected the cut blobs.
+                        check_source()
+                    },
+                    acp_detached: &crate::runtime::acp::lifecycle::fork_detached,
                 },
-                acp_detached: &crate::runtime::acp::lifecycle::fork_detached,
-            },
-        )?;
+            )?
+        };
         // An ACP agent whose fork takes no fork point forks now, while its
         // conversation still ends at the fork point; when it cannot, the
         // fork is undone and refused.
@@ -1404,6 +1357,41 @@ impl Engine {
     }
 }
 
+/// A read-only root can be forked without taking its writer lock. Refuse a
+/// snapshot when another daemon changes the source log before the fork has
+/// its own links. This uses only metadata, never another history read.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct ForeignForkStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    file: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: std::time::SystemTime,
+}
+
+impl ForeignForkStamp {
+    fn read(path: &std::path::Path) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        let metadata = std::fs::metadata(path)?;
+        Ok(Self {
+            len: metadata.len(),
+            modified: metadata.modified()?,
+            #[cfg(unix)]
+            file: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+            #[cfg(windows)]
+            created: metadata.created()?,
+        })
+    }
+}
+
 /// Where a revert or a fork through `through_seq` cuts the log. A run the
 /// cut would leave holding nothing but its start goes too: cutting to just
 /// before a message targets the event before it, which is usually that
@@ -1536,102 +1524,6 @@ mod tests {
             .to_string();
         assert!(made.ends_with(&format!(" · {suffix}")), "{made}");
         assert!(made.len() <= cookie_agent_protocol::SessionTitle::MAX_BYTES);
-    }
-
-    #[test]
-    fn artifact_tree_walk_refuses_an_unreadable_subagents_listing() {
-        use crate::runtime::tests::support::custom_fixture;
-
-        let (fixture, selection) = custom_fixture();
-        let engine = &fixture.engine;
-        let root = engine.create_session(selection).unwrap().session_id;
-        let store = &engine.inner.store;
-        store.persist_buffered_session(root).expect("publish root");
-        assert_eq!(
-            engine.tree_artifact_references(root).unwrap(),
-            Some(HashSet::new())
-        );
-
-        let subagents = store.resolve_dir(root).unwrap().join("subagents");
-        std::fs::write(&subagents, b"not a directory").expect("obstruct subagents listing");
-        assert!(
-            engine.tree_artifact_references(root).is_err(),
-            "failed enumeration must not make the tree appear empty to cleanup"
-        );
-    }
-
-    #[test]
-    fn artifact_tree_walk_keeps_sibling_references_and_defers_for_live_members() {
-        use crate::runtime::tests::support::{
-            create_buffered_delegated_child, create_buffered_delegated_descendant, custom_fixture,
-        };
-        use cookie_agent_protocol::{ClientRunId, EventPayload, RunId};
-
-        let (fixture, selection) = custom_fixture();
-        let engine = &fixture.engine;
-        let root = engine.create_session(selection.clone()).unwrap().session_id;
-        let child = create_buffered_delegated_child(engine, root);
-        let sibling = create_buffered_delegated_child(engine, root);
-        let nested = create_buffered_delegated_descendant(engine, root, sibling, 2);
-        let (reference, digest) = engine
-            .inner
-            .artifacts
-            .retain(nested, b"sibling output")
-            .unwrap();
-        let origin = EventOrigin::new("engine:test").unwrap();
-        engine
-            .append_direct(
-                nested,
-                None,
-                origin.clone(),
-                EventPayload::ProducerMessageAccepted {
-                    message_id: cookie_agent_protocol::ProducerMessageId::new_v7(),
-                    producer_owner: cookie_agent_protocol::ProducerOwner::Tool {
-                        tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
-                    },
-                    mode: cookie_agent_protocol::ProducerDeliveryMode::Steer,
-                    idempotency_key: cookie_agent_protocol::ProducerIdempotencyKey::new("job")
-                        .unwrap(),
-                    description: cookie_agent_protocol::SafeDisplayText::new("Background job")
-                        .unwrap(),
-                    body: reference.uri.into(),
-                    reminder: None,
-                    agent_hop: None,
-                    retained_output: None,
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            engine.tree_artifact_references(child).unwrap(),
-            Some(HashSet::from([digest]))
-        );
-
-        let live = create_buffered_delegated_descendant(engine, root, sibling, 2);
-        let projection = engine.inner.store.get(live).unwrap();
-        let EventPayload::SessionCreated {
-            creation_agent,
-            revisions,
-            ..
-        } = projection.log.events()[0].payload.clone()
-        else {
-            panic!("expected creation record");
-        };
-        engine
-            .append_direct(
-                live,
-                Some(RunId::new_v7()),
-                origin,
-                EventPayload::RunStarted {
-                    client_run_id: ClientRunId::new("live").unwrap(),
-                    selection,
-                    agent: creation_agent,
-                    revisions: Some(revisions),
-                    internal_agents: crate::test_support::internal_agent_definitions(),
-                    input_through_seq: 1,
-                },
-            )
-            .unwrap();
-        assert_eq!(engine.tree_artifact_references(child).unwrap(), None);
     }
 
     #[test]

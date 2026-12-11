@@ -598,8 +598,13 @@ async fn uploads_in_progress_belong_to_their_connection_and_end_with_it() {
 #[tokio::test]
 async fn a_lease_sweep_never_takes_an_upload_an_input_holds_or_references() {
     let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
-    let session = fixture.engine.create_session(selection).unwrap();
+    let session = fixture.engine.create_session(selection.clone()).unwrap();
+    let other = fixture.engine.create_session(selection).unwrap().session_id;
     let engine = &fixture.engine;
+    let unrelated = upload(&fixture, other, &png(2, 2, 96), "unrelated.png")
+        .await
+        .artifact;
+    let unrelated_path = engine.inner.artifacts.blob_path(other, &unrelated.sha256);
     let bytes = png(4, 4, 64);
     let id = engine
         .begin_upload(CONNECTION, session.session_id, bytes.len() as u64, None)
@@ -621,18 +626,26 @@ async fn a_lease_sweep_never_takes_an_upload_an_input_holds_or_references() {
     let expired = uploaded + UPLOAD_LEASE + Duration::from_secs(1);
 
     // Within its lease the upload stays.
-    engine.sweep_upload_leases(uploaded + UPLOAD_LEASE - Duration::from_secs(1));
+    engine.reap_tree_artifacts(
+        session.session_id,
+        uploaded + UPLOAD_LEASE - Duration::from_secs(1),
+    );
     assert!(path.is_file());
     // An input being admitted holds it past its lease: the sweep that would
     // race the submit leaves it alone.
     let pinned = engine
         .pin_input_artifacts(session.session_id, &[&artifact])
         .unwrap();
-    engine.sweep_upload_leases(expired);
+    engine.reap_tree_artifacts(session.session_id, expired);
     assert!(path.is_file(), "a pinned upload survives the sweep");
+    engine.reap_tree_artifacts(other, expired);
+    assert!(
+        !unrelated_path.exists(),
+        "a pin in another tree does not defer collection"
+    );
     // Had the submit failed, the next sweep takes it.
     drop(pinned);
-    engine.sweep_upload_leases(expired);
+    engine.reap_tree_artifacts(session.session_id, expired);
     assert!(
         !path.exists(),
         "an unreferenced upload goes after its lease"
@@ -675,9 +688,376 @@ async fn a_lease_sweep_never_takes_an_upload_an_input_holds_or_references() {
         )
         .await
         .unwrap();
-    engine.sweep_upload_leases(expired);
+    engine.reap_tree_artifacts(session.session_id, expired);
     assert!(path.is_file(), "a referenced upload is durable");
     fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn artifact_candidates_survive_restart_without_loading_tree() {
+    let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
+    let root = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let abandoned = upload(&fixture, root, &png(4, 4, 64), "abandoned.png")
+        .await
+        .artifact;
+    let queued = upload(&fixture, root, &png(4, 4, 96), "queued.png")
+        .await
+        .artifact;
+    fixture
+        .engine
+        .append(
+            root,
+            None,
+            origin(),
+            EventPayload::UserInputQueued {
+                content: with_file("after restart", &queued),
+                selection,
+                client_run_id: ClientRunId::new("queued-across-restart").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+    let abandoned_path = fixture
+        .engine
+        .inner
+        .artifacts
+        .blob_path(root, &abandoned.sha256);
+    let queued_path = fixture
+        .engine
+        .inner
+        .artifacts
+        .blob_path(root, &queued.sha256);
+    fixture.engine.shutdown().await;
+
+    let reopened = reopen_engine(&fixture);
+    assert!(!reopened.inner.store.is_resident(root));
+    assert!(!reopened.inner.store.is_tree_loaded(root));
+    assert!(abandoned_path.is_file());
+    // One small fixture fits within the janitor's discovery and GC budgets.
+    if std::env::var_os("COOKIE_AGENT_RC_TRACE").is_some() {
+        eprintln!(
+            "RC_BEGIN engine_janitor {}",
+            fixture._directory.path().display()
+        );
+    }
+    reopened.sweep_artifact_candidates(Instant::now());
+    if std::env::var_os("COOKIE_AGENT_RC_TRACE").is_some() {
+        eprintln!("RC_END engine_janitor");
+    }
+    assert!(
+        !abandoned_path.exists(),
+        "the restart discovered an abandoned upload"
+    );
+    assert!(
+        queued_path.is_file(),
+        "a persisted queue entry is a durable owner"
+    );
+    assert!(!reopened.inner.store.is_resident(root));
+    assert!(!reopened.inner.store.is_tree_loaded(root));
+    reopened.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancelling_an_append_caller_does_not_drop_its_mailbox_handoff() {
+    let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection.clone()).unwrap().session_id;
+    let live = upload(&fixture, root, &png(4, 4, 64), "queued.png")
+        .await
+        .artifact;
+    let abandoned = upload(&fixture, root, &png(4, 4, 96), "abandoned.png")
+        .await
+        .artifact;
+    let (blocked, waiting) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel();
+    let pausing = engine.clone();
+    let blocker = tokio::spawn(async move {
+        pausing
+            .on_actor_async(root, move |_| async move {
+                blocked.send(()).unwrap();
+                resume.await.unwrap();
+                Ok(())
+            })
+            .await
+            .unwrap();
+    });
+    waiting.await.unwrap();
+
+    let client_run_id = ClientRunId::new("append-caller-cancelled").unwrap();
+    let mut append = Box::pin(engine.append(
+        root,
+        None,
+        origin(),
+        EventPayload::UserInputQueued {
+            content: with_file("queued", &live),
+            selection,
+            client_run_id: client_run_id.clone(),
+        },
+    ));
+    // The idle mailbox can accept the command, but the blocked actor cannot
+    // reply. Drop the future just as a disconnected caller would.
+    assert!(futures_util::poll!(append.as_mut()).is_pending());
+    drop(append);
+    let expired = Instant::now() + UPLOAD_LEASE;
+    engine.reap_tree_artifacts(root, expired);
+    let has = |artifact: &ArtifactRef| {
+        engine
+            .inner
+            .artifacts
+            .blob_path(root, &artifact.sha256)
+            .is_file()
+    };
+    assert!(
+        has(&live) && has(&abandoned),
+        "the mailbox command still holds its tree"
+    );
+
+    release.send(()).unwrap();
+    blocker.await.unwrap();
+    engine
+        .on_actor_unreconciled(root, |_| Ok(()))
+        .await
+        .unwrap();
+    assert!(
+        engine
+            .inner
+            .store
+            .log(root)
+            .unwrap()
+            .state()
+            .queue()
+            .entries()
+            .iter()
+            .any(|entry| entry.client_run_id == client_run_id),
+        "the cancelled caller's command committed"
+    );
+    engine.reap_tree_artifacts(root, expired);
+    assert!(has(&live), "the durable owner keeps the former upload");
+    assert!(
+        !has(&abandoned),
+        "the mailbox's hold ended when its command committed"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_precedes_upload_publication_and_tree_delete_serializes_with_finish() {
+    use std::sync::{Arc, Mutex};
+
+    let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection.clone()).unwrap().session_id;
+    let other = engine.create_session(selection).unwrap().session_id;
+    let abandoned = upload(&fixture, other, &png(4, 4, 96), "other.png")
+        .await
+        .artifact;
+    let bytes = png(4, 4, 64);
+    let sha256 = digest(&bytes);
+    let id = engine
+        .begin_upload(CONNECTION, root, bytes.len() as u64, None)
+        .await
+        .unwrap();
+    engine
+        .upload_chunk(CONNECTION, &id, 0, bytes)
+        .await
+        .unwrap();
+    let blob = engine.inner.artifacts.blob_path(root, &sha256);
+    let tree = engine.inner.store.root_dir(root);
+    let tip = engine.session_meta(root).unwrap().last_event_seq;
+    let (publishing, in_publish) = tokio::sync::oneshot::channel();
+    let (deleting, in_delete) = tokio::sync::oneshot::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let hooks = Mutex::new((Some(publishing), Some(deleting), resume));
+    engine
+        .inner
+        .artifacts
+        .io_test_hook()
+        .set(Arc::new(move |operation, _| {
+            match operation {
+                "capture_finalize" => {
+                    let (reached, resume) = {
+                        let mut hooks = hooks.lock().unwrap();
+                        // Move the receiver out so the deletion hook need not wait
+                        // while the publisher still owns the lease lock.
+                        let (_, unused) = std::sync::mpsc::channel();
+                        (hooks.0.take(), std::mem::replace(&mut hooks.2, unused))
+                    };
+                    let _ = reached.unwrap().send(());
+                    resume.recv().unwrap();
+                }
+                "before_delete_leases" => {
+                    let _ = hooks.lock().unwrap().1.take().unwrap().send(());
+                }
+                _ => {}
+            }
+            Ok(())
+        }));
+    let publisher = engine.clone();
+    let finishing =
+        tokio::spawn(async move { publisher.finish_upload(CONNECTION, &id, &sha256).await });
+    tokio::time::timeout(Duration::from_secs(10), in_publish)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!blob.exists(), "finish is gated just before publishing");
+    assert!(
+        engine
+            .inner
+            .store
+            .discover_artifact_candidate_roots(256)
+            .unwrap()
+            .contains(&root),
+        "the candidate is already durable"
+    );
+    let deleter = engine.clone();
+    let deleting = tokio::spawn(async move { deleter.delete_session(root, tip).await });
+    tokio::time::timeout(Duration::from_secs(10), in_delete)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(tree.is_dir(), "delete must wait for the lease handoff");
+    let expiry = Instant::now() + UPLOAD_LEASE;
+    engine.sweep_artifact_candidates(expiry);
+    assert!(
+        !engine
+            .inner
+            .artifacts
+            .blob_path(other, &abandoned.sha256)
+            .exists(),
+        "the unrelated tree still collects"
+    );
+    release.send(()).unwrap();
+    finishing.await.unwrap().unwrap();
+    assert_eq!(deleting.await.unwrap().unwrap(), [root]);
+    assert!(
+        !tree.exists(),
+        "the late publication did not recreate a deleted tree"
+    );
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_leased_folder_holds_transitive_entries_and_an_incomplete_walk_defers_reaping() {
+    let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection).unwrap().session_id;
+    engine.inner.store.persist_buffered_session(root).unwrap();
+    let router = &engine.inner.artifacts;
+    let content = b"one leaf";
+    let (_, leaf) = router.retain(root, content).unwrap();
+    let (_, unrelated) = router.retain(root, b"unrelated").unwrap();
+    let manifest = |file: &str, sha256: String, bytes: usize| {
+        cookie_agent_protocol::FolderManifest::new(
+            file.into(),
+            vec![cookie_agent_protocol::FolderEntry {
+                path: file.into(),
+                sha256,
+                byte_length: bytes as u64,
+                media_type: "application/octet-stream".into(),
+            }],
+        )
+        .unwrap()
+        .to_canonical_json()
+    };
+    let inner = manifest("leaf", leaf.clone(), content.len());
+    let (_, nested) = router.retain(root, &inner).unwrap();
+    let outer = manifest("nested", nested.clone(), inner.len());
+    let id = engine
+        .begin_upload_of_kind(
+            CONNECTION,
+            root,
+            outer.len() as u64,
+            None,
+            cookie_agent_protocol::UploadKind::File,
+        )
+        .await
+        .unwrap();
+    let outer_digest = digest(&outer);
+    engine
+        .upload_chunk(CONNECTION, &id, 0, outer)
+        .await
+        .unwrap();
+    let uploaded = Instant::now();
+    engine
+        .finish_upload_at(CONNECTION, &id, &outer_digest, uploaded)
+        .unwrap();
+    engine.reap_tree_artifacts_with_lease_limit(root, uploaded, 2);
+    let has = |digest: &str| router.blob_path(root, digest).is_file();
+    assert!(
+        has(&unrelated),
+        "the incomplete lease walk did not authorize any unlink"
+    );
+    engine.reap_tree_artifacts(root, uploaded);
+    assert!(!has(&unrelated));
+    assert!(has(&leaf) && has(&nested) && has(&outer_digest));
+    engine.reap_tree_artifacts(root, uploaded + UPLOAD_LEASE);
+    assert!(!has(&leaf) && !has(&nested) && !has(&outer_digest));
+    engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn identical_tool_and_upload_bytes_keep_their_owner_in_both_orders() {
+    let (fixture, selection) = media_fixture("http://127.0.0.1:9/v1", IMAGE_CAPABILITIES);
+    let engine = &fixture.engine;
+    for upload_first in [false, true] {
+        let root = engine.create_session(selection.clone()).unwrap().session_id;
+        let bytes = png(4, 4, 64);
+        engine.inner.store.persist_buffered_session(root).unwrap();
+        if upload_first {
+            upload(&fixture, root, &bytes, "same.png").await;
+        }
+        let (reference, owned_digest) = engine.inner.artifacts.retain(root, &bytes).unwrap();
+        // Seed the persisted tool report itself; the producer actor would
+        // wake a model run and correctly defer reaping while that run lives.
+        engine
+            .inner
+            .store
+            .append(
+                root,
+                None,
+                origin(),
+                EventPayload::ProducerMessageAccepted {
+                    message_id: cookie_agent_protocol::ProducerMessageId::new_v7(),
+                    producer_owner: cookie_agent_protocol::ProducerOwner::Tool {
+                        tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+                    },
+                    mode: cookie_agent_protocol::ProducerDeliveryMode::Steer,
+                    idempotency_key: cookie_agent_protocol::ProducerIdempotencyKey::new("job")
+                        .unwrap(),
+                    description: cookie_agent_protocol::SafeDisplayText::new("Tool output")
+                        .unwrap(),
+                    body: reference.uri.into(),
+                    reminder: None,
+                    agent_hop: None,
+                    retained_output: None,
+                },
+            )
+            .unwrap();
+        if !upload_first {
+            upload(&fixture, root, &bytes, "same.png").await;
+        }
+        let abandoned = upload(&fixture, root, &png(4, 4, 96), "abandoned.png")
+            .await
+            .artifact;
+        engine.reap_tree_artifacts(root, Instant::now() + UPLOAD_LEASE);
+        let (read, _, _) = engine
+            .read_artifact_range(root, &owned_digest, None, 0, bytes.len() as u64)
+            .await
+            .unwrap();
+        assert_eq!(read, bytes, "upload-first: {upload_first}");
+        assert!(
+            !engine
+                .inner
+                .artifacts
+                .blob_path(root, &abandoned.sha256)
+                .exists()
+        );
+    }
+    engine.shutdown().await;
 }
 
 #[tokio::test]
@@ -936,7 +1316,10 @@ async fn an_uploaded_image_reaches_the_model_forks_with_its_session_and_goes_aft
         .await
         .unwrap();
     assert!(root_path.is_file(), "the lease keeps it for now");
-    engine.sweep_upload_leases(uploaded + UPLOAD_LEASE + Duration::from_secs(1));
+    engine.reap_tree_artifacts(
+        session.session_id,
+        uploaded + UPLOAD_LEASE + Duration::from_secs(1),
+    );
     assert!(!root_path.exists(), "unreferenced once the lease ends");
     assert!(fork_path.is_file(), "the fork still references its copy");
     fixture.engine.shutdown().await;
