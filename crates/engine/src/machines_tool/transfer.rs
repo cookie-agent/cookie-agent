@@ -18,7 +18,11 @@ use cookie_agent_runtime_api::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Engine, runtimes::RuntimeClient};
+use crate::{
+    Engine,
+    runtime::machines::transfers::{ArtifactTransfer, ArtifactTransferData},
+    runtimes::RuntimeClient,
+};
 
 pub(crate) const TRANSFER: &str = "transfer";
 
@@ -184,12 +188,8 @@ impl MachineEnd {
 enum SourceEnd {
     Machine(MachineEnd),
     /// An artifact of the tree; a folder's is sent as its `tar` stream,
-    /// whose length `size` is then.
-    Artifact {
-        digest: String,
-        size: u64,
-        tar: Option<std::sync::Arc<crate::runtime::machines::transfers::FolderTar>>,
-    },
+    /// whose length is then used.
+    Artifact(ArtifactTransfer),
 }
 
 pub(super) async fn prepare(
@@ -245,14 +245,13 @@ pub(super) async fn prepare(
             SourceEnd::Machine(end)
         }
         Source::Artifact(from) => {
-            let (digest, size, tar) = engine
+            let artifact = engine
                 .transfer_artifact(ctx.session, from.artifact.clone(), from.stream.clone())
                 .await?;
-            let tar = tar.map(std::sync::Arc::new);
-            if let Some(error) = too_large(size) {
+            if let Some(error) = too_large(artifact.size) {
                 return Err(error);
             }
-            SourceEnd::Artifact { digest, size, tar }
+            SourceEnd::Artifact(artifact)
         }
     };
     let prepared = destination_endpoint
@@ -270,8 +269,7 @@ pub(super) async fn prepare(
     };
     let source_kind = match &source {
         SourceEnd::Machine(end) => end.prepared.kind.unwrap_or(FsKind::File),
-        SourceEnd::Artifact { tar: Some(_), .. } => FsKind::Folder,
-        SourceEnd::Artifact { tar: None, .. } => FsKind::File,
+        SourceEnd::Artifact(artifact) => artifact.kind(),
     };
     // Refused before anyone is asked to approve it.
     match destination.prepared.kind {
@@ -312,7 +310,7 @@ pub(super) async fn prepare(
         SourceEnd::Machine(end) => {
             end.route.client.runtime_id() == destination.route.client.runtime_id()
         }
-        SourceEnd::Artifact { .. } => false,
+        SourceEnd::Artifact(_) => false,
     };
     let executor = TransferExecutor {
         engine,
@@ -416,56 +414,61 @@ impl TransferExecutor {
                     .await?;
                 Ok((chunk.data, chunk.summary))
             }
-            (
-                SourceEnd::Artifact {
-                    tar: Some(tar),
-                    size,
-                    ..
-                },
-                _,
-            ) => {
+            (SourceEnd::Artifact(artifact), _) => {
+                let size = artifact.size;
                 let length = MAX_FS_CHUNK_BYTES.min(size.saturating_sub(offset));
-                let summary = FsStreamSummary {
-                    sha256: tar.sha256.clone(),
-                    bytes: tar.bytes,
-                    files: tar.files,
-                    skipped: 0,
+                let (data, summary) = match &artifact.data {
+                    ArtifactTransferData::Spooled(spool, _) => {
+                        let summary = FsStreamSummary {
+                            sha256: spool.sha256.clone(),
+                            bytes: spool.bytes,
+                            files: spool.files,
+                            skipped: 0,
+                        };
+                        let spool = std::sync::Arc::clone(spool);
+                        let data = if length == 0 {
+                            Vec::new()
+                        } else {
+                            tokio::task::spawn_blocking(move || spool.read(offset, length))
+                                .await
+                                .map_err(|error| error.to_string())?
+                                .map_err(|error| error.to_string())?
+                        };
+                        if data.len() as u64 != length {
+                            return Err("the temporary artifact ended during transfer".into());
+                        }
+                        (data, summary)
+                    }
+                    ArtifactTransferData::Blob => {
+                        let data = if length == 0 {
+                            Vec::new()
+                        } else {
+                            self.engine
+                                .transfer_artifact_chunk(
+                                    self.session,
+                                    artifact.digest.clone(),
+                                    offset,
+                                    length,
+                                )
+                                .await
+                                .map_err(|error| error.to_string())?
+                        };
+                        let summary = FsStreamSummary {
+                            sha256: artifact.digest.clone(),
+                            bytes: size,
+                            files: 1,
+                            skipped: 0,
+                        };
+                        (data, summary)
+                    }
+                    ArtifactTransferData::Combined(_) => {
+                        return Err("the source is not open".into());
+                    }
                 };
-                let tar = std::sync::Arc::clone(tar);
-                let data = if length == 0 {
-                    Vec::new()
-                } else {
-                    tokio::task::spawn_blocking(move || tar.read(offset, length))
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .map_err(|error| error.to_string())?
-                };
-                let end = offset + data.len() as u64 >= *size;
+                let end = offset + data.len() as u64 >= size;
                 Ok((
                     base64::engine::general_purpose::STANDARD.encode(&data),
                     end.then_some(summary),
-                ))
-            }
-            (SourceEnd::Artifact { digest, size, .. }, _) => {
-                let length = MAX_FS_CHUNK_BYTES.min(size.saturating_sub(offset));
-                let data = if length == 0 {
-                    Vec::new()
-                } else {
-                    self.engine
-                        .transfer_artifact_chunk(self.session, digest.clone(), offset, length)
-                        .await
-                        .map_err(|error| error.to_string())?
-                };
-                let end = offset + data.len() as u64 >= *size;
-                Ok((
-                    base64::engine::general_purpose::STANDARD.encode(&data),
-                    end.then(|| FsStreamSummary {
-                        // The artifact is named by its content's SHA-256.
-                        sha256: digest.clone(),
-                        bytes: *size,
-                        files: 1,
-                        skipped: 0,
-                    }),
                 ))
             }
             (SourceEnd::Machine(_), None) => Err("the source is not open".into()),
@@ -490,15 +493,7 @@ impl TransferExecutor {
                     opened.size,
                 )
             }
-            SourceEnd::Artifact { size, tar, .. } => (
-                None,
-                if tar.is_some() {
-                    FsKind::Folder
-                } else {
-                    FsKind::File
-                },
-                Some(*size),
-            ),
+            SourceEnd::Artifact(artifact) => (None, artifact.kind(), Some(artifact.size)),
         };
         if let (Some(limit), Some(size)) = (self.limit, size)
             && size > limit
@@ -597,11 +592,22 @@ impl PreparedExecutor for TransferExecutor {
             return Err(ToolError::operation_changed("session changed"));
         }
         context.detachable(None);
-        let from = match &self.source {
-            SourceEnd::Machine(end) => end.shown(),
-            SourceEnd::Artifact { digest, .. } => format!("artifact {}", short(digest)),
-        };
         let to = self.destination.shown();
+        let from = match &mut self.source {
+            SourceEnd::Machine(end) => end.shown(),
+            SourceEnd::Artifact(artifact) => {
+                artifact
+                    .spool_combined(&context.cancellation)
+                    .await
+                    .map_err(|error| {
+                        let digest = short(&artifact.digest);
+                        ToolError::execution(format!(
+                            "transferring artifact {digest} to {to} failed: {error}"
+                        ))
+                    })?;
+                format!("artifact {}", short(&artifact.digest))
+            }
+        };
         let folder_limited = self.limit.is_some()
             && matches!(&self.source, SourceEnd::Machine(end) if end.prepared.kind == Some(FsKind::Folder));
         let mut moved = Moved::default();

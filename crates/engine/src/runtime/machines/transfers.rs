@@ -1,10 +1,13 @@
 //! Where a `transfer` reads and writes: one of the session's attachments on
 //! the machine it names (`docs/site/specs/machines-on-demand.md` section 6).
 
-use cookie_agent_protocol::{RuntimeId, SessionId};
-use cookie_agent_runtime_api::ResourceScope;
+use std::sync::Arc;
 
-use crate::runtime::Engine;
+use cookie_agent_protocol::{RuntimeId, SessionId, runtime_protocol::FsKind};
+use cookie_agent_runtime_api::ResourceScope;
+use tokio_util::sync::CancellationToken;
+
+use crate::runtime::{Engine, artifacts::reads::CombinedStreams, blocking_io};
 use crate::runtimes::InstanceConnection;
 
 /// One end of a transfer on a machine: the attachment's runtime connection,
@@ -130,21 +133,77 @@ impl Engine {
     }
 }
 
-/// A folder artifact as the tar stream a transfer sends it as
-/// (`docs/site/specs/folder-artifacts.md` section 7.4): its files in a
-/// temporary file, with mode `0644` and the time it was built.
-pub(crate) struct FolderTar {
+pub(crate) struct ArtifactTransfer {
+    pub(crate) digest: String,
+    pub(crate) size: u64,
+    pub(crate) data: ArtifactTransferData,
+}
+
+pub(crate) enum ArtifactTransferData {
+    Blob,
+    Spooled(Arc<SpooledArtifact>, FsKind),
+    Combined(CombinedStreams),
+}
+
+impl ArtifactTransfer {
+    pub(crate) fn kind(&self) -> FsKind {
+        match &self.data {
+            ArtifactTransferData::Spooled(_, kind) => *kind,
+            _ => FsKind::File,
+        }
+    }
+
+    /// A named-stream combination acquires its content digest only once it
+    /// has been approved and spooled. Dropping the awaiter stops that work.
+    pub(crate) async fn spool_combined(
+        &mut self,
+        cancellation: &CancellationToken,
+    ) -> Result<(), crate::ToolError> {
+        if !matches!(&self.data, ArtifactTransferData::Combined(_)) {
+            return Ok(());
+        }
+        let ArtifactTransferData::Combined(combined) =
+            std::mem::replace(&mut self.data, ArtifactTransferData::Blob)
+        else {
+            unreachable!();
+        };
+        let cancel = cancellation.child_token();
+        let _cancel_on_drop = cancel.clone().drop_guard();
+        let (file, sha256) = tokio::select! {
+            biased;
+            () = cancellation.cancelled() => return Err(crate::ToolError::execution("the transfer was stopped")),
+            result = blocking_io::run(move || combined.spool(&cancel)) => result??,
+        };
+        self.digest.clone_from(&sha256);
+        self.data = ArtifactTransferData::Spooled(
+            Arc::new(SpooledArtifact {
+                file: std::sync::Mutex::new(file),
+                size: self.size,
+                sha256,
+                files: 1,
+                bytes: self.size,
+            }),
+            FsKind::File,
+        );
+        Ok(())
+    }
+}
+
+/// A transfer's temporary file (not a blob of the artifact tree).
+pub(crate) struct SpooledArtifact {
     file: std::sync::Mutex<std::fs::File>,
     /// The stream's length and SHA-256.
-    pub(crate) size: u64,
+    size: u64,
     pub(crate) sha256: String,
     pub(crate) files: u64,
-    /// The files' bytes together.
+    /// The payload bytes, excluding tar overhead for folders.
     pub(crate) bytes: u64,
 }
 
-impl FolderTar {
-    fn build(
+impl SpooledArtifact {
+    /// A folder artifact's tar stream, with mode `0644` and the time it was
+    /// built (`docs/site/specs/folder-artifacts.md` section 7.4).
+    fn folder_tar(
         store: &crate::runtime::artifacts::ArtifactStore,
         manifest: &cookie_agent_protocol::FolderManifest,
     ) -> std::io::Result<Self> {
@@ -202,40 +261,48 @@ impl FolderTar {
 
 impl Engine {
     /// The artifact a transfer's `from` names in `session`'s tree, and its
-    /// length; see [`crate::runtime::artifacts::reads::transfer_source`].
-    /// A folder comes with the tar stream it is sent as, and the stream's
-    /// length.
+    /// length. A folder comes with its tar stream; a named-stream manifest
+    /// comes with a plan to spool its combined contents after approval.
     pub(crate) async fn transfer_artifact(
         &self,
         session: SessionId,
         artifact: String,
         stream: Option<String>,
-    ) -> Result<(String, u64, Option<FolderTar>), crate::ToolError> {
-        let store = std::sync::Arc::clone(&self.inner.artifacts);
-        crate::runtime::blocking_io::run(move || {
-            let (digest, size) = crate::runtime::artifacts::reads::transfer_source(
+    ) -> Result<ArtifactTransfer, crate::ToolError> {
+        let store = Arc::clone(&self.inner.artifacts);
+        blocking_io::run(move || {
+            let (digest, mut size, combined) = crate::runtime::artifacts::reads::transfer_source(
                 &store,
                 session,
                 &artifact,
                 stream.as_deref(),
             )?;
-            if stream.is_some() {
-                return Ok((digest, size, None));
-            }
-            let read_error = |error: std::io::Error| crate::ToolError::execution(error.to_string());
-            let tree = store
-                .read_store(session)
-                .map_err(read_error)?
-                .ok_or_else(|| crate::ToolError::execution("the session's artifacts are gone"))?;
-            match crate::runtime::artifacts::read_folder_manifest(&tree, &digest)
-                .map_err(read_error)?
-            {
-                Some(manifest) => {
-                    let tar = FolderTar::build(&tree, &manifest).map_err(read_error)?;
-                    Ok((digest, tar.size, Some(tar)))
+            let data = if let Some(combined) = combined {
+                ArtifactTransferData::Combined(combined)
+            } else if stream.is_none() {
+                let read_error =
+                    |error: std::io::Error| crate::ToolError::execution(error.to_string());
+                let tree = store
+                    .read_store(session)
+                    .map_err(read_error)?
+                    .ok_or_else(|| {
+                        crate::ToolError::execution("the session's artifacts are gone")
+                    })?;
+                match crate::runtime::artifacts::read_folder_manifest(&tree, &digest)
+                    .map_err(read_error)?
+                {
+                    Some(manifest) => {
+                        let tar =
+                            SpooledArtifact::folder_tar(&tree, &manifest).map_err(read_error)?;
+                        size = tar.size;
+                        ArtifactTransferData::Spooled(Arc::new(tar), FsKind::Folder)
+                    }
+                    None => ArtifactTransferData::Blob,
                 }
-                None => Ok((digest, size, None)),
-            }
+            } else {
+                ArtifactTransferData::Blob
+            };
+            Ok(ArtifactTransfer { digest, size, data })
         })
         .await?
     }
@@ -248,8 +315,8 @@ impl Engine {
         offset: u64,
         length: u64,
     ) -> Result<Vec<u8>, crate::ToolError> {
-        let store = std::sync::Arc::clone(&self.inner.artifacts);
-        crate::runtime::blocking_io::run(move || {
+        let store = Arc::clone(&self.inner.artifacts);
+        blocking_io::run(move || {
             crate::runtime::artifacts::reads::read_transfer_chunk(
                 &store, session, &digest, offset, length,
             )

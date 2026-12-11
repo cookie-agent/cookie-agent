@@ -1,8 +1,13 @@
-use cookie_agent_protocol::{ArtifactReadTarget, SessionId, ToolOutputManifest};
+use cookie_agent_protocol::{ArtifactReadTarget, SessionId, Sha256Digest, ToolOutputManifest};
 
-use std::{io::Write as _, sync::Arc};
+use std::{
+    fs::File,
+    io::{self, Read as _, Seek as _, SeekFrom, Write as _},
+    sync::Arc,
+};
 
 use sha2::{Digest as _, Sha256};
+use tokio_util::sync::CancellationToken;
 
 use crate::runtime::{
     Engine,
@@ -211,15 +216,14 @@ pub(crate) async fn resolve_artifact_async(
     blocking_io::run(move || resolve_artifact(&store, session, &artifact)).await?
 }
 
-/// The blob a transfer's `from` names in `session`'s tree, and its length:
-/// `artifact` names one artifact of the tree as [`resolve_artifact`] takes
-/// it; `stream` one stream of retained tool output.
+/// The source digest and exact wire length, with a read-only plan if the
+/// source is a whole named-stream manifest.
 pub(crate) fn transfer_source(
     store: &ArtifactRouter,
     session: SessionId,
     artifact: &str,
     stream: Option<&str>,
-) -> Result<(String, u64), ToolError> {
+) -> Result<(String, u64, Option<CombinedStreams>), ToolError> {
     let digest = resolve_artifact(store, session, artifact)?;
     let store_of_tree = store
         .read_store(session)
@@ -229,81 +233,169 @@ pub(crate) fn transfer_source(
     if stream.is_none()
         && let Some(manifest) = stream_manifest(&store_of_tree, &digest)?
     {
-        return combine_streams(&store_of_tree, manifest).map_err(read_error);
+        let combined = CombinedStreams::plan(store_of_tree, manifest).map_err(read_error)?;
+        return Ok((digest, combined.size, Some(combined)));
     }
     let (digest, _) = target_digest(store, session, &target)?;
     let length = store_of_tree
         .read_range(digest.as_str(), 0, 0)
         .map_err(read_error)?
         .total_bytes;
-    Ok((digest.to_string(), length))
+    Ok((digest.to_string(), length, None))
 }
 
-/// Stream the sections into a temporary blob, so even a combination of
-/// several streams at the capture limit never needs a giant allocation.
-fn combine_streams(
-    tree: &ArtifactStore,
-    manifest: ToolOutputManifest,
-) -> std::io::Result<(String, u64)> {
-    let temporary = format!(".capture-{}-combined.tmp", uuid::Uuid::now_v7());
-    let result = (|| {
-        let mut file = tree.create_capture_file(&temporary)?;
-        let mut hash = Sha256::new();
-        let mut length = 0;
-        let mut write = |bytes: &[u8]| -> std::io::Result<()> {
-            file.write_all(bytes)?;
-            hash.update(bytes);
-            length += bytes.len() as u64;
-            Ok(())
-        };
-        let mut separator: &[u8] = b"";
+const EMPTY_STREAM: &[u8] = b"(empty)";
+
+struct StoredStream {
+    digest: Sha256Digest,
+    size: u64,
+    ends_with_newline: bool,
+}
+
+enum CombinedBody {
+    Stored(StoredStream),
+    NotStored(String),
+}
+
+struct CombinedSection {
+    prefix: String,
+    body: CombinedBody,
+}
+
+/// Plans the combined layout from file lengths and trailing bytes, without
+/// reading the stream bodies or creating any blobs before approval.
+pub(crate) struct CombinedStreams {
+    tree: Arc<ArtifactStore>,
+    sections: Vec<CombinedSection>,
+    size: u64,
+}
+
+impl CombinedStreams {
+    fn plan(tree: Arc<ArtifactStore>, manifest: ToolOutputManifest) -> io::Result<Self> {
+        let mut sections = Vec::with_capacity(manifest.streams.len());
+        let mut separator = "";
+        let mut size = 0u64;
         for stream in manifest.streams {
             let name = stream.name.expect("validated manifest");
-            write(separator)?;
-            write(format!("[{name}]\n").as_bytes())?;
-            separator = b"\n\n";
-            if let Some(digest) = stream.sha256 {
-                let mut offset = 0;
-                loop {
-                    let range = tree.read_range(digest.as_str(), offset, 1024 * 1024)?;
-                    if range.total_bytes == 0 {
-                        write(b"(empty)")?;
-                        break;
-                    }
-                    if range.data.is_empty() {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::UnexpectedEof,
-                            "stream artifact ended during transfer",
-                        ));
-                    }
-                    offset += range.data.len() as u64;
-                    write(&range.data)?;
-                    if offset >= range.total_bytes {
-                        if range.data.ends_with(b"\n") {
-                            separator = b"\n";
-                        }
-                        break;
-                    }
+            let prefix = format!("{separator}[{name}]\n");
+            separator = "\n\n";
+            let body = if let Some(digest) = stream.sha256 {
+                let mut file = open_stream(&tree, &digest)?;
+                let size = file.metadata()?.len();
+                let mut last = [0];
+                if size != 0 {
+                    file.seek(SeekFrom::Start(size - 1))?;
+                    file.read_exact(&mut last)?;
                 }
+                let ends_with_newline = last == *b"\n";
+                if ends_with_newline {
+                    separator = "\n";
+                }
+                CombinedBody::Stored(StoredStream {
+                    digest,
+                    size,
+                    ends_with_newline,
+                })
             } else {
-                write(
-                    not_stored(
-                        &name,
-                        usize::try_from(stream.line_count).unwrap_or(usize::MAX),
+                CombinedBody::NotStored(not_stored(
+                    &name,
+                    usize::try_from(stream.line_count).unwrap_or(usize::MAX),
+                ))
+            };
+            let body_size = match &body {
+                CombinedBody::Stored(stream) if stream.size == 0 => EMPTY_STREAM.len() as u64,
+                CombinedBody::Stored(stream) => stream.size,
+                CombinedBody::NotStored(note) => note.len() as u64,
+            };
+            size = size
+                .checked_add(prefix.len() as u64)
+                .and_then(|size| size.checked_add(body_size))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::FileTooLarge,
+                        "combined artifact is too large",
                     )
-                    .as_bytes(),
-                )?;
-            }
+                })?;
+            sections.push(CombinedSection { prefix, body });
         }
-        drop(file);
-        let digest = format!("{:x}", hash.finalize());
-        tree.commit_capture(&temporary, &digest, length)?;
-        Ok((digest, length))
-    })();
-    if result.is_err() {
-        tree.discard_capture(&temporary);
+        Ok(Self {
+            tree,
+            sections,
+            size,
+        })
     }
-    result
+
+    /// Materialize only during execution. The unnamed tempfile is owned by
+    /// the transfer and is never published in the artifact tree. Verify each
+    /// input as it is copied, before the destination is opened for writing.
+    pub(crate) fn spool(
+        self,
+        cancellation: &CancellationToken,
+    ) -> Result<(File, String), ToolError> {
+        let spool = || -> io::Result<_> {
+            let check_cancelled = || {
+                if cancellation.is_cancelled() {
+                    Err(io::Error::other("the transfer was stopped"))
+                } else {
+                    Ok(())
+                }
+            };
+            check_cancelled()?;
+            let mut file = tempfile::tempfile()?;
+            let mut hash = Sha256::new();
+            let mut write = |bytes: &[u8]| -> io::Result<()> {
+                file.write_all(bytes)?;
+                hash.update(bytes);
+                Ok(())
+            };
+            let mut buffer = vec![0u8; 64 * 1024];
+            for section in self.sections {
+                check_cancelled()?;
+                write(section.prefix.as_bytes())?;
+                let stream = match section.body {
+                    CombinedBody::Stored(stream) => stream,
+                    CombinedBody::NotStored(note) => {
+                        write(note.as_bytes())?;
+                        continue;
+                    }
+                };
+                let mut source = open_stream(&self.tree, &stream.digest)?;
+                let mut source_hash = Sha256::new();
+                let mut remaining = stream.size;
+                let mut last = 0;
+                while remaining != 0 {
+                    check_cancelled()?;
+                    let length = remaining.min(buffer.len() as u64) as usize;
+                    let bytes = &mut buffer[..length];
+                    source.read_exact(bytes)?;
+                    source_hash.update(&*bytes);
+                    write(bytes)?;
+                    last = bytes[length - 1];
+                    remaining -= length as u64;
+                }
+                if source.read(&mut buffer[..1])? != 0
+                    || (last == b'\n') != stream.ends_with_newline
+                    || format!("{:x}", source_hash.finalize()) != stream.digest.as_str()
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "artifact content does not match its planned length or digest",
+                    ));
+                }
+                if stream.size == 0 {
+                    write(EMPTY_STREAM)?;
+                }
+            }
+            file.rewind()?;
+            Ok((file, format!("{:x}", hash.finalize())))
+        };
+        spool().map_err(read_error)
+    }
+}
+
+fn open_stream(tree: &ArtifactStore, digest: &Sha256Digest) -> io::Result<File> {
+    tree.open_existing(digest.as_str())?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "artifact missing"))
 }
 
 /// `length` bytes of blob `digest` of `session`'s tree from `offset`.
@@ -580,23 +672,37 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = ArtifactRouter::open_flat(directory.path().join("artifacts")).unwrap();
         let session = crate::test_session_id();
+        let tree = store.read_store(session).unwrap().unwrap();
         let stdout = "head\r\n[… 20 bytes not retained]\ntail";
         for stderr in [Some("warn\n"), None] {
             let target = manifest_target(
                 &store,
-                &[("stdout", Some(stdout), 3), ("stderr", stderr, 1)],
+                &[
+                    ("stdout", Some(stdout), 3),
+                    ("stderr", stderr, 1),
+                    ("empty", Some(""), 0),
+                ],
             );
-            let (digest, size) =
+            let before = tree.digests_with_prefix("").unwrap();
+            let (digest, size, plan) =
                 transfer_source(&store, session, &target.digest.as_str()[..8], None).unwrap();
-            let bytes = read_transfer_chunk(&store, session, &digest, 0, size).unwrap();
+            assert_eq!(digest, target.digest.as_str());
+            assert_eq!(tree.digests_with_prefix("").unwrap(), before);
+            let (mut scratch, digest) = plan.unwrap().spool(&CancellationToken::new()).unwrap();
+            let mut bytes = Vec::new();
+            scratch.read_to_end(&mut bytes).unwrap();
             let expected = stderr
                 .unwrap_or("[stderr: 1 line, not stored; shown in full in the call's result]");
-            assert_eq!(
-                bytes,
-                format!("[stdout]\n{stdout}\n\n[stderr]\n{expected}").as_bytes()
-            );
-            let (digest, size) =
+            let separator = if stderr.is_some() { "\n" } else { "\n\n" };
+            let combined =
+                format!("[stdout]\n{stdout}\n\n[stderr]\n{expected}{separator}[empty]\n(empty)");
+            assert_eq!(bytes, combined.as_bytes());
+            assert_eq!(size, combined.len() as u64);
+            assert_eq!(digest, format!("{:x}", Sha256::digest(&combined)));
+            assert_eq!(tree.digests_with_prefix("").unwrap(), before);
+            let (digest, size, plan) =
                 transfer_source(&store, session, target.digest.as_str(), Some("stdout")).unwrap();
+            assert!(plan.is_none());
             assert_eq!(
                 read_transfer_chunk(&store, session, &digest, 0, size).unwrap(),
                 stdout.as_bytes()
@@ -608,5 +714,40 @@ mod tests {
                 assert!(page.text.contains(expected));
             }
         }
+    }
+
+    #[test]
+    fn combined_transfer_spool_refuses_cancellation_and_changed_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let blobs = directory.path().join("artifacts");
+        let store = ArtifactRouter::open_flat(blobs.clone()).unwrap();
+        let session = crate::test_session_id();
+        let target = manifest_target(&store, &[("stdout", Some("original\n"), 1)]);
+        let plan = || {
+            transfer_source(&store, session, target.digest.as_str(), None)
+                .unwrap()
+                .2
+                .unwrap()
+        };
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        assert!(
+            plan()
+                .spool(&cancellation)
+                .unwrap_err()
+                .to_string()
+                .contains("stopped")
+        );
+
+        let planned = plan();
+        let digest = format!("{:x}", Sha256::digest(b"original\n"));
+        std::fs::write(blobs.join(digest), b"modified\n").unwrap();
+        assert!(
+            planned
+                .spool(&CancellationToken::new())
+                .unwrap_err()
+                .to_string()
+                .contains("missing or damaged")
+        );
     }
 }

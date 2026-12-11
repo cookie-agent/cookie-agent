@@ -653,6 +653,192 @@ async fn transfer_relays_files_and_folders_between_machines_and_keeps_none_of_th
 }
 
 #[tokio::test]
+async fn combined_artifact_transfer_never_publishes_a_tree_blob() {
+    use cookie_agent_engine::{events::blobs::BLOBS_DIR, session};
+    use cookie_agent_protocol::{
+        ARTIFACT_CHUNK_BYTES, ApprovalRespondParams, ApprovalStatus, ApprovalUserDecision,
+        ArtifactReference, ClientResponseId, PermissionAction, PermissionEffect,
+        RetainedToolStream, ToolOutputManifest, UploadKind,
+    };
+    use sha2::{Digest as _, Sha256};
+
+    fn digest(bytes: &[u8]) -> String {
+        format!("{:x}", Sha256::digest(bytes))
+    }
+
+    async fn upload(engine: &Engine, session: SessionId, bytes: &[u8]) -> String {
+        let upload = engine
+            .begin_upload_of_kind(1, session, bytes.len() as u64, None, UploadKind::File)
+            .await
+            .unwrap();
+        let mut offset = 0;
+        for chunk in bytes.chunks(ARTIFACT_CHUNK_BYTES as usize) {
+            engine
+                .upload_chunk(1, &upload, offset, chunk.to_vec())
+                .await
+                .unwrap();
+            offset += chunk.len() as u64;
+        }
+        let digest = digest(bytes);
+        engine.finish_upload(1, &upload, &digest).await.unwrap();
+        digest
+    }
+
+    // The allowed combination lands exactly on the cap and spans multiple
+    // relay chunks. The same stream under a longer header exceeds the cap.
+    let body = vec![b'x'; cookie_agent_protocol::runtime_protocol::MAX_FS_CHUNK_BYTES as usize];
+    let expected = [b"[stdout]\n".as_slice(), &body].concat();
+    let fixture = Fixture::with_config(
+        30_000,
+        &format!("\n[transfer]\nmax_bytes = {}\n", expected.len()),
+    )
+    .await;
+    let session = fixture.session().await;
+    let blob = upload(&fixture.engine, session, &body).await;
+    let mut manifests = Vec::new();
+    for name in ["stdout", "oversized"] {
+        let manifest = ToolOutputManifest {
+            streams: vec![RetainedToolStream {
+                name: Some(name.into()),
+                reference: Some(ArtifactReference {
+                    uri: format!("artifact://sha256/{blob}"),
+                }),
+                sha256: Some(cookie_agent_protocol::Sha256Digest::new(&blob).unwrap()),
+                byte_length: body.len() as u64,
+                line_count: 1,
+                truncated: false,
+                next_offset: None,
+                dropped_bytes: 0,
+            }],
+        };
+        manifests.push(
+            upload(
+                &fixture.engine,
+                session,
+                &serde_json::to_vec(&manifest).unwrap(),
+            )
+            .await,
+        );
+    }
+    let blobs = session::root_dir_in(
+        &fixture
+            .root
+            .path()
+            .join("data")
+            .join(session::SESSIONS_ROOT_DIR),
+        session,
+    )
+    .join(BLOBS_DIR);
+    assert!(manifests.iter().all(|digest| blobs.join(digest).is_file()));
+    let expected_digest = digest(&expected);
+    let oversized_digest = digest(&[b"[oversized]\n".as_slice(), &body].concat());
+    let no_combined_blobs = || {
+        assert!(!blobs.join(&expected_digest).exists());
+        assert!(!blobs.join(&oversized_digest).exists());
+    };
+
+    let machine = fixture.remote_machine();
+    let args = |artifact: &str, path: &str, overwrite| {
+        serde_json::json!({
+            "from": {"artifact": &artifact[..8]},
+            "to": {"machine": machine, "path": path},
+            "overwrite": overwrite,
+        })
+    };
+    let destination = fixture.repo.join("note.txt");
+    for (artifact, path, refusal) in [
+        (&manifests[1], "oversized.txt", "[transfer] max_bytes"),
+        (&manifests[0], "note.txt", "exists already"),
+    ] {
+        fixture
+            .model
+            .enqueue(tool_call("transfer", &args(artifact, path, false)));
+        fixture.model.enqueue(final_answer("done"));
+        fixture.run(session, "try the transfer").await;
+        let requests = fixture.model.requests();
+        assert!(
+            requests.last().unwrap().contains(refusal),
+            "{:?}",
+            requests.last()
+        );
+        no_combined_blobs();
+    }
+    assert!(!fixture.repo.join("oversized.txt").exists());
+    assert_eq!(fs::read(&destination).unwrap(), b"remote note\n");
+
+    let origin = EventOrigin::new("client:test").unwrap();
+    fixture
+        .engine
+        .set_permission_mode(session, PermissionMode::Ask, origin.clone())
+        .await
+        .unwrap();
+    fixture
+        .engine
+        .set_session_permission(
+            session,
+            &PermissionAction::WRITE,
+            None,
+            "*".parse().unwrap(),
+            PermissionEffect::Ask,
+            origin.clone(),
+        )
+        .await
+        .unwrap();
+    for (id, decision) in [
+        ("reject", ApprovalUserDecision::Reject),
+        ("approve", ApprovalUserDecision::ApproveOnce),
+    ] {
+        fixture.model.enqueue(tool_call(
+            "transfer",
+            &args(&manifests[0], "note.txt", true),
+        ));
+        fixture.model.enqueue(final_answer("done"));
+        tokio::join!(fixture.run(session, "overwrite the note"), async {
+            let approval = crate::eventually::eventually_some(WAIT, "transfer approval", || {
+                fixture
+                    .engine
+                    .list_approvals(session, Some(ApprovalStatus::Escalated))
+                    .unwrap()
+                    .approvals
+                    .into_iter()
+                    .next()
+            })
+            .await;
+            no_combined_blobs();
+            assert_eq!(fs::read(&destination).unwrap(), b"remote note\n");
+            fixture
+                .engine
+                .approval_respond(
+                    ApprovalRespondParams {
+                        session,
+                        approval_id: approval.request.approval_id(),
+                        request_revision: approval.request.revision(),
+                        operation_fingerprint: approval.request.operation_fingerprint().clone(),
+                        client_response_id: ClientResponseId::new(id).unwrap(),
+                        decision,
+                        feedback: None,
+                        agent_option: None,
+                        session_rule: None,
+                    },
+                    origin.clone(),
+                )
+                .await
+                .unwrap();
+        });
+        no_combined_blobs();
+        if decision == ApprovalUserDecision::Reject {
+            assert_eq!(fs::read(&destination).unwrap(), b"remote note\n");
+        }
+    }
+    assert_eq!(fs::read(&destination).unwrap(), expected);
+    let requests = fixture.model.requests();
+    let result = requests.last().unwrap();
+    assert!(result.contains(&expected_digest));
+    assert!(result.contains(&format!("artifact {}", &expected_digest[..12])));
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_killed_runtime_reconnects_and_one_that_cannot_is_dropped() {
     let fixture = Fixture::new(30_000).await;
     let session = fixture.session().await;
