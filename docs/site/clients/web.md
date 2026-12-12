@@ -551,9 +551,15 @@ buttons.
   A subagent shows the mark a session row would, inline before its
   agent's name: waiting for you, running, held, waiting, or a problem
   with its last run. A finished or idle subagent shows none.
-- **Transcript.** Markdown is rendered with any HTML in it shown as text.
-  Links open in a new tab, but only `http`, `https`, and `mailto` links;
-  images show as links.
+- **Transcript.** Markdown is rendered with any HTML in it shown as text,
+  except that a `<br>` breaks the line (in a table cell too) and a
+  `<details>` block shows its summary in bold and its text. Links open in a
+  new tab, but only `http`, `https`, and `mailto` links; a plain
+  `https://…` URL in the text is a link too, but never in code or math;
+  images show as links. A GFM alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,
+  `[!WARNING]`, `[!CAUTION]`) shows its kind as a title, in its colour. A
+  footnote shows its label raised where the text cites it and before its
+  definition. A task item's checkbox stands in for its bullet.
   - **Following the end.** While a reply streams, the transcript stays at
     its end, and moves only when what it shows grows (a delta inside a
     folded block moves nothing). Scrolling up in any way (the wheel, the

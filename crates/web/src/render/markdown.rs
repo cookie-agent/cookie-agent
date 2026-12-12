@@ -3,12 +3,15 @@
 //! only where [`super::safe_link`] allows and open in a new tab; images are
 //! shown as links, so a page never loads a remote image on its own; code
 //! blocks carry their language for the highlighter, and math its TeX for
-//! KaTeX ([`crate::math`]), shown as written until it is typeset.
+//! KaTeX ([`crate::math`]), shown as written until it is typeset. A GFM
+//! alert (`> [!NOTE]`) shows its kind as a title; a footnote reference and
+//! its definition show the footnote's label, since each block renders on
+//! its own.
 
 use std::sync::{Arc, OnceLock};
 
 use cookie_agent_client_state::markdown::{MarkdownBlock, MarkdownDocument};
-use pulldown_cmark::{CowStr, Event, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, CowStr, Event, Tag, TagEnd};
 
 use super::{escape, safe_link};
 
@@ -110,9 +113,36 @@ fn push_events<'a>(html: &mut String, events: impl Iterator<Item = Event<'a>>, a
             "<span class=\"math-display\" data-math=\"display\">{}</span>",
             escape(tex.trim())
         ))),
+        Event::Start(Tag::BlockQuote(Some(kind))) => {
+            let (class, title) = alert(kind);
+            Event::Html(CowStr::from(format!(
+                "<blockquote class=\"markdown-alert markdown-alert-{class}\"><p class=\"markdown-alert-title\">{title}</p>"
+            )))
+        }
+        Event::End(TagEnd::BlockQuote(Some(_))) => Event::Html(CowStr::from("</blockquote>")),
+        Event::FootnoteReference(label) => Event::Html(CowStr::from(format!(
+            "<sup class=\"footnote-ref\">{}</sup>",
+            escape(&label)
+        ))),
+        Event::Start(Tag::FootnoteDefinition(label)) => Event::Html(CowStr::from(format!(
+            "<div class=\"footnote-def\"><sup class=\"footnote-label\">{}</sup><div>",
+            escape(&label)
+        ))),
+        Event::End(TagEnd::FootnoteDefinition) => Event::Html(CowStr::from("</div></div>")),
         event => event,
     });
     pulldown_cmark::html::push_html(html, events);
+}
+
+/// A GFM alert's class suffix and title.
+fn alert(kind: BlockQuoteKind) -> (&'static str, &'static str) {
+    match kind {
+        BlockQuoteKind::Note => ("note", "Note"),
+        BlockQuoteKind::Tip => ("tip", "Tip"),
+        BlockQuoteKind::Important => ("important", "Important"),
+        BlockQuoteKind::Warning => ("warning", "Warning"),
+        BlockQuoteKind::Caution => ("caution", "Caution"),
+    }
 }
 
 /// The opening and closing tags of a link to `url`: an anchor that opens a
@@ -195,6 +225,32 @@ mod tests {
             html.contains("data-math=\"display\">\\frac{1}{2} &amp; &lt;/span&gt;</span>"),
             "{html}"
         );
+    }
+
+    /// Bare URLs link like written links, through the same sanitizer.
+    #[test]
+    fn bare_urls_link_and_code_stays_text() {
+        let html = markdown_html("Go to https://example.org/a. Not `https://code.example`.");
+        assert!(html.contains("<a href=\"https://example.org/a\""), "{html}");
+        assert!(html.contains("rel=\"noopener noreferrer\""), "{html}");
+        assert!(!html.contains("href=\"https://code.example"), "{html}");
+    }
+
+    /// An alert keeps its kind; footnotes show their label where they are
+    /// referenced and defined, whichever block each is in.
+    #[test]
+    fn alerts_and_footnotes_keep_what_they_say() {
+        let html = markdown_html("> [!WARNING]\n> Careful.\n");
+        assert!(html.contains("markdown-alert-warning"), "{html}");
+        assert!(html.contains(">Warning</p>"), "{html}");
+        assert!(html.contains("Careful."), "{html}");
+        assert_eq!(html.matches("<blockquote").count(), 1, "{html}");
+        assert_eq!(html.matches("</blockquote>").count(), 1, "{html}");
+
+        let html = markdown_html("Claim.[^src]\n\nMore.\n\n[^src]: The source.\n");
+        assert!(!html.contains("[^src]"), "{html}");
+        assert_eq!(html.matches(">src</sup>").count(), 2, "{html}");
+        assert!(html.contains("The source."), "{html}");
     }
 
     #[test]

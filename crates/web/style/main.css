@@ -522,6 +522,66 @@ body {
 .markdown li::marker {
   color: var(--color-faint);
 }
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--color-line-2);
+}
+/* A task item's checkbox is its marker. */
+.markdown li:has(> input[type="checkbox"], > p:first-child > input[type="checkbox"]) {
+  list-style: none;
+}
+.markdown li input[type="checkbox"] {
+  margin-right: 0.375rem;
+  vertical-align: -0.125em;
+}
+/* GFM alerts (`> [!WARNING]`): the bar and the title in the kind's
+   colour. */
+.markdown .markdown-alert {
+  border-left-color: var(--alert);
+  color: var(--color-fg);
+}
+.markdown .markdown-alert-title {
+  color: var(--alert);
+  font-weight: 600;
+}
+.markdown .markdown-alert-note {
+  --alert: var(--color-accent);
+}
+.markdown .markdown-alert-tip {
+  --alert: var(--color-ok);
+}
+.markdown .markdown-alert-important {
+  --alert: var(--color-hue-3);
+}
+.dark .markdown .markdown-alert-important {
+  --alert: var(--color-hue-3-dark);
+}
+.markdown .markdown-alert-warning {
+  --alert: var(--color-warn);
+}
+.markdown .markdown-alert-caution {
+  --alert: var(--color-bad);
+}
+/* Footnotes: the label raised where the text cites it and before its
+   definition, which reads smaller. */
+.markdown .footnote-ref,
+.markdown .footnote-label {
+  color: var(--color-accent);
+  font-size: 0.75em;
+  line-height: 0;
+}
+.markdown .footnote-ref {
+  margin-left: 0.0625rem;
+}
+.markdown .footnote-def {
+  display: flex;
+  gap: 0.375rem;
+  font-size: 0.875em;
+  color: var(--color-fg-2);
+}
+.markdown .footnote-def .footnote-label {
+  line-height: 1.6;
+}
 /* Math (src/math.rs): TeX source until KaTeX sets it. A displayed formula
    stands on its own line and scrolls sideways when wider than the reply;
    KaTeX's colour follows the text's, so both palettes read. */
