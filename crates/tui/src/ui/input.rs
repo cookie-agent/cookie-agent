@@ -36,12 +36,19 @@ pub(crate) struct InputState {
     /// track press put it instead of chasing the text cursor, until the
     /// next edit or cursor key re-anchors it.
     scroll_hold: bool,
+    /// Boxed so the many fields embedded in `App` stay small: its async
+    /// handlers' futures, and the tests holding several apps, carry it.
+    memo: Box<InputMemo>,
+}
+
+#[derive(Default)]
+struct InputMemo {
     /// Visual rows of the current value at the widths most recently asked
     /// for. Every edit clears it, so a frame and the keystroke before it
     /// wrap a large draft once instead of once per query.
     wrap_cache: RefCell<WrapCache>,
     /// Drafts as they were before each destructive edit, newest last, for
-    /// Ctrl+Z. Only the message composer records them ([`Self::checkpoint`]);
+    /// Ctrl+Z. Only the message composer records them ([`InputState::checkpoint`]);
     /// credential and search fields never keep copies of their text.
     undo: Vec<UndoSnapshot>,
 }
@@ -169,7 +176,7 @@ impl InputState {
     /// Runs `read` over the value's visual rows at `width`, wrapping it only
     /// when this width has not been wrapped since the last edit.
     fn with_rows<R>(&self, width: u16, read: impl FnOnce(&[VisualRow]) -> R) -> R {
-        let mut cache = self.wrap_cache.borrow_mut();
+        let mut cache = self.memo.wrap_cache.borrow_mut();
         let index = match cache
             .entries
             .iter()
@@ -196,7 +203,7 @@ impl InputState {
 
     /// Drops the wrapped rows: called by every change to the value.
     fn value_changed(&mut self) {
-        self.wrap_cache.get_mut().clear();
+        self.memo.wrap_cache.get_mut().clear();
     }
 
     /// Records the draft as it is now, so [`Self::undo`] can bring it
@@ -204,29 +211,30 @@ impl InputState {
     /// selection, a cut, a word delete) or pastes over it.
     pub(crate) fn checkpoint(&mut self) {
         if self
+            .memo
             .undo
             .last()
             .is_some_and(|last| last.value == self.value && last.cursor == self.cursor)
         {
             return;
         }
-        if self.undo.len() == UNDO_DEPTH {
-            self.undo.remove(0);
+        if self.memo.undo.len() == UNDO_DEPTH {
+            self.memo.undo.remove(0);
         }
-        self.undo.push(UndoSnapshot {
+        self.memo.undo.push(UndoSnapshot {
             value: self.value.clone(),
             cursor: self.cursor,
         });
     }
 
     pub(crate) fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        !self.memo.undo.is_empty()
     }
 
     /// Restores the draft recorded by the newest [`Self::checkpoint`].
     /// Returns whether there was one.
     pub(crate) fn undo(&mut self) -> bool {
-        let Some(snapshot) = self.undo.pop() else {
+        let Some(snapshot) = self.memo.undo.pop() else {
             return false;
         };
         self.value = snapshot.value;
@@ -239,7 +247,7 @@ impl InputState {
 
     #[cfg(test)]
     pub(crate) fn wrap_passes(&self) -> usize {
-        self.wrap_cache.borrow().passes
+        self.memo.wrap_cache.borrow().passes
     }
 
     fn insert_owned(&mut self, mut text: String) {
@@ -482,7 +490,7 @@ impl InputState {
         self.viewport_row = 0;
         self.preferred_column = None;
         self.value_changed();
-        self.undo.clear();
+        self.memo.undo.clear();
         std::mem::take(&mut self.value)
     }
 
