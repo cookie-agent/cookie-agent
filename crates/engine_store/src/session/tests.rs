@@ -3577,6 +3577,23 @@ fn replayed_stamps_keep_footer_and_session_cost_equal_across_pricing_changes() {
         let directory = super::root_dir_in(&sessions_dir, source_id);
         create_private_test_dir_all(&directory);
         write_private_test_file(&directory.join("events.jsonl"), contents);
+        // The log names the blobs it wrote beside it, the agent's fallback
+        // chain among them.
+        fn copy(from: &Path, to: &Path) {
+            create_private_test_dir_all(to);
+            for entry in fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                if entry.path().is_dir() {
+                    copy(&entry.path(), &to.join(entry.file_name()));
+                } else {
+                    fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+                }
+            }
+        }
+        copy(
+            &temp.path().join(crate::events::blobs::BLOBS_DIR),
+            &directory.join(crate::events::blobs::BLOBS_DIR),
+        );
     }
     let store = SessionStore::open(&data, &cwd).unwrap();
     let stamped_fork = store
