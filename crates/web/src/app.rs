@@ -30,6 +30,10 @@ use crate::{
 /// before the page redials.
 const VISIBLE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How often a redial's wait looks whether to end early: the network came
+/// back, the tab came back, or the user asked to retry.
+const REDIAL_WAKE_CHECK: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// How often the page checks whether the user went idle, which ends what
 /// it told the daemon it shows.
 const PRESENCE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
@@ -84,6 +88,8 @@ pub(crate) struct Connection {
     pub(crate) is_guest: bool,
     /// The link stopped working, or never did.
     guest_gone: RwSignal<bool>,
+    /// A redial should go now rather than wait out its backoff.
+    redial_now: StoredValue<bool>,
 }
 
 impl Connection {
@@ -173,6 +179,7 @@ impl Connection {
             daemon: RwSignal::new(None),
             is_guest: guest_socket.is_some(),
             guest_gone: RwSignal::new(false),
+            redial_now: StoredValue::new(false),
         }
     }
 
@@ -409,8 +416,9 @@ impl Connection {
         );
         spawn_local(async move {
             let mut delays = RedialDelays::new(for_restart);
+            self.redial_now.set_value(false);
             loop {
-                gloo_timers::future::sleep(delays.next_delay()).await;
+                self.redial_wait(delays.next_delay()).await;
                 if !self.is_current(generation) {
                     return;
                 }
@@ -444,11 +452,40 @@ impl Connection {
         });
     }
 
+    /// Waits `delay` before a redial, or less once something asks to redial
+    /// now ([`Self::retry_now`]).
+    async fn redial_wait(self, delay: std::time::Duration) {
+        let deadline = browser::now_ms() + delay.as_secs_f64() * 1000.0;
+        loop {
+            if self.redial_now.try_update_value(std::mem::take) != Some(false) {
+                return;
+            }
+            let left = deadline - browser::now_ms();
+            if left <= 0.0 {
+                return;
+            }
+            gloo_timers::future::sleep(
+                REDIAL_WAKE_CHECK.min(std::time::Duration::from_secs_f64(left / 1000.0)),
+            )
+            .await;
+        }
+    }
+
+    /// Ends a reconnecting page's wait before its next redial: the user
+    /// asked, or the network or the tab came back.
+    pub(crate) fn retry_now(self) {
+        if matches!(self.phase.get_untracked(), Phase::Reconnecting { .. }) {
+            self.redial_now.set_value(true);
+        }
+    }
+
     /// Checks the connection once the tab is visible again, as a phone
     /// suspends background tabs, or the machine woke or its network came
-    /// back, and redials when it does not answer.
+    /// back, and redials when it does not answer. A page that is
+    /// reconnecting redials at once.
     fn check(self) {
         let Some(client) = self.client.get_value() else {
+            self.retry_now();
             return;
         };
         let generation = self.generation.get_value();
@@ -635,6 +672,14 @@ pub fn App() -> impl IntoView {
                                     }
                                 }}
                             </span>
+                            <button
+                                type="button"
+                                id="retry-now"
+                                class="shrink-0 rounded-md px-2 py-1 font-medium text-accent hover:bg-hover active:bg-press"
+                                on:click=move |_| connection.retry_now()
+                            >
+                                "Retry now"
+                            </button>
                         </div>
                         <StartingProgress connection=connection />
                     </Show>

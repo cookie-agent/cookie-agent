@@ -60,7 +60,9 @@ address bar.
   daemon**. Settings › This browser has
   **Forget this daemon** too.
   - **Dropped connection.** The page redials with the TUI's backoff,
-    500 ms rising to 10 s, under the same client identity.
+    500 ms rising to 10 s, under the same client identity. The banner's
+    **Retry now** redials at once, and so does the page when the network
+    comes back or the tab shows again.
   - **Background tab.** When it becomes visible again, the page checks the
     connection.
   - **Separate clients.** Each browser tab is its own client.

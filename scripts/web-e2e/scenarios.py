@@ -5710,8 +5710,11 @@ def reconnects():
                 phone.script(visibility, "hidden")
                 phone.script(visibility, "visible")
                 phone.wait("the reconnect", lambda: "stopped answering" in phone.text("#reconnecting"), timeout=20)
+                assert count(phone, "#reconnecting #retry-now") == 1, "the banner has no Retry now"
             finally:
                 os.kill(daemon, signal.SIGCONT)
+            # Retry now redials without waiting out the backoff.
+            phone.script("const retry = document.querySelector('#retry-now'); if (retry) retry.click()")
             phone.wait("the reconnection", lambda: phone.text("#connected") != "", timeout=60)
             print("reconnection", round)
         listeners = phone.script("return window.popstateListeners")
