@@ -455,6 +455,9 @@ pub(super) enum BlockId {
     },
     /// An attachment's line, whose `↗ open` opens it in the web page.
     AttachmentOpen(AttachmentKey),
+    /// The row under a long user message, input `seq`, that shows the rest
+    /// of it or folds it again.
+    UserMore(u64),
     /// The line of the file at `index` of the user message `seq`, whose
     /// `↗ open` opens it in the web page.
     UserFile {

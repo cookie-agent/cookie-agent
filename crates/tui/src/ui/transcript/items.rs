@@ -208,12 +208,20 @@ pub(super) fn for_each_item_block_id(
         }
         TranscriptItem::Event { id, .. } => visit(BlockId::Event(*id)),
         TranscriptItem::History { before, .. } => visit(BlockId::History(*before)),
-        TranscriptItem::User { .. }
-        | TranscriptItem::Goal { .. }
+        TranscriptItem::User { seq, .. } => visit(BlockId::UserMore(*seq)),
+        TranscriptItem::Goal { .. }
         | TranscriptItem::Plan { .. }
         | TranscriptItem::AcpNotice { .. } => true,
     }
 }
+
+/// Rows a user message shows before it folds the rest away, behind a row
+/// that shows it.
+const USER_MESSAGE_ROWS: usize = 12;
+
+/// Rows a fold hides at least: a message only a little longer than
+/// [`USER_MESSAGE_ROWS`] shows whole.
+const USER_MESSAGE_MIN_FOLDED: usize = 4;
 
 pub(super) fn item_interaction_matches(
     expected: &[(BlockId, bool)],
@@ -388,16 +396,51 @@ pub(super) fn transcript_item_layout(
                 }) {
                     lines.push(Line::from(Span::styled(label, theme.muted())));
                 }
-                lines.extend(
-                    crate::markdown::render_markdown_lines_width(
-                        markdown,
-                        theme,
-                        context.highlighter,
-                        markdown_body_width(width),
-                    )
-                    .into_iter()
-                    .flat_map(|line| markdown_body_line(line, width, theme.user())),
-                );
+                let mut body = crate::markdown::render_markdown_lines_width(
+                    markdown,
+                    theme,
+                    context.highlighter,
+                    markdown_body_width(width),
+                )
+                .into_iter()
+                .flat_map(|line| markdown_body_line(line, width, theme.user()))
+                .collect::<Vec<_>>();
+                // A long message, a pasted log or file, folds after its
+                // first rows, as a call's long output does.
+                let hidden = body.len().saturating_sub(USER_MESSAGE_ROWS);
+                if hidden >= USER_MESSAGE_MIN_FOLDED {
+                    let id = BlockId::UserMore(*seq);
+                    let expanded = context.expanded.is_some_and(|blocks| blocks.contains(&id));
+                    if !expanded {
+                        body.truncate(USER_MESSAGE_ROWS);
+                    }
+                    lines.extend(body);
+                    let notice = if expanded {
+                        "▴ click to collapse".to_owned()
+                    } else {
+                        format!("… {hidden} more lines (click to expand)")
+                    };
+                    let start_line = lines.len();
+                    let gutter = if width >= 3 {
+                        vec![Span::styled("│ ", theme.user())]
+                    } else {
+                        Vec::new()
+                    };
+                    lines.extend(repeated_prefixed_wrapped_line(
+                        gutter,
+                        Line::from(Span::styled(notice, theme.muted())),
+                        width,
+                    ));
+                    regions.push(BlockRegion {
+                        id,
+                        start_line,
+                        end_line: lines.len(),
+                        header_lines: None,
+                        header_gutter: Some(u16::from(width >= 3) * 2),
+                    });
+                } else {
+                    lines.extend(body);
+                }
                 // Its files, a line each (the markdown leaves them out).
                 let link = context.figure_links.linkable();
                 for (index, file) in state.user_files.get(seq).into_iter().flatten().enumerate() {

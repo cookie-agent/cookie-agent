@@ -471,6 +471,93 @@ fn html_breaks_details_and_footnotes_render_as_meant() {
     assert_eq!(text.matches("[1]").count(), 2, "{text}");
 }
 
+/// Text in a script without spaces fills the row it starts on.
+#[test]
+fn cjk_text_after_latin_words_fills_the_row() {
+    let rows = reply_rows(
+        "Some English then 这是一个很长的中文句子没有空格需要在任意位置换行才可以，对吧。",
+        40,
+    );
+    let first = rows.iter().find(|row| row.contains("English")).unwrap();
+    assert!(first.contains("这是"), "{rows:#?}");
+    assert!(
+        rows.iter()
+            .all(|row| unicode_width::UnicodeWidthStr::width(row.as_str()) <= 40),
+        "{rows:#?}"
+    );
+    // Punctuation stays with what it follows.
+    assert!(
+        rows.iter()
+            .all(|row| !row.trim_start_matches(['│', ' ']).starts_with(['，', '。'])),
+        "{rows:#?}"
+    );
+}
+
+/// A long user message shows its first rows and a row that shows the
+/// rest; expanded, all of it and a row that folds it again. One a little
+/// longer than the fold shows whole.
+#[test]
+fn long_user_messages_fold_behind_a_toggle_row() {
+    let mut state = assistant_state(Vec::new());
+    let text = (1..=40)
+        .map(|line| format!("log line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    state.transcript = vec![TranscriptItem::user(&text)];
+    let seq = match &state.transcript[0] {
+        TranscriptItem::User { seq, .. } => *seq,
+        _ => unreachable!(),
+    };
+    let layout = transcript_layout(&state, None, 60);
+    let rows = layout
+        .lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    let shown = rows.iter().filter(|row| row.contains("log line")).count();
+    assert!((10..40).contains(&shown), "{rows:#?}");
+    assert!(rows.iter().any(|row| row.contains("log line 1")));
+    assert!(!rows.iter().any(|row| row.contains("log line 40")));
+    let fold = layout
+        .regions
+        .iter()
+        .find(|region| region.id == BlockId::UserMore(seq))
+        .expect("a fold row");
+    assert_eq!(fold.start_line, rows.len() - 1, "{rows:#?}");
+    assert!(rows[fold.start_line].contains(&(40 - shown).to_string()));
+
+    let expanded = HashSet::from([BlockId::UserMore(seq)]);
+    let layout = transcript_layout(&state, Some(&expanded), 60);
+    let rows = layout
+        .lines
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows.iter().filter(|row| row.contains("log line")).count(),
+        40
+    );
+    assert!(
+        layout
+            .regions
+            .iter()
+            .any(|region| region.id == BlockId::UserMore(seq))
+    );
+
+    let text = (1..=13)
+        .map(|line| format!("log line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    state.transcript = vec![TranscriptItem::user(&text)];
+    let layout = transcript_layout(&state, None, 60);
+    assert!(
+        layout
+            .regions
+            .iter()
+            .all(|region| !matches!(region.id, BlockId::UserMore(_)))
+    );
+}
+
 /// The URLs a reply shows are links on screen: one cut where it fills its
 /// row goes on with the next row's first word, wherever that row's text
 /// starts.
@@ -527,26 +614,4 @@ fn urls_on_screen_link_across_wrapped_rows() {
             .collect::<String>();
         assert_eq!(covered, link.url);
     }
-}
-
-/// Text in a script without spaces fills the row it starts on.
-#[test]
-fn cjk_text_after_latin_words_fills_the_row() {
-    let rows = reply_rows(
-        "Some English then 这是一个很长的中文句子没有空格需要在任意位置换行才可以，对吧。",
-        40,
-    );
-    let first = rows.iter().find(|row| row.contains("English")).unwrap();
-    assert!(first.contains("这是"), "{rows:#?}");
-    assert!(
-        rows.iter()
-            .all(|row| unicode_width::UnicodeWidthStr::width(row.as_str()) <= 40),
-        "{rows:#?}"
-    );
-    // Punctuation stays with what it follows.
-    assert!(
-        rows.iter()
-            .all(|row| !row.trim_start_matches(['│', ' ']).starts_with(['，', '。'])),
-        "{rows:#?}"
-    );
 }

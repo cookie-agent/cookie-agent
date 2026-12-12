@@ -142,6 +142,12 @@ impl App {
         {
             return Some(PointerTarget::TranscriptLink(index));
         }
+        // A long user message's fold row shows or folds the rest of it.
+        if let Some(hit) = hits.blocks.iter().rev().find(|hit| {
+            matches!(hit.id, BlockId::UserMore(_)) && hit.toggle_rect.is_some_and(&over)
+        }) {
+            return Some(PointerTarget::TranscriptBlock(hit.id));
+        }
         // Past user-message rows open the copy/revert/fork menu — never
         // assistant/tool rows, which keep their expand/collapse toggle.
         if let Some(hit) = hits.user_messages.iter().find(|hit| over(hit.rect)) {
