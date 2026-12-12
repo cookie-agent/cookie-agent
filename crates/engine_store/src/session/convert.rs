@@ -11,7 +11,7 @@ use crate::ownership::{SessionOwnership, try_acquire};
 mod artifact_migration;
 pub(super) use artifact_migration::artifact_owner_logs;
 #[cfg(any(test, feature = "test-support"))]
-pub use artifact_migration::strip_artifact_ownership_for_test;
+pub use artifact_migration::{seal_artifact_ownership_for_test, strip_artifact_ownership_for_test};
 
 /// Seals a new tree while it is still staged for publication. Writers have
 /// already installed its owner journals from the records they serialized.

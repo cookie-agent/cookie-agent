@@ -21,7 +21,7 @@ use cookie_agent_engine_store::{
         state_file::STATE_FILE,
         synthetic::{Mix, SESSION, write_file},
     },
-    session::{SessionStore, skip_reference_fold},
+    session::{SessionStore, seal_artifact_ownership_for_test, skip_reference_fold},
 };
 use cookie_agent_protocol::SessionId;
 
@@ -76,6 +76,7 @@ fn cost_of(runs: u64, native: bool) -> Cost {
     };
     let mix = if native { mix.native() } else { mix };
     let (log_bytes, _) = write_file(&mix, &dir.join("events.jsonl")).expect("a synthetic log");
+    seal_artifact_ownership_for_test(&dir).expect("a sealed tree");
     // The first open folds the log from its start; leaving memory writes the file.
     {
         let store = store(directory.path());
@@ -132,7 +133,11 @@ fn assert_costs_no_more(native: bool) {
     );
     // A producer message's key stays for as long as the log, 8 bytes and an ID,
     // and so does each ACP session the log records; everything else is bounded.
-    let bytes_within = |long: u64, short: u64| long <= short + short / 10 + 64 * 1024;
+    // The page bookmarks fill up to their cap, 32 marks and 1 MiB of headers
+    // (`forever-sessions.md`), past the short log's length; from there on
+    // they hold steady.
+    const BOOKMARKS: u64 = 1024 * 1024;
+    let bytes_within = |long: u64, short: u64| long <= short + short / 10 + 64 * 1024 + BOOKMARKS;
     assert!(
         bytes_within(long.state_file, short.state_file),
         "state.json grew from {} to {} bytes",

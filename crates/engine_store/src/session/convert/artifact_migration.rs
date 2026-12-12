@@ -441,6 +441,15 @@ pub(super) fn index_history(root_dir: &Path) -> Result<(), SessionError> {
         .map_err(|source| at(root_dir, source))
 }
 
+/// Indexes and seals a tree whose current-format logs were written outside a
+/// store, such as synthetic ones, as the store does for a tree it creates.
+#[cfg(any(test, feature = "test-support"))]
+pub fn seal_artifact_ownership_for_test(root_dir: &Path) -> Result<(), SessionError> {
+    begin(root_dir)?;
+    index_history(root_dir)?;
+    finish(root_dir)
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub fn strip_artifact_ownership_for_test(root_dir: &Path) -> Result<(), SessionError> {
     let mut paths = vec![root_dir.join(SEAL), root_dir.join(INTENT)];

@@ -24,7 +24,7 @@ use cookie_agent_engine_store::{
         state_file::STATE_FILE,
         synthetic::{Mix, SESSION, write_file},
     },
-    session::{SessionStore, skip_reference_fold},
+    session::{SessionStore, seal_artifact_ownership_for_test, skip_reference_fold},
 };
 use cookie_agent_protocol::SessionId;
 
@@ -154,6 +154,7 @@ fn main() {
                 _ => {}
             }
             let (bytes, records) = write_file(&mix, &log).expect("a log");
+            seal_artifact_ownership_for_test(log.parent().expect("a tree")).expect("a sealed tree");
             println!(
                 "generated {times}x: {:.1} MB, {records} records, {:.1} s",
                 megabytes(bytes as usize),

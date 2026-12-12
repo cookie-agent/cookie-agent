@@ -27,9 +27,9 @@ pub use cache::meta_path;
 #[cfg(windows)]
 pub use cache::replace_windows_path_with_retry;
 use cache::*;
-#[cfg(any(test, feature = "test-support"))]
-pub use convert::strip_artifact_ownership_for_test;
 pub use convert::{TreeConversion, TreeUpgrade, upgrade_sessions};
+#[cfg(any(test, feature = "test-support"))]
+pub use convert::{seal_artifact_ownership_for_test, strip_artifact_ownership_for_test};
 #[cfg(unix)]
 pub use dirs::create_unix_session_directory_all;
 #[cfg(windows)]
