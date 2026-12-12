@@ -370,7 +370,11 @@ fn random_suffix() -> String {
 fn reason_in_journal(text: &str) -> Option<KillReason> {
     if text.contains("systemd-oomd killed") {
         Some(KillReason::Oomd)
-    } else if text.contains("killed by the OOM killer") {
+    } else if text.contains("killed by the OOM killer")
+        // systemd words the kernel's kill either way; both have been seen
+        // with systemd 255 (this way on GitHub's Ubuntu runners).
+        || text.contains("OOM killer killed some processes")
+    {
         Some(KillReason::KernelOom)
     } else {
         None

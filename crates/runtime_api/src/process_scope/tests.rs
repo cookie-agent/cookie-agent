@@ -69,6 +69,12 @@ fn the_journal_tells_who_killed_a_scope() {
         reason_in_journal("A process of this unit has been killed by the OOM killer.\n"),
         Some(KillReason::KernelOom)
     );
+    assert_eq!(
+        reason_in_journal(
+            "cookie-bash-1-ab.scope: The kernel OOM killer killed some processes in this unit.\n"
+        ),
+        Some(KillReason::KernelOom)
+    );
     assert_eq!(reason_in_journal("Started cookie-bash-1-ab.scope.\n"), None);
 }
 
