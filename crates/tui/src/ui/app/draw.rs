@@ -1092,19 +1092,28 @@ impl App {
         } else {
             format!("{}{} ", "  ".repeat(depth - 1), marker)
         };
-        let status = match session.status {
+        let mark = match session.status {
             // A daemon restart interrupted it: held, or listed so before
             // this daemon adopted it.
-            _ if cookie_agent_client_state::queue_box::interrupted_by_restart(session) => "↻ ",
-            SessionStatus::Running => "⏳ ",
-            _ if session_waits_on_background_work(session) => "⏰ ",
+            _ if cookie_agent_client_state::queue_box::interrupted_by_restart(session) => {
+                INTERRUPTED_MARK
+            }
+            SessionStatus::Running => "⏳",
+            _ if session_waits_on_background_work(session) => "⏰",
             SessionStatus::Idle
             | SessionStatus::Completed
             | SessionStatus::Failed
             | SessionStatus::Cancelled
             | SessionStatus::Interrupted
-            | SessionStatus::Unknown => "   ",
+            | SessionStatus::Unknown => "",
         };
+        // Marks differ in width (`↻` takes one column, `⏳` two), so the
+        // cell pads each to the same width and every title lines up.
+        const TREE_STATUS_COLUMNS: usize = 3;
+        let status = format!(
+            "{mark}{}",
+            " ".repeat(TREE_STATUS_COLUMNS.saturating_sub(UnicodeWidthStr::width(mark)))
+        );
         let title = session
             .title
             .as_ref()

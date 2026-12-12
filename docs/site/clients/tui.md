@@ -463,7 +463,8 @@ shows `⏰` instead of `⏳` while it waits.
   goes, `⏸` while it is held, and `⏰` while something will start its next
   run. A session a daemon restart interrupted shows an amber `↻` instead of
   the pause, also while the daemon has not opened it since the restart;
-  the delegation tree shows it in the same place as `⏳`.
+  the delegation tree shows it in the same place as `⏳`, in a cell as wide,
+  so every title in the tree starts in the same column.
 - A session a [cron job](#scheduled-prompts) started leads with a clock,
   🕒, before its title, and an unread one with `●`: it finished, or waits
   on an approval or a question, while nobody was there to see it

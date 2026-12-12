@@ -655,12 +655,22 @@ async fn agent_tree_status_icons_keep_row_hit_geometry_intact() {
         }
         let mut running = entry.clone();
         running.1.status = SessionStatus::Running;
-        let running_label = app.tree_row_label(&running);
-        assert_eq!(
-            UnicodeWidthStr::width(label.split_once("primary:").unwrap().0),
-            UnicodeWidthStr::width(running_label.split_once("primary:").unwrap().0),
-            "status changes must not move the agent name"
-        );
+        let mut restarted = running.clone();
+        restarted.1.held = Some(cookie_agent_protocol::Open::Known(
+            cookie_agent_protocol::HeldReason::Restarted {
+                how: cookie_agent_protocol::RestartHow::Crash,
+                background_calls: 0,
+                subagents: 0,
+            },
+        ));
+        for other in [running, restarted] {
+            let other = app.tree_row_label(&other);
+            assert_eq!(
+                UnicodeWidthStr::width(label.split_once("primary:").unwrap().0),
+                UnicodeWidthStr::width(other.split_once("primary:").unwrap().0),
+                "status changes must not move the agent name: {other:?}"
+            );
+        }
     }
     frame_rows(&mut app, 80, 30);
     // The six rows exceed the viewport cap, so the hit map covers exactly
