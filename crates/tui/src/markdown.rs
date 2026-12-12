@@ -679,6 +679,19 @@ fn cell_width(spans: &[Span<'static>]) -> usize {
         .sum()
 }
 
+/// A line break inside a table cell (a `<br>`), as the cell's spans carry
+/// it.
+const CELL_BREAK: &str = "\n";
+
+/// Display width of a cell's widest line.
+fn cell_line_width(spans: &[Span<'static>]) -> usize {
+    spans
+        .split(|span| span.content == CELL_BREAK)
+        .map(cell_width)
+        .max()
+        .unwrap_or(0)
+}
+
 /// Deterministic column widths for the available text width. Natural widths
 // shrink proportionally (columns at least 3 wide); the total never exceeds
 /// `available` when the table fits, otherwise a stacked fallback is used.
@@ -730,6 +743,13 @@ fn wrap_cell(
     let mut words: Vec<Vec<Span<'static>>> = Vec::new();
     let mut word = Vec::new();
     for span in spans {
+        if span.content == CELL_BREAK {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            words.push(vec![span.clone()]);
+            continue;
+        }
         for grapheme in span.content.graphemes(true) {
             let is_space = grapheme.chars().all(char::is_whitespace);
             if is_space && !word.is_empty() {
@@ -751,6 +771,11 @@ fn wrap_cell(
     let mut rows: Vec<Vec<Span<'static>>> = vec![Vec::new()];
     let mut column = 0usize;
     for word in words {
+        if word.iter().any(|span| span.content == CELL_BREAK) {
+            rows.push(Vec::new());
+            column = 0;
+            continue;
+        }
         let word_width = cell_width(&word);
         if column > 0 && column + word_width > width {
             rows.push(Vec::new());
@@ -842,6 +867,9 @@ fn sanitize_cell(spans: Vec<Span<'static>>) -> Vec<Span<'static>> {
     let sanitized = spans
         .into_iter()
         .map(|span| {
+            if span.content == CELL_BREAK {
+                return span;
+            }
             let content = span
                 .content
                 .chars()
@@ -948,11 +976,11 @@ fn render_table(
     let mut natural = vec![3usize; columns];
     for (index, width) in natural.iter_mut().enumerate() {
         if let Some(cell) = header.get(index) {
-            *width = (*width).max(cell_width(cell));
+            *width = (*width).max(cell_line_width(cell));
         }
         for row in rows {
             if let Some(cell) = row.get(index) {
-                *width = (*width).max(cell_width(cell));
+                *width = (*width).max(cell_line_width(cell));
             }
         }
         *width = (*width).min(48);
@@ -967,7 +995,10 @@ fn render_table(
                     .map(|spans| {
                         spans
                             .iter()
-                            .map(|span| span.content.as_ref())
+                            .map(|span| match span.content.as_ref() {
+                                CELL_BREAK => " ",
+                                content => content,
+                            })
                             .collect::<String>()
                     })
                     .filter(|text| !text.is_empty())
@@ -1244,7 +1275,7 @@ struct MarkdownRenderer<'a> {
     lists: Vec<ListState>,
     quote_depth: usize,
     code: Option<CodeCapture>,
-    links: Vec<String>,
+    links: Vec<LinkCapture>,
     image_depth: usize,
     table: Option<TableCapture<'a>>,
     stable_block: bool,
@@ -1277,6 +1308,15 @@ struct CodeCapture {
     language: String,
     code: String,
     stable: bool,
+}
+
+/// An open link or image: where it goes, and the text it shows so far.
+struct LinkCapture {
+    destination: String,
+    /// The text is the destination itself (`<https://…>`, or a bare URL),
+    /// so it is not repeated after the text.
+    autolink: bool,
+    text: String,
 }
 
 impl<'a> MarkdownRenderer<'a> {
@@ -1412,8 +1452,10 @@ impl<'a> MarkdownRenderer<'a> {
                     self.flush();
                 }
             }
+            // Each block renders on its own, so a footnote shows the label
+            // it was written with rather than a number.
             Event::FootnoteReference(reference) => {
-                self.span(format!("[^{reference}]"), self.theme.link())
+                self.span(format!("[{reference}]"), self.theme.link());
             }
             Event::SoftBreak => self.text(" "),
             Event::HardBreak => {
@@ -1554,17 +1596,48 @@ impl<'a> MarkdownRenderer<'a> {
             Tag::Emphasis => self.push_modifier(Modifier::ITALIC),
             Tag::Strong => self.push_modifier(Modifier::BOLD),
             Tag::Strikethrough => self.push_modifier(Modifier::CROSSED_OUT),
-            Tag::Link { dest_url, .. } => {
-                self.links.push(dest_url.to_string());
+            Tag::Link {
+                dest_url,
+                link_type,
+                ..
+            } => {
+                self.links.push(LinkCapture {
+                    destination: dest_url.to_string(),
+                    autolink: matches!(
+                        link_type,
+                        pulldown_cmark::LinkType::Autolink | pulldown_cmark::LinkType::Email
+                    ),
+                    text: String::new(),
+                });
                 self.styles.push(self.theme.link());
             }
             Tag::Image { dest_url, .. } => {
                 self.image_depth += 1;
-                self.links.push(dest_url.to_string());
+                self.links.push(LinkCapture {
+                    destination: dest_url.to_string(),
+                    autolink: false,
+                    text: String::new(),
+                });
                 self.span("[image: ".into(), self.theme.link());
             }
+            // A definition hangs behind its label, as a list item behind
+            // its marker.
+            Tag::FootnoteDefinition(label) => {
+                self.flush();
+                self.start_quote_prefix();
+                self.span(format!("[{label}]"), self.theme.link());
+                self.span(" ".to_owned(), self.theme.body());
+                let continuation_indent = cell_width(&self.current);
+                self.current_kind = MarkdownLineKind::Hanging {
+                    continuation_indent,
+                    quote_columns: self.quote_columns(),
+                };
+                self.lists.push(ListState {
+                    next: None,
+                    item_content_indent: Some(continuation_indent),
+                });
+            }
             Tag::HtmlBlock
-            | Tag::FootnoteDefinition(_)
             | Tag::MetadataBlock(_)
             | Tag::DefinitionList
             | Tag::DefinitionListTitle
@@ -1606,37 +1679,50 @@ impl<'a> MarkdownRenderer<'a> {
                     table.rows.push(std::mem::take(&mut table.current_row));
                 }
             }
+            // A cell keeps every line it has, a `<br>` breaking them.
             TagEnd::TableCell => {
                 if let Some(table) = &mut self.table
                     && let Some(cell) = table.cell.take()
                 {
-                    table.current_row.push(
-                        cell.finish()
-                            .into_iter()
-                            .next()
-                            .map(|line| line.line.spans)
-                            .unwrap_or_default(),
-                    );
+                    let mut spans = Vec::new();
+                    for (index, line) in cell.finish().into_iter().enumerate() {
+                        if index > 0 {
+                            spans.push(Span::raw(CELL_BREAK));
+                        }
+                        spans.extend(line.line.spans);
+                    }
+                    table.current_row.push(spans);
                 }
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => {
                 self.styles.pop();
             }
+            // A link shows where it goes after its text, unless the text
+            // is where it goes.
             TagEnd::Link => {
                 self.styles.pop();
-                if let Some(destination) = self.links.pop() {
-                    self.span(format!(" <{destination}>"), self.theme.link());
+                if let Some(link) = self.links.pop() {
+                    let text = link.text.trim();
+                    let shown = link.autolink
+                        || text == link.destination
+                        || link.destination.strip_prefix("mailto:") == Some(text);
+                    if !shown {
+                        self.span(format!(" <{}>", link.destination), self.theme.link());
+                    }
                 }
             }
             TagEnd::Image => {
-                if let Some(destination) = self.links.pop() {
-                    self.span(format!(" -> {destination}]"), self.theme.link());
+                if let Some(link) = self.links.pop() {
+                    self.span(format!(" -> {}]", link.destination), self.theme.link());
                 }
                 self.image_depth = self.image_depth.saturating_sub(1);
             }
+            TagEnd::FootnoteDefinition => {
+                self.flush();
+                self.lists.pop();
+            }
             TagEnd::CodeBlock
             | TagEnd::HtmlBlock
-            | TagEnd::FootnoteDefinition
             | TagEnd::MetadataBlock(_)
             | TagEnd::DefinitionList
             | TagEnd::DefinitionListTitle
@@ -1751,6 +1837,9 @@ impl<'a> MarkdownRenderer<'a> {
     }
 
     fn span(&mut self, content: String, style: Style) {
+        if let Some(link) = self.links.last_mut() {
+            link.text.push_str(&content);
+        }
         if let Some(last) = self.current.last_mut()
             && last.style == style
         {

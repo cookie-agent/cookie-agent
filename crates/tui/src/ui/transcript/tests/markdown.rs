@@ -412,3 +412,61 @@ fn code_and_tables_in_a_list_item_stay_in_the_item() {
         );
     }
 }
+
+/// An autolink or a bare URL shows its URL once; a link with other text
+/// shows where it goes after it.
+#[test]
+fn links_show_their_url_once() {
+    let rows = reply_rows(
+        "<https://example.com/docs> and https://example.com/bare plus [the guide](https://example.com/guide).",
+        120,
+    )
+    .join("\n");
+    assert_eq!(
+        rows.matches("https://example.com/docs").count(),
+        1,
+        "{rows}"
+    );
+    assert_eq!(
+        rows.matches("https://example.com/bare").count(),
+        1,
+        "{rows}"
+    );
+    assert_eq!(
+        rows.matches("https://example.com/guide").count(),
+        1,
+        "{rows}"
+    );
+    assert!(rows.contains("the guide"), "{rows}");
+}
+
+/// `<br>` breaks a table cell's line, a `<details>` block shows its summary
+/// and not its tags, and footnotes show their label.
+#[test]
+fn html_breaks_details_and_footnotes_render_as_meant() {
+    let rows = reply_rows(
+        "| n | text |\n|---|---|\n| 1 | first line<br>second line |\n\n<details>\n<summary>More</summary>\n\nHidden text.\n\n</details>\n\nClaim.[^1]\n\n[^1]: The source.\n",
+        60,
+    );
+    let text = rows.join("\n");
+    assert!(!text.contains("<br>"), "{text}");
+    assert!(
+        !text.contains("<details>") && !text.contains("<summary>"),
+        "{text}"
+    );
+    assert!(!text.contains("[^1]"), "{text}");
+    let first = rows
+        .iter()
+        .position(|row| row.contains("first line"))
+        .unwrap();
+    let second = rows
+        .iter()
+        .position(|row| row.contains("second line"))
+        .unwrap();
+    assert_eq!(second, first + 1, "{text}");
+    assert!(
+        text.contains("More") && text.contains("Hidden text."),
+        "{text}"
+    );
+    assert_eq!(text.matches("[1]").count(), 2, "{text}");
+}
