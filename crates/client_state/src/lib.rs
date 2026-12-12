@@ -2454,6 +2454,13 @@ impl StateStore {
 
     /// Discard incomplete scratch replays. Their currently visible session
     /// projections remain intact for a full recovery attempt.
+    /// Whether a replay is under way, which
+    /// [`Self::abandon_timed_out_replays`] may time out.
+    #[must_use]
+    pub fn has_replays(&self) -> bool {
+        !self.replays.is_empty()
+    }
+
     pub fn abandon_timed_out_replays(&mut self) -> Vec<SessionId> {
         let now = Instant::now();
         let expired = self

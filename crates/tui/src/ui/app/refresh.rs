@@ -1816,6 +1816,25 @@ impl App {
     /// on top (hidden once it expires) and the pending strip's coarse age
     /// and delay labels, among others. The replay watchdog redraws only when
     /// this differs from what was last drawn.
+    /// Whether the replay watchdog has anything to watch: a replay that
+    /// may time out, an approval to reconcile, a status message that fades
+    /// (an error waits for a key instead), or a `drawn` view with a part
+    /// that changes with time.
+    pub(in crate::ui) fn wall_clock_watched(&self, drawn: &WallClockView) -> bool {
+        self.store.has_replays()
+            || self.pending_approval.is_some()
+            || ((!self.status.is_empty() || self.status_shown.is_some()) && !self.status_is_error())
+            || drawn.approval.is_some()
+            || drawn.queue_age.is_some()
+            || drawn.goal_elapsed.is_some()
+            || (drawn.cache.is_some()
+                && matches!(
+                    self.cache_badge(),
+                    Some(cookie_agent_client_state::cache::CacheBadge::Counting { heat, .. })
+                        if heat != cookie_agent_client_state::cache::CacheHeat::Expired
+                ))
+    }
+
     pub(in crate::ui) fn wall_clock_view(&self) -> WallClockView {
         let current = self.current_approval();
         let approval = current.map(|approval| (approval.approval_id, approval.request_revision));

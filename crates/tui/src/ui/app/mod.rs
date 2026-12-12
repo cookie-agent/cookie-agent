@@ -2615,15 +2615,22 @@ async fn event_loop(
 ) -> (anyhow::Result<()>, SessionErrorSummary) {
     let mut events = EventStream::new();
     let mut replay_watchdog = tokio::time::interval(std::time::Duration::from_millis(250));
+    // Polled only while it has something to watch; resuming must not
+    // replay the ticks it skipped.
+    replay_watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut presence_tick = tokio::time::interval(std::time::Duration::from_secs(1));
     // An open /mcp or /runtime panel lists again on the daemon's change
     // notifications; this slow read only backs them up.
     let mut listing_backstop = tokio::time::interval(LISTING_BACKSTOP);
     listing_backstop.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut frame_tick = tokio::time::interval(RenderScheduler::FRAME_INTERVAL);
-    // The tick is polled only while something animates or a coalesced frame
-    // waits; resuming must not replay the ticks an idle TUI never took.
+    // The tick is polled only while a coalesced frame waits; resuming must
+    // not replay the ticks an idle TUI never took.
     frame_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // The spinner and the "thinking…" ellipsis step at their own pace, so
+    // a long tool call wakes the TUI only when they change.
+    let mut animation_tick = tokio::time::interval(ANIMATION_STEP);
+    animation_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut render = RenderScheduler::default();
     let mut drawn_wall_clock_view = app.wall_clock_view();
     let mut continued = ContinueSignal::new();
@@ -2731,10 +2738,14 @@ async fn event_loop(
         if app.should_quit {
             return (Ok(()), app.session_errors.clone());
         }
-        // An idle TUI takes no frame ticks at all: the cadence runs only for
-        // animation or to flush a frame coalesced below.
+        // An idle TUI takes no ticks at all: the frame cadence runs only to
+        // flush a frame coalesced below, the animation's only while
+        // something animates, and the watchdog only while something it
+        // watches can change with time.
         let animating = app.animation_active();
-        let frame_due = animating || render.pending() || app.drag_autoscroll.is_some();
+        // A drag past the pane's edge scrolls at the frame cadence.
+        let frame_due = render.pending() || app.drag_autoscroll.is_some();
+        let watching = app.wall_clock_watched(&drawn_wall_clock_view);
         let settles_in = app.background_settles_in();
         tokio::select! {
             () = signals.recv() => return (Ok(()), app.session_errors.clone()),
@@ -2823,7 +2834,7 @@ async fn event_loop(
                 }
                 render.mark_immediate();
             },
-            _ = replay_watchdog.tick() => {
+            _ = replay_watchdog.tick(), if watching => {
                 // An idle TUI stays idle: redraw only when recovery changed
                 // state or wall-clock time alone changed the drawn view.
                 let recovered = app.recover_timed_out_replays();
@@ -2845,21 +2856,24 @@ async fn event_loop(
             () = tokio::time::sleep(settles_in.unwrap_or_default()), if settles_in.is_some() => {
                 render.mark_immediate();
             }
+            // The frame cadence flushes coalesced frames and scrolls a drag
+            // past the pane's edge; everything else redraws on events.
             _ = frame_tick.tick(), if frame_due => {
-                // The frame cadence drives the clock bucket (the "thinking…"
-                // ellipsis and the working spinner), which steps every
-                // ~400ms, and flushes coalesced frames; everything else
-                // redraws on events.
-                if animating && app.animation_tick() {
+                if app.drag_autoscroll_tick() {
                     render.mark_stream();
                 }
-                if app.drag_autoscroll_tick() {
+            },
+            _ = animation_tick.tick(), if animating => {
+                if app.animation_tick() {
                     render.mark_stream();
                 }
             },
         }
     }
 }
+
+/// How often the spinner and the "thinking…" ellipsis step.
+pub(in crate::ui) const ANIMATION_STEP: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// How often an open `/mcp` or `/runtime` panel lists again with no change
 /// announced, in case a notification was lost.

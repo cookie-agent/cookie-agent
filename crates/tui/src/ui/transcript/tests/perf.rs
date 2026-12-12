@@ -607,7 +607,7 @@ async fn scenario(with_descendants: bool) {
     let before = passes(&app);
     let samples = (0..repeat)
         .map(|_| {
-            app.animation_ticks += 12;
+            app.animation_ticks += 1;
             draw(&mut terminal, &mut app)
         })
         .collect();

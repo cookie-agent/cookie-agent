@@ -292,9 +292,7 @@ async fn bottom_bar_working_indicator_tracks_running_queued_and_idle_states() {
     assert!(!row.contains("/workspace"));
     let initial_mode_hit = app.hit_map.permission_mode;
     for glyph in ['◓', '◑', '◒', '◐'] {
-        for _ in 0..12 {
-            app.animation_tick();
-        }
+        app.animation_tick();
         assert!(rendered_row(&mut app, 100, 24, 23).starts_with(&format!("{glyph} working")));
         assert_eq!(app.hit_map.permission_mode, initial_mode_hit);
     }

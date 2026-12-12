@@ -1745,7 +1745,7 @@ impl App {
     /// The animation bucket (0–3) for the streaming "thinking…" ellipsis:
     /// one step per twelve 33ms frames ≈ 400ms.
     pub(in crate::ui) fn clock_bucket(&self) -> u8 {
-        u8::try_from((self.animation_ticks / 12) % 4).unwrap_or(0)
+        u8::try_from(self.animation_ticks % 4).unwrap_or(0)
     }
 
     /// Animate live runs, streaming parts, tools, and waiting producers.
@@ -1784,10 +1784,10 @@ impl App {
         (count > 0).then_some(WorkingState::Queued(count))
     }
 
-    /// Advance the animation one 33ms frame. Returns whether the
-    /// [`Self::clock_bucket`] changed — the only per-frame input to the
-    /// drawn view — so the event loop redraws once per step instead of
-    /// every frame.
+    /// Advance the animation one [`ANIMATION_STEP`]: the spinner's next
+    /// glyph and the "thinking…" ellipsis's next dot. Returns whether the
+    /// [`Self::clock_bucket`] changed, the only input to the drawn view
+    /// that moves with the animation.
     pub(in crate::ui) fn animation_tick(&mut self) -> bool {
         let before = self.clock_bucket();
         self.animation_ticks = self.animation_ticks.wrapping_add(1);

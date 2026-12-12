@@ -131,14 +131,10 @@ async fn thinking_clock_cycles_buckets_only_while_thinking_streams() {
     app.selected = Some(session);
     assert!(app.animation_active());
 
-    // Twelve 33ms frames per step ≈ 400ms per ellipsis dot, wrapping
-    // after "thinking..." back to the bare label. Only the step frame
-    // reports a change, so the event loop redraws once per step.
+    // One step per ellipsis dot, wrapping after "thinking..." back to the
+    // bare label; each step reports the change the event loop redraws.
     assert_eq!(app.clock_bucket(), 0);
     for expected in [1, 2, 3, 0] {
-        for _ in 0..11 {
-            assert!(!app.animation_tick());
-        }
         assert!(app.animation_tick());
         assert_eq!(app.clock_bucket(), expected);
     }
