@@ -36,11 +36,24 @@ impl PreparedAgentMd {
         let Some(target) = prepared.workspace_agent_md_target() else {
             return Ok(None);
         };
-        let (Ok(requested), Ok(resolved)) = (
-            target.requested.strip_prefix(workspace),
-            target.resolved.strip_prefix(workspace),
-        ) else {
+        let Ok(requested) = target.requested.strip_prefix(workspace) else {
             return Ok(None);
+        };
+        // The resolved target is canonical: on Windows a verbatim path
+        // (`\\?\D:\…`), which the workspace as spelled does not prefix.
+        let canonical_workspace;
+        let resolved = match target.resolved.strip_prefix(workspace) {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                canonical_workspace = std::fs::canonicalize(workspace).ok();
+                match canonical_workspace
+                    .as_deref()
+                    .and_then(|workspace| target.resolved.strip_prefix(workspace).ok())
+                {
+                    Some(resolved) => resolved,
+                    None => return Ok(None),
+                }
+            }
         };
         if legacy_agents_subtree(requested) || legacy_agents_subtree(resolved) {
             return Ok(None);
