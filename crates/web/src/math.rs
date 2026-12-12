@@ -92,7 +92,9 @@ fn typeset(render: &js_sys::Function, element: &web_sys::Element) {
     ] {
         let _ = js_sys::Reflect::set(&options, &JsValue::from_str(key), &value);
     }
-    let _ = element.set_attribute("data-typeset", "");
+    // The TeX it set, so a redraw of the same formula keeps it
+    // ([`crate::morph`]).
+    let _ = element.set_attribute("data-typeset", &tex);
     if render
         .call3(&JsValue::NULL, &JsValue::from_str(&tex), element, &options)
         .is_err()

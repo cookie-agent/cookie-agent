@@ -1034,6 +1034,83 @@ return body ? body.textContent : '';
 """
 
 
+# Counts the page's calls to highlight.js, whether it has loaded yet or not.
+COUNT_HIGHLIGHTS = """
+window.__highlights = 0;
+const wrap = (hljs) => {
+  if (hljs.__counted) return;
+  const highlight = hljs.highlightElement;
+  hljs.highlightElement = function () { window.__highlights++; return highlight.apply(this, arguments); };
+  hljs.__counted = true;
+};
+if (window.hljs) {
+  wrap(window.hljs);
+} else {
+  let loaded;
+  Object.defineProperty(window, 'hljs', {
+    configurable: true,
+    get() { return loaded; },
+    set(value) { wrap(value); loaded = value; },
+  });
+}
+"""
+
+# Selects the first 20 characters of the line "Line 5 of ..." in the newest
+# reply's text, and answers what it selected.
+SELECT_STREAMING = """
+const parts = document.querySelectorAll('#transcript .markdown');
+const walker = document.createTreeWalker(parts[parts.length - 1], NodeFilter.SHOW_TEXT);
+let node;
+while ((node = walker.nextNode()) && !node.data.includes('Line 5 of')) {}
+if (!node) return null;
+const at = node.data.indexOf('Line 5 of');
+const range = document.createRange();
+range.setStart(node, at);
+range.setEnd(node, at + 20);
+getSelection().removeAllRanges();
+getSelection().addRange(range);
+return String(getSelection());
+"""
+
+
+def streaming_text(browser):
+    """A long code block that streams is highlighted every so often, not at
+    every change, and all of it once it settles; text selected in a
+    paragraph that still streams stays selected as the paragraph grows."""
+    new_session(browser)
+    browser.script(COUNT_HIGHLIGHTS)
+    send(browser, "stream code, lines 300")
+    idle(browser, "the code's end", text="Done with the code.")
+    # The last highlighting comes a moment after the last change.
+    browser.wait(
+        "the settled code highlighted",
+        lambda: browser.script(
+            "const code = document.querySelector('#transcript code.language-rust');"
+            " return code !== null && code.hasAttribute('data-highlighted')"
+            " && code.textContent.includes('step_299')"
+            " && ![...code.childNodes].some(node => node.nodeType === Node.TEXT_NODE"
+            " && node.data.includes('step_299'))"
+        ),
+        timeout=10,
+    )
+    calls = browser.script("return window.__highlights")
+    # About 300 changes over 6 s or more: one highlighting each would be
+    # hundreds.
+    assert 0 < calls <= 40, "a streaming code block was highlighted %d times" % calls
+    print("a streaming code block was highlighted %d times, and all of it at the end" % calls)
+
+    send(browser, "stream paragraph, lines 300")
+    browser.wait("the paragraph", lambda: "Line 30 of one long" in browser.text("#transcript"), timeout=30)
+    selected = browser.script(SELECT_STREAMING)
+    assert selected == "Line 5 of one long p", "selected %r" % selected
+    time.sleep(1)
+    assert "Done with the paragraph." not in browser.text("#transcript"), "the paragraph ended too soon"
+    kept = browser.script("return String(getSelection())")
+    assert kept == selected, "the selection in the streaming paragraph became %r" % kept
+    print("text selected in a streaming paragraph stays selected")
+    idle(browser, "the paragraph's end", text="Done with the paragraph.")
+
+
 def open_row_streams(browser):
     """An open call whose output still changes keeps its header: the hover
     stays on it and a click that its output outlasts still folds it."""
@@ -8732,6 +8809,7 @@ SCENARIOS = [
     ("pinned_rows", pinned_rows, "chat", ["tool_rows"]),
     ("streaming_scroll", streaming_scroll, "chat", []),
     ("open_row_streams", open_row_streams, "chat", []),
+    ("streaming_text", streaming_text, "chat", []),
     ("long_session", long_session, "long", []),
     ("history_gap", history_gap, "long", ["long_session"]),
     ("newest_first", newest_first, "long", []),

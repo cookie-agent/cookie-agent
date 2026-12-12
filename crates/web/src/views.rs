@@ -3790,8 +3790,10 @@ fn drawn_later(node: NodeRef<html::Div>) {
 }
 
 /// Brings the markdown blocks under `element` from `drawn` to `blocks`:
-/// the blocks both start with stay, the rest go, and the new ones are added
-/// after them.
+/// the blocks both start with stay, each block after them is patched into
+/// the one drawn in its place ([`crate::morph`]), and the rest go or are
+/// added. Text still streaming keeps its nodes, so a selection in it stays
+/// and only what changed lays out again.
 fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blocks: &[Arc<str>]) {
     // Drawn before: text still streaming, whose last blocks come again
     // with each change.
@@ -3801,25 +3803,20 @@ fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blo
         .zip(blocks)
         .take_while(|((old, _), new)| old == *new)
         .count();
-    let stale: u32 = drawn[kept..].iter().map(|(_, nodes)| nodes).sum();
-    for _ in 0..stale {
-        if let Some(last) = element.last_child() {
-            let _ = element.remove_child(&last);
-        }
-    }
-    drawn.truncate(kept);
+    let mut at: u32 = drawn[..kept].iter().map(|(_, nodes)| nodes).sum();
+    let mut olds = drawn.split_off(kept).into_iter();
     for block in &blocks[kept..] {
-        let before = element.child_nodes().length();
-        let _ = element.insert_adjacent_html("beforeend", block);
-        let after = element.child_nodes().length();
+        let old = olds.next().map(|(_, nodes)| nodes);
+        let nodes = crate::morph::patch_range(element, at, old.unwrap_or(0), block);
         // A code block is highlighted alone, once it is added and near the
-        // view. Math in streaming text is typeset at once: waiting for the
-        // view to report it near would show its source for a frame at
-        // every change.
+        // view; one that changed, at most every so often. Math in
+        // streaming text is typeset at once: waiting for the view to
+        // report it near would show its source for a frame at every
+        // change.
         if fills_in(block) {
-            let nodes = element.child_nodes();
-            for index in before..after {
-                let Some(node) = nodes
+            let children = element.child_nodes();
+            for index in at..at + nodes {
+                let Some(node) = children
                     .item(index)
                     .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
                 else {
@@ -3828,13 +3825,23 @@ fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blo
                 if redrawn {
                     crate::math::typeset_within(&node);
                 }
-                if !crate::near_view::watch(&node) {
+                if old.is_some() {
+                    crate::highlight::highlight_later_within(&node);
+                } else if !crate::near_view::watch(&node) {
                     crate::highlight::highlight_within(&node);
                     crate::math::typeset_within(&node);
                 }
             }
         }
-        drawn.push((Arc::clone(block), after - before));
+        drawn.push((Arc::clone(block), nodes));
+        at += nodes;
+    }
+    // Blocks drawn before that are gone.
+    let stale: u32 = olds.map(|(_, nodes)| nodes).sum();
+    for _ in 0..stale {
+        if let Some(node) = element.child_nodes().item(at) {
+            let _ = element.remove_child(&node);
+        }
     }
 }
 

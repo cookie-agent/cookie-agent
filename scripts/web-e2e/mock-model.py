@@ -38,6 +38,10 @@ otherwise the last user text decides.
   named after the word that follows "label" (or "line"), to scroll while it
   streams ("lines <n>" sets its length, 600 by default); containing "stream long": a `bash` call that prints a tick every
   50 ms, then that long answer, to fold the call while the answer streams;
+- containing "stream code": a long Rust code block streamed a line at a
+  time ("lines <n>", 300 by default), then "Done with the code.";
+  containing "stream paragraph": one long paragraph streamed a line at a
+  time ("lines <n>", 300 by default), then "Done with the paragraph.";
 - containing "long session <n>": a reply of <n> steps, each a sentence and
   a `read` call, then the "stream only" answer at 1,500 lines, for the
   page's frame time on a long transcript;
@@ -147,6 +151,21 @@ def long_reply(text, lines=600):
             parts.append("```rust\nfn step_%d() {}\n```\n\n" % index)
         else:
             parts.append("%s %d of the long answer.\n\n" % (label, index))
+    return text_reply(parts, pause=0.02)
+
+
+def lines_reply(text, kind):
+    """A long code block or paragraph streamed a line at a time; "lines
+    <n>" in the prompt sets its length."""
+    asked = re.search(r"lines (\d+)", text)
+    lines = int(asked.group(1)) if asked else 300
+    if kind == "code":
+        parts = ["Here is the code:\n\n```rust\n"]
+        parts += ["fn step_%d() -> u32 { %d }\n" % (index, index) for index in range(lines)]
+        parts.append("```\n\nDone with the code.\n")
+    else:
+        parts = ["Line %d of one long paragraph that goes on.\n" % index for index in range(lines)]
+        parts.append("\nDone with the paragraph.\n")
     return text_reply(parts, pause=0.02)
 
 
@@ -374,6 +393,10 @@ def reply(request):
         )
     if "long session" in text:
         return long_session_step(messages, text)
+    if "stream code" in text:
+        return lines_reply(text, "code")
+    if "stream paragraph" in text:
+        return lines_reply(text, "paragraph")
     if "stream only" in text:
         return long_reply(text)
     if "stream long" in text:
