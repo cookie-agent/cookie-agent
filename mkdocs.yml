@@ -220,6 +220,7 @@ nav:
           - Plugins (tools, hooks, events, producers): specs/plugins-v1.md
           - Compatibility v1: specs/compatibility-v1.md
           - Goal mode and producers: specs/goal-mode.md
+          - Goal requirements: specs/goal-requirements.md
           - Tool output streams: specs/tool-output-streams.md
           - Agent messaging: specs/agent-messaging.md
           - Subagent handles: specs/subagent-handles.md

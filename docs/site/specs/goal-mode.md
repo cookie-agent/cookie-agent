@@ -1,5 +1,8 @@
 # Goal Mode and Producer Messaging (Design Spec)
 
+> The [requirements redesign](goal-requirements.md) supersedes the goal rules
+> below for new implementations. The producer contract still applies.
+
 Status: **implemented; approved product contract**. This document is the
 governing specification for session goal mode and the unified producer
 messaging registry. The prerequisite compaction, permissions, and symlink

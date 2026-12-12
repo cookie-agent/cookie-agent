@@ -72,7 +72,7 @@ configuration reference.
 | [Compatibility v1](compatibility-v1.md) | Implemented; client, plugin, and runtime protocols frozen at 1.0.0 with an enforced compatibility checker, tolerant session history (format 1) with conversion, golden logs and frozen corpora, user media input, and structured tool display |
 | [Plugins: tools, hooks, events, and producers](plugins-v1.md) | Implemented; plugin tools over the runtime tool messages, plugin protocol 1 on the runtime stack, `plugins.list`/`plugins.restart`, landed in the pre-1.0 client protocol 44 |
 | [External producers](external-producers.md) | Implemented; named producers for plugins and runtimes under one `external { source, name }` owner |
-| [Goal mode and producers](goal-mode.md) | Implemented, approved product contract |
+| [Goal mode and producers](goal-mode.md) | Implemented; [one checklist of requirements](goal-requirements.md) approved for implementation: explicit completion, blocking and the start prompt in the creating tool result |
 | [Subagent handles](subagent-handles.md) | Implemented (2026-09-17); short tree-unique handles for model-facing session references, with the later tool changes the status line lists |
 | [Agent messaging](agent-messaging.md) | Implemented; governing contract for `send_message` agent-to-agent messaging |
 | [Tree-scoped session ownership lock](tree-ownership-lock.md) | Implemented; one `owner.lock` per root session tree, no lock files for delegated children |
