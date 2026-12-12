@@ -496,16 +496,35 @@ pub(crate) fn clamp_tree_view(
 
 /// Depth-first flattening of the already ordered delegation tree, with each
 /// visible node's depth.
+/// One row of the Agents panel, as [`flatten_tree`] lists it. The row's
+/// metadata stays in the tree; a row borrows it only when drawn.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct TreeEntry {
+    pub session_id: SessionId,
+    pub depth: usize,
+    pub has_children: bool,
+}
+
+/// The sessions of `tree` in row order, depth first, skipping the children
+/// of `collapsed` sessions and the sessions `keep` refuses (their children
+/// still list).
 pub(crate) fn flatten_tree(
     tree: &SessionTree,
     depth: usize,
     collapsed: &HashSet<SessionId>,
-    entries: &mut Vec<(SessionId, SessionMeta, usize)>,
+    keep: &dyn Fn(&SessionMeta) -> bool,
+    entries: &mut Vec<TreeEntry>,
 ) {
-    entries.push((tree.session.session_id, tree.session.clone(), depth));
+    if keep(&tree.session) {
+        entries.push(TreeEntry {
+            session_id: tree.session.session_id,
+            depth,
+            has_children: !tree.children.is_empty(),
+        });
+    }
     if !collapsed.contains(&tree.session.session_id) {
         for child in &tree.children {
-            flatten_tree(child, depth + 1, collapsed, entries);
+            flatten_tree(child, depth + 1, collapsed, keep, entries);
         }
     }
 }

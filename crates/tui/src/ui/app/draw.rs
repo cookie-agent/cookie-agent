@@ -944,7 +944,7 @@ impl App {
         &mut self,
         frame: &mut ratatui::Frame,
         area: Rect,
-        entries: &[(SessionId, SessionMeta, usize)],
+        entries: &[TreeEntry],
     ) {
         if area.height == 0 {
             self.tree_viewport_height = 0;
@@ -963,8 +963,8 @@ impl App {
         if self.tree_cursor.is_none() {
             self.tree_cursor = self
                 .selected
-                .filter(|selected| entries.iter().any(|(id, _, _)| id == selected))
-                .or_else(|| entries.first().map(|(id, _, _)| *id));
+                .filter(|selected| entries.iter().any(|entry| entry.session_id == *selected))
+                .or_else(|| entries.first().map(|entry| entry.session_id));
         }
         self.clamp_tree_view_with(entries);
         let cursor_index = self.tree_cursor_index(entries);
@@ -975,16 +975,11 @@ impl App {
             .skip(self.tree_offset)
             .take(usize::from(inner.height))
             .enumerate()
-            .map(|(row, (_, (session_id, _, depth)))| {
+            .map(|(row, (_, entry))| {
+                let depth = &entry.depth;
                 // Expand geometry is projected from immutable hierarchy data,
                 // never from cursor/watch prefixes that change with focus.
-                let expand_rect = (*depth > 0
-                    && self
-                        .tree
-                        .as_ref()
-                        .and_then(|tree| find_node(tree, *session_id))
-                        .is_some_and(|node| !node.children.is_empty()))
-                .then(|| {
+                let expand_rect = (*depth > 0 && entry.has_children).then(|| {
                     let indent_column = 2usize.saturating_mul(depth.saturating_sub(1));
                     Rect::new(
                         inner
@@ -1002,7 +997,7 @@ impl App {
                         inner.width,
                         1,
                     ),
-                    session_id: *session_id,
+                    session_id: entry.session_id,
                     expand_rect,
                 }
             })
@@ -1013,12 +1008,20 @@ impl App {
             .skip(self.tree_offset)
             .take(usize::from(inner.height))
             .map(|(index, entry)| {
-                let label = self.tree_row_label(entry);
+                let Some(session) = self
+                    .tree
+                    .as_ref()
+                    .and_then(|tree| find_node(tree, entry.session_id))
+                    .map(|node| &node.session)
+                else {
+                    return Line::default();
+                };
+                let label = self.tree_row_text(entry, session);
                 // No marker glyphs: the watched session is bold and the
                 // keyboard cursor takes its own accent (one row can be both).
                 // Click-action hover keeps the glaze patch.
                 let mut style = self.theme.body();
-                if self.selected == Some(entry.0) {
+                if self.selected == Some(entry.session_id) {
                     style = style.add_modifier(Modifier::BOLD);
                 }
                 if cursor_index == Some(index) {
@@ -1027,7 +1030,7 @@ impl App {
                 // A restart's mark, the status cell's, draws in its own
                 // colour.
                 match label.find(INTERRUPTED_MARK).filter(|_| {
-                    cookie_agent_client_state::queue_box::interrupted_by_restart(&entry.1)
+                    cookie_agent_client_state::queue_box::interrupted_by_restart(session)
                 }) {
                     Some(at) => {
                         let end = at + INTERRUPTED_MARK.len();
@@ -1067,19 +1070,33 @@ impl App {
         );
     }
 
-    /// One tree row: exactly `agent-id:session-title` after its indent and
-    /// status cells. The watched session and the cursor are marked by row
-    /// style alone (see [`Self::render_tree`]); the expand marker sits at
-    /// the row's indent depth so its hit region is stable.
-    pub(in crate::ui) fn tree_row_label(
-        &self,
-        (session_id, session, depth): &(SessionId, SessionMeta, usize),
-    ) -> String {
-        let has_children = self
-            .tree
+    /// The tree's metadata of `session_id`.
+    #[cfg(test)]
+    pub(in crate::ui) fn tree_meta(&self, session_id: SessionId) -> Option<&SessionMeta> {
+        find_node(self.tree.as_ref()?, session_id).map(|node| &node.session)
+    }
+
+    /// [`Self::tree_row_text`] of `entry`, with its metadata from the tree.
+    #[cfg(test)]
+    pub(in crate::ui) fn tree_row_label(&self, entry: &TreeEntry) -> String {
+        self.tree
             .as_ref()
-            .and_then(|tree| find_node(tree, *session_id))
-            .is_some_and(|node| !node.children.is_empty());
+            .and_then(|tree| find_node(tree, entry.session_id))
+            .map(|node| self.tree_row_text(entry, &node.session))
+            .unwrap_or_default()
+    }
+
+    /// One tree row, for `entry` whose metadata is `session`: exactly
+    /// `agent-id:session-title` after its indent and status cells. The
+    /// watched session and the cursor are marked by row style alone (see
+    /// [`Self::render_tree`]); the expand marker sits at the row's indent
+    /// depth so its hit region is stable.
+    pub(in crate::ui) fn tree_row_text(&self, entry: &TreeEntry, session: &SessionMeta) -> String {
+        let TreeEntry {
+            session_id,
+            depth,
+            has_children,
+        } = entry;
         let marker = if !has_children {
             " "
         } else if self.collapsed_sessions.contains(session_id) {
@@ -1137,19 +1154,25 @@ impl App {
         format!("{indent}{status}{agent}:{title}{degraded}")
     }
 
-    pub(in crate::ui) fn tree_entries(&self) -> Vec<(SessionId, SessionMeta, usize)> {
+    pub(in crate::ui) fn tree_entries(&self) -> Vec<TreeEntry> {
         let mut entries = Vec::new();
         if let Some(tree) = &self.tree {
-            flatten_tree(tree, 0, &self.collapsed_sessions, &mut entries);
+            // A session whose event log still holds only `SessionCreated`
+            // (`last_event_seq == 1`, so no `UserInputSubmitted` yet) is an
+            // empty, memory-only ghost on the engine side: it never renders
+            // as a panel row. The watched session stays fully usable while
+            // hidden and its row appears normally once its first message
+            // lands. A rename bumps the sequence via `SessionTitleCommitted`,
+            // so a named empty session stays visible — an explicit user act,
+            // not a ghost.
+            flatten_tree(
+                tree,
+                0,
+                &self.collapsed_sessions,
+                &|meta| meta.last_event_seq > 1,
+                &mut entries,
+            );
         }
-        // A session whose event log still holds only `SessionCreated`
-        // (`last_event_seq == 1`, so no `UserInputSubmitted` yet) is an
-        // empty, memory-only ghost on the engine side: it never renders as
-        // a panel row. The watched session stays fully usable while hidden
-        // and its row appears normally once its first message lands. A
-        // rename bumps the sequence via `SessionTitleCommitted`, so a named
-        // empty session stays visible — an explicit user act, not a ghost.
-        entries.retain(|(_, meta, _)| meta.last_event_seq > 1);
         entries
     }
 

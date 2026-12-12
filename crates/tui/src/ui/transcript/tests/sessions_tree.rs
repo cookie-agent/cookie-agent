@@ -75,9 +75,9 @@ async fn title_events_patch_tree_rows_immediately_and_stale_tree_cannot_overwrit
         7,
     );
     let entries = app.tree_entries();
-    assert!(entries.iter().any(|(id, meta, _)| {
-        *id == child
-            && meta
+    assert!(entries.iter().any(|entry| {
+        entry.session_id == child
+            && tree_meta(&app, child)
                 .title
                 .as_ref()
                 .is_some_and(|t| t.as_str() == "worker done")
@@ -110,9 +110,9 @@ async fn title_events_patch_tree_rows_immediately_and_stale_tree_cannot_overwrit
         5,
     );
     let entries = app.tree_entries();
-    assert!(entries.iter().any(|(id, meta, _)| {
-        *id == child
-            && meta
+    assert!(entries.iter().any(|entry| {
+        entry.session_id == child
+            && tree_meta(&app, child)
                 .title
                 .as_ref()
                 .is_some_and(|t| t.as_str() == "worker done")
@@ -121,11 +121,9 @@ async fn title_events_patch_tree_rows_immediately_and_stale_tree_cannot_overwrit
     // A user reset clears the title at a newer sequence.
     app.apply_title_patch(child, None, 9);
     let entries = app.tree_entries();
-    assert!(
-        entries.iter().any(|(id, meta, _)| *id == child
-            && meta.title.is_none()
-            && meta.title_updated_seq == 9)
-    );
+    assert!(entries.iter().any(|entry| entry.session_id == child
+        && tree_meta(&app, child).title.is_none()
+        && tree_meta(&app, child).title_updated_seq == 9));
     let _ = root;
 }
 
@@ -196,7 +194,7 @@ async fn a_refreshed_tree_orders_active_siblings_by_incoming_message() {
         .tree_entries()
         .into_iter()
         .skip(1)
-        .map(|(id, _, _)| id)
+        .map(|entry| entry.session_id)
         .collect::<Vec<_>>();
     assert_eq!(order, ids);
 }
@@ -345,7 +343,7 @@ async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_th
     let ids = |app: &App| {
         app.tree_entries()
             .into_iter()
-            .map(|(id, _, _)| id)
+            .map(|entry| entry.session_id)
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -375,10 +373,7 @@ async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_th
     assert!(
         !app.tree_entries()
             .into_iter()
-            .find(|entry| entry.0 == finished)
-            .unwrap()
-            .1
-            .unread
+            .any(|entry| entry.session_id == finished && tree_meta(&app, finished).unread)
     );
 
     app.watch_session(branch);
@@ -582,7 +577,7 @@ async fn agent_panel_stays_visible_for_subagents_waiting_between_turns() {
     let child_row = |app: &App| {
         app.tree_entries()
             .into_iter()
-            .find(|(id, _, _)| *id == worker)
+            .find(|entry| entry.session_id == worker)
             .expect("the worker in the tree")
     };
     let inactive_label = app.tree_row_label(&child_row(&app));
@@ -599,9 +594,9 @@ async fn agent_panel_stays_visible_for_subagents_waiting_between_turns() {
         let entry = child_row(&app);
         let waiting_label = app.tree_row_label(&entry);
         assert_ne!(waiting_label, inactive_label);
-        let mut running = entry;
-        running.1.status = SessionStatus::Running;
-        let running_label = app.tree_row_label(&running);
+        let mut running = tree_meta(&app, entry.session_id).clone();
+        running.status = SessionStatus::Running;
+        let running_label = app.tree_row_text(&entry, &running);
         assert_ne!(waiting_label, running_label);
         assert_eq!(
             UnicodeWidthStr::width(waiting_label.as_str()),
@@ -653,18 +648,18 @@ async fn agent_tree_status_icons_keep_row_hit_geometry_intact() {
         if icon == "   " {
             assert!(!label.contains(['✅', '⏳', '✓', '✗']));
         }
-        let mut running = entry.clone();
-        running.1.status = SessionStatus::Running;
+        let mut running = tree_meta(&app, entry.session_id).clone();
+        running.status = SessionStatus::Running;
         let mut restarted = running.clone();
-        restarted.1.held = Some(cookie_agent_protocol::Open::Known(
+        restarted.held = Some(cookie_agent_protocol::Open::Known(
             cookie_agent_protocol::HeldReason::Restarted {
                 how: cookie_agent_protocol::RestartHow::Crash,
                 background_calls: 0,
                 subagents: 0,
             },
         ));
-        for other in [running, restarted] {
-            let other = app.tree_row_label(&other);
+        for meta in [running, restarted] {
+            let other = app.tree_row_text(entry, &meta);
             assert_eq!(
                 UnicodeWidthStr::width(label.split_once("primary:").unwrap().0),
                 UnicodeWidthStr::width(other.split_once("primary:").unwrap().0),
@@ -764,9 +759,9 @@ async fn run_lifecycle_events_patch_watched_and_background_panel_statuses_withou
         let running_entry = app
             .tree_entries()
             .into_iter()
-            .find(|entry| entry.0 == session_id)
+            .find(|entry| entry.session_id == session_id)
             .expect("tree meta");
-        assert_eq!(running_entry.1.status, SessionStatus::Running);
+        assert_eq!(tree_meta(&app, session_id).status, SessionStatus::Running);
         assert!(app.tree_row_label(&running_entry).contains("⏳ "));
 
         app.handle_delivery(ClientDelivery::Live {
@@ -792,9 +787,9 @@ async fn run_lifecycle_events_patch_watched_and_background_panel_statuses_withou
         let completed_entry = app
             .tree_entries()
             .into_iter()
-            .find(|entry| entry.0 == session_id)
+            .find(|entry| entry.session_id == session_id)
             .expect("tree meta");
-        assert_eq!(completed_entry.1.status, SessionStatus::Completed);
+        assert_eq!(tree_meta(&app, session_id).status, SessionStatus::Completed);
         let completed_label = app.tree_row_label(&completed_entry);
         assert!(!completed_label.contains(['✅', '⏳']));
         assert!(completed_label.contains("   primary:"));
@@ -849,7 +844,7 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
     assert_eq!(
         app.tree_entries()
             .iter()
-            .map(|(id, _, _)| *id)
+            .map(|entry| entry.session_id)
             .collect::<Vec<_>>(),
         vec![root, worker]
     );
@@ -869,7 +864,7 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
     assert_eq!(
         app.tree_entries()
             .iter()
-            .map(|(id, _, _)| *id)
+            .map(|entry| entry.session_id)
             .collect::<Vec<_>>(),
         vec![root, ghost, worker]
     );
@@ -1503,7 +1498,7 @@ async fn clicking_child_then_root_preserves_multilevel_tree_depth_and_hit_region
         let depths = |app: &App| {
             app.tree_entries()
                 .into_iter()
-                .map(|(session_id, _, depth)| (session_id, depth))
+                .map(|entry| (entry.session_id, entry.depth))
                 .collect::<Vec<_>>()
         };
         let root_selected = rendered_agent_rows(&mut app, width);
@@ -1916,4 +1911,9 @@ async fn only_a_delivery_that_changes_what_is_drawn_asks_for_a_frame() {
         ))
         .await
     );
+}
+
+/// The tree's metadata of `session_id`.
+fn tree_meta(app: &App, session_id: SessionId) -> &cookie_agent_protocol::SessionMeta {
+    app.tree_meta(session_id).expect("in the tree")
 }

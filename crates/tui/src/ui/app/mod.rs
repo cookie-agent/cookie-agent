@@ -146,9 +146,9 @@ use super::management::{
     step_effect,
 };
 use super::pickers::{
-    SearchPickerFocus, SearchPickerState, SessionSearchRow, agent_matches, cycle_selection,
-    flatten_tree, model_matches, move_selection as move_picker_selection, provider_matches,
-    session_search_rows, short_id,
+    SearchPickerFocus, SearchPickerState, SessionSearchRow, TreeEntry, agent_matches,
+    cycle_selection, flatten_tree, model_matches, move_selection as move_picker_selection,
+    provider_matches, session_search_rows, short_id,
 };
 use super::provider::{
     DURABLE_PROVIDER_COPY, ProviderAction, ProviderForm, ProviderFormFocus, ProviderOperation,

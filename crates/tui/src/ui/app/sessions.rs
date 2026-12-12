@@ -709,21 +709,16 @@ impl App {
         } else {
             (index + 1).min(entries.len() - 1)
         };
-        self.tree_cursor = Some(entries[next].0);
+        self.tree_cursor = Some(entries[next].session_id);
         self.clamp_tree_view();
     }
 
     /// The flattened row index of the tree cursor. The cursor is retained by
     /// `SessionId` across tree refreshes; if the session disappears, the
     /// nearest surviving row is used without clearing the cursor identity.
-    pub(super) fn tree_cursor_index(
-        &self,
-        entries: &[(SessionId, SessionMeta, usize)],
-    ) -> Option<usize> {
+    pub(super) fn tree_cursor_index(&self, entries: &[TreeEntry]) -> Option<usize> {
         let cursor = self.tree_cursor?;
-        entries
-            .iter()
-            .position(|(session_id, _, _)| *session_id == cursor)
+        entries.iter().position(|entry| entry.session_id == cursor)
     }
 
     pub(super) fn clamp_tree_view(&mut self) {
@@ -731,7 +726,7 @@ impl App {
         self.clamp_tree_view_with(&entries);
     }
 
-    pub(super) fn clamp_tree_view_with(&mut self, entries: &[(SessionId, SessionMeta, usize)]) {
+    pub(super) fn clamp_tree_view_with(&mut self, entries: &[TreeEntry]) {
         let mut selection = self.tree_cursor_index(entries).unwrap_or(0);
         crate::ui::pickers::clamp_tree_view(
             &mut selection,
@@ -740,7 +735,7 @@ impl App {
             self.tree_viewport_height,
         );
         if self.tree_cursor.is_none() || self.tree_cursor_index(entries).is_none() {
-            self.tree_cursor = entries.first().map(|(session_id, _, _)| *session_id);
+            self.tree_cursor = entries.first().map(|entry| entry.session_id);
         }
     }
 

@@ -1102,7 +1102,10 @@ async fn agent_panel_caps_at_four_rows_and_scrolls_a_longer_tree() {
     assert_eq!(entries.len(), max_rows * 2);
     let labels = entries
         .iter()
-        .map(|(_, meta, _)| format!("primary:{}", meta.title.as_ref().expect("title")))
+        .map(|entry| {
+            let meta = app.tree_meta(entry.session_id).expect("meta");
+            format!("primary:{}", meta.title.as_ref().expect("title"))
+        })
         .collect::<Vec<_>>();
 
     // Seven live entries still earn only the capped viewport: MAX rows plus
@@ -1122,7 +1125,7 @@ async fn agent_panel_caps_at_four_rows_and_scrolls_a_longer_tree() {
         visible,
         entries[..max_rows]
             .iter()
-            .map(|(session_id, _, _)| *session_id)
+            .map(|entry| entry.session_id)
             .collect::<Vec<_>>()
     );
     assert_eq!(text.len(), max_rows);
@@ -1144,7 +1147,7 @@ async fn agent_panel_caps_at_four_rows_and_scrolls_a_longer_tree() {
             visible,
             entries[expected_offset..expected_offset + max_rows]
                 .iter()
-                .map(|(session_id, _, _)| *session_id)
+                .map(|entry| entry.session_id)
                 .collect::<Vec<_>>()
         );
         assert!(

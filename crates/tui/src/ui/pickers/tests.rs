@@ -129,10 +129,10 @@ fn tree(
 
 fn flattened(tree: &cookie_agent_protocol::SessionTree) -> Vec<(SessionId, usize)> {
     let mut entries = Vec::new();
-    flatten_tree(tree, 0, &HashSet::new(), &mut entries);
+    flatten_tree(tree, 0, &HashSet::new(), &|_| true, &mut entries);
     entries
         .into_iter()
-        .map(|(session_id, _, depth)| (session_id, depth))
+        .map(|entry| (entry.session_id, entry.depth))
         .collect()
 }
 
