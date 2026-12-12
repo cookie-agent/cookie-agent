@@ -182,6 +182,13 @@ impl Shown {
         }
         kept
     }
+
+    /// Erases the open line, as a carriage return followed by more of the
+    /// line does; returns whether the line showed anything. A truncated
+    /// display keeps what it has.
+    fn erase_open_line(&mut self) -> bool {
+        !self.truncated && cookie_agent_protocol::erase_open_line(&mut self.text)
+    }
 }
 
 /// The longest start of sanitized terminal text at most `limit` bytes long
@@ -224,6 +231,8 @@ pub(super) struct Terminal {
     capture: Option<OutputCapture>,
     hub: OutputHub,
     shown: Shown,
+    /// Carriage returns across writes.
+    sanitizer: cookie_agent_protocol::TerminalSanitizer,
     pub exit: Option<Exit>,
     /// Whether any output arrived.
     pub written: bool,
@@ -272,6 +281,7 @@ impl Terminal {
             capture,
             hub,
             shown: Shown::default(),
+            sanitizer: cookie_agent_protocol::TerminalSanitizer::default(),
             exit: None,
             written: false,
         }
@@ -305,11 +315,19 @@ impl Terminal {
                     .emit(OutputStream::from_channel(None), piece.as_bytes());
             }
         }
-        let sanitized = cookie_agent_protocol::sanitize_terminal_text(data);
+        let (erases, sanitized) = self.sanitizer.sanitize(data);
+        // The live display cannot take back the line a carriage return
+        // redraws, so the redraw starts a new row there.
+        let new_row = erases && self.shown.erase_open_line();
         let kept = self.shown.append(&sanitized);
-        pieces(kept, cookie_agent_protocol::DisplayDelta::MAX_APPEND_BYTES)
+        new_row
+            .then(|| "\n".to_owned())
             .into_iter()
-            .map(str::to_owned)
+            .chain(
+                pieces(kept, cookie_agent_protocol::DisplayDelta::MAX_APPEND_BYTES)
+                    .into_iter()
+                    .map(str::to_owned),
+            )
             .collect()
     }
 

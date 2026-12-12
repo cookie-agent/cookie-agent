@@ -676,7 +676,10 @@ block rather than by which tool sent it:
 - **Terminal output** draws the program's SGR colours (fitted to the
   terminal's colour depth, and none under `NO_COLOR`), stderr in the warning
   tone unless the program coloured it, and the exit code below, red when it
-  is not zero. It grows while the command runs.
+  is not zero. It grows while the command runs. A carriage return redraws
+  its line as a terminal does, so a progress bar ends as its last state
+  rather than every state joined; while the command runs, a line it keeps
+  redrawing shows its newest state on a new row about once a second.
 - **File excerpts** and **code** show file line numbers and are highlighted
   by language; **JSON** is pretty-printed; **markdown** renders like the
   assistant's text; **tables** and **key/value** lists align their columns.

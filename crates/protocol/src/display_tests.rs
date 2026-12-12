@@ -333,12 +333,52 @@ fn newer_kinds_downgrade_to_their_text() {
 }
 
 #[test]
+fn terminal_text_keeps_what_each_carriage_return_leaves() {
+    assert_eq!(
+        sanitize_terminal_text("  10%\r  20%\r 100%\ndone\n"),
+        " 100%\ndone\n"
+    );
+    // A carriage return a newline or nothing follows keeps its line.
+    assert_eq!(sanitize_terminal_text("a\r\nb\r"), "a\nb");
+    assert_eq!(
+        sanitize_terminal_text("\u{1b}[32m 10%\r 20%\u{1b}[0m"),
+        "\u{1b}[32m 20%\u{1b}[0m"
+    );
+    assert!(!is_terminal_safe("a\rb"));
+
+    let mut sanitizer = TerminalSanitizer::default();
+    let mut pieces = Vec::new();
+    for piece in ["get 10%", "\rget 20%\r", "get 30%", "\r", "\nnext\r", "\n"] {
+        let (erases, text) = sanitizer.sanitize(piece);
+        pieces.push((erases, text.into_owned()));
+    }
+    assert_eq!(
+        pieces,
+        [
+            (false, "get 10%".to_owned()),
+            (true, "get 20%".to_owned()),
+            (true, "get 30%".to_owned()),
+            (false, String::new()),
+            (false, "\nnext".to_owned()),
+            (false, "\n".to_owned()),
+        ]
+    );
+
+    let mut text = "one\n\u{1b}[1mtwo".to_owned();
+    assert!(erase_open_line(&mut text));
+    assert_eq!(text, "one\n\u{1b}[1m");
+    assert!(!erase_open_line(&mut text));
+    assert_eq!(text, "one\n\u{1b}[1m");
+}
+
+#[test]
 fn sanitizing_strips_escape_sequences_and_keeps_sgr_only_in_terminals() {
     let hostile = "a\u{1b}[31mred\u{1b}[0m\u{1b}]0;title\u{7}\u{1b}[2J\r\u{8}b\tc\n\u{1b}Pdcs\u{1b}\\d\u{7f}\u{85}e";
     assert_eq!(sanitize_display_text(hostile), "aredb\tc\nde");
+    // The carriage return erases the line before it, but not its colour.
     assert_eq!(
         sanitize_terminal_text(hostile),
-        "a\u{1b}[31mred\u{1b}[0mb\tc\nde"
+        "\u{1b}[31m\u{1b}[0mb\tc\nde"
     );
     assert_eq!(strip_sgr("\u{1b}[1;38;5;208mx\u{1b}[m"), "x");
     assert!(matches!(

@@ -19,8 +19,8 @@ use std::os::unix::fs::MetadataExt;
 use async_trait::async_trait;
 use cookie_agent_protocol::PersistedToolResult as ToolResult;
 use cookie_agent_protocol::{
-    DisplayBlock, DisplayDelta, Open, OutputStream, PreparedPresentation, TerminalSegment,
-    TerminalStream, ToolCallId, ToolHint, sanitize_terminal_text,
+    DisplayBlock, DisplayDelta, Open, OutputStream, PreparedPresentation, TerminalSanitizer,
+    TerminalSegment, TerminalStream, ToolCallId, ToolHint,
 };
 use cookie_agent_runtime_api::ToolProgress;
 use cookie_agent_runtime_api::{
@@ -121,6 +121,26 @@ impl MergedOutput {
         }
     }
 
+    /// Erases the open line, the output after the last newline of any
+    /// stream, as a carriage return followed by more of the line does.
+    /// Output past the budget is gone already, so a truncated display
+    /// keeps what it has.
+    fn erase_open_line(&mut self) {
+        if self.truncated {
+            return;
+        }
+        for segment in self.segments.iter_mut().rev() {
+            let closed = segment.text.contains('\n');
+            let before = segment.text.len();
+            cookie_agent_protocol::erase_open_line(&mut segment.text);
+            self.bytes -= before - segment.text.len();
+            if closed {
+                break;
+            }
+        }
+        self.segments.retain(|segment| !segment.text.is_empty());
+    }
+
     /// The terminal block of the output, ending with `exit_code`.
     fn into_block(self, exit_code: Option<i32>) -> DisplayBlock {
         let omitted = self.dropped_lines + u64::from(self.truncated && self.dropped_open);
@@ -205,6 +225,63 @@ const fn terminal_stream(stream: &OutputStream) -> TerminalStream {
     }
 }
 
+/// How often the live display shows a line that carriage returns keep
+/// redrawing, such as a progress bar.
+const PREVIEW_REDRAW_INTERVAL: Duration = Duration::from_secs(1);
+
+/// One pipe's output as the live display shows it. A carriage return
+/// redraws a line in the call's final display, but an append cannot take
+/// back what the live display shows, so there a redrawn line starts a new
+/// row, at most once per [`PREVIEW_REDRAW_INTERVAL`]; the redraws in
+/// between are skipped. This keeps a progress bar from using up the live
+/// display's budget.
+#[derive(Default)]
+struct Preview {
+    sanitizer: TerminalSanitizer,
+    /// Whether the live display's open line shows something.
+    open: bool,
+    /// The latest redraw of the open line, not shown yet.
+    held: Option<String>,
+    last_redraw: Option<tokio::time::Instant>,
+}
+
+impl Preview {
+    /// What the live display appends for `piece` of raw output read at
+    /// `now`, sanitized; `None` while a redraw waits.
+    fn text(&mut self, piece: &str, now: tokio::time::Instant) -> Option<String> {
+        let (erases, text) = self.sanitizer.sanitize(piece);
+        let (erases, text) = match self.held.take() {
+            Some(mut held) if !erases => {
+                held.push_str(&text);
+                (true, held)
+            }
+            Some(_) => (true, text.into_owned()),
+            None => (erases, text.into_owned()),
+        };
+        let redraw = erases && self.open;
+        if redraw
+            && !text.contains('\n')
+            && self
+                .last_redraw
+                .is_some_and(|last| now.duration_since(last) < PREVIEW_REDRAW_INTERVAL)
+        {
+            self.held = Some(text);
+            return None;
+        }
+        let text = if redraw {
+            self.last_redraw = Some(now);
+            format!("\n{text}")
+        } else {
+            text
+        };
+        match text.rfind('\n') {
+            Some(end) => self.open = end + 1 < text.len(),
+            None => self.open |= !text.is_empty(),
+        }
+        Some(text)
+    }
+}
+
 /// Where one pipe's output goes besides the captured stream.
 struct OutputSinks {
     progress: ProgressSink,
@@ -212,17 +289,21 @@ struct OutputSinks {
     stream: OutputStream,
     /// The call's merged display; absent for background jobs.
     merged: Option<Arc<Mutex<MergedOutput>>>,
+    preview: Preview,
 }
 
 impl OutputSinks {
     /// Sends `text` as one output chunk, followed by its live display
     /// previews when a foreground call shows them.
-    async fn flush(&self, text: String) -> Result<(), ToolError> {
+    async fn flush(&mut self, text: String) -> Result<(), ToolError> {
         if text.is_empty() {
             return Ok(());
         }
         let previews = if self.merged.is_some() {
-            terminal_chunks(&sanitize_terminal_text(&text))
+            self.preview
+                .text(&text, tokio::time::Instant::now())
+                .map(|text| terminal_chunks(&text))
+                .unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -276,12 +357,15 @@ async fn read_output<R>(
 where
     R: AsyncRead + Unpin,
 {
-    let sinks = OutputSinks {
+    let mut sinks = OutputSinks {
         progress,
         tool_call_id,
         stream,
         merged,
+        preview: Preview::default(),
     };
+    // Carriage returns across reads, for the merged display.
+    let mut sanitizer = TerminalSanitizer::default();
     let mut pending = String::new();
     let mut undecoded = Vec::new();
     // An escape sequence the last read ended inside of.
@@ -301,10 +385,12 @@ where
                 if let Some(merged) = &sinks.merged {
                     // Record read arrival, independently of the per-pipe preview batches.
                     // Separate pipes cannot reconstruct the process's exact write order.
-                    merged
-                        .lock()
-                        .await
-                        .append(terminal_stream(&sinks.stream), &sanitize_terminal_text(&text));
+                    let (erases, clean) = sanitizer.sanitize(&text);
+                    let mut merged = merged.lock().await;
+                    if erases {
+                        merged.erase_open_line();
+                    }
+                    merged.append(terminal_stream(&sinks.stream), &clean);
                 }
                 if pending.is_empty() {
                     flush.as_mut().reset(tokio::time::Instant::now() + OUTPUT_CHUNK_FLUSH_INTERVAL);

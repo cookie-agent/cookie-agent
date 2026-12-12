@@ -11,8 +11,8 @@ use cookie_agent_runtime_api::{ToolCall, ToolError, ToolPreparationContext, Tool
 use tokio::io::AsyncWriteExt;
 
 use super::{
-    BashArgs, BashExecutor, BashTool, MergedOutput, read_output, resolve_executable,
-    resolve_executable_in_path, terminal_chunks,
+    BashArgs, BashExecutor, BashTool, MergedOutput, PREVIEW_REDRAW_INTERVAL, Preview, read_output,
+    resolve_executable, resolve_executable_in_path, terminal_chunks,
 };
 
 fn segment(stream: TerminalStream, text: &str) -> TerminalSegment {
@@ -498,6 +498,96 @@ async fn real_bash_completion_keeps_read_order_and_nonzero_exits_are_data() {
             expected
         );
     }
+}
+
+#[test]
+fn a_carriage_return_erases_the_open_line_of_every_stream() {
+    let mut merged = MergedOutput::default();
+    merged.append(TerminalStream::Stdout, "one\nget ");
+    merged.append(TerminalStream::Stderr, "\u{1b}[2m10%");
+    merged.erase_open_line();
+    merged.append(TerminalStream::Stdout, "get 20%");
+    assert_eq!(
+        merged.segments,
+        [
+            segment(TerminalStream::Stdout, "one\n"),
+            segment(TerminalStream::Stderr, "\u{1b}[2m"),
+            segment(TerminalStream::Stdout, "get 20%"),
+        ]
+    );
+    assert_eq!(merged.bytes, "one\n\u{1b}[2mget 20%".len());
+}
+
+#[tokio::test]
+async fn the_live_display_shows_a_redrawn_line_at_most_once_per_interval() {
+    let start = tokio::time::Instant::now();
+    let mut preview = Preview::default();
+    let mut shown = String::new();
+    let mut feed = |piece: &str, after: std::time::Duration| {
+        if let Some(text) = preview.text(piece, start + after) {
+            shown.push_str(&text);
+        }
+    };
+    let tick = PREVIEW_REDRAW_INTERVAL / 4;
+    feed("get 10%", std::time::Duration::ZERO);
+    feed("\rget 20%", tick);
+    feed("\rget 30%", tick * 2);
+    feed("\rget 40%", tick * 3);
+    feed("\rget 50%", tick * 6);
+    feed("\rget 100%\ndone\n", tick * 7);
+    assert_eq!(shown, "get 10%\nget 20%\nget 50%\nget 100%\ndone\n");
+}
+
+#[tokio::test]
+async fn a_progress_bar_leaves_its_last_state_in_the_display() {
+    let root = tempfile::tempdir().unwrap();
+    let call_id = ToolCallId::new_v7();
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(64);
+    let progress = cookie_agent_engine::testing::capturing_progress_sink(
+        sender,
+        OutputHub::new(call_id, 64 * 1024),
+        root.path().join("artifacts"),
+        cookie_agent_protocol::ToolOutputDeclaration::Named {
+            streams: vec!["stdout".into(), "stderr".into()],
+        },
+    )
+    .await
+    .unwrap();
+    let (mut writer, reader) = tokio::io::duplex(1024);
+    let merged = std::sync::Arc::new(tokio::sync::Mutex::new(MergedOutput::default()));
+    let reading = tokio::spawn(read_output(
+        reader,
+        OutputStream::Stderr,
+        progress,
+        call_id,
+        Some(merged.clone()),
+    ));
+    for percent in [10, 20, 30] {
+        writer
+            .write_all(format!("\rget {percent}%").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+    }
+    writer.write_all(b"\rget 100%\ndone\n").await.unwrap();
+    writer.shutdown().await.unwrap();
+    reading.await.unwrap().unwrap();
+    assert_eq!(
+        merged.lock().await.segments,
+        [segment(TerminalStream::Stderr, "get 100%\ndone\n")]
+    );
+    let mut shown = String::new();
+    while let Ok(progress) = receiver.try_recv() {
+        if let Some(text) = progress
+            .display
+            .as_ref()
+            .and_then(DisplayDelta::append_text)
+        {
+            shown.push_str(text);
+        }
+    }
+    assert!(shown.ends_with("get 100%\ndone\n"), "{shown:?}");
+    assert!(!shown.contains("%get"), "{shown:?}");
 }
 
 #[test]

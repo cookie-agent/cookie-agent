@@ -1316,24 +1316,133 @@ pub fn is_terminal_safe(text: &str) -> bool {
 /// newline and tab.
 #[must_use]
 pub fn sanitize_display_text(text: &str) -> Cow<'_, str> {
-    sanitize(text, false)
+    sanitize(text)
 }
 
 /// Like [`sanitize_display_text`], but SGR colour sequences
-/// (`ESC [ <params> m`) are kept.
+/// (`ESC [ <params> m`) are kept, and a carriage return followed by more of
+/// its line erases what the line showed before it, as a terminal redrawing
+/// a progress bar does. Output that arrives in pieces keeps that across
+/// pieces with a [`TerminalSanitizer`].
 #[must_use]
 pub fn sanitize_terminal_text(text: &str) -> Cow<'_, str> {
-    sanitize(text, true)
+    TerminalSanitizer::default().sanitize(text).1
+}
+
+/// Sanitizes terminal output that arrives in pieces, as
+/// [`sanitize_terminal_text`] does, carrying a carriage return at the end of
+/// one piece over to the next.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TerminalSanitizer {
+    /// The last piece's open line ended in a carriage return: the next
+    /// character of the line erases it.
+    carriage_return: bool,
+}
+
+impl TerminalSanitizer {
+    /// `piece` sanitized for a terminal block, and whether it erases the
+    /// open line of the pieces before it (see [`erase_open_line`]) before
+    /// its text is appended.
+    pub fn sanitize<'a>(&mut self, piece: &'a str) -> (bool, Cow<'a, str>) {
+        let unsafe_character =
+            |character: char| character.is_control() && !matches!(character, '\n' | '\t');
+        let Some(first) = piece.find(unsafe_character) else {
+            let erases = self.carriage_return && !piece.is_empty() && !piece.starts_with('\n');
+            if !piece.is_empty() {
+                self.carriage_return = false;
+            }
+            return (erases, Cow::Borrowed(piece));
+        };
+        let mut out = String::with_capacity(piece.len());
+        out.push_str(&piece[..first]);
+        let mut line_start = piece[..first].rfind('\n').map_or(0, |index| index + 1);
+        let mut first_line = line_start == 0;
+        // A clean start of the piece ends a carriage return of the last
+        // one: a newline keeps the open line, anything else redraws it.
+        let mut erases = self.carriage_return && first > 0 && !piece.starts_with('\n');
+        let mut carriage_return = self.carriage_return && first == 0;
+        let mut changed = false;
+        let mut rest = &piece[first..];
+        while let Some(character) = rest.chars().next() {
+            if character == '\u{1b}' {
+                let length = escape_length(rest);
+                let sequence = &rest[..length];
+                if is_sgr(sequence) {
+                    out.push_str(sequence);
+                } else {
+                    changed = true;
+                }
+                rest = &rest[length..];
+                continue;
+            }
+            rest = &rest[character.len_utf8()..];
+            match character {
+                '\n' => {
+                    out.push('\n');
+                    line_start = out.len();
+                    first_line = false;
+                    carriage_return = false;
+                }
+                '\r' => {
+                    carriage_return = true;
+                    changed = true;
+                }
+                character if unsafe_character(character) => changed = true,
+                character => {
+                    if carriage_return {
+                        let kept = sgr_sequences(&out[line_start..]);
+                        out.truncate(line_start);
+                        out.push_str(&kept);
+                        erases |= first_line;
+                        carriage_return = false;
+                    }
+                    out.push(character);
+                }
+            }
+        }
+        self.carriage_return = carriage_return;
+        if changed {
+            (erases, Cow::Owned(out))
+        } else {
+            (erases, Cow::Borrowed(piece))
+        }
+    }
+}
+
+/// Erases the open line of sanitized terminal text, the text after its
+/// last newline, keeping the line's SGR sequences so that what follows
+/// keeps its colour. Returns whether the line showed anything.
+pub fn erase_open_line(text: &mut String) -> bool {
+    let start = text.rfind('\n').map_or(0, |index| index + 1);
+    let kept = sgr_sequences(&text[start..]);
+    let shown = text.len() - start > kept.len();
+    text.truncate(start);
+    text.push_str(&kept);
+    shown
+}
+
+/// The SGR sequences of sanitized terminal text, in order.
+fn sgr_sequences(text: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('\u{1b}') {
+        let length = escape_length(&rest[start..]);
+        kept.push_str(&rest[start..start + length]);
+        rest = &rest[start + length..];
+    }
+    kept
 }
 
 /// `text` with its SGR colour sequences removed, for plain-text output of
 /// terminal segments.
 #[must_use]
 pub fn strip_sgr(text: &str) -> Cow<'_, str> {
-    sanitize(text, false)
+    sanitize(text)
 }
 
-fn sanitize(text: &str, keep_sgr: bool) -> Cow<'_, str> {
+/// `text` without escape sequences or control characters other than
+/// newline and tab, for display text.
+fn sanitize(text: &str) -> Cow<'_, str> {
     let unsafe_character =
         |character: char| character.is_control() && !matches!(character, '\n' | '\t');
     let Some(first) = text.find(unsafe_character) else {
@@ -1353,14 +1462,8 @@ fn sanitize(text: &str, keep_sgr: bool) -> Cow<'_, str> {
             rest = &rest[character.len_utf8()..];
             continue;
         }
-        let length = escape_length(rest);
-        let sequence = &rest[..length];
-        if keep_sgr && is_sgr(sequence) {
-            out.push_str(sequence);
-        } else {
-            changed = true;
-        }
-        rest = &rest[length..];
+        rest = &rest[escape_length(rest)..];
+        changed = true;
     }
     if changed {
         Cow::Owned(out)
