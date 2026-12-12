@@ -29,6 +29,7 @@ pub fn markdown_options() -> pulldown_cmark::Options {
         | pulldown_cmark::Options::ENABLE_TASKLISTS
         | pulldown_cmark::Options::ENABLE_GFM
         | pulldown_cmark::Options::ENABLE_MATH
+        | pulldown_cmark::Options::ENABLE_FOOTNOTES
 }
 
 /// What a tag attaches. Open since client protocol 1.110.0: a kind a
@@ -362,6 +363,19 @@ mod tests {
                     title: None,
                 },
             ]
+        );
+    }
+
+    /// Footnotes are read, and a tag in one, or next to a reference to
+    /// one, still attaches.
+    #[test]
+    fn a_tag_in_or_beside_a_footnote_attaches() {
+        let tags = attach_tags(
+            "See [^1] <attach src=\"a.png\"/>\n\n[^1]: The source: <attach src=\"b.png\"/>\n",
+        );
+        assert_eq!(
+            tags.iter().map(|tag| &tag.source).collect::<Vec<_>>(),
+            [&path("a.png", None), &path("b.png", None)]
         );
     }
 

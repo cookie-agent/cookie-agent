@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use pulldown_cmark::{BrokenLink, Event, LinkType, Options, Parser, Tag};
+use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 #[derive(Clone, Debug, Default)]
 pub struct MarkdownDocument {
@@ -275,7 +275,18 @@ impl MarkdownDocument {
         let source = &self.source[start..];
         self.parse_passes = self.parse_passes.wrapping_add(1);
         self.parsed_bytes = self.parsed_bytes.wrapping_add(source.len() as u64);
-        parse_document(source)
+        // Footnotes the settled prefix defines, which a parse of the tail
+        // alone does not see.
+        let footnotes = if start == 0 {
+            BTreeSet::new()
+        } else {
+            self.stable_reference_definitions
+                .keys()
+                .filter_map(|label| label.strip_prefix('^'))
+                .map(str::to_owned)
+                .collect()
+        };
+        parse_document(source, &footnotes)
     }
 
     fn effective_definitions(
@@ -408,8 +419,10 @@ struct ParsedReferenceDefinition {
 /// author (a person or a model) wrote it, rather than joining with a space
 /// as CommonMark does; blank lines still end a paragraph, however many.
 /// LaTeX's `\(…\)` and `\[…\]` read as math, as `$…$` and `$$…$$` do; every
-/// offset still counts in `source` as written.
-fn parse_document(source: &str) -> ParsedDocument {
+/// offset still counts in `source` as written. Each block's events are then
+/// refined as [`refine_events`] tells; `footnotes` are the labels, normalized,
+/// of footnotes defined before `source`.
+fn parse_document(source: &str, footnotes: &BTreeSet<String>) -> ParsedDocument {
     let math = cookie_agent_protocol::markdown_math::MathDelimiters::rewrite(source);
     let parsed_text = math.as_ref().map_or(
         source,
@@ -477,7 +490,7 @@ fn parse_document(source: &str) -> ParsedDocument {
             blocks.push(ParsedBlock {
                 block: MarkdownBlock {
                     kind: current_kind,
-                    events: std::mem::take(&mut current),
+                    events: refine_events(std::mem::take(&mut current), footnotes),
                     source: Arc::from(&source[range.clone()]),
                     content_hash: foldhash::fast::FixedState::default()
                         .hash_one(&source[range.clone()]),
@@ -516,11 +529,310 @@ fn parse_document(source: &str) -> ParsedDocument {
                 .filter(|(span, _)| span.start >= block.range.start && span.end <= block.range.end)
                 .map(|(_, label)| label.clone()),
         );
+        // A footnote reference reads as text until its definition is
+        // parsed with it: depending on the label reparses the block once a
+        // later definition arrives.
+        block.reference_dependencies.extend(
+            footnote_labels(&source[block.range.clone()])
+                .map(|label| format!("^{}", normalize_reference_label(label))),
+        );
     }
+    let mut definitions = definitions;
+    definitions.extend(blocks.iter().filter_map(|block| {
+        let Some(Event::Start(Tag::FootnoteDefinition(label))) = block.block.events.first() else {
+            return None;
+        };
+        Some(ParsedReferenceDefinition {
+            label: format!("^{}", normalize_reference_label(label)),
+            definition: ReferenceDefinition {
+                destination: String::new(),
+                title: None,
+            },
+            span: block.range.clone(),
+        })
+    }));
     ParsedDocument {
         blocks,
         definitions,
     }
+}
+
+/// The labels of what reads as footnote references (`[^label]`) in `text`,
+/// definitions' own included.
+fn footnote_labels(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("[^")
+        .filter_map(|(at, _)| footnote_label_at(&text[at..]))
+}
+
+/// The label of the footnote reference `text` starts with, if it does.
+fn footnote_label_at(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("[^")?;
+    let end = rest.find([']', '[', '\n'])?;
+    (end > 0 && rest[end..].starts_with(']') && !rest[..end].contains(char::is_whitespace))
+        .then(|| &rest[..end])
+}
+
+/// A block's events as both clients show them, refined where the parse
+/// leaves to each renderer what they should agree on:
+///
+/// - a plain `http://` or `https://` URL in text, outside code and links,
+///   is a link ([`find_urls`]), as GitHub shows one;
+/// - a `<br>` tag is a line break, so a table cell can hold several lines;
+/// - an HTML block of nothing but `<details>`, `<summary>` and `<br>` tags
+///   shows its summary in bold and its text, the tags left out;
+/// - a footnote reference (`[^label]`) to one of `footnotes`, defined
+///   before the text this parse saw, reads as one.
+///
+/// Math, inline code, code blocks and other raw HTML are left as they are.
+fn refine_events(events: Vec<Event<'static>>, footnotes: &BTreeSet<String>) -> Vec<Event<'static>> {
+    if let Some(details) = details_block(&events) {
+        return details;
+    }
+    let mut refined = Vec::with_capacity(events.len());
+    let mut code = 0usize;
+    let mut links = 0usize;
+    let mut text = String::new();
+    let flush = |refined: &mut Vec<Event<'static>>, text: &mut String| {
+        if !text.is_empty() {
+            push_refined_text(refined, std::mem::take(text), footnotes);
+        }
+    };
+    for event in events {
+        match event {
+            Event::Text(piece) if code == 0 && links == 0 => text.push_str(&piece),
+            Event::InlineHtml(html) if is_line_break_tag(&html) => {
+                flush(&mut refined, &mut text);
+                refined.push(Event::HardBreak);
+            }
+            event => {
+                flush(&mut refined, &mut text);
+                match &event {
+                    Event::Start(Tag::CodeBlock(_)) => code += 1,
+                    Event::End(TagEnd::CodeBlock) => code = code.saturating_sub(1),
+                    Event::Start(Tag::Link { .. } | Tag::Image { .. }) => links += 1,
+                    Event::End(TagEnd::Link | TagEnd::Image) => links = links.saturating_sub(1),
+                    _ => {}
+                }
+                refined.push(event);
+            }
+        }
+    }
+    flush(&mut refined, &mut text);
+    refined
+}
+
+/// `text` as events: its URLs links, its references to `footnotes`
+/// footnote references.
+fn push_refined_text(
+    refined: &mut Vec<Event<'static>>,
+    text: String,
+    footnotes: &BTreeSet<String>,
+) {
+    let mut pieces = find_urls(&text)
+        .into_iter()
+        .map(|range| (range, None))
+        .collect::<Vec<_>>();
+    if !footnotes.is_empty() {
+        pieces.extend(text.match_indices("[^").filter_map(|(at, _)| {
+            let label = footnote_label_at(&text[at..])?;
+            footnotes
+                .contains(&normalize_reference_label(label))
+                .then(|| (at..at + label.len() + 3, Some(label.to_owned())))
+        }));
+        pieces.sort_by_key(|(range, _)| range.start);
+    }
+    if pieces.is_empty() {
+        refined.push(Event::Text(CowStr::from(text)));
+        return;
+    }
+    let mut at = 0;
+    for (range, footnote) in pieces {
+        if range.start < at {
+            continue;
+        }
+        if range.start > at {
+            refined.push(Event::Text(CowStr::from(text[at..range.start].to_owned())));
+        }
+        let piece = &text[range.clone()];
+        match footnote {
+            Some(label) => refined.push(Event::FootnoteReference(CowStr::from(label))),
+            None => refined.extend([
+                Event::Start(Tag::Link {
+                    link_type: LinkType::Autolink,
+                    dest_url: CowStr::from(piece.to_owned()),
+                    title: CowStr::from(""),
+                    id: CowStr::from(""),
+                }),
+                Event::Text(CowStr::from(piece.to_owned())),
+                Event::End(TagEnd::Link),
+            ]),
+        }
+        at = range.end;
+    }
+    if at < text.len() {
+        refined.push(Event::Text(CowStr::from(text[at..].to_owned())));
+    }
+}
+
+/// The byte ranges of the plain `http://` and `https://` URLs in `text`:
+/// each starts its word and runs to whitespace or a `<`, `>`, `"` or
+/// backtick, less trailing punctuation and closing brackets it does not
+/// open. Full-width punctuation, as CJK text puts after a URL, ends one too.
+#[must_use]
+pub fn find_urls(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut urls = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = text[from..].find("http") {
+        let start = from + offset;
+        let rest = &text[start..];
+        let scheme = if rest.starts_with("https://") {
+            8
+        } else if rest.starts_with("http://") {
+            7
+        } else {
+            from = start + 4;
+            continue;
+        };
+        let joined = text[..start].chars().next_back().is_some_and(|before| {
+            before.is_alphanumeric() || matches!(before, '/' | '_' | '-' | '.' | '@')
+        });
+        let length = rest
+            .find(|character: char| {
+                character.is_whitespace()
+                    || matches!(character, '<' | '>' | '"' | '`')
+                    || matches!(u32::from(character), 0x3000..=0x303F | 0xFF00..=0xFFEF)
+            })
+            .unwrap_or(rest.len());
+        let mut url = &rest[..length];
+        while let Some(last) = url.chars().next_back() {
+            let unopened = |open: char, close: char| {
+                last == close && url.matches(close).count() > url.matches(open).count()
+            };
+            if matches!(
+                last,
+                '.' | ',' | ':' | ';' | '!' | '?' | '\'' | '*' | '_' | '~'
+            ) || unopened('(', ')')
+                || unopened('[', ']')
+                || unopened('{', '}')
+            {
+                url = &url[..url.len() - last.len_utf8()];
+            } else {
+                break;
+            }
+        }
+        if !joined && url.len() > scheme {
+            urls.push(start..start + url.len());
+        }
+        from = start + url.len().max(scheme);
+    }
+    urls
+}
+
+/// Whether inline HTML is a `<br>` tag, as `<br>`, `<br/>` or `<br />`.
+fn is_line_break_tag(html: &str) -> bool {
+    let Some(inner) = html
+        .trim()
+        .strip_prefix('<')
+        .and_then(|html| html.strip_suffix('>'))
+    else {
+        return false;
+    };
+    inner
+        .trim_end_matches('/')
+        .trim_end()
+        .eq_ignore_ascii_case("br")
+}
+
+/// An HTML block of nothing but `<details>`, `<summary>` and `<br>` tags
+/// and text, as a paragraph: the summary in bold, each line of text on its
+/// own line, the tags left out. `None` for any other block.
+fn details_block(events: &[Event<'static>]) -> Option<Vec<Event<'static>>> {
+    let [
+        Event::Start(Tag::HtmlBlock),
+        inner @ ..,
+        Event::End(TagEnd::HtmlBlock),
+    ] = events
+    else {
+        return None;
+    };
+    let mut html = String::new();
+    for event in inner {
+        let Event::Html(piece) = event else {
+            return None;
+        };
+        html.push_str(piece);
+    }
+    // Each line, and whether it is the summary's.
+    let mut lines: Vec<(bool, String)> = Vec::new();
+    let mut line = (false, String::new());
+    let end_line = |lines: &mut Vec<(bool, String)>, line: &mut (bool, String)| {
+        if !line.1.is_empty() {
+            lines.push((line.0, std::mem::take(&mut line.1)));
+        }
+    };
+    let push_text = |lines: &mut Vec<(bool, String)>, line: &mut (bool, String), text: &str| {
+        for (index, piece) in text.split('\n').enumerate() {
+            if index > 0 {
+                end_line(lines, line);
+            }
+            let piece = piece.trim();
+            if !piece.is_empty() {
+                if !line.1.is_empty() {
+                    line.1.push(' ');
+                }
+                line.1.push_str(piece);
+            }
+        }
+    };
+    let mut details = false;
+    let mut rest = html.as_str();
+    while let Some(open) = rest.find('<') {
+        push_text(&mut lines, &mut line, &rest[..open]);
+        let close = rest[open..].find('>')? + open;
+        let tag = rest[open + 1..close].trim();
+        let (closing, tag) = tag
+            .strip_prefix('/')
+            .map_or((false, tag), |tag| (true, tag.trim_start()));
+        let name = tag
+            .split(|character: char| character.is_whitespace() || character == '/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        end_line(&mut lines, &mut line);
+        match name.as_str() {
+            "details" => details = true,
+            "summary" => {
+                details = true;
+                line.0 = !closing;
+            }
+            "br" => {}
+            _ => return None,
+        }
+        rest = &rest[close + 1..];
+    }
+    push_text(&mut lines, &mut line, rest);
+    end_line(&mut lines, &mut line);
+    if !details {
+        return None;
+    }
+    let mut events = Vec::new();
+    for (bold, line) in lines.into_iter().filter(|(_, line)| !line.is_empty()) {
+        if !events.is_empty() {
+            events.push(Event::HardBreak);
+        }
+        if bold {
+            events.push(Event::Start(Tag::Strong));
+        }
+        events.push(Event::Text(CowStr::from(line)));
+        if bold {
+            events.push(Event::End(TagEnd::Strong));
+        }
+    }
+    if !events.is_empty() {
+        events.insert(0, Event::Start(Tag::Paragraph));
+        events.push(Event::End(TagEnd::Paragraph));
+    }
+    Some(events)
 }
 
 fn normalize_reference_label(label: &str) -> String {
@@ -549,7 +861,7 @@ fn block_kind(event: &Event<'_>) -> MarkdownBlockKind {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use super::{Event, MarkdownBlock, MarkdownBlockKind, MarkdownDocument};
+    use super::{Event, MarkdownBlock, MarkdownBlockKind, MarkdownDocument, Tag, TagEnd};
 
     #[test]
     fn streamed_text_settles_blocks_and_keeps_the_open_tail_apart() {
@@ -736,6 +1048,154 @@ mod tests {
             .collect::<String>();
         assert!(sources.contains("\\( e^{i\\pi} + 1 = 0 \\)"), "{sources}");
         assert!(sources.contains("\\[\n\\int"), "{sources}");
+    }
+
+    fn link_targets(document: &MarkdownDocument) -> Vec<String> {
+        document
+            .blocks()
+            .flat_map(MarkdownBlock::events)
+            .filter_map(|event| match event {
+                Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A plain URL in text is a link, its trailing punctuation and an
+    /// unopened bracket left out; one in code, math, raw HTML or a link
+    /// already is not, nor is `http` inside a word.
+    #[test]
+    fn plain_urls_in_text_become_links() {
+        let document = MarkdownDocument::new(
+            "See https://example.com/a_b?x=1&y=2. Or (http://x.org/wiki/A_(b)), \
+             not xhttps://no.pe, `https://code.example`, $https://math$.\n\n\
+             ```\nhttps://block.example\n```\n\n\
+             [text](https://linked.example) <https://auto.example> \
+             <span>https://html.example</span>\n\n\
+             | A |\n|---|\n| https://cell.example |\n\n\
+             中文https://cjk.example。后面\n"
+                .to_owned(),
+        )
+        .finished();
+        assert_eq!(
+            link_targets(&document),
+            [
+                "https://example.com/a_b?x=1&y=2",
+                "http://x.org/wiki/A_(b)",
+                "https://linked.example",
+                "https://auto.example",
+                "https://html.example",
+                "https://cell.example",
+            ]
+        );
+        assert_eq!(super::find_urls("http:// https://"), Vec::new());
+        let found = super::find_urls("a https://b.c/d, e");
+        assert_eq!(
+            found
+                .iter()
+                .map(|url| (url.start, url.end))
+                .collect::<Vec<_>>(),
+            [(2, 15)]
+        );
+    }
+
+    /// A `<br>` is a line break, so a table cell can hold several lines.
+    #[test]
+    fn a_br_tag_breaks_the_line() {
+        let document =
+            MarkdownDocument::new("| A |\n|---|\n| one<br>two<BR/>three<br />four |\n".to_owned())
+                .finished();
+        let events = document
+            .blocks()
+            .flat_map(MarkdownBlock::events)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, Event::HardBreak))
+                .count(),
+            3
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::InlineHtml(_)))
+        );
+    }
+
+    /// A `<details>` block shows its summary in bold and its text, without
+    /// the tags; other HTML stays as written.
+    #[test]
+    fn a_details_block_shows_its_summary_and_text() {
+        let document = MarkdownDocument::new(
+            "<details>\n<summary>More <b>info</b></summary>\n\nInside.\n\n</details>\n\n\
+             <details open><summary>Title</summary>\nraw text\n</details>\n\n<div>kept</div>\n"
+                .to_owned(),
+        )
+        .finished();
+        let blocks = document.blocks().collect::<Vec<_>>();
+        let text = |block: &MarkdownBlock| {
+            block
+                .events()
+                .iter()
+                .map(|event| match event {
+                    Event::Text(text) | Event::Html(text) => text.to_string(),
+                    Event::Start(Tag::Strong) => "**".to_owned(),
+                    Event::End(TagEnd::Strong) => "**".to_owned(),
+                    Event::HardBreak => "/".to_owned(),
+                    _ => String::new(),
+                })
+                .collect::<String>()
+        };
+        let shown = blocks.iter().map(|block| text(block)).collect::<Vec<_>>();
+        // `<b>` is not a details tag, so that block stays raw.
+        assert!(shown[0].contains("<summary>"), "{shown:?}");
+        assert_eq!(shown[1], "Inside.");
+        assert_eq!(shown[2], "");
+        assert_eq!(shown[3], "**Title**/raw text");
+        assert!(shown[4].contains("<div>"), "{shown:?}");
+    }
+
+    /// Footnotes streamed in pieces end each step with the events a whole
+    /// parse gives, whether the definition comes before or after the
+    /// reference, with blocks settled in between.
+    #[test]
+    fn streamed_footnotes_match_a_whole_parse() {
+        let samples = [
+            "Claim one.[^1]\n\nMore text.\n\n[^1]: The source.\n",
+            "[^note]: Defined first.\n\nThen used.[^note]\n\nAgain [^Note].\n",
+            "Unknown [^x] stays text.\n\nDone.\n",
+        ];
+        let events = |document: &MarkdownDocument| {
+            document
+                .blocks()
+                .map(|block| block.events().to_vec())
+                .collect::<Vec<_>>()
+        };
+        for sample in samples {
+            let whole = MarkdownDocument::new(sample.to_owned());
+            for chunk in [1, 2, 5] {
+                let mut streamed = MarkdownDocument::default();
+                for piece in sample.chars().collect::<Vec<_>>().chunks(chunk) {
+                    streamed.append(&piece.iter().collect::<String>());
+                }
+                assert_eq!(
+                    events(&streamed),
+                    events(&whole),
+                    "{sample:?} in chunks of {chunk}"
+                );
+            }
+        }
+        let references = |sample: &str| {
+            MarkdownDocument::new(sample.to_owned())
+                .blocks()
+                .flat_map(MarkdownBlock::events)
+                .filter(|event| matches!(event, Event::FootnoteReference(_)))
+                .count()
+        };
+        assert_eq!(references(samples[0]), 1);
+        assert_eq!(references(samples[1]), 2);
+        assert_eq!(references(samples[2]), 0);
     }
 
     #[test]
