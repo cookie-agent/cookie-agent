@@ -1,4 +1,5 @@
 use crate::ui::transcript::*;
+use cookie_agent_protocol::GoalRequirementStatus;
 
 use crate::markdown::PlainHighlighter;
 
@@ -7,12 +8,12 @@ use crate::state::SessionState;
 use super::support::*;
 
 #[test]
-fn goal_rows_are_always_visible_with_progress_and_checklist() {
+fn goal_rows_are_visible_even_at_the_error_event_level() {
     let goal = test_goal(
         GoalStatus::Active,
         vec![
-            goal_item("Render the objective", true),
-            goal_item("Verify narrow panes", false),
+            goal_item("Render the objective", GoalRequirementStatus::Completed),
+            goal_item("Verify narrow panes", GoalRequirementStatus::InProgress),
         ],
     );
     let state = SessionState {
@@ -35,9 +36,9 @@ fn goal_rows_are_always_visible_with_progress_and_checklist() {
     let rendered = snapshot_lines(&layout.lines);
     assert!(rendered.contains("◆─ Goal"));
     assert!(rendered.contains(&goal.objective));
-    assert!(rendered.contains("status: active · 1/2 finished"));
-    assert!(rendered.contains("[x] Render the objective"));
-    assert!(rendered.contains("[ ] Verify narrow panes"));
+    assert!(rendered.contains("1/2"));
+    assert!(rendered.contains("Render the objective"));
+    assert!(rendered.contains("Verify narrow panes"));
 }
 
 #[test]
@@ -54,43 +55,46 @@ fn goal_activation_action_fits_narrow_viewports() {
 }
 
 #[test]
-fn goal_rows_preserve_duplicate_descriptions_and_finished_marker_order() {
+fn goal_rows_preserve_duplicate_descriptions_and_status_order() {
     let goal = test_goal(
         GoalStatus::Active,
         vec![
-            goal_item("Repeat verification", false),
-            goal_item("Repeat verification", true),
+            goal_item("Repeat verification", GoalRequirementStatus::Pending),
+            goal_item("Repeat verification", GoalRequirementStatus::InProgress),
+            goal_item("Repeat verification", GoalRequirementStatus::Completed),
         ],
     );
     let rendered = snapshot_lines(&goal_layout(&goal, 60, &Theme::default()));
-    assert!(rendered.contains("1/2 finished"));
-    assert_eq!(rendered.matches("Repeat verification").count(), 2);
+    assert!(rendered.contains("1/3"));
+    assert_eq!(rendered.matches("Repeat verification").count(), 3);
     let unfinished = rendered
         .find("[ ] Repeat verification")
         .expect("unfinished item");
     let finished = rendered
         .find("[x] Repeat verification")
         .expect("finished item");
-    assert!(unfinished < finished);
+    let in_progress = rendered
+        .find("[~] Repeat verification")
+        .expect("in-progress item");
+    assert!(unfinished < in_progress && in_progress < finished);
 }
 
 #[test]
-fn goal_rows_render_empty_and_terminal_states_cleanly() {
+fn goal_rows_show_reason_without_claiming_progress_for_empty_lists() {
     for status in [
-        GoalStatus::Paused,
+        GoalStatus::Blocked,
         GoalStatus::Completed,
         GoalStatus::Cancelled,
     ] {
-        let rendered = snapshot_lines(&goal_layout(
-            &test_goal(status, Vec::new()),
-            40,
-            &Theme::default(),
-        ));
-        assert!(rendered.contains(&format!(
-            "status: {} · 0/0 finished",
-            goal_status_label(status)
-        )));
-        assert!(rendered.contains("checklist: empty"));
-        assert!(!rendered.contains("[ ] "));
+        let goal = GoalState {
+            reason: Some("Reference to a result\nA second line of context".into()),
+            ..test_goal(status, Vec::new())
+        };
+        let rendered = snapshot_lines(&goal_layout(&goal, 60, &Theme::default()));
+        assert!(rendered.contains(goal_status_label(status)));
+        let first = rendered.find("Reference to a result").unwrap();
+        let second = rendered.find("A second line of context").unwrap();
+        assert!(first < second);
+        assert!(!rendered.contains("0/0"));
     }
 }

@@ -33,6 +33,8 @@
 //!   - `client/3.0.0/session.jsonl`: the same session under client
 //!     protocol 3.0.0, the first of its major (restart recovery's
 //!     `restart` producer owner).
+//!   - `client/4.0.0/session.jsonl`: the same session under client
+//!     protocol 4.0.0, the first major with goal requirements.
 //!   - `plugin/1.0.0/reference.jsonl`: the scripted conversation of
 //!     `examples/plugins/python/check_reference_plugin.py` with the reference
 //!     plugin: the handshake, producer recovery, a tool call with its hook
@@ -42,6 +44,8 @@
 //!     by builds of their own major only, as client ones are.
 //!   - `plugin/3.0.0/reference.jsonl`: the same conversation under plugin
 //!     protocol 3.0.0, the first of its major.
+//!   - `plugin/4.0.0/reference.jsonl`: the same conversation under plugin
+//!     protocol 4.0.0, the first major with goal requirements.
 //! - **`future/*.json`**: what a newer peer may send: unknown members,
 //!   enum values, event tags, display block kinds, methods, and
 //!   notifications, one file per reader: `client.json` (results and
@@ -158,6 +162,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "843dc73d12926c13a0ca38dc1e9c839801cd806a3f2201368ca1751b8f97370b",
     ),
     (
+        "client",
+        "4.0.0",
+        "ca9283062a312971ee7d92f6b25a23fa5f846220c725f506f8caeaf0a0a917c7",
+    ),
+    (
         "plugin",
         "1.0.0",
         "faf1d3e6fdb93b10ace75fe609801c36ab863399f1188d2da5b6ae0ade79610f",
@@ -171,6 +180,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "plugin",
         "3.0.0",
         "91d48c926761ebc9723f0c1adb8ef36003cbae7968feb984def503e9a8d4da41",
+    ),
+    (
+        "plugin",
+        "4.0.0",
+        "7cf1893728c07463d833f6711e8a924b1f1eb1b76dd1a6bd3fe6d8d4064b5088",
     ),
     (
         "runtime",

@@ -46,6 +46,9 @@ impl App {
         {
             return Some(PointerTarget::GoalAction(*action));
         }
+        if self.projected_goal().is_some() && hits.goal_shortcut.is_some_and(over) {
+            return Some(PointerTarget::GoalDetailsShortcut);
+        }
         if hits.restart_banner.is_some_and(over) {
             return Some(PointerTarget::RestartBanner);
         }
@@ -568,6 +571,7 @@ impl App {
             PointerTarget::ApprovalAction(choice) => self.answer_approval(choice).await,
             PointerTarget::ApprovalDetails => self.toggle_approval_details(),
             PointerTarget::GoalAction(action) => self.activate_goal_action(action),
+            PointerTarget::GoalDetailsShortcut => self.open_goal_detail(),
             PointerTarget::BackgroundBar => self.open_background_panel(),
             PointerTarget::RestartBanner => self.open_restart_confirm(),
             PointerTarget::HeldResume => self.resume_held(),
@@ -828,6 +832,7 @@ impl App {
                     })),
                 self.theme.block_hover(),
             ),
+            PointerTarget::GoalDetailsShortcut => (one(hits.goal_shortcut), text_style),
             PointerTarget::GoalAction(action) => (
                 one(hits
                     .goal_actions

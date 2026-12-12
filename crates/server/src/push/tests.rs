@@ -656,3 +656,24 @@ async fn an_error_body_is_read_only_up_to_its_limit() {
     assert_eq!(text.len(), super::ERROR_BODY_LIMIT);
     server.abort();
 }
+
+#[test]
+fn goal_blocked_reason_respects_notification_preview() {
+    use cookie_agent_config::NotificationPreview;
+    let root = SessionId::new_v7();
+    let PushSignal::NeedsYou(mut signal) = approval(root, "test") else {
+        unreachable!()
+    };
+    signal.item = NeedsYouItem::GoalBlocked {
+        reason: "Need\nproject access".into(),
+    };
+    let payload = |preview| {
+        serde_json::to_value(super::payload::Payload::needs_you(&signal, 1, preview)).unwrap()
+    };
+    let private = payload(NotificationPreview::Status);
+    assert_eq!(private["kind"], "goal_blocked");
+    assert_eq!(private["session"], root.to_string());
+    assert!(!private.to_string().contains("project access"));
+    let reply = payload(NotificationPreview::Reply);
+    assert_eq!(reply["body"], "Need project access");
+}

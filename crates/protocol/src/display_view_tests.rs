@@ -5,6 +5,9 @@ use serde_json::json;
 use super::*;
 use crate::{AcpSessionUpdate, SessionId};
 
+#[path = "../../../test-support/goal_history.rs"]
+mod goal_history;
+
 /// A recorded session (the `coding` golden history): three runs with tool
 /// calls, approvals, a compaction, and a 66 KB tool result at seq 36.
 const CODING: &str = include_str!(
@@ -618,12 +621,9 @@ fn omitted_live_state_is_left_out_of_the_display_view() {
     assert!(!leaves_out(&omitted("delegation_finished")));
 }
 
-/// Every recorded root log of the golden histories.
-const FIXTURES: [&str; 7] = [
+/// Recorded root logs with inline values, not stored in blobs.
+const FIXTURES: [&str; 6] = [
     CODING,
-    include_str!(
-        "../../engine/tests/fixtures/history/1/delegation/01a152fa-3f63-7442-8dfc-045922599ed0/events.jsonl"
-    ),
     include_str!(
         "../../engine/tests/fixtures/history/1/native-compaction/01a152fa-7378-7941-8d7b-52396ad88f8e/events.jsonl"
     ),
@@ -708,7 +708,7 @@ fn logs() -> Vec<Vec<Arc<StoredEvent>>> {
     FIXTURES
         .iter()
         .map(|log| parsed(log))
-        .chain([with_settings()])
+        .chain([goal_history::golden_delegation_events(), with_settings()])
         .collect()
 }
 

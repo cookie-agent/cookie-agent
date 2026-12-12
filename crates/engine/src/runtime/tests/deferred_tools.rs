@@ -658,13 +658,28 @@ async fn an_attached_machines_deferred_tool_is_listed_by_its_group() {
 #[tokio::test]
 async fn a_deferred_built_in_group_is_announced_unless_always_loaded() {
     for always_load in [false, true] {
-        let (endpoint, responses, captured) = scripted_channel_server(1).await;
+        let (endpoint, responses, captured) =
+            scripted_channel_server(if always_load { 1 } else { 2 }).await;
+        let initial = if always_load {
+            scripted_text_body("done")
+        } else {
+            scripted_tool_body(
+                "load-goal",
+                "tool_search",
+                serde_json::json!({"query": "select:goal_create,goal_read,goal_update"}),
+            )
+        };
         responses
-            .send(MatchedScriptedResponse::last_message_role(
-                "user",
-                scripted_text_body("done"),
-            ))
-            .expect("scripted reply");
+            .send(MatchedScriptedResponse::last_message_role("user", initial))
+            .expect("scripted initial reply");
+        if !always_load {
+            responses
+                .send(MatchedScriptedResponse::last_message_contains(
+                    "The requirements are the checklist the user sees.",
+                    scripted_text_body("done"),
+                ))
+                .expect("scripted reply after loading goal group");
+        }
         let (fixture, selection, _, _) = deferral_fixture(&endpoint);
         always_load_groups(&fixture, always_load);
         let session = fixture
@@ -694,13 +709,40 @@ async fn a_deferred_built_in_group_is_announced_unless_always_loaded() {
             })
             .expect("announcement turn")
             .to_owned();
-        let goal_group = "<group name=\"goal\" source=\"builtin\" summary=\"The session's goal and the checklist that tracks it.\">\ngoal_create\ngoal_read\ngoal_update\n</group>";
+        let goal_group = "<group name=\"goal\" source=\"builtin\" summary=\"Start and track a persistent session goal across runs, update its requirements, or report completion or a blocker.\">\ngoal_create\ngoal_read\ngoal_update\n</group>";
+        let instructions = "<tool_instructions provider=\"builtin.goal\">";
+        let system = request["messages"][0]["content"]
+            .as_str()
+            .expect("system prompt");
+        assert_eq!(system.contains(instructions), always_load, "{system}");
         if always_load {
             assert!(names.contains(&"goal_create".to_owned()), "{names:?}");
             assert!(!announcement.contains("name=\"goal\""), "{announcement}");
         } else {
             assert!(!names.contains(&"goal_create".to_owned()), "{names:?}");
             assert!(announcement.contains(goal_group), "{announcement}");
+            let loaded = body(&requests[1]);
+            assert!(
+                loaded["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|message| {
+                        message["role"] == "system"
+                            && tool_names(message).contains(&"goal_create".to_owned())
+                    })
+            );
+            assert!(
+                loaded["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|message| {
+                        message["content"]
+                            .as_str()
+                            .is_some_and(|text| text.contains(instructions))
+                    })
+            );
         }
         fixture.engine.shutdown().await;
     }

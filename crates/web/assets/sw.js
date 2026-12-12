@@ -58,7 +58,7 @@ self.addEventListener("push", (event) => {
     options.tag = tag;
     options.renotify = true;
   }
-  if (payload.kind === "approval" || payload.kind === "question") {
+  if (payload.kind === "approval" || payload.kind === "question" || payload.kind === "goal_blocked") {
     options.requireInteraction = true;
   }
   event.waitUntil(self.registration.showNotification(title, options));

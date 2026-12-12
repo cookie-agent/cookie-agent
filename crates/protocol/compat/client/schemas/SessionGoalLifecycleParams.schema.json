@@ -1,7 +1,7 @@
 {
   "$defs": {
     "GoalLifecycleAction": {
-      "description": "User-only transitions. Completion is derived from a nonempty finished checklist.",
+      "description": "User-only transitions; completion and blocking use `GoalUpdateStatus`.",
       "enum": [
         "pause",
         "resume",

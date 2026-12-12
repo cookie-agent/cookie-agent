@@ -203,8 +203,77 @@ def two_images_step(messages):
     return text_reply(["Two plots:\n\n" + tags])
 
 
+GOAL_OBJECTIVE = "Reach 90% mean success across five seeds without increasing latency"
+GOAL_BLOCKER = "Reconnect labserver, then resume to test the updated policy."
+GOAL_EVIDENCE = "Five runs averaged 93.2%; latency remained at 12 ms. See results.csv."
+GOAL_REQUIREMENTS = [
+    ("All five seeds evaluated", "completed"),
+    ("Mean success at least 90%", "in_progress"),
+    ("Inference latency no higher than baseline", "pending"),
+]
+
+
+def goal_review(request, messages, text):
+    """One real goal with progress, a producer wait, a blocker, and evidence."""
+    phase = None
+    if GOAL_OBJECTIVE.lower() in text and "goal started." in text:
+        phase = "start"
+    elif "<background_result" in text and "e2e evaluation finished" in text:
+        phase = "block"
+    elif GOAL_OBJECTIVE.lower() in text and "continue the active goal" in text:
+        phase = "finish"
+    if phase is None:
+        return None
+
+    round_calls = 0
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            break
+        round_calls += message.get("role") == "tool"
+
+    def update(**arguments):
+        if any(tool.get("function", {}).get("name") == "goal_update" for tool in request["tools"]):
+            return tool_reply("goal_update", arguments)
+        return tool_reply("tool_call", {"name": "goal_update", "arguments": arguments})
+
+    if phase == "start":
+        if round_calls == 0:
+            return update(requirements=[
+                {"description": desc, "status": status} for desc, status in GOAL_REQUIREMENTS
+            ])
+        if round_calls == 1:
+            def evaluate():
+                yield chunk({"content": "All five seeds ran. The mean was 88%, so I’m checking the failed trials before tuning the policy."})
+                time.sleep(10)
+                yield from tool_reply("bash", {
+                    "command": "sleep 15; printf 'e2e evaluation finished\\n'", "background": True
+                })
+            return evaluate()
+        return text_reply(["A new five-seed evaluation is running on labserver."])
+    if phase == "block":
+        if round_calls == 0:
+            return update(status="blocked", reason=GOAL_BLOCKER)
+        return text_reply(["The first run averaged 88%. " + GOAL_BLOCKER])
+    if round_calls == 0:
+        return update(requirements=[
+            {"description": desc, "status": "completed"} for desc, _ in GOAL_REQUIREMENTS
+        ])
+    if round_calls == 1:
+        def complete():
+            yield chunk({"content": "All three checks now pass. I’m recording the evidence."})
+            time.sleep(3)
+            yield from update(status="completed", reason=GOAL_EVIDENCE)
+        return complete()
+    return text_reply([GOAL_EVIDENCE])
+
+
 def reply(request):
     messages = request.get("messages", [])
+    text = last_text(messages).lower()
+    if request.get("tools"):
+        review = goal_review(request, messages, text)
+        if review is not None:
+            return review
     if messages and messages[-1].get("role") == "tool":
         if "long session" in last_text(messages).lower():
             return long_session_step(messages, last_text(messages).lower())
@@ -222,7 +291,6 @@ def reply(request):
     if not request.get("tools"):
         # A compaction or other tool-less request: a summary.
         return text_reply(["A short summary of the conversation."])
-    text = last_text(messages).lower()
     if "reviewer scratch" in text and any(
         tool.get("function", {}).get("name") == "permission_rule_create"
         for tool in request["tools"]
@@ -237,10 +305,17 @@ def reply(request):
                 "verdict_reason": "Confirm this read separately.",
             },
         )
-    if "<background_result" in text or "by the user. Stop pursuing" in text or "<subagent_report" in text:
+    if any(marker in text for marker in (
+        "<background_result", "<subagent_report",
+        "the user paused the goal below", "the user cancelled the goal below",
+    )):
         # A stopped background call's report, a paused goal, or a subagent's
         # report: nothing more to do.
         return text_reply(["ok"])
+    # The model adapter may join adjacent user turns. Do not dispatch a
+    # scripted goal reminder as an earlier user message in that same turn.
+    if ("goal started." in text or "continue the active goal" in text) and "finish the scenario slowly" in text:
+        return text_reply(["word%d " % index for index in range(60)], pause=0.25)
     if "markdown" in text:
         return text_reply(
             [

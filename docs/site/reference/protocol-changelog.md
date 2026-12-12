@@ -5,6 +5,18 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.0.0
+
+- [Goal requirements](../specs/goal-requirements.md) replace `GoalState.items`
+  with `requirements` and boolean `finished` with requirement statuses.
+  The goal projection adds event-derived timestamps, a `blocked` status, and
+  an optional completion or blocker reason. Lifecycle events can carry a
+  requirements replacement atomically. Goal activation carries initial
+  requirements and whether the agent already introduced the goal.
+- The goal event changes also require plugin protocol 4.0.0. Runtime
+  protocol 1.24.0 is unchanged. Older session logs convert to history format 7
+  without inventing evidence for past completions.
+
 ## 3.7.0
 
 - [`catalog.refresh`](protocol.md#refreshing-the-catalog) lets owner clients

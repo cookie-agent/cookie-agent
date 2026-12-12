@@ -516,6 +516,11 @@ impl Engine {
                 }
             }
         }
+        // Native tool exposure is needed when composing the provider's prompt
+        // sections as well as when publishing its tools later in the run.
+        if !acp {
+            run_policy.goal_tools_enabled = is_root;
+        }
         // The context before the conversation is the previous run's until a
         // refresh point (frozen context spec, section 6).
         let composition = self.context_composition(
@@ -642,15 +647,16 @@ impl Engine {
             }
             hook.release.notified().await;
         }
-        run_policy.goal_tools_enabled = is_root
-            && (run_policy.acp_agent().is_none()
-                || self
+        if acp {
+            run_policy.goal_tools_enabled = is_root
+                && self
                     .inner
                     .store
                     .get(params.session)?
                     .log
                     .state()
-                    .goal_open_at_run_start());
+                    .goal_open_at_run_start();
+        }
         let parent = match session.meta.origin {
             SessionOrigin::Delegated {
                 parent_session_id, ..
@@ -658,6 +664,15 @@ impl Engine {
             SessionOrigin::Root => None,
         };
         let active = Arc::new(ActiveRun {
+            goal_id: Mutex::new(
+                session
+                    .log
+                    .state()
+                    .producers()
+                    .goal
+                    .as_ref()
+                    .map(|goal| goal.goal_id),
+            ),
             session: params.session,
             parent,
             policy: Arc::new(run_policy),

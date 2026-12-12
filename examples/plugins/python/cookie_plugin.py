@@ -24,7 +24,7 @@ import threading
 
 # The plugin protocol version this module speaks. A daemon is compatible when
 # its major is the same; the two use what the lower minor includes.
-PROTOCOL_VERSION = "3.0.0"
+PROTOCOL_VERSION = "4.0.0"
 
 # JSON-RPC error codes the protocol uses (docs/site/specs/compatibility-v1.md
 # section 6).

@@ -442,7 +442,6 @@ pub struct Workspace {
         RwSignal<Option<Result<Vec<cookie_agent_protocol::EffectivePermissionAction>, String>>>,
     /// The viewed session's presets for offering rules on future approvals.
     pub permission_suggestions: RwSignal<Option<Result<Vec<PermissionRuleSuggestion>, String>>>,
-    pub supports_permission_suggestions: RwSignal<bool>,
     suggestion_writes: RwSignal<HashSet<SessionId>>,
     /// The rules a new session is created with.
     pub draft_rules: RwSignal<Vec<cookie_agent_protocol::PermissionRule>>,
@@ -889,7 +888,6 @@ impl Workspace {
             skill_args: RwSignal::new(String::new()),
             permissions: RwSignal::new(None),
             permission_suggestions: RwSignal::new(None),
-            supports_permission_suggestions: RwSignal::new(false),
             suggestion_writes: RwSignal::new(HashSet::new()),
             draft_rules: RwSignal::new(Vec::new()),
             draft_agent_options: RwSignal::new(Default::default()),
@@ -1107,14 +1105,6 @@ impl Workspace {
         self.presence_sent.set_value(None);
         self.restarting.set(None);
         self.restart_confirm.set(false);
-        // Suggestion settings arrived in client protocol 3.3. Older
-        // same-major daemons still serve the Rules panel.
-        self.supports_permission_suggestions
-            .set(client.daemon_version().is_some_and(|version| {
-                version
-                    .shared_minor(cookie_agent_protocol::CLIENT_PROTOCOL_VERSION)
-                    .is_some_and(|minor| minor >= 3)
-            }));
         self.supports_catalog_refresh
             .set(full && client.supports_catalog_refresh());
         self.catalog_refresh.set(CatalogRefresh::Idle);

@@ -1,7 +1,8 @@
 use crate::ui::transcript::*;
 
 use cookie_agent_protocol::{
-    AttemptId, EventPayload, GoalId, InvocationId, ProducerMessageId, RunId, SessionId, StoredEvent,
+    AttemptId, EventPayload, GoalId, GoalRequirementStatus, InvocationId, ProducerMessageId, RunId,
+    SessionId, StoredEvent,
 };
 
 use jiff::Timestamp;
@@ -152,7 +153,7 @@ fn goal_and_producer_rows_fit_narrow_viewports() {
         GoalStatus::Active,
         vec![goal_item(
             "A checklist description that must wrap safely",
-            false,
+            GoalRequirementStatus::Pending,
         )],
     );
     let mut state = SessionState {
@@ -282,7 +283,10 @@ fn goal_control_messages_move_from_queue_to_transcript_when_consumed() {
 
 #[test]
 fn producer_lifecycle_renders_claimed_and_consumed_content_and_debug_discard_diagnostic() {
-    let goal = test_goal(GoalStatus::Active, vec![goal_item("Keep going", false)]);
+    let goal = test_goal(
+        GoalStatus::Active,
+        vec![goal_item("Keep going", GoalRequirementStatus::Pending)],
+    );
     for status in [
         crate::state::ProducerMessageStatus::Pending,
         crate::state::ProducerMessageStatus::Admitted,

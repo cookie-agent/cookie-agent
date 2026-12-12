@@ -84,8 +84,8 @@ fn availability(name: &str) -> Option<&'static str> {
              no permission."
         }
         "goal_read" | "goal_create" | "goal_update" => {
-            "Only in a root session. An ACP agent's root session has them only while the \
-             user's goal is active or paused when the run starts."
+            "Only in a root session. An ACP agent's root session has them only if a goal \
+             is active, paused, or blocked when the run starts."
         }
         "memory_search" | "memory_read" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \

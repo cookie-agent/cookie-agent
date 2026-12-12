@@ -132,14 +132,18 @@ impl Engine {
         let mut rendered = Vec::new();
         let mut total_body_bytes = 0usize;
 
-        for crate::runtimes::SourcedProvider {
-            provider,
-            attachment,
-            ..
-        } in providers
-        {
+        let exposure = crate::exposure::Layers::of(&projection, policy);
+        for source in providers {
+            let provider = &source.provider;
+            let attachment = &source.attachment;
             let provider_id = provider.provider_id();
             validate_provider_id(provider_id)?;
+            if provider_id == crate::base_tools::GOAL_PROVIDER_ID
+                && (!policy.goal_tools_enabled
+                    || !exposure.offers(&crate::exposure::GroupKey::of(&source, "goal_create")))
+            {
+                continue;
+            }
             if !keep(provider_id, attachment.as_ref().map(|name| name.as_str())) {
                 continue;
             }

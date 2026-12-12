@@ -1588,10 +1588,12 @@ impl App {
             )
         });
         let title_change = event.and_then(title_change_from_event);
-        let goal_completed = event.and_then(|event| {
+        let goal_outcome = event.and_then(|event| {
             let EventPayload::GoalLifecycleChanged {
                 goal_id,
-                status: cookie_agent_protocol::GoalStatus::Completed,
+                status:
+                    status @ (cookie_agent_protocol::GoalStatus::Completed
+                    | cookie_agent_protocol::GoalStatus::Blocked),
                 revision,
                 ..
             } = &event.payload
@@ -1604,7 +1606,7 @@ impl App {
                     .sessions
                     .get(&event.session_id)
                     .is_none_or(|state| state.last_seq < event.seq))
-            .then_some((event.session_id, *goal_id, *revision))
+            .then_some((event.session_id, *goal_id, *revision, *status))
         });
         let status_change = event.and_then(status_change_from_event);
         let refresh_skills = event.and_then(|event| {
@@ -1691,8 +1693,8 @@ impl App {
                 self.finish_fallback_reset_replay(session_id, generation);
             }
             self.sync_session_model_draft();
-            if let Some((session_id, goal_id, revision)) = goal_completed {
-                self.notify_goal_completed(session_id, goal_id, revision);
+            if let Some((session_id, goal_id, revision, status)) = goal_outcome {
+                self.notify_goal_outcome(session_id, goal_id, revision, status);
             }
             // The pending lane itself is a pure event reduction (admitted,
             // promoted, recalled, replayed identically); only the composer's
@@ -1807,8 +1809,8 @@ impl App {
 
     /// The drawn state that changes with wall-clock time alone: the approval
     /// on top (hidden once it expires) and the pending strip's coarse age
-    /// and delay labels. The replay watchdog redraws only when this differs from what
-    /// was last drawn.
+    /// and delay labels, among others. The replay watchdog redraws only when
+    /// this differs from what was last drawn.
     pub(in crate::ui) fn wall_clock_view(&self) -> WallClockView {
         let current = self.current_approval();
         let approval = current.map(|approval| (approval.approval_id, approval.request_revision));
@@ -1818,6 +1820,7 @@ impl App {
             approval,
             approval_seconds_left,
             queue_age,
+            goal_elapsed: self.goal_clock_label(),
             status_fade: self.status_fade(),
             cache: self.cache_status_text(),
         }

@@ -1255,6 +1255,10 @@ impl App {
         {
             if !self.goal_bar_visible() {
                 self.goal_focus = None;
+                if key.code == KeyCode::F(6) && self.projected_goal().is_some() {
+                    self.open_goal_detail();
+                    return;
+                }
             } else if key.code == KeyCode::F(6) {
                 self.goal_focus = if self.goal_focus.is_some() {
                     None

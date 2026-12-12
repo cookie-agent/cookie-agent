@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cookie_agent_protocol::{
-    CATALOG_GET_METHOD, CATALOG_REFRESH_METHOD, CATALOG_REFRESH_SINCE, CatalogRefreshOutcome,
+    CATALOG_GET_METHOD, CATALOG_REFRESH_METHOD, CLIENT_PROTOCOL_VERSION, CatalogRefreshOutcome,
     CatalogRefreshResult, MessageFrame, ModelCatalogView, RuntimeChangeReason,
     RuntimeChangedNotification, SESSION_SELECT_MODEL_METHOD, SessionId,
 };
@@ -19,9 +19,9 @@ fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-fn hello(version: &str) -> Value {
+fn hello() -> Value {
     json!({
-        "protocol_version": version,
+        "protocol_version": CLIENT_PROTOCOL_VERSION,
         "engine_version": "0.4.0",
         "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
         "features": []
@@ -66,7 +66,7 @@ async fn catalog_refresh_f5_answers_without_a_notification_or_blocking_the_picke
     let id = wait_for_recorded_request(&recorded, "handshake", 1).await;
     incoming
         .send(MessageFrame::Value(json!({
-            "jsonrpc": "2.0", "id": id, "result": hello(&CATALOG_REFRESH_SINCE.to_string()),
+            "jsonrpc": "2.0", "id": id, "result": hello(),
         })))
         .expect("handshake response");
     handshake.await.expect("handshake task");
@@ -312,15 +312,12 @@ async fn catalog_refresh_explains_a_removed_draft_model_and_never_publishes_its_
 }
 
 #[tokio::test]
-async fn catalog_refresh_is_not_offered_by_old_daemons_or_other_modals() {
+async fn catalog_refresh_requires_negotiation_and_is_only_offered_in_its_pickers() {
     let mut app = picker_app().await;
-    for (version, modals) in [
+    for (handshaken, modals) in [
+        (false, vec![Modal::Models, Modal::ConnectProviders]),
         (
-            "3.0.0".to_owned(),
-            vec![Modal::Models, Modal::ConnectProviders],
-        ),
-        (
-            CATALOG_REFRESH_SINCE.to_string(),
+            true,
             vec![
                 Modal::AgentOptions,
                 Modal::ConnectDetails,
@@ -329,10 +326,12 @@ async fn catalog_refresh_is_not_offered_by_old_daemons_or_other_modals() {
         ),
     ] {
         let (client, recorded) = answering_client(move |method, _| match method {
-            "handshake" => Ok(hello(&version)),
+            "handshake" => Ok(hello()),
             _ => Err(json!({"code": -32601, "message": "not scripted"})),
         });
-        client.handshake().await.expect("handshake");
+        if handshaken {
+            client.handshake().await.expect("handshake");
+        }
         app.client = client;
         for modal in modals {
             app.modal = modal;

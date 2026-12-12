@@ -43,7 +43,7 @@ pub struct ProducerClaimRecord {
 
 /// Whether a run is offered the goal tools: every root run, so its agent can
 /// start a goal itself (stable prefix spec, section 3), except an ACP
-/// agent's, which sees them only while the user's goal is active or paused.
+/// agent's, which sees them only while the user's goal is open.
 pub fn goal_tools_offered<E: Borrow<StoredEvent>>(root: bool, acp: bool, events: &[E]) -> bool {
     root && (!acp || GoalProducerProjection::from_events(events).goal_is_open())
 }
@@ -64,14 +64,14 @@ pub struct GoalProducerProjection {
 /// the message (`docs/site/specs/forever-sessions.md` section 12): a message
 /// consumed and recorded, or discarded, whose run ended, with no claim on it.
 /// Nothing names such a message again but a producer's retry of its key, so this
-/// keeps that, and whether a goal's reminder was consumed. Both are kept for as
+/// keeps that, and whether a goal has been introduced. Both are kept for as
 /// long as the log, each 8 bytes and an ID.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SettledMessages {
     /// By the digest of each message's owner and idempotency key, its ID.
     #[serde(with = "crate::events::sorted::map")]
     keys: HashMap<String, ProducerMessageId>,
-    /// The goals a consumed reminder of continued.
+    /// Goals introduced through creation tools or committed reminder input.
     #[serde(with = "crate::events::sorted::set")]
     continued_goals: HashSet<GoalId>,
 }
@@ -90,16 +90,20 @@ fn key_digest(owner: &ProducerOwner, key: &ProducerIdempotencyKey) -> String {
 }
 
 impl GoalProducerProjection {
-    /// Whether the user's goal is active or paused.
+    /// Whether the user's goal is active, paused, or blocked.
     #[must_use]
     pub fn goal_is_open(&self) -> bool {
-        self.goal
-            .as_ref()
-            .is_some_and(|goal| matches!(goal.status, GoalStatus::Active | GoalStatus::Paused))
+        self.goal.as_ref().is_some_and(|goal| {
+            matches!(
+                goal.status,
+                GoalStatus::Active | GoalStatus::Paused | GoalStatus::Blocked
+            )
+        })
     }
 
     pub fn next_reminder_kind(&self, goal_id: GoalId) -> GoalReminderKind {
-        // Acceptance and claims are retractable; only committed input coverage introduces a goal.
+        // A queued or claimed reminder is retractable. Only committed input coverage
+        // or an activation already introduced by its tool result counts.
         if self.settled.continued_goals.contains(&goal_id)
             || self.messages.iter().any(|message| {
                 message.consumed
@@ -192,12 +196,14 @@ impl GoalProducerProjection {
                     && self.accepted(&message.producer_owner, &message.idempotency_key)
                         == Some(message.message_id)
             });
-        let continued = whole
-            .messages
-            .iter()
-            .filter(|message| message.consumed)
-            .filter_map(|message| message.reminder.map(|reminder| reminder.goal_id))
-            .collect::<HashSet<_>>();
+        let mut continued = whole.settled.continued_goals.clone();
+        continued.extend(
+            whole
+                .messages
+                .iter()
+                .filter(|message| message.consumed)
+                .filter_map(|message| message.reminder.map(|reminder| reminder.goal_id)),
+        );
         self.goal == whole.goal
             && self.selection == whole.selection
             && self.claims == whole.claims
@@ -265,7 +271,7 @@ impl GoalProducerFold {
             .map(|index| &self.projection.messages[*index])
     }
 
-    /// Whether the user's goal is active or paused.
+    /// Whether the user's goal is active, paused, or blocked.
     #[must_use]
     pub fn goal_is_open(&self) -> bool {
         self.projection.goal_is_open()
@@ -284,10 +290,18 @@ impl GoalProducerFold {
     /// Folds the next event of the log.
     pub fn observe(&mut self, event: &StoredEvent) {
         match &event.payload {
-            EventPayload::GoalActivated { selection, .. } => match self.goals.observe(event) {
+            EventPayload::GoalActivated {
+                goal_id,
+                introduced,
+                selection,
+                ..
+            } => match self.goals.observe(event) {
                 Ok(()) => {
                     let goal = self.goals.goal.clone();
                     let projection = self.projection_mut();
+                    if *introduced {
+                        projection.settled.continued_goals.insert(*goal_id);
+                    }
                     projection.selection = selection.clone();
                     projection.goal = goal;
                 }
@@ -728,6 +742,7 @@ impl GoalFold {
             EventPayload::GoalActivated {
                 goal_id,
                 objective,
+                requirements,
                 revision,
                 ..
             } => {
@@ -735,61 +750,75 @@ impl GoalFold {
                     .goal
                     .as_ref()
                     .is_none_or(|goal| is_terminal(goal.status));
-                let distinct = self
-                    .goal
-                    .as_ref()
-                    .is_none_or(|goal| goal.goal_id != *goal_id);
-                let unseen = !self.revisions.contains_key(goal_id);
-                if objective.trim().is_empty() || !replaceable || !distinct || !unseen {
+                if objective.trim().is_empty()
+                    || requirements
+                        .iter()
+                        .any(|item| item.description.trim().is_empty())
+                    || !replaceable
+                    || self.revisions.contains_key(goal_id)
+                {
                     return Err("invalid goal activation");
                 }
                 self.goal = Some(GoalState {
                     goal_id: *goal_id,
                     objective: objective.clone(),
                     status: GoalStatus::Active,
-                    items: Vec::new(),
+                    requirements: requirements.clone(),
                     revision: *revision,
+                    reason: None,
+                    started_at: event.timestamp,
+                    updated_at: event.timestamp,
                 });
                 self.revisions.insert(*goal_id, *revision);
             }
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items,
+                requirements,
                 revision,
             } => {
-                let valid_items = items.iter().all(|item| !item.description.trim().is_empty());
-                let valid = valid_items
-                    && self.goal.as_ref().is_some_and(|goal| {
-                        goal.goal_id == *goal_id
-                            && !is_terminal(goal.status)
-                            && *revision > goal.revision
-                    });
-                if !valid {
+                // Valid older logs allow empty replacements and updates while paused.
+                let Some(goal) = self.goal.as_mut().filter(|goal| {
+                    goal.goal_id == *goal_id
+                        && matches!(goal.status, GoalStatus::Active | GoalStatus::Paused)
+                        && *revision > goal.revision
+                }) else {
+                    return Err("invalid goal checklist revision");
+                };
+                if requirements
+                    .iter()
+                    .any(|item| item.description.trim().is_empty())
+                {
                     return Err("invalid goal checklist revision");
                 }
-                let goal = self.goal.as_mut().expect("validated current goal");
-                goal.items = items.clone();
+                goal.requirements.clone_from(requirements);
+                goal.reason = None;
                 goal.revision = *revision;
+                goal.updated_at = event.timestamp;
                 self.revisions.insert(*goal_id, *revision);
             }
             EventPayload::GoalLifecycleChanged {
                 goal_id,
                 status,
+                requirements,
+                reason,
                 revision,
                 selection,
             } => {
-                let valid = self.goal.as_ref().is_some_and(|goal| {
+                let Some(goal) = self.goal.as_mut().filter(|goal| {
                     goal.goal_id == *goal_id
-                        && *revision > goal.revision
-                        && valid_lifecycle_change(goal, *status)
                         && (selection.is_none() || *status == GoalStatus::Active)
-                });
-                if !valid {
+                }) else {
+                    return Err("invalid goal lifecycle transition");
+                };
+                if !goal.apply_lifecycle(
+                    *status,
+                    requirements.clone(),
+                    reason.clone(),
+                    *revision,
+                    event.timestamp,
+                ) {
                     return Err("invalid goal lifecycle transition");
                 }
-                let goal = self.goal.as_mut().expect("validated current goal");
-                goal.status = *status;
-                goal.revision = *revision;
                 self.revisions.insert(*goal_id, *revision);
             }
             _ => {}
@@ -798,7 +827,7 @@ impl GoalFold {
     }
 
     /// Whether the current goal is active, so goal mode keeps scheduling
-    /// runs. A paused, completed, or cancelled goal schedules none.
+    /// runs. A paused, blocked, completed, or cancelled goal schedules none.
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.goal
@@ -809,17 +838,6 @@ impl GoalFold {
 
 fn is_terminal(status: GoalStatus) -> bool {
     matches!(status, GoalStatus::Completed | GoalStatus::Cancelled)
-}
-
-fn valid_lifecycle_change(goal: &GoalState, status: GoalStatus) -> bool {
-    match (goal.status, status) {
-        (GoalStatus::Active, GoalStatus::Paused | GoalStatus::Cancelled)
-        | (GoalStatus::Paused, GoalStatus::Active | GoalStatus::Cancelled) => true,
-        (GoalStatus::Active | GoalStatus::Paused, GoalStatus::Completed) => {
-            !goal.items.is_empty() && goal.items.iter().all(|item| item.finished)
-        }
-        _ => false,
-    }
 }
 
 fn valid_reminder_owner(owner: &ProducerOwner, reminder: Option<&GoalReminderIdentity>) -> bool {

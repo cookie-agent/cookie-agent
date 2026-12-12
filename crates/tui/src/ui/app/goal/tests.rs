@@ -6,7 +6,8 @@ use std::{
 
 use async_trait::async_trait;
 use cookie_agent_protocol::{
-    GoalId, GoalItem, MessageFrame, MessageStream, SessionMeta, SessionOrigin, TransportError,
+    GoalId, GoalItem, GoalRequirementStatus, MessageFrame, MessageStream, SessionMeta,
+    SessionOrigin, TransportError,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -149,21 +150,25 @@ fn install_draft_catalog(app: &mut App) {
 }
 
 fn goal(status: GoalStatus) -> GoalState {
+    let started_at = Timestamp::now() - jiff::SignedDuration::from_mins(18);
     GoalState {
         goal_id: GoalId::new_v7(),
         objective: "finish  the parser".into(),
         status,
-        items: vec![
+        requirements: vec![
             GoalItem {
                 description: "Parse commands".into(),
-                finished: true,
+                status: GoalRequirementStatus::Completed,
             },
             GoalItem {
                 description: "Verify behavior".into(),
-                finished: false,
+                status: GoalRequirementStatus::InProgress,
             },
         ],
         revision: 7,
+        reason: None,
+        started_at,
+        updated_at: started_at,
     }
 }
 
@@ -246,6 +251,8 @@ async fn goal_activation_action_is_event_owned_regardless_of_rpc_response_order(
             payload: cookie_agent_protocol::EventPayload::GoalActivated {
                 goal_id: current.goal_id,
                 objective: current.objective.clone(),
+                requirements: current.requirements.clone(),
+                introduced: false,
                 revision: current.revision,
                 selection: None,
             },
@@ -398,7 +405,19 @@ async fn lifecycle_buttons_fetch_fresh_identity_and_revision() {
             GoalStatus::Active,
         ),
         (
+            GoalStatus::Blocked,
+            GoalBarAction::Resume,
+            "resume",
             GoalStatus::Active,
+        ),
+        (
+            GoalStatus::Active,
+            GoalBarAction::Cancel,
+            "cancel",
+            GoalStatus::Cancelled,
+        ),
+        (
+            GoalStatus::Blocked,
             GoalBarAction::Cancel,
             "cancel",
             GoalStatus::Cancelled,
@@ -440,7 +459,10 @@ async fn lifecycle_buttons_fetch_fresh_identity_and_revision() {
         );
         app.handle_click(rect.x, rect.y).await;
         finish_rpc(&mut app).await;
-        assert_eq!(app.status, format!("goal {}", status_name(changed_status)));
+        assert_eq!(
+            app.status,
+            format!("goal {}", goal_status_label(changed_status))
+        );
         let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0]["method"], "session.goal.get");
@@ -707,84 +729,156 @@ async fn goal_responses_stay_with_their_session_and_do_not_replace_newer_events(
 }
 
 #[tokio::test]
-async fn goal_bar_formats_each_status_with_its_progress() {
+async fn goal_bar_keeps_status_controls_and_progress_ahead_of_long_subjects() {
     use ratatui::{Terminal, backend::TestBackend};
 
     let (mut app, _) = app_with_replies(Vec::new()).await;
-    let session = SessionId::new_v7();
-    for (status, suffix) in [
-        (GoalStatus::Active, "[Pause] [Cancel]"),
-        (GoalStatus::Paused, "[Resume] [Cancel]"),
-    ] {
-        let mut goal = goal(status);
-        goal.objective = "finish\n the parser".into();
-        mount_goal(&mut app, session, goal);
-        let mut terminal = Terminal::new(TestBackend::new(80, 1)).unwrap();
-        terminal
-            .draw(|frame| app.render_goal_bar(frame, frame.area()))
-            .unwrap();
-        let line = (0..80)
-            .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
-            .collect::<String>();
-        assert!(line.starts_with("◎ finish the parser"), "{line}");
-        assert!(line.trim_end().ends_with(suffix), "{line}");
-        // One of the checklist's two items is finished.
-        assert!(line.contains("1/2"), "{line}");
+    let session_id = SessionId::new_v7();
+    for status in [GoalStatus::Active, GoalStatus::Paused, GoalStatus::Blocked] {
+        let mut current = goal(status);
+        current.objective = "Objective token\nwith more detail ".repeat(10);
+        current.reason = (status == GoalStatus::Blocked).then(|| "Intervention token".repeat(10));
+        current.requirements.push(GoalItem {
+            description: "Also under verification".into(),
+            status: GoalRequirementStatus::InProgress,
+        });
+        mount_goal(&mut app, session_id, current.clone());
+        assert_eq!(goal_progress(&current), Some((1, 3)));
+        for width in [1, 3, 7, 8, 9, 12, 16, 25, 40, 80] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+            terminal
+                .draw(|frame| app.render_goal_bar(frame, frame.area()))
+                .unwrap();
+            let line = (0..width)
+                .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
+                .collect::<String>();
+            let label = app.goal_display(status).label();
+            if usize::from(width) >= label.len() + 2 {
+                assert!(line.contains(label), "{width}: {line}");
+                let rendered_actions = app
+                    .hit_map
+                    .goal_actions
+                    .iter()
+                    .map(|(_, action)| *action)
+                    .collect::<Vec<_>>();
+                assert_eq!(rendered_actions, app.allowed_goal_actions());
+            }
+            if width >= 40 {
+                assert!(line.contains("1/3"), "{width}: {line}");
+            }
+            if width == 80 {
+                let expected = if status == GoalStatus::Blocked {
+                    "Intervention"
+                } else {
+                    "Objective"
+                };
+                assert!(line.contains(expected), "{line}");
+            }
+            for (index, (rect, _)) in app.hit_map.goal_actions.iter().enumerate() {
+                assert!(rect.right() <= width, "{width}: {rect:?}");
+                for (other, _) in app.hit_map.goal_actions.iter().skip(index + 1) {
+                    assert!(
+                        rect.intersection(*other).is_empty(),
+                        "{width}: {rect:?} {other:?}"
+                    );
+                }
+            }
+        }
     }
 }
 
 #[tokio::test]
-async fn goal_bar_is_bounded_and_has_non_overlapping_hits_at_tiny_widths() {
-    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+async fn goal_waiting_is_derived_and_keeps_the_active_controls() {
+    use cookie_agent_protocol::{NeedsYou, RunId, SessionStatus, WaitingOn};
+    use crossterm::event::KeyModifiers;
 
     let (mut app, _) = app_with_replies(Vec::new()).await;
-    let session_id = SessionId::new_v7();
-    let mut current = goal(GoalStatus::Paused);
-    current.objective = "Long objective\nwith\ttabs and a long sequence of work ".repeat(10);
-    mount_goal(&mut app, session_id, current);
-    for width in [1, 3, 7, 8, 11, 12, 13, 20, 25, 26, 40, 80] {
-        let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
-        terminal
-            .draw(|frame| app.render_goal_bar(frame, Rect::new(0, 0, width, 1)))
-            .unwrap();
-        let line = (0..width)
-            .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
-            .collect::<String>();
-        assert!(UnicodeWidthStr::width(line.as_str()) <= usize::from(width));
-        assert!(!line.contains(['\n', '\t']));
-        if width >= 12 {
-            assert!(line.starts_with("◎ Lon"), "{line}");
-        }
-        assert_eq!(line.starts_with("◎ "), width >= 12, "{line}");
-        assert!(
-            app.hit_map
-                .goal_actions
-                .iter()
-                .any(|(_, action)| *action == GoalBarAction::Details)
-        );
-        for (index, (rect, action)) in app.hit_map.goal_actions.iter().enumerate() {
-            assert!(rect.right() <= width, "{width}: {rect:?}");
-            if *action != GoalBarAction::Details {
-                let label = (rect.x..rect.right())
-                    .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
-                    .collect::<String>();
-                let expected = match (action, width >= 26) {
-                    (GoalBarAction::Resume, true) => " [Resume]",
-                    (GoalBarAction::Resume, false) => " >",
-                    (GoalBarAction::Cancel, true) => " [Cancel]",
-                    (GoalBarAction::Cancel, false) => " x",
-                    _ => unreachable!(),
-                };
-                assert_eq!(label, expected, "width {width}");
-            }
-            for (other, _) in app.hit_map.goal_actions.iter().skip(index + 1) {
-                assert!(
-                    rect.intersection(*other).is_empty(),
-                    "{width}: {rect:?} {other:?}"
-                );
-            }
-        }
+    let session = SessionId::new_v7();
+    mount_goal(&mut app, session, goal(GoalStatus::Active));
+    app.sessions[0].waiting_on = vec![WaitingOn::Goal];
+    assert_eq!(
+        app.goal_display(GoalStatus::Active),
+        GoalDisplay::Status(GoalStatus::Active)
+    );
+    app.sessions[0].waiting_on.push(WaitingOn::BackgroundCall);
+    assert_eq!(app.goal_display(GoalStatus::Active), GoalDisplay::Waiting);
+    for status in [GoalStatus::Blocked, GoalStatus::Paused] {
+        assert_eq!(app.goal_display(status), GoalDisplay::Status(status));
     }
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    app.handle_key(key(KeyCode::F(6))).await;
+    assert_eq!(app.goal_focus, Some(GoalBarAction::Details));
+    app.handle_key(key(KeyCode::Tab)).await;
+    assert_eq!(app.goal_focus, Some(GoalBarAction::Pause));
+    app.handle_key(key(KeyCode::Tab)).await;
+    assert_eq!(app.goal_focus, Some(GoalBarAction::Cancel));
+    app.handle_key(key(KeyCode::Esc)).await;
+    assert_eq!(app.goal_focus, None);
+
+    app.store.sessions.get_mut(&session).unwrap().active_run = Some(RunId::new_v7());
+    assert_eq!(
+        app.goal_display(GoalStatus::Active),
+        GoalDisplay::Status(GoalStatus::Active)
+    );
+    app.store.sessions.get_mut(&session).unwrap().active_run = None;
+    app.sessions[0].status = SessionStatus::Running;
+    assert_eq!(
+        app.goal_display(GoalStatus::Active),
+        GoalDisplay::Status(GoalStatus::Active)
+    );
+    app.sessions[0].status = SessionStatus::Idle;
+    app.sessions[0].needs_you = vec![NeedsYou::Approval];
+    assert_eq!(
+        app.goal_display(GoalStatus::Active),
+        GoalDisplay::Status(GoalStatus::Active)
+    );
+    app.sessions[0].needs_you.clear();
+    app.sessions[0].waiting_on.clear();
+    assert_eq!(
+        app.goal_display(GoalStatus::Active),
+        GoalDisplay::Status(GoalStatus::Active)
+    );
+    assert_eq!(app.projected_goal().unwrap().status, GoalStatus::Active);
+}
+
+#[tokio::test]
+async fn a_live_goal_blocker_notifies_once_with_its_intervention() {
+    use crate::ClientDelivery;
+    use cookie_agent_protocol::{EventPayload, EventSubscriptionMessage, StoredEvent};
+
+    let (mut app, _) = app_with_replies(Vec::new()).await;
+    let session = SessionId::new_v7();
+    let current = goal(GoalStatus::Active);
+    mount_goal(&mut app, session, current.clone());
+    app.selected = Some(SessionId::new_v7());
+    let intervention = "Reconnect the evaluation machine";
+    let event = Arc::new(StoredEvent {
+        engine_version: None,
+        origin: None,
+        session_id: session,
+        run_id: None,
+        seq: 1,
+        timestamp: Timestamp::now(),
+        payload: EventPayload::GoalLifecycleChanged {
+            goal_id: current.goal_id,
+            status: GoalStatus::Blocked,
+            requirements: None,
+            reason: Some(intervention.into()),
+            revision: current.revision + 1,
+            selection: None,
+        },
+    });
+    for _ in 0..2 {
+        app.handle_delivery(ClientDelivery::Live {
+            message: Box::new(EventSubscriptionMessage::Event {
+                event: event.clone(),
+            }),
+            generation: 0,
+        })
+        .await;
+    }
+    assert_eq!(app.goal_notices[&session].len(), 1);
+    assert!(app.goal_notices[&session][0].contains(intervention));
 }
 
 #[tokio::test]
@@ -830,10 +924,14 @@ async fn detail_modal_opens_scrolls_and_closes_when_session_changes() {
     let (mut app, _) = app_with_replies(Vec::new()).await;
     let session_id = SessionId::new_v7();
     let mut current = goal(GoalStatus::Active);
-    current.items = (0..20)
+    current.requirements = (0..20)
         .map(|index| GoalItem {
             description: format!("ordered checklist item {index}"),
-            finished: index % 2 == 0,
+            status: if index % 2 == 0 {
+                GoalRequirementStatus::Completed
+            } else {
+                GoalRequirementStatus::Pending
+            },
         })
         .collect();
     mount_goal(&mut app, session_id, current);
@@ -928,12 +1026,19 @@ async fn producer_reminders_never_restore_into_the_user_composer() {
 async fn a_finished_or_cancelled_goal_leaves_the_bar_but_keeps_its_details() {
     let (mut app, _) = app_with_replies(Vec::new()).await;
     let session = SessionId::new_v7();
+    use crossterm::event::KeyModifiers;
+
     for status in [GoalStatus::Completed, GoalStatus::Cancelled] {
         mount_goal(&mut app, session, goal(status));
         assert!(!app.goal_bar_visible(), "{status:?}");
-        app.open_goal_detail();
+        assert!(app.goal_clock_label().is_none());
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE))
+            .await;
         assert_eq!(app.modal, Modal::GoalDetail, "{status:?}");
-        app.modal = Modal::None;
+        assert!(app.goal_clock_label().is_some());
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .await;
+        assert_eq!(app.modal, Modal::None);
     }
     mount_goal(&mut app, session, goal(GoalStatus::Paused));
     assert!(app.goal_bar_visible());

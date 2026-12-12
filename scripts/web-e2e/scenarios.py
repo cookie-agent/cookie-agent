@@ -2342,44 +2342,45 @@ def session_depth(browser):
     browser.type("#goal-input", "finish the scenario slowly")
     browser.shot("goal-sheet")
     browser.click("#goal-set")
-    # The title bar's badge shows the goal; it opens the goal's tab, whose
+    # The bar above the composer opens the goal's tab, whose
     # controls follow its status.
-    browser.wait("the goal badge", lambda: "finish the scenario" in browser.script(
-        "const b = document.querySelector('#goal-badge'); return b ? b.title : ''"))
+    browser.wait("the goal bar", lambda: count(browser, "#goal-bar[data-goal-status=active]") == 1)
+    assert count(browser, "#goal-bar [data-goal-met]") == 0
     browser.shot("goal")
     close_sheet(browser)
-    browser.click("#goal-badge")
+    browser.click("#goal-open")
     browser.wait("the pause control", lambda: count(browser, "#sheet [data-goal-action=pause]") == 1)
     browser.wait("the goal run's answer", lambda: "word3" in browser.text("#transcript"))
     browser.click("#sheet [data-goal-action=pause]")
     browser.wait("the paused goal", lambda: count(browser, "#sheet [data-goal-action=resume]") == 1)
-    browser.wait("the paused badge", lambda: browser.script(
-        "return document.querySelector('#goal-badge').dataset.goalStatus") == "paused")
+    browser.wait("the paused bar", lambda: count(browser, "#goal-bar[data-goal-status=paused]") == 1)
     close_sheet(browser)
     print("set a goal and paused it")
     browser.shot("goal-paused")
     idle(browser, "the goal run's end")
     # The pause's control message rode along with the goal's run.
-    browser.wait("the goal control row", lambda: "Goal paused" in browser.text("#transcript"))
-    assert "was paused by the user" not in browser.text("#transcript"), "a producer message shows unfolded"
-    browser.script(
-        "const rows = [...document.querySelectorAll('#transcript [data-action=toggle-block]')]"
-        ".filter((row) => row.innerText.includes('Goal paused'));"
-        "rows[rows.length - 1].click()"
-    )
-    browser.wait("the opened goal control row", lambda: "was paused by the user" in browser.text("#transcript"))
+    pause_row = """
+        const rows = [...document.querySelectorAll('#transcript [data-action=toggle-block][data-block-key^="producer:"]')];
+        const row = rows.findLast(row => row.innerText.includes('Goal paused'));
+        if (!row) return null;
+    """
+    browser.wait("the folded goal control row", lambda: browser.script(pause_row + "return row.ariaExpanded") == "false")
+    browser.script(pause_row + "row.click()")
+    browser.wait("the opened goal control row", lambda: browser.script(
+        pause_row + "return row.ariaExpanded === 'true' && row.parentElement.innerText.includes('goal_id')"
+    ))
     print("goal control messages fold under their summary and open on a click")
-    # A cancelled goal leaves the title bar; its details stay in the goal
+    # A cancelled goal leaves the composer; its details stay in the goal
     # sheet.
-    browser.click("#goal-badge")
+    browser.click("#goal-open")
     browser.wait("the cancel control", lambda: count(browser, "#sheet [data-goal-action=cancel]") == 1)
     browser.click("#sheet [data-goal-action=cancel]")
-    browser.wait("the badge gone with the cancelled goal", lambda: count(browser, "#goal-badge") == 0)
+    browser.wait("the bar gone with the cancelled goal", lambda: count(browser, "#goal-bar") == 0)
     close_sheet(browser)
     menu(browser, "goal")
-    browser.wait("the cancelled goal's sheet", lambda: "cancelled" in browser.text("#sheet"))
+    browser.wait("the cancelled goal's sheet", lambda: count(browser, "[data-goal-detail][data-goal-status=cancelled]") == 1)
     close_sheet(browser)
-    print("a cancelled goal leaves the title bar and keeps its details")
+    print("a cancelled goal leaves the composer and keeps its details")
 
     # Move a slow call to the background, list it, and stop it.
     send(browser, "be sleepy")
@@ -2707,7 +2708,12 @@ def approval_suggestion_rules(browser):
     set_text(browser, resource, "outputs/*")
     browser.wait("the mismatch note", lambda: "doesn’t match the pending call" in browser.text(card))
     browser.click(card + " button[type=submit]")
-    idle(browser, "the approved read completed", text="The tool ran.")
+    browser.wait("the approved read ran", lambda: any(
+        "dot.png" in row for row in browser.script(
+            "return [...document.querySelectorAll('#transcript [data-tool]')].map(row => row.textContent)"
+        )
+    ))
+    idle(browser, "the approved read completed")
     assert count(browser, "#approval-dock") == 0
 
     menu(browser, "permissions")
@@ -6871,12 +6877,10 @@ def catalog_refresh():
     with open(fixture_path, encoding="utf-8") as file:
         fixture = file.read()
 
-    def start(browser, old=False):
+    def install_fixture(browser, peer_version=None):
         browser.cdp("Page.addScriptToEvaluateOnNewDocument", {
-            "source": ("window.catalogOldDaemon = true;\n" if old else "") + fixture
+            "source": f"window.catalogPeerVersion = {json.dumps(peer_version)};\n" + fixture
         })
-        connect(browser)
-        browser.wait("the initial model catalog", lambda: browser.script("return catalogFixture.ready()"))
 
     settings = "#page [data-refresh-models]"
     shortcut = "#sheet [data-refresh-models]"
@@ -6903,7 +6907,9 @@ def catalog_refresh():
 
     browser = Browser()
     try:
-        start(browser)
+        install_fixture(browser)
+        connect(browser)
+        browser.wait("the initial model catalog", lambda: browser.script("return catalogFixture.ready()"))
         open_section(browser, "settings", "providers")
         set_text(browser, "#provider-search", "openai")
         provider = '#page [data-provider="openai"]'
@@ -6974,14 +6980,14 @@ def catalog_refresh():
 
     browser = Browser()
     try:
-        start(browser, old=True)
-        open_section(browser, "settings", "providers")
-        assert count(browser, settings) == 0
-        close_sheet(browser)
-        new_session(browser)
-        browser.click("#model-chip")
-        browser.wait("the old daemon's models", lambda: count(browser, existing) == 1)
-        assert count(browser, shortcut) == 0 and requests(browser) == 0
+        # A pre-4 daemon isn't a same-major daemon missing one feature: it
+        # cannot connect at all, and the client never asks for its catalog.
+        install_fixture(browser, peer_version="3.6.0")
+        browser.resize(1280, 900)
+        browser.go(LINK)
+        browser.wait("the incompatible daemon to be refused", lambda: count(browser, 'form [role="alert"]') == 1)
+        assert count(browser, "#connected") == 0 and count(browser, "#composer") == 0
+        assert not browser.script("return catalogFixture.ready()") and requests(browser) == 0
         browser.check()
     finally:
         browser.close()
@@ -7404,6 +7410,85 @@ def themed_shots(browser, name):
         time.sleep(0.4)
         browser.shot("%s-%s" % (name, theme))
     browser.script("document.querySelector('button[aria-label=Theme]').click()")
+
+
+def goal_requirements(browser):
+    """The composer bar and Goal tab follow the same durable goal, and
+    distinguish waiting on a producer from needing the user to resume."""
+    objective = "Reach 90% mean success across five seeds without increasing latency"
+    blocker = "Reconnect labserver, then resume to test the updated policy."
+    evidence = "Five runs averaged 93.2%; latency remained at 12 ms. See results.csv."
+    bar = "#goal-bar"
+    detail = "[data-goal-detail]"
+    elapsed = "%s [data-goal-elapsed]" % bar
+    new_session(browser)
+    send(browser, "Five-seed evaluation")
+    idle(browser)
+    menu(browser, "goal")
+    browser.wait("the new goal field", lambda: count(browser, "#goal-input") == 1)
+    browser.type("#goal-input", objective)
+    browser.click("#goal-set")
+    browser.wait("the live goal's progress", lambda: count(browser, bar + "[data-goal-status=active] [data-goal-met='1'][data-goal-total='3']") == 1)
+    browser.wait("the evaluation reply", lambda: "The mean was 88%" in browser.text("#transcript"))
+    themed_shots(browser, "goal-desktop-active-bar")
+    browser.click("#goal-open")
+    browser.wait("the Goal tab", lambda: count(browser, "[data-session-tab=goal][aria-selected=true]") == 1)
+    assert browser.text("#goal-objective") == objective
+    assert browser.script("return [...document.querySelectorAll('[data-goal-requirement]')].map(e => e.dataset.goalRequirement)") == [
+        "completed", "in_progress", "pending",
+    ]
+    assert count(browser, detail + " [data-goal-met='1'][data-goal-total='3']") == 1
+    themed_shots(browser, "goal-desktop-active-details")
+    close_sheet(browser)
+
+    approval = "#approval-dock [data-decision=approve_once]"
+    waiting = bar + "[data-goal-status=waiting]"
+    browser.wait("the evaluation queued or started", lambda: count(browser, approval) > 0 or count(browser, waiting) == 1)
+    if count(browser, approval) > 0:
+        browser.click(approval)
+    browser.wait("the goal waiting on the live evaluation", lambda: count(browser, waiting) == 1)
+    assert count(browser, bar + " [data-goal-action=pause]") == 1
+    before = browser.text(elapsed)
+    browser.wait("time to advance while waiting", lambda: browser.text(elapsed) != before, timeout=5)
+    themed_shots(browser, "goal-desktop-waiting-bar")
+    browser.click("#goal-open")
+    browser.wait("the derived wait in details", lambda: count(browser, detail + "[data-goal-status=waiting] [data-goal-reason]") == 1)
+    themed_shots(browser, "goal-desktop-waiting-details")
+    close_sheet(browser)
+
+    browser.wait("the goal blocked by a missing runtime", lambda: count(browser, bar + "[data-goal-status=blocked]") == 1)
+    assert browser.text(bar + " [data-goal-subject]") == blocker
+    themed_shots(browser, "goal-desktop-blocked-bar")
+    browser.phone(360, 780)
+    try:
+        # The goal remains usable at phone widths, with the same controls
+        # and progress, and opens the session panel from the live strip.
+        assert count(browser, bar + " [data-goal-met='1'][data-goal-total='3']") == 1
+        assert count(browser, bar + " [data-goal-action=resume]") == 1
+        assert count(browser, bar + " [data-goal-action=cancel]") == 1
+        themed_shots(browser, "goal-phone-blocked-bar")
+        browser.click("#goal-open")
+        browser.wait("the phone details", lambda: count(browser, detail + "[data-goal-status=blocked]") == 1)
+        assert browser.text("#goal-objective") == objective
+        assert blocker in browser.text(detail + " [data-goal-reason]")
+        themed_shots(browser, "goal-phone-blocked-details")
+        close_sheet(browser)
+        browser.click(bar + " [data-goal-action=resume]")
+        browser.wait("all requirements met while still active", lambda: count(browser, bar + "[data-goal-status=active] [data-goal-met='3'][data-goal-total='3']") == 1)
+    finally:
+        browser.resize(1280, 900)
+
+    browser.wait("completion retires the bar", lambda: count(browser, bar) == 0)
+    menu(browser, "goal")
+    browser.wait("the retired goal is still available", lambda: count(browser, detail + "[data-goal-status=completed]") == 1)
+    assert browser.text("#goal-objective") == objective
+    assert evidence in browser.text(detail + " [data-goal-reason]")
+    assert count(browser, detail + " [data-goal-met='3'][data-goal-total='3']") == 1
+    assert count(browser, detail + " [data-goal-action]") == 0
+    retired_elapsed = browser.text(detail + " [data-goal-elapsed]")
+    themed_shots(browser, "goal-desktop-completed-details")
+    assert browser.text(detail + " [data-goal-elapsed]") == retired_elapsed
+    close_sheet(browser)
 
 
 def queue_box(browser):
@@ -8338,7 +8423,7 @@ def guest_link(browser):
         guest.wait("the goal's field", lambda: count(guest, "#goal-input") == 1)
         guest.type("#goal-input", "the guest's goal")
         guest.click("#goal-set")
-        browser.wait("the goal for the owner", lambda: count(browser, "#goal-badge") == 1)
+        browser.wait("the goal for the owner", lambda: count(browser, "#goal-bar") == 1)
         guest.script("document.activeElement && document.activeElement.blur()")
         guest.type("body", ESCAPE)
 
@@ -8355,10 +8440,10 @@ def guest_link(browser):
         guest.check()
 
         # The scripted model never finishes a goal, so it ends here.
-        guest.script("document.querySelector('#goal-badge').click()")
+        guest.script("document.querySelector('#goal-open').click()")
         guest.wait("the cancel", lambda: count(guest, "#sheet [data-goal-action=cancel]") == 1)
         guest.click("#sheet [data-goal-action=cancel]")
-        guest.wait("the goal's end", lambda: count(guest, "#goal-badge") == 0)
+        guest.wait("the goal's end", lambda: count(guest, "#goal-bar") == 0)
         guest.type("body", ESCAPE)
 
         # Revoking all of them ends the link for whoever has it open, once
@@ -8507,6 +8592,7 @@ SCENARIOS = [
     ("session_list_rollback", session_list_rollback, "rollback", []),
     ("message_menu", message_menu, "chat", ["basics"]),
     ("session_depth", session_depth, "depth", []),
+    ("goal_requirements", goal_requirements, "depth", []),
     ("permission_rules", permission_rules, "depth", []),
     ("approval_suggestion_rules", approval_suggestion_rules, "depth", []),
     ("management", management, "chat", []),

@@ -158,7 +158,7 @@ and sends `plugin/initialize` within `startup_timeout_ms`:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"plugin/initialize","params":{
-  "protocol_version":"3.4.0","engine_version":"0.3.0",
+  "protocol_version":"4.0.0","engine_version":"0.3.0",
   "features":["producer_messaging"],"interception_timeout_ms":2000,
   "ui_base_url":"https://box.example/plugins/issues/"}}
 ```
@@ -175,14 +175,14 @@ version, its features, its capabilities, and its tools:
 
 ```json
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocol_version":"3.4.0","name":"issues","version":"1.2.0","features":[],
+  "protocol_version":"4.0.0","name":"issues","version":"1.2.0","features":[],
   "capabilities":{"producer_messaging":false,"subscribe_events":["run_*","tool_call_*"],
     "subscribe_bus":false,"publish_bus":false,
     "intercept":[{"hook":"tool_before_call","on_error":"block"}]},
   "tools":{"tools":[],"prompt_sections":[]}}}
 ```
 
-The protocol version is a semver string, currently `3.4.0`
+The protocol version is a semver string, currently `4.0.0`
 (`PLUGIN_PROTOCOL_VERSION`, which the SDK re-exports). Each end reads the
 other's `protocol_version` from the raw JSON before anything else, and refuses
 an incompatible one with `unsupported_protocol` naming both versions: the
@@ -208,6 +208,13 @@ sentence or two what the plugin's tools are for, shown with them when they are
 daemon to handlers as `PluginContext::daemon()`: its protocol version,
 `engine_version`, features, and interception timeout. Before
 `plugin/initialize` the SDK refuses every request with `not_initialized`.
+
+Plugin protocol 4.0.0 changes the goal events delivered to `plugin/event`:
+`goal_activated` carries initial `requirements` and `introduced`,
+`goal_checklist_revised` carries `requirements` instead of `items`, and
+`goal_lifecycle_changed` can carry an atomic requirements update and a
+completion or blocker reason. A requirement uses a `status` string instead
+of a boolean `finished`. See [Goal and producer contracts](../reference/events.md#goal-and-producer-contracts).
 
 Request IDs may be integers or strings (the daemon sends integers). Every
 frame is at most 48 MiB, and a frame that is not a JSON-RPC request,

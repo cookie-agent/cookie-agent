@@ -100,8 +100,15 @@ impl Payload {
         let (kind, prefix) = match first.item {
             NeedsYouItem::Approval { .. } => ("approval", "Approval"),
             NeedsYouItem::Question { .. } => ("question", "Question"),
+            NeedsYouItem::GoalBlocked { .. } => ("goal_blocked", "Goal blocked"),
         };
         let mut body = match (&first.item, preview) {
+            (NeedsYouItem::GoalBlocked { .. }, NotificationPreview::Status) => {
+                "Goal needs your input".to_owned()
+            }
+            (NeedsYouItem::GoalBlocked { reason }, NotificationPreview::Reply) => {
+                flatten(reason, BODY_CHARS)
+            }
             (NeedsYouItem::Approval { .. }, NotificationPreview::Status) => {
                 "Approval waiting".to_owned()
             }

@@ -348,7 +348,9 @@ fn expand_recorded_events(scenario: &Path, recorded: &mut Value) {
 /// `session_created` names the format it was converted to. Format 2 moves
 /// large values to blobs, which every reader reads back; format 4 renames
 /// the permission actions of the rules a record holds; format 5 prefixes
-/// cron and webhook IDs. Nothing else changes.
+/// cron and webhook IDs. Format 7 turns goal checkboxes into requirement
+/// statuses. Older completions keep no evidence, and old conversation turns
+/// (including the reminder text) stay as written.
 fn as_converted(recorded: &mut Value, format: u32) {
     for_each_session(recorded, |session| {
         for event in session["events"].as_array_mut().into_iter().flatten() {
@@ -360,6 +362,33 @@ fn as_converted(recorded: &mut Value, format: u32) {
             }
             if format < 5 {
                 crate::events::convert::format_5_prefixed_ids(event);
+            }
+            if format < 7 {
+                let payload = &mut event["payload"];
+                match payload["type"].as_str() {
+                    Some("goal_activated") => {
+                        payload["requirements"] = json!([]);
+                        payload["introduced"] = json!(false);
+                    }
+                    Some("goal_checklist_revised") => {
+                        let mut requirements = payload
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("items")
+                            .expect("old checklist");
+                        for item in requirements.as_array_mut().unwrap() {
+                            let finished =
+                                item.as_object_mut().unwrap().remove("finished").unwrap();
+                            item["status"] = json!(if finished.as_bool().unwrap() {
+                                "completed"
+                            } else {
+                                "pending"
+                            });
+                        }
+                        payload["requirements"] = requirements;
+                    }
+                    _ => {}
+                }
             }
         }
     });
@@ -2632,8 +2661,8 @@ async fn record_delegation(scenario: &Path) {
         )
         .await
         .expect("set the goal");
-    // The goal's reminder starts a run; the checklist is then finished
-    // through the API, which completes the goal.
+    // The user-created goal's reminder starts a run; the fixture then
+    // verifies the requirement and explicitly completes the goal.
     await_event(engine, root, "the goal's first run", |event| {
         matches!(event.payload, EventPayload::RunFinished { .. }) && event.seq > goal_create
     })
@@ -2642,10 +2671,12 @@ async fn record_delegation(scenario: &Path) {
         .goal_update(
             root,
             cookie_agent_protocol::GoalUpdateParams {
-                items: vec![cookie_agent_protocol::GoalItem {
+                requirements: Some(vec![cookie_agent_protocol::GoalItem {
                     description: "Survey the module".into(),
-                    finished: true,
-                }],
+                    status: cookie_agent_protocol::GoalRequirementStatus::Completed,
+                }]),
+                status: Some(cookie_agent_protocol::GoalUpdateStatus::Completed),
+                reason: Some("The survey results and agent reports are in the session.".into()),
             },
         )
         .await
@@ -2791,8 +2822,12 @@ async fn golden_history_tolerates_what_a_newer_build_adds() {
 }
 
 async fn tolerates_future_data(name: &str) {
+    // Simulate additive data in a legacy tree without changing the on-disk
+    // format of a new recording. `add_future_data` strips ownership and
+    // stamps the copy as format 5, so start with pre-requirement data.
+    const LEGACY_FIXTURE_FORMAT: u32 = 6;
     let scenario = PathBuf::from(GOLDEN_ROOT)
-        .join(HISTORY_FORMAT.to_string())
+        .join(LEGACY_FIXTURE_FORMAT.to_string())
         .join(name);
     let mut recorded: Value = serde_json::from_slice(
         &std::fs::read(scenario.join(SNAPSHOT_FILE)).expect("recorded snapshot"),
@@ -2800,6 +2835,7 @@ async fn tolerates_future_data(name: &str) {
     .unwrap();
     expand_recorded_events(&scenario, &mut recorded);
     without_file_labels(&mut recorded);
+    as_converted(&mut recorded, LEGACY_FIXTURE_FORMAT);
     // The newer record is the logs' last.
     fn advance_tips(value: &mut Value) {
         match value {

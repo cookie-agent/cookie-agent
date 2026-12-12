@@ -1,0 +1,61 @@
+{
+  "session_id": "01a267da-ddf6-7ca1-9ee2-eb6cee5b59f4",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_662a6051",
+  "cwd_identity": "/tmp/.tmpNkSbKf",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:f421384b6ec461a5089840f503e09e7b9a4173eaeb71a183c83d39f2c5b907bd",
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:ac31dbe90c6871a604afdaa816ba6078700453342c93d38c7c4804773cb72156",
+  "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:f706a8bebe8eaafbd273912275175f87514302e0462e3a1a76b153d66778321e",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 192,
+  "last_activity": "2026-12-12T01:25:39.001671384Z",
+  "last_agent_activity": "2026-12-12T01:25:38.842024434Z",
+  "last_incoming_message": "2026-12-12T01:25:36.925521772Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmpnksbkf",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpNkSbKf"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 236773,
+      "modified": {
+        "secs_since_epoch": 1797038739,
+        "nanos_since_epoch": 671527
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "db7e2cbb-f3ff-f5fa-9130-6ccc0e9b3da8": "01a267da-dff7-74d3-9e0b-4b7e7faef07e",
+        "fda4b394-4e9e-ffc9-d072-89f47e9d5f8b": "01a267da-e15b-79f2-9bbe-6922ee75af01"
+      }
+    }
+  }
+}

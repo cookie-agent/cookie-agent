@@ -113,6 +113,21 @@ pub fn needs_you_label(kinds: &[NeedsYou]) -> String {
 /// each kind once, in `kinds` order.
 #[must_use]
 pub fn waiting_label(kinds: &[WaitingOn]) -> String {
+    format!("waiting on: {}", waiting_subject(kinds))
+}
+
+/// An active goal waits for live producers, not its own reminder or a
+/// scheduled prompt. Return just the subject to follow the Waiting label.
+#[must_use]
+pub fn goal_waiting(meta: &SessionMeta) -> Option<String> {
+    let SessionActivity::Waiting(mut kinds) = session_activity(meta) else {
+        return None;
+    };
+    kinds.retain(|kind| !matches!(kind, WaitingOn::Goal | WaitingOn::ScheduledJob));
+    (!kinds.is_empty()).then(|| waiting_subject(&kinds))
+}
+
+fn waiting_subject(kinds: &[WaitingOn]) -> String {
     let mut names = Vec::<&str>::new();
     for kind in kinds {
         let name = match kind {
@@ -127,7 +142,7 @@ pub fn waiting_label(kinds: &[WaitingOn]) -> String {
             names.push(name);
         }
     }
-    format!("waiting on: {}", names.join(", "))
+    names.join(", ")
 }
 
 #[cfg(test)]
@@ -165,6 +180,22 @@ mod tests {
         .expect("session metadata");
         meta.waiting_on = waiting_on.to_vec();
         meta
+    }
+
+    #[test]
+    fn goal_waiting_excludes_self_and_scheduled_jobs_and_respects_holds() {
+        let mut session = meta(
+            SessionStatus::Idle,
+            &[WaitingOn::Goal, WaitingOn::ScheduledJob],
+        );
+        assert!(super::goal_waiting(&session).is_none());
+        session.waiting_on.push(WaitingOn::ExternalProducer);
+        assert!(super::goal_waiting(&session).is_some());
+        session.status = SessionStatus::Running;
+        assert!(super::goal_waiting(&session).is_none());
+        session.status = SessionStatus::Idle;
+        session.held = Some(Open::Known(HeldReason::Stopped {}));
+        assert!(super::goal_waiting(&session).is_none());
     }
 
     #[test]

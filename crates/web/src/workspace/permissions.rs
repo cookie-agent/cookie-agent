@@ -124,7 +124,6 @@ impl Workspace {
             return;
         };
         if self.new_session.get_untracked()
-            || !self.supports_permission_suggestions.get_untracked()
             || !self.configurable()
             || self
                 .suggestion_writes

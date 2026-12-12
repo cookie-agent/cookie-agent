@@ -206,6 +206,29 @@ prompt like any other. To start a message with `/`, open the palette and type
 `/` in its empty search; the palette closes and a literal `/` lands in the
 composer. A `/` typed after other text, as in a path, is always literal.
 
+## Goal bar and details
+
+Use `/goal` in a root session to set an objective. The bar above the
+composer shows the goal's state, elapsed time, and how many requirements
+are met. Only verified, completed requirements count. While the session
+is waiting on background work, the bar shows the wait; this is not a pause
+or a blocker. For a blocked goal, the bar shows what input is needed instead
+of the objective. On narrow terminals, the status and controls take priority
+over the summary.
+
+Click the bar to open Goal details, or press **F6** to focus the bar, **Tab**
+to move between details and the controls, and **Enter** to select one. Use
+**Pause** on an active or waiting goal, **Resume** on a paused or blocked goal,
+or **Cancel** on any unfinished goal. Pausing or cancelling the goal stops
+its reminders, not a running command. Read-only sessions offer details but
+no controls.
+
+Goal details show the full objective, any blocker or completion evidence,
+and the ordered requirements: `[ ]` pending, `[~]` in progress, `[x]` met.
+Scroll with the mouse wheel, arrow keys, or Page Up/Page Down. Press **Enter**
+or **Esc** to close. A completed or cancelled goal no longer takes up a bar
+row; press **F6** or click **F6 goal** in the footer to reopen its details.
+
 ## Restarting the daemon
 
 While the daemon's configuration lists parts that apply only after a

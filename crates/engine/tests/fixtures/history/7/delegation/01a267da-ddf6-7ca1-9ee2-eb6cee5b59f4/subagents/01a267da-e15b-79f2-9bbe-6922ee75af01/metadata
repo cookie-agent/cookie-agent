@@ -1,0 +1,64 @@
+{
+  "session_id": "01a267da-e15b-79f2-9bbe-6922ee75af01",
+  "origin": {
+    "type": "delegated",
+    "root_session_id": "01a267da-ddf6-7ca1-9ee2-eb6cee5b59f4",
+    "parent_session_id": "01a267da-ddf6-7ca1-9ee2-eb6cee5b59f4",
+    "parent_run_id": "01a267da-de02-70e3-98a9-f3c91a1d9137",
+    "parent_tool_call_id": "01a267da-e133-7053-b21f-37dcd06b40c5",
+    "invocation_id": "fda4b394-4e9e-ffc9-d072-89f47e9d5f8b",
+    "depth": 1
+  },
+  "short_id": "worker_024089ca",
+  "cwd_identity": "/tmp/.tmpNkSbKf",
+  "creation_selection": {
+    "agent": "worker",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:f421384b6ec461a5089840f503e09e7b9a4173eaeb71a183c83d39f2c5b907bd",
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:ac31dbe90c6871a604afdaa816ba6078700453342c93d38c7c4804773cb72156",
+  "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:f706a8bebe8eaafbd273912275175f87514302e0462e3a1a76b153d66778321e",
+  "title": "Write the report",
+  "title_updated_seq": 4,
+  "last_event_seq": 31,
+  "last_activity": "2026-12-12T01:25:32.203242256Z",
+  "last_agent_activity": "2026-12-12T01:25:27.570138736Z",
+  "last_incoming_message": "2026-12-12T01:25:31.940659681Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmpnksbkf",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpNkSbKf"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 55526,
+      "modified": {
+        "secs_since_epoch": 1797038732,
+        "nanos_since_epoch": 202558412
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {}
+    }
+  }
+}

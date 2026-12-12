@@ -181,8 +181,9 @@ pub(super) fn reduce_event_from(
             goal_id,
             objective,
             revision,
-            // Future-run selection does not change frozen producing attribution.
-            selection: _,
+            requirements,
+            introduced,
+            ..
         } => {
             let replaceable = state
                 .goal
@@ -193,14 +194,24 @@ pub(super) fn reduce_event_from(
                 .as_ref()
                 .is_none_or(|goal| goal.goal_id != goal_id);
             let unseen = !state.goal_revisions.contains_key(&goal_id);
-            if objective.trim().is_empty() || !replaceable || !distinct || !unseen {
+            if objective.trim().is_empty()
+                || !replaceable
+                || !distinct
+                || !unseen
+                || requirements
+                    .iter()
+                    .any(|item| item.description.trim().is_empty())
+            {
                 return;
             }
             let goal = GoalState {
                 goal_id,
                 objective,
                 status: GoalStatus::Active,
-                items: Vec::new(),
+                requirements,
+                reason: None,
+                started_at: timestamp,
+                updated_at: timestamp,
                 revision,
             };
             state.goal_revisions.insert(goal_id, revision);
@@ -208,27 +219,31 @@ pub(super) fn reduce_event_from(
             push_item(state, timestamp, |id| TranscriptItem::Goal {
                 id,
                 seq: sequence,
-                activation: true,
+                activation: !introduced,
                 goal,
             });
         }
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items,
+            requirements,
             revision,
         } => {
-            let valid_items = items.iter().all(|item| !item.description.trim().is_empty());
-            let valid = valid_items
-                && state.goal.as_ref().is_some_and(|goal| {
-                    goal.goal_id == goal_id
-                        && !goal_status_is_terminal(goal.status)
-                        && revision > goal.revision
-                });
-            if !valid {
+            let Some(goal) = state.goal.as_mut() else {
+                return;
+            };
+            if goal.goal_id != goal_id
+                || goal_status_is_terminal(goal.status)
+                || goal.status == GoalStatus::Blocked
+                || revision <= goal.revision
+                || requirements
+                    .iter()
+                    .any(|item| item.description.trim().is_empty())
+            {
                 return;
             }
-            let goal = state.goal.as_mut().expect("validated current goal");
-            goal.items = items;
+            goal.requirements = requirements;
+            goal.updated_at = timestamp;
+            goal.reason = None;
             goal.revision = revision;
             state.goal_revisions.insert(goal_id, revision);
             let snapshot = goal.clone();
@@ -242,21 +257,20 @@ pub(super) fn reduce_event_from(
         EventPayload::GoalLifecycleChanged {
             goal_id,
             status,
+            requirements,
+            reason,
             revision,
             selection,
         } => {
-            let valid = state.goal.as_ref().is_some_and(|goal| {
-                goal.goal_id == goal_id
-                    && revision > goal.revision
-                    && valid_goal_lifecycle_change(goal, status)
-                    && (selection.is_none() || status == GoalStatus::Active)
-            });
-            if !valid {
+            let Some(goal) = state.goal.as_mut() else {
+                return;
+            };
+            if goal.goal_id != goal_id
+                || (selection.is_some() && status != GoalStatus::Active)
+                || !goal.apply_lifecycle(status, requirements, reason, revision, timestamp)
+            {
                 return;
             }
-            let goal = state.goal.as_mut().expect("validated current goal");
-            goal.status = status;
-            goal.revision = revision;
             state.goal_revisions.insert(goal_id, revision);
             let snapshot = goal.clone();
             push_item(state, timestamp, |id| TranscriptItem::Goal {
@@ -2211,17 +2225,6 @@ pub(super) fn reduce_session_events<E: std::borrow::Borrow<StoredEvent>>(
 
 pub(super) fn goal_status_is_terminal(status: GoalStatus) -> bool {
     matches!(status, GoalStatus::Completed | GoalStatus::Cancelled)
-}
-
-pub(super) fn valid_goal_lifecycle_change(goal: &GoalState, status: GoalStatus) -> bool {
-    match (goal.status, status) {
-        (GoalStatus::Active, GoalStatus::Paused | GoalStatus::Cancelled)
-        | (GoalStatus::Paused, GoalStatus::Active | GoalStatus::Cancelled) => true,
-        (GoalStatus::Active | GoalStatus::Paused, GoalStatus::Completed) => {
-            !goal.items.is_empty() && goal.items.iter().all(|item| item.finished)
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn valid_producer_reminder_owner(

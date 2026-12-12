@@ -1023,9 +1023,9 @@ fn compaction_preserves_goal_projection_and_unconsumed_producer_input() {
     let run = RunId::new_v7();
     let goal_id = cookie_agent_protocol::GoalId::new_v7();
     let message_id = ProducerMessageId::new_v7();
-    let items = vec![cookie_agent_protocol::GoalItem {
+    let requirements = vec![cookie_agent_protocol::GoalItem {
         description: "Verify retained evidence".into(),
-        finished: false,
+        status: cookie_agent_protocol::GoalRequirementStatus::InProgress,
     }];
     let events = vec![
         event(
@@ -1034,6 +1034,8 @@ fn compaction_preserves_goal_projection_and_unconsumed_producer_input() {
             EventPayload::GoalActivated {
                 goal_id,
                 objective: "Keep the durable goal".into(),
+                requirements: Vec::new(),
+                introduced: false,
                 revision: 0,
                 selection: None,
             },
@@ -1043,7 +1045,7 @@ fn compaction_preserves_goal_projection_and_unconsumed_producer_input() {
             run,
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: items.clone(),
+                requirements: requirements.clone(),
                 revision: 1,
             },
         ),
@@ -1087,7 +1089,7 @@ fn compaction_preserves_goal_projection_and_unconsumed_producer_input() {
     let goal = projection.goal.unwrap();
     assert_eq!(goal.goal_id, goal_id);
     assert_eq!(goal.objective, "Keep the durable goal");
-    assert_eq!(goal.items, items);
+    assert_eq!(goal.requirements, requirements);
     assert_eq!(goal.revision, 1);
     assert!(
         !projection.messages[0].consumed,

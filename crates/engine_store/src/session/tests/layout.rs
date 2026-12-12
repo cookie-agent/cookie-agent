@@ -1068,7 +1068,7 @@ fn format_six_cutover_waits_for_the_old_tree_owner() {
     assert!(matches!(old_owner, SessionOwnership::Owned(_)));
     let store = open_store(&data);
     let layout = read_layout(&sessions_dir).unwrap().unwrap();
-    assert_eq!(layout.history_format, 6);
+    assert_eq!(layout.history_format, cookie_agent_protocol::HISTORY_FORMAT);
     assert_eq!(layout.pending.len(), 1);
     assert_eq!(layout.pending[0].root_session_id, root);
     assert!(store.get(root).is_ok(), "read-only conversion is available");
@@ -1083,7 +1083,10 @@ fn format_six_cutover_waits_for_the_old_tree_owner() {
     store
         .open_for_write(root)
         .expect("migrate while adopting the tree");
-    assert_eq!(first_line_format(&log), 6);
+    assert_eq!(
+        first_line_format(&log),
+        cookie_agent_protocol::HISTORY_FORMAT
+    );
     assert_eq!(
         fs::read_to_string(dir.join(format!("{EVENTS_FILE}.v5.bak"))).expect("old log backup"),
         original
@@ -1099,7 +1102,10 @@ fn format_six_cutover_waits_for_the_old_tree_owner() {
         try_acquire(&dir).expect("take the free lock"),
         SessionOwnership::Owned(_)
     ));
-    assert_eq!(first_line_format(&log), 6);
+    assert_eq!(
+        first_line_format(&log),
+        cookie_agent_protocol::HISTORY_FORMAT
+    );
 }
 
 /// A format-2 tree whose log holds a tool result with an image in `raw_output`:

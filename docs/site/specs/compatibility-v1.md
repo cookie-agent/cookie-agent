@@ -2722,3 +2722,20 @@ The session store builds and validates ownership under the tree's lock
 before permitting artifact collection. A read-only conversion changes no
 files, builds no ownership records, and does not permit writes. The new
 stamp changes no event shape and none of the three protocol versions.
+
+### History format 7
+
+[Goal requirements](goal-requirements.md) change goal events. The `v6_to_v7`
+converter renames `goal_checklist_revised.items` to `requirements` and maps
+boolean `finished` to `completed` or `pending`. Older activations start with
+empty requirements and `introduced: false`, so previously committed reminders
+still establish their introduction. The converter preserves event identities,
+revisions, and timestamps. It leaves completion and pause decisions alone,
+adds no evidence, and does not change old model conversations. The projection
+continues to fold legacy checklist revisions and completions while paused.
+
+A read-only open converts in memory. In an owned upgrade of a sealed format-6
+tree, the store switches the seal to a conversion intent under the tree lock
+before replacing any log, rebuilds the byte-positioned artifact journals, and
+reseals after validating them. The client and plugin protocols move to 4.0.0
+for the breaking changes to goal event payloads; the runtime wire is unchanged.

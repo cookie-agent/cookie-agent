@@ -546,6 +546,7 @@ pub fn goal_status_label(status: GoalStatus) -> &'static str {
     match status {
         GoalStatus::Active => "active",
         GoalStatus::Paused => "paused",
+        GoalStatus::Blocked => "blocked",
         GoalStatus::Completed => "completed",
         GoalStatus::Cancelled => "cancelled",
     }
@@ -555,7 +556,31 @@ pub fn goal_status_label(status: GoalStatus) -> &'static str {
 /// it is still being pursued. A completed or cancelled goal stays reachable
 /// through the goal details, not the bar.
 pub fn goal_bar_shows(status: GoalStatus) -> bool {
-    matches!(status, GoalStatus::Active | GoalStatus::Paused)
+    matches!(
+        status,
+        GoalStatus::Active | GoalStatus::Paused | GoalStatus::Blocked
+    )
+}
+
+/// Wall time since activation. Keep the last elapsed time in terminal details;
+/// active time includes waiting for background work. Clamp clock corrections.
+#[must_use]
+pub fn goal_elapsed(goal: &cookie_agent_protocol::GoalState, now: jiff::Timestamp) -> String {
+    let end = if goal_bar_shows(goal.status) {
+        now
+    } else {
+        goal.updated_at
+    };
+    let seconds = end
+        .max(goal.started_at)
+        .duration_since(goal.started_at)
+        .unsigned_abs()
+        .as_secs();
+    match seconds {
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        _ => format!("{}h {}m", seconds / 3600, seconds / 60 % 60),
+    }
 }
 
 /// How many lines `text` has, as the collapsed rows count them.

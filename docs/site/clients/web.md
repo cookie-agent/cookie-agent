@@ -182,9 +182,9 @@ buttons.
   session row's ⋮ and right-click menus have **Copy session ID** as well,
   to copy a session's ID without opening it.
   The badges show what is live in the session, each only while it is: the
-  goal with its checklist done (such as `3/5`), the calls running in the
-  background, the approvals waiting, the prompt cache, the next fire of a
-  [scheduled prompt](#schedules) into the session (an alarm clock with the
+  calls running in the background, the approvals waiting, the prompt cache,
+  the next fire of a [scheduled prompt](#schedules) into the session (an
+  alarm clock with the
   time to go, such as `12m`, with `· 2` when two jobs fire into it, and
   `queued` while a fire waits for the running turn; its tooltip lists the
   jobs), and, once a request has measured it, the context's use as a ring,
@@ -847,11 +847,20 @@ buttons.
   **Focus** (what the summary should keep) and **Compact**. While it
   compacts, the sheet offers **Cancel compaction**, as the composer's
   **Stop** and Escape do, and then says how it went.
-- **Goal.** **Goal** shows the root session's goal, its checklist, and the
-  controls its state allows (**Pause**, **Resume**, **Cancel**), and sets a
-  **New objective** with the agent and model shown. The goal bar above the
-  composer shows the objective with the same controls. Goals belong to root
-  sessions; a child session or a read-only snapshot offers none.
+- **Goal.** The bar above the composer shows the root session's goal:
+  its state, objective (or what it is waiting on or blocked by), elapsed
+  time, and requirements met out of the total when there are requirements.
+  Only met requirements count. Use **Pause**, **Resume**, or **Cancel goal**
+  as the state allows. Pause stops future goal reminders without stopping
+  a command that's already running. A blocked goal needs your input; a goal
+  waiting on background work can continue on its own.
+
+  Click the bar to open the session panel's **Goal** tab, a bottom sheet on
+  phones. It shows the full objective, any blocker or completion evidence,
+  and the ordered requirements marked **Pending**, **In progress**, or
+  **Met**. A completed or cancelled goal leaves the bar but stays in the tab.
+  Start a **New objective** there with the agent and model shown. Goals belong
+  to root sessions; read-only views don't offer goal controls.
 - **Background calls.** While the session has calls running in the
   background, a bar above the composer lists them. Click it, or use
   **Background calls**, to see how long each has run and stop one; a stopped call
@@ -1710,8 +1719,12 @@ even while the page is closed:
   no queued message is waiting. A recurring scheduled prompt does not hold
   it back. The notification shows the session's title and the start of its
   reply, or the error.
-- **An approval or a question waits.** An approval the reviewer handed to
-  you, or a question an ACP agent asks, anywhere in a session's tree.
+- **An approval, question, or blocked goal needs you.** An approval the
+  reviewer handed to you or a question an ACP agent asks can come from
+  anywhere in the session's tree. A blocked goal notifies you once when it
+  needs your help. It is grouped with the session's other needs-you
+  notifications. The `reply` preview includes the blocker; the `status`
+  preview does not.
 - **The daemon restarts.** *Restarting…* when it goes down for a restart a
   client asked for (every device but the one whose page asked), then
   *Restarted* once it is back, to every device. A daemon started another

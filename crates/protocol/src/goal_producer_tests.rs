@@ -54,7 +54,7 @@ fn stored(payload: EventPayload, run_id: Option<RunId>) -> StoredEvent {
 fn item() -> GoalItem {
     GoalItem {
         description: "Verify the root's test results".into(),
-        finished: false,
+        status: GoalRequirementStatus::Pending,
     }
 }
 
@@ -65,7 +65,11 @@ fn session_goal_and_inspection_rpcs_reject_unknown_missing_and_wrong_fields() {
     strict::<SessionGoalGetParams>(json!({"session": session_id}));
     tolerant::<SessionGoalGetResult>(json!({"goal": null}));
     strict::<SessionGoalSetParams>(json!({"session": session_id, "objective": "Verify release"}));
-    let state = json!({"goal_id": goal_id, "objective": "Verify release", "status": "active", "items": [], "revision": 0});
+    let state = json!({
+        "goal_id": goal_id, "objective": "Verify release", "status": "active",
+        "requirements": [], "revision": 0, "started_at": "2026-12-11T11:00:00Z",
+        "updated_at": "2026-12-11T11:00:00Z",
+    });
     tolerant::<GoalState>(state.clone());
     tolerant::<SessionGoalSetResult>(json!({"goal": state}));
     tolerant::<SessionGoalLifecycleResult>(json!({"goal": state}));
@@ -178,11 +182,13 @@ fn goal_rpc_selection_is_optional_nullable_and_round_trips_when_explicit() {
         );
     }
 
-    for legacy in [
+    for no_selection in [
         json!({
             "type": "goal_activated",
             "goal_id": goal_id,
             "objective": "Verify release",
+            "requirements": [],
+            "introduced": false,
             "revision": 0,
         }),
         json!({
@@ -192,7 +198,7 @@ fn goal_rpc_selection_is_optional_nullable_and_round_trips_when_explicit() {
             "revision": 1,
         }),
     ] {
-        let decoded = serde_json::from_value::<EventPayload>(legacy).unwrap();
+        let decoded = serde_json::from_value::<EventPayload>(no_selection).unwrap();
         match &decoded {
             EventPayload::GoalActivated { selection, .. }
             | EventPayload::GoalLifecycleChanged { selection, .. } => {
@@ -205,7 +211,7 @@ fn goal_rpc_selection_is_optional_nullable_and_round_trips_when_explicit() {
                 .unwrap()
                 .get("selection")
                 .is_none(),
-            "old event history stays readable and omission-preserving"
+            "selection stays optional and omission-preserving"
         );
     }
 }
@@ -216,6 +222,7 @@ fn goal_contracts_round_trip_and_preserve_empty_bootstrap() {
     for status in [
         GoalStatus::Active,
         GoalStatus::Paused,
+        GoalStatus::Blocked,
         GoalStatus::Completed,
         GoalStatus::Cancelled,
     ] {
@@ -223,15 +230,18 @@ fn goal_contracts_round_trip_and_preserve_empty_bootstrap() {
             goal_id,
             objective: "Ship the change".into(),
             status,
-            items: vec![item()],
+            requirements: vec![item()],
             revision: 3,
+            reason: Some("State details".into()),
+            started_at: jiff::Timestamp::UNIX_EPOCH,
+            updated_at: jiff::Timestamp::now(),
         });
     }
     for revision in [0, u64::MAX] {
         let event = stored(
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: vec![],
+                requirements: vec![],
                 revision,
             },
             None,
@@ -243,34 +253,22 @@ fn goal_contracts_round_trip_and_preserve_empty_bootstrap() {
     strict::<GoalGetResult>(json!({"goal": null}));
     tolerant::<GoalItem>(serde_json::to_value(item()).unwrap());
     round_trip(GoalUpdateParams {
-        items: vec![item(), item()],
+        requirements: Some(vec![item(), item()]),
+        status: Some(GoalUpdateStatus::Blocked),
+        reason: Some("Need access".into()),
     });
-    strict::<GoalUpdateParams>(json!({"items":[]}));
-    for revision in [
-        json!(0),
-        json!(u64::MAX),
-        json!(-1),
-        json!(1.5),
-        json!("1"),
-        json!(null),
-    ] {
-        assert!(
-            serde_json::from_value::<GoalUpdateParams>(
-                json!({"items":[],"expected_revision":revision})
-            )
-            .is_err()
-        );
-    }
+    round_trip(GoalUpdateParams::default());
+    round_trip(GoalSetParams {
+        objective: "Ship".into(),
+        requirements: None,
+    });
     for action in ["set", "complete", "completed", "active", "stop"] {
         assert!(serde_json::from_value::<GoalLifecycleAction>(json!(action)).is_err());
     }
-    assert!(
-        serde_json::from_value::<GoalUpdateParams>(json!({"items":[],"status":"cancelled"}))
-            .is_err()
-    );
+    assert!(serde_json::from_value::<GoalUpdateParams>(json!({"status":"cancelled"})).is_err());
     // A status from a newer build reads as cancelled, which allows no change.
     assert_eq!(
-        serde_json::from_value::<GoalStatus>(json!("blocked")).unwrap(),
+        serde_json::from_value::<GoalStatus>(json!("future_status")).unwrap(),
         GoalStatus::Cancelled
     );
 }
@@ -288,17 +286,21 @@ fn durable_goal_and_message_events_round_trip_with_correct_run_scope() {
         EventPayload::GoalActivated {
             goal_id,
             objective: "Ship the change".into(),
+            requirements: vec![],
+            introduced: false,
             revision: 0,
             selection: None,
         },
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![item()],
+            requirements: vec![item()],
             revision: 1,
         },
         EventPayload::GoalLifecycleChanged {
             goal_id,
             status: GoalStatus::Paused,
+            requirements: None,
+            reason: None,
             revision: 2,
             selection: None,
         },
@@ -396,12 +398,14 @@ fn goal_event_writer_rejects_blank_text_but_allows_duplicate_descriptions() {
         EventPayload::GoalActivated {
             goal_id,
             objective: " \n".into(),
+            requirements: vec![],
+            introduced: false,
             revision: 0,
             selection: None,
         },
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![GoalItem {
+            requirements: vec![GoalItem {
                 description: " ".into(),
                 ..item()
             }],
@@ -416,7 +420,7 @@ fn goal_event_writer_rejects_blank_text_but_allows_duplicate_descriptions() {
     let event = stored(
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![item(), item()],
+            requirements: vec![item(), item()],
             revision: 1,
         },
         None,
@@ -427,45 +431,58 @@ fn goal_event_writer_rejects_blank_text_but_allows_duplicate_descriptions() {
 
 #[test]
 fn goal_update_schema_and_arguments_have_only_the_current_fields() {
+    use crate::strict::{CommandDecodeError, decode_command};
+
     let schema = serde_json::to_value(schemars::schema_for!(GoalUpdateParams)).unwrap();
-    assert_eq!(schema["properties"].as_object().unwrap().len(), 1);
-    assert_eq!(schema["required"], json!(["items"]));
-    for field in ["goal_id", "id", "expected_revision"] {
-        let mut arguments = json!({"items":[]});
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 3);
+    assert!(schema.get("required").is_none());
+    for field in ["items", "goal_id", "id", "expected_revision"] {
+        let mut arguments = json!({});
         arguments[field] = json!(GoalId::new_v7());
-        assert!(
-            serde_json::from_value::<GoalUpdateParams>(arguments).is_err(),
-            "removed {field}"
-        );
+        assert!(matches!(decode_command::<GoalUpdateParams>(arguments),
+            Err(CommandDecodeError::UnknownField { field: actual, .. }) if actual == field));
     }
     let item_schema = &schema["$defs"]["GoalItem"];
-    assert_eq!(item_schema["properties"].as_object().unwrap().len(), 2);
-    assert_eq!(item_schema["required"], json!(["description", "finished"]));
-    // A checklist item is information in history, so it ignores unknown
-    // members; the tool's arguments are a command and refuse them.
+    assert_eq!(item_schema["required"], json!(["description", "status"]));
+    assert_eq!(
+        schema["$defs"]["GoalRequirementStatus"]["enum"],
+        json!(["pending", "in_progress", "completed"])
+    );
     assert!(item_schema.get("additionalProperties").is_none());
-    for id in [json!("verify"), json!(GoalId::new_v7()), json!(null)] {
-        let legacy_item = json!({"id":id,"description":"Verify","finished":false});
-        assert!(serde_json::from_value::<GoalItem>(legacy_item.clone()).is_ok());
+    for field in ["id", "finished"] {
+        let mut requirement = json!({"description":"Verify","status":"pending"});
+        requirement[field] = json!(true);
+        assert!(serde_json::from_value::<GoalItem>(requirement.clone()).is_ok());
         assert!(matches!(
-            crate::strict::decode_command::<GoalUpdateParams>(json!({"items":[legacy_item]})),
-            Err(crate::strict::CommandDecodeError::UnknownField { field, .. }) if field == "items[0].id"
+            decode_command::<GoalUpdateParams>(json!({"requirements":[requirement]})),
+            Err(CommandDecodeError::UnknownField { field: actual, .. }) if actual == format!("requirements[0].{field}")
         ));
+    }
+    for invalid in ["future", "unknown", "active"] {
+        let requirements = json!([{"description":"Verify","status":invalid}]);
+        assert!(
+            matches!(decode_command::<GoalUpdateParams>(json!({"requirements":requirements})),
+            Err(CommandDecodeError::UnknownVariant { field, .. }) if field == "requirements[0].status")
+        );
+        assert!(
+            matches!(decode_command::<GoalSetParams>(json!({"objective":"Ship","requirements":requirements})),
+            Err(CommandDecodeError::UnknownVariant { field, .. }) if field == "requirements[0].status")
+        );
     }
 }
 
 #[test]
-fn unknown_checklist_item_members_are_ignored_in_event_history() {
+fn unknown_requirement_values_are_tolerated_in_event_history() {
     let goal_id = GoalId::new_v7();
-    let item = json!({"id":GoalId::new_v7(),"description":"Verify","finished":false});
-    let revised =
-        json!({"type":"goal_checklist_revised","goal_id":goal_id,"revision":7,"items":[item]});
-    let EventPayload::GoalChecklistRevised { items, .. } =
+    let item = json!({"extra":true,"description":"Verify","status":"future_status"});
+    let revised = json!({"type":"goal_checklist_revised","goal_id":goal_id,"revision":7,"requirements":[item]});
+    let EventPayload::GoalChecklistRevised { requirements, .. } =
         serde_json::from_value::<EventPayload>(revised.clone()).unwrap()
     else {
         panic!("checklist revision");
     };
-    assert_eq!(items[0].description, "Verify");
+    assert_eq!(requirements[0].description, "Verify");
+    assert_eq!(requirements[0].status, GoalRequirementStatus::Unknown);
     assert!(
         deserialize_event_payload_best_effort(&revised)
             .unwrap()

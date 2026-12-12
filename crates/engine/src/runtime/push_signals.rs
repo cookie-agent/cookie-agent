@@ -25,7 +25,7 @@ use super::{Engine, Event};
 pub enum PushSignal {
     /// A root session settled.
     Settled(SettledSignal),
-    /// An approval or a question waits for the user in a tree.
+    /// An approval, a blocker or a question waits for the user in a tree.
     NeedsYou(NeedsYouSignal),
 }
 
@@ -56,7 +56,7 @@ pub enum SettledOutcome {
     Failed { error: String },
 }
 
-/// An approval or a question that waits for the user.
+/// An approval, a blocker or a question that waits for the user.
 #[derive(Clone, Debug)]
 pub struct NeedsYouSignal {
     pub root: SessionId,
@@ -76,13 +76,16 @@ impl NeedsYouSignal {
     pub const fn expires_at(&self) -> Option<Timestamp> {
         match &self.item {
             NeedsYouItem::Approval { expires_at, .. } => *expires_at,
-            NeedsYouItem::Question { .. } => None,
+            NeedsYouItem::Question { .. } | NeedsYouItem::GoalBlocked { .. } => None,
         }
     }
 }
 
 #[derive(Clone, Debug)]
 pub enum NeedsYouItem {
+    GoalBlocked {
+        reason: String,
+    },
     Approval {
         /// The tool's display title.
         tool: String,
@@ -105,6 +108,9 @@ pub(crate) struct PushSignalState {
     /// Root sessions whose last run ended completed or failed, until the
     /// check after that end, another run, or the user's input.
     armed: Mutex<HashMap<SessionId, SettledOutcome>>,
+    /// A blocker has already notified the user during this run. Suppress
+    /// only its ordinary finish, not later replies in the same session.
+    blocker_notified: Mutex<HashSet<SessionId>>,
     /// Each delegated session that can still wake counting only one-time
     /// cron jobs, keyed to its parent (`waking_children` without the
     /// recurring jobs). Locked after `waking_children`, never under the
@@ -120,6 +126,7 @@ impl Default for PushSignalState {
         Self {
             sender: broadcast::channel(256).0,
             armed: Mutex::new(HashMap::new()),
+            blocker_notified: Mutex::new(HashSet::new()),
             waking_once: Mutex::new(HashMap::new()),
             reports: Mutex::new(HashMap::new()),
         }
@@ -163,10 +170,32 @@ impl Engine {
     /// settle push (spec section 3.1).
     pub(super) fn observe_push_event(&self, session: SessionId, payload: &Event) {
         match payload {
+            Event::GoalLifecycleChanged {
+                status: GoalStatus::Blocked,
+                reason: Some(reason),
+                ..
+            } => {
+                lock(&self.inner.push.blocker_notified).insert(session);
+                self.signal_needs_you(
+                    session,
+                    NeedsYouItem::GoalBlocked {
+                        reason: reason.clone(),
+                    },
+                );
+            }
             Event::RunStarted { .. } | Event::UserInputAdmitted { .. } => {
+                lock(&self.inner.push.blocker_notified).remove(&session);
                 lock(&self.inner.push.armed).remove(&session);
             }
             Event::RunFinished { outcome } => {
+                if lock(&self.inner.push.blocker_notified).remove(&session)
+                    && matches!(
+                        outcome,
+                        cookie_agent_protocol::Open::Known(RunOutcome::Completed { .. })
+                    )
+                {
+                    return;
+                }
                 // An ACP agent's compaction before its prompt cache expires
                 // is a run that is not activity: it settles nothing
                 // (`docs/site/specs/cache-aware-idle.md` section 10).
@@ -269,6 +298,7 @@ impl Engine {
     /// Forgets deleted sessions: their armed settles, and the reports on
     /// their way from or to them.
     pub(super) fn forget_push_state(&self, deleted: &HashSet<SessionId>) {
+        lock(&self.inner.push.blocker_notified).retain(|session| !deleted.contains(session));
         lock(&self.inner.push.armed).retain(|session, _| !deleted.contains(session));
         lock(&self.inner.push.reports)
             .retain(|(child, _), parent| !deleted.contains(child) && !deleted.contains(parent));

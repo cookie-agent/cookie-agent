@@ -206,10 +206,14 @@ impl Sink for AppendSink<'_> {
 /// values in blobs read back.
 struct Templates(HashMap<String, Value>);
 
+const TEMPLATE_FORMAT: u32 = 6;
+
 impl Templates {
     fn golden_root() -> PathBuf {
         // The recorded session IDs below belong to this immutable fixture set.
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/history/6")
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../engine/tests/fixtures/history")
+            .join(TEMPLATE_FORMAT.to_string())
     }
 
     /// The ACP scenario's records first, so what it holds is an ACP agent's, and
@@ -239,11 +243,19 @@ impl Templates {
 
     fn read_log(path: &Path, skip: &str, templates: &mut HashMap<String, Value>) {
         let blob_dir = blobs::tree_blob_dir(path);
-        let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
         let bytes = fs::read(path).expect("a golden log");
+        // Synthetic records are written and validated as current history.
+        // Read the frozen templates through the same converters as a real log.
+        let converted = super::convert::convert_bytes(TEMPLATE_FORMAT, &bytes, Some(&blob_dir))
+            .expect("the golden template converts");
+        let mut fetch = |digest: &str| match converted.moved.get(digest) {
+            Some(bytes) => Ok(bytes.clone()),
+            None => blobs::read(&blob_dir, digest),
+        };
         let mut reader = LineReader::new(path);
         cookie_agent_protocol::read_stored_history(|| {
-            for (index, line) in bytes
+            for (index, line) in converted
+                .log
                 .split(|byte| *byte == b'\n')
                 .filter(|line| !line.is_empty())
                 .enumerate()
@@ -985,6 +997,14 @@ mod tests {
 
     fn creation() -> EventPayload {
         payload_of(Templates::load(false).of("session_created"))
+    }
+
+    #[test]
+    fn synthetic_creation_uses_current_history_format() {
+        assert!(
+            matches!(creation(), EventPayload::SessionCreated { history_format, .. }
+            if history_format == cookie_agent_protocol::HISTORY_FORMAT)
+        );
     }
 
     /// Appends a synthetic log of `runs` runs, each record as strictly as a live

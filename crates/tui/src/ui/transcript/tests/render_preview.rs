@@ -14,7 +14,9 @@
 //! `PREVIEW_OPEN_WORK` (open the reduced mode's work rows too), and
 //! `PREVIEW_TAIL_BYTES` (open the session newest first, as the display view
 //! sends a window of that many bytes), `PREVIEW_PICKER` (`model` or `connect`),
-//! and `PREVIEW_FILTER` (a search query in that picker).
+//! and `PREVIEW_FILTER` (a search query in that picker). For a replay with a
+//! goal, `PREVIEW_GOAL_DETAIL` opens details and `PREVIEW_GOAL_WAITING` supplies
+//! the listing's background activity when previewing an idle session.
 
 use std::{collections::HashSet, path::Path};
 
@@ -147,6 +149,23 @@ async fn render_preview() {
         if let Ok(filter) = std::env::var("PREVIEW_FILTER") {
             type_input(&mut app, &filter).await;
         }
+    }
+
+    if std::env::var_os("PREVIEW_GOAL_WAITING").is_some() {
+        let mut meta = session_meta(session);
+        meta.waiting_on = vec![cookie_agent_protocol::WaitingOn::BackgroundCall];
+        app.sessions.push(meta);
+    }
+    if std::env::var_os("PREVIEW_GOAL_DETAIL").is_some() {
+        use crate::ui::app::Modal;
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        app.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE))
+            .await;
+        if app.modal != Modal::GoalDetail {
+            app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+                .await;
+        }
+        assert_eq!(app.modal, Modal::GoalDetail);
     }
 
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

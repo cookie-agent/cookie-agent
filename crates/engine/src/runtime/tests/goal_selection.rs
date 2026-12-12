@@ -8,8 +8,8 @@ use crate::{Engine, EngineError};
 use super::support::*;
 
 use cookie_agent_protocol::{
-    EventOrigin, GoalItem, GoalLifecycleAction, ProducerIdempotencyKey, ProducerOwner,
-    SessionGoalLifecycleParams, SessionGoalSetParams,
+    EventOrigin, GoalItem, GoalLifecycleAction, GoalRequirementStatus, GoalUpdateStatus,
+    ProducerIdempotencyKey, ProducerOwner, SessionGoalLifecycleParams, SessionGoalSetParams,
 };
 
 use crate::runtime::messaging::producers::ProducerAuthority;
@@ -205,10 +205,12 @@ async fn complete_goal(engine: &Engine, session_id: SessionId) {
         .goal_update(
             session_id,
             cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
+                requirements: Some(vec![GoalItem {
                     description: "Selection regression is covered".into(),
-                    finished: true,
-                }],
+                    status: GoalRequirementStatus::Completed,
+                }]),
+                status: Some(GoalUpdateStatus::Completed),
+                reason: Some("The goal selection regression test passed.".into()),
             },
         )
         .await
@@ -230,7 +232,7 @@ async fn wait_for_run_started(
 
 #[tokio::test]
 async fn explicit_goal_selection_is_durable_and_drives_reopened_goal_run() {
-    let (endpoint, responses, mut seen, captured) = held_channel_server(1).await;
+    let (endpoint, responses, mut seen, captured) = held_channel_server(2).await;
     let (fixture, selection_a, selection_b) = selection_fixture(&endpoint).await;
     let session = fixture
         .engine
@@ -277,7 +279,24 @@ async fn explicit_goal_selection_is_durable_and_drives_reopened_goal_run() {
         .resume(session_id)
         .await
         .expect("adopt selected goal after restart");
-    let run_id = wait_for_run_started(&engine, session_id, None).await;
+    // Reopening an active goal does not clear the restart hold. Its notice
+    // is real producer input, which wakes before the first goal reminder.
+    assert!(
+        engine
+            .resume_held_session(session_id, origin())
+            .await
+            .expect("release restart hold")
+    );
+    let restart_run = wait_for_run_started(&engine, session_id, None).await;
+    let notice = next_request(&mut seen).await;
+    assert!(notice.contains("<daemon_restarted"), "{notice}");
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "<daemon_restarted",
+            scripted_text_body("restart noticed"),
+        ))
+        .expect("restart notice response");
+    let run_id = wait_for_run_started(&engine, session_id, Some(restart_run)).await;
     assert_eq!(run_selection_for(&engine, session_id, run_id), selection_b);
     await_event(&engine, session_id, "reopened model request", |event| {
         event.run_id == Some(run_id)
@@ -296,14 +315,14 @@ async fn explicit_goal_selection_is_durable_and_drives_reopened_goal_run() {
     wait_for_session_not_running(&engine, session_id).await;
 
     let requests = captured.await.expect("selected goal request");
-    assert_eq!(requests.len(), 1);
-    assert_wire_selection(&requests[0], &selection_b);
+    assert_eq!(requests.len(), 2);
+    assert_wire_selection(&requests[1], &selection_b);
     assert_eq!(
         events(&engine, session_id)
             .iter()
             .filter(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
             .count(),
-        1
+        2
     );
     assert!(!events(&engine, session_id).iter().any(|event| {
         matches!(

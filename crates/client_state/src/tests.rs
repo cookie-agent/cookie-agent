@@ -1581,7 +1581,11 @@ fn a_memory_change_that_follows_no_call_of_its_url_keeps_its_row() {
 fn goal_item(description: &str, finished: bool) -> cookie_agent_protocol::GoalItem {
     cookie_agent_protocol::GoalItem {
         description: description.into(),
-        finished,
+        status: if finished {
+            cookie_agent_protocol::GoalRequirementStatus::Completed
+        } else {
+            cookie_agent_protocol::GoalRequirementStatus::Pending
+        },
     }
 }
 
@@ -1693,6 +1697,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         1,
         EventPayload::GoalActivated {
+            requirements: Vec::new(),
+            introduced: false,
             goal_id,
             objective: "Ship the reducer".into(),
             revision: 0,
@@ -1704,7 +1710,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         2,
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: Vec::new(),
+            requirements: Vec::new(),
             revision: 1,
         },
     );
@@ -1712,6 +1718,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         3,
         EventPayload::GoalLifecycleChanged {
+            requirements: None,
+            reason: None,
             goal_id,
             status: GoalStatus::Completed,
             revision: 2,
@@ -1728,7 +1736,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         4,
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![goal_item("Verify replay", true)],
+            requirements: vec![goal_item("Verify replay", true)],
             revision: 2,
         },
     );
@@ -1737,7 +1745,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         5,
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![goal_item("stale", false)],
+            requirements: vec![goal_item("stale", false)],
             revision: 2,
         },
     );
@@ -1745,6 +1753,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         6,
         EventPayload::GoalLifecycleChanged {
+            requirements: None,
+            reason: None,
             goal_id,
             status: GoalStatus::Completed,
             revision: 3,
@@ -1755,6 +1765,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         7,
         EventPayload::GoalActivated {
+            requirements: Vec::new(),
+            introduced: false,
             goal_id: replacement_id,
             objective: "Replacement".into(),
             revision: 0,
@@ -1766,7 +1778,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         8,
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: Vec::new(),
+            requirements: Vec::new(),
             revision: 4,
         },
     );
@@ -1774,6 +1786,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         9,
         EventPayload::GoalLifecycleChanged {
+            requirements: None,
+            reason: None,
             goal_id: replacement_id,
             status: GoalStatus::Cancelled,
             revision: 1,
@@ -1784,6 +1798,8 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         &mut state,
         10,
         EventPayload::GoalActivated {
+            requirements: Vec::new(),
+            introduced: false,
             goal_id,
             objective: "Stale reactivation".into(),
             revision: 100,
@@ -1794,7 +1810,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
     let goal = state.goal.as_ref().expect("replacement goal");
     assert_eq!(goal.goal_id, replacement_id);
     assert_eq!(goal.status, GoalStatus::Cancelled);
-    assert!(goal.items.is_empty());
+    assert!(goal.requirements.is_empty());
     let snapshots = state
         .transcript
         .iter()
@@ -1805,7 +1821,7 @@ fn goal_projection_requires_valid_identity_revision_and_lifecycle() {
         .collect::<Vec<_>>();
     assert_eq!(snapshots.len(), 6);
     assert_eq!(snapshots[1].status, GoalStatus::Active);
-    assert!(snapshots[1].items.is_empty());
+    assert!(snapshots[1].requirements.is_empty());
     assert_eq!(snapshots[3].status, GoalStatus::Completed);
 }
 
@@ -1821,6 +1837,8 @@ fn goal_checklist_replacement_preserves_duplicates_and_order() {
     let mut store = StateStore::default();
     for (index, payload) in [
         EventPayload::GoalActivated {
+            requirements: Vec::new(),
+            introduced: false,
             goal_id,
             objective: "Verify the replacement checklist".into(),
             revision: 0,
@@ -1828,12 +1846,12 @@ fn goal_checklist_replacement_preserves_duplicates_and_order() {
         },
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: vec![goal_item("Old checklist", false)],
+            requirements: vec![goal_item("Old checklist", false)],
             revision: 1,
         },
         EventPayload::GoalChecklistRevised {
             goal_id,
-            items: replacement.clone(),
+            requirements: replacement.clone(),
             revision: 2,
         },
     ]
@@ -1844,12 +1862,12 @@ fn goal_checklist_replacement_preserves_duplicates_and_order() {
     }
     let state = &store.sessions[&session_id];
     let goal = state.goal.as_ref().expect("goal");
-    assert_eq!(goal.items, replacement);
+    assert_eq!(goal.requirements, replacement);
     assert_eq!(goal.revision, 2);
     assert_eq!(goal.status, GoalStatus::Active);
     assert!(matches!(
         state.transcript.last(),
-        Some(TranscriptItem::Goal { goal, .. }) if goal.items == replacement
+        Some(TranscriptItem::Goal { goal, .. }) if goal.requirements == replacement
     ));
 }
 
@@ -1864,6 +1882,8 @@ fn goal_projection_rebuilds_for_replay_revert_and_fork_like_history() {
             None,
             1,
             EventPayload::GoalActivated {
+                requirements: Vec::new(),
+                introduced: false,
                 goal_id,
                 objective: "Durable goal".into(),
                 revision: 0,
@@ -1876,7 +1896,7 @@ fn goal_projection_rebuilds_for_replay_revert_and_fork_like_history() {
             2,
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: vec![item.clone()],
+                requirements: vec![item.clone()],
                 revision: 1,
             },
         ),
@@ -1885,6 +1905,8 @@ fn goal_projection_rebuilds_for_replay_revert_and_fork_like_history() {
             None,
             3,
             EventPayload::GoalLifecycleChanged {
+                requirements: None,
+                reason: None,
                 goal_id,
                 status: GoalStatus::Paused,
                 revision: 2,
@@ -1900,7 +1922,7 @@ fn goal_projection_rebuilds_for_replay_revert_and_fork_like_history() {
         GoalStatus::Paused
     );
     assert_eq!(
-        replayed.goal.as_ref().expect("replayed goal").items,
+        replayed.goal.as_ref().expect("replayed goal").requirements,
         vec![item]
     );
 
@@ -1912,7 +1934,7 @@ fn goal_projection_rebuilds_for_replay_revert_and_fork_like_history() {
     let reverted = reduce_session_events(session_id, 5, reverted_events);
     let goal = reverted.goal.expect("reverted goal");
     assert_eq!(goal.status, GoalStatus::Active);
-    assert!(goal.items.is_empty());
+    assert!(goal.requirements.is_empty());
     assert_eq!(
         reverted
             .transcript
@@ -3236,6 +3258,8 @@ fn sequenced_projection_rows_use_transcript_allocator_ids() {
         (
             1,
             EventPayload::GoalActivated {
+                requirements: Vec::new(),
+                introduced: false,
                 goal_id,
                 objective: "Unique rows".into(),
                 revision: 0,
@@ -3371,7 +3395,7 @@ fn producer_queue_identity_survives_admission_reordering_timing_pruning_and_repl
 }
 
 #[test]
-fn paused_goal_accepts_empty_checklist_then_resumes_and_completes() {
+fn replay_accepts_legacy_empty_checklist_while_paused() {
     let session_id = SessionId::new_v7();
     let goal_id = GoalId::new_v7();
     let mut state = SessionState::default();
@@ -3379,6 +3403,8 @@ fn paused_goal_accepts_empty_checklist_then_resumes_and_completes() {
         (
             1,
             EventPayload::GoalActivated {
+                requirements: Vec::new(),
+                introduced: false,
                 goal_id,
                 objective: "Finish lifecycle".into(),
                 revision: 0,
@@ -3388,6 +3414,8 @@ fn paused_goal_accepts_empty_checklist_then_resumes_and_completes() {
         (
             2,
             EventPayload::GoalLifecycleChanged {
+                requirements: None,
+                reason: None,
                 goal_id,
                 status: GoalStatus::Paused,
                 revision: 1,
@@ -3398,13 +3426,15 @@ fn paused_goal_accepts_empty_checklist_then_resumes_and_completes() {
             3,
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: Vec::new(),
+                requirements: Vec::new(),
                 revision: 2,
             },
         ),
         (
             4,
             EventPayload::GoalLifecycleChanged {
+                requirements: None,
+                reason: None,
                 goal_id,
                 status: GoalStatus::Active,
                 revision: 3,
@@ -3415,13 +3445,15 @@ fn paused_goal_accepts_empty_checklist_then_resumes_and_completes() {
             5,
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: vec![goal_item("finish-lifecycle", true)],
+                requirements: vec![goal_item("finish-lifecycle", true)],
                 revision: 4,
             },
         ),
         (
             6,
             EventPayload::GoalLifecycleChanged {
+                requirements: None,
+                reason: None,
                 goal_id,
                 status: GoalStatus::Completed,
                 revision: 5,
@@ -6751,4 +6783,81 @@ fn scoped_agent_md_rows_keep_machine_scope_and_distinguish_digest_references() {
     );
     assert!(!rows[1].2.contains("subtree rules"));
     assert!(state.agent_md_sources.is_empty());
+}
+
+#[test]
+fn goal_combined_updates_preserve_blocker_on_resume_and_freeze_elapsed_on_completion() {
+    use crate::rows::{goal_bar_shows, goal_elapsed};
+    let session = SessionId::new_v7();
+    let goal_id = GoalId::new_v7();
+    let mut state = SessionState::default();
+    let at = |seconds| jiff::Timestamp::new(seconds, 0).unwrap();
+    let mut step = |seq, seconds, event| {
+        reduce_event(&mut state, session, None, seq, at(seconds), event);
+        state.goal.clone().unwrap()
+    };
+    let active = step(
+        1,
+        100,
+        EventPayload::GoalActivated {
+            goal_id,
+            objective: "Publish".into(),
+            revision: 0,
+            requirements: Vec::new(),
+            introduced: true,
+            selection: None,
+        },
+    );
+    assert_eq!(goal_elapsed(&active, at(99)), "0s");
+    let mut item = goal_item("Published", false);
+    item.status = cookie_agent_protocol::GoalRequirementStatus::InProgress;
+    let transition =
+        |revision, status, requirements, reason: &str| EventPayload::GoalLifecycleChanged {
+            goal_id,
+            status,
+            revision,
+            selection: None,
+            requirements,
+            reason: Some(reason.into()),
+        };
+    let blocked = step(
+        2,
+        125,
+        transition(
+            1,
+            GoalStatus::Blocked,
+            Some(vec![item.clone()]),
+            "Access needed",
+        ),
+    );
+    assert!(goal_bar_shows(blocked.status));
+    assert_eq!(blocked.requirements, vec![item]);
+    assert_eq!(goal_elapsed(&blocked, at(162)), "1m");
+    let resumed = step(
+        3,
+        200,
+        transition(2, GoalStatus::Active, None, "Access needed"),
+    );
+    assert_eq!(resumed.reason.as_deref(), Some("Access needed"));
+    assert_eq!(resumed.requirements, blocked.requirements);
+    let done = step(
+        4,
+        3761,
+        transition(
+            3,
+            GoalStatus::Completed,
+            Some(vec![goal_item("Published", true)]),
+            "Verified release",
+        ),
+    );
+    assert!(!goal_bar_shows(done.status));
+    assert_eq!(done.reason.as_deref(), Some("Verified release"));
+    assert_eq!(goal_elapsed(&done, at(9000)), "1h 1m");
+    assert!(matches!(
+        state.transcript.first(),
+        Some(TranscriptItem::Goal {
+            activation: false,
+            ..
+        })
+    ));
 }

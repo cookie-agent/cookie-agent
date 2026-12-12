@@ -901,14 +901,27 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
 }
 
 fn golden_acp_session() -> SessionId {
-    "01a263ad-2608-7600-acdd-39b8fe8e66d9".parse().unwrap()
+    // The fork in the current, unconverted golden ACP scenario.
+    "01a267de-3491-7ea2-9c91-bfde5814312d".parse().unwrap()
 }
 
 fn golden_acp_root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/history/6/acp")
+        .join("tests/fixtures/history")
+        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        .join("acp")
         .join(golden_acp_session().to_string())
         .join("events.jsonl")
+}
+
+/// Copy the current log and its external values without the state cache.
+fn copy_golden_acp_log_without_state(path: &Path) {
+    let source = golden_acp_root();
+    std::fs::copy(&source, path).expect("copy the golden log");
+    copy_test_tree(
+        &crate::events::blobs::tree_blob_dir(&source),
+        &crate::events::blobs::tree_blob_dir(path),
+    );
 }
 
 /// A session that left memory comes back from its state file, parsing nothing,
@@ -1024,8 +1037,12 @@ async fn a_revert_removes_the_state_file() {
 /// it, as what it lets go of is in the file.
 #[test]
 fn an_open_of_a_log_of_an_acp_agent_holds_its_window() {
-    let read_only =
-        EventLog::open_read_only(golden_acp_root(), golden_acp_session()).expect("the golden log");
+    // A fresh recording carries a current state file. Copy the log and its
+    // blobs, but not the cache: this must prove the cold scan opens a window.
+    let cold = private_tempdir();
+    let path = cold.path().join("events.jsonl");
+    copy_golden_acp_log_without_state(&path);
+    let read_only = EventLog::open_read_only(path, golden_acp_session()).expect("the golden log");
     assert!(read_only.window_for_test().is_some());
     assert!(!read_only.opened_from_state_for_test());
 
@@ -1106,7 +1123,8 @@ fn a_pass_reads_damage_as_the_load_did() {
     let dir = directory.path().join(golden_acp_session().to_string());
     create_private_test_dir(&dir);
     let path = dir.join("events.jsonl");
-    let text = std::fs::read_to_string(golden_acp_root()).unwrap();
+    copy_golden_acp_log_without_state(&path);
+    let text = std::fs::read_to_string(&path).unwrap();
     let mut lines = text.lines().map(str::to_owned).collect::<Vec<_>>();
     // Early records, all before the last turn's window: one that fails a
     // cross-event check, which the load quarantines, one this build cannot

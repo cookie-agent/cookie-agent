@@ -371,7 +371,7 @@ impl LogState {
         self.run.prompt.as_ref()
     }
 
-    /// Whether the user's goal was active or paused as the latest run started.
+    /// Whether the user's goal was unfinished as the latest run started.
     #[must_use]
     pub fn goal_open_at_run_start(&self) -> bool {
         self.run.goal_open_at_start

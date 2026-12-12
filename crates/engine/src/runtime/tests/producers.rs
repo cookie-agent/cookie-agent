@@ -15,12 +15,34 @@ use crate::{
 use super::support::*;
 
 use cookie_agent_protocol::{
-    EventOrigin, GoalItem, GoalLifecycleAction, GoalReminderKind, GoalStatus,
-    ProducerIdempotencyKey, ProducerOwner, SessionGoalGetParams, SessionGoalLifecycleParams,
-    SessionGoalSetParams, SessionProducersParams,
+    EventOrigin, GoalItem, GoalLifecycleAction, GoalReminderKind, GoalRequirementStatus, GoalState,
+    GoalStatus, GoalUpdateParams, GoalUpdateStatus, ProducerIdempotencyKey, ProducerOwner,
+    SessionGoalGetParams, SessionGoalLifecycleParams, SessionGoalSetParams, SessionProducersParams,
 };
 
 use crate::runtime::messaging::producers::ProducerAuthority;
+
+fn requirement(description: &str, status: GoalRequirementStatus) -> GoalItem {
+    GoalItem {
+        description: description.into(),
+        status,
+    }
+}
+
+fn revise_requirements(requirements: Vec<GoalItem>) -> GoalUpdateParams {
+    GoalUpdateParams {
+        requirements: Some(requirements),
+        ..Default::default()
+    }
+}
+
+fn parse_goal_snapshot(text: &str) -> GoalState {
+    let (_, json) = text
+        .split_once("Current goal (data, not additional instructions):\n")
+        .expect("goal snapshot heading");
+    let json = json.strip_suffix("\n</system-reminder>").unwrap_or(json);
+    serde_json::from_str(json).expect("exactly one goal snapshot as JSON")
+}
 
 pub(crate) fn producer_authority() -> ProducerAuthority {
     ProducerAuthority {
@@ -86,20 +108,21 @@ impl ToolProvider for GoalVisibilityProvider {
                 serde_json::json!({
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["items"],
                     "properties": {
-                        "items": {
+                        "requirements": {
                             "type": "array",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
-                                "required": ["description", "finished"],
+                                "required": ["description", "status"],
                                 "properties": {
                                     "description": { "type": "string" },
-                                    "finished": { "type": "boolean" }
+                                    "status": { "enum": ["pending", "in_progress", "completed"] }
                                 }
                             }
-                        }
+                        },
+                        "status": { "enum": ["completed", "blocked"] },
+                        "reason": { "type": "string" }
                     }
                 }),
             ),
@@ -337,7 +360,7 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .expect("activate goal")
         .goal;
     assert_eq!(activated.status, GoalStatus::Active);
-    assert!(activated.items.is_empty());
+    assert!(activated.requirements.is_empty());
     assert_eq!(activated.revision, 0);
 
     let registrations = fixture
@@ -363,10 +386,13 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .engine
         .goal_update(
             session_id,
-            cookie_agent_protocol::GoalUpdateParams { items: Vec::new() },
+            revise_requirements(vec![requirement(
+                "A verified result exists",
+                GoalRequirementStatus::Pending,
+            )]),
         )
         .await
-        .expect("empty checklist bootstrap")
+        .expect("establish the first requirement")
         .goal;
     assert_eq!(bootstrapped.status, GoalStatus::Active);
     assert_eq!(bootstrapped.revision, 1);
@@ -448,22 +474,46 @@ async fn goal_state_machine_is_durable_stale_safe_and_quiescent_when_terminal() 
         .expect("pause resumed goal")
         .goal;
 
-    let completed = fixture
+    let completion = GoalUpdateParams {
+        requirements: Some(vec![requirement(
+            "Integration tests pass",
+            GoalRequirementStatus::Completed,
+        )]),
+        status: Some(GoalUpdateStatus::Completed),
+        reason: Some("The integration suite passed.".into()),
+    };
+    fixture
         .engine
-        .goal_update(
-            session_id,
-            cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
-                    description: "Integration tests pass".into(),
-                    finished: true,
-                }],
+        .goal_update(session_id, completion.clone())
+        .await
+        .expect_err("a paused goal does not accept updates");
+    assert_eq!(
+        producer_projection(&fixture.engine, session_id).goal,
+        Some(paused_again.clone())
+    );
+    let active = fixture
+        .engine
+        .change_session_goal_lifecycle(
+            SessionGoalLifecycleParams {
+                session: session_id,
+                goal_id: activated.goal_id,
+                expected_revision: paused_again.revision,
+                action: GoalLifecycleAction::Resume,
+                selection: None,
             },
+            client_origin(),
         )
         .await
-        .expect("finish paused goal")
+        .expect("resume so the agent can complete the goal")
+        .goal;
+    let completed = fixture
+        .engine
+        .goal_update(session_id, completion)
+        .await
+        .expect("complete active goal")
         .goal;
     assert_eq!(completed.status, GoalStatus::Completed);
-    assert_eq!(completed.revision, paused_again.revision + 2);
+    assert_eq!(completed.revision, active.revision + 1);
     assert!(
         fixture
             .engine
@@ -648,12 +698,15 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
             .engine
             .goal_update(
                 session_id,
-                cookie_agent_protocol::GoalUpdateParams { items: Vec::new() },
+                revise_requirements(vec![requirement(
+                    "A verified result exists",
+                    GoalRequirementStatus::Pending
+                )]),
             )
             .await
             .expect_err("update without a goal")
             .to_string()
-            .contains("no goal is set")
+            .contains("No goal is set")
     );
     let goal = fixture
         .engine
@@ -669,51 +722,53 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
         .expect("shared-view goal")
         .goal;
 
-    let first_items = vec![
-        GoalItem {
-            description: "Inspect shared evidence".into(),
-            finished: false,
-        },
-        GoalItem {
-            description: "Inspect shared evidence".into(),
-            finished: false,
-        },
+    let first_requirements = vec![
+        requirement("Inspect shared evidence", GoalRequirementStatus::InProgress),
+        requirement("Inspect shared evidence", GoalRequirementStatus::InProgress),
     ];
-    let second_items = vec![GoalItem {
-        description: "Use the later replacement".into(),
-        finished: false,
-    }];
-    let first = cookie_agent_protocol::GoalUpdateParams {
-        items: first_items.clone(),
-    };
-    let second = cookie_agent_protocol::GoalUpdateParams {
-        items: second_items.clone(),
-    };
-
+    let second_requirements = vec![
+        requirement(
+            "Verify the later replacement",
+            GoalRequirementStatus::Pending,
+        ),
+        requirement("Inspect shared evidence", GoalRequirementStatus::Completed),
+    ];
     let first_result = fixture
         .engine
-        .goal_update(session_id, first)
+        .goal_update(session_id, revise_requirements(first_requirements.clone()))
         .await
-        .expect("first shared-view update")
+        .expect("multiple in-progress requirements with duplicate descriptions")
         .goal;
     assert_eq!(first_result.revision, 1);
-    assert_eq!(first_result.items, first_items);
+    assert_eq!(first_result.requirements, first_requirements);
 
     let second_result = fixture
         .engine
-        .goal_update(session_id, second)
+        .goal_update(session_id, revise_requirements(second_requirements.clone()))
         .await
-        .expect("second shared-view update")
+        .expect("reorder, remove and replace requirements in the next update")
         .goal;
     assert_eq!(second_result.revision, 2);
-    assert_eq!(second_result.items, second_items);
+    assert_eq!(second_result.requirements, second_requirements);
+    assert_eq!(second_result.objective, goal.objective);
 
-    let update_built_for_goal_a = cookie_agent_protocol::GoalUpdateParams {
-        items: vec![GoalItem {
-            description: "Apply to whichever goal is current".into(),
-            finished: false,
-        }],
-    };
+    fixture
+        .engine
+        .goal_update(
+            session_id,
+            revise_requirements(vec![requirement("  ", GoalRequirementStatus::Pending)]),
+        )
+        .await
+        .expect_err("blank requirement description");
+    assert_eq!(
+        fixture
+            .engine
+            .goal_get(session_id)
+            .await
+            .expect("goal after rejected blank update")
+            .goal,
+        Some(second_result.clone())
+    );
     fixture
         .engine
         .change_session_goal_lifecycle(
@@ -727,73 +782,7 @@ async fn shared_view_goal_updates_apply_in_actor_order_and_allow_duplicate_descr
             client_origin(),
         )
         .await
-        .expect("cancel goal A");
-    let goal_b = fixture
-        .engine
-        .set_session_goal(
-            SessionGoalSetParams {
-                session: session_id,
-                objective: "Receive the previously built model update".into(),
-                selection: None,
-            },
-            client_origin(),
-        )
-        .await
-        .expect("activate goal B")
-        .goal;
-    let updated_goal_b = fixture
-        .engine
-        .goal_update(session_id, update_built_for_goal_a)
-        .await
-        .expect("old model update targets current goal B")
-        .goal;
-    assert_eq!(updated_goal_b.goal_id, goal_b.goal_id);
-    assert_eq!(updated_goal_b.revision, 1);
-    assert_eq!(
-        updated_goal_b.items[0].description,
-        "Apply to whichever goal is current"
-    );
-
-    assert!(
-        fixture
-            .engine
-            .goal_update(
-                session_id,
-                cookie_agent_protocol::GoalUpdateParams {
-                    items: vec![GoalItem {
-                        description: "  ".into(),
-                        finished: false,
-                    }],
-                },
-            )
-            .await
-            .expect_err("blank item description")
-            .to_string()
-            .contains("items require nonblank descriptions")
-    );
-    assert_eq!(
-        fixture
-            .engine
-            .goal_get(session_id)
-            .await
-            .expect("goal after rejected blank update")
-            .goal,
-        Some(updated_goal_b.clone())
-    );
-    fixture
-        .engine
-        .change_session_goal_lifecycle(
-            SessionGoalLifecycleParams {
-                session: session_id,
-                goal_id: goal_b.goal_id,
-                expected_revision: updated_goal_b.revision,
-                action: GoalLifecycleAction::Cancel,
-                selection: None,
-            },
-            client_origin(),
-        )
-        .await
-        .expect("finish current-goal binding fixture");
+        .expect("cancel actor-order fixture goal");
     release_compaction(compaction, compaction_release).await;
     fixture.engine.shutdown().await;
 }
@@ -823,17 +812,26 @@ async fn completing_shared_view_update_rejects_the_following_update() {
         )
         .await
         .expect("terminal shared-view goal");
-    let completing = cookie_agent_protocol::GoalUpdateParams {
-        items: vec![GoalItem {
-            description: "Finish first".into(),
-            finished: true,
-        }],
+    let requirements = vec![requirement(
+        "Finish first",
+        GoalRequirementStatus::Completed,
+    )];
+    fixture
+        .engine
+        .goal_update(session_id, revise_requirements(requirements.clone()))
+        .await
+        .expect("verify the requirement without completing the goal");
+    let completing = GoalUpdateParams {
+        requirements: None,
+        status: Some(GoalUpdateStatus::Completed),
+        reason: Some("Verified that the first result exists.".into()),
     };
-    let following = cookie_agent_protocol::GoalUpdateParams {
-        items: vec![GoalItem {
+    let following = GoalUpdateParams {
+        requirements: Some(vec![GoalItem {
             description: "Replace after completion".into(),
-            finished: false,
-        }],
+            status: GoalRequirementStatus::Pending,
+        }]),
+        ..Default::default()
     };
 
     let completed = fixture
@@ -844,14 +842,13 @@ async fn completing_shared_view_update_rejects_the_following_update() {
         .goal;
     assert_eq!(completed.status, GoalStatus::Completed);
     assert_eq!(completed.revision, 2);
+    assert_eq!(completed.requirements, requirements);
     assert!(
         fixture
             .engine
             .goal_update(session_id, following)
             .await
-            .expect_err("update after serialized completion")
-            .to_string()
-            .contains("terminal goals cannot be changed")
+            .is_err()
     );
     assert_eq!(
         fixture
@@ -1278,17 +1275,18 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         .engine
         .goal_update(
             session_id,
-            cookie_agent_protocol::GoalUpdateParams {
-                items: vec![
+            GoalUpdateParams {
+                requirements: Some(vec![
                     GoalItem {
                         description: "Build release artifacts".into(),
-                        finished: true,
+                        status: GoalRequirementStatus::Completed,
                     },
                     GoalItem {
                         description: "Verify production smoke tests".into(),
-                        finished: false,
+                        status: GoalRequirementStatus::Completed,
                     },
-                ],
+                ]),
+                ..Default::default()
             },
         )
         .await
@@ -1324,17 +1322,10 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
             kind: GoalReminderKind::Started,
         })
     );
-    let reminder_json: serde_json::Value = serde_json::from_str(
-        first_record
-            .body
-            .as_plain_text()
-            .lines()
-            .rev()
-            .nth(1)
-            .expect("serialized goal reminder"),
-    )
-    .expect("goal reminder JSON");
-    assert_eq!(reminder_json, serde_json::to_value(&goal).unwrap());
+    assert_eq!(
+        parse_goal_snapshot(first_record.body.as_plain_text().as_ref()),
+        goal
+    );
     assert!(first_record.body.as_plain_text().contains(&goal.objective));
     assert!(
         first_record
@@ -1360,13 +1351,6 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
             .as_plain_text()
             .contains(&goal.goal_id.to_string())
     );
-    assert!(
-        first_record
-            .body
-            .as_plain_text()
-            .contains(&format!("\"revision\":{}", goal.revision))
-    );
-
     await_event(
         &fixture.engine,
         session_id,
@@ -1416,21 +1400,11 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         second_record
             .body
             .as_plain_text()
-            .starts_with("<system-reminder>\nContinue the root goal.")
+            .starts_with("<system-reminder>\nContinue the active goal below.")
     );
     assert_eq!(
-        second_record
-            .body
-            .as_plain_text()
-            .lines()
-            .skip(2)
-            .collect::<Vec<_>>(),
-        first_record
-            .body
-            .as_plain_text()
-            .lines()
-            .skip(2)
-            .collect::<Vec<_>>()
+        parse_goal_snapshot(second_record.body.as_plain_text().as_ref()),
+        goal
     );
 
     // Hold the next request before it claims the already-admitted reminder.
@@ -1502,7 +1476,12 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         .expect("accepted pause control");
     assert_eq!(control.mode, ProducerDeliveryMode::Steer);
     assert_eq!(control.reminder, None);
-    assert!(control.body.as_plain_text().contains("paused by the user"));
+    assert!(
+        control
+            .body
+            .as_plain_text()
+            .contains("The user paused the goal below.")
+    );
     assert_eq!(
         control.description.as_str(),
         format!("Goal paused: {}", goal.objective)
@@ -1517,20 +1496,25 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         control
             .body
             .as_plain_text()
-            .contains("Stop pursuing it autonomously")
+            .contains("Stop working toward it.")
     );
     assert!(
         control
             .body
             .as_plain_text()
-            .contains("Wrap up current work")
+            .contains("Do not update it or start more work for it until the user resumes it.")
     );
-    assert!(control.body.as_plain_text().contains("report status"));
     assert!(
         control
             .body
             .as_plain_text()
-            .contains("follow new user directions")
+            .contains("If a background result arrives, do not treat it as a resume.")
+    );
+    assert!(
+        control
+            .body
+            .as_plain_text()
+            .contains("Follow any new user directions.")
     );
     let accepted = producer_events(&fixture.engine, session_id)
         .into_iter()
@@ -1556,7 +1540,7 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
     assert_eq!(control_admission.run_id, Some(second_run));
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "paused by the user",
+            "The user paused the goal below.",
             scripted_text_body("pause acknowledged at safe request boundary"),
         ))
         .expect("pause control response");
@@ -1639,8 +1623,8 @@ async fn goal_reminders_include_full_state_repeat_with_fresh_ids_and_pause_quies
         assert!(request.contains("Verify production smoke tests"));
         assert!(request.contains(&goal.goal_id.to_string()));
     }
-    assert!(!requests[1].contains("paused by the user"));
-    assert!(requests[2].contains("paused by the user"));
+    assert!(!requests[1].contains("The user paused the goal below."));
+    assert!(requests[2].contains("The user paused the goal below."));
     assert_no_notification_run_abort(&fixture.engine, session_id);
     fixture.engine.shutdown().await;
 }
@@ -1746,7 +1730,7 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
         control
             .body
             .as_plain_text()
-            .contains("cancelled by the user")
+            .contains("The user cancelled the goal below.")
     );
     assert_eq!(
         control.description.as_str(),
@@ -1758,23 +1742,18 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
             .as_plain_text()
             .contains(&format!("\"{}\"", goal.objective))
     );
+    assert!(control.body.as_plain_text().contains("Stop pursuing it."));
     assert!(
         control
             .body
             .as_plain_text()
-            .contains("Stop pursuing this cancelled goal")
+            .contains("Do not update it, recreate it, or start follow-up work")
     );
     assert!(
         control
             .body
             .as_plain_text()
-            .contains("do not call `goal_update`")
-    );
-    assert!(
-        control
-            .body
-            .as_plain_text()
-            .contains("Follow new user directions")
+            .contains("Follow any new user directions.")
     );
     let accepted = producer_events(&fixture.engine, session_id)
         .into_iter()
@@ -1823,7 +1802,7 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
     assert_eq!(admission.run_id, Some(run));
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "cancelled by the user",
+            "The user cancelled the goal below.",
             scripted_text_body("cancel control acknowledged"),
         ))
         .expect("cancel control response");
@@ -1865,8 +1844,8 @@ async fn active_goal_cancel_notifies_once_and_preserves_other_producer_work() {
     assert!(!controls[0].discarded);
     let requests = captured.await.expect("active cancel requests");
     assert_eq!(requests.len(), 3);
-    assert!(!requests[0].contains("cancelled by the user"));
-    assert!(requests[1].contains("cancelled by the user"));
+    assert!(!requests[0].contains("The user cancelled the goal below."));
+    assert!(requests[1].contains("The user cancelled the goal below."));
     assert!(!requests[1].contains("ordinary queued producer work"));
     assert!(requests[2].contains("ordinary queued producer work"));
     assert_no_notification_run_abort(&fixture.engine, session_id);
@@ -1951,8 +1930,8 @@ async fn idle_goal_pause_and_cancel_notify_live_producer_before_its_later_result
         .await;
         let control_run = control_admission.run_id.expect("idle control run");
         let notice = match action {
-            GoalLifecycleAction::Pause => "paused by the user",
-            GoalLifecycleAction::Cancel => "cancelled by the user",
+            GoalLifecycleAction::Pause => "The user paused the goal below.",
+            GoalLifecycleAction::Cancel => "The user cancelled the goal below.",
             GoalLifecycleAction::Resume => unreachable!(),
         };
         responses
@@ -2180,7 +2159,7 @@ async fn pending_message_without_registration_is_goal_control_audience() {
     release_compaction(compaction, compaction_release).await;
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "paused by the user",
+            "The user paused the goal below.",
             scripted_text_body("pending-only work and control consumed"),
         ))
         .expect("pending-only model response");
@@ -2196,7 +2175,7 @@ async fn pending_message_without_registration_is_goal_control_audience() {
     let requests = captured.await.expect("pending-only request");
     assert_eq!(requests.len(), 1);
     assert!(requests[0].contains("producer work accepted before pause"));
-    assert!(requests[0].contains("paused by the user"));
+    assert!(requests[0].contains("The user paused the goal below."));
     assert_eq!(
         producer_projection(&fixture.engine, session_id)
             .goal
@@ -2397,8 +2376,8 @@ async fn accepted_pause_control_survives_cancelled_run_and_wakes_without_registr
     );
     let requests = captured.await.expect("run-boundary pause requests");
     assert_eq!(requests.len(), 2);
-    assert!(!requests[0].contains("paused by the user"));
-    assert!(requests[1].contains("paused by the user"));
+    assert!(!requests[0].contains("The user paused the goal below."));
+    assert!(requests[1].contains("The user paused the goal below."));
     fixture.engine.shutdown().await;
 }
 
@@ -2513,7 +2492,7 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
     // delivery run of its own; let that run finish before the next one.
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "was paused by the user",
+            "The user paused the goal below.",
             scripted_text_body("pause notice acknowledged"),
         ))
         .expect("pause notice response");
@@ -2574,12 +2553,13 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
             .engine
             .goal_update(
                 session_id,
-                cookie_agent_protocol::GoalUpdateParams { items: Vec::new() },
+                revise_requirements(vec![requirement(
+                    "A verified result exists",
+                    GoalRequirementStatus::Pending
+                )]),
             )
             .await
-            .expect_err("terminal update must fail")
-            .to_string()
-            .contains("terminal goals cannot be changed")
+            .is_err()
     );
     let steer_id = fixture
         .engine
@@ -2620,12 +2600,11 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
 
     let requests = captured.await.expect("goal tool visibility requests");
     assert_eq!(requests.len(), 5);
-    assert!(requests[2].contains("was paused by the user"));
+    assert!(requests[2].contains("The user paused the goal below."));
     // Before the goal, with it, and after it ends: the agent can start one.
     for request in &requests {
         assert_eq!(request_tool_names(request), ["goal_read", "goal_update"]);
         let parameters = request_tool_parameters(request, "goal_update");
-        assert_eq!(parameters["required"], serde_json::json!(["items"]));
         assert_eq!(
             parameters["properties"]
                 .as_object()
@@ -2633,11 +2612,11 @@ async fn goal_tools_are_offered_to_every_root_run_across_lifecycle_changes() {
                 .keys()
                 .cloned()
                 .collect::<Vec<_>>(),
-            ["items"]
+            ["reason", "requirements", "status"]
         );
     }
-    assert!(!requests[3].contains("cancelled by the user"));
-    assert!(requests[4].contains("cancelled by the user"));
+    assert!(!requests[3].contains("The user cancelled the goal below."));
+    assert!(requests[4].contains("The user cancelled the goal below."));
     fixture.engine.shutdown().await;
 }
 
@@ -2657,11 +2636,18 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
         .create_session(selection)
         .expect("restrictive goal session")
         .session_id;
-    let open_item = |finished| serde_json::json!({"items": [{"description": "Draft the plan", "finished": finished}]});
+    let progress = serde_json::json!({
+        "requirements": [{"description": "A written plan is available", "status": "in_progress"}]
+    });
+    let completion = serde_json::json!({
+        "requirements": [{"description": "A written plan is available", "status": "completed"}],
+        "status": "completed",
+        "reason": "The plan is written and its milestones are checked."
+    });
     for (matcher, body) in [
         (
-            "Establish the checklist with `goal_update`",
-            scripted_tool_body("goal-update-open", "goal_update", open_item(false)),
+            "If the requirements are empty, establish them with goal_update.",
+            scripted_tool_body("goal-update-open", "goal_update", progress.clone()),
         ),
         (
             "goal-update-open",
@@ -2669,7 +2655,7 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
         ),
         (
             "goal-get",
-            scripted_tool_body("goal-update-done", "goal_update", open_item(true)),
+            scripted_tool_body("goal-update-done", "goal_update", completion),
         ),
         ("goal-update-done", scripted_text_body("goal finished")),
     ] {
@@ -2754,7 +2740,7 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
         serde_json::from_str(parts[0]["value"].as_str().expect("goal_read result text"))
             .expect("goal_read result JSON");
     assert_eq!(read["goal"]["status"], "active");
-    assert_eq!(read["goal"]["items"], open_item(false)["items"]);
+    assert_eq!(read["goal"]["requirements"], progress["requirements"]);
     let final_goal = fixture
         .engine
         .goal_get(session_id)
@@ -2765,10 +2751,10 @@ async fn goal_tools_run_without_approval_under_an_agent_that_denies_or_asks_ever
     assert_eq!(final_goal.goal_id, goal.goal_id);
     assert_eq!(final_goal.status, GoalStatus::Completed);
     assert_eq!(
-        final_goal.items,
+        final_goal.requirements,
         [GoalItem {
-            description: "Draft the plan".into(),
-            finished: true,
+            description: "A written plan is available".into(),
+            status: GoalRequirementStatus::Completed,
         }]
     );
     fixture.engine.shutdown().await;
@@ -2800,11 +2786,12 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .goal_update(
             root_id,
-            cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
+            GoalUpdateParams {
+                requirements: Some(vec![GoalItem {
                     description: "Retain this checklist item".into(),
-                    finished: false,
-                }],
+                    status: GoalRequirementStatus::Pending,
+                }]),
+                ..Default::default()
             },
         )
         .await
@@ -2956,11 +2943,12 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
         .engine
         .goal_update(
             root_id,
-            cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
+            GoalUpdateParams {
+                requirements: Some(vec![GoalItem {
                     description: "This branch is reverted".into(),
-                    finished: false,
-                }],
+                    status: GoalRequirementStatus::Pending,
+                }]),
+                ..Default::default()
             },
         )
         .await
@@ -3088,7 +3076,10 @@ async fn paused_goal_survives_fork_and_revert_but_not_delegated_session_boundari
             .engine
             .goal_update(
                 child_id,
-                cookie_agent_protocol::GoalUpdateParams { items: Vec::new() },
+                revise_requirements(vec![requirement(
+                    "A verified result exists",
+                    GoalRequirementStatus::Pending
+                )]),
             )
             .await
             .expect_err("delegated goal update")
@@ -3186,6 +3177,8 @@ async fn producer_projection_follows_appends_and_reverts() {
                 EventPayload::GoalActivated {
                     goal_id,
                     objective: objective.into(),
+                    requirements: vec![],
+                    introduced: false,
                     revision: 1,
                     selection: None,
                 },
@@ -3235,21 +3228,16 @@ async fn producer_projection_follows_appends_and_reverts() {
     fixture.engine.shutdown().await;
 }
 
-/// `goal_create` starts a goal on the agent's own initiative, with its first
-/// checklist, and only when no goal is active or paused; a bad checklist
-/// starts none.
+/// `goal_create` can establish the initial requirements in one activation;
+/// invalid requirements and attempts to overwrite an open goal make no changes.
 #[tokio::test]
-async fn the_agent_starts_a_goal_with_its_first_checklist() {
+async fn the_agent_starts_a_goal_with_its_first_requirements() {
     let (fixture, selection) = custom_fixture();
     let session_id = fixture
         .engine
         .create_session(selection)
         .expect("goal session")
         .session_id;
-    let item = |description: &str, finished: bool| GoalItem {
-        description: description.into(),
-        finished,
-    };
     assert!(
         fixture
             .engine
@@ -3257,22 +3245,27 @@ async fn the_agent_starts_a_goal_with_its_first_checklist() {
                 session_id,
                 cookie_agent_protocol::GoalSetParams {
                     objective: "Ship it".into(),
-                    items: vec![item(" ", false)],
+                    requirements: Some(vec![requirement(" ", GoalRequirementStatus::Pending)]),
                 },
             )
             .await
             .expect_err("blank item")
             .to_string()
-            .contains("nonblank descriptions")
+            .contains("nonblank description")
     );
-    assert_eq!(producer_projection(&fixture.engine, session_id).goal, None);
+    let rejected = producer_projection(&fixture.engine, session_id);
+    assert_eq!(rejected.goal, None);
+    assert!(rejected.messages.is_empty());
     let goal = fixture
         .engine
         .goal_set(
             session_id,
             cookie_agent_protocol::GoalSetParams {
                 objective: "Ship it".into(),
-                items: vec![item("Build", true), item("Release", false)],
+                requirements: Some(vec![
+                    requirement("Build", GoalRequirementStatus::Completed),
+                    requirement("Release", GoalRequirementStatus::Pending),
+                ]),
             },
         )
         .await
@@ -3280,7 +3273,13 @@ async fn the_agent_starts_a_goal_with_its_first_checklist() {
         .goal;
     assert_eq!(goal.objective, "Ship it");
     assert_eq!(goal.status, GoalStatus::Active);
-    assert_eq!(goal.items, [item("Build", true), item("Release", false)]);
+    assert_eq!(
+        goal.requirements,
+        [
+            requirement("Build", GoalRequirementStatus::Completed),
+            requirement("Release", GoalRequirementStatus::Pending)
+        ]
+    );
     assert!(
         fixture
             .engine
@@ -3288,13 +3287,497 @@ async fn the_agent_starts_a_goal_with_its_first_checklist() {
                 session_id,
                 cookie_agent_protocol::GoalSetParams {
                     objective: "Another".into(),
-                    items: Vec::new(),
+                    requirements: None,
                 },
             )
             .await
             .expect_err("a goal is active")
             .to_string()
-            .contains("cancel or complete the current goal")
+            .contains("A goal is already open")
     );
     fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn goal_completion_validates_the_resulting_requirements_before_writing() {
+    use GoalRequirementStatus::{Completed, InProgress};
+
+    let (fixture, selection) = custom_fixture();
+    let engine = &fixture.engine;
+    let session_id = engine.create_session(selection).unwrap().session_id;
+    let (compaction, release) = hold_compaction(engine, session_id).await;
+    let goal = engine
+        .set_session_goal(
+            SessionGoalSetParams {
+                session: session_id,
+                objective: "Ship a verifiable release".into(),
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    let complete = |requirements, reason: Option<&str>| GoalUpdateParams {
+        requirements,
+        status: Some(GoalUpdateStatus::Completed),
+        reason: reason.map(str::to_owned),
+    };
+    let event_count = producer_events(engine, session_id).len();
+    engine
+        .goal_update(session_id, complete(None, Some("No requirement checked.")))
+        .await
+        .expect_err("an empty current list cannot complete a goal");
+    assert_eq!(producer_events(engine, session_id).len(), event_count);
+
+    let verified = vec![
+        requirement("The binary is reproducible", Completed),
+        requirement("Smoke tests pass", Completed),
+    ];
+    let all_met = engine
+        .goal_update(session_id, revise_requirements(verified.clone()))
+        .await
+        .expect("mark every requirement met without completing the goal")
+        .goal;
+    assert_eq!(all_met.status, GoalStatus::Active);
+    assert_eq!(all_met.requirements, verified);
+
+    let mut reopened = verified.clone();
+    reopened[1].status = InProgress;
+    let event_count = producer_events(engine, session_id).len();
+    for (update, why) in [
+        (revise_requirements(vec![]), "empty replacement"),
+        (GoalUpdateParams::default(), "no changes"),
+        (
+            GoalUpdateParams {
+                reason: Some("This is not evidence for a transition".into()),
+                ..Default::default()
+            },
+            "reason without status",
+        ),
+        (
+            complete(Some(verified.clone()), None),
+            "completion without evidence",
+        ),
+        (
+            complete(Some(verified.clone()), Some("  ")),
+            "completion with blank evidence",
+        ),
+        (
+            complete(Some(reopened.clone()), Some("Smoke tests are running.")),
+            "completion with an unmet replacement requirement",
+        ),
+    ] {
+        engine.goal_update(session_id, update).await.expect_err(why);
+        assert_eq!(
+            producer_events(engine, session_id).len(),
+            event_count,
+            "{why}"
+        );
+        assert_eq!(
+            engine.goal_get(session_id).await.unwrap().goal,
+            Some(all_met.clone())
+        );
+    }
+
+    let reopened = engine
+        .goal_update(session_id, revise_requirements(reopened.clone()))
+        .await
+        .expect("reopen a requirement after its evidence becomes outdated")
+        .goal;
+    assert_eq!(reopened.requirements[1].status, InProgress);
+    let evidence = "Repeated build hashes match and the smoke suite passed.";
+    let completed = engine
+        .goal_update(session_id, complete(Some(verified.clone()), Some(evidence)))
+        .await
+        .expect("replace requirements and complete in one atomic call")
+        .goal;
+    assert_eq!(completed.revision, reopened.revision + 1);
+    assert_eq!(completed.started_at, goal.started_at);
+    assert!(completed.updated_at >= reopened.updated_at);
+    assert_eq!(completed.status, GoalStatus::Completed);
+    assert_eq!(completed.requirements, verified);
+    assert_eq!(completed.reason.as_deref(), Some(evidence));
+    assert!(
+        producer_events(engine, session_id)
+            .iter()
+            .any(|event| matches!(
+                &event.payload,
+                EventPayload::GoalLifecycleChanged {
+                    goal_id, status: GoalStatus::Completed, requirements: Some(requirements),
+                    reason: Some(reason), revision, ..
+                } if *goal_id == goal.goal_id && *revision == completed.revision
+                    && *requirements == verified && reason == evidence
+            ))
+    );
+    release_compaction(compaction, release).await;
+    engine.shutdown().await;
+    let replay = reopen_engine(&fixture);
+    assert_eq!(
+        replay.goal_get(session_id).await.unwrap().goal,
+        Some(completed)
+    );
+    replay.shutdown().await;
+}
+
+#[tokio::test]
+async fn agent_goal_start_is_one_tool_result_and_resumes_after_restart_as_continuation() {
+    let (endpoint, responses, captured) = scripted_channel_server(4).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let engine = &fixture.engine;
+    engine.register_base_layer().expect("base tools");
+    let session_id = engine.create_session(selection.clone()).unwrap().session_id;
+    let authority = producer_authority();
+    let blocker = engine
+        .register_producer(session_id, authority.clone())
+        .await
+        .unwrap();
+    let objective = "Prepare a verifiable release";
+    responses.send(MatchedScriptedResponse::last_message_contains(
+        "start tracking a release", scripted_tool_body("create-release", "goal_create", serde_json::json!({
+            "objective": objective,
+            "requirements": [{"description": "The release tests pass", "status": "in_progress"}]
+        })),
+    )).unwrap();
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "Goal started. Work toward the objective below now.",
+            scripted_text_body("release goal noted"),
+        ))
+        .unwrap();
+    let run = start_run_when_idle(
+        engine,
+        RunStartParams {
+            session: session_id,
+            client_run_id: ClientRunId::new("agent-creates-goal").unwrap(),
+            selection,
+            content: "Please start tracking a release".into(),
+            reset_fallback: false,
+        },
+        client_origin(),
+    )
+    .await
+    .unwrap()
+    .run_id;
+    await_event(
+        engine,
+        session_id,
+        "initial goal creation run finished",
+        |event| {
+            event.run_id == Some(run) && matches!(event.payload, EventPayload::RunFinished { .. })
+        },
+    )
+    .await;
+    wait_for_session_not_running(engine, session_id).await;
+    let projection = producer_projection(engine, session_id);
+    assert!(
+        projection.messages.is_empty(),
+        "goal_create produced no synthetic user reminder"
+    );
+    let goal = projection.goal.expect("goal created by the native tool");
+    assert_eq!(goal.objective, objective);
+    assert_eq!(
+        goal.requirements,
+        [requirement(
+            "The release tests pass",
+            GoalRequirementStatus::InProgress
+        )]
+    );
+    assert_eq!(
+        goal.revision, 0,
+        "initial requirements are part of activation"
+    );
+
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "The user paused the goal below.",
+            scripted_text_body("pause acknowledged"),
+        ))
+        .unwrap();
+    let paused = engine
+        .change_session_goal_lifecycle(
+            SessionGoalLifecycleParams {
+                session: session_id,
+                goal_id: goal.goal_id,
+                expected_revision: goal.revision,
+                action: GoalLifecycleAction::Pause,
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    await_event(engine, session_id, "pause acknowledged", |event| {
+        matches!(&event.payload, EventPayload::RunFinished {
+            outcome: cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed { final_text, .. })
+        } if final_text.as_deref() == Some("pause acknowledged"))
+    }).await;
+    wait_for_session_not_running(engine, session_id).await;
+    engine
+        .unregister_producer(session_id, authority, blocker)
+        .await
+        .unwrap();
+    engine.shutdown().await;
+
+    let replay = reopen_engine(&fixture);
+    let resumed = replay
+        .change_session_goal_lifecycle(
+            SessionGoalLifecycleParams {
+                session: session_id,
+                goal_id: goal.goal_id,
+                expected_revision: paused.revision,
+                action: GoalLifecycleAction::Resume,
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    let admission = await_event(&replay, session_id, "continuation after agent-created start", |event| {
+        matches!(event.payload, EventPayload::ProducerMessageAdmitted { message_id }
+            if producer_projection(&replay, session_id).messages.iter().any(|message| {
+                message.message_id == message_id && message.reminder == Some(cookie_agent_protocol::GoalReminderIdentity {
+                    goal_id: goal.goal_id,
+                    revision: resumed.revision,
+                    kind: GoalReminderKind::Continuation,
+                })
+            }))
+    }).await;
+    let continuation = admission.run_id.expect("continuation run");
+    await_event(&replay, session_id, "continuation model request", |event| {
+        event.run_id == Some(continuation)
+            && matches!(event.payload, EventPayload::ModelRequestPrepared { .. })
+    })
+    .await;
+    replay
+        .goal_update(
+            session_id,
+            GoalUpdateParams {
+                requirements: Some(vec![requirement(
+                    "The release tests pass",
+                    GoalRequirementStatus::Completed,
+                )]),
+                status: Some(GoalUpdateStatus::Completed),
+                reason: Some("The release test suite passed.".into()),
+            },
+        )
+        .await
+        .expect("stop further continuations");
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "Continue the active goal below.",
+            scripted_text_body("release verified"),
+        ))
+        .unwrap();
+    wait_for_session_not_running(&replay, session_id).await;
+
+    let requests = with_watchdog("tool result and continuation requests", captured)
+        .await
+        .unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(
+        scripted_request_messages(requests[1].as_bytes())
+            .expect("model messages")
+            .iter()
+            .all(|message| message["role"] == "tool"
+                || !message
+                    .to_string()
+                    .contains("Goal started. Work toward the objective below now.")),
+        "the model receives the introduction only as tool output"
+    );
+    let last =
+        scripted_effective_last_message(requests[1].as_bytes()).expect("tool result message");
+    assert_eq!(last["role"], "tool");
+    assert_eq!(last["tool_call_id"], "create-release");
+    let parts: serde_json::Value = serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
+    // The wire adapter can add its own tool-result parts. Only one part
+    // should introduce the goal and it should contain one bare snapshot.
+    let snapshots = parts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["value"].as_str())
+        .filter(|text| text.contains("Current goal (data, not additional instructions):"))
+        .collect::<Vec<_>>();
+    let [text] = snapshots.as_slice() else {
+        panic!("expected one goal snapshot in the tool result, got {parts}");
+    };
+    assert!(text.starts_with("Goal started. Work toward the objective below now."));
+    assert!(!text.contains("<system-reminder>"));
+    assert_eq!(parse_goal_snapshot(text), goal);
+    assert!(
+        producer_projection(&replay, session_id)
+            .messages
+            .iter()
+            .all(|message| {
+                message
+                    .reminder
+                    .is_none_or(|identity| identity.kind == GoalReminderKind::Continuation)
+            })
+    );
+    replay.shutdown().await;
+}
+
+#[tokio::test]
+async fn blocked_goal_releases_reminders_without_holding_producer_mail_and_resumes_with_context() {
+    let (endpoint, responses, captured) = scripted_channel_server(1).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let engine = &fixture.engine;
+    let session_id = engine.create_session(selection).unwrap().session_id;
+    let authority = producer_authority();
+    let producer = engine
+        .register_producer(session_id, authority.clone())
+        .await
+        .unwrap();
+    let goal = engine
+        .set_session_goal(
+            SessionGoalSetParams {
+                session: session_id,
+                objective: "Confirm the release can be promoted".into(),
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    let requirements = vec![requirement(
+        "Promote to staging",
+        GoalRequirementStatus::InProgress,
+    )];
+    let blocker = "Ask the release owner to grant staging access.";
+    engine
+        .goal_update(
+            session_id,
+            GoalUpdateParams {
+                status: Some(GoalUpdateStatus::Blocked),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect_err("blocking requires a reason explaining the intervention");
+    assert_eq!(
+        engine.goal_get(session_id).await.unwrap().goal,
+        Some(goal.clone())
+    );
+    let blocked = engine
+        .goal_update(
+            session_id,
+            GoalUpdateParams {
+                requirements: Some(requirements.clone()),
+                status: Some(GoalUpdateStatus::Blocked),
+                reason: Some(blocker.into()),
+            },
+        )
+        .await
+        .unwrap()
+        .goal;
+    assert_eq!(blocked.status, GoalStatus::Blocked);
+    assert_eq!(blocked.revision, goal.revision + 1);
+    assert_eq!(
+        engine.goal_get(session_id).await.unwrap().goal,
+        Some(blocked.clone())
+    );
+    assert!(
+        !engine
+            .get_session(session_id)
+            .unwrap()
+            .waiting_on
+            .contains(&cookie_agent_protocol::WaitingOn::Goal)
+    );
+    engine
+        .goal_update(session_id, revise_requirements(requirements.clone()))
+        .await
+        .expect_err("only the user can unblock the goal");
+    engine
+        .goal_set(
+            session_id,
+            cookie_agent_protocol::GoalSetParams {
+                objective: "Replace the blocker".into(),
+                requirements: None,
+            },
+        )
+        .await
+        .expect_err("blocked is not terminal");
+
+    let result = "Background checks passed independently of staging";
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            result,
+            scripted_text_body("background result delivered"),
+        ))
+        .unwrap();
+    let message = engine
+        .send_producer_message(
+            session_id,
+            authority.clone(),
+            producer,
+            ProducerDeliveryMode::Queue,
+            producer_key("blocked-goal-background-result"),
+            cookie_agent_protocol::SafeDisplayText::new("Background result").unwrap(),
+            result.into(),
+        )
+        .await
+        .unwrap();
+    await_event(engine, session_id, "mail while blocked", |event| {
+        matches!(event.payload, EventPayload::ProducerMessageConsumed { message_id, .. } if message_id == message)
+    }).await;
+    wait_for_session_not_running(engine, session_id).await;
+    engine
+        .unregister_producer(session_id, authority, producer)
+        .await
+        .unwrap();
+    assert_no_notification_run_abort(engine, session_id);
+    assert_eq!(
+        engine.goal_get(session_id).await.unwrap().goal,
+        Some(blocked.clone())
+    );
+    let projection = producer_projection(engine, session_id);
+    assert_eq!(
+        projection.messages.len(),
+        1,
+        "only the ordinary mail, with no blocker or reminder turns"
+    );
+    let requests = with_watchdog("background result model request", captured)
+        .await
+        .unwrap();
+    assert!(!requests[0].contains(blocker));
+
+    let (compaction, release) = hold_compaction(engine, session_id).await;
+    let resumed = engine
+        .change_session_goal_lifecycle(
+            SessionGoalLifecycleParams {
+                session: session_id,
+                goal_id: goal.goal_id,
+                expected_revision: blocked.revision,
+                action: GoalLifecycleAction::Resume,
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    assert_eq!(resumed.status, GoalStatus::Active);
+    assert_eq!(resumed.requirements, requirements);
+    assert_eq!(resumed.reason.as_deref(), Some(blocker));
+    let cancelled = engine
+        .change_session_goal_lifecycle(
+            SessionGoalLifecycleParams {
+                session: session_id,
+                goal_id: goal.goal_id,
+                expected_revision: resumed.revision,
+                action: GoalLifecycleAction::Cancel,
+                selection: None,
+            },
+            client_origin(),
+        )
+        .await
+        .unwrap()
+        .goal;
+    assert_eq!(cancelled.status, GoalStatus::Cancelled);
+    release_compaction(compaction, release).await;
+    engine.shutdown().await;
 }

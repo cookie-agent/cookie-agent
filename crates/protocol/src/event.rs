@@ -3187,7 +3187,7 @@ impl ApprovalFinalization {
 /// The history format this build writes and reads: the major version of the
 /// session log layout, stamped on `session_created`. It bumps only for a
 /// change that cannot follow the additive rules of session history.
-pub const HISTORY_FORMAT: u32 = 6;
+pub const HISTORY_FORMAT: u32 = 7;
 
 /// The history format the protocols froze with, the only one a client
 /// before client protocol 1.63.0 reads.
@@ -3403,18 +3403,27 @@ pub enum EventPayload {
     GoalActivated {
         goal_id: GoalId,
         objective: String,
+        requirements: Vec<GoalItem>,
+        /// The goal was introduced in the `goal_create` result, not by a reminder.
+        introduced: bool,
         revision: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection: Option<RunSelection>,
     },
     GoalChecklistRevised {
         goal_id: GoalId,
-        items: Vec<GoalItem>,
+        requirements: Vec<GoalItem>,
         revision: u64,
     },
     GoalLifecycleChanged {
         goal_id: GoalId,
         status: GoalStatus,
+        /// The full replacement, committed atomically with the status.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        requirements: Option<Vec<GoalItem>>,
+        /// Completion evidence, blocker explanation, or blocker context on resume.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
         revision: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection: Option<RunSelection>,
@@ -4409,18 +4418,43 @@ impl EventPayload {
             {
                 return Err(EventSchemaError::InvalidElicitation);
             }
-            Self::GoalActivated { objective, .. } if objective.trim().is_empty() => {
+            Self::GoalActivated {
+                objective,
+                requirements,
+                ..
+            } if objective.trim().is_empty()
+                || requirements
+                    .iter()
+                    .any(|item| item.description.trim().is_empty()) =>
+            {
                 return Err(EventSchemaError::InvalidGoalEvent);
             }
             Self::GoalLifecycleChanged {
                 status,
-                selection: Some(_),
+                selection,
+                requirements,
+                reason,
                 ..
-            } if *status != GoalStatus::Active => {
-                return Err(EventSchemaError::InvalidGoalEvent);
+            } => {
+                if (selection.is_some() && *status != GoalStatus::Active)
+                    || (*status == GoalStatus::Blocked && reason.is_none())
+                    || reason
+                        .as_ref()
+                        .is_some_and(|reason| reason.trim().is_empty())
+                    || requirements.as_ref().is_some_and(|items| {
+                        !matches!(status, GoalStatus::Completed | GoalStatus::Blocked)
+                            || items.is_empty()
+                            || items.iter().any(|item| item.description.trim().is_empty())
+                    })
+                {
+                    return Err(EventSchemaError::InvalidGoalEvent);
+                }
             }
-            Self::GoalChecklistRevised { items, .. } => {
-                if items.iter().any(|item| item.description.trim().is_empty()) {
+            Self::GoalChecklistRevised { requirements, .. } => {
+                if requirements
+                    .iter()
+                    .any(|item| item.description.trim().is_empty())
+                {
                     return Err(EventSchemaError::InvalidGoalEvent);
                 }
             }

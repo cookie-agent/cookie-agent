@@ -23,6 +23,7 @@ mod stop_background;
 
 use delegate::DelegateToolProvider;
 use goal::GoalTools;
+pub(crate) use goal::{PROVIDER_ID as GOAL_PROVIDER_ID, goal_prompt_json, goal_start_text};
 use list_background::ListBackgroundTool;
 pub(crate) use list_background::TOOL_NAME as LIST_BACKGROUND_TOOL;
 use loader::LoaderTools;

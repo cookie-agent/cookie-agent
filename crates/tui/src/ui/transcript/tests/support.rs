@@ -38,8 +38,8 @@ use cookie_agent_protocol::{
     AgentId, ApprovalBoundary, ApprovalCapability, ApprovalConstraints, ApprovalEvaluation,
     ApprovalId, ApprovalRecord, ApprovalRequest, ApprovalResourceSource, ApprovalStatus,
     ApprovalTrigger, AssistantToolCallRef, AttemptId, BoundedDisplayText, DecisionTrace,
-    EventPayload, EventSubscriptionMessage, GoalId, GoalItem, ModelCallId, ModelKey,
-    ModelSelection, OperationFingerprint, PermissionAction, PermissionEffect,
+    EventPayload, EventSubscriptionMessage, GoalId, GoalItem, GoalRequirementStatus, ModelCallId,
+    ModelKey, ModelSelection, OperationFingerprint, PermissionAction, PermissionEffect,
     PreparedApprovalResource, PreparedBindingLifetime, PreparedCapabilityOperation,
     PreparedOperationIdentity, PreparedResourceDigest, PreparedResourceIdentity, ProducerMessageId,
     ProviderId, RunId, RunSelection, SafeCode, SafeDisplayText, SafeErrorMessage, SessionId,
@@ -782,20 +782,23 @@ pub(crate) fn usage_recorded(
     )
 }
 
-pub(crate) fn test_goal(status: GoalStatus, items: Vec<GoalItem>) -> GoalState {
+pub(crate) fn test_goal(status: GoalStatus, requirements: Vec<GoalItem>) -> GoalState {
     GoalState {
         goal_id: GoalId::new_v7(),
         objective: "Ship transcript rendering without regressions".to_owned(),
         status,
-        items,
+        requirements,
         revision: 3,
+        reason: None,
+        started_at: jiff::Timestamp::now(),
+        updated_at: jiff::Timestamp::now(),
     }
 }
 
-pub(crate) fn goal_item(description: &str, finished: bool) -> GoalItem {
+pub(crate) fn goal_item(description: &str, status: GoalRequirementStatus) -> GoalItem {
     GoalItem {
         description: description.to_owned(),
-        finished,
+        status,
     }
 }
 

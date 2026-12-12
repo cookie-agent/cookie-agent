@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `3.7.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `4.0.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "3.7.0",
+    "protocol_version": "4.0.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "3.7.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.0.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -1820,9 +1820,9 @@ references and a display independent of their output.
 
 | Surface | Public contract | Implementation owner |
 |---|---|---|
-| Goal projection | `GoalState`, `GoalItem`, `GoalStatus`, `GoalId` | Engine; TUI renders durable events |
+| Goal projection | `GoalState`, `GoalItem`, `GoalRequirementStatus`, `GoalStatus`, `GoalId` | Engine; TUI renders durable events |
 | Goal read | `SessionGoalGetParams/Result`, `get_session_goal` | Engine; TUI/clients call async API |
-| Activation | `SessionGoalSetParams/Result`, `set_session_goal` | User-only root command, rejects active/paused goal |
+| Activation | `SessionGoalSetParams/Result`, `set_session_goal` | User-only root command, rejects active, paused, or blocked goal |
 | Lifecycle | `SessionGoalLifecycleParams/Result`, `change_session_goal_lifecycle`, `GoalLifecycleAction` | User-only root pause/resume/cancel; reject stale/terminal goal |
 | Model tools | `GoalGetParams/Result`, `GoalSetParams`, `GoalUpdateParams/Result` | Root-only `goal_read`/`goal_create`/`goal_update`, frozen at run admission |
 | Runtime inspection | `SessionProducersParams/Result`, `session_producers`, `ProducerRegistration`, `ProducerSourceState` | Session runtime snapshot, not global catalog snapshot or persistence |
@@ -1839,27 +1839,33 @@ automatic runs use the latest persisted run selection, falling back to the
 session's creation selection. None of these changes mutate an already-running
 turn's frozen selection or attribution.
 
-`GoalItem { description, finished }` has no item ID.
-`GoalUpdateParams { items }` replaces the entire ordered checklist through the
-session actor: the last accepted update wins for the current/latest session goal
-at actor acceptance. Model updates have no `goal_id`, `expected_revision`, or
-lost-update protection. An older run's update can intentionally affect a newly
-activated active or paused goal; updates reject if the current goal is absent or
-terminal. Internal `GoalId` and engine-owned `GoalState.revision` remain for durable
-state and reminder identity. User lifecycle RPC controls retain
-`SessionGoalLifecycleParams.goal_id` and `expected_revision` and reject stale
-identities and revisions. `GoalSetParams { objective, items? }` lets the model
-start a goal when none is active or paused, as `session.goal.set` does; no
-model tool can change an objective or issue lifecycle commands. Empty lists preserve
-the active/paused lifecycle and can bootstrap an active goal without completion.
-The goal tools declare no permission: they are published to every root run
-(an ACP agent's only while the goal is active or paused), and every call is
-allowed. There is no permission action or goal configuration for them.
+Since client protocol 4.0.0, `GoalState` exposes the ordered `requirements`,
+optional `reason`, and `started_at` and `updated_at` timestamps from the goal
+events. `GoalItem { description, status }` has no item ID. Its statuses are
+`pending`, `in_progress`, and `completed`. An unknown requirement status is
+unmet; only `completed` counts toward completion. `blocked` is a goal status,
+not a requirement status.
 
-To preserve strictly increasing event revisions, an all-finished update appends
-checklist revision `r+1`, then completion revision `r+2`, and returns the final
-state. Recovery repairs a missing completion event after a committed all-finished
-checklist. Empty checklists never complete through this rule.
+`GoalSetParams { objective, requirements? }` lets the model start a goal when
+none is active, paused, or blocked, as `session.goal.set` does. The model's
+call introduces the new goal in its tool result. A goal started by the user
+is introduced in its first committed reminder instead.
+
+`GoalUpdateParams { requirements?, status?, reason? }` applies only to the
+active goal. Supplying requirements replaces the whole list; omitting them
+keeps it. The model can request `completed` or `blocked` with a nonblank
+reason. Completion is never implied by the requirement statuses: it needs
+an explicit transition with evidence and a nonempty list whose requirements
+are all completed. A combined update commits the replacement and transition
+in one event, at the next revision. Stale work cannot update a successor
+goal; the model need not supply IDs or revisions. The objective is immutable.
+
+The user may pause an active goal, resume a paused or blocked goal, or
+cancel any unfinished goal. `SessionGoalLifecycleParams` still requires
+`goal_id` and `expected_revision` and refuses stale controls. Resuming a
+blocked goal carries its reason as context. Only an active goal can schedule
+reminders. The goal tools declare no permission: they are published to every
+root run (an ACP agent's only while a goal is active, paused, or blocked).
 
 See [Events](events.md#goal-and-producer-contracts) for admission/commit
 coverage and owned-message discard, and [Plugin development](../development/plugins.md#producers)

@@ -822,8 +822,8 @@ pub enum TranscriptItem {
     Goal {
         id: u64,
         seq: u64,
-        /// The activation event projects the accepted goal action, not a user
-        /// prompt sent to the model. Its producer owns the start message.
+        /// Show the user’s `/goal` action. A tool-created goal is an agent
+        /// update instead, not a user message.
         activation: bool,
         goal: GoalState,
     },

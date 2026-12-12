@@ -2,6 +2,7 @@
 //! `goal_*` events change the projection the bar reads; an answer only
 //! says how the command went.
 
+use cookie_agent_client_state::activity::goal_waiting;
 use cookie_agent_protocol::{
     GoalLifecycleAction, GoalState, SessionGoalGetParams, SessionGoalLifecycleParams,
     SessionGoalSetParams,
@@ -37,6 +38,15 @@ impl Workspace {
         }
         let session_id = self.selected.get()?;
         self.with_store(|store| store.sessions.get(&session_id)?.goal.clone())
+    }
+
+    pub fn goal_wait(self) -> Option<String> {
+        // The transcript may already know a run has started, before its
+        // session-list metadata catches up.
+        if self.viewed.with(|view| view.running) {
+            return None;
+        }
+        self.viewed_meta(goal_waiting).flatten()
     }
 
     /// Why a goal command cannot run in this view, if it cannot.

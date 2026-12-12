@@ -29,6 +29,11 @@ gives the reasons; this page states the rules.
 - **Update the human-readable references in the same commit** as a bump:
   `AGENTS.md` lists them.
 
+Client and plugin protocol 4.0.0 change the shared goal events and client
+`GoalState`. Runtime protocol 1.24.0 does not carry those events and is
+unchanged. Session logs have their own version: the converter to history
+format 7 preserves prior goal decisions without adding evidence to them.
+
 ## Handshakes
 
 - Read the peer's `protocol_version` from the raw JSON before decoding

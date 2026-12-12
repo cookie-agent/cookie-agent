@@ -3,8 +3,8 @@ use cookie_agent_protocol::{EventPayload, ProducerDeliveryMode};
 use super::producers::*;
 use super::support::*;
 use cookie_agent_protocol::{
-    GoalItem, GoalLifecycleAction, GoalStatus, ProducerOwner, SessionGoalLifecycleParams,
-    SessionGoalSetParams,
+    GoalItem, GoalLifecycleAction, GoalRequirementStatus, GoalStatus, GoalUpdateStatus,
+    ProducerOwner, SessionGoalLifecycleParams, SessionGoalSetParams,
 };
 
 use cookie_agent_protocol::{GoalReminderKind, WaitingOn};
@@ -154,7 +154,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
     release_pause_claim.notify_one();
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "paused by the user",
+            "The user paused the goal below.",
             scripted_text_body("first pause acknowledged"),
         ))
         .expect("first pause response");
@@ -262,7 +262,7 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
     release_final_pause.notify_one();
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "paused by the user",
+            "The user paused the goal below.",
             scripted_text_body("final pause acknowledged"),
         ))
         .expect("final pause response");
@@ -283,11 +283,11 @@ async fn consumed_goal_reminder_stays_continuation_across_pause_restart_and_resu
                 .to_string()
         })
         .collect::<Vec<_>>();
-    assert!(requests[0].contains("Goal started. Pursue the new root objective below."));
-    assert!(requests[1].contains("paused by the user"));
-    assert!(requests[2].contains("Continue the root goal."));
-    assert!(!requests[2].contains("Goal started. Pursue the new root objective below."));
-    assert!(requests[3].contains("paused by the user"));
+    assert!(requests[0].contains("Goal started. Work toward the objective below now."));
+    assert!(requests[1].contains("The user paused the goal below."));
+    assert!(requests[2].contains("Continue the active goal below."));
+    assert!(!requests[2].contains("Goal started. Work toward the objective below now."));
+    assert!(requests[3].contains("The user paused the goal below."));
     reopened.shutdown().await;
 }
 
@@ -359,16 +359,23 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
         .expect("initial reminder record");
     assert!(stale_record.claims.is_empty());
     assert!(
-        stale_record.body.as_plain_text().contains(
-            "Establish the checklist with `goal_update`, then pursue its unfinished work."
-        )
+        stale_record
+            .body
+            .as_plain_text()
+            .contains("If the requirements are empty, establish them with goal_update.")
     );
 
     let revised = fixture
         .engine
         .goal_update(
             session_id,
-            cookie_agent_protocol::GoalUpdateParams { items: Vec::new() },
+            cookie_agent_protocol::GoalUpdateParams {
+                requirements: Some(vec![GoalItem {
+                    description: "The latest introduction is delivered".into(),
+                    status: GoalRequirementStatus::InProgress,
+                }]),
+                ..Default::default()
+            },
         )
         .await
         .expect("revise before claim")
@@ -469,19 +476,22 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
             .contains("Goal started.")
     );
     assert!(
-        revised_record.body.as_plain_text().contains(
-            "Establish the checklist with `goal_update`, then pursue its unfinished work."
-        )
+        revised_record
+            .body
+            .as_plain_text()
+            .contains("If the requirements are empty, establish them with goal_update.")
     );
     fixture
         .engine
         .goal_update(
             session_id,
             cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
+                requirements: Some(vec![GoalItem {
                     description: "Finish the first goal".into(),
-                    finished: true,
-                }],
+                    status: GoalRequirementStatus::Completed,
+                }]),
+                status: Some(GoalUpdateStatus::Completed),
+                reason: Some("The fixture verified the requirement.".into()),
             },
         )
         .await
@@ -574,10 +584,12 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
         .goal_update(
             session_id,
             cookie_agent_protocol::GoalUpdateParams {
-                items: vec![GoalItem {
+                requirements: Some(vec![GoalItem {
                     description: "Finish the replacement goal".into(),
-                    finished: true,
-                }],
+                    status: GoalRequirementStatus::Completed,
+                }]),
+                status: Some(GoalUpdateStatus::Completed),
+                reason: Some("The fixture verified the requirement.".into()),
             },
         )
         .await
@@ -610,13 +622,13 @@ async fn discarded_initial_reminder_and_fresh_replacement_are_both_started() {
                 .to_string()
         })
         .collect::<Vec<_>>();
-    assert!(!requests[0].contains("Goal started. Pursue the new root objective below."));
+    assert!(!requests[0].contains("Goal started. Work toward the objective below now."));
     for request in &requests[1..] {
-        assert!(request.contains("Goal started. Pursue the new root objective below."));
-        assert!(request.contains(
-            "Establish the checklist with `goal_update`, then pursue its unfinished work."
-        ));
-        assert!(!request.contains("Continue the root goal."));
+        assert!(request.contains("Goal started. Work toward the objective below now."));
+        assert!(
+            request.contains("If the requirements are empty, establish them with goal_update.")
+        );
+        assert!(!request.contains("Continue the active goal below."));
     }
     assert!(requests[1].contains(&goal.goal_id.to_string()));
     assert!(requests[2].contains(&replacement.goal_id.to_string()));

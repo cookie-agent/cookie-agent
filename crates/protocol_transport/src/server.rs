@@ -522,7 +522,7 @@ pub trait ServerProtocol: Send + Sync + 'static {
     /// Activates a user-owned goal on a root session.
     ///
     /// Implementations must reject child sessions and must reject activation
-    /// while the current goal is active or paused. This user RPC must not be
+    /// while the current goal is unfinished. This user RPC must not be
     /// reused as a model/tool mutation path.
     async fn set_session_goal(
         &self,

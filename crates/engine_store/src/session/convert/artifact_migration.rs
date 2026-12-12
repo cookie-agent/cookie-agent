@@ -1,9 +1,10 @@
-//! One-time ownership bootstrap under the existing tree owner lock.
+//! Ownership bootstrap and history conversion under the existing tree owner lock.
 //!
 //! The durable intent precedes any log conversion or ownership index writes.
 //! Once every log has been converted and indexed and its recovery has been
 //! checked, atomically rename the intent to the seal. Only an intent permits
-//! retrying partially installed indices. A sealed tree is never recounted.
+//! retrying partially installed indices. A sealed tree is only reindexed
+//! on a history-format upgrade.
 
 use std::{
     fs,
@@ -21,6 +22,7 @@ use crate::events::{
     blobs,
 };
 
+const FIRST_OWNERSHIP_FORMAT: u32 = 6;
 const INTENT: &str = "artifact-ownership.converting";
 const ARCHIVING: &str = "artifact-ownership.archiving";
 const MARKER: &[u8] = b"cookie-artifact-ownership 1\n";
@@ -152,7 +154,7 @@ pub(super) fn state(root_dir: &Path) -> Result<State, SessionError> {
             // v6+ tree with *both* its marker and journal lost is not legacy.
             if log_format(&root_dir.join(EVENTS_FILE))?
                 .flatten()
-                .is_some_and(|v| v >= 6)
+                .is_some_and(|v| v >= FIRST_OWNERSHIP_FORMAT)
             {
                 return Err(invalid(&seal, "missing artifact ownership marker"));
             }
@@ -163,6 +165,37 @@ pub(super) fn state(root_dir: &Path) -> Result<State, SessionError> {
 
 pub(super) fn begin(root_dir: &Path) -> Result<(), SessionError> {
     write_marker(root_dir, INTENT)
+}
+
+/// A sealed tree can only upgrade from a complete, uniform, supported
+/// format. Mixed formats are allowed only under the durable conversion intent.
+pub(super) fn needs_history_conversion(root_dir: &Path) -> Result<bool, SessionError> {
+    let formats = logs(root_dir)?
+        .iter()
+        .map(|log| log_format(log).map(Option::flatten))
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(format) = formats
+        .iter()
+        .copied()
+        .flatten()
+        .find(|format| super::history::convertible(*format))
+    else {
+        return Ok(false);
+    };
+    if format < FIRST_OWNERSHIP_FORMAT || formats.iter().any(|observed| *observed != Some(format)) {
+        return Err(invalid(
+            root_dir,
+            "sealed tree cannot convert mixed or pre-ownership history formats",
+        ));
+    }
+    Ok(true)
+}
+
+/// Start conversion of an already indexed tree without a markerless window.
+pub(super) fn begin_history_conversion(root_dir: &Path) -> Result<(), SessionError> {
+    replace(&root_dir.join(SEAL), &root_dir.join(INTENT))?;
+    fsync_directory(root_dir)?;
+    Ok(())
 }
 
 fn write_marker(root_dir: &Path, marker: &str) -> Result<(), SessionError> {
@@ -402,7 +435,7 @@ pub(super) fn index_history(root_dir: &Path) -> Result<(), SessionError> {
                 "empty log during artifact ownership migration",
             ));
         }
-        artifact_owners::initialize(&log, length, snapshot)?;
+        artifact_owners::rebuild_after_history_conversion(&log, length, snapshot)?;
     }
     artifact_refs::record_unresolved(root_dir, graph.missing())
         .map_err(|source| at(root_dir, source))
@@ -444,14 +477,14 @@ mod tests {
     use serde_json::json;
     use std::collections::BTreeSet;
 
-    fn write_log(dir: &Path, digest: &str) -> PathBuf {
+    fn write_log(dir: &Path, digest: &str, format: u32) -> PathBuf {
         #[cfg(unix)]
         super::super::create_unix_session_directory_all(dir).unwrap();
         #[cfg(windows)]
         super::super::create_windows_session_directory(dir).unwrap();
         let log = dir.join(EVENTS_FILE);
         let record = json!({"seq": 1, "payload": {
-            "type": "session_created", "history_format": 6, "extra": format!("artifact://sha256/{digest}")
+            "type": "session_created", "history_format": format, "extra": format!("artifact://sha256/{digest}")
         }});
         fs::write(&log, format!("{record}\n")).unwrap();
         log
@@ -468,9 +501,17 @@ mod tests {
         let expected_root = "a".repeat(64);
         let expected_child = "b".repeat(64);
         let expected_reviewer = "c".repeat(64);
-        let root_log = write_log(&root, &expected_root);
-        let child_log = write_log(&child, &expected_child);
-        let reviewer_log = write_log(&reviewer, &expected_reviewer);
+        let root_log = write_log(&root, &expected_root, cookie_agent_protocol::HISTORY_FORMAT);
+        let child_log = write_log(
+            &child,
+            &expected_child,
+            cookie_agent_protocol::HISTORY_FORMAT,
+        );
+        let reviewer_log = write_log(
+            &reviewer,
+            &expected_reviewer,
+            cookie_agent_protocol::HISTORY_FORMAT,
+        );
         let hidden = "d".repeat(64);
         let output = format!(
             "{} artifact://sha256/{hidden}",
@@ -522,8 +563,16 @@ mod tests {
         let id = SessionId::new_v7();
         let root = temp.path().join("2026-02").join(id.to_string());
         let reviewer = root.join(REVIEWER_DIR);
-        write_log(&root, &"a".repeat(64));
-        write_log(&reviewer, &"b".repeat(64));
+        write_log(
+            &root,
+            &"a".repeat(64),
+            cookie_agent_protocol::HISTORY_FORMAT,
+        );
+        write_log(
+            &reviewer,
+            &"b".repeat(64),
+            cookie_agent_protocol::HISTORY_FORMAT,
+        );
         let _lock = match super::super::try_acquire(&root).unwrap() {
             super::super::SessionOwnership::Owned(lock) => lock,
             _ => panic!("temporary tree is foreign"),
@@ -558,11 +607,142 @@ mod tests {
     }
 
     #[test]
+    fn goal_history_upgrade_converts_and_reseals_ownership() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let golden = include_str!(
+            "../../../../engine/tests/fixtures/history/6/delegation/01a263ac-49d6-7f11-8859-3d16c698bcf4/events.jsonl"
+        );
+        let creation = golden.lines().next().unwrap();
+        let creation_json: serde_json::Value = serde_json::from_str(creation).unwrap();
+        let id: SessionId = creation_json["session_id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let digest = "a".repeat(64);
+        let goal = json!({
+            "session_id": id, "run_id": null, "seq": 2,
+            "timestamp": creation_json["timestamp"],
+            "payload": {"type":"goal_activated", "goal_id":cookie_agent_protocol::GoalId::new_v7(),
+                "objective":format!("Verify artifact://sha256/{digest}"), "revision":0},
+        });
+        let log = write_log(&root, &digest, 6);
+        let original = format!("{creation}\n{goal}\n");
+        fs::write(&log, original.as_bytes()).unwrap();
+        let _lock = match super::super::try_acquire(&root).unwrap() {
+            super::super::SessionOwnership::Owned(lock) => lock,
+            _ => panic!("temporary tree is foreign"),
+        };
+        begin(&root).unwrap();
+        index_history(&root).unwrap();
+        finish(&root).unwrap();
+
+        let conversion = super::super::convert_tree(id, &root).unwrap();
+        assert_eq!(conversion.converted, [(id, 6)]);
+        assert!(state(&root).unwrap() == State::Sealed);
+        recover(&root).unwrap();
+        assert_eq!(
+            log_format(&log).unwrap().flatten(),
+            Some(cookie_agent_protocol::HISTORY_FORMAT)
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("events.jsonl.v6.bak")).unwrap(),
+            original
+        );
+        assert_eq!(
+            artifact_owners::committed_digests(&log).unwrap(),
+            BTreeSet::from([digest])
+        );
+        // An old backup is still a conservative dependency of the collector.
+        assert!(artifact_owner_logs(&root).is_err());
+        assert_eq!(
+            super::super::convert_tree(id, &root).unwrap(),
+            super::super::TreeConversion::default()
+        );
+    }
+
+    #[test]
+    fn goal_history_upgrade_retires_pending_ownership_from_the_frozen_acp_tree() {
+        fn copy_tree(source: &Path, target: &Path) {
+            fs::create_dir_all(target).unwrap();
+            for entry in fs::read_dir(source).unwrap() {
+                let entry = entry.unwrap();
+                let destination = target.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy_tree(&entry.path(), &destination);
+                } else {
+                    fs::copy(entry.path(), destination).unwrap();
+                }
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let name = "01a263ac-b1db-7070-a6fa-5ab55bc08541";
+        let id = name.parse().unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../engine/tests/fixtures/history/6/acp")
+            .join(name);
+        let root = temp.path().join(name);
+        copy_tree(&source, &root);
+        let _lock = match super::super::try_acquire(&root).unwrap() {
+            super::super::SessionOwnership::Owned(lock) => lock,
+            _ => panic!("temporary tree is foreign"),
+        };
+        let original = fs::read(root.join(EVENTS_FILE)).unwrap();
+        let owners = artifact_owners::committed_digests(&root.join(EVENTS_FILE)).unwrap();
+        assert!(root.join(".artifact-owners.pending").is_file());
+        let conversion = super::super::convert_tree(id, &root).unwrap();
+        assert!(conversion.converted.contains(&(id, 6)));
+        assert!(state(&root).unwrap() == State::Sealed);
+        recover(&root).unwrap();
+        assert!(!root.join(".artifact-owners.pending").exists());
+        assert_eq!(
+            artifact_owners::committed_digests(&root.join(EVENTS_FILE)).unwrap(),
+            owners
+        );
+        assert_eq!(
+            fs::read(root.join("events.jsonl.v6.bak")).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn goal_history_upgrade_refuses_mixed_sealed_formats_before_rewriting() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let digest = "a".repeat(64);
+        let log = write_log(&root, &digest, 6);
+        let reviewer = write_log(
+            &root.join(REVIEWER_DIR),
+            &digest,
+            cookie_agent_protocol::HISTORY_FORMAT + 1,
+        );
+        let original = fs::read(&log).unwrap();
+        let reviewer_original = fs::read(&reviewer).unwrap();
+        let _lock = match super::super::try_acquire(&root).unwrap() {
+            super::super::SessionOwnership::Owned(lock) => lock,
+            _ => panic!("temporary tree is foreign"),
+        };
+        begin(&root).unwrap();
+        index_history(&root).unwrap();
+        finish(&root).unwrap();
+        assert!(super::super::convert_tree(SessionId::new_v7(), &root).is_err());
+        assert!(state(&root).unwrap() == State::Sealed);
+        assert_eq!(fs::read(&log).unwrap(), original);
+        assert_eq!(fs::read(&reviewer).unwrap(), reviewer_original);
+    }
+
+    #[test]
     fn sealed_ownership_validation_never_recounts_history() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("root");
         let id = SessionId::new_v7();
-        let log = write_log(&root, &"a".repeat(64));
+        let log = write_log(
+            &root,
+            &"a".repeat(64),
+            cookie_agent_protocol::HISTORY_FORMAT,
+        );
         let _lock = match super::super::try_acquire(&root).unwrap() {
             super::super::SessionOwnership::Owned(lock) => lock,
             _ => panic!("temporary tree is foreign"),

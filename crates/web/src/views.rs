@@ -24,7 +24,7 @@ use wasm_bindgen::{JsCast as _, closure::Closure};
 use crate::{
     commands::{Command, MENU},
     follow::{Follow, Metrics},
-    goal::{GoalCommand, action_label, goal_actions, status_name},
+    goal::goal_progress,
     history_scroll::HistoryScroll,
     icons::{self, Glyph},
     keys::{ComposerAction, ComposerButtons, KeyPress, composer_action, composer_buttons},
@@ -53,6 +53,7 @@ mod files_edit;
 mod files_manage;
 mod folder_picker;
 mod forwards;
+mod goal;
 mod install;
 mod live;
 mod loader;
@@ -90,7 +91,7 @@ pub(crate) use restart::{RestartBanner, RestartDialog};
 pub(crate) use shares::{SessionShareDialogView, ShareDialogView};
 
 use depth::{
-    AttachButtons, DraftFiles, background_sheet, compact_sheet, deferred_prompt_sheet, goal_sheet,
+    AttachButtons, DraftFiles, background_sheet, compact_sheet, deferred_prompt_sheet,
     message_sheet, permissions_sheet, skills_sheet,
 };
 
@@ -4187,6 +4188,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
     };
     view! {
         <div class="relative min-w-0 px-3 pt-1 pb-3 sm:px-6">
+            <goal::GoalBar workspace=workspace />
             // One card: the text, then a row with the attach buttons, the
             // session's chips, and the actions.
             <div
@@ -4881,12 +4883,7 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
         workspace
             .goal()
             .filter(|goal| cookie_agent_client_state::rows::goal_bar_shows(goal.status))
-            .map(|goal| {
-                (
-                    goal.items.iter().filter(|item| item.finished).count(),
-                    goal.items.len(),
-                )
-            })
+            .and_then(|goal| goal_progress(&goal.requirements))
     });
     let background = Memo::new(move |_| workspace.background_calls().len());
     // On a phone the strip scrolls sideways: the open tab comes into view.
@@ -4977,6 +4974,8 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
                 crate::commands::offered(command, workspace.keeps())
                     && (!workspace.is_guest() || crate::commands::offered_to_guest(command))
             };
+            let goal_tab = panel == Panel::Goal;
+            let selected_tone = if goal_tab { "aria-selected:text-accent" } else { "aria-selected:text-fg" };
             view! {
                 // An icon each, the label on the current tab only; on a
                 // phone the strip scrolls sideways
@@ -4985,7 +4984,7 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
                 <button
                     type="button"
                     role="tab"
-                    class="relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 px-2 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-selected:font-semibold aria-selected:text-fg max-sm:gap-1 max-sm:px-0.5 lg:h-9 lg:min-w-9"
+                    class=format!("relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 px-2 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-selected:font-semibold max-sm:gap-1 max-sm:px-0.5 lg:h-9 lg:min-w-9 {selected_tone}")
                     aria-selected=move || current().to_string()
                     aria-label=label
                     title=label
@@ -4993,9 +4992,10 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
                     on:click=move |_| workspace.run_command(command)
                 >
                     <Glyph icon=icon class="text-sm" />
-                    // A phone shows the icons alone: seven fit at 360 px.
+                    // Keep the Goal label on the phone's bottom sheet. The
+                    // other tabs use their icons when the strip is narrow.
                     <Show when=current>
-                        <span class="max-sm:hidden" aria-hidden="true">{label}</span>
+                        <span class=if goal_tab { "" } else { "max-sm:hidden" } aria-hidden="true">{label}</span>
                     </Show>
                     {move || count().map(|count| view! {
                         <span class="rounded-full bg-sunken px-1.5 text-[0.6875rem] leading-4 font-normal text-muted tabular-nums">{count}</span>
@@ -5289,7 +5289,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                             Some(Panel::Usage) => usage_sheet(workspace).into_any(),
                             Some(Panel::Events) => events_sheet(workspace).into_any(),
                             Some(Panel::Commands) => commands_sheet(workspace).into_any(),
-                            Some(Panel::Goal) => goal_sheet(workspace).into_any(),
+                            Some(Panel::Goal) => goal::goal_sheet(workspace).into_any(),
                             Some(Panel::Compact) => compact_sheet(workspace).into_any(),
                             Some(Panel::AgentCommand) => agent_command_sheet(workspace).into_any(),
                             Some(Panel::Modes) => modes_sheet(workspace).into_any(),
@@ -6643,14 +6643,8 @@ fn commands_sheet(workspace: Workspace) -> impl IntoView {
             Command::Goal => workspace
                 .goal()
                 .filter(|goal| cookie_agent_client_state::rows::goal_bar_shows(goal.status))
-                .filter(|goal| !goal.items.is_empty())
-                .map(|goal| {
-                    format!(
-                        "{}/{}",
-                        goal.items.iter().filter(|item| item.finished).count(),
-                        goal.items.len()
-                    )
-                }),
+                .and_then(|goal| goal_progress(&goal.requirements))
+                .map(|(done, total)| format!("{done}/{total}")),
             Command::Background => Some(workspace.background_calls().len())
                 .filter(|count| *count > 0)
                 .map(|count| count.to_string()),

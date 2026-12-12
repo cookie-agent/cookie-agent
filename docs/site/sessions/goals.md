@@ -1,106 +1,84 @@
 # Goal Mode
 
-Goal mode lets you give a root session a durable objective and a checklist the
-agent maintains while it works. You set one with `/goal`, or the agent sets
-one with `goal_create`, for example when you ask it in your own words to set a
-goal. Only root sessions can have one.
+A goal keeps a root session working toward an outcome across runs. Give it the
+outcome and the evidence that would convince you. For example:
 
-The [goal mode design spec](../specs/goal-mode.md) describes the runtime,
-plugin, and persistence contracts behind this workflow.
+> Reach at least 90% accuracy on the validation set, averaged over five runs.
+> Record the scores and the configuration that produced them.
+
+If the average is 88%, running all five evaluations is not enough. The agent
+keeps working until it verifies the objective, needs your help, or you pause
+or cancel the goal.
 
 ## Activation and goal bar
 
-Activate goal mode in the root session by choosing `/goal` in the
-[command palette](../clients/tui.md#command-palette) and entering the objective in the
-prompt that follows. An empty objective is refused in place, and Esc returns to
-the command list. Outside a root session, or in a read-only one, the palette
-explains why instead of prompting.
+Choose `/goal` in the [command palette](../clients/tui.md#command-palette) and
+enter the objective. You can also ask a native agent to start a goal in your
+own words. A root session can have one unfinished goal. To change its objective,
+cancel it and start another.
 
-A persistent one-line goal bar appears above the message composer whenever the
-selected session has a goal. Click its objective description to open a detail
-modal with the full objective, checklist, and lifecycle status. The checklist
-view is read-only; the root agent maintains it through its items-only update tool.
+The bar above the composer shows progress and elapsed time since the goal
+started. Open it for the full objective, requirements and any evidence or
+blocker. In the TUI, F6 focuses the bar, Left/Right or Tab moves between
+controls, Enter selects one and Esc returns to the composer. On the web, use
+the Goal tab in the session panel, or the bottom sheet on a phone.
 
-Use the bar's **Pause** or **Resume** button and **Cancel** button to control an
-active or paused goal. From the keyboard, F6 focuses the bar, Left/Right or Tab
-move between its controls, Enter activates one, and Esc returns to the
-composer. Completed and cancelled goals keep a read-only bar and detail view;
-the bar is hidden when no goal exists. The producer queue strip is separate and
-appears above the goal bar and composer.
+| State | What happens next |
+| --- | --- |
+| Active | The agent works toward the objective. You can **Pause** or **Cancel**. |
+| Waiting | An active goal is waiting on background work. The result can wake the session; you don't need to resume it. |
+| Paused | Automatic goal work stops until you **Resume**. You can also **Cancel**. |
+| Blocked | The agent explains what it needs. Provide the missing input or access, then **Resume**, or **Cancel**. Sending a message alone does not resume it. |
+| Completed or cancelled | The bar disappears. The last goal remains in details, including completion evidence when supplied. |
 
-Setting a new objective errors if a goal is already active or paused; cancel or
-complete the current goal first. The same holds for the agent's `goal_create`.
-
-A goal moves through four lifecycle states: `active`, `paused`, `completed`,
-and `cancelled`. Completed and cancelled are terminal. The agent can start a
-goal when none is active or paused, and read and revise its checklist, but
-only you can pause, resume, or cancel one.
+Waiting is a view of session activity, not a separate goal status. A blocker
+requests your attention once through the notification system. It does not put
+the session on hold: ordinary messages and background results can still arrive.
 
 ## Checklist and tools
 
-Every root run has three goal tools: `goal_read`, `goal_create`, and
-`goal_update`. They are **root-only**: delegated child sessions never see them,
-and there is no goal inheritance into subagents. They are also not a
-configurable capability; they cannot be granted to anything else. They are
-[deferred](../reference/tools.md#deferred-tools): the model sees their names
-and finds them with `tool_search` when it needs them. An
-[ACP agent's](../extend/acp-agents.md) root session has them only while your
-goal is active or paused when the run starts.
+You and the agent see the same checklist. Each row describes a condition for
+success. It can be pending `[ ]`, in progress `[~]` or completed `[x]`. Several
+can be in progress. Only completed requirements count toward the total.
+The agent can add, edit, reorder, remove or reopen requirements, but cannot
+change the original objective.
 
-`goal_create { objective, items? }` starts a goal, with its first checklist when
-it gives one, as `/goal` does. A goal the agent started is continued and
-completed like yours.
+- `goal_create` starts a goal with an objective and optional requirements.
+- `goal_read` returns the current goal, including its status and requirements.
+- `goal_update` can replace the whole ordered list, report completion or a
+  blocker, or do both in one update. An omitted list keeps the existing one.
+  A supplied list must be nonempty. If the update fails, nothing changes.
 
-The goal tools declare no permission. They act on the session's own goal
-alone, so permission rules do not govern them and every call is allowed.
+**Checking the last box does not end the goal.** The agent must verify the
+whole objective and explicitly report `completed` with a reason citing the
+evidence. The engine requires a nonempty list with every requirement completed
+and a nonblank reason. The working agent judges the evidence, not a separate
+reviewer. If no further progress is possible without outside intervention, it
+can report `blocked` with a reason even before establishing requirements.
 
-Each checklist item contains only a description and a finished flag, with no
-item ID. `goal_update { items }` replaces the entire ordered checklist of the
-current/latest session goal when the engine actor accepts the update. The engine
-serializes updates: the last accepted replacement wins, with no model-supplied
-goal ID, revision check, or lost-update protection. An older run's update can
-intentionally affect a newly activated active or paused goal. Updates reject if
-the current goal is absent, completed, or cancelled. The engine still numbers
-durable state revisions for reminders and user lifecycle controls; those controls
-retain their goal-ID and expected-revision checks. The root checklist is the
-authoritative record of progress: the agent is instructed to verify work
-directly or through subagents before marking an item finished, and to trust
-its own checklist over any subagent's self-report.
+Only active goals accept agent updates. A run still working on an older goal
+cannot update a replacement until it reads the new goal. Only you can pause,
+resume or cancel. Resuming keeps the requirements and gives the agent the
+previous blocker as context.
 
-Completion has one automatic rule. When a checklist update leaves the
-checklist **non-empty and every item finished**, the goal is recorded as
-completed. An empty checklist preserves the current active or paused state and
-never completes a goal: activating a goal with no checklist yet still starts
-work, and the initial goal message asks the agent to establish the checklist.
-
-Checklist updates are also preserved while a goal is paused, including an
-all-finished update, which records completion without scheduling any further
-work.
+The [goal tools](../reference/tools.md#deferred-tools) are root-only. Delegated
+sessions do not inherit them. An [ACP agent](../extend/acp-agents.md) has them
+only if an active, paused or blocked goal existed when the run started. The
+tools need no permission; setting a goal doesn't grant any other permissions.
 
 ## Continuations
 
-While a goal is active, the engine can wake an idle session with a message
-carrying the full objective and the entire checklist. The first delivery says
-**Goal started** and asks the agent to establish the checklist if it is empty.
-Later reminders say **Continue the root goal**.
+When the agent calls `goal_create`, it receives the starting instructions and
+goal in the tool result, not a second user message. When you use `/goal`, the
+engine starts work with a **Goal started** reminder instead. If that reminder
+is discarded before it reaches the model, the next one still introduces the
+goal. Once introduced, a goal gets **Continue the active goal** reminders,
+even after compaction, restart or pause and resume.
 
-The distinction comes from committed model input, not from merely accepting or
-claiming a queued reminder. If the startup message is discarded before delivery,
-the next eligible message still says **Goal started**. A consumed introduction
-survives restart and pause/resume, while activating a new goal starts fresh.
-
-A goal message is scheduled only when **all** of the following hold:
-
-- the goal is active, and the checklist is empty or has unfinished items;
-- the session is idle (no active run);
-- no pending user, steer, or queued messages exist;
-- no other live producer registration (background delegation or plugin)
-  exists;
-- no goal reminder is already pending.
-
-The condition is rechecked when the run actually starts, so real work that
-arrives in between always wins. Because the reminder re-injects the objective
-and checklist, compaction cannot strand the goal.
+Reminders carry the objective and full requirements, even if all are checked.
+They wait until the session is idle, no real input or reminder is pending and
+other producers (such as background subagents) have finished. The engine
+rechecks these conditions at run start so real messages take priority.
 
 ## Pause, cancel, and interruption
 
@@ -124,8 +102,6 @@ own registration or pending reminder alone does not trigger one.
 This does not cancel an in-flight request, abort active delegations, or undo
 actions already emitted. The existing explicit interrupt
 (`/cancel`) remains unchanged and separate from goal lifecycle controls.
-Checklist updates still target the current session goal at actor acceptance;
-the notification does not bind an older run's updates to its former goal.
 
 ## Producers: plugins and background work
 
@@ -184,5 +160,5 @@ of a repeated attempt are the producer's own concern.
 - [Sessions](index.md) — session persistence, revert, and fork
 - [Compaction](compaction.md) — how history checkpoints interact with durable
   goal state
-- [Goal mode design spec](../specs/goal-mode.md) — the governing
-  technical specification
+- [Goal requirements](../specs/goal-requirements.md) — tool contracts, prompts and completion rules
+- [Goal mode and producers](../specs/goal-mode.md) — producer delivery and recovery

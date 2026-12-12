@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "children": [
+    {
+      "summary": {
+        "meta": {
+          "session_id": "01a267dc-6da0-7ba2-8d97-f98c4d7feefa",
+          "origin": {
+            "type": "delegated",
+            "root_session_id": "01a267dc-2a04-71c2-b15e-48ec4b843384",
+            "parent_session_id": "01a267dc-2a04-71c2-b15e-48ec4b843384",
+            "parent_run_id": "01a267dc-6d16-7400-93a4-f7873431d0fc",
+            "parent_tool_call_id": "01a267dc-6d94-74b0-b5e5-4effdaada375",
+            "invocation_id": "8f93e1bc-9ff4-79a3-7a65-06e3bf2ea601",
+            "depth": 1
+          },
+          "short_id": "worker_a77b8af9",
+          "cwd_identity": "/tmp/.tmpNA9Ww1",
+          "creation_selection": {
+            "agent": "worker",
+            "model": {
+              "model": "custom.test/group/model",
+              "variant": null
+            }
+          },
+          "runtime_revision": "sha256:593f57bbeec68d4148a0b834480b8123a6d34f426b4c69e73ed16268a45c127b",
+          "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+          "model_revision": "sha256:60e9f69c6e37a80e14e819da3d05346055cc0cd3a0df1525d42e73ad25d79946",
+          "agent_revision": "sha256:4fc9ce168292a70147f14ad872407c34a8e8287f67b5fb3aabf47086639fd125",
+          "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+          "manifest_revision": "sha256:c802984a3e496612670e56341a6ec9358402200be7fc5f89e7768961c7b0bb96",
+          "title": "Check the child",
+          "title_updated_seq": 4,
+          "last_event_seq": 30,
+          "last_activity": "2026-12-12T01:27:09.373590488Z",
+          "last_agent_activity": "2026-12-12T01:27:09.002334659Z",
+          "status": "completed",
+          "skipped_events": []
+        },
+        "usage": {
+          "input_tokens": null,
+          "input_tokens_no_cache": null,
+          "input_tokens_cache_read": null,
+          "input_tokens_cache_write": null,
+          "output_tokens": null,
+          "output_tokens_text": null,
+          "output_tokens_reasoning": null
+        },
+        "usage_rollup": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "reasoning_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "request_count": 3,
+          "cache_hit_rate": null,
+          "estimated_cost_usd": null,
+          "by_model": {
+            "custom.test/group/model": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "reasoning_tokens": 0,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "request_count": 3,
+              "cache_hit_rate": null,
+              "estimated_cost_usd": null
+            }
+          }
+        }
+      },
+      "terminal_runs": {
+        "01a267dc-6dc0-7210-b122-23c1d42a7092": "completed"
+      }
+    }
+  ]
+}

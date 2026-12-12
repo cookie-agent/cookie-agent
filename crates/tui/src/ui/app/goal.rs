@@ -1,11 +1,13 @@
 //! User-owned goal commands, persistent summary bar, and read-only details.
 
-use cookie_agent_client_state::rows::goal_bar_shows;
+use cookie_agent_client_state::activity::goal_waiting;
+use cookie_agent_client_state::rows::{goal_bar_shows, goal_elapsed, goal_status_label};
 use cookie_agent_protocol::{
     GoalLifecycleAction, GoalState, GoalStatus, SessionGoalGetParams, SessionGoalLifecycleParams,
     SessionGoalSetParams, SessionId,
 };
 use crossterm::event::{KeyCode, KeyEvent};
+use jiff::Timestamp;
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -18,6 +20,8 @@ use super::{
     App, GoalBarAction, MAX_TRANSIENT_NOTICES, Modal, RpcUpdate, paint_panel,
     truncate_with_ellipsis,
 };
+use crate::theme::Theme;
+use crate::ui::goal::{goal_progress, reason_heading, requirement_display};
 use crate::ui::slash::GoalCommand;
 use crate::ui::transcript::wrapped_line;
 
@@ -139,7 +143,7 @@ impl App {
         let status = match result {
             Ok(goal) => goal.as_ref().map_or_else(
                 || "no goal is set for this session".to_owned(),
-                |goal| format!("goal {}", status_name(goal.status)),
+                |goal| format!("goal {}", goal_status_label(goal.status)),
             ),
             Err(error) => {
                 let message = format!("goal command failed: {error}");
@@ -162,62 +166,50 @@ impl App {
 
     pub(super) fn render_goal_bar(&mut self, frame: &mut ratatui::Frame, area: Rect) {
         self.hit_map.goal_actions.clear();
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
         let Some(goal) = self
             .projected_goal()
             .filter(|goal| goal_bar_shows(goal.status))
-            .cloned()
         else {
+            self.goal_focus = None;
             return;
         };
+        if area.is_empty() {
+            return;
+        }
 
         let actions = self.allowed_goal_actions();
+        let display = self.goal_display(goal.status);
+        let elapsed = goal_elapsed(goal, Timestamp::now());
+        let progress = goal_progress(goal);
+        let controls = bar_controls(&actions, area.width, display.label(), progress, &elapsed);
+        let controls_width = controls.iter().map(|(_, label)| label.len()).sum::<usize>();
+        let details_width = usize::from(area.width).saturating_sub(controls_width);
+        let subject = match display {
+            GoalDisplay::Waiting => self.goal_wait_subject(),
+            GoalDisplay::Status(GoalStatus::Blocked) => {
+                single_line(goal.reason.as_deref().unwrap_or(&goal.objective))
+            }
+            _ => single_line(&goal.objective),
+        };
+        let mut spans = goal_summary_spans(
+            display,
+            &subject,
+            progress,
+            &elapsed,
+            details_width,
+            &self.theme,
+        );
         if self
             .goal_focus
             .is_some_and(|focused| !actions.contains(&focused))
         {
             self.goal_focus = Some(GoalBarAction::Details);
         }
-        let controls = bar_controls(&actions, area.width);
-        let controls_width = controls
-            .iter()
-            .map(|(_, label)| UnicodeWidthStr::width(*label))
-            .sum::<usize>()
-            .min(usize::from(area.width));
-        let details_width = usize::from(area.width).saturating_sub(controls_width);
-        let prefix = if area.width >= 12 && details_width >= 8 {
-            "◎ "
-        } else {
-            ""
-        };
-        // The checklist's progress follows the objective, as the web's
-        // badge counts it.
-        let done = goal.items.iter().filter(|item| item.finished).count();
-        let summary = if goal.items.is_empty() {
-            single_line(&goal.objective)
-        } else {
-            format!(
-                "{}  {done}/{}",
-                single_line(&goal.objective),
-                goal.items.len()
-            )
-        };
-        let objective_width = details_width.saturating_sub(UnicodeWidthStr::width(prefix));
-        let mut details = truncate_with_ellipsis(&summary, objective_width);
-        details.push_str(
-            &" ".repeat(objective_width.saturating_sub(UnicodeWidthStr::width(details.as_str()))),
-        );
-        let details_style = if self.goal_focus == Some(GoalBarAction::Details) {
-            self.theme.assistant().patch(self.theme.block_hover())
-        } else {
-            self.theme.assistant()
-        };
-        let mut spans = vec![
-            Span::styled(prefix, self.theme.accent()),
-            Span::styled(details, details_style),
-        ];
+        if self.goal_focus == Some(GoalBarAction::Details) {
+            for span in &mut spans {
+                span.style = span.style.patch(self.theme.block_hover());
+            }
+        }
         if details_width > 0 {
             self.hit_map.goal_actions.push((
                 Rect::new(area.x, area.y, details_width as u16, 1),
@@ -280,21 +272,11 @@ impl App {
             self.status = "no goal is set for this session".into();
             return;
         };
-        let valid = matches!(
-            (goal.status, action),
-            (
-                GoalStatus::Active,
-                GoalBarAction::Pause | GoalBarAction::Cancel
-            ) | (
-                GoalStatus::Paused,
-                GoalBarAction::Resume | GoalBarAction::Cancel
-            )
-        );
-        if !valid {
+        if !lifecycle_actions(goal.status).contains(&action) {
             self.status = format!(
                 "{} is unavailable while the goal is {}",
                 goal_action_label(action).to_ascii_lowercase(),
-                status_name(goal.status)
+                goal_status_label(goal.status)
             );
             return;
         }
@@ -488,22 +470,8 @@ impl App {
             return;
         }
         let width = frame_area.width.min(78);
-        let height = frame_area.height.min(30);
-        let area = Rect::new(
-            frame_area.x.saturating_add((frame_area.width - width) / 2),
-            frame_area
-                .y
-                .saturating_add((frame_area.height - height) / 2),
-            width,
-            height,
-        );
-        paint_panel(frame, area, &self.theme);
-        let inner = Rect::new(
-            area.x.saturating_add(1),
-            area.y.saturating_add(1),
-            area.width.saturating_sub(2),
-            area.height.saturating_sub(2),
-        );
+        let padding = if goal.is_some() && width >= 24 { 2 } else { 1 };
+        let content_width = width.saturating_sub(padding * 2);
         let (mut lines, name) = (
             Vec::new(),
             if queued.is_some() {
@@ -517,7 +485,7 @@ impl App {
         if let Some((title, body)) = &queued {
             lines.extend(wrapped_line(
                 Line::styled(title.clone(), self.theme.heading()),
-                inner.width,
+                content_width,
             ));
             lines.push(Line::default());
             match body {
@@ -525,7 +493,7 @@ impl App {
                     for line in body.split('\n') {
                         lines.extend(wrapped_line(
                             Line::styled(line.trim_end_matches('\r').to_owned(), self.theme.body()),
-                            inner.width,
+                            content_width,
                         ));
                     }
                 }
@@ -536,57 +504,41 @@ impl App {
             for line in prompt.split('\n') {
                 lines.extend(wrapped_line(
                     Line::styled(line.to_owned(), self.theme.body()),
-                    inner.width,
+                    content_width,
                 ));
             }
         }
+        let is_goal = goal.is_some();
         if let Some(goal) = goal {
-            let finished = goal.items.iter().filter(|item| item.finished).count();
-            lines = goal
-                .objective
-                .split('\n')
-                .flat_map(|line| {
-                    wrapped_line(
-                        Line::styled(
-                            line.trim_end_matches('\r').to_owned(),
-                            self.theme.assistant(),
-                        ),
-                        inner.width,
-                    )
-                })
-                .collect::<Vec<_>>();
-            lines.extend(wrapped_line(
-                Line::styled(
-                    format!(
-                        "status: {} | {finished}/{} finished | read-only",
-                        status_name(goal.status),
-                        goal.items.len()
-                    ),
-                    self.theme.internal(),
-                ),
-                inner.width,
-            ));
-            lines.push(Line::default());
-            if goal.items.is_empty() {
-                lines.push(Line::styled("Checklist is empty.", self.theme.muted()));
-            } else {
-                for (index, item) in goal.items.iter().enumerate() {
-                    let marker = if item.finished { "[x]" } else { "[ ]" };
-                    for (line_index, line) in item.description.lines().enumerate() {
-                        let text = if line_index == 0 {
-                            format!("{}. {marker} {line}", index + 1)
-                        } else {
-                            line.to_owned()
-                        };
-                        lines.extend(wrapped_line(
-                            Line::styled(text, self.theme.body()),
-                            inner.width,
-                        ));
-                    }
-                }
-            }
+            let display = self.goal_display(goal.status);
+            let waiting = (display == GoalDisplay::Waiting)
+                .then(|| format!("Waiting for: {}", self.goal_wait_subject()));
+            lines = goal_detail_lines(&goal, display, waiting, content_width, &self.theme);
         }
-        self.goal_detail.page_size = usize::from(inner.height);
+        let height = if is_goal {
+            frame_area
+                .height
+                .min(30)
+                .min(u16::try_from(lines.len().saturating_add(2)).unwrap_or(u16::MAX))
+        } else {
+            frame_area.height.min(30)
+        };
+        let area = Rect::new(
+            frame_area.x.saturating_add((frame_area.width - width) / 2),
+            frame_area
+                .y
+                .saturating_add((frame_area.height - height) / 2),
+            width,
+            height,
+        );
+        paint_panel(frame, area, &self.theme);
+        let content = Rect::new(
+            area.x.saturating_add(padding.min(area.width)),
+            area.y.saturating_add(1),
+            content_width,
+            area.height.saturating_sub(2),
+        );
+        self.goal_detail.page_size = usize::from(content.height);
         self.goal_detail.max_scroll = lines.len().saturating_sub(self.goal_detail.page_size);
         self.goal_detail.scroll = self.goal_detail.scroll.min(self.goal_detail.max_scroll);
         let visible_start = self
@@ -599,7 +551,13 @@ impl App {
             .scroll
             .saturating_add(self.goal_detail.page_size)
             .min(lines.len());
-        let title = if area.width < 42 {
+        let title = if is_goal {
+            if self.goal_detail.max_scroll > 0 {
+                format!("{name} · {visible_start}-{visible_end}/{}", lines.len())
+            } else {
+                name.to_owned()
+            }
+        } else if area.width < 42 {
             format!("{visible_start}-{visible_end}/{}", lines.len())
         } else {
             format!(
@@ -607,38 +565,43 @@ impl App {
                 lines.len()
             )
         };
+        let border_width = usize::from(area.width.saturating_sub(2));
+        let close = truncate_with_ellipsis("Enter/Esc: close", border_width);
+        let close_width = UnicodeWidthStr::width(close.as_str()) as u16;
+        let close_pad = if usize::from(close_width) + 2 <= border_width {
+            1
+        } else {
+            0
+        };
         frame.render_widget(
-            Paragraph::new(lines)
-                .scroll((self.goal_detail.scroll.min(usize::from(u16::MAX)) as u16, 0))
-                .block(
-                    crate::ui::panel_block()
-                        .border_style(self.theme.panel_border())
-                        .title(crate::ui::panel_title(Span::styled(
-                            truncate_with_ellipsis(
-                                &title,
-                                usize::from(area.width.saturating_sub(2)),
-                            ),
-                            self.theme.heading(),
-                        )))
-                        .title_bottom(crate::ui::panel_title(
-                            Line::from(Span::styled(
-                                truncate_with_ellipsis(
-                                    "Enter/Esc: close",
-                                    usize::from(area.width.saturating_sub(2)),
-                                ),
-                                self.theme.internal(),
-                            ))
-                            .right_aligned(),
-                        )),
-                ),
+            crate::ui::panel_block()
+                .border_style(self.theme.panel_border())
+                .title(crate::ui::fitted_panel_title(
+                    Line::styled(
+                        truncate_with_ellipsis(&title, border_width),
+                        self.theme.heading(),
+                    ),
+                    area.width,
+                ))
+                .title_bottom(crate::ui::fitted_panel_title(
+                    Line::styled(close, self.theme.internal()).right_aligned(),
+                    area.width,
+                )),
             area,
         );
-        let close_width = "Enter/Esc: close"
-            .len()
-            .min(usize::from(area.width.saturating_sub(2))) as u16;
+        frame.render_widget(
+            Paragraph::new(
+                lines
+                    .into_iter()
+                    .skip(self.goal_detail.scroll)
+                    .take(self.goal_detail.page_size)
+                    .collect::<Vec<_>>(),
+            ),
+            content,
+        );
         self.hit_map.goal_close = (close_width > 0).then(|| {
             Rect::new(
-                area.right().saturating_sub(1).saturating_sub(close_width),
+                area.right().saturating_sub(1 + close_pad + close_width),
                 area.bottom().saturating_sub(1),
                 close_width,
                 1,
@@ -646,8 +609,43 @@ impl App {
         });
     }
 
-    fn projected_goal(&self) -> Option<&GoalState> {
-        self.selected
+    /// Elapsed text changes on the existing wall-clock redraw hook, not on a
+    /// goal timer. A retired goal only needs this while its details are open.
+    pub(super) fn goal_clock_label(&self) -> Option<String> {
+        self.detail_goal()
+            .or_else(|| {
+                self.projected_goal()
+                    .filter(|goal| goal_bar_shows(goal.status))
+            })
+            .map(|goal| goal_elapsed(goal, Timestamp::now()))
+    }
+
+    fn goal_display(&self, status: GoalStatus) -> GoalDisplay {
+        if status == GoalStatus::Active
+            && self.selected_active_run().is_none()
+            && self
+                .selected_session_meta()
+                .and_then(goal_waiting)
+                .is_some()
+        {
+            GoalDisplay::Waiting
+        } else {
+            GoalDisplay::Status(status)
+        }
+    }
+
+    fn goal_wait_subject(&self) -> String {
+        match self.background_calls() {
+            [call] => single_line(call.display.as_deref().unwrap_or(&call.tool)),
+            _ => self
+                .selected_session_meta()
+                .and_then(goal_waiting)
+                .unwrap_or_else(|| "background work".into()),
+        }
+    }
+
+    pub(super) fn projected_goal(&self) -> Option<&GoalState> {
+        self.viewed_session()
             .filter(|_| self.watching_root_session())
             .and_then(|session_id| self.store.sessions.get(&session_id))
             .and_then(|state| state.goal.as_ref())
@@ -655,9 +653,12 @@ impl App {
 
     fn detail_goal(&self) -> Option<&GoalState> {
         let session_id = self.goal_detail.session_id?;
-        (self.modal == Modal::GoalDetail && self.selected == Some(session_id))
-            .then(|| self.projected_goal())
-            .flatten()
+        (self.modal == Modal::GoalDetail
+            && !self.goal_detail.prompt
+            && self.goal_detail.queued.is_none()
+            && self.selected == Some(session_id))
+        .then(|| self.projected_goal())
+        .flatten()
     }
 
     fn allowed_goal_actions(&self) -> Vec<GoalBarAction> {
@@ -671,11 +672,7 @@ impl App {
         {
             return actions;
         }
-        match goal.status {
-            GoalStatus::Active => actions.extend([GoalBarAction::Pause, GoalBarAction::Cancel]),
-            GoalStatus::Paused => actions.extend([GoalBarAction::Resume, GoalBarAction::Cancel]),
-            GoalStatus::Completed | GoalStatus::Cancelled => {}
-        }
+        actions.extend_from_slice(lifecycle_actions(goal.status));
         actions
     }
 
@@ -693,11 +690,12 @@ impl App {
         }
     }
 
-    pub(super) fn notify_goal_completed(
+    pub(super) fn notify_goal_outcome(
         &mut self,
         session_id: SessionId,
         goal_id: cookie_agent_protocol::GoalId,
         revision: u64,
+        status: GoalStatus,
     ) {
         if let Some(goal) = self
             .store
@@ -705,12 +703,15 @@ impl App {
             .get(&session_id)
             .and_then(|state| state.goal.as_ref())
             .filter(|goal| {
-                goal.status == GoalStatus::Completed
-                    && goal.goal_id == goal_id
-                    && goal.revision == revision
+                goal.status == status && goal.goal_id == goal_id && goal.revision == revision
             })
         {
-            let notice = format!("Goal completed: {}", goal.objective);
+            let subject = goal.reason.as_deref().unwrap_or(&goal.objective);
+            let notice = format!(
+                "Goal {}: {}",
+                goal_status_label(status),
+                single_line(subject)
+            );
             if self.selected == Some(session_id) {
                 self.status = notice;
             } else {
@@ -720,12 +721,53 @@ impl App {
     }
 }
 
-fn status_name(status: GoalStatus) -> &'static str {
+fn lifecycle_actions(status: GoalStatus) -> &'static [GoalBarAction] {
+    use GoalBarAction::{Cancel, Pause, Resume};
     match status {
-        GoalStatus::Active => "active",
-        GoalStatus::Paused => "paused",
-        GoalStatus::Completed => "completed",
-        GoalStatus::Cancelled => "cancelled",
+        GoalStatus::Active => &[Pause, Cancel],
+        GoalStatus::Paused | GoalStatus::Blocked => &[Resume, Cancel],
+        GoalStatus::Completed | GoalStatus::Cancelled => &[],
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GoalDisplay {
+    Status(GoalStatus),
+    Waiting,
+}
+
+impl GoalDisplay {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Status(GoalStatus::Active) => "Active",
+            Self::Status(GoalStatus::Paused) => "Paused",
+            Self::Status(GoalStatus::Blocked) => "Blocked",
+            Self::Status(GoalStatus::Completed) => "Completed",
+            Self::Status(GoalStatus::Cancelled) => "Cancelled",
+            Self::Waiting => "Waiting",
+        }
+    }
+
+    fn mark(self) -> &'static str {
+        match self {
+            Self::Status(GoalStatus::Active) => "◎ ",
+            Self::Status(GoalStatus::Paused) => "Ⅱ ",
+            Self::Status(GoalStatus::Blocked) => "! ",
+            Self::Status(GoalStatus::Completed) => "✓ ",
+            Self::Status(GoalStatus::Cancelled) => "× ",
+            Self::Waiting => "◷ ",
+        }
+    }
+
+    fn style(self, theme: &Theme) -> Style {
+        match self {
+            Self::Status(GoalStatus::Active) => theme.accent(),
+            Self::Status(GoalStatus::Paused | GoalStatus::Cancelled) => theme.internal(),
+            Self::Status(GoalStatus::Blocked) => theme.warning(),
+            Self::Status(GoalStatus::Completed) => theme.tool_success(),
+            Self::Waiting => theme.link(),
+        }
+        .add_modifier(ratatui::style::Modifier::BOLD)
     }
 }
 
@@ -750,49 +792,199 @@ fn action_style(theme: &crate::theme::Theme, focused: bool) -> Style {
     }
 }
 
-fn bar_controls(actions: &[GoalBarAction], width: u16) -> Vec<(GoalBarAction, &'static str)> {
-    let lifecycle = actions
-        .iter()
-        .copied()
-        .filter(|action| *action != GoalBarAction::Details)
-        .collect::<Vec<_>>();
-    if lifecycle.is_empty() {
-        return Vec::new();
-    }
-    let full = lifecycle
-        .iter()
-        .map(|action| {
-            let label = match action {
-                GoalBarAction::Pause => " [Pause]",
-                GoalBarAction::Resume => " [Resume]",
-                GoalBarAction::Cancel => " [Cancel]",
-                GoalBarAction::Details => unreachable!(),
-            };
-            (*action, label)
-        })
-        .collect::<Vec<_>>();
-    let full_width = full
-        .iter()
-        .map(|(_, label)| UnicodeWidthStr::width(*label))
-        .sum::<usize>();
-    if usize::from(width) >= full_width.saturating_add(8) {
-        return full;
-    }
-    if width >= 7 {
-        return lifecycle
-            .into_iter()
-            .map(|action| {
+/// Try full controls only with room for a useful subject. At narrower widths
+/// trade labels for shortcuts, and finally keep just status and controls.
+fn bar_controls(
+    actions: &[GoalBarAction],
+    width: u16,
+    status: &str,
+    progress: Option<(usize, usize)>,
+    elapsed: &str,
+) -> Vec<(GoalBarAction, &'static str)> {
+    let width = usize::from(width);
+    let controls = |labels: [&'static str; 3]| {
+        actions
+            .iter()
+            .filter_map(|action| {
                 let label = match action {
-                    GoalBarAction::Pause => " ||",
-                    GoalBarAction::Resume => " >",
-                    GoalBarAction::Cancel => " x",
-                    GoalBarAction::Details => unreachable!(),
+                    GoalBarAction::Pause => labels[0],
+                    GoalBarAction::Resume => labels[1],
+                    GoalBarAction::Cancel => labels[2],
+                    GoalBarAction::Details => return None,
                 };
-                (action, label)
+                Some((*action, label))
             })
-            .collect();
+            .collect::<Vec<_>>()
+    };
+    let compact_meta = goal_bar_metadata(progress, elapsed, false);
+    [
+        (
+            [" [Pause]", " [Resume]", " [Cancel]"],
+            status.len() + UnicodeWidthStr::width(compact_meta.as_str()) + 12,
+        ),
+        ([" [P]", " [R]", " [C]"], status.len() + 4),
+        ([" P", " R", " C"], status.len()),
+        (["P", "R", "C"], status.len()),
+        // At the physical minimum there is not room for the whole status.
+        (["P", "R", "C"], 1),
+    ]
+    .into_iter()
+    .find_map(|(labels, reserve)| {
+        let controls = controls(labels);
+        (width >= reserve + controls.iter().map(|(_, label)| label.len()).sum::<usize>())
+            .then_some(controls)
+    })
+    .unwrap_or_default()
+}
+
+fn goal_bar_metadata(progress: Option<(usize, usize)>, elapsed: &str, full: bool) -> String {
+    match progress {
+        Some((met, total)) if full => format!("  {met}/{total} met · {elapsed}"),
+        Some((met, total)) => format!(" {met}/{total}·{elapsed}"),
+        None => format!("  {elapsed}"),
     }
-    Vec::new()
+}
+
+fn goal_summary_spans(
+    display: GoalDisplay,
+    subject: &str,
+    progress: Option<(usize, usize)>,
+    elapsed: &str,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Span<'static>> {
+    let label = display.label();
+    let label_width = label.len();
+    let available = width.saturating_sub(label_width);
+    let full = goal_bar_metadata(progress, elapsed, true);
+    let compact = goal_bar_metadata(progress, elapsed, false);
+    let time_only = goal_bar_metadata(None, elapsed, false);
+    let subject_width = UnicodeWidthStr::width(subject);
+    let subject_reserve = 1 + subject_width.min(8);
+    let meta = if UnicodeWidthStr::width(full.as_str()) + subject_reserve <= available {
+        Some(full)
+    } else {
+        [compact, time_only]
+            .into_iter()
+            .find(|meta| UnicodeWidthStr::width(meta.as_str()) <= available)
+    };
+    let meta_width = meta
+        .as_ref()
+        .map_or(0, |meta| UnicodeWidthStr::width(meta.as_str()));
+    let mut subject_room = available - meta_width;
+    let mark = display.mark();
+    let mark_width = UnicodeWidthStr::width(mark);
+    let badge = if subject_room >= mark_width + subject_reserve {
+        subject_room -= mark_width;
+        format!("{mark}{label}")
+    } else if width < label_width {
+        label[..width].to_owned()
+    } else {
+        label.to_owned()
+    };
+    let mut text = if subject_room > 1 {
+        format!(" {}", truncate_with_ellipsis(subject, subject_room - 1))
+    } else {
+        String::new()
+    };
+    text.push_str(&" ".repeat(subject_room.saturating_sub(UnicodeWidthStr::width(text.as_str()))));
+    vec![
+        Span::styled(badge, display.style(theme)),
+        Span::styled(text, theme.assistant()),
+        Span::styled(meta.unwrap_or_default(), theme.internal()),
+    ]
+}
+
+fn goal_detail_lines(
+    goal: &GoalState,
+    display: GoalDisplay,
+    waiting: Option<String>,
+    width: u16,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = wrapped_line(
+        Line::from(vec![
+            Span::styled(
+                format!("{}{}", display.mark(), display.label()),
+                display.style(theme),
+            ),
+            Span::styled(
+                format!(" · {} elapsed", goal_elapsed(goal, Timestamp::now())),
+                theme.internal(),
+            ),
+        ]),
+        width,
+    );
+    lines.extend(wrapped_text(&goal.objective, width, theme.heading()));
+    if let Some(waiting) = waiting {
+        lines.push(Line::default());
+        lines.extend(wrapped_text(&waiting, width, display.style(theme)));
+    }
+    if let Some(reason) = goal.reason.as_deref() {
+        lines.push(Line::default());
+        lines.extend(wrapped_text(reason_heading(goal), width, theme.heading()));
+        lines.extend(wrapped_text(reason, width, theme.body()));
+    }
+    lines.push(Line::default());
+    if let Some((met, total)) = goal_progress(goal) {
+        lines.extend(wrapped_line(
+            Line::from(vec![
+                Span::styled("Requirements", theme.heading()),
+                Span::styled(format!(" · {met} of {total} met"), theme.internal()),
+            ]),
+            width,
+        ));
+        for item in &goal.requirements {
+            let (marker, label, status_style) = requirement_display(item.status, theme);
+            if width < 8 {
+                lines.extend(wrapped_text(
+                    &format!("{marker} {}", item.description),
+                    width,
+                    theme.body(),
+                ));
+                continue;
+            }
+            let mut description =
+                wrapped_text(&item.description, width - 4, theme.body()).peekable();
+            let mut first = true;
+            while let Some(text) = description.next() {
+                let mut row = Line::from(vec![if first {
+                    Span::styled(format!("{marker} "), status_style)
+                } else {
+                    Span::raw("    ")
+                }]);
+                row.spans.extend(text.spans);
+                if first
+                    && description.peek().is_none()
+                    && row.width() + 2 + label.len() <= usize::from(width)
+                {
+                    row.spans.push(Span::raw(
+                        " ".repeat(usize::from(width) - row.width() - label.len()),
+                    ));
+                    row.spans.push(Span::styled(label, status_style));
+                }
+                lines.push(row);
+                first = false;
+            }
+        }
+    } else {
+        let empty = if goal_bar_shows(goal.status) {
+            "No requirements yet"
+        } else {
+            "No requirements"
+        };
+        lines.extend(wrapped_text(empty, width, theme.muted()));
+    }
+    lines
+}
+
+fn wrapped_text(value: &str, width: u16, style: Style) -> impl Iterator<Item = Line<'static>> + '_ {
+    value.split('\n').flat_map(move |text| {
+        wrapped_line(
+            Line::styled(text.trim_end_matches('\r').to_owned(), style),
+            width,
+        )
+    })
 }
 
 #[cfg(test)]

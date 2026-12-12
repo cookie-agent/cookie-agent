@@ -20,9 +20,9 @@
                 const frame = JSON.parse(event.data);
                 const method = this.catalogCalls.get(frame.id);
                 this.catalogCalls.delete(frame.id);
-                if (method === "handshake" && frame.result && window.catalogOldDaemon) {
+                if (method === "handshake" && frame.result && window.catalogPeerVersion) {
                     event.stopImmediatePropagation();
-                    frame.result.protocol_version = "3.6.0";
+                    frame.result.protocol_version = window.catalogPeerVersion;
                     deliver(this, frame);
                 }
                 if (method === "catalog.get" && frame.result) {

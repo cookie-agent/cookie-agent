@@ -2867,6 +2867,8 @@ fn an_active_goal_is_what_the_session_waits_on() {
     let lifecycle = |status, revision| EventPayload::GoalLifecycleChanged {
         goal_id,
         status,
+        requirements: None,
+        reason: None,
         revision,
         selection: None,
     };
@@ -2874,6 +2876,8 @@ fn an_active_goal_is_what_the_session_waits_on() {
     append(EventPayload::GoalActivated {
         goal_id,
         objective: "ship it".into(),
+        requirements: vec![],
+        introduced: false,
         revision: 1,
         selection: None,
     });
@@ -2902,9 +2906,9 @@ fn an_active_goal_is_what_the_session_waits_on() {
     // A checklist revision keeps the goal active.
     append(EventPayload::GoalChecklistRevised {
         goal_id,
-        items: vec![cookie_agent_protocol::GoalItem {
+        requirements: vec![cookie_agent_protocol::GoalItem {
             description: "write it".into(),
-            finished: false,
+            status: cookie_agent_protocol::GoalRequirementStatus::Pending,
         }],
         revision: 2,
     });
@@ -2975,6 +2979,8 @@ fn live_waits_join_the_goal_in_announcements_but_never_the_cache() {
             EventPayload::GoalActivated {
                 goal_id: cookie_agent_protocol::GoalId::new_v7(),
                 objective: "ship it".into(),
+                requirements: vec![],
+                introduced: false,
                 revision: 1,
                 selection: None,
             },

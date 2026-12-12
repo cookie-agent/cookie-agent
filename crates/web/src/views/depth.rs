@@ -1,6 +1,5 @@
-//! The session-depth parts of the page: the goal and
-//! background bars, the draft's files and the ways to attach them, and the
-//! goal, background, skills, permissions, and message sheets.
+//! The draft's files and the ways to attach them, and the background,
+//! skills, permissions, and message sheets.
 
 use std::time::Duration;
 
@@ -14,9 +13,9 @@ use cookie_agent_client_state::{
 use leptos::{ev, prelude::*};
 
 use super::{
-    BUTTON, EFFECTS, GoalCommand, ICON_BUTTON, NOTE, PRIMARY, PermissionEffect,
-    PermissionRuleSource, ROW, action_label, built_on, effect_label, empty_state, goal_actions,
-    loading, permission_actions, permission_rows, source_label, status_name,
+    BUTTON, EFFECTS, ICON_BUTTON, NOTE, PRIMARY, PermissionEffect, PermissionRuleSource, ROW,
+    built_on, effect_label, empty_state, loading, permission_actions, permission_rows,
+    source_label,
 };
 use crate::{
     attach::{accept_attribute, accepts_images, camera_accept_attribute},
@@ -377,99 +376,6 @@ pub fn deferred_prompt_sheet(workspace: Workspace) -> impl IntoView {
                 }
                 .into_any(),
                 None => view! { <p class=NOTE>"Nothing is deferred in this session."</p> }.into_any(),
-            }
-        },
-    )
-}
-
-pub fn goal_sheet(workspace: Workspace) -> impl IntoView {
-    built_on(
-        move || (workspace.goal(), workspace.writable()),
-        move || {
-            let goal = workspace.goal();
-            let current = match &goal {
-                Some(goal) => {
-                    let items = goal
-                        .items
-                        .iter()
-                        .map(|item| {
-                            view! {
-                                <li class="flex items-start gap-2">
-                                    <Glyph
-                                        icon=if item.finished { icondata::LuSquareCheck } else { icondata::LuSquare }
-                                        class="mt-0.5"
-                                    />
-                                    <span class="sr-only">{if item.finished { "finished: " } else { "open: " }}</span>
-                                    <span>{item.description.clone()}</span>
-                                </li>
-                            }
-                        })
-                        .collect_view();
-                    view! {
-                        <p class="flex items-center gap-2 text-sm font-bold">
-                            <Glyph icon=icondata::LuTarget class="text-accent" />
-                            {format!("Goal ({})", status_name(goal.status))}
-                        </p>
-                        <p id="goal-objective" class="text-sm whitespace-pre-wrap">{goal.objective.clone()}</p>
-                        <ul class="flex list-none flex-col gap-1 text-xs">{items}</ul>
-                    }
-                        .into_any()
-                }
-                None => empty_state(icondata::LuTarget, "No goal is set.").into_any(),
-            };
-            let controls = goal.map(|goal| {
-                goal_actions(goal.status, !workspace.writable())
-                    .iter()
-                    .map(|action| {
-                        let action = *action;
-                        view! {
-                            <button
-                                type="button"
-                                class=BUTTON
-                                data-goal-action=action_label(action).to_lowercase()
-                                on:click=move |_| workspace.goal_command(GoalCommand::Lifecycle(action))
-                            >
-                                {action_label(action)}
-                            </button>
-                        }
-                    })
-                    .collect_view()
-            });
-            view! {
-                {current}
-                <div class="flex flex-wrap gap-2">{controls}</div>
-                <Show when=move || workspace.viewing_root() && workspace.writable()>
-                    <label class="mt-3 flex flex-col gap-1 text-sm">
-                        <span>"New objective"</span>
-                        <textarea
-                            id="goal-input"
-                            rows="3"
-                            class=FIELD
-                            prop:value=move || workspace.goal_draft.get()
-                            on:input=move |event| workspace.goal_draft.set(event_target_value(&event))
-                        ></textarea>
-                    </label>
-                    <button
-                        type="button"
-                        id="goal-set"
-                        class=PRIMARY
-                        on:click=move |_| {
-                            let objective = workspace.goal_draft.get_untracked();
-                            if objective.trim().is_empty() {
-                                workspace.status.set("goal objective must not be empty".into());
-                                return;
-                            }
-                            workspace.goal_draft.set(String::new());
-                            workspace.panel.set(None);
-                            workspace.goal_command(GoalCommand::Objective(objective.trim().to_owned()));
-                        }
-                    >
-                        "Set the goal"
-                    </button>
-                </Show>
-                <Show when=move || !workspace.viewing_root()>
-                    <p class=NOTE>"Goals belong to root sessions."</p>
-                </Show>
             }
         },
     )
@@ -839,8 +745,7 @@ fn permission_row(
 pub fn permissions_sheet(workspace: Workspace) -> impl IntoView {
     let form = RuleForm::new();
     let suggestions = RwSignal::new(false);
-    let has_suggestions =
-        move || workspace.supports_permission_suggestions.get() && !workspace.permissions_draft();
+    let has_suggestions = move || !workspace.permissions_draft();
     let show_suggestions = move || has_suggestions() && suggestions.get();
     let table = move || match workspace.permissions.get() {
         None => loading("Reading permissions…").into_any(),

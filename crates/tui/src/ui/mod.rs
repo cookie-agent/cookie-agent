@@ -2,6 +2,7 @@
 
 mod app;
 mod events;
+mod goal;
 mod input;
 mod management;
 mod open_link;

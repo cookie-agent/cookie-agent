@@ -3672,15 +3672,18 @@
     "GoalItem": {
       "properties": {
         "description": {
+          "description": "A condition that must hold for the goal to be achieved.",
+          "pattern": "\\S",
           "type": "string"
         },
-        "finished": {
-          "type": "boolean"
+        "status": {
+          "$ref": "#/$defs/GoalRequirementStatus",
+          "description": "Pending: not being worked on yet. In progress: being worked on or verified. Completed: verified to hold."
         }
       },
       "required": [
         "description",
-        "finished"
+        "status"
       ],
       "type": "object"
     },
@@ -3715,11 +3718,22 @@
       ],
       "type": "string"
     },
+    "GoalRequirementStatus": {
+      "description": "An unknown reader value is unmet and cannot count toward completion.",
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed"
+      ],
+      "type": "string",
+      "x-open": true
+    },
     "GoalStatus": {
       "description": "A value this build does not know reads as `cancelled`: a cancelled goal,\nwhich allows no lifecycle change.",
       "enum": [
         "active",
         "paused",
+        "blocked",
         "completed",
         "cancelled"
       ],
@@ -8899,8 +8913,18 @@
           "format": "uuid",
           "type": "string"
         },
+        "introduced": {
+          "description": "The goal was introduced in the `goal_create` result, not by a reminder.",
+          "type": "boolean"
+        },
         "objective": {
           "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/GoalItem"
+          },
+          "type": "array"
         },
         "revision": {
           "format": "uint64",
@@ -8926,6 +8950,8 @@
         "type",
         "goal_id",
         "objective",
+        "requirements",
+        "introduced",
         "revision"
       ],
       "type": "object"
@@ -8936,7 +8962,7 @@
           "format": "uuid",
           "type": "string"
         },
-        "items": {
+        "requirements": {
           "items": {
             "$ref": "#/$defs/GoalItem"
           },
@@ -8955,7 +8981,7 @@
       "required": [
         "type",
         "goal_id",
-        "items",
+        "requirements",
         "revision"
       ],
       "type": "object"
@@ -8965,6 +8991,23 @@
         "goal_id": {
           "format": "uuid",
           "type": "string"
+        },
+        "reason": {
+          "description": "Completion evidence, blocker explanation, or blocker context on resume.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requirements": {
+          "description": "The full replacement, committed atomically with the status.",
+          "items": {
+            "$ref": "#/$defs/GoalItem"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "revision": {
           "format": "uint64",

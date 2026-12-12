@@ -263,3 +263,121 @@ async fn deleting_a_child_forgets_the_report_on_its_way() {
     engine.forget_push_state(&std::collections::HashSet::from([other]));
     assert!(!wakes(other));
 }
+
+/// A live turn finishes one goal and a user starts a different one before
+/// the turn returns. Only a fresh read lets that turn act on the replacement.
+#[tokio::test]
+async fn goal_blocked_notifies_once_and_stale_work_cannot_block_a_replacement() {
+    use cookie_agent_protocol::{
+        GoalItem, GoalRequirementStatus, GoalSetParams, GoalUpdateParams, GoalUpdateStatus,
+        SessionGoalSetParams,
+    };
+    let (endpoint, responses, _captured) = scripted_channel_server(1).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let engine = &fixture.engine;
+    let mut signals = engine.subscribe_push_signals();
+    let session = engine.create_session(selection.clone()).unwrap().session_id;
+    let origin = EventOrigin::new("client:test").unwrap();
+    let run = engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session,
+                client_run_id: ClientRunId::new("two-goals").unwrap(),
+                selection,
+                content: "finish one".into(),
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap()
+        .run_id;
+    engine
+        .goal_set_for_run(
+            session,
+            run,
+            GoalSetParams {
+                objective: "Check the old release".into(),
+                requirements: None,
+            },
+        )
+        .await
+        .unwrap();
+    let first = engine.goal_binding_for_run(session, run).unwrap();
+    engine
+        .goal_update_for_run(
+            session,
+            run,
+            first,
+            GoalUpdateParams {
+                requirements: Some(vec![GoalItem {
+                    description: "Published".into(),
+                    status: GoalRequirementStatus::Completed,
+                }]),
+                status: Some(GoalUpdateStatus::Completed),
+                reason: Some("Release is live".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let next = engine
+        .set_session_goal(
+            SessionGoalSetParams {
+                session,
+                objective: "Publish the next release".into(),
+                selection: None,
+            },
+            origin,
+        )
+        .await
+        .unwrap()
+        .goal;
+    let block = GoalUpdateParams {
+        requirements: None,
+        status: Some(GoalUpdateStatus::Blocked),
+        reason: Some("Need new access".into()),
+    };
+    for _ in 0..2 {
+        let err = engine
+            .goal_update_for_run(session, run, first, block.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err,crate::EngineError::Goal(message) if message.contains("goal_read")));
+        assert_eq!(
+            engine.goal_get(session).await.unwrap().goal.as_ref(),
+            Some(&next)
+        );
+    }
+    assert_eq!(
+        engine.goal_get_for_run(session, run).await.unwrap().goal,
+        Some(next)
+    );
+    // A read in the same tool batch must not retroactively authorize
+    // an update that was already prepared against the old goal.
+    assert!(
+        engine
+            .goal_update_for_run(session, run, first, block.clone())
+            .await
+            .is_err()
+    );
+    let current = engine.goal_binding_for_run(session, run).unwrap();
+    engine
+        .goal_update_for_run(session, run, current, block)
+        .await
+        .unwrap();
+    let PushSignal::NeedsYou(signal) = next_signal(&mut signals).await else {
+        panic!("missing blocker notification")
+    };
+    assert_eq!(signal.root, session);
+    assert!(matches!(signal.item,NeedsYouItem::GoalBlocked {reason} if reason=="Need new access"));
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "finish one",
+            scripted_text_body("Waiting for access."),
+        ))
+        .unwrap();
+    wait_for_run_inactive(engine, run).await;
+    no_signal(&mut signals).await;
+    end_run(engine, session, completed("other work"));
+    assert_eq!(settled_root(&mut signals).await.0, session);
+}

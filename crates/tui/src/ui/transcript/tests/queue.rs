@@ -3,7 +3,8 @@ use std::time::Duration;
 use crate::ui::transcript::*;
 
 use cookie_agent_protocol::{
-    AttemptId, EventPayload, GoalId, ProducerMessageId, RunId, SessionId, ToolCallId,
+    AttemptId, EventPayload, GoalId, GoalRequirementStatus, ProducerMessageId, RunId, SessionId,
+    ToolCallId,
 };
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -291,9 +292,8 @@ async fn goal_reminders_show_their_description_in_the_transcript() {
         app.store.sessions.get_mut(&session).unwrap().goal = Some(GoalState {
             goal_id,
             objective: "finish the parser".into(),
-            status: GoalStatus::Active,
-            items: Vec::new(),
             revision: 1,
+            ..test_goal(GoalStatus::Active, Vec::new())
         });
         let mut accepted = producer_accepted(
             session,
@@ -1234,7 +1234,10 @@ async fn goal_bar_opens_details_by_mouse_and_keyboard_without_touching_draft() {
     let (mut app, session, _) = app_with_active_run().await;
     app.store.sessions.get_mut(&session).unwrap().goal = Some(test_goal(
         GoalStatus::Active,
-        vec![goal_item("Verify the persistent goal bar", false)],
+        vec![goal_item(
+            "Verify the persistent goal bar",
+            GoalRequirementStatus::Pending,
+        )],
     ));
     app.input.set_buffer("draft remains intact".into());
     rendered_frame(&mut app, 80, 24);
@@ -1279,7 +1282,10 @@ async fn goal_bar_and_waiting_queue_coexist_without_blank_rows_when_hidden() {
     let (mut app, session, run) = app_with_active_run().await;
     let goal = test_goal(
         GoalStatus::Paused,
-        vec![goal_item("Queued verification", false)],
+        vec![goal_item(
+            "Queued verification",
+            GoalRequirementStatus::Pending,
+        )],
     );
     app.store.sessions.get_mut(&session).unwrap().goal = Some(goal);
     let _ = run;
@@ -1311,20 +1317,18 @@ async fn goal_bar_and_waiting_queue_coexist_without_blank_rows_when_hidden() {
         if width >= 40 {
             assert!(frame.contains("waiting user message"), "{frame}");
             assert!(frame.contains("USER DRAFT"), "{frame}");
-            assert!(frame.contains("Resume"), "{frame}");
-            assert!(frame.contains("Cancel"), "{frame}");
-        }
-        if width == 80 {
-            // The goal and its actions share one row.
-            let goal_row = app.hit_map.goal_actions[0].0.y;
-            let bar = rendered_row(&mut app, width, height, goal_row);
-            for part in [
-                "Ship transcript rendering without regressions",
-                "Resume",
-                "Cancel",
-            ] {
-                assert!(bar.contains(part), "{bar}");
-            }
+            assert_eq!(
+                app.hit_map
+                    .goal_actions
+                    .iter()
+                    .map(|(_, action)| *action)
+                    .collect::<Vec<_>>(),
+                [
+                    GoalBarAction::Details,
+                    GoalBarAction::Resume,
+                    GoalBarAction::Cancel
+                ],
+            );
         }
     }
     app.store.sessions.get_mut(&session).unwrap().goal = None;

@@ -28,26 +28,42 @@ pub(super) fn goal_activation_layout(
 }
 
 pub(super) fn goal_layout(goal: &GoalState, width: u16, theme: &Theme) -> Vec<Line<'static>> {
-    let finished = goal.items.iter().filter(|item| item.finished).count();
-    let mut body = vec![
-        Line::styled(goal.objective.clone(), theme.assistant()),
-        Line::styled(
-            format!(
-                "status: {} · {finished}/{} finished",
-                goal_status_label(goal.status),
-                goal.items.len()
-            ),
-            theme.internal(),
-        ),
-    ];
-    if goal.items.is_empty() {
-        body.push(Line::styled("checklist: empty", theme.muted()));
-    } else {
-        body.extend(goal.items.iter().map(|item| {
-            let marker = if item.finished { "[x]" } else { "[ ]" };
-            Line::styled(format!("{marker} {}", item.description), theme.internal())
-        }));
+    use crate::ui::goal::{goal_progress, reason_heading, requirement_display};
+
+    let mut status = format!("status: {}", goal_status_label(goal.status));
+    if let Some((met, total)) = goal_progress(goal) {
+        status.push_str(&format!(" · {met}/{total} met"));
     }
+    let mut body = goal
+        .objective
+        .lines()
+        .map(|line| Line::styled(line.to_owned(), theme.assistant()))
+        .collect::<Vec<_>>();
+    body.push(Line::styled(status, theme.internal()));
+    if let Some(reason) = goal.reason.as_deref() {
+        body.push(Line::styled(reason_heading(goal), theme.heading()));
+        body.extend(
+            reason
+                .lines()
+                .map(|line| Line::styled(line.to_owned(), theme.body())),
+        );
+    }
+    body.extend(goal.requirements.iter().flat_map(|item| {
+        let (marker, _, style) = requirement_display(item.status, theme);
+        item.description
+            .lines()
+            .enumerate()
+            .map(move |(index, line)| {
+                Line::from(vec![
+                    if index == 0 {
+                        Span::styled(marker, style)
+                    } else {
+                        Span::raw("   ")
+                    },
+                    Span::styled(format!(" {line}"), theme.body()),
+                ])
+            })
+    }));
     role_block(Role::Goal, body, width, theme)
 }
 

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
 
 use cookie_agent_protocol::{
-    EventPayload, GoalId, GoalItem, GoalReminderIdentity, GoalStatus, ModelFinishReason,
-    PersistedModelTurn, ProducerDeliveryMode, ProducerIdempotencyKey, ProducerMessageId,
-    ProducerOwner, RunId, SessionId, StoredEvent, Usage,
+    EventPayload, GoalId, GoalItem, GoalReminderIdentity, GoalRequirementStatus, GoalStatus,
+    ModelFinishReason, PersistedModelTurn, ProducerDeliveryMode, ProducerIdempotencyKey,
+    ProducerMessageId, ProducerOwner, RunId, SessionId, StoredEvent, Usage,
 };
 
 use super::GoalProducerProjection;
@@ -51,7 +51,7 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
     let replacement = GoalId::new_v7();
     let item = GoalItem {
         description: "Verify tests".into(),
-        finished: true,
+        status: GoalRequirementStatus::Completed,
     };
     let events = vec![
         event(
@@ -60,6 +60,8 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             EventPayload::GoalActivated {
                 goal_id: first,
                 objective: "Ship".into(),
+                requirements: vec![],
+                introduced: false,
                 revision: 0,
                 selection: None,
             },
@@ -70,6 +72,8 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             EventPayload::GoalActivated {
                 goal_id: replacement,
                 objective: "Too soon".into(),
+                requirements: vec![],
+                introduced: false,
                 revision: 0,
                 selection: None,
             },
@@ -79,9 +83,9 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             None,
             EventPayload::GoalChecklistRevised {
                 goal_id: first,
-                items: vec![GoalItem {
+                requirements: vec![GoalItem {
                     description: "   ".into(),
-                    finished: false,
+                    status: GoalRequirementStatus::Pending,
                 }],
                 revision: 1,
             },
@@ -91,7 +95,7 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             None,
             EventPayload::GoalChecklistRevised {
                 goal_id: first,
-                items: vec![item.clone(), item],
+                requirements: vec![item.clone(), item],
                 revision: 1,
             },
         ),
@@ -101,6 +105,8 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             EventPayload::GoalLifecycleChanged {
                 goal_id: first,
                 status: GoalStatus::Completed,
+                requirements: None,
+                reason: None,
                 revision: 2,
                 selection: None,
             },
@@ -110,7 +116,7 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             None,
             EventPayload::GoalChecklistRevised {
                 goal_id: first,
-                items: vec![],
+                requirements: vec![],
                 revision: 3,
             },
         ),
@@ -120,6 +126,8 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             EventPayload::GoalActivated {
                 goal_id: replacement,
                 objective: "Next".into(),
+                requirements: vec![],
+                introduced: false,
                 revision: 0,
                 selection: None,
             },
@@ -138,6 +146,184 @@ fn goal_replay_quarantines_invalid_events_without_mutating_state() {
             .map(|entry| entry.0)
             .collect::<Vec<_>>(),
         vec![2, 3, 6]
+    );
+}
+
+#[test]
+fn goal_lifecycle_replays_atomic_updates_and_durable_tool_introduction() {
+    let goal_id = GoalId::new_v7();
+    let next = GoalId::new_v7();
+    let requirement = |status| GoalItem {
+        description: "Verify tests".into(),
+        status,
+    };
+    let activate = |seq, goal_id, introduced| {
+        event(
+            seq,
+            None,
+            EventPayload::GoalActivated {
+                goal_id,
+                objective: "Ship".into(),
+                requirements: vec![requirement(GoalRequirementStatus::InProgress)],
+                introduced,
+                revision: 0,
+                selection: None,
+            },
+        )
+    };
+    let transition = |seq, status, revision, requirements, reason: Option<&str>| {
+        event(
+            seq,
+            None,
+            EventPayload::GoalLifecycleChanged {
+                goal_id,
+                status,
+                revision,
+                requirements,
+                reason: reason.map(str::to_owned),
+                selection: None,
+            },
+        )
+    };
+    let complete = vec![requirement(GoalRequirementStatus::Completed)];
+    let blocker = "Need access to CI";
+    let events = [
+        activate(1, goal_id, true),
+        transition(
+            2,
+            GoalStatus::Completed,
+            1,
+            Some(vec![requirement(GoalRequirementStatus::Unknown)]),
+            Some("Not evidence yet"),
+        ),
+        transition(
+            3,
+            GoalStatus::Blocked,
+            1,
+            Some(complete.clone()),
+            Some(blocker),
+        ),
+        event(
+            4,
+            None,
+            EventPayload::GoalChecklistRevised {
+                goal_id,
+                requirements: vec![requirement(GoalRequirementStatus::Pending)],
+                revision: 2,
+            },
+        ),
+        transition(5, GoalStatus::Active, 2, None, Some(blocker)),
+        event(
+            6,
+            None,
+            EventPayload::GoalChecklistRevised {
+                goal_id,
+                requirements: complete,
+                revision: 3,
+            },
+        ),
+        transition(
+            7,
+            GoalStatus::Blocked,
+            4,
+            None,
+            Some("Waiting for release approval"),
+        ),
+        transition(8, GoalStatus::Cancelled, 5, None, None),
+        activate(9, next, false),
+        event(
+            10,
+            None,
+            EventPayload::GoalLifecycleChanged {
+                goal_id: next,
+                status: GoalStatus::Completed,
+                revision: 1,
+                requirements: Some(vec![requirement(GoalRequirementStatus::Completed)]),
+                reason: Some("Test suite passed".into()),
+                selection: None,
+            },
+        ),
+    ];
+    let mut incremental = super::GoalProducerFold::default();
+    for (index, record) in events.iter().enumerate() {
+        incremental.observe(record);
+        let whole = GoalProducerProjection::from_events(&events[..=index]);
+        assert!(incremental.projection().agrees_with_whole(&whole));
+        assert_eq!(
+            whole.next_reminder_kind(goal_id),
+            cookie_agent_protocol::GoalReminderKind::Continuation
+        );
+        let goal = whole.goal.unwrap();
+        match record.seq {
+            2 => {
+                assert_eq!(goal.status, GoalStatus::Active);
+                assert_eq!(goal.updated_at, events[0].timestamp);
+                assert_eq!(goal.revision, 0);
+                assert_eq!(
+                    goal.requirements[0].status,
+                    GoalRequirementStatus::InProgress
+                );
+                assert_eq!(goal.reason, None);
+            }
+            3 | 4 => {
+                assert!(incremental.goal_is_open());
+                assert_eq!(goal.status, GoalStatus::Blocked);
+                assert_eq!(goal.updated_at, events[2].timestamp);
+                assert_eq!(goal.revision, 1);
+                assert_eq!(
+                    goal.requirements[0].status,
+                    GoalRequirementStatus::Completed
+                );
+                assert_eq!(goal.reason.as_deref(), Some(blocker));
+            }
+            5 => {
+                assert_eq!(goal.status, GoalStatus::Active);
+                assert_eq!(goal.updated_at, record.timestamp);
+                assert_eq!(goal.started_at, events[0].timestamp);
+                assert_eq!(goal.reason.as_deref(), Some(blocker));
+                assert_eq!(
+                    goal.requirements[0].status,
+                    GoalRequirementStatus::Completed
+                );
+            }
+            6 => {
+                assert_eq!(
+                    goal.status,
+                    GoalStatus::Active,
+                    "all met does not complete the goal"
+                );
+                assert_eq!(goal.reason, None);
+            }
+            8 => {
+                assert_eq!(goal.status, GoalStatus::Cancelled);
+                assert_eq!(goal.reason, None);
+            }
+            10 => {
+                assert_eq!(goal.status, GoalStatus::Completed);
+                assert_eq!(goal.revision, 1);
+                assert_eq!(goal.reason.as_deref(), Some("Test suite passed"));
+                assert_eq!(
+                    goal.requirements[0].status,
+                    GoalRequirementStatus::Completed
+                );
+                assert_eq!(goal.started_at, events[8].timestamp);
+                assert_eq!(goal.updated_at, record.timestamp);
+            }
+            _ => {}
+        }
+    }
+    let projection = incremental.projection();
+    assert_eq!(
+        projection.next_reminder_kind(next),
+        cookie_agent_protocol::GoalReminderKind::Started
+    );
+    assert_eq!(
+        projection
+            .invalid
+            .iter()
+            .map(|entry| entry.0)
+            .collect::<Vec<_>>(),
+        [2, 4]
     );
 }
 

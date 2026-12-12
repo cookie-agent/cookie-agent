@@ -152,8 +152,8 @@ impl MessageStream for ScriptedStream {
 #[tokio::test]
 async fn catalog_refresh_only_sends_to_supporting_daemons() {
     use cookie_agent_protocol::{
-        CATALOG_REFRESH_METHOD, CATALOG_REFRESH_SINCE, CatalogRefreshOutcome, CatalogRefreshResult,
-        SemVer,
+        CATALOG_REFRESH_METHOD, CATALOG_REFRESH_SINCE, CLIENT_PROTOCOL_VERSION,
+        CatalogRefreshOutcome, CatalogRefreshResult, SemVer,
     };
 
     async fn next_request(sent: &mut mpsc::UnboundedReceiver<MessageFrame>) -> Value {
@@ -166,9 +166,9 @@ async fn catalog_refresh_only_sends_to_supporting_daemons() {
     }
 
     for (version, available) in [
-        (SemVer::new(3, 6, 0), false),
-        (CATALOG_REFRESH_SINCE, true),
-        (SemVer::new(3, 8, 0), true),
+        (CATALOG_REFRESH_SINCE, false), // supported refresh, incompatible major
+        (CLIENT_PROTOCOL_VERSION, true),
+        (SemVer::new(CLIENT_PROTOCOL_VERSION.major(), 1, 0), true),
     ] {
         let (incoming, incoming_rx) = mpsc::unbounded_channel();
         let (sent, mut sent_rx) = mpsc::unbounded_channel();
@@ -199,7 +199,7 @@ async fn catalog_refresh_only_sends_to_supporting_daemons() {
                 },
             })))
             .expect("handshake response");
-        handshake.await.expect("handshake task").expect("handshake");
+        assert_eq!(handshake.await.expect("handshake task").is_ok(), available);
         assert_eq!(client.supports_catalog_refresh(), available);
 
         if available {
@@ -316,7 +316,9 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
                     "goal_id": goal_id,
                     "objective": "ship phase one",
                     "status": "active",
-                    "items": [],
+                    "requirements": [{"description":"Verify release", "status":"in_progress"}],
+                    "started_at": "2026-12-11T15:00:00Z",
+                    "updated_at": "2026-12-11T15:00:07Z",
                     "revision": 7,
                 }
             },
@@ -368,7 +370,9 @@ async fn goal_and_producer_calls_use_the_public_wire_contracts() {
                     "goal_id": goal_id,
                     "objective": "ship phase one",
                     "status": "paused",
-                    "items": [],
+                    "requirements": [{"description":"Verify release", "status":"in_progress"}],
+                    "started_at": "2026-12-11T15:00:00Z",
+                    "updated_at": "2026-12-11T15:00:07Z",
                     "revision": 8,
                 }
             },

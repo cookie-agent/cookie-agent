@@ -1,0 +1,60 @@
+{
+  "session_id": "01a267dd-ca5e-7ed0-b5d1-b92be4033cbb",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "fixture_ac3a068f",
+  "cwd_identity": "/dev/shm/cookie-golden-goal-acp.siu75w/.tmpYolWRb/workspace/project",
+  "creation_selection": {
+    "agent": "fixture",
+    "model": {
+      "model": "acp/fixture",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:3f9c2c418b5ab0e9a8f24d3a5730f6f7229522f7e497bb243ecd57766e1242ae",
+  "catalog_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:0f42e7b4a7a5a31440763fdd660622e9502471733f0177467f7172c68d2b12e6",
+  "agent_revision": "sha256:2ea5bd900bddd68df80391b9bab37a223aad2f02cfd3a7661679f939cf12482b",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:cf183c6115820da983700a42c52cb81000954657657226b04daeb05151f7ccf8",
+  "title": "Golden title",
+  "title_updated_seq": 39,
+  "last_event_seq": 274,
+  "last_activity": "2026-12-12T01:29:18.127075744Z",
+  "last_agent_activity": "2026-12-12T01:29:15.755911541Z",
+  "last_incoming_message": "2026-12-12T01:29:15.660093273Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_project",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/dev/shm/cookie-golden-goal-acp.siu75w/.tmpYolWRb/workspace/project"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 340502,
+      "modified": {
+        "secs_since_epoch": 1797038958,
+        "nanos_since_epoch": 126320967
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "e9a50541-3455-5b98-b97d-c5bcd1fd97c6": "01a267de-07b2-7aa0-b8bc-efa64adeb130"
+      }
+    }
+  }
+}

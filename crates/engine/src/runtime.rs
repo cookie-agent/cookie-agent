@@ -438,6 +438,9 @@ impl EngineError {
 
 #[derive(Debug)]
 struct ActiveRun {
+    /// The goal at admission, or the last goal read or created by this run.
+    /// An old turn cannot silently write to a replacement objective.
+    goal_id: Mutex<Option<cookie_agent_protocol::GoalId>>,
     session: SessionId,
     /// The direct parent of a delegated session, whose subagent turn the
     /// run is (see `Engine::background_calls`).

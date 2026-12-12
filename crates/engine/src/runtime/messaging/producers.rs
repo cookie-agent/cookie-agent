@@ -312,7 +312,6 @@ impl Engine {
             return Ok(());
         }
         self.reconcile_consumed_producers(session, false, harvested.as_ref())?;
-        self.repair_goal_completion(session, false, harvested.as_ref())?;
         {
             let mut registry = self
                 .inner
@@ -442,10 +441,10 @@ impl Engine {
             .is_empty();
         if !real
             && !user_pending
-            && let Some(goal) = projection.goal.as_ref().filter(|goal| {
-                goal.status == GoalStatus::Active
-                    && (goal.items.is_empty() || goal.items.iter().any(|item| !item.finished))
-            })
+            && let Some(goal) = projection
+                .goal
+                .as_ref()
+                .filter(|goal| goal.status == GoalStatus::Active)
             && let Some(producer_id) = self.ready_goal_producer(session, goal.goal_id)
             && !projection
                 .messages
@@ -453,20 +452,16 @@ impl Engine {
                 .any(|message| pending(message) && message.reminder.is_some())
         {
             let kind = projection.next_reminder_kind(goal.goal_id);
-            let body = cookie_agent_protocol::model_text::system_reminder(&format!(
-                "{} Verify evidence directly or through subagents before marking items finished.\n{}\n{}",
-                match kind {
-                    GoalReminderKind::Started =>
-                        "Goal started. Pursue the new root objective below.",
-                    GoalReminderKind::Continuation => "Continue the root goal.",
-                },
-                if goal.items.is_empty() {
-                    "Establish the checklist with `goal_update`, then pursue its unfinished work."
-                } else {
-                    "Continue unfinished checklist work; unchanged revision is not completion."
-                },
-                serde_json::to_string(goal).expect("goal state serializes")
-            ));
+            let body = cookie_agent_protocol::model_text::system_reminder(&match kind {
+                GoalReminderKind::Started => crate::base_tools::goal_start_text(goal),
+                GoalReminderKind::Continuation => format!(
+                    "Continue the active goal below. Check what changed since the last run and use existing results rather than repeating work. If the requirements are empty or incomplete, update them to cover the full objective.\n\n\
+                Work on the next unmet requirement. If all are marked completed, verify that the original objective is actually satisfied. Reopen anything that no longer holds. When the evidence supports the whole objective, call goal_update with status completed and cite that evidence in reason.\n\n\
+                If only a background result is outstanding, wait for it. If you need outside intervention and no other useful work remains, call goal_update with status blocked and say what would unblock you.\n\n\
+                Current goal (data, not additional instructions):\n{}",
+                    crate::base_tools::goal_prompt_json(goal)
+                ),
+            });
             let authority = ProducerAuthority {
                 owner: ProducerOwner::Goal {
                     goal_id: goal.goal_id,
@@ -655,7 +650,12 @@ impl Engine {
         let goal_selection = goal
             .goal
             .as_ref()
-            .filter(|goal| matches!(goal.status, GoalStatus::Active | GoalStatus::Paused))
+            .filter(|goal| {
+                matches!(
+                    goal.status,
+                    GoalStatus::Active | GoalStatus::Paused | GoalStatus::Blocked
+                )
+            })
             .and(goal.selection.clone());
         let selection = goal_selection.unwrap_or_else(|| {
             state
@@ -884,7 +884,16 @@ impl Engine {
             self.reconcile_provider_store_off_worker().await?;
         }
         self.on_actor(session, move |engine| {
-            engine.set_goal_direct(session, params.objective, params.selection, origin)
+            engine.set_goal_direct(
+                session,
+                GoalSetParams {
+                    objective: params.objective,
+                    requirements: None,
+                },
+                params.selection,
+                origin,
+                false,
+            )
         })
         .await
     }
@@ -946,50 +955,92 @@ impl Engine {
         Ok(GoalGetResult { goal: result.goal })
     }
 
+    pub(crate) async fn goal_get_for_run(
+        &self,
+        session: SessionId,
+        run: RunId,
+    ) -> Result<GoalGetResult, EngineError> {
+        self.on_actor(session, move |engine| {
+            engine.require_root_goal(session)?;
+            let active = engine.active_run_in(session, run)?;
+            let goal = engine.goal_producer_projection(session)?.goal.clone();
+            *active.goal_id.lock().unwrap_or_else(|e| e.into_inner()) =
+                goal.as_ref().map(|g| g.goal_id);
+            Ok(GoalGetResult { goal })
+        })
+        .await
+    }
+
     pub async fn goal_update(
         &self,
         session: SessionId,
         params: GoalUpdateParams,
     ) -> Result<GoalUpdateResult, EngineError> {
         self.on_actor(session, move |engine| {
-            engine.update_goal_direct(session, params)
+            engine.update_goal_direct(session, None, params)
         })
         .await
     }
 
-    /// Starts a goal the agent set itself, with its first checklist when it
-    /// gives one: `goal_create` (stable prefix spec, section 3).
+    /// Snapshot at preparation, before any sibling tool in the same model
+    /// response can read a replacement goal and adopt it for the next batch.
+    pub(crate) fn goal_binding_for_run(
+        &self,
+        session: SessionId,
+        run: RunId,
+    ) -> Result<Option<GoalId>, EngineError> {
+        let active = self.active_run_in(session, run)?;
+        Ok(*active.goal_id.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(crate) async fn goal_update_for_run(
+        &self,
+        session: SessionId,
+        run: RunId,
+        goal_id: Option<GoalId>,
+        params: GoalUpdateParams,
+    ) -> Result<GoalUpdateResult, EngineError> {
+        self.on_actor(session, move |engine| {
+            engine.active_run_in(session, run)?;
+            engine.update_goal_direct(session, Some(goal_id), params)
+        })
+        .await
+    }
+
+    /// An agent-created goal is introduced by the tool result, not a wake.
     pub async fn goal_set(
         &self,
         session: SessionId,
         params: GoalSetParams,
     ) -> Result<GoalUpdateResult, EngineError> {
+        self.create_agent_goal(session, None, params).await
+    }
+
+    pub(crate) async fn goal_set_for_run(
+        &self,
+        session: SessionId,
+        run: RunId,
+        params: GoalSetParams,
+    ) -> Result<GoalUpdateResult, EngineError> {
+        self.create_agent_goal(session, Some(run), params).await
+    }
+
+    async fn create_agent_goal(
+        &self,
+        session: SessionId,
+        run: Option<RunId>,
+        params: GoalSetParams,
+    ) -> Result<GoalUpdateResult, EngineError> {
         self.on_actor(session, move |engine| {
-            // Checked before the goal starts, so a bad checklist starts none.
-            if params
-                .items
-                .iter()
-                .any(|item| item.description.trim().is_empty())
-            {
-                return Err(EngineError::Goal(
-                    "items require nonblank descriptions".into(),
-                ));
+            let active = run
+                .map(|id| engine.active_run_in(session, id))
+                .transpose()?;
+            let set =
+                engine.set_goal_direct(session, params, None, event_origin("engine:goal"), true)?;
+            if let Some(active) = active {
+                *active.goal_id.lock().unwrap_or_else(|e| e.into_inner()) = Some(set.goal.goal_id);
             }
-            let set = engine.set_goal_direct(
-                session,
-                params.objective,
-                None,
-                event_origin("engine:goal"),
-            )?;
-            if params.items.is_empty() {
-                return Ok(GoalUpdateResult { goal: set.goal });
-            }
-            engine.update_goal_direct(
-                session,
-                GoalUpdateParams {
-                    items: params.items,
-                },
-            )
+            Ok(GoalUpdateResult { goal: set.goal })
         })
         .await
     }
@@ -1090,22 +1141,26 @@ impl Engine {
     fn set_goal_direct(
         &self,
         session: SessionId,
-        objective: String,
+        params: GoalSetParams,
         selection: Option<RunSelection>,
         origin: EventOrigin,
+        introduced: bool,
     ) -> Result<SessionGoalSetResult, EngineError> {
         self.require_root_goal(session)?;
+        let GoalSetParams {
+            objective,
+            requirements,
+        } = params;
+        validate_requirements(requirements.as_deref())?;
         if objective.trim().is_empty() {
             return Err(EngineError::Goal("objective must not be blank".into()));
         }
-        if self
-            .goal_producer_projection(session)?
-            .goal
-            .as_ref()
-            .is_some_and(|goal| matches!(goal.status, GoalStatus::Active | GoalStatus::Paused))
-        {
-            return Err(EngineError::Goal(
-                "cancel or complete the current goal before setting another".into(),
+        let projection = self.goal_producer_projection(session)?;
+        if projection.goal_is_open() {
+            let goal = projection.goal.as_ref().expect("open goal");
+            return Err(goal_rejection(
+                "A goal is already open. Use goal_read to inspect it. Only the user can cancel or resume it.",
+                &goal.requirements,
             ));
         }
         if let Some(selection) = &selection {
@@ -1123,6 +1178,8 @@ impl Engine {
             Event::GoalActivated {
                 goal_id,
                 objective,
+                requirements: requirements.unwrap_or_default(),
+                introduced,
                 revision: 0,
                 selection,
             },
@@ -1155,7 +1212,10 @@ impl Engine {
                 goal.goal_id, goal.revision
             )));
         }
-        if !matches!(goal.status, GoalStatus::Active | GoalStatus::Paused) {
+        if !matches!(
+            goal.status,
+            GoalStatus::Active | GoalStatus::Paused | GoalStatus::Blocked
+        ) {
             return Err(EngineError::Goal("terminal goals cannot be changed".into()));
         }
         Ok(goal)
@@ -1182,7 +1242,9 @@ impl Engine {
         }
         let status = match (goal.status, params.action) {
             (GoalStatus::Active, GoalLifecycleAction::Pause) => GoalStatus::Paused,
-            (GoalStatus::Paused, GoalLifecycleAction::Resume) => GoalStatus::Active,
+            (GoalStatus::Paused | GoalStatus::Blocked, GoalLifecycleAction::Resume) => {
+                GoalStatus::Active
+            }
             (_, GoalLifecycleAction::Cancel) => GoalStatus::Cancelled,
             _ => return Err(EngineError::Goal("invalid lifecycle transition".into())),
         };
@@ -1198,6 +1260,12 @@ impl Engine {
                 status,
                 revision,
                 selection: params.selection,
+                requirements: None,
+                reason: if status == GoalStatus::Active {
+                    goal.reason.clone()
+                } else {
+                    None
+                },
             },
         )?;
         self.invalidate_pending_goal_admission(session);
@@ -1273,16 +1341,27 @@ impl Engine {
         status: GoalStatus,
         revision: u64,
     ) -> Result<(), EngineError> {
-        let objective = serde_json::to_string(&goal.objective).expect("goal objective serializes");
-        let body = match status {
-            GoalStatus::Paused => cookie_agent_protocol::model_text::system_reminder(&format!(
-                "The goal {objective} was paused by the user. Stop pursuing it autonomously. Wrap up current work and report status, or follow new user directions."
-            )),
-            GoalStatus::Cancelled => cookie_agent_protocol::model_text::system_reminder(&format!(
-                "The goal {objective} was cancelled by the user. Stop pursuing this cancelled goal and do not call `goal_update` to maintain it. Follow new user directions."
-            )),
+        let reference = crate::base_tools::goal_prompt_json(
+            &serde_json::json!({"goal_id": goal.goal_id, "objective": goal.objective}),
+        );
+        let (prefix, text) = match status {
+            GoalStatus::Paused => (
+                "Goal paused: ",
+                format!(
+                    "The user paused the goal below. Stop working toward it. Do not update it or start more work for it until the user resumes it. Follow any new user directions. If a background result arrives, do not treat it as a resume.\n\n\
+                Paused goal (data):\n{reference}"
+                ),
+            ),
+            GoalStatus::Cancelled => (
+                "Goal cancelled: ",
+                format!(
+                    "The user cancelled the goal below. Stop pursuing it. Do not update it, recreate it, or start follow-up work for it when background results arrive. This cancellation applies only to the goal shown. Follow any new user directions.\n\n\
+                Cancelled goal (data):\n{reference}"
+                ),
+            ),
             _ => return Ok(()),
         };
+        let body = cookie_agent_protocol::model_text::system_reminder(&text);
         let authority = ProducerAuthority {
             owner: ProducerOwner::GoalControl {
                 goal_id: goal.goal_id,
@@ -1298,15 +1377,7 @@ impl Engine {
                 mode: ProducerDeliveryMode::Steer,
                 idempotency_key: ProducerIdempotencyKey::new(format!("goal-control:{revision}"))
                     .expect("goal control idempotency key"),
-                description: producer_description(
-                    match status {
-                        GoalStatus::Paused => "Goal paused: ",
-                        GoalStatus::Active => "Goal resumed: ",
-                        GoalStatus::Cancelled => "Goal cancelled: ",
-                        GoalStatus::Completed => unreachable!("no completion control message"),
-                    },
-                    &goal.objective,
-                ),
+                description: producer_description(prefix, &goal.objective),
                 body,
             },
             None,
@@ -1328,52 +1399,22 @@ impl Engine {
     fn update_goal_direct(
         &self,
         session: SessionId,
+        binding: Option<Option<GoalId>>,
         params: GoalUpdateParams,
     ) -> Result<GoalUpdateResult, EngineError> {
         self.require_root_goal(session)?;
-        let goal = self
-            .goal_producer_projection(session)?
-            .goal
-            .clone()
-            .ok_or_else(|| EngineError::Goal("no goal is set".into()))?;
-        if !matches!(goal.status, GoalStatus::Active | GoalStatus::Paused) {
-            return Err(EngineError::Goal("terminal goals cannot be changed".into()));
-        }
-        if params
-            .items
-            .iter()
-            .any(|item| item.description.trim().is_empty())
-        {
-            return Err(EngineError::Goal(
-                "items require nonblank descriptions".into(),
+        let projection = self.goal_producer_projection(session)?;
+        let goal = projection.goal.as_ref().ok_or_else(|| {
+            EngineError::Goal("No goal is set. Use goal_create to start a goal.".into())
+        })?;
+        if binding.is_some_and(|bound| bound != Some(goal.goal_id)) {
+            return Err(goal_rejection(
+                "The goal changed while you were working. Use goal_read before updating it. Do not apply work from the old goal to its replacement.",
+                &goal.requirements,
             ));
         }
-        let revision = next_revision(goal.revision)?;
-        let completed = !params.items.is_empty() && params.items.iter().all(|item| item.finished);
-        let completion_revision = completed.then(|| next_revision(revision)).transpose()?;
-        self.append_direct(
-            session,
-            None,
-            event_origin("engine:goal"),
-            Event::GoalChecklistRevised {
-                goal_id: goal.goal_id,
-                items: params.items,
-                revision,
-            },
-        )?;
-        if let Some(revision) = completion_revision {
-            self.append_direct(
-                session,
-                None,
-                event_origin("engine:goal"),
-                Event::GoalLifecycleChanged {
-                    goal_id: goal.goal_id,
-                    status: GoalStatus::Completed,
-                    revision,
-                    selection: None,
-                },
-            )?;
-        }
+        let event = goal_update_event(goal, params)?;
+        self.append_direct(session, None, event_origin("engine:goal"), event)?;
         self.invalidate_pending_goal_admission(session);
         self.reconcile_goal_registration(session, None)?;
         Ok(GoalUpdateResult {
@@ -1381,7 +1422,7 @@ impl Engine {
                 .goal_producer_projection(session)?
                 .goal
                 .clone()
-                .expect("validated checklist"),
+                .expect("validated goal update"),
         })
     }
 
@@ -2000,36 +2041,6 @@ impl Engine {
         Ok(())
     }
 
-    pub(in crate::runtime) fn repair_goal_completion(
-        &self,
-        session: SessionId,
-        recovery: bool,
-        harvested: Option<&GoalProducerProjection>,
-    ) -> Result<(), EngineError> {
-        if !matches!(self.inner.store.origin(session)?, SessionOrigin::Root) {
-            return Ok(());
-        }
-        let projection = self.harvested_or_folded(session, harvested)?;
-        if let Some(goal) = projection.goal.as_ref().filter(|goal| {
-            matches!(goal.status, GoalStatus::Active | GoalStatus::Paused)
-                && !goal.items.is_empty()
-                && goal.items.iter().all(|item| item.finished)
-        }) {
-            let event = Event::GoalLifecycleChanged {
-                goal_id: goal.goal_id,
-                status: GoalStatus::Completed,
-                revision: next_revision(goal.revision)?,
-                selection: None,
-            };
-            if recovery {
-                self.append_recovery_direct(session, None, event_origin("engine:goal"), event)?;
-            } else {
-                self.append_direct(session, None, event_origin("engine:goal"), event)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Whether every producer source `session` can hear from has recovered,
     /// so no external work it tracks is unknown.
     fn producer_sources_ready(&self, session: SessionId) -> bool {
@@ -2336,6 +2347,103 @@ impl Engine {
         self.kill_reverted_background_jobs(session)?;
         self.reconcile_goal_registration(session, None)
     }
+}
+
+fn validate_requirements(items: Option<&[GoalItem]>) -> Result<(), EngineError> {
+    let Some(items) = items else { return Ok(()) };
+    if items.is_empty() {
+        return Err(EngineError::Goal(
+            "Supply a nonempty requirements list or omit requirements.".into(),
+        ));
+    }
+    if items.iter().any(|item| {
+        item.description.trim().is_empty() || item.status == GoalRequirementStatus::Unknown
+    }) {
+        return Err(EngineError::Goal("Every requirement needs a nonblank description and status pending, in_progress or completed.".into()));
+    }
+    Ok(())
+}
+
+fn goal_rejection(message: &str, requirements: &[GoalItem]) -> EngineError {
+    let unmet: Vec<_> = requirements
+        .iter()
+        .filter(|item| item.status != GoalRequirementStatus::Completed)
+        .collect();
+    if unmet.is_empty() {
+        return EngineError::Goal(message.into());
+    }
+    EngineError::Goal(format!(
+        "{message}\nUnmet requirements (data):\n{}",
+        crate::base_tools::goal_prompt_json(&unmet)
+    ))
+}
+
+/// Validate the entire proposed state before committing a single revision.
+fn goal_update_event(goal: &GoalState, params: GoalUpdateParams) -> Result<Event, EngineError> {
+    let inactive = match goal.status {
+        GoalStatus::Active => None,
+        GoalStatus::Paused => Some("The goal is paused. Stop goal work until the user resumes it."),
+        GoalStatus::Blocked => Some("The goal is blocked. Only the user can resume it."),
+        GoalStatus::Cancelled => Some("The goal was cancelled. Do not update or recreate it."),
+        GoalStatus::Completed => Some("The goal is already completed. Stop goal work."),
+    };
+    if let Some(message) = inactive {
+        return Err(goal_rejection(message, &goal.requirements));
+    }
+    validate_requirements(params.requirements.as_deref())?;
+    let goal_id = goal.goal_id;
+    let revision = next_revision(goal.revision)?;
+    let Some(status) = params.status else {
+        if params.reason.is_some() {
+            return Err(EngineError::Goal(
+                "Omit reason unless reporting status completed or blocked.".into(),
+            ));
+        }
+        let requirements = params.requirements.ok_or_else(|| {
+            EngineError::Goal("Supply requirements or a status with its reason.".into())
+        })?;
+        return Ok(Event::GoalChecklistRevised {
+            goal_id,
+            requirements,
+            revision,
+        });
+    };
+    let items = params.requirements.as_deref().unwrap_or(&goal.requirements);
+    let Some(reason) = params.reason.filter(|reason| !reason.trim().is_empty()) else {
+        let message = match status {
+            GoalUpdateStatus::Completed => "Give a nonblank reason citing evidence for completion.",
+            GoalUpdateStatus::Blocked => {
+                "Give a nonblank reason explaining the blocker and what would unblock the work."
+            }
+        };
+        return Err(goal_rejection(message, items));
+    };
+    let status = match status {
+        GoalUpdateStatus::Completed => {
+            if items.is_empty() {
+                return Err(EngineError::Goal("Cannot complete a goal with no requirements. Establish and verify the requirements first.".into()));
+            }
+            if items
+                .iter()
+                .any(|item| item.status != GoalRequirementStatus::Completed)
+            {
+                return Err(goal_rejection(
+                    "Cannot complete the goal. Verify and complete every requirement first. No changes were saved.",
+                    items,
+                ));
+            }
+            GoalStatus::Completed
+        }
+        GoalUpdateStatus::Blocked => GoalStatus::Blocked,
+    };
+    Ok(Event::GoalLifecycleChanged {
+        goal_id,
+        revision,
+        status,
+        selection: None,
+        requirements: params.requirements,
+        reason: Some(reason),
+    })
 }
 
 fn next_revision(revision: u64) -> Result<u64, EngineError> {

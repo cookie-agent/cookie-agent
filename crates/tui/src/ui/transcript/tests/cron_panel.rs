@@ -65,22 +65,19 @@ fn with_prompt(form: &str, prompt: &str) -> String {
     format!("{header}\n---\n{prompt}\n")
 }
 
-/// A daemon of client protocol `version` that lists `sample_crons`,
+/// A daemon that lists `sample_crons`,
 /// echoes what it is asked to create or change as a job, and runs a job
 /// now into its session.
-async fn crons_client(
-    version: &str,
-) -> (
+async fn crons_client() -> (
     cookie_agent_protocol_transport::Client,
     Arc<Mutex<Vec<Value>>>,
 ) {
-    let version = version.to_owned();
     let (client, recorded) = answering_client(move |method, params| {
         let sample = serde_json::to_value(sample_crons()).unwrap();
         let first = sample["jobs"][0].clone();
         match method {
             "handshake" => Ok(json!({
-                "protocol_version": version,
+                "protocol_version": cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
                 "engine_version": "0.3.0",
                 "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
                 "features": []
@@ -126,22 +123,21 @@ async fn crons_client(
     (client, recorded)
 }
 
-/// A test app viewing a session, talking to a daemon of client protocol
-/// `version` (see `crons_client`).
-async fn cron_app(version: &str) -> (App, SessionId, Arc<Mutex<Vec<Value>>>) {
+/// A test app viewing a session, talking to the daemon from [`crons_client`].
+async fn cron_app() -> (App, SessionId, Arc<Mutex<Vec<Value>>>) {
     let mut app = test_app().await;
     let viewed: SessionId = "0190a5b2-0000-7000-8000-000000000001".parse().unwrap();
     app.sessions = vec![titled_meta(viewed, "Build fixes", 1)];
     app.selected = Some(viewed);
     app.tree_root = Some(viewed);
-    let (client, recorded) = crons_client(version).await;
+    let (client, recorded) = crons_client().await;
     app.client = client;
     (app, viewed, recorded)
 }
 
 #[tokio::test]
 async fn the_panel_lists_jobs_with_their_reading_target_state_and_outcome() {
-    let (mut app, _, recorded) = cron_app("3.0.0").await;
+    let (mut app, _, recorded) = cron_app().await;
     app.run_command(SlashCommand::Cron).await;
     assert_eq!(app.modal, Modal::Cron);
     updates_until(&mut app, |app| {
@@ -195,7 +191,7 @@ async fn the_panel_lists_jobs_with_their_reading_target_state_and_outcome() {
 
 #[tokio::test]
 async fn a_click_on_the_target_shows_its_session() {
-    let (mut app, viewed, _) = cron_app("3.0.0").await;
+    let (mut app, viewed, _) = cron_app().await;
     let other: SessionId = "0190a5b2-0000-7000-8000-000000000002".parse().unwrap();
     app.sessions.push(titled_meta(other, "Release prep", 2));
     app.selected = Some(other);
@@ -224,7 +220,7 @@ async fn a_click_on_the_target_shows_its_session() {
 
 #[tokio::test]
 async fn cron_new_schedules_a_prompt_in_the_session_on_screen() {
-    let (mut app, viewed, recorded) = cron_app("3.0.0").await;
+    let (mut app, viewed, recorded) = cron_app().await;
     let new = crate::ui::slash::COMMANDS
         .iter()
         .find(|spec| spec.name == "cron new")
@@ -296,7 +292,7 @@ async fn cron_new_schedules_a_prompt_in_the_session_on_screen() {
 
 #[tokio::test]
 async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
-    let (mut app, viewed, _) = cron_app("3.0.0").await;
+    let (mut app, viewed, _) = cron_app().await;
     let root = SessionId::new_v7();
     app.sessions[0].origin = SessionOrigin::Delegated {
         root_session_id: root,
@@ -326,7 +322,7 @@ async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
 
 #[tokio::test]
 async fn a_new_session_job_takes_its_agent_model_pin_and_mode_from_the_form() {
-    let (mut app, _, recorded) = cron_app("3.0.0").await;
+    let (mut app, _, recorded) = cron_app().await;
     app.run_command(SlashCommand::CronNew).await;
     let request = app.pending_cron_editor.take().expect("a new job's form");
     let form = with_field(&request.text, "target", "new");
@@ -418,7 +414,7 @@ async fn a_form_names_only_the_fields_of_a_job() {
 
 #[tokio::test]
 async fn jobs_are_edited_toggled_run_now_and_deleted_by_key_and_button() {
-    let (mut app, _, recorded) = cron_app("3.0.0").await;
+    let (mut app, _, recorded) = cron_app().await;
     app.run_command(SlashCommand::Cron).await;
     updates_until(&mut app, |app| {
         matches!(app.cron_panel.listing, Some(Ok(_)))
@@ -632,7 +628,7 @@ async fn jobs_round_trip_through_an_in_process_daemon() {
 /// lost behind it.
 #[tokio::test]
 async fn a_change_announced_during_a_listing_lists_again() {
-    let (mut app, _, recorded) = cron_app("3.0.0").await;
+    let (mut app, _, recorded) = cron_app().await;
     app.run_command(SlashCommand::Cron).await;
     assert!(app.cron_panel.refresh.in_flight());
     app.handle_delivery(ClientDelivery::CronsChanged(
@@ -656,7 +652,7 @@ async fn a_change_announced_during_a_listing_lists_again() {
 /// stays on its job, so x, r, and e act on the job it shows.
 #[tokio::test]
 async fn the_selection_follows_its_job_through_another_clients_changes() {
-    let (mut app, _, _) = cron_app("3.0.0").await;
+    let (mut app, _, _) = cron_app().await;
     app.modal = Modal::Cron;
     let listing = crate::ui::app::cron_panel::sample_crons();
     let second = listing.jobs[1].id.clone();
@@ -685,7 +681,7 @@ async fn the_selection_follows_its_job_through_another_clients_changes() {
 /// session names it again.
 #[tokio::test]
 async fn a_renamed_target_session_is_named_again() {
-    let (mut app, viewed, _) = cron_app("3.0.0").await;
+    let (mut app, viewed, _) = cron_app().await;
     app.modal = Modal::Cron;
     app.install_cron_listing(Ok(crate::ui::app::cron_panel::sample_crons()));
     assert!(

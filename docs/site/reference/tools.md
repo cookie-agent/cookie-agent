@@ -1145,7 +1145,7 @@ tools instead of in the system prompt.
 | `cron` | [`cron_create`](#cron_create), [`cron_list`](#cron_list), [`cron_update`](#cron_update), [`cron_delete`](#cron_delete), [`cron_run`](#cron_run) | yes | Scheduled prompts: run a prompt once after a delay or on a cron schedule, in this session, a subagent's, or a new session. |
 | `delegation` | [`delegate_subagent`](#delegate_subagent), [`read_subagent_result`](#read_subagent_result) | no | Subagents: hand a focused task to another agent, and collect its result. |
 | `forwards` | [`forward_create`](#forward_create), [`forward_list`](#forward_list), [`forward_delete`](#forward_delete) | yes | Forwards: a machine's web app at the daemon's address, or a TCP or UDP port of one machine on another. |
-| `goal` | [`goal_read`](#goal_read), [`goal_create`](#goal_create), [`goal_update`](#goal_update) | yes | The session's goal and the checklist that tracks it. |
+| `goal` | [`goal_read`](#goal_read), [`goal_create`](#goal_create), [`goal_update`](#goal_update) | yes | Start and track a persistent session goal across runs, update its requirements, or report completion or a blocker. |
 | `machines` | [`attach_machine`](#attach_machine), [`detach_machine`](#detach_machine), [`transfer`](#transfer) | no | The user's machines: attach one to this session to work on it, detach it, or copy files between machines. |
 | `memory` | [`memory_search`](#memory_search), [`memory_read`](#memory_read), [`memory_write`](#memory_write), [`memory_edit`](#memory_edit), [`memory_delete`](#memory_delete) | yes | Durable notes across sessions: what the user prefers, project decisions, and facts about machines. |
 | `messaging` | [`send_message`](#send_message) | no | Messages between agents, in a session tree or across trees. |
@@ -1248,28 +1248,40 @@ Only where nothing loads a deferred tool: on a model that cannot load deferred t
 
 <!-- /generated -->
 
-## Goal checklist tools
+## Goal tools
 
-`goal_read` returns the current root goal's objective, status, revision, and entire
-checklist. `goal_update { items }` replaces the entire ordered checklist;
-each item contains only `description` and `finished`, with no item ID. The session
-actor serializes replacements, and the last accepted update wins. The tool has no
-`goal_id` or `expected_revision` parameter or lost-update protection. Its target is
-the current/latest session goal when the engine actor accepts the update, so an
-older run's update can intentionally affect a newly activated active or paused
-goal. Lifecycle changes do not
-change an already-admitted run's tool set. Updates reject if the current
-goal is absent or terminal, even when the tool remains in an admitted run.
-Engine-owned goal IDs and revisions remain; `SessionGoalLifecycleParams.goal_id`
-and `expected_revision` apply to user lifecycle RPC controls, not model checklist
-updates.
+A goal gives a root session an objective to work toward across runs. Use
+`goal_create` to start one with the original objective and, optionally, its
+first requirements. The objective cannot be edited. The result tells the
+model to start work and contains the new goal object once, as JSON in the
+ordinary tool result. Starting a goal with the user command instead delivers
+those instructions in a reminder.
 
-The model cannot set an objective, pause, resume, or cancel. Empty checklists
-preserve the active or paused lifecycle; nonempty all-finished checklists complete
-it even while paused. The root must verify evidence before marking items finished. Both tools
-return the full state without display truncation. Neither declares a
-permission: setting the goal is what publishes them, and they act on that goal
-alone, so permission rules do not govern them and every call is allowed.
+`goal_read` returns `{"goal": ...}` for the current or most recent goal, or
+`{"goal": null}` when none exists. `goal_update` returns the same wrapper for
+the updated state. The model's output is separate from the client's goal display.
+
+To record progress, send the complete ordered `requirements` list with
+`goal_update`. Each requirement is a condition of success with a `description`
+and a `status`: `pending`, `in_progress`, or `completed`. You can edit, reorder,
+remove, add, or reopen requirements without changing the objective. You cannot
+replace the list with an empty one. Omit `requirements` to retain the existing list.
+
+Completing every requirement does not complete the goal. Verify the original
+objective and every requirement, then send `status: "completed"` with a
+nonblank `reason` summarizing the evidence. If work cannot continue without
+outside intervention, send `status: "blocked"` with a nonblank `reason` saying
+what would unblock it. Either can be combined with a full list replacement in
+one atomic call. Do not report a blocker for background work that will deliver
+its own result.
+
+Only an active goal accepts updates. If a goal is replaced during a run, read
+the replacement before sending a new update; do not apply work from the old
+goal to it. Updates already prepared for the old goal are rejected. The model
+does not supply `goal_id` or `expected_revision`. Only the user can pause,
+resume, or cancel a goal. These tools declare no permission and act only
+within the root session. When deferred, goal instructions arrive with the
+first load.
 
 ### `goal_read`
 
@@ -1282,16 +1294,18 @@ goal_read()
 Description sent to the model:
 
 ```text
-Read the root session's objective, lifecycle status, revision, and full checklist, or that no goal is set. The root checklist is authoritative; verify work directly or through subagents before treating an item as finished.
+Read the current or most recent goal, including its objective, status, requirements, revision, and any completion or blocker reason. Returns a null goal if none exists.
 ```
 
-Only in a root session. An ACP agent's root session has them only while the user's goal is active or paused when the run starts.
+Only in a root session. An ACP agent's root session has them only if a goal is active, paused, or blocked when the run starts.
 
 ??? note "Parameters JSON Schema"
 
     ```json
     {
       "additionalProperties": false,
+      "properties": {},
+      "required": [],
       "type": "object"
     }
     ```
@@ -1303,56 +1317,61 @@ Only in a root session. An ACP agent's root session has them only while the user
 <!-- generated: tool goal_create -->
 
 ```text
-goal_create(items?: object[], objective: string)
+goal_create(objective: string, requirements?: object[])
 ```
 
 Description sent to the model:
 
 ```text
-Start a goal for this session when the user asks you to set one, or a task needs several runs to finish: the objective, and optionally its first checklist. While the goal is active, you are reminded to continue whenever you stop with unfinished items; a nonempty all-finished checklist completes it. Fails if a goal is already active or paused; only the user can pause or cancel a goal.
+Start a persistent goal for this root session when the user asks for one or the task needs several runs. An active goal can start another run without a user message. Do not use this for an ordinary one-turn task. Fails if a goal is active, paused, or blocked.
 ```
 
-Only in a root session. An ACP agent's root session has them only while the user's goal is active or paused when the run starts.
+Only in a root session. An ACP agent's root session has them only if a goal is active, paused, or blocked when the run starts.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `items` | `object[]` | no | The first checklist; leave it out to set it later with `goal_update`. |
-| `objective` | `string` | yes | What the goal achieves, in a sentence or two. |
+| `objective` | `string` | yes | The requested outcome, including constraints and success criteria. You cannot edit it after creation. |
+| `requirements` | `object[]` | no | The initial requirements. Omit to establish them later with goal_update. |
 
 ??? note "Parameters JSON Schema"
 
     ```json
     {
-      "$defs": {
-        "GoalItem": {
-          "additionalProperties": false,
-          "properties": {
-            "description": {
-              "type": "string"
-            },
-            "finished": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "description",
-            "finished"
-          ],
-          "type": "object"
-        }
-      },
       "additionalProperties": false,
       "properties": {
-        "items": {
-          "description": "The first checklist; leave it out to set it later with `goal_update`.",
-          "items": {
-            "$ref": "#/$defs/GoalItem"
-          },
-          "type": "array"
-        },
         "objective": {
-          "description": "What the goal achieves, in a sentence or two.",
+          "description": "The requested outcome, including constraints and success criteria. You cannot edit it after creation.",
+          "pattern": "\\S",
           "type": "string"
+        },
+        "requirements": {
+          "description": "The initial requirements. Omit to establish them later with goal_update.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "description": "A condition that must hold for the goal to be achieved.",
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "status": {
+                "description": "pending: not being worked on yet. in_progress: being worked on or verified. completed: verified to hold.",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "status"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
         }
       },
       "required": [
@@ -1369,56 +1388,100 @@ Only in a root session. An ACP agent's root session has them only while the user
 <!-- generated: tool goal_update -->
 
 ```text
-goal_update(items: object[])
+goal_update(reason?: string, requirements?: object[], status?: "completed" | "blocked")
 ```
 
 Description sent to the model:
 
 ```text
-Replace the current root goal's full checklist. The current active or paused goal is selected when this update executes, even if the goal changed since this run started. The last accepted replacement wins. This cannot change the objective or issue lifecycle commands; a nonempty all-finished checklist completes the goal. Verify evidence directly or through subagents before marking items finished; the root checklist is authoritative over subagent self-reports.
+Update the active goal. Send requirements to replace the full list, or status and reason to complete the goal or report a blocker. You may do both in one call. Checking every requirement does not complete the goal. Only the user can pause, resume, or cancel.
 ```
 
-Only in a root session. An ACP agent's root session has them only while the user's goal is active or paused when the run starts.
+Only in a root session. An ACP agent's root session has them only if a goal is active, paused, or blocked when the run starts.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `items` | `object[]` | yes | The full checklist, replacing the current one. |
+| `reason` | `string` | no | Required with status; omit otherwise. For completed, give the evidence. For blocked, say what is missing and what would unblock the work. |
+| `requirements` | `object[]` | no | The full replacement list in display order. Include unchanged requirements. Omit to keep the current list. |
+| `status` | `"completed" \| "blocked"` | no | completed: the objective and every requirement are verified. blocked: no meaningful work can continue without outside intervention. Omit for a progress update. |
 
 ??? note "Parameters JSON Schema"
 
     ```json
     {
-      "$defs": {
-        "GoalItem": {
-          "additionalProperties": false,
-          "properties": {
-            "description": {
-              "type": "string"
-            },
-            "finished": {
-              "type": "boolean"
-            }
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "status"
+                ]
+              },
+              {
+                "required": [
+                  "reason"
+                ]
+              }
+            ]
           },
           "required": [
-            "description",
-            "finished"
-          ],
-          "type": "object"
+            "requirements"
+          ]
+        },
+        {
+          "required": [
+            "status",
+            "reason"
+          ]
         }
-      },
-      "additionalProperties": false,
-      "properties": {
-        "items": {
-          "description": "The full checklist, replacing the current one.",
-          "items": {
-            "$ref": "#/$defs/GoalItem"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "items"
       ],
+      "properties": {
+        "reason": {
+          "description": "Required with status; omit otherwise. For completed, give the evidence. For blocked, say what is missing and what would unblock the work.",
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "requirements": {
+          "description": "The full replacement list in display order. Include unchanged requirements. Omit to keep the current list.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "description": "A condition that must hold for the goal to be achieved.",
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "status": {
+                "description": "pending: not being worked on yet. in_progress: being worked on or verified. completed: verified to hold.",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "status"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "status": {
+          "description": "completed: the objective and every requirement are verified. blocked: no meaningful work can continue without outside intervention. Omit for a progress update.",
+          "enum": [
+            "completed",
+            "blocked"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [],
       "type": "object"
     }
     ```
@@ -1427,13 +1490,15 @@ Only in a root session. An ACP agent's root session has them only while the user
 
 ### Display
 
-| | `goal_read` | `goal_update` |
-|---|---|---|
-| Hint | `goal` | `goal` |
-| Title | `Read goal` | `Update goal checklist` |
-| Arguments | – | `key_value` with one entry per item: `done` or `to do`, and its description |
-| Preview | – | – |
-| Result | `markdown`: the objective in bold, the status and revision, and the checklist as `- [x]` and `- [ ]` items (`No goal is set.` without a goal) | the same, for the goal as updated |
+All three tools use the `goal` display hint. Read shows `Read goal`; creating
+shows `Start goal` with the objective; updating shows `Update goal requirements`,
+`Complete goal`, or `Report goal blocker`. Create and update show any supplied
+requirements as status/description pairs. Update also shows the supplied reason.
+
+Results show the goal's objective, state, revision, requirements (`[ ]` pending,
+`[~]` in progress, `[x]` completed), and any reason as Markdown, or `No goal is
+set.` when there is no goal. Result titles are `Started goal`, `Current goal`,
+`Updated goal requirements`, `Completed goal`, and `Goal blocked`.
 
 ## Delegation and skills
 

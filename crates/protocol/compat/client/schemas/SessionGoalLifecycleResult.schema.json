@@ -3,49 +3,78 @@
     "GoalItem": {
       "properties": {
         "description": {
+          "description": "A condition that must hold for the goal to be achieved.",
+          "pattern": "\\S",
           "type": "string"
         },
-        "finished": {
-          "type": "boolean"
+        "status": {
+          "$ref": "#/$defs/GoalRequirementStatus",
+          "description": "Pending: not being worked on yet. In progress: being worked on or verified. Completed: verified to hold."
         }
       },
       "required": [
         "description",
-        "finished"
+        "status"
       ],
       "type": "object"
     },
+    "GoalRequirementStatus": {
+      "description": "An unknown reader value is unmet and cannot count toward completion.",
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed"
+      ],
+      "type": "string",
+      "x-open": true
+    },
     "GoalState": {
-      "description": "Root-session projection, rebuilt from goal events independently of compaction.\nActivation starts with an empty checklist; each subsequent event advances revision.",
+      "description": "Root-session projection, rebuilt from goal events independently of compaction.",
       "properties": {
         "goal_id": {
           "format": "uuid",
           "type": "string"
         },
-        "items": {
+        "objective": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requirements": {
           "items": {
             "$ref": "#/$defs/GoalItem"
           },
           "type": "array"
-        },
-        "objective": {
-          "type": "string"
         },
         "revision": {
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
         "status": {
           "$ref": "#/$defs/GoalStatus"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
         }
       },
       "required": [
         "goal_id",
         "objective",
         "status",
-        "items",
-        "revision"
+        "requirements",
+        "revision",
+        "started_at",
+        "updated_at"
       ],
       "type": "object"
     },
@@ -54,6 +83,7 @@
       "enum": [
         "active",
         "paused",
+        "blocked",
         "completed",
         "cancelled"
       ],

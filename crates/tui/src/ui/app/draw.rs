@@ -325,6 +325,7 @@ impl App {
         self.hit_map.session_cost = bottom_bar.cost_span.and_then(span_rect);
         self.hit_map.session_cache = bottom_bar.cache_span.and_then(span_rect);
         self.hit_map.project_label = bottom_bar.project_span.and_then(span_rect);
+        self.hit_map.goal_shortcut = bottom_bar.goal_span.and_then(span_rect);
         frame.render_widget(
             Paragraph::new(bottom_bar.line).style(self.theme.panel()),
             layout.bar,
@@ -658,6 +659,7 @@ impl App {
                 cost_span: None,
                 cache_span: None,
                 project_span: None,
+                goal_span: None,
             };
         }
 
@@ -723,6 +725,12 @@ impl App {
         );
         let mode = mode_label.as_str();
         let hint = "ctrl+p commands";
+        let goal_hint =
+            if self.projected_goal().is_some() && width >= UnicodeWidthStr::width(mode) + 15 {
+                "    F6 goal"
+            } else {
+                ""
+            };
         // The next fire of a cron job into the session on screen, or one
         // waiting there (docs/site/specs/session-schedules.md, D4).
         let fire = self.viewed_session().and_then(|session| {
@@ -770,6 +778,7 @@ impl App {
                 rendered.push_str("    ");
                 rendered.push_str(context);
             }
+            rendered.push_str(goal_hint);
             if candidate.hint {
                 rendered.push_str("    ");
                 rendered.push_str(hint);
@@ -875,6 +884,7 @@ impl App {
         spans.push(Span::styled(mode_text.to_owned(), self.theme.accent()));
         let mut cost_span = None;
         let mut cache_span = None;
+        let mut goal_span = None;
         if let Some(candidate) = selected {
             if let Some(fire) = candidate.fire {
                 spans.push(Span::styled("    ", self.theme.muted()));
@@ -896,6 +906,11 @@ impl App {
                 spans.push(Span::styled("    ", self.theme.muted()));
                 spans.push(Span::styled(context.to_owned(), self.theme.muted()));
             }
+            if !goal_hint.is_empty() {
+                spans.push(Span::raw("    "));
+                goal_span = Some(spans.len());
+                spans.push(Span::styled(goal_hint.trim_start(), self.theme.link()));
+            }
             if candidate.hint {
                 spans.push(Span::styled("    ", self.theme.muted()));
                 let (key, label) = hint.split_once(' ').unwrap_or((hint, ""));
@@ -909,6 +924,7 @@ impl App {
             cost_span,
             cache_span,
             project_span,
+            goal_span,
         }
     }
 

@@ -1,5 +1,5 @@
 //! What is live in the open session, as badges in its title bar
-//! (docs/site/specs/quiet-ink.md, D6): the goal, the calls running in the
+//! (docs/site/specs/quiet-ink.md, D6): the calls running in the
 //! background, the approvals waiting, and the context's use. A badge comes
 //! when its state starts, follows it, and goes when it ends; a click opens
 //! the session panel at its tab. The context ring shows once a request has
@@ -10,9 +10,7 @@
 use cookie_agent_client_state::{
     cache::{CacheBadge, CacheHeat, badge_text, detail_lines},
     format::{compact_cost, compact_count, format_count},
-    rows::goal_bar_shows,
 };
-use cookie_agent_protocol::GoalStatus;
 use leptos::prelude::*;
 
 use crate::{
@@ -173,7 +171,6 @@ pub fn LiveBadges(workspace: Workspace) -> impl IntoView {
             </button>
         </Show>
     };
-    let goal = Memo::new(move |_| workspace.goal().filter(|goal| goal_bar_shows(goal.status)));
     let background = Memo::new(move |_| workspace.background_calls().len());
     let approvals = Memo::new(move |_| workspace.approvals().len());
     let context = Memo::new(move |_| {
@@ -282,41 +279,8 @@ pub fn LiveBadges(workspace: Workspace) -> impl IntoView {
             </button>
         </Show>
     };
-    let goal_badge = move || {
-        goal.get().map(|goal| {
-            let paused = goal.status == GoalStatus::Paused;
-            let done = goal.items.iter().filter(|item| item.finished).count();
-            let total = goal.items.len();
-            let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
-            let title = if paused {
-                format!("Goal (paused): {objective}")
-            } else if total > 0 {
-                format!("Goal: {objective} ({done} of {total} done)")
-            } else {
-                format!("Goal: {objective}")
-            };
-            view! {
-                <button
-                    type="button"
-                    class=BADGE
-                    id="goal-badge"
-                    data-goal-status=if paused { "paused" } else { "active" }
-                    aria-label=title.clone()
-                    title=title
-                    on:click=move |_| workspace.panel.set(Some(Panel::Goal))
-                >
-                    <Glyph
-                        icon=if paused { icondata::LuCirclePause } else { icondata::LuTarget }
-                        class=if paused { "text-sm text-muted" } else { "text-sm text-accent" }
-                    />
-                    {(total > 0).then(|| view! { <span data-goal-progress>{format!("{done}/{total}")}</span> })}
-                </button>
-            }
-        })
-    };
     view! {
         <div class="flex shrink-0 items-center gap-0.5" data-live-badges>
-            {goal_badge}
             {cache_badge}
             <Show when=move || { background.get() > 0 }>
                 <button

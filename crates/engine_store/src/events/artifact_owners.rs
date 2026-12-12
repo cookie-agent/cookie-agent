@@ -505,6 +505,29 @@ pub(crate) fn initialize(log: &Path, length: u64, owners: Snapshot) -> Result<()
     )
 }
 
+/// Installs a new journal generation for a rewritten log. The caller holds
+/// the tree lock and a durable tree conversion intent; it performs recovery
+/// on an already sealed tree before entering that conversion. The intent
+/// still beside the old journal is its last commit's redo record, which
+/// cannot validate against the new generation. If interrupted between
+/// removing it and replacing the journal, tree conversion repeats this step
+/// without opening the old journal.
+pub(crate) fn rebuild_after_history_conversion(
+    log: &Path,
+    length: u64,
+    owners: Snapshot,
+) -> Result<(), EventLogError> {
+    match fs::remove_file(log.with_file_name(INTENT)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(index_error(log, error)),
+    }
+    // Persist retirement before installing the incompatible generation. A
+    // retry after a crash may already see the removal but still need to sync it.
+    fsync_directory(log.parent().unwrap_or_else(|| Path::new(".")))?;
+    initialize(log, length, owners)
+}
+
 pub(crate) fn path(log: &Path) -> PathBuf {
     log.with_file_name(INDEX)
 }
@@ -587,6 +610,35 @@ mod tests {
             assert_eq!(contents(&log).owners[&2]._introduced, id);
             assert_eq!(fs::metadata(path(&log)).unwrap().len(), len);
         }
+    }
+
+    #[test]
+    fn rebuilding_the_owner_journal_for_history_conversion_retires_the_old_intent() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("events.jsonl");
+        fs::write(&log, PREFIX).unwrap();
+        initialize(&log, PREFIX.len() as u64, Snapshot::new()).unwrap();
+        let wanted = Digests::from([blobs::digest(b"kept")]);
+        let mut index = contents(&log);
+        let pending = index
+            .append(&log, PREFIX.len() as u64, 2, wanted.clone(), RECORD)
+            .unwrap();
+        fs::write(&log, [PREFIX, RECORD].concat()).unwrap();
+        index.commit(&log, pending).unwrap();
+        assert!(log.with_file_name(INTENT).exists());
+        assert_eq!(committed_digests(&log).unwrap(), wanted);
+
+        let converted = [PREFIX, b"{\"seq\":2,\"converted\":true}\n"].concat();
+        fs::write(&log, &converted).unwrap();
+        rebuild_after_history_conversion(
+            &log,
+            converted.len() as u64,
+            Snapshot::from([(2, wanted.clone())]),
+        )
+        .unwrap();
+        assert!(!log.with_file_name(INTENT).exists());
+        assert_eq!(contents(&log).covered_length(), converted.len() as u64);
+        assert_eq!(committed_digests(&log).unwrap(), wanted);
     }
 
     #[test]

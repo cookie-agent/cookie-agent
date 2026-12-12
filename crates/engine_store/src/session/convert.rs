@@ -85,7 +85,12 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
             artifact_migration::recover(root_dir)?;
             artifact_migration::finish_archiving(root_dir)?;
             queue_obsolete_blobs(root_dir)?;
-            return Ok(TreeConversion::default());
+            // A later history conversion changes the indexed log bytes. Move
+            // the seal back to an intent before replacing any member's log.
+            if !artifact_migration::needs_history_conversion(root_dir)? {
+                return Ok(TreeConversion::default());
+            }
+            artifact_migration::begin_history_conversion(root_dir)?;
         }
         State::Legacy => artifact_migration::begin(root_dir)?,
         State::Converting => {}

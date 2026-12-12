@@ -1012,32 +1012,35 @@ fn item_html_in(
                     escape(&goal.objective)
                 )
             } else {
-                let finished = goal.items.iter().filter(|item| item.finished).count();
-                let checklist = if goal.items.is_empty() {
-                    format!("<div class=\"{NOTE}\">checklist: empty</div>")
-                } else {
-                    goal.items
-                        .iter()
-                        .map(|item| {
-                            let (icon, state) = if item.finished {
-                                (icondata::LuSquareCheck, "finished")
-                            } else {
-                                (icondata::LuSquare, "open")
-                            };
-                            format!(
-                                "<div class=\"flex items-start gap-2 {NOTE}\">{}<span class=\"sr-only\">{state}:</span><span>{}</span></div>",
-                                svg(icon, "mt-0.5"),
-                                escape(&item.description)
-                            )
-                        })
-                        .collect()
-                };
+                use crate::goal::{goal_progress, requirement_mark};
+
+                let progress = goal_progress(&goal.requirements)
+                    .map_or_else(String::new, |(done, total)| {
+                        format!(" · {done}/{total} met")
+                    });
+                let requirements: String = goal
+                    .requirements
+                    .iter()
+                    .map(|item| {
+                        let (icon, label, tone) = requirement_mark(item.status);
+                        format!(
+                            "<div class=\"flex items-start gap-2 {NOTE}\">{}<span>{} · {label}</span></div>",
+                            svg(icon, &format!("mt-0.5 {tone}")),
+                            escape(&item.description)
+                        )
+                    })
+                    .collect();
+                let reason = goal.reason.as_ref().map_or_else(String::new, |reason| {
+                    format!(
+                        "<p class=\"{NOTE} whitespace-pre-wrap\">{}</p>",
+                        escape(reason)
+                    )
+                });
                 format!(
-                    "<div class=\"goal-state rounded border-l-4 border-accent px-3 py-1\"><div class=\"flex items-start gap-2 text-sm whitespace-pre-wrap\">{}<span>{}</span></div><div class=\"{NOTE}\">status: {} · {finished}/{} finished</div>{checklist}</div>",
+                    "<div class=\"goal-state-row rounded border-l-4 border-accent px-3 py-1\"><div class=\"flex items-start gap-2 text-sm whitespace-pre-wrap\">{}<span>{}</span></div><div class=\"{NOTE}\">status: {}{progress}</div>{reason}{requirements}</div>",
                     svg(icondata::LuTarget, "mt-1 text-accent"),
                     escape(&goal.objective),
                     goal_status_label(goal.status),
-                    goal.items.len()
                 )
             }
         }

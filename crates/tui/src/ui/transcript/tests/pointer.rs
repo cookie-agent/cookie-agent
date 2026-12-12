@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use cookie_agent_protocol::{
-    BackgroundActor, BackgroundCall, GoalStatus, SessionId, SessionTree, ToolCallId,
+    BackgroundActor, BackgroundCall, GoalRequirementStatus, GoalStatus, SessionId, SessionTree,
+    ToolCallId,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, layout::Rect};
@@ -75,6 +76,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::ApprovalAction(_) => "approval action",
         PointerTarget::ApprovalDetails => "approval details",
         PointerTarget::GoalAction(_) => "goal action",
+        PointerTarget::GoalDetailsShortcut => "goal details shortcut",
         PointerTarget::BackgroundBar => "background bar",
         PointerTarget::PermissionMode => "permission mode",
         PointerTarget::SessionCost => "session cost",
@@ -340,10 +342,18 @@ async fn content_app() -> (App, SessionId, ToolCallId) {
                 source: cookie_agent_protocol::CacheTtlSource::Set,
             },
         });
-        state.goal = Some(test_goal(
+        let mut goal = test_goal(
             GoalStatus::Active,
-            vec![goal_item("Hover everything", false)],
-        ));
+            vec![goal_item(
+                "Hover everything",
+                GoalRequirementStatus::Pending,
+            )],
+        );
+        // Only hover should differ between these frames. Keep elapsed time
+        // clamped at zero so a clock tick cannot change the goal bar.
+        goal.started_at = jiff::Timestamp::MAX;
+        goal.updated_at = jiff::Timestamp::MAX;
+        state.goal = Some(goal);
     }
     assert!(
         app.store
@@ -702,6 +712,7 @@ async fn every_clickable_element_hovers_visibly() {
         "approval action",
         "approval details",
         "goal action",
+        "goal details shortcut",
         "background bar",
         "permission mode",
         "session cost",
@@ -1079,6 +1090,7 @@ async fn a_hidden_goal_bar_leaves_no_target_behind() {
     draw(&mut app);
     let actions = app.hit_map.goal_actions.clone();
     assert!(!actions.is_empty());
+    let shortcut = app.hit_map.goal_shortcut.expect("goal shortcut");
     // The goal goes away before the next frame: its stale bar geometry
     // neither hovers nor clicks.
     app.store.sessions.get_mut(&session).expect("session").goal = None;
@@ -1088,10 +1100,37 @@ async fn a_hidden_goal_bar_leaves_no_target_behind() {
             Some(PointerTarget::GoalAction(_))
         ));
     }
+    assert_ne!(
+        app.hover_target_at(shortcut.x, shortcut.y),
+        Some(PointerTarget::GoalDetailsShortcut)
+    );
     let (details, _) = actions[0];
     app.handle_click(details.x, details.y).await;
     assert_ne!(app.modal, Modal::GoalDetail);
     // The next frame drops the geometry altogether.
     draw(&mut app);
     assert!(app.hit_map.goal_actions.is_empty());
+}
+
+#[tokio::test]
+async fn a_retired_goal_remains_clickable_from_the_footer() {
+    let (mut app, session, _) = content_app().await;
+    let goal = app
+        .store
+        .sessions
+        .get_mut(&session)
+        .unwrap()
+        .goal
+        .as_mut()
+        .unwrap();
+    goal.status = GoalStatus::Completed;
+    let plain = draw(&mut app);
+    assert!(app.hit_map.goal_actions.is_empty());
+    let shortcut = app.hit_map.goal_shortcut.expect("goal shortcut");
+    let target = app.hover_target_at(shortcut.x, shortcut.y);
+    assert_eq!(target, Some(PointerTarget::GoalDetailsShortcut));
+    app.hover = target;
+    assert!(restyled(&plain, &draw(&mut app), shortcut) > 0);
+    app.handle_click(shortcut.x, shortcut.y).await;
+    assert_eq!(app.modal, Modal::GoalDetail);
 }

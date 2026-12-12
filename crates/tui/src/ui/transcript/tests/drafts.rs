@@ -1,7 +1,7 @@
 use crate::ui::transcript::*;
 
 use cookie_agent_protocol::{
-    AgentId, AttemptId, EventPayload, GoalId, ModelSelection, RunSelection, SessionId, SessionTree,
+    AgentId, AttemptId, EventPayload, ModelSelection, RunSelection, SessionId, SessionTree,
     Sha256Digest,
 };
 
@@ -109,11 +109,9 @@ async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() 
     );
     assert_eq!(app.store.sessions[&session].active_run, Some(run_a));
     let activated_goal = GoalState {
-        goal_id: GoalId::new_v7(),
         objective: "Continue with model B".into(),
-        status: GoalStatus::Active,
-        items: Vec::new(),
         revision: 0,
+        ..test_goal(GoalStatus::Active, Vec::new())
     };
     assert!(app.store.apply_event(runless_event(
         session,
@@ -121,6 +119,8 @@ async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() 
         EventPayload::GoalActivated {
             goal_id: activated_goal.goal_id,
             objective: activated_goal.objective.clone(),
+            requirements: Vec::new(),
+            introduced: false,
             revision: activated_goal.revision,
             selection: Some(draft_b.clone()),
         }

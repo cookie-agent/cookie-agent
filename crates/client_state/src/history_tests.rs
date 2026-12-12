@@ -14,11 +14,9 @@ use crate::{DeliveryOutcome, reduce::reduce_session_events};
 const CODING: &str = include_str!(
     "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
 );
-/// The `delegation` golden history: a goal with its checklist and changes,
-/// subagents, and producer messages.
-const DELEGATION: &str = include_str!(
-    "../../engine/tests/fixtures/history/1/delegation/01a152fa-3f63-7442-8dfc-045922599ed0/events.jsonl"
-);
+
+#[path = "../../../test-support/goal_history.rs"]
+mod goal_history;
 
 fn log(text: &str) -> Vec<Arc<StoredEvent>> {
     text.lines()
@@ -181,8 +179,7 @@ fn settings(state: &SessionState) -> String {
 
 #[test]
 fn a_window_folds_to_the_settings_a_full_replay_reaches() {
-    for text in [CODING, DELEGATION] {
-        let events = log(text);
+    for events in [log(CODING), goal_history::golden_delegation_events()] {
         let full = reduce_session_events(events[0].session_id, 0, &events);
         for budget in [8 * 1024, 24 * 1024, 64 * 1024] {
             let mut store = StateStore::default();
@@ -197,8 +194,7 @@ fn a_window_folds_to_the_settings_a_full_replay_reaches() {
 
 #[test]
 fn loading_every_page_shows_what_the_whole_display_view_shows() {
-    for text in [CODING, DELEGATION] {
-        let events = log(text);
+    for events in [log(CODING), goal_history::golden_delegation_events()] {
         let (whole, _) = display_view::display_events(&events, true);
         let expected = reduce_session_events(events[0].session_id, 0, &whole);
         let mut store = StateStore::default();
@@ -226,8 +222,7 @@ fn rows_already_shown_keep_their_ids_when_older_history_arrives() {
     // Pages this small start at model attempts inside a run, so a reply
     // shown in part starts again in the page before it: that reply is the
     // one row a page may give a new id.
-    for history in [CODING, DELEGATION] {
-        let events = log(history);
+    for events in [log(CODING), goal_history::golden_delegation_events()] {
         let budget = 2 * 1024;
         let mut store = StateStore::default();
         let window = display_view::tail_window(&events, EventsView::Display, budget);

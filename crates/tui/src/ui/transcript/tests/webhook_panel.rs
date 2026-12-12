@@ -41,22 +41,19 @@ fn with_prompt(form: &str, prompt: &str) -> String {
     format!("{header}\n---\n{prompt}\n")
 }
 
-/// A daemon of client protocol `version` that lists `sample_webhooks`,
+/// A daemon that lists `sample_webhooks`,
 /// echoes what it is asked to create or change as a webhook, and answers
 /// tests, rotations, secrets, and events.
-async fn webhooks_client(
-    version: &str,
-) -> (
+async fn webhooks_client() -> (
     cookie_agent_protocol_transport::Client,
     Arc<Mutex<Vec<Value>>>,
 ) {
-    let version = version.to_owned();
     let (client, recorded) = answering_client(move |method, params| {
         let sample = serde_json::to_value(sample_webhooks()).unwrap();
         let first = sample["webhooks"][0].clone();
         match method {
             "handshake" => Ok(json!({
-                "protocol_version": version,
+                "protocol_version": cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
                 "engine_version": "0.4.0",
                 "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
                 "features": []
@@ -99,15 +96,14 @@ async fn webhooks_client(
     (client, recorded)
 }
 
-/// A test app viewing a session, talking to a daemon of client protocol
-/// `version` (see `webhooks_client`).
-async fn webhook_app(version: &str) -> (App, SessionId, Arc<Mutex<Vec<Value>>>) {
+/// A test app viewing a session, talking to the daemon from [`webhooks_client`].
+async fn webhook_app() -> (App, SessionId, Arc<Mutex<Vec<Value>>>) {
     let mut app = test_app().await;
     let viewed: SessionId = "0190a5b2-0000-7000-8000-000000000001".parse().unwrap();
     app.sessions = vec![titled_meta(viewed, "Build fixes", 1)];
     app.selected = Some(viewed);
     app.tree_root = Some(viewed);
-    let (client, recorded) = webhooks_client(version).await;
+    let (client, recorded) = webhooks_client().await;
     app.client = client;
     (app, viewed, recorded)
 }
@@ -131,7 +127,7 @@ fn button(app: &App, wanted: WebhookAction) -> ratatui::layout::Rect {
 
 #[tokio::test]
 async fn the_panel_lists_webhooks_and_their_urls() {
-    let (mut app, viewed, recorded) = webhook_app("3.0.0").await;
+    let (mut app, viewed, recorded) = webhook_app().await;
     app.run_command(SlashCommand::Webhooks).await;
     assert_eq!(app.modal, Modal::Webhooks);
     listed(&mut app).await;
@@ -176,7 +172,7 @@ async fn the_panel_lists_webhooks_and_their_urls() {
 
 #[tokio::test]
 async fn webhooks_new_delivers_into_the_session_on_screen() {
-    let (mut app, viewed, recorded) = webhook_app("3.0.0").await;
+    let (mut app, viewed, recorded) = webhook_app().await;
     let new = crate::ui::slash::COMMANDS
         .iter()
         .find(|spec| spec.name == "webhooks new")
@@ -240,7 +236,7 @@ async fn webhooks_new_delivers_into_the_session_on_screen() {
 
 #[tokio::test]
 async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
-    let (mut app, viewed, _) = webhook_app("3.0.0").await;
+    let (mut app, viewed, _) = webhook_app().await;
     let root = SessionId::new_v7();
     app.sessions[0].origin = SessionOrigin::Delegated {
         root_session_id: root,
@@ -261,7 +257,7 @@ async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
 
 #[tokio::test]
 async fn a_new_session_webhook_takes_its_thread_key_and_thread_prompt() {
-    let (mut app, _, recorded) = webhook_app("3.0.0").await;
+    let (mut app, _, recorded) = webhook_app().await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     app.handle_key(key(KeyCode::Char('s'))).await;
@@ -286,7 +282,7 @@ async fn a_new_session_webhook_takes_its_thread_key_and_thread_prompt() {
 
 #[tokio::test]
 async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
-    let (mut app, _, recorded) = webhook_app("3.0.0").await;
+    let (mut app, _, recorded) = webhook_app().await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
 
@@ -387,7 +383,7 @@ async fn webhooks_are_toggled_tested_rotated_and_deleted_by_key_and_button() {
 
 #[tokio::test]
 async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
-    let (mut app, _, recorded) = webhook_app("3.0.0").await;
+    let (mut app, _, recorded) = webhook_app().await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     app.handle_key(key(KeyCode::Down)).await;
@@ -421,7 +417,7 @@ async fn a_webhook_with_a_check_shows_and_rotates_its_secret() {
 
 #[tokio::test]
 async fn an_event_opens_to_its_request_and_esc_goes_back() {
-    let (mut app, _, recorded) = webhook_app("3.0.0").await;
+    let (mut app, _, recorded) = webhook_app().await;
     app.run_command(SlashCommand::Webhooks).await;
     listed(&mut app).await;
     rendered_frame(&mut app, 160, 50);
@@ -454,7 +450,7 @@ async fn an_event_opens_to_its_request_and_esc_goes_back() {
 
 #[tokio::test]
 async fn a_change_announced_while_open_lists_again() {
-    let (mut app, _, recorded) = webhook_app("3.0.0").await;
+    let (mut app, _, recorded) = webhook_app().await;
     assert!(
         !app.handle_delivery(ClientDelivery::WebhooksChanged(
             cookie_agent_protocol::WebhooksChangedNotification {},
@@ -529,7 +525,7 @@ async fn webhook_panel_preview() {
     use ratatui::{Terminal, backend::TestBackend};
 
     let out = std::env::var("PREVIEW_OUT").expect("PREVIEW_OUT");
-    let (mut app, _, _) = webhook_app("3.0.0").await;
+    let (mut app, _, _) = webhook_app().await;
     app.theme = Theme::new(
         if std::env::var("PREVIEW_DARK").is_ok() {
             ThemeKind::Dark

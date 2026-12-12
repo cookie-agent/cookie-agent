@@ -22,7 +22,7 @@ async fn daemon_answering(
 ) {
     let (client, recorded) = answering_client(move |asked, _| match asked {
         "handshake" => Ok(json!({
-            "protocol_version": "3.0.0",
+            "protocol_version": cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
             "engine_version": "0.4.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []
@@ -102,7 +102,7 @@ async fn held_app() -> (
         &incoming,
         id,
         json!({
-            "protocol_version": "3.0.0",
+            "protocol_version": cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
             "engine_version": "0.4.0",
             "origin": "client:tui-0192f3a45b6c7d8e9f00112233445566",
             "features": []

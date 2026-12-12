@@ -477,6 +477,7 @@ pub(in crate::ui) struct WallClockView {
     /// Whole seconds the approval on top has left, so its countdown ticks.
     approval_seconds_left: Option<i64>,
     queue_age: Option<String>,
+    goal_elapsed: Option<String>,
     /// How far the status message has faded, so each step draws.
     status_fade: u8,
     /// The status line's prompt cache part, so its countdown ticks.
@@ -604,6 +605,7 @@ pub(super) enum PointerTarget {
     ApprovalAction(ApprovalChoice),
     ApprovalDetails,
     GoalAction(GoalBarAction),
+    GoalDetailsShortcut,
     /// The background bar; a click opens the panel.
     BackgroundBar,
     PermissionMode,
@@ -742,6 +744,7 @@ pub(super) struct UiHitMap {
     pub(super) session_picker_actions: Vec<(Rect, session_delete::SessionPickerAction)>,
     pub(super) goal_actions: Vec<(Rect, GoalBarAction)>,
     pub(super) goal_close: Option<Rect>,
+    pub(super) goal_shortcut: Option<Rect>,
     /// The background bar; a click opens the panel.
     pub(super) background_bar: Option<Rect>,
     /// The background panel's rows and their stop buttons, by list index.
@@ -795,6 +798,7 @@ impl UiHitMap {
         self.session_picker_actions.clear();
         self.goal_actions.clear();
         self.goal_close = None;
+        self.goal_shortcut = None;
         self.background_bar = None;
         self.background_rows.clear();
         self.forward_rows.clear();
@@ -808,6 +812,7 @@ struct BottomBarRender {
     cost_span: Option<usize>,
     cache_span: Option<usize>,
     project_span: Option<usize>,
+    goal_span: Option<usize>,
 }
 
 #[derive(Default)]

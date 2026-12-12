@@ -912,6 +912,8 @@ fn goal_activation_precedes_triggered_streaming_and_preserves_existing_output() 
             EventPayload::GoalActivated {
                 goal_id,
                 objective: "finish  the parser".into(),
+                requirements: Vec::new(),
+                introduced: false,
                 revision: 1,
                 selection: None,
             },
@@ -1192,6 +1194,8 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             EventPayload::GoalActivated {
                 goal_id,
                 objective: "test objective".into(),
+                requirements: Vec::new(),
+                introduced: false,
                 revision: 1,
                 selection: None,
             },
@@ -1202,6 +1206,8 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             EventPayload::GoalLifecycleChanged {
                 goal_id,
                 status: GoalStatus::Paused,
+                requirements: None,
+                reason: None,
                 revision: 2,
                 selection: None,
             },
@@ -1214,7 +1220,7 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             run,
             EventPayload::GoalChecklistRevised {
                 goal_id,
-                items: Vec::new(),
+                requirements: Vec::new(),
                 revision: 3,
             },
         ),
@@ -1249,6 +1255,8 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             EventPayload::GoalLifecycleChanged {
                 goal_id,
                 status: GoalStatus::Cancelled,
+                requirements: None,
+                reason: None,
                 revision: 4,
                 selection: None,
             },
