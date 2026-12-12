@@ -385,6 +385,9 @@ pub(super) enum PressTarget {
 /// at or below it the release still counts as a plain click.
 const DRAG_THRESHOLD_CELLS: u16 = 1;
 
+/// The most rows one frame of drag autoscroll moves.
+const DRAG_AUTOSCROLL_MAX_ROWS: usize = 3;
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct InputHit {
     pub(super) rect: Rect,
@@ -1146,6 +1149,10 @@ pub struct App {
     pub(super) selection: Option<TextSelection>,
     /// A left-button press awaiting the click-or-drag decision.
     pub(super) pending_press: Option<PendingPress>,
+    /// Where a conversation selection drag holds the pointer above or below
+    /// the pane: each frame tick scrolls toward it and moves the selection
+    /// head along.
+    pub(super) drag_autoscroll: Option<(u16, u16)>,
     /// State of the user-message copy/revert/fork menu and its confirm.
     pub(super) user_menu: Option<UserMenuState>,
     /// Clipboard destination for copy/cut (OSC 52 in production).
@@ -2045,6 +2052,7 @@ impl App {
             should_quit: false,
             selection: None,
             pending_press: None,
+            drag_autoscroll: None,
             pointer: None,
             user_menu: None,
             clipboard_sink: ClipboardSink::default(),
@@ -2690,7 +2698,7 @@ async fn event_loop(
         // An idle TUI takes no frame ticks at all: the cadence runs only for
         // animation or to flush a frame coalesced below.
         let animating = app.animation_active();
-        let frame_due = animating || render.pending();
+        let frame_due = animating || render.pending() || app.drag_autoscroll.is_some();
         let settles_in = app.background_settles_in();
         tokio::select! {
             () = signals.recv() => return (Ok(()), app.session_errors.clone()),
@@ -2807,6 +2815,9 @@ async fn event_loop(
                 // ~400ms, and flushes coalesced frames; everything else
                 // redraws on events.
                 if animating && app.animation_tick() {
+                    render.mark_stream();
+                }
+                if app.drag_autoscroll_tick() {
                     render.mark_stream();
                 }
             },

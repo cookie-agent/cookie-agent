@@ -387,7 +387,9 @@ the strip below lists what that run will send, the restart notice first.
 
 ## Selection and clipboard
 
-Drag in the conversation or composer to select text. Ctrl-C copies the selected
+Drag in the conversation or composer to select text. Dragging above or below
+the conversation scrolls it while the button is held, so a selection can run
+past the visible rows. Ctrl-C copies the selected
 text and clears the selection; Ctrl-X cuts only a composer selection. With no
 selection, Ctrl-C cancels the active run, stopping the tool calls it is running
 at once (see [Cancelling a run](../reference/tools.md#cancelling-a-run)); when

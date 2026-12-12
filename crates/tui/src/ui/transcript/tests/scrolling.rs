@@ -753,3 +753,76 @@ async fn the_wheel_over_the_scrollbar_steps_the_same_both_ways() {
     app.handle_wheel(viewport.x + 2, viewport.y + 2, false);
     assert_eq!(app.conversation_scroll.offset, 100 + step);
 }
+
+#[tokio::test]
+async fn a_selection_dragged_past_the_pane_scrolls_and_extends_while_held() {
+    for above in [true, false] {
+        let mut app = tall_app_mid_scroll().await;
+        let viewport = app.hit_map.conversation.expect("viewport");
+        let press_row = viewport.y + viewport.height / 2;
+        app.handle_mouse(mouse(
+            MouseEventKind::Down(MouseButton::Left),
+            viewport.x + 2,
+            press_row,
+        ))
+        .await;
+        // Out past the edge: above onto the border, below two rows out.
+        let outside = if above {
+            viewport.y - 1
+        } else {
+            viewport.bottom() + 1
+        };
+        app.handle_mouse(mouse(
+            MouseEventKind::Drag(MouseButton::Left),
+            viewport.x + 4,
+            outside,
+        ))
+        .await;
+        let Some(TextSelection::Conversation { anchor, .. }) = app.selection else {
+            panic!("a selection started");
+        };
+        // Each held frame scrolls on and the head follows the edge row.
+        let mut heads = Vec::new();
+        for _ in 0..3 {
+            assert!(app.drag_autoscroll_tick(), "above: {above}");
+            rendered_frame(&mut app, 80, 50);
+            let Some(TextSelection::Conversation { head, .. }) = app.selection else {
+                panic!("the selection stays");
+            };
+            let edge = if above {
+                app.conversation_scroll.offset
+            } else {
+                app.conversation_scroll.offset + usize::from(viewport.height) - 1
+            };
+            assert_eq!(head.0, edge, "above: {above}");
+            heads.push(head.0);
+        }
+        assert!(
+            heads.windows(2).all(|pair| if above {
+                pair[1] < pair[0]
+            } else {
+                pair[1] > pair[0]
+            }),
+            "{heads:?}"
+        );
+        assert_ne!(anchor, (heads[2], 4));
+        // Back inside, the scrolling stops; letting go keeps the selection.
+        app.handle_mouse(mouse(
+            MouseEventKind::Drag(MouseButton::Left),
+            viewport.x + 4,
+            viewport.y + 2,
+        ))
+        .await;
+        let offset = app.conversation_scroll.offset;
+        assert!(!app.drag_autoscroll_tick());
+        assert_eq!(app.conversation_scroll.offset, offset);
+        app.handle_mouse(mouse(
+            MouseEventKind::Up(MouseButton::Left),
+            viewport.x + 4,
+            viewport.y + 2,
+        ))
+        .await;
+        assert!(app.drag_autoscroll.is_none());
+        assert!(app.selection.is_some());
+    }
+}

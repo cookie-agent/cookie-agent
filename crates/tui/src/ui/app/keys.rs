@@ -1487,6 +1487,7 @@ impl App {
     pub(super) async fn handle_press(&mut self, column: u16, row: u16) {
         self.selection = None;
         self.pending_press = None;
+        self.drag_autoscroll = None;
         // Overlay ownership comes from state, not hit geometry: a modal or
         // approval that opened since the last frame still owns its presses.
         let overlay = self.command_palette_visible()
@@ -1552,9 +1553,7 @@ impl App {
                 let point = self.conversation_point(viewport, column, row);
                 if let Some(TextSelection::Conversation { head, .. }) = &mut self.selection {
                     *head = point;
-                    return;
-                }
-                if column.abs_diff(press.column) > DRAG_THRESHOLD_CELLS
+                } else if column.abs_diff(press.column) > DRAG_THRESHOLD_CELLS
                     || row.abs_diff(press.row) > DRAG_THRESHOLD_CELLS
                 {
                     let anchor = self.conversation_point(viewport, press.column, press.row);
@@ -1563,6 +1562,11 @@ impl App {
                         head: point,
                     });
                 }
+                // Past the pane's top or bottom edge, frame ticks scroll the
+                // selection on until the pointer comes back or lets go.
+                self.drag_autoscroll = (self.selection.is_some()
+                    && (row < viewport.y || row >= viewport.bottom()))
+                .then_some((column, row));
             }
             PressTarget::Composer => {
                 let Some(hit) = self.hit_map.input else {
@@ -1592,6 +1596,7 @@ impl App {
     /// press.
     pub(super) async fn handle_release(&mut self) {
         self.scrollbar_drag = None;
+        self.drag_autoscroll = None;
         if self.selection.is_some() {
             self.pending_press = None;
             return;
@@ -1605,14 +1610,57 @@ impl App {
 
     /// A conversation cell in content coordinates: `(logical line, display
     /// column)` inside the rendered lines, so the selection survives
-    /// scrolling while it is held.
+    /// scrolling while it is held. A row above or below the pane reads as
+    /// its first or last row.
     pub(super) fn conversation_point(&self, viewport: Rect, column: u16, row: u16) -> (usize, u16) {
+        let row = row
+            .saturating_sub(viewport.y)
+            .min(viewport.height.saturating_sub(1));
         let line = self
             .conversation_scroll
             .offset
-            .saturating_add(usize::from(row.saturating_sub(viewport.y)));
+            .saturating_add(usize::from(row));
         let column = column.saturating_sub(viewport.x).min(viewport.width);
         (line, column)
+    }
+
+    /// One frame of drag autoscroll: with a conversation selection held
+    /// above or below the pane, scroll toward the pointer, faster the
+    /// further out it is, and move the selection head to the row now under
+    /// it. Whether anything moved.
+    pub(in crate::ui) fn drag_autoscroll_tick(&mut self) -> bool {
+        let (Some((column, row)), Some(viewport)) =
+            (self.drag_autoscroll, self.hit_map.conversation)
+        else {
+            return false;
+        };
+        if self.pending_press.is_none()
+            || !matches!(self.selection, Some(TextSelection::Conversation { .. }))
+        {
+            self.drag_autoscroll = None;
+            return false;
+        }
+        let before = self.conversation_scroll.offset;
+        if row < viewport.y {
+            self.conversation_scroll
+                .up(usize::from(viewport.y - row).min(DRAG_AUTOSCROLL_MAX_ROWS));
+        } else if row >= viewport.bottom() {
+            let rows = usize::from(row - viewport.bottom()) + 1;
+            // Past the end there is nothing to reveal: the render clamps the
+            // offset, and following stays put.
+            if !self.conversation_scroll.following {
+                self.conversation_scroll
+                    .down(rows.min(DRAG_AUTOSCROLL_MAX_ROWS));
+            }
+        } else {
+            self.drag_autoscroll = None;
+            return false;
+        }
+        let point = self.conversation_point(viewport, column, row);
+        if let Some(TextSelection::Conversation { head, .. }) = &mut self.selection {
+            *head = point;
+        }
+        self.conversation_scroll.offset != before
     }
 
     /// A composer cell as the nearest draft byte offset.
