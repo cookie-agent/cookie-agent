@@ -6,7 +6,9 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::Paragraph,
 };
-use unicode_segmentation::UnicodeSegmentation;
+use std::cell::RefCell;
+
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 use unicode_width::UnicodeWidthStr;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -34,6 +36,37 @@ pub(crate) struct InputState {
     /// track press put it instead of chasing the text cursor, until the
     /// next edit or cursor key re-anchors it.
     scroll_hold: bool,
+    /// Visual rows of the current value at the widths most recently asked
+    /// for. Every edit clears it, so a frame and the keystroke before it
+    /// wrap a large draft once instead of once per query.
+    wrap_cache: RefCell<WrapCache>,
+}
+
+/// Wrapped rows per width. A frame asks for at most two widths (the full
+/// interior and the one with the scrollbar columns reserved), so two
+/// entries are enough.
+#[derive(Default)]
+struct WrapCache {
+    entries: Vec<(u16, Vec<VisualRow>)>,
+    /// Wrap passes run since the state was created; tests bound the work a
+    /// keystroke and a frame do with it.
+    #[cfg(test)]
+    passes: usize,
+}
+
+const WRAP_CACHE_WIDTHS: usize = 2;
+
+impl WrapCache {
+    fn clear(&mut self) {
+        // The rows hold copies of the text, which for a credential field is
+        // a secret: wipe them as the value itself is wiped.
+        for (_, rows) in &mut self.entries {
+            for row in rows.iter_mut() {
+                row.text.zeroize();
+            }
+        }
+        self.entries.clear();
+    }
 }
 
 /// Secret-bearing single-field editor used only by provider setup.
@@ -121,6 +154,44 @@ impl InputState {
         &self.value
     }
 
+    /// Runs `read` over the value's visual rows at `width`, wrapping it only
+    /// when this width has not been wrapped since the last edit.
+    fn with_rows<R>(&self, width: u16, read: impl FnOnce(&[VisualRow]) -> R) -> R {
+        let mut cache = self.wrap_cache.borrow_mut();
+        let index = match cache
+            .entries
+            .iter()
+            .position(|(cached, _)| *cached == width)
+        {
+            Some(index) => index,
+            None => {
+                #[cfg(test)]
+                {
+                    cache.passes += 1;
+                }
+                if cache.entries.len() >= WRAP_CACHE_WIDTHS {
+                    let (_, mut evicted) = cache.entries.remove(0);
+                    for row in &mut evicted {
+                        row.text.zeroize();
+                    }
+                }
+                cache.entries.push((width, visual_rows(&self.value, width)));
+                cache.entries.len() - 1
+            }
+        };
+        read(&cache.entries[index].1)
+    }
+
+    /// Drops the wrapped rows: called by every change to the value.
+    fn value_changed(&mut self) {
+        self.wrap_cache.get_mut().clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wrap_passes(&self) -> usize {
+        self.wrap_cache.borrow().passes
+    }
+
     fn insert_owned(&mut self, mut text: String) {
         if text.is_empty() {
             return;
@@ -131,6 +202,7 @@ impl InputState {
         text.insert_str(0, &previous[..self.cursor]);
         text.push_str(&previous[self.cursor..]);
         self.value = text;
+        self.value_changed();
         self.cursor += inserted_len;
         self.preferred_column = None;
         self.reanchor_cursor();
@@ -153,7 +225,7 @@ impl InputState {
     /// Soft-wrapped visual row count at a display width — the composer's
     /// adaptive height derives from this.
     pub(crate) fn content_rows(&self, width: u16) -> usize {
-        visual_rows(&self.value, width).len()
+        self.with_rows(width, <[VisualRow]>::len)
     }
 
     /// Rows the composer box needs inside a box of `inner` interior width,
@@ -171,7 +243,7 @@ impl InputState {
     /// the height is derived from this count: a draft over the reserved ceiling
     /// is exactly the draft that ends up clipped at it.
     pub(crate) fn composer_rows(&self, inner_width: u16) -> usize {
-        let (width, _) = composer_wrap(self.as_str(), inner_width, MAX_TEXT_ROWS);
+        let (width, _) = composer_wrap(self, inner_width, MAX_TEXT_ROWS);
         self.content_rows(width.max(1))
     }
 
@@ -189,8 +261,7 @@ impl InputState {
 
     /// The cursor's (row, column) when the value wraps at `width`.
     pub(crate) fn cursor_visual_position(&self, width: u16) -> (usize, u16) {
-        let rows = visual_rows(&self.value, width);
-        cursor_position(&rows, self.cursor)
+        self.with_rows(width, |rows| cursor_position(rows, self.cursor))
     }
 
     pub(crate) fn insert(&mut self, character: char) {
@@ -200,6 +271,7 @@ impl InputState {
 
     pub(crate) fn insert_text(&mut self, text: &str) {
         self.value.insert_str(self.cursor, text);
+        self.value_changed();
         self.cursor += text.len();
         self.snap_cursor_forward();
         self.preferred_column = None;
@@ -214,6 +286,7 @@ impl InputState {
         let start = previous_grapheme_start(&self.value, self.cursor);
         if start < self.cursor {
             self.value.replace_range(start..self.cursor, "");
+            self.value_changed();
             self.cursor = start;
             self.snap_cursor_forward();
             self.preferred_column = None;
@@ -225,6 +298,7 @@ impl InputState {
         let end = next_grapheme_end(&self.value, self.cursor);
         if end > self.cursor {
             self.value.replace_range(self.cursor..end, "");
+            self.value_changed();
             self.snap_cursor_forward();
             self.preferred_column = None;
             self.reanchor_cursor();
@@ -263,10 +337,10 @@ impl InputState {
         self.viewport_row = row;
         self.scroll_hold = true;
         if self.layout_width > 0 && self.layout_height > 0 {
-            let rows = visual_rows(&self.value, self.layout_width);
+            let rows = self.content_rows(self.layout_width);
             self.viewport_row = self
                 .viewport_row
-                .min(rows.len().saturating_sub(usize::from(self.layout_height)));
+                .min(rows.saturating_sub(usize::from(self.layout_height)));
         }
     }
 
@@ -310,6 +384,7 @@ impl InputState {
         let end = self.cursor;
         self.move_word_left();
         self.value.replace_range(self.cursor..end, "");
+        self.value_changed();
         self.snap_cursor_forward();
         self.reanchor_cursor();
     }
@@ -318,6 +393,7 @@ impl InputState {
         let start = self.cursor;
         self.move_word_right();
         self.value.replace_range(start..self.cursor, "");
+        self.value_changed();
         self.cursor = start;
         self.snap_cursor_forward();
         self.reanchor_cursor();
@@ -355,12 +431,14 @@ impl InputState {
         self.cursor = 0;
         self.viewport_row = 0;
         self.preferred_column = None;
+        self.value_changed();
         std::mem::take(&mut self.value)
     }
 
     fn wipe(&mut self) {
         self.value.zeroize();
         self.value.clear();
+        self.value_changed();
         self.cursor = 0;
         self.viewport_row = 0;
         self.preferred_column = None;
@@ -369,6 +447,7 @@ impl InputState {
     pub(crate) fn set_buffer(&mut self, buffer: String) {
         self.cursor = buffer.len();
         self.value = buffer;
+        self.value_changed();
         self.viewport_row = 0;
         self.preferred_column = None;
         self.reanchor_cursor();
@@ -378,9 +457,11 @@ impl InputState {
         if self.layout_width == 0 || self.layout_height == 0 {
             return;
         }
-        let rows = visual_rows(&self.value, self.layout_width);
-        let target_row = (self.viewport_row + usize::from(row)).min(rows.len().saturating_sub(1));
-        self.cursor = cursor_at_column(&rows[target_row], column);
+        let viewport_row = self.viewport_row;
+        self.cursor = self.with_rows(self.layout_width, |rows| {
+            let target_row = (viewport_row + usize::from(row)).min(rows.len().saturating_sub(1));
+            cursor_at_column(&rows[target_row], column)
+        });
         self.preferred_column = None;
         self.reanchor_cursor();
     }
@@ -392,12 +473,13 @@ impl InputState {
         if self.layout_width == 0 || self.layout_height == 0 {
             return self.cursor;
         }
-        let rows = visual_rows(&self.value, self.layout_width);
-        if rows.is_empty() {
-            return 0;
-        }
-        let target_row = (self.viewport_row + usize::from(row)).min(rows.len() - 1);
-        cursor_at_column(&rows[target_row], column)
+        self.with_rows(self.layout_width, |rows| {
+            if rows.is_empty() {
+                return 0;
+            }
+            let target_row = (self.viewport_row + usize::from(row)).min(rows.len() - 1);
+            cursor_at_column(&rows[target_row], column)
+        })
     }
 
     /// Display cells covered by a normalized byte range, as
@@ -409,29 +491,30 @@ impl InputState {
         if self.layout_width == 0 || self.layout_height == 0 || start >= end {
             return cells;
         }
-        let rows = visual_rows(&self.value, self.layout_width);
         let visible = usize::from(self.layout_height);
-        for (index, row) in rows
-            .iter()
-            .enumerate()
-            .skip(self.viewport_row)
-            .take(visible)
-        {
-            let cover_start = start.max(row.start);
-            let cover_end = end.min(row.end);
-            if cover_start >= cover_end {
-                continue;
+        self.with_rows(self.layout_width, |rows| {
+            for (index, row) in rows
+                .iter()
+                .enumerate()
+                .skip(self.viewport_row)
+                .take(visible)
+            {
+                let cover_start = start.max(row.start);
+                let cover_end = end.min(row.end);
+                if cover_start >= cover_end {
+                    continue;
+                }
+                let column_start = width_between(row, cover_start);
+                let column_end = width_between(row, cover_end);
+                if column_start < column_end {
+                    cells.push((
+                        u16::try_from(index - self.viewport_row).unwrap_or(u16::MAX),
+                        column_start,
+                        column_end,
+                    ));
+                }
             }
-            let column_start = width_between(row, cover_start);
-            let column_end = width_between(row, cover_end);
-            if column_start < column_end {
-                cells.push((
-                    u16::try_from(index - self.viewport_row).unwrap_or(u16::MAX),
-                    column_start,
-                    column_end,
-                ));
-            }
-        }
+        });
         cells
     }
 
@@ -442,6 +525,7 @@ impl InputState {
             return;
         }
         self.value.replace_range(start..end, "");
+        self.value_changed();
         self.cursor = start;
         self.snap_cursor_forward();
         self.preferred_column = None;
@@ -456,34 +540,26 @@ impl InputState {
         if count == 0 || self.layout_width == 0 {
             return;
         }
-        let rows = visual_rows(&self.value, self.layout_width.max(1));
-        let (row, column) = cursor_position(&rows, self.cursor);
-        let preferred = self.preferred_column.unwrap_or(column);
-        let target = if up {
-            row.saturating_sub(count)
-        } else {
-            row.saturating_add(count).min(rows.len().saturating_sub(1))
-        };
-        self.cursor = cursor_at_column(&rows[target], preferred);
+        let (cursor, preferred) = self.with_rows(self.layout_width.max(1), |rows| {
+            let (row, column) = cursor_position(rows, self.cursor);
+            let preferred = self.preferred_column.unwrap_or(column);
+            let target = if up {
+                row.saturating_sub(count)
+            } else {
+                row.saturating_add(count).min(rows.len().saturating_sub(1))
+            };
+            (cursor_at_column(&rows[target], preferred), preferred)
+        });
+        self.cursor = cursor;
         self.preferred_column = Some(preferred);
         self.reanchor_cursor();
     }
 
+    /// Moves the cursor forward to the next grapheme boundary when an edit
+    /// left it inside a cluster (such as a combining mark typed after it).
+    /// Looks only at the text around the cursor, not the whole draft.
     fn snap_cursor_forward(&mut self) {
-        if self
-            .value
-            .grapheme_indices(true)
-            .any(|(offset, _)| offset == self.cursor)
-            || self.cursor == self.value.len()
-        {
-            return;
-        }
-        self.cursor = self
-            .value
-            .grapheme_indices(true)
-            .map(|(offset, _)| offset)
-            .find(|offset| *offset > self.cursor)
-            .unwrap_or(self.value.len());
+        self.cursor = snap_to_grapheme_boundary(&self.value, self.cursor);
     }
 
     fn reanchor_cursor(&mut self) {
@@ -493,15 +569,16 @@ impl InputState {
         if self.layout_width == 0 || self.layout_height == 0 {
             return;
         }
-        let rows = visual_rows(&self.value, self.layout_width);
-        let (cursor_row, _) = cursor_position(&rows, self.cursor);
+        let (cursor_row, row_count) = self.with_rows(self.layout_width, |rows| {
+            (cursor_position(rows, self.cursor).0, rows.len())
+        });
         let visible = usize::from(self.layout_height);
         if cursor_row < self.viewport_row {
             self.viewport_row = cursor_row;
         } else if cursor_row >= self.viewport_row.saturating_add(visible) {
             self.viewport_row = cursor_row + 1 - visible;
         }
-        self.viewport_row = self.viewport_row.min(rows.len().saturating_sub(visible));
+        self.viewport_row = self.viewport_row.min(row_count.saturating_sub(visible));
     }
 
     fn visible_rows(
@@ -514,15 +591,15 @@ impl InputState {
         if width == 0 {
             return (Vec::new(), 0, 0, 0, 0);
         }
-        let rows = visual_rows(&self.value, width);
+        let row_count = self.content_rows(width);
         if height == 0 {
-            let rows_above = self.viewport_row.min(rows.len());
+            let rows_above = self.viewport_row.min(row_count);
             return (
                 Vec::new(),
                 0,
                 0,
                 rows_above,
-                rows.len().saturating_sub(rows_above),
+                row_count.saturating_sub(rows_above),
             );
         }
         let visible = usize::from(height);
@@ -530,24 +607,27 @@ impl InputState {
             // A scrollbar drag positions the viewport directly; renders
             // only clamp it against shrinking content, never chase the
             // cursor.
-            self.viewport_row = self.viewport_row.min(rows.len().saturating_sub(visible));
+            self.viewport_row = self.viewport_row.min(row_count.saturating_sub(visible));
         } else {
             self.reanchor_cursor();
         }
-        let (cursor_row, cursor_column) = cursor_position(&rows, self.cursor);
-        let lines = rows
-            .iter()
-            .skip(self.viewport_row)
-            .take(visible)
-            .map(|row| Line::from(row.text.clone()))
-            .collect();
+        let viewport_row = self.viewport_row;
+        let (lines, cursor_row, cursor_column) = self.with_rows(width, |rows| {
+            let (cursor_row, cursor_column) = cursor_position(rows, self.cursor);
+            let lines = rows
+                .iter()
+                .skip(viewport_row)
+                .take(visible)
+                .map(|row| Line::from(row.text.clone()))
+                .collect();
+            (lines, cursor_row, cursor_column)
+        });
         (
             lines,
             cursor_column.min(width.saturating_sub(1)),
-            u16::try_from(cursor_row.saturating_sub(self.viewport_row)).unwrap_or(u16::MAX),
-            self.viewport_row,
-            rows.len()
-                .saturating_sub(self.viewport_row.saturating_add(visible)),
+            u16::try_from(cursor_row.saturating_sub(viewport_row)).unwrap_or(u16::MAX),
+            viewport_row,
+            row_count.saturating_sub(viewport_row.saturating_add(visible)),
         )
     }
 }
@@ -600,11 +680,11 @@ pub(crate) struct RenderedInput {
 /// is for: reserving there would collapse the text area to zero columns, which
 /// paints no draft at all while leaving the scroll state reading a zero-width
 /// layout as "fits". Such a pane keeps its full interior and draws no track.
-fn composer_wrap(value: &str, inner_width: u16, inner_height: u16) -> (u16, bool) {
+fn composer_wrap(input: &InputState, inner_width: u16, inner_height: u16) -> (u16, bool) {
     let reserved = inner_width.saturating_sub(SCROLLBAR_RESERVE);
     let reserves = inner_height == MAX_TEXT_ROWS
         && reserved > 0
-        && visual_rows(value, reserved).len() > usize::from(inner_height);
+        && input.content_rows(reserved) > usize::from(inner_height);
     (if reserves { reserved } else { inner_width }, reserves)
 }
 
@@ -633,7 +713,7 @@ pub(crate) fn render(
     // (`composer_wrap`), measured at the width the text will actually be laid
     // out in. Only the message composer is ever laid out at the ceiling, which
     // scopes the affordance to it.
-    let (text_width, reserved) = composer_wrap(input.as_str(), inner.width, inner.height);
+    let (text_width, reserved) = composer_wrap(input, inner.width, inner.height);
     let text_area = Rect::new(inner.x, inner.y, text_width, inner.height);
     let (mut lines, cursor_column, cursor_row, rows_above, rows_below) =
         input.visible_rows(text_width, inner.height);
@@ -915,6 +995,23 @@ fn width_between(row: &VisualRow, cursor: usize) -> u16 {
         .iter()
         .find(|(offset, _)| *offset == cursor)
         .map_or(row.width, |(_, column)| *column)
+}
+
+/// `cursor` if it is a grapheme boundary of `value`, else the next one.
+fn snap_to_grapheme_boundary(value: &str, cursor: usize) -> usize {
+    if cursor >= value.len() {
+        return value.len();
+    }
+    let mut graphemes = GraphemeCursor::new(cursor, value.len(), true);
+    // The whole value is one chunk, so the cursor never asks for context.
+    if graphemes.is_boundary(value, 0).unwrap_or(true) {
+        return cursor;
+    }
+    graphemes
+        .next_boundary(value, 0)
+        .ok()
+        .flatten()
+        .unwrap_or(value.len())
 }
 
 fn previous_grapheme_start(value: &str, cursor: usize) -> usize {

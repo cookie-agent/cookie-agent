@@ -772,3 +772,65 @@ fn delete_byte_range_cuts_and_moves_the_cursor_to_the_gap() {
     input.delete_byte_range(7, 99);
     assert_eq!(input.as_str(), "hello ld");
 }
+
+#[test]
+fn a_keystroke_and_a_frame_wrap_a_large_draft_at_most_once_per_width() {
+    fn frame(terminal: &mut Terminal<TestBackend>, input: &mut InputState) {
+        terminal
+            .draw(|frame| {
+                // The app sizes the box from the draft first, as draw.rs does.
+                let _ = input.composer_rows(38);
+                render(
+                    frame,
+                    Rect::new(0, 0, 40, 7),
+                    input,
+                    true,
+                    "Message",
+                    None,
+                    &Theme::default(),
+                );
+            })
+            .expect("render");
+    }
+
+    let mut input = InputState::default();
+    input.set_buffer("lorem ipsum dolor sit amet\n".repeat(2000));
+    let mut terminal = Terminal::new(TestBackend::new(40, 7)).expect("terminal");
+    frame(&mut terminal, &mut input);
+
+    // A frame with no edit reuses the rows it wrapped last time.
+    let before = input.wrap_passes();
+    frame(&mut terminal, &mut input);
+    assert_eq!(input.wrap_passes(), before);
+
+    // A keystroke and the frame after it wrap once per width the composer
+    // measures (the full interior and the one beside the scrollbar), not
+    // once per query.
+    for edit in 0..3 {
+        let before = input.wrap_passes();
+        if edit == 1 {
+            input.backspace();
+        } else {
+            input.insert('x');
+        }
+        frame(&mut terminal, &mut input);
+        assert!(
+            input.wrap_passes() - before <= 2,
+            "edit {edit} wrapped {} times",
+            input.wrap_passes() - before
+        );
+    }
+}
+
+#[test]
+fn edits_inside_a_grapheme_cluster_snap_the_cursor_past_it() {
+    let mut input = InputState::default();
+    input.set_buffer("\u{301}x".into());
+    input.move_buffer_home();
+    // The typed letter and the combining mark after it form one cluster;
+    // the cursor moves past the mark instead of splitting the cluster.
+    input.insert('a');
+    assert_eq!(input.cursor_byte(), "a\u{301}".len());
+    input.insert('b');
+    assert_eq!(input.as_str(), "a\u{301}bx");
+}
