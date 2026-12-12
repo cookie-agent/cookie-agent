@@ -4186,8 +4186,17 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
             ComposerAction::Newline if event.shift_key() => return,
             ComposerAction::Newline => insert_newline(),
             // With a sheet or menu open, Escape closes that instead (the
-            // sheet's own listener), never the run behind it.
-            ComposerAction::Cancel if workspace.panel.get_untracked().is_some() => return,
+            // sheet's or menu's own listener), never the run behind it; so
+            // too with the session filter open, or once something else took
+            // the key.
+            ComposerAction::Cancel
+                if workspace.panel.get_untracked().is_some()
+                    || workspace.transient_open()
+                    || workspace.filter_open.get_untracked()
+                    || event.default_prevented() =>
+            {
+                return;
+            }
             ComposerAction::Cancel => workspace.cancel(),
             ComposerAction::Recall => workspace.recall_newest(),
             ComposerAction::Dictate if workspace.speech.get_untracked().is_some() => {

@@ -795,7 +795,8 @@ buttons.
 
   While an input method (for Chinese, Japanese, or Korean) composes,
   Enter and Escape are its own: they accept or dismiss its candidates and
-  neither send nor stop.
+  neither send nor stop. With a sheet, a menu, or the session filter open,
+  Escape closes that, never the run behind it.
 
   Each session keeps its own draft, text and attached files: opening
   another session shows its draft, and coming back brings yours back. A

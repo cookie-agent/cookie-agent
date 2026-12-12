@@ -638,7 +638,7 @@ def composer_keys(browser):
     dismisses the candidate list: neither sends the draft nor stops the
     run, whether the browser marks the key as composing (Chrome, Firefox)
     or sends it just after the composition ended (Safari). A plain Enter
-    still sends."""
+    still sends. Escape with a menu open closes the menu, not the run."""
     new_session(browser)
     set_text(browser, "#composer", "ime-test \u65e5\u672c")
     for composing, code, ended in ((True, 229, False), (False, 229, False), (False, 13, True)):
@@ -661,6 +661,16 @@ def composer_keys(browser):
     assert count(browser, "#working") == 1, "an IME Escape stopped the run"
     assert buttons(browser) == [["stop", True]], buttons(browser)
     print("an input method's Escape leaves the run going")
+    # With the session filter open over the composer, Escape closes the
+    # filter and leaves the run going.
+    filter_open = lambda: browser.script("return document.querySelector('#filter-sessions').getAttribute('aria-expanded')")
+    browser.click("#filter-sessions")
+    browser.wait("the filter", lambda: filter_open() == "true")
+    browser.type("#composer", ESCAPE)
+    browser.wait("the filter closed", lambda: filter_open() == "false")
+    time.sleep(0.5)
+    assert count(browser, "#working") == 1, "Escape over the filter stopped the run"
+    print("Escape with the session filter open closes the filter, not the run")
     browser.click("#stop")
     idle(browser, "the stopped run")
 
