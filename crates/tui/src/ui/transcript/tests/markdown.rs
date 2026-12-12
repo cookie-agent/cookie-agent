@@ -267,3 +267,148 @@ async fn code_highlights_as_it_comes_into_view_in(theme: Theme) {
         }
     }
 }
+
+/// A reply's rows as text, laid out at `width`.
+fn reply_rows(markdown: &str, width: u16) -> Vec<String> {
+    let state = assistant_state(vec![AssistantChild::Text {
+        id: 1,
+        version: 0,
+        markdown: MarkdownDocument::new(markdown.to_owned()).finished(),
+    }]);
+    transcript_layout(&state, None, width)
+        .lines
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// The display column `needle` starts at in the first row holding it.
+fn column_of(rows: &[String], needle: &str) -> usize {
+    let row = rows
+        .iter()
+        .find(|row| row.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} in {rows:#?}"));
+    unicode_width::UnicodeWidthStr::width(&row[..row.find(needle).unwrap()])
+}
+
+/// Every row of a quote keeps its bar, wrapped rows included, and a list
+/// in a quote starts on the quote's first row.
+#[test]
+fn quotes_keep_their_bar_on_every_wrapped_row() {
+    let rows = reply_rows(
+        "> This is a long quoted paragraph that should wrap across several rows of the narrow terminal.\n\n> - item one that is long enough to wrap around the narrow width here\n",
+        40,
+    );
+    let quoted = rows
+        .iter()
+        .filter(|row| row.trim_start_matches(['│', ' ']).starts_with('>'))
+        .collect::<Vec<_>>();
+    // The reply's rows, under its header.
+    let text_rows = rows
+        .iter()
+        .filter(|row| row.starts_with('│') && row.chars().any(char::is_alphabetic))
+        .collect::<Vec<_>>();
+    assert!(text_rows.len() >= 5, "{rows:#?}");
+    assert_eq!(quoted.len(), text_rows.len(), "{rows:#?}");
+    assert!(
+        quoted.iter().all(|row| row
+            .trim_start_matches(['│', ' ', '>'])
+            .chars()
+            .any(|c| !c.is_whitespace())),
+        "an empty quote row: {rows:#?}"
+    );
+    // The list item's wrapped rows hang under its text, behind the bar.
+    assert_eq!(
+        column_of(&rows, "wrap around").min(column_of(&rows, "item one")),
+        column_of(&rows, "item one"),
+        "{rows:#?}"
+    );
+}
+
+/// The bars a quote repeats on its wrapped rows are layout: the quoted
+/// paragraph and list item copy as the lines they were written as.
+#[test]
+fn wrapped_quotes_copy_as_their_lines() {
+    let state = assistant_state(vec![AssistantChild::Text {
+        id: 1,
+        version: 0,
+        markdown: MarkdownDocument::new(
+            "> This is a long quoted paragraph that should wrap across several rows of the narrow terminal.\n\n> - item one that is long enough to wrap around the narrow width here\n"
+                .to_owned(),
+        )
+        .finished(),
+    }]);
+    let lines = transcript_layout(&state, None, 40).lines;
+    let copied = extract_selection(
+        &lines,
+        (0, 0),
+        (lines.len() - 1, u16::MAX),
+        &Theme::default(),
+    );
+    assert!(
+        copied.contains(
+            "This is a long quoted paragraph that should wrap across several rows of the narrow terminal."
+        ),
+        "{copied:?}"
+    );
+    assert!(
+        copied.contains("item one that is long enough to wrap around the narrow width here"),
+        "{copied:?}"
+    );
+}
+
+/// A nested list stands under its parent item's text, whatever the width
+/// of the parent's marker.
+#[test]
+fn nested_lists_stand_under_their_parent_items_text() {
+    let rows = reply_rows("1. first\n   - child a\n10. tenth\n    - child b\n", 60);
+    assert_eq!(column_of(&rows, "• child a"), column_of(&rows, "first"));
+    assert_eq!(column_of(&rows, "• child b"), column_of(&rows, "tenth"));
+}
+
+/// Code and tables in a list item stand under the item's text.
+#[test]
+fn code_and_tables_in_a_list_item_stay_in_the_item() {
+    for theme in [
+        Theme::default(),
+        Theme::new(
+            crate::theme::ThemeKind::Default,
+            crate::theme::ColorLevel::None,
+        ),
+    ] {
+        let state = assistant_state(vec![AssistantChild::Text {
+            id: 1,
+            version: 0,
+            markdown: MarkdownDocument::new(
+                "1. Install it:\n\n   ```bash\n   cargo install foo\n   ```\n2. Run it\n\n- item\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n"
+                    .to_owned(),
+            )
+            .finished(),
+        }]);
+        let layout =
+            transcript_layout_with(&state, None, 60, &theme, &crate::markdown::PlainHighlighter);
+        let rows = layout
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        assert!(
+            column_of(&rows, "cargo install") >= column_of(&rows, "Install it"),
+            "{rows:#?}"
+        );
+        assert!(
+            column_of(&rows, "┌") >= column_of(&rows, "item"),
+            "{rows:#?}"
+        );
+        // A copy of the code row is the code alone.
+        let row = layout
+            .lines
+            .iter()
+            .find(|line| line.to_string().contains("cargo install"))
+            .unwrap();
+        assert_eq!(
+            extract_line(row, 0, u16::MAX, &theme).as_deref(),
+            Some("cargo install foo")
+        );
+    }
+}

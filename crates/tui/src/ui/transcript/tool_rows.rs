@@ -647,9 +647,11 @@ impl From<cookie_agent_protocol::ToolCallId> for BlockKey {
 
 pub(super) enum ToolBodyLineKind {
     Wrapped,
-    /// Wrapped with continuation rows indented by `indent` columns.
+    /// Wrapped with continuation rows indented by `indent` columns, the
+    /// first `quote_columns` of them repeated from the first row.
     Hanging {
         indent: usize,
+        quote_columns: usize,
     },
     Code {
         first_gutter: Vec<Span<'static>>,
@@ -792,7 +794,10 @@ impl ToolBodyLine {
     pub(super) fn title(line: Line<'static>, indent: usize) -> Self {
         Self {
             line,
-            kind: ToolBodyLineKind::Hanging { indent },
+            kind: ToolBodyLineKind::Hanging {
+                indent,
+                quote_columns: 0,
+            },
             action: None,
             band: None,
             header: true,
@@ -822,10 +827,14 @@ impl ToolBodyLine {
         }
     }
 
-    /// A row whose wrapped rows hang under `indent`.
-    pub(super) fn hanging(line: Line<'static>, indent: usize) -> Self {
+    /// A row whose wrapped rows hang under `indent`, repeating its first
+    /// `quote_columns`.
+    pub(super) fn hanging(line: Line<'static>, indent: usize, quote_columns: usize) -> Self {
         Self {
-            kind: ToolBodyLineKind::Hanging { indent },
+            kind: ToolBodyLineKind::Hanging {
+                indent,
+                quote_columns,
+            },
             ..Self::wrapped(line)
         }
     }
@@ -1086,11 +1095,18 @@ pub(super) fn tool_block_lines_with(
                 lines.extend(repeated_prefixed_wrapped_line(gutter, line, wrap_width));
                 gutters.resize(lines.len(), chrome);
             }
-            ToolBodyLineKind::Hanging { indent } => {
+            ToolBodyLineKind::Hanging {
+                indent,
+                quote_columns,
+            } => {
                 let gutter = gutter();
                 let chrome = usize::from(gutter_fits(&gutter, &line, wrap_width));
-                lines.extend(repeated_prefixed_hanging_line(
-                    gutter, line, wrap_width, indent,
+                lines.extend(repeated_prefixed_quoted_hanging_line(
+                    gutter,
+                    line,
+                    wrap_width,
+                    indent,
+                    quote_columns,
                 ));
                 gutters.resize(lines.len(), chrome);
             }

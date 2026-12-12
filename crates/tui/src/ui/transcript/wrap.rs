@@ -20,11 +20,25 @@ pub(super) fn prefixed_unwrapped_line(
     Line::from(prefix).style(line_style)
 }
 
+#[cfg(test)]
 pub(super) fn repeated_prefixed_hanging_line(
+    prefix: Vec<Span<'static>>,
+    line: Line<'static>,
+    width: u16,
+    continuation_indent: usize,
+) -> Vec<Line<'static>> {
+    repeated_prefixed_quoted_hanging_line(prefix, line, width, continuation_indent, 0)
+}
+
+/// [`repeated_prefixed_hanging_line`] whose continuation rows repeat the
+/// line's first `quote_columns` columns, its quote bars, before the rest of
+/// the indent.
+pub(super) fn repeated_prefixed_quoted_hanging_line(
     mut prefix: Vec<Span<'static>>,
     line: Line<'static>,
     width: u16,
     continuation_indent: usize,
+    quote_columns: usize,
 ) -> Vec<Line<'static>> {
     let width = usize::from(width.max(1));
     let unbreakable = unbreakable_columns(&line);
@@ -45,6 +59,8 @@ pub(super) fn repeated_prefixed_hanging_line(
         .min(inner_width.saturating_sub(unbreakable));
     let line_style = line.style;
     let (first_prefix, content) = split_spans_at_width(line.spans, continuation_indent);
+    let quote_columns = quote_columns.min(continuation_indent);
+    let (quote, _) = split_spans_at_width(first_prefix.clone(), quote_columns);
     let mut wrapped = wrapped_line(
         Line::from(content).style(line_style),
         u16::try_from(inner_width.saturating_sub(continuation_indent).max(1)).unwrap_or(u16::MAX),
@@ -53,8 +69,13 @@ pub(super) fn repeated_prefixed_hanging_line(
         let mut spans = prefix.clone();
         if index == 0 {
             spans.extend(first_prefix.clone());
-        } else if continuation_indent > 0 {
-            spans.push(Span::raw(crate::markdown::spaces(continuation_indent)));
+        } else {
+            spans.extend(quote.iter().cloned());
+            if continuation_indent > quote_columns {
+                spans.push(Span::raw(crate::markdown::spaces(
+                    continuation_indent - quote_columns,
+                )));
+            }
         }
         spans.append(&mut line.spans);
         line.spans = spans;
@@ -641,17 +662,24 @@ pub(super) fn extract_line(
     // indentation inside the code arrives as content with the code's own
     // styles. Without colors the border is its DIM modifier alone, which
     // syntax highlighting never emits. A frame's number cell shares its
-    // `│ ` border's style, so the two may arrive merged into one span.
-    if let Some(span) = spans.peek()
-        && !span.content.is_empty()
-        && span
-            .content
-            .strip_prefix("│ ")
-            .unwrap_or(&span.content)
-            .chars()
-            .all(|character| character == ' ' || character.is_ascii_digit())
-        && (is_code_border(span.style, theme) || span.style == theme.code_border())
-    {
+    // `│ ` border's style, so the two may arrive merged into one span. A
+    // block inside a list item stands in by blank columns in that style
+    // first, before the marker or a table's left border.
+    for _ in 0..2 {
+        let Some(span) = spans.peek() else {
+            break;
+        };
+        if span.content.is_empty()
+            || !span
+                .content
+                .strip_prefix("│ ")
+                .unwrap_or(&span.content)
+                .chars()
+                .all(|character| character == ' ' || character.is_ascii_digit())
+            || !(is_code_border(span.style, theme) || span.style == theme.code_border())
+        {
+            break;
+        }
         gutter_width = gutter_width.saturating_add(span.width() as u16);
         spans.next();
     }

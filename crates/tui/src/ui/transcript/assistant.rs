@@ -1264,9 +1264,16 @@ pub(super) fn markdown_body_line(
     let prefix = prefix.unwrap_or_default();
     match line.kind {
         MarkdownLineKind::Prose => repeated_prefixed_wrapped_line(prefix, line.line, width),
-        MarkdownLineKind::ListItem {
+        MarkdownLineKind::Hanging {
             continuation_indent,
-        } => repeated_prefixed_hanging_line(prefix, line.line, width, continuation_indent),
+            quote_columns,
+        } => repeated_prefixed_quoted_hanging_line(
+            prefix,
+            line.line,
+            width,
+            continuation_indent,
+            quote_columns,
+        ),
         MarkdownLineKind::Code => vec![prefixed_unwrapped_line(prefix, line.line, width)],
         MarkdownLineKind::Table => vec![prefixed_unwrapped_line(prefix, line.line, width)],
     }

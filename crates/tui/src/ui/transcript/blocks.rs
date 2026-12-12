@@ -742,9 +742,10 @@ fn markdown_rows(
         };
         out.push(match line.kind {
             MarkdownLineKind::Prose => ToolBodyLine::wrapped(row),
-            MarkdownLineKind::ListItem {
+            MarkdownLineKind::Hanging {
                 continuation_indent,
-            } => ToolBodyLine::hanging(row, continuation_indent),
+                quote_columns,
+            } => ToolBodyLine::hanging(row, continuation_indent, quote_columns),
             MarkdownLineKind::Code | MarkdownLineKind::Table => ToolBodyLine::code(row),
         });
     }
@@ -798,6 +799,7 @@ fn key_value_rows(
             out.push(ToolBodyLine::hanging(
                 Line::from(vec![lead, Span::raw(text)]),
                 indent,
+                0,
             ));
         }
     }

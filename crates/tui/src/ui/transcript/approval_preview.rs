@@ -74,8 +74,11 @@ fn preview_rows(line: ToolBodyLine, width: u16, band: Option<Color>) -> Vec<Appr
     let margin = || vec![Span::raw(" ")];
     let rows = match line.kind {
         ToolBodyLineKind::Wrapped => repeated_prefixed_wrapped_line(margin(), line.line, width),
-        ToolBodyLineKind::Hanging { indent } => {
-            repeated_prefixed_hanging_line(margin(), line.line, width, indent)
+        ToolBodyLineKind::Hanging {
+            indent,
+            quote_columns,
+        } => {
+            repeated_prefixed_quoted_hanging_line(margin(), line.line, width, indent, quote_columns)
         }
         ToolBodyLineKind::Code {
             mut first_gutter,

@@ -239,8 +239,13 @@ struct RenderedBlockCacheEntry {
 pub(crate) enum MarkdownLineKind {
     #[default]
     Prose,
-    ListItem {
+    /// Prose behind a prefix its wrapped rows keep: a quote's bars, a list
+    /// item's marker or indentation. Each continuation row repeats the
+    /// line's first `quote_columns` columns (the quote bars) and indents to
+    /// `continuation_indent`.
+    Hanging {
         continuation_indent: usize,
+        quote_columns: usize,
     },
     Code,
     Table,
@@ -859,13 +864,11 @@ fn border_row(
     junction: &str,
     right: &str,
     widths: &[usize],
-    quote_prefix: &str,
+    prefix: &[Span<'static>],
     theme: &Theme,
 ) -> Line<'static> {
-    let mut spans = vec![
-        Span::styled(quote_prefix.to_owned(), theme.quote()),
-        Span::styled(left.to_owned(), theme.code_border()),
-    ];
+    let mut spans = prefix.to_vec();
+    spans.push(Span::styled(left.to_owned(), theme.code_border()));
     for (index, width) in widths.iter().enumerate() {
         spans.push(Span::styled("─".repeat(width + 2), theme.code_border()));
         spans.push(Span::styled(
@@ -884,7 +887,7 @@ fn cell_row(
     cells: &[Vec<Span<'static>>],
     widths: &[usize],
     alignments: &[Alignment],
-    quote_prefix: &str,
+    prefix: &[Span<'static>],
     theme: &Theme,
     style: Style,
 ) -> Vec<Line<'static>> {
@@ -902,10 +905,8 @@ fn cell_row(
     let height = wrapped.iter().map(Vec::len).max().unwrap_or(1);
     let mut lines = Vec::new();
     for row in 0..height {
-        let mut spans = vec![
-            Span::styled(quote_prefix.to_owned(), theme.quote()),
-            Span::styled("│ ".to_owned(), theme.code_border()),
-        ];
+        let mut spans = prefix.to_vec();
+        spans.push(Span::styled("│ ".to_owned(), theme.code_border()));
         for (index, width) in widths.iter().enumerate() {
             let cell = wrapped
                 .get(index)
@@ -939,7 +940,7 @@ fn render_table(
     alignments: &[Alignment],
     header: &[Vec<Span<'static>>],
     rows: &[Vec<Vec<Span<'static>>>],
-    quote_prefix: &str,
+    prefix: &[Span<'static>],
     available: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
@@ -973,18 +974,17 @@ fn render_table(
                     .unwrap_or_else(|| format!("column {}", index + 1));
                 let marker = if available >= 2 { "· " } else { "" };
                 let mut spans = vec![
-                    Span::styled(quote_prefix.to_owned(), theme.quote()),
                     Span::styled(marker.to_owned(), theme.code_border()),
                     Span::styled(format!("{header_text}: "), theme.heading()),
                 ];
                 spans.extend(sanitize_cell(cell.clone()));
                 let wrapped = wrap_cell(
-                    &spans[1..],
+                    &spans,
                     available.saturating_sub(UnicodeWidthStr::width(marker)),
                     Alignment::Left,
                 );
                 for row in wrapped {
-                    let mut line = vec![spans[0].clone()];
+                    let mut line = prefix.to_vec();
                     line.extend(row);
                     lines.push(Line::from(line));
                 }
@@ -1001,34 +1001,34 @@ fn render_table(
                 Alignment::Left,
             );
             for row in wrapped {
-                let mut line = vec![Span::styled(quote_prefix.to_owned(), theme.quote())];
+                let mut line = prefix.to_vec();
                 line.extend(row);
                 lines.push(Line::from(line));
             }
         }
         return lines;
     };
-    let mut lines = vec![border_row("┌", "┬", "┐", &widths, quote_prefix, theme)];
+    let mut lines = vec![border_row("┌", "┬", "┐", &widths, prefix, theme)];
     lines.extend(cell_row(
         header,
         &widths,
         alignments,
-        quote_prefix,
+        prefix,
         theme,
         theme.heading(),
     ));
-    lines.push(border_row("├", "┼", "┤", &widths, quote_prefix, theme));
+    lines.push(border_row("├", "┼", "┤", &widths, prefix, theme));
     for row in rows {
         lines.extend(cell_row(
             row,
             &widths,
             alignments,
-            quote_prefix,
+            prefix,
             theme,
             theme.body(),
         ));
     }
-    lines.push(border_row("└", "┴", "┘", &widths, quote_prefix, theme));
+    lines.push(border_row("└", "┴", "┘", &widths, prefix, theme));
     lines
 }
 
@@ -1460,12 +1460,18 @@ impl<'a> MarkdownRenderer<'a> {
                 };
                 self.styles.push(style);
             }
+            // What the quote holds starts its own lines; an alert's kind
+            // is a title line of its own.
             Tag::BlockQuote(kind) => {
                 self.flush();
                 self.quote_depth += 1;
-                self.start_line_prefix();
                 if let Some(kind) = kind {
-                    self.span(format!("{kind:?}: ").to_uppercase(), self.theme.quote());
+                    self.start_line_prefix();
+                    self.span(
+                        format!("{kind:?}").to_uppercase(),
+                        self.theme.quote().add_modifier(Modifier::BOLD),
+                    );
+                    self.flush();
                 }
             }
             Tag::CodeBlock(kind) => {
@@ -1489,8 +1495,18 @@ impl<'a> MarkdownRenderer<'a> {
             Tag::Item => {
                 self.flush();
                 self.start_quote_prefix();
-                let depth = self.lists.len().saturating_sub(1);
-                self.span("  ".repeat(depth), self.theme.body());
+                // A nested list stands under its parent item's text.
+                let indent = self
+                    .lists
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .find_map(|list| list.item_content_indent)
+                    .unwrap_or(0)
+                    .saturating_sub(cell_width(&self.current));
+                if indent > 0 {
+                    self.span(spaces(indent).into_owned(), self.theme.body());
+                }
                 let marker = self.lists.last_mut().map_or_else(
                     || "• ".to_owned(),
                     |list| match &mut list.next {
@@ -1504,8 +1520,9 @@ impl<'a> MarkdownRenderer<'a> {
                 );
                 self.span(marker, self.theme.tool());
                 let continuation_indent = cell_width(&self.current);
-                self.current_kind = MarkdownLineKind::ListItem {
+                self.current_kind = MarkdownLineKind::Hanging {
                     continuation_indent,
+                    quote_columns: self.quote_columns(),
                 };
                 if let Some(list) = self.lists.last_mut() {
                     list.item_content_indent = Some(continuation_indent);
@@ -1663,24 +1680,30 @@ impl<'a> MarkdownRenderer<'a> {
         }
     }
 
+    /// Start a line with what stands before its text: the quote bars, then
+    /// the indentation of the list item it continues. Its wrapped rows keep
+    /// both.
     fn start_line_prefix(&mut self) {
         if !self.current.is_empty() {
             return;
         }
         self.start_quote_prefix();
-        if let Some(continuation_indent) = self
-            .lists
-            .iter()
-            .rev()
-            .find_map(|list| list.item_content_indent)
-        {
-            let prefix_width = cell_width(&self.current);
-            self.span(
-                " ".repeat(continuation_indent.saturating_sub(prefix_width)),
-                self.theme.body(),
-            );
-            self.current_kind = MarkdownLineKind::ListItem {
+        let quote_columns = self.quote_columns();
+        let continuation_indent = match self.list_indent() {
+            Some(indent) => {
+                let prefix_width = cell_width(&self.current);
+                self.span(
+                    " ".repeat(indent.saturating_sub(prefix_width)),
+                    self.theme.body(),
+                );
+                indent.max(quote_columns)
+            }
+            None => quote_columns,
+        };
+        if continuation_indent > 0 {
+            self.current_kind = MarkdownLineKind::Hanging {
                 continuation_indent,
+                quote_columns,
             };
         }
     }
@@ -1689,6 +1712,42 @@ impl<'a> MarkdownRenderer<'a> {
         if self.current.is_empty() && self.quote_depth > 0 {
             self.span("> ".repeat(self.quote_depth), self.theme.quote());
         }
+    }
+
+    /// Columns the quote bars take.
+    fn quote_columns(&self) -> usize {
+        2 * self.quote_depth
+    }
+
+    /// The column the innermost open list item's text starts at.
+    fn list_indent(&self) -> Option<usize> {
+        self.lists
+            .iter()
+            .rev()
+            .find_map(|list| list.item_content_indent)
+    }
+
+    /// What stands before each row of a code block or table: the quote
+    /// bars, then blank columns up to the list item's text it belongs to,
+    /// in the border's style so a copy leaves them out as it does the
+    /// border. With the columns it takes.
+    fn block_prefix(&self) -> (Vec<Span<'static>>, usize) {
+        let quote_columns = self.quote_columns();
+        let mut prefix = Vec::new();
+        if quote_columns > 0 {
+            prefix.push(Span::styled(
+                "> ".repeat(self.quote_depth),
+                self.theme.quote(),
+            ));
+        }
+        let indent = self
+            .list_indent()
+            .unwrap_or(0)
+            .saturating_sub(quote_columns);
+        if indent > 0 {
+            prefix.push(Span::styled(spaces(indent), self.theme.code_border()));
+        }
+        (prefix, quote_columns + indent)
     }
 
     fn span(&mut self, content: String, style: Style) {
@@ -1780,10 +1839,9 @@ impl<'a> MarkdownRenderer<'a> {
     /// on wrapped continuations) carries the code-border style, which is how
     /// copy extraction drops it.
     fn finish_banded_code(&mut self, highlighted: &[Line<'static>], background: Color) {
-        let quote_prefix = "> ".repeat(self.quote_depth);
+        let (prefix, quote_width) = self.block_prefix();
         let band = Style::default().bg(background);
         let marker = self.theme.code_border().patch(band);
-        let quote_width = UnicodeWidthStr::width(quote_prefix.as_str());
         let bounded = self.width != usize::from(u16::MAX);
         let number_width = code_number_width(highlighted.len());
         let marker_width = if number_width == 0 {
@@ -1829,12 +1887,12 @@ impl<'a> MarkdownRenderer<'a> {
             if used < band_width {
                 row.push(Span::styled(spaces(band_width - used), band));
             }
-            // Outside a quote the row starts with its marker: no empty
-            // prefix span to keep for every row.
-            let spans = if quote_prefix.is_empty() {
+            // Outside a quote or list the row starts with its marker: no
+            // empty prefix span to keep for every row.
+            let spans = if prefix.is_empty() {
                 row
             } else {
-                let mut spans = vec![Span::styled(quote_prefix.clone(), self.theme.quote())];
+                let mut spans = prefix.clone();
                 spans.extend(row);
                 spans
             };
@@ -1845,13 +1903,11 @@ impl<'a> MarkdownRenderer<'a> {
     /// Themes without a band keep the box-drawing frame so code stays
     /// distinct from prose.
     fn finish_framed_code(&mut self, highlighted: &[Line<'static>]) {
-        let quote_prefix = "> ".repeat(self.quote_depth);
+        let (prefix, quote_width) = self.block_prefix();
         let border = self.theme.code_border();
-        self.push_code_line(Line::from(vec![
-            Span::styled(quote_prefix.clone(), self.theme.quote()),
-            Span::styled("┌─ code".to_owned(), border),
-        ]));
-        let quote_width = UnicodeWidthStr::width(quote_prefix.as_str());
+        let mut header = prefix.clone();
+        header.push(Span::styled("┌─ code".to_owned(), border));
+        self.push_code_line(Line::from(header));
         let number_width = code_number_width(highlighted.len());
         let number_columns = if number_width == 0 {
             0
@@ -1872,10 +1928,8 @@ impl<'a> MarkdownRenderer<'a> {
             .into_iter()
             .enumerate()
             {
-                let mut spans = Vec::with_capacity(3 + content.len());
-                if !quote_prefix.is_empty() {
-                    spans.push(Span::styled(quote_prefix.clone(), self.theme.quote()));
-                }
+                let mut spans = Vec::with_capacity(4 + content.len());
+                spans.extend(prefix.iter().cloned());
                 spans.push(Span::styled("│ ", border));
                 if number_width > 0 {
                     spans.push(Span::styled(
@@ -1887,10 +1941,9 @@ impl<'a> MarkdownRenderer<'a> {
                 self.push_code_line(Line::from(spans).style(line_style));
             }
         }
-        self.push_code_line(Line::from(vec![
-            Span::styled(quote_prefix, self.theme.quote()),
-            Span::styled("└─".to_owned(), border),
-        ]));
+        let mut footer = prefix;
+        footer.push(Span::styled("└─".to_owned(), border));
+        self.push_code_line(Line::from(footer));
     }
 
     fn push_code_line(&mut self, line: Line<'static>) {
@@ -1908,14 +1961,13 @@ impl<'a> MarkdownRenderer<'a> {
         let Some(table) = self.table.take() else {
             return;
         };
-        let quote_prefix = "> ".repeat(self.quote_depth);
-        let prefix_width = UnicodeWidthStr::width(quote_prefix.as_str());
+        let (prefix, prefix_width) = self.block_prefix();
         let available = self.width.saturating_sub(prefix_width).max(1);
         for line in render_table(
             &table.alignments,
             &table.header,
             &table.rows,
-            &quote_prefix,
+            &prefix,
             available,
             self.theme,
         ) {
