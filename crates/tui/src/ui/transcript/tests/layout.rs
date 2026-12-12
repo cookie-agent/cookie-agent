@@ -1411,3 +1411,31 @@ fn parked_layouts_are_evicted_oldest_first_by_count_and_rows() {
     assert_eq!(rows(&evict_parked_layouts(&mut parked, 3, 5)), [1, 9]);
     assert!(parked.is_empty());
 }
+
+#[tokio::test]
+async fn a_resize_burst_keeps_the_layout_width_until_it_pauses() {
+    let (mut app, _session, _run) = app_with_active_run().await;
+    let laid_out = |app: &App| app.layout_cache.key.map(|key| key.width);
+    frame_rows(&mut app, 100, 30);
+    let wide = laid_out(&app);
+    // The burst's first resize lays out at once...
+    let now = std::time::Instant::now();
+    app.resize_settle.resized(now);
+    frame_rows(&mut app, 90, 30);
+    let first = laid_out(&app);
+    assert_ne!(first, wide);
+    // ...the ones after it keep that layout...
+    app.resize_settle.resized(now);
+    assert!(app.resize_settle.settles_in(now).is_some());
+    frame_rows(&mut app, 70, 30);
+    assert_eq!(laid_out(&app), first);
+    // ...until the burst pauses.
+    let earlier = now - RESIZE_SETTLE * 2;
+    app.resize_settle = ResizeSettle::default();
+    app.resize_settle.resized(earlier);
+    app.resize_settle.resized(earlier + RESIZE_SETTLE / 4);
+    assert_eq!(app.resize_settle.settles_in(now), None);
+    frame_rows(&mut app, 70, 30);
+    assert_ne!(laid_out(&app), first);
+    assert!(laid_out(&app) < first);
+}

@@ -1027,6 +1027,8 @@ pub struct App {
     pub(super) approval_refresh_in_flight: Option<(SessionId, u64, u64)>,
     pub(super) next_approval_refresh_id: u64,
     pub(super) layout_cache: LayoutCache,
+    /// A terminal resize burst holding the transcript's width.
+    pub(super) resize_settle: crate::ui::transcript::ResizeSettle,
     /// Layout caches of recently viewed sessions, oldest first.
     pub(super) parked_layout_caches: Vec<LayoutCache>,
     /// Where each session the user switched away from was scrolled.
@@ -2009,6 +2011,7 @@ impl App {
             approval_refresh_in_flight: None,
             next_approval_refresh_id: 0,
             layout_cache: LayoutCache::default(),
+            resize_settle: Default::default(),
             parked_layout_caches: Vec::new(),
             parked_scrolls: HashMap::new(),
             pending_scroll_restore: None,
@@ -2746,6 +2749,7 @@ async fn event_loop(
         // A drag past the pane's edge scrolls at the frame cadence.
         let frame_due = render.pending() || app.drag_autoscroll.is_some();
         let watching = app.wall_clock_watched(&drawn_wall_clock_view);
+        let resize_settles_in = app.resize_settle.settles_in(Instant::now());
         let settles_in = app.background_settles_in();
         tokio::select! {
             () = signals.recv() => return (Ok(()), app.session_errors.clone()),
@@ -2796,6 +2800,7 @@ async fn event_loop(
                     render.mark_immediate();
                 }
                 Ok(CrosstermEvent::Resize(_, _)) => {
+                    app.resize_settle.resized(Instant::now());
                     if let Err(error) = handle_terminal_resize(terminal, &mut render)
                         .context("resize terminal")
                     {
@@ -2863,6 +2868,9 @@ async fn event_loop(
                     render.mark_stream();
                 }
             },
+            // A resize burst paused: lay the transcript out at its width.
+            () = tokio::time::sleep(resize_settles_in.unwrap_or_default()),
+                if resize_settles_in.is_some() => render.mark_immediate(),
             _ = animation_tick.tick(), if animating => {
                 if app.animation_tick() {
                     render.mark_stream();
@@ -2927,8 +2935,9 @@ pub(super) fn handle_terminal_resize<B: Backend>(
     render: &mut RenderScheduler,
 ) -> Result<(), B::Error> {
     terminal.autoresize()?;
-    // A drag-resize sends a burst of events; each relayouts the whole
-    // transcript at a new width, so draw them at the frame cadence.
+    // A drag-resize sends a burst of events, drawn at the frame cadence;
+    // the transcript keeps its width until the burst pauses
+    // (`ResizeSettle`).
     render.mark_stream();
     Ok(())
 }

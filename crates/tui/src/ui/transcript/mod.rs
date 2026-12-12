@@ -1621,6 +1621,58 @@ fn next_layout_revision() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// How long a terminal resize burst must pause before the transcript is
+/// laid out at the width it reached.
+pub(super) const RESIZE_SETTLE: Duration = Duration::from_millis(120);
+
+/// A drag-resize sends a burst of resize events, and a width change lays
+/// the whole transcript out again (about 5 ms per thousand rows). The first
+/// resize of a burst lays out at once; the ones after it keep the layout
+/// they found, clipped or narrower than the pane, until the burst pauses
+/// for [`RESIZE_SETTLE`], and then the final width is laid out once.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::ui) struct ResizeSettle {
+    /// The last resize event.
+    last: Option<std::time::Instant>,
+    /// Whether the burst's later resizes wait to lay out.
+    holding: bool,
+}
+
+impl ResizeSettle {
+    /// A terminal resize event at `now`.
+    pub(in crate::ui) fn resized(&mut self, now: std::time::Instant) {
+        self.holding = self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < RESIZE_SETTLE);
+        self.last = Some(now);
+    }
+
+    /// The width to lay the transcript out at, at `now`, when the pane
+    /// wants `wanted` and the layout has `laid_out`.
+    pub(in crate::ui) fn width(
+        &mut self,
+        wanted: u16,
+        laid_out: Option<u16>,
+        now: std::time::Instant,
+    ) -> u16 {
+        if self.holding && self.settles_in(now).is_none() {
+            self.holding = false;
+        }
+        match laid_out {
+            Some(laid_out) if self.holding => laid_out,
+            _ => wanted,
+        }
+    }
+
+    /// How long until a held burst settles; `None` when none is held.
+    pub(in crate::ui) fn settles_in(&self, now: std::time::Instant) -> Option<Duration> {
+        let last = self.last.filter(|_| self.holding)?;
+        RESIZE_SETTLE
+            .checked_sub(now.saturating_duration_since(last))
+            .filter(|left| !left.is_zero())
+    }
+}
+
 /// Layout caches kept for recently viewed sessions besides the current one...
 const PARKED_LAYOUT_CACHES: usize = 4;
 
@@ -2240,14 +2292,23 @@ impl App {
         // because the reservation is constant, the wrap width (a
         // `LayoutCacheKey` input) never flips when content starts or stops
         // overflowing.
-        let width = pane_text_width(area.width);
+        let pane_width = pane_text_width(area.width);
         // A new-session draft shows the fresh session it will create, not the
         // conversation still selected behind it.
         let viewed = self.viewed_session();
+        // Within a resize burst the transcript keeps the width it was laid
+        // out at; the pane, its notices, and its scrollbar take the new one.
+        let width = self.resize_settle.width(
+            pane_width,
+            viewed
+                .and_then(|viewed| self.layout_cache.key.filter(|key| key.session_id == viewed))
+                .map(|key| key.width),
+            std::time::Instant::now(),
+        );
         let session_present = self.new_session_draft.is_some()
             || viewed.is_some_and(|session_id| self.store.sessions.contains_key(&session_id));
         let empty_layout = ChunkedLayout::from(TranscriptLayout {
-            lines: empty_conversation_lines(session_present, width, &self.theme),
+            lines: empty_conversation_lines(session_present, pane_width, &self.theme),
             regions: Vec::new(),
             user_regions: Vec::new(),
         });
@@ -2286,7 +2347,7 @@ impl App {
         // the splice itself is rebuilt only when its inputs change.
         let mut splice = std::mem::take(&mut self.splice_cache);
         self.refresh_splice(&mut splice, layout, cached_layout, width);
-        let mut notice_lines = self.notice_lines(width);
+        let mut notice_lines = self.notice_lines(pane_width);
         // Notices follow the same rhythm as transcript items: one blank row
         // between real content and the first notice block.
         if !layout.lines.is_empty() && !notice_lines.is_empty() {
@@ -2298,7 +2359,7 @@ impl App {
         let viewport = Rect::new(
             area.x.saturating_add(1),
             area.y.saturating_add(1),
-            width,
+            pane_width,
             area.height.saturating_sub(2),
         );
         let scrollbar_track = pane_scrollbar_track(area, viewport);
