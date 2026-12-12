@@ -5274,6 +5274,51 @@ def desktop_layout(browser):
     print("the bottom bar's agent, model, and mode pickers work, and Escape closes them")
 
 
+def keys(browser, *pressed):
+    """Presses each of `pressed` in turn, a key or a tuple of keys held
+    together, wherever the focus is, as a keyboard would."""
+    actions = []
+    for press in pressed:
+        press = press if isinstance(press, tuple) else (press,)
+        actions += [{"type": "keyDown", "value": key} for key in press]
+        actions += [{"type": "keyUp", "value": key} for key in reversed(press)]
+    perform(browser, [{"type": "key", "id": "keyboard", "actions": actions}])
+
+
+def sheet_focus(browser):
+    """A keyboard opens a sheet and works in it: Enter on ⋮ opens the
+    session's commands with the focus in them, which says it is modal; Tab
+    and Shift+Tab go round inside it, never to the transcript behind; and
+    Escape, or ×, closes it and gives the focus back to ⋮."""
+    TAB, SHIFT = "\ue004", "\ue008"
+    new_session(browser)
+    send(browser, "hello")
+    idle(browser, text="hello")
+    commands = "main button[aria-label=Commands]"
+    inside = lambda: browser.script(
+        "const s = document.querySelector('#sheet'); return !!s && s.contains(document.activeElement)"
+    )
+    on_commands = lambda: browser.script("return document.activeElement.matches(arguments[0])", commands)
+    for close in ("escape", "button"):
+        browser.script("document.querySelector(arguments[0]).focus()", commands)
+        keys(browser, ENTER)
+        browser.wait("the commands", lambda: count(browser, "#sheet") == 1)
+        browser.wait("the focus in the sheet", inside)
+        assert browser.script("return document.querySelector('#sheet').getAttribute('aria-modal')") == "true"
+        for press in [TAB] * 12 + [(SHIFT, TAB)] * 4:
+            keys(browser, press)
+            assert inside(), "Tab left the sheet for %s" % browser.script(
+                "return document.activeElement.outerHTML.slice(0, 120)"
+            )
+        if close == "escape":
+            keys(browser, ESCAPE)
+        else:
+            browser.click("#sheet button[aria-label=Close]")
+        browser.wait("the sheet closed", lambda: count(browser, "#sheet") == 0)
+        browser.wait("the focus back on the commands button", on_commands)
+    print("a sheet takes the focus, keeps Tab inside, and gives the focus back")
+
+
 def phone_layout():
     """The phone's levels (the sidebar as the page, a view's list, an item open
     on the whole screen), Back, the bottom sheets, the mode picker, and the
@@ -8722,6 +8767,7 @@ SCENARIOS = [
     ("skills_view", skills_view, "chat", []),
     ("rows_stay_put", rows_stay_put, "chat", []),
     ("sheet_stays_put", sheet_stays_put, "chat", []),
+    ("sheet_focus", sheet_focus, "chat", []),
     ("reduced_transcript", reduced_transcript, "chat", []),
     ("asset_figures", asset_figures, "chat", []),
     ("guest_assets", guest_assets, "chat", []),

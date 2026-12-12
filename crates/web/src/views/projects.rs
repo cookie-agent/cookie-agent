@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use crate::modal::popover;
 use cookie_agent_client_state::{
     badges::project_badges_tooltip,
     projects::{
@@ -1125,6 +1126,7 @@ fn EmojiPicker(workspace: Workspace, open: RwSignal<bool>) -> impl IntoView {
         <div
             id="emoji-picker"
             role="dialog"
+            use:popover
             aria-label="Choose an emoji"
             class="fixed inset-x-0 bottom-0 z-40 flex max-h-[75dvh] flex-col gap-2 rounded-t-2xl border-t border-line bg-surface p-3 shadow-xl sm:static sm:z-auto sm:max-h-96 sm:rounded-lg sm:border sm:shadow-md"
         >

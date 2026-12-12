@@ -38,6 +38,7 @@ pub mod machines;
 mod math;
 pub mod media;
 pub mod memory;
+mod modal;
 pub mod modes;
 mod morph;
 mod near_view;

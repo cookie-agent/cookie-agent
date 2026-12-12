@@ -6,6 +6,7 @@
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use crate::modal::modal;
 use cookie_agent_client_state::{
     EventLevel, ToolStatus,
     badges::{badges_tooltip, session_badges},
@@ -5305,6 +5306,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                 <section
                     id="sheet"
                     role="dialog"
+                    use:modal
                     aria-label=title
                     data-anchored=move || anchored().to_string()
                     style=move || anchor.get().unwrap_or_default()

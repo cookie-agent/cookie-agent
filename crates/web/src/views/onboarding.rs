@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::modal::modal;
 use cookie_agent_client_state::onboarding::{
     AcpPlace, ModelChoice, OnboardingStep, PathChoice, acp_check_line, choice_entries,
     choice_label, configured_label, default_model_variant, field_name, finish_refusal_for,
@@ -144,7 +145,7 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
         <div
             id="onboarding"
             role="dialog"
-            aria-modal="true"
+            use:modal
             aria-labelledby="onboarding-title"
             class="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 sm:items-center sm:p-4"
         >

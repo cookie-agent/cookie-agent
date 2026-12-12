@@ -3,6 +3,7 @@
 //! folders, from the path in the field, and the chosen folder goes back
 //! into the field. *New folder* makes one where the picker is.
 
+use crate::modal::popover;
 use cookie_agent_client_state::{
     files::{FilesPlace, breadcrumbs, join},
     paths::display_path,
@@ -341,6 +342,7 @@ fn folder_picker(
             // A phone shows it as a sheet at the foot of the screen.
             style=move || if workspace.narrow.get() { String::new() } else { anchor.get() }
             role="dialog"
+            use:popover
             aria-label="Choose a folder"
             data-folder-picker
             on:keydown=move |event: leptos::ev::KeyboardEvent| {

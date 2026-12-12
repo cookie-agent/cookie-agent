@@ -236,6 +236,11 @@ buttons.
     **Open Forwards**. The title bar counts the active ones, and a click on
     the count opens this tab.
   Browser Back (a phone's Back gesture too) closes the sheet first.
+  A sheet or dialog takes the keyboard's focus when it opens (its first
+  field, or its heading on a phone or a touch screen, so the on-screen
+  keyboard stays down), keeps **Tab** inside
+  itself, and gives the focus back to the button that opened it when it
+  closes.
 - **Right-click.** With a mouse, right-clicking a session's row opens its
   actions at the pointer (rename, pin, move, mark read or unread, delete),
   and right-clicking a project's header shows its buttons. Shift+right-click,

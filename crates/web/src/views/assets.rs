@@ -6,6 +6,7 @@
 //! click opens a picture or a video in the media viewer and anything else
 //! on its own page; ⋯ or a right-click offers the rest.
 
+use crate::modal::modal;
 use cookie_agent_client_state::assets::{
     AssetFilter, AssetKind, AssetPlace, asset_place, assets_matching, total_bytes,
 };
@@ -892,7 +893,7 @@ pub(crate) fn AssetDialogs(workspace: Workspace) -> impl IntoView {
             <div
                 id="asset-dialog"
                 role="dialog"
-                aria-modal="true"
+                use:modal
                 aria-labelledby="asset-dialog-title"
                 class="fixed inset-x-0 bottom-0 z-[70] flex flex-col rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-fg sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[26rem] sm:max-w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl bg-raised ring-1 ring-line shadow-menu"
                 on:keydown=move |event| {

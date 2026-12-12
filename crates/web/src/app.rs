@@ -3,6 +3,7 @@
 //! whose rail carries both instead. Where the browser can install the page
 //! as an app, the connect screen and a phone's banner offer it (spec 9).
 
+use crate::modal::popover;
 use cookie_agent_client_state::{daemon_status, subscriptions::RedialDelays};
 use cookie_agent_protocol::{ClientIdentity, DaemonStatus, ServerHello};
 use cookie_agent_protocol_transport::{Client, ClientDelivery, ClientError};
@@ -912,6 +913,7 @@ pub(crate) fn ConnectionStatus(
                 <div
                     id="connection-details"
                     role="dialog"
+                    use:popover
                     aria-label="Connection"
                     class=if compact {
                         "fixed bottom-3 left-3 z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 rounded-lg border border-line bg-surface p-3 text-sm shadow-lg sm:left-16"

@@ -3,6 +3,7 @@
 //! `/plugins`. The machines are [`super::machines`], the agent documents
 //! [`super::agents`], and `/memory` [`super::memory`].
 
+use crate::modal::modal;
 use cookie_agent_client_state::{
     catalog_refresh_status,
     mcp::{
@@ -507,7 +508,7 @@ pub(crate) fn edit_dialog(
         <div
             id=id
             role="dialog"
-            aria-modal="true"
+            use:modal
             data-edit-dialog
             class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-surface pb-[env(safe-area-inset-bottom)] sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[85vh] sm:w-[36rem] sm:max-w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border sm:border-line sm:pb-0 sm:shadow-lg"
             on:keydown=move |event| {

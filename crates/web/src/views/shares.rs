@@ -3,6 +3,7 @@
 //! asset's link, and the Sharing view, which lists every live link. The
 //! requests are `crate::workspace::shares`.
 
+use crate::modal::modal;
 use cookie_agent_client_state::shares::ShareLifetime;
 use cookie_agent_protocol::{SessionShare, Share, ShareUpdateParams};
 use leptos::prelude::*;
@@ -98,7 +99,7 @@ pub(crate) fn ShareDialogView(workspace: Workspace) -> impl IntoView {
             <div
                 id="share-dialog"
                 role="dialog"
-                aria-modal="true"
+                use:modal
                 aria-labelledby="share-title"
                 class="fixed inset-x-0 bottom-0 z-[70] flex max-h-[85vh] flex-col gap-3 overflow-y-auto rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[32rem] sm:max-w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl bg-raised ring-1 ring-line shadow-menu"
                 on:keydown=move |event| {
@@ -596,7 +597,7 @@ fn SessionSharePanel(
         <div
             id="session-share-dialog"
             role="dialog"
-            aria-modal="true"
+            use:modal
             aria-labelledby="session-share-title"
             class="fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col overflow-hidden rounded-t-xl text-sm sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[34rem] sm:max-w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl bg-raised ring-1 ring-line shadow-menu"
             on:keydown=move |event| {
