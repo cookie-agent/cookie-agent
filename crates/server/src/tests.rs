@@ -220,6 +220,10 @@ fn harness_options(
                 capture: cookie_agent_protocol::runtime_protocol::ShellCapture::Off,
                 ..Default::default()
             },
+            processes: cookie_agent_config::ProcessesConfig {
+                systemd_scopes: cookie_agent_protocol::runtime_protocol::SystemdScopes::Off,
+                ..Default::default()
+            },
             default_model: None,
             small_model: None,
             cron: Default::default(),
@@ -610,6 +614,10 @@ fn harness_with_catalog_and_mcp(
             utility_model: None,
             shell_environment: cookie_agent_config::ShellEnvironmentConfig {
                 capture: cookie_agent_protocol::runtime_protocol::ShellCapture::Off,
+                ..Default::default()
+            },
+            processes: cookie_agent_config::ProcessesConfig {
+                systemd_scopes: cookie_agent_protocol::runtime_protocol::SystemdScopes::Off,
                 ..Default::default()
             },
             default_model: None,

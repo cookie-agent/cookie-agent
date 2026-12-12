@@ -142,6 +142,7 @@ nav:
       - 'Cron Jobs [cron]': engine/cron.md
       - 'Push Notifications [notifications]': engine/notifications.md
       - 'Shell Environment [shell_environment]': engine/shell_environment.md
+      - 'Processes [processes]': engine/processes.md
       - 'ACP Agents [acp]': engine/acp.md
       - 'Transfers [transfer]': engine/transfer.md
       - 'Public Address [public]': engine/public.md
@@ -174,6 +175,7 @@ nav:
   - Specs:
       - Status and scope: specs/index.md
       - Implemented:
+          - Agent jobs in their own systemd scopes: specs/job-scopes.md
           - Streaming large files between machines: specs/streaming-file-transfers.md
           - "Reading a background call's output while it runs": specs/live-tool-output.md
           - ACP v1 agents through a translator: specs/acp-v1-agents.md

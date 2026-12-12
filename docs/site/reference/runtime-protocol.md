@@ -10,7 +10,7 @@ and speaks it over the child's stdin and stdout. The
 local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
-The current runtime protocol version is `1.24.0`. The plugin protocol
+The current runtime protocol version is `1.25.0`. The plugin protocol
 (`4.0.0`) versions its event stream separately. The goal event changes in
 plugin protocol 4.0.0 do not change the runtime wire.
 
@@ -136,7 +136,7 @@ plugin protocol adds its own (see
 
 ## Version
 
-The protocol version is a semver string, currently **1.24.0**
+The protocol version is a semver string, currently **1.25.0**
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`). The daemon sends its
 version in `runtime/initialize` and the runtime answers with its own. Each end
 reads the other's `protocol_version` from the raw JSON before it decodes
@@ -253,6 +253,7 @@ of `runtime/initialize`'s result, `fs/prepare_path`, `fs/list`, and
 1.24.0 added [HTTP file streaming](#http-file-streaming): the negotiated
 `fs_http_transfer` feature, `fs/read_http` and `fs/write_http`, and the
 `fs_http_unavailable` error.
+1.25.0 added `processes` to the settings ([processes](#processes)).
 
 ## Capabilities and instances
 
@@ -617,6 +618,19 @@ environment), `shell`, `variables` (how many), `snapshot` (whether the
 capture failed. It never carries variable names or values. The daemon lists a
 failed capture, and a runtime older than 1.12.0 whose configuration asks for
 a capture, in its configuration diagnostics.
+
+### Processes
+
+Since 1.25.0 the settings carry `processes`, resolved from `[processes]` and
+the runtime's own `[runtimes.<id>.processes]`: `systemd_scopes` (`auto` or
+`off`; a value the runtime does not know reads as `off`) and
+`jobs_memory_high` (a `MemoryHigh=` value for `cookie-jobs.slice`; absent
+or empty for no limit). With `auto`, a Linux runtime starts each `bash`
+call, ACP agent, and stdio MCP server in a transient systemd scope of its
+own where `systemd-run --user --scope` works, and starts them plainly
+elsewhere. Settings without it, as from an older daemon, mean `auto` with
+no limit. What scopes do is described in
+[Processes](../engine/processes.md).
 
 ### `runtime/context`
 

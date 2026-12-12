@@ -67,6 +67,22 @@
       ],
       "type": "object"
     },
+    "ProcessSettings": {
+      "description": "`[processes]` as it applies to one runtime\n(`docs/site/specs/job-scopes.md`; runtime protocol 1.25.0).",
+      "properties": {
+        "jobs_memory_high": {
+          "description": "`MemoryHigh=` for `cookie-jobs.slice`, the slice every scope goes\nin, as systemd takes it (`100G`, `80%`); empty for no limit.",
+          "type": "string"
+        },
+        "systemd_scopes": {
+          "$ref": "#/$defs/SystemdScopes"
+        }
+      },
+      "required": [
+        "systemd_scopes"
+      ],
+      "type": "object"
+    },
     "RuntimeSettings": {
       "description": "What the daemon's configuration says about the runtime's work. A runtime\nrejects settings it does not support.",
       "properties": {
@@ -88,6 +104,17 @@
             "$ref": "#/$defs/McpServerSettings"
           },
           "type": "array"
+        },
+        "processes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProcessSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the runtime starts the processes agents run: `bash` calls, ACP\nagents, and stdio MCP servers (`docs/site/specs/job-scopes.md`;\nruntime protocol 1.25.0). Absent, as from an older daemon, the\nruntime uses systemd scopes where it can, with no limit."
         },
         "shell_environment": {
           "anyOf": [
@@ -153,6 +180,22 @@
         "timeout_ms"
       ],
       "type": "object"
+    },
+    "SystemdScopes": {
+      "description": "Whether a runtime starts each process agents run in a transient systemd\nscope of its own. Open: a value this build does not know reads as `off`,\nso a runtime starts processes plainly rather than in a way it does not\nunderstand.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Where `systemd-run --user --scope` works.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Never: processes share the runtime's own cgroup.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
     },
     "ToolOutputLimits": {
       "properties": {

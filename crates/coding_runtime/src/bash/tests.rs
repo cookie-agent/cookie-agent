@@ -872,6 +872,7 @@ async fn killing_prepared_process_group_removes_descendants() {
         child: Some(child),
         process_group,
         complete: false,
+        scope: None,
     };
     for _ in 0..100 {
         if pid_file.exists() {
@@ -893,6 +894,70 @@ async fn killing_prepared_process_group_removes_descendants() {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     panic!("descendant process survived process-group cancellation");
+}
+
+/// Where a systemd user manager answers, a `bash` call runs its pinned
+/// shell in a scope of its own under the jobs slice. Its process group dies
+/// with the call as before, and a job it detached with `setsid` keeps
+/// running, in the scope (job scopes spec, D1).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_bash_call_runs_in_its_own_scope_and_a_detached_job_outlives_it() {
+    use cookie_agent_runtime_api::process_scope;
+    process_scope::configure(Some(
+        &cookie_agent_runtime_api::protocol::ProcessSettings::default(),
+    ));
+    if process_scope::launch(process_scope::ScopeKind::Bash, "true", [""; 0])
+        .scope()
+        .is_none()
+    {
+        eprintln!("systemd-run --user --scope does not work here; skipping");
+        return;
+    }
+    let root = tempfile::tempdir().expect("root");
+    let artifacts = tempfile::tempdir().expect("artifacts");
+    let prepared = prepare(
+        root.path(),
+        "cat /proc/self/cgroup > cgroup; readlink /proc/$$/exe > shell; \
+         setsid sleep 30 >/dev/null 2>&1 & echo $! > detached; \
+         sleep 30 >/dev/null 2>&1 & echo $! > grouped; sleep 0.2",
+    )
+    .await;
+    let context = cookie_agent_engine::testing::tool_execution_context(
+        artifacts.path().join("artifacts"),
+        crate::test_turn_context(),
+    )
+    .expect("context");
+    // The harness refuses streamed results once the command has ended; the
+    // files it wrote are what this checks.
+    let _ = prepared.execute_for_test(context).await;
+    let read = |name: &str| fs::read_to_string(root.path().join(name)).expect(name);
+    let cgroup = read("cgroup");
+    assert!(
+        cgroup.contains(&format!(
+            "/{}/cookie-bash-{}-",
+            process_scope::JOBS_SLICE,
+            std::process::id()
+        )),
+        "{cgroup}"
+    );
+    assert!(read("shell").trim_end().ends_with("bash"));
+    let pid = |name: &str| -> i32 { read(name).trim().parse().expect("pid") };
+    let (detached, grouped) = (pid("detached"), pid("grouped"));
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    for _ in 0..100 {
+        if !alive(grouped) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let survived = alive(detached);
+    unsafe {
+        libc::kill(detached, libc::SIGKILL);
+        libc::kill(grouped, libc::SIGKILL);
+    }
+    assert!(!alive(grouped), "the call's process group outlived it");
+    assert!(survived, "the detached job died with the call");
 }
 
 async fn prepare_arguments(

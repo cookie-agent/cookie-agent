@@ -128,10 +128,16 @@ impl RestartNotice {
                  were stopped.\n",
             );
         }
-        if ended || self.acp {
+        // Where commands run in systemd scopes, what they detached outlives
+        // the restart (`docs/site/specs/job-scopes.md`).
+        if !self.background_calls.is_empty() || self.acp {
             body.push_str(
-                "Nothing of these is running now. Check what they left before you go on.\n",
+                "Commands they detached with `setsid` may still be running; look before you \
+                 start one again.\n",
             );
+        }
+        if ended || self.acp {
+            body.push_str("Check what they left before you go on.\n");
         } else {
             body.push_str("Check where you left off before you go on.\n");
         }
@@ -686,6 +692,17 @@ mod tests {
         assert!(acp.contains("Your own process"), "{acp}");
         assert!(!acp.contains("background calls"), "{acp}");
         assert!(acp.contains("(s_0000)"), "{acp}");
+    }
+
+    /// Detached jobs may outlive a restart in systemd scopes: the notice
+    /// says so where commands ran, background calls or an ACP agent's own,
+    /// and not where only subagents ended or nothing did.
+    #[test]
+    fn the_notice_mentions_detached_jobs_only_where_commands_ran() {
+        assert!(notice(1, 0, false).body().contains("setsid"));
+        assert!(notice(0, 0, true).body().contains("setsid"));
+        assert!(!notice(0, 2, false).body().contains("setsid"));
+        assert!(!notice(0, 0, false).body().contains("setsid"));
     }
 
     #[test]

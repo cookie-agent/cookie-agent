@@ -51,6 +51,7 @@ that uses `labpc`.
 | `mcp.servers.<name>` | MCP server table | none | MCP servers the runtime hosts on its machine, one per workspace instance or, with `scope = "runtime"`, one for the runtime; see [MCP servers](tools.md#mcp-servers). Their `include_tools` and `exclude_tools` filter tools on the runtime's machine ([choosing a server's tools](../extend/mcp.md#choosing-a-servers-tools)). |
 | `acp.agents.<agent>` | ACP agent table | none | ACP agents the runtime starts on its machine; see [ACP agents](tools.md#acp-agents). |
 | `shell_environment` | table | none | The [`[shell_environment]`](../engine/shell_environment.md) keys this runtime replaces: how it captures the user's shell environment on its machine. |
+| `processes` | table | none | The [`[processes]`](../engine/processes.md) keys this runtime replaces: whether it starts agent jobs in systemd scopes, and their memory limit. |
 | `scope` | `"shared"` or `"session"` | `"shared"` | Who shares the process: every session, or each session tree its own (see [one runtime per session tree](#one-runtime-per-session-tree)). |
 | `idle_stop_after` | duration string or seconds | `"0"` shared, `"30m"` per session | How long the process runs with nothing using it before the daemon stops it, as `"30m"`, `"2h"`, or a number of seconds; zero or less never stops it. |
 | `stop_command` | array of strings | none | Run on the daemon's machine after every stop of the process, such as `docker rm -f` of its container. |
@@ -61,13 +62,14 @@ that uses `labpc`.
   when idle.
 - **Runtime IDs** match `[a-z][a-z0-9_]{0,31}` because they become tool name
   prefixes. `global` is reserved. `[runtimes.local]` configures the built-in
-  local runtime and accepts only `mcp`, `acp`, and `shell_environment` tables.
+  local runtime and accepts only `mcp`, `acp`, `shell_environment`, and
+  `processes` tables.
 - **A table without `command`** is no template: the daemon starts nothing
   for it, and it holds the MCP servers and ACP agents of the runtime that
   [dials in](dial-in.md) with its ID. Like `[runtimes.local]`, it accepts
-  only `mcp`, `acp`, and `shell_environment`; `env` or a timeout without
+  only `mcp`, `acp`, `shell_environment`, and `processes`; `env` or a timeout without
   `command` is rejected.
-- **Live changes.** A runtime's `mcp`, `acp`, and `shell_environment` tables reach it at once when
+- **Live changes.** A runtime's `mcp`, `acp`, `shell_environment`, and `processes` tables reach it at once when
   the configuration is applied, whether the daemon started it or it dialed
   in: added servers and agents start, removed ones stop, changed ones
   restart, and the others keep running. `command`, `env`, and the timeouts

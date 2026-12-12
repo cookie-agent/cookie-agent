@@ -914,6 +914,8 @@ impl Server {
         // Before the servers and agents that changed restart, so they start
         // in the new environment.
         cookie_agent_runtime_api::shell_environment::configure(settings.shell_environment.as_ref());
+        // Before the servers and agents that changed restart, too.
+        cookie_agent_runtime_api::process_scope::configure(settings.processes.as_ref());
         *lock(&state.settings) = settings;
         if hosted.acp_agents != previous.acp_agents {
             self.acp.replace(hosted.acp_agents.clone()).await?;
@@ -1301,6 +1303,9 @@ impl Server {
         cookie_agent_runtime_api::shell_environment::configure(
             params.settings.shell_environment.as_ref(),
         );
+        // Before any process starts, how processes start (`[processes]`):
+        // a probe of `systemd-run`, tens of milliseconds, once.
+        cookie_agent_runtime_api::process_scope::configure(params.settings.processes.as_ref());
         let hosted = self.hosted(&params.settings, shared_mcp)?;
         self.acp.declare(hosted.acp_agents.clone())?;
         let configured = configured_reports(&hosted.workspace_servers);

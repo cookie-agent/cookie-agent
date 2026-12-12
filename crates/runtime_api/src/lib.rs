@@ -24,6 +24,7 @@ mod error;
 mod execution;
 pub mod media;
 mod prepared;
+pub mod process_scope;
 mod producers;
 pub mod protocol;
 mod provider;

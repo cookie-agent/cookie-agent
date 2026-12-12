@@ -588,6 +588,10 @@ pub(crate) fn empty_configuration() -> LoadedConfiguration {
                 capture: cookie_agent_protocol::runtime_protocol::ShellCapture::Off,
                 ..Default::default()
             },
+            processes: cookie_agent_config::ProcessesConfig {
+                systemd_scopes: cookie_agent_protocol::runtime_protocol::SystemdScopes::Off,
+                ..Default::default()
+            },
             default_model: None,
             small_model: None,
             cron: Default::default(),

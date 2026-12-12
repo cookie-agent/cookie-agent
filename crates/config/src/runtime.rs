@@ -9,7 +9,9 @@ use cookie_agent_models::{
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use cookie_agent_protocol::runtime_protocol::{ShellCapture, ShellEnvironmentSettings};
+use cookie_agent_protocol::runtime_protocol::{
+    ProcessSettings, ShellCapture, ShellEnvironmentSettings, SystemdScopes,
+};
 
 use crate::ConfigError;
 use crate::toml_values::{SensitiveProviderValues, zeroize_toml_value};
@@ -774,6 +776,10 @@ pub struct EngineConfig {
     /// environment, for every runtime unless its own table overrides it.
     #[serde(default)]
     pub shell_environment: ShellEnvironmentConfig,
+    /// `[processes]`: how runtimes start the processes agents run, for
+    /// every runtime unless its own table overrides it.
+    #[serde(default)]
+    pub processes: ProcessesConfig,
     #[serde(default)]
     pub acp: AcpConfig,
     /// `[skills]`: the official skills.
@@ -855,6 +861,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) deferred_tools: Option<DeferredToolsConfig>,
     pub(crate) notifications: Option<NotificationsConfig>,
     pub(crate) shell_environment: Option<ShellEnvironmentConfig>,
+    pub(crate) processes: Option<ProcessesConfig>,
     pub(crate) acp: Option<AcpConfig>,
     pub(crate) skills: Option<SkillsConfig>,
     pub(crate) agents: Option<AgentsConfig>,
@@ -1714,6 +1721,116 @@ pub struct ShellEnvironmentOverride {
     pub timeout_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
+}
+
+/// `[processes]`: how runtimes start the processes agents run
+/// (`docs/site/specs/job-scopes.md`).
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessesConfig {
+    /// Whether each `bash` call, ACP agent, and stdio MCP server starts in
+    /// a transient systemd scope of its own.
+    #[serde(default, deserialize_with = "strict_systemd_scopes")]
+    pub systemd_scopes: SystemdScopes,
+    /// `MemoryHigh=` for `cookie-jobs.slice`, which holds every scope: a
+    /// size (`100G`), a share of RAM (`80%`), or `infinity`; absent for no
+    /// limit.
+    #[serde(default)]
+    pub jobs_memory_high: Option<String>,
+}
+
+impl ProcessesConfig {
+    /// These settings with the keys `runtime` sets replaced.
+    #[must_use]
+    pub fn overridden(&self, runtime: &ProcessesOverride) -> Self {
+        Self {
+            systemd_scopes: runtime.systemd_scopes.unwrap_or(self.systemd_scopes),
+            jobs_memory_high: runtime
+                .jobs_memory_high
+                .clone()
+                .or_else(|| self.jobs_memory_high.clone()),
+        }
+    }
+
+    /// The settings as the runtime protocol carries them.
+    #[must_use]
+    pub fn settings(&self) -> ProcessSettings {
+        ProcessSettings {
+            systemd_scopes: self.systemd_scopes,
+            jobs_memory_high: self
+                .jobs_memory_high
+                .clone()
+                .filter(|value| value != "infinity")
+                .unwrap_or_default(),
+        }
+    }
+
+    fn invalid_reason(&self) -> Option<&'static str> {
+        self.jobs_memory_high
+            .as_deref()
+            .and_then(invalid_memory_high)
+    }
+}
+
+/// Why `value` is not a `jobs_memory_high` systemd takes, if it is not.
+pub(crate) fn invalid_memory_high(value: &str) -> Option<&'static str> {
+    const REASON: &str = "processes.jobs_memory_high must be a size such as `100G` \
+                          (a whole number of bytes, or one followed by K, M, G, or T), a share \
+                          of RAM such as `80%`, or `infinity`";
+    if value == "infinity" {
+        return None;
+    }
+    if let Some(percent) = value.strip_suffix('%') {
+        let valid = percent
+            .parse::<f64>()
+            .is_ok_and(|share| share > 0.0 && share <= 100.0)
+            && percent.chars().all(|c| c.is_ascii_digit() || c == '.');
+        return (!valid).then_some(REASON);
+    }
+    let digits = value.strip_suffix(['K', 'M', 'G', 'T']).unwrap_or(value);
+    let valid = !digits.is_empty()
+        && digits.chars().all(|c| c.is_ascii_digit())
+        && digits.parse::<u64>().is_ok_and(|size| size > 0);
+    (!valid).then_some(REASON)
+}
+
+/// `systemd_scopes` as configuration takes it: only the values this build
+/// knows. The protocol's `SystemdScopes` is open and reads an unknown value
+/// as `off`, which configuration must refuse instead.
+fn strict_systemd_scopes<'de, D>(deserializer: D) -> Result<SystemdScopes, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    const VALUES: &[&str] = &["auto", "off"];
+    match String::deserialize(deserializer)?.as_str() {
+        "auto" => Ok(SystemdScopes::Auto),
+        "off" => Ok(SystemdScopes::Off),
+        other => Err(serde::de::Error::unknown_variant(other, VALUES)),
+    }
+}
+
+fn strict_optional_systemd_scopes<'de, D>(
+    deserializer: D,
+) -> Result<Option<SystemdScopes>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    strict_systemd_scopes(deserializer).map(Some)
+}
+
+/// `[runtimes.<id>.processes]`: the `[processes]` keys one runtime
+/// replaces; an absent key keeps the top-level table's.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessesOverride {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "strict_optional_systemd_scopes"
+    )]
+    pub systemd_scopes: Option<SystemdScopes>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_memory_high: Option<String>,
 }
 
 /// `[notifications] preview`: how much of the session a notification
@@ -2672,6 +2789,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     if let Some(value) = &layer.shell_environment {
         runtime.shell_environment = value.clone();
     }
+    if let Some(value) = &layer.processes {
+        runtime.processes = value.clone();
+    }
     if let Some(value) = &layer.subagent_output {
         runtime.subagent_output = value.clone();
     }
@@ -2957,6 +3077,9 @@ pub(crate) fn validate_runtime(runtime: &EngineConfig) -> Result<(), ConfigError
         return Err(ConfigError::InvalidRuntime(reason));
     }
     if let Some(reason) = runtime.notifications.invalid_reason() {
+        return Err(ConfigError::InvalidRuntime(reason));
+    }
+    if let Some(reason) = runtime.processes.invalid_reason() {
         return Err(ConfigError::InvalidRuntime(reason));
     }
     if let Some(reason) = runtime.public.invalid_reason() {

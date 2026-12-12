@@ -49,6 +49,7 @@ fn params() -> InitializeParams {
         runtime_id: "labpc".into(),
         settings: RuntimeSettings {
             shell_environment: None,
+            processes: None,
             tool_output: ToolOutputLimits {
                 max_lines: 100,
                 max_bytes: 10_000,

@@ -9,7 +9,10 @@ use cookie_agent_identity::{AgentId, RuntimeId};
 use cookie_agent_protocol::AcpToolSearch;
 use serde::Deserialize;
 
-use crate::{ConfigError, McpConfig, McpOAuthConfig, McpServerConfig, ShellEnvironmentOverride};
+use crate::{
+    ConfigError, McpConfig, McpOAuthConfig, McpServerConfig, ProcessesOverride,
+    ShellEnvironmentOverride,
+};
 
 /// The argv element templates used to substitute with a workspace before
 /// one runtime served every workspace; a command that still has it is
@@ -55,6 +58,7 @@ pub(crate) struct RawRuntimeTemplate {
     mcp: Option<McpConfig>,
     acp: Option<RawAcpRuntime>,
     shell_environment: Option<ShellEnvironmentOverride>,
+    processes: Option<ProcessesOverride>,
     scope: Option<RuntimeScope>,
     idle_stop_after: Option<crate::runtime::McpIdleStop>,
     stop_command: Option<Vec<String>>,
@@ -146,6 +150,9 @@ pub struct RuntimeTemplateConfig {
     /// `[runtimes.<id>.shell_environment]`: the keys that replace
     /// `[shell_environment]`'s for this runtime.
     pub shell_environment: ShellEnvironmentOverride,
+    /// `[runtimes.<id>.processes]`: the keys that replace `[processes]`'s
+    /// for this runtime.
+    pub processes: ProcessesOverride,
     /// Whether one process serves every session or each session tree gets
     /// its own.
     pub scope: RuntimeScope,
@@ -289,6 +296,14 @@ fn validate_template(
     }
     let acp_agents = validate_acp_agents(id, template.acp)?;
     let shell_environment = template.shell_environment.unwrap_or_default();
+    let processes = template.processes.unwrap_or_default();
+    if let Some(reason) = processes
+        .jobs_memory_high
+        .as_deref()
+        .and_then(crate::runtime::invalid_memory_high)
+    {
+        return Err(invalid(id, reason));
+    }
     let lifecycle_fields = template.scope.is_some()
         || template.idle_stop_after.is_some()
         || template.stop_command.is_some()
@@ -300,16 +315,17 @@ fn validate_template(
     if id == RuntimeId::LOCAL && (template.command.is_some() || launch_fields) {
         return Err(invalid(
             id,
-            "the built-in `local` runtime accepts only `mcp`, `acp`, and `shell_environment` tables",
+            "the built-in `local` runtime accepts only `mcp`, `acp`, `shell_environment`, and \
+             `processes` tables",
         ));
     }
     if id != RuntimeId::LOCAL && template.command.is_none() && launch_fields {
         return Err(invalid(
             id,
             "a table without `command` holds the settings of the runtime that dials in as \
-             this ID and accepts only `mcp`, `acp`, and `shell_environment` tables; give it \
-             a `command` for the daemon to start it (only runtimes the daemon starts can be \
-             per session or stop when idle)",
+             this ID and accepts only `mcp`, `acp`, `shell_environment`, and `processes` tables; \
+             give it a `command` for the daemon to start it (only runtimes the daemon starts \
+             can be per session or stop when idle)",
         ));
     }
     if template.command.is_none() {
@@ -321,6 +337,7 @@ fn validate_template(
             mcp_servers,
             acp_agents,
             shell_environment,
+            processes,
             scope: RuntimeScope::Shared,
             idle_stop_after: None,
             stop_command: Vec::new(),
@@ -391,6 +408,7 @@ fn validate_template(
         mcp_servers,
         acp_agents,
         shell_environment,
+        processes,
         scope,
         idle_stop_after,
         stop_command,

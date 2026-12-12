@@ -129,7 +129,9 @@ The restart also ended:
   bash `python train.py --fold 2` (job bg_91aa)
 - subagents: "parity sweep" (s_4be1), "renderer audit" (s_77d0); each
   reported to you as interrupted
-Nothing of these is running now. Check what they left before you go on.
+Commands they detached with `setsid` may still be running; look before you
+start one again.
+Check what they left before you go on.
 </daemon_restarted>
 ```
 
@@ -141,6 +143,11 @@ Nothing of these is running now. Check what they left before you go on.
   tasks, and subagents you ran yourself were stopped." The ACP agent's
   process is a child of the daemon's runtime and dies with it.
 - With nothing killed, the "also ended" list is left out.
+- Where background calls or an ACP agent's own commands were cut off, a
+  line says that what they detached with `setsid` may still be running:
+  with [job scopes](job-scopes.md), a restart kills a call's process group
+  and leaves its detached jobs running (2026-12-12; the notice first said
+  "Nothing of these is running now").
 
 The notice is for the model. Clients show it as one row in the queue box
 (section 5) and, once sent, as a folded notice row in the transcript, the

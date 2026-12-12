@@ -1007,6 +1007,26 @@ pub const SECTIONS: &[ConfigSection] = &[
         ],
     },
     ConfigSection {
+        id: "processes",
+        title: "Processes",
+        tables: &["processes"],
+        fields: &[
+            field(
+                &["processes", "systemd_scopes"],
+                "Own scopes",
+                "On Linux, start each command, ACP agent and MCP server in its own systemd scope, so running out of memory ends only that job.",
+                FieldKind::Choice(&["auto", "off"]),
+                FieldDefault::Value("auto"),
+            ),
+            text(
+                &["processes", "jobs_memory_high"],
+                "Jobs memory limit",
+                "Memory all scoped jobs may use together before the kernel slows them: a size such as 64G, a share of RAM such as 70%, or infinity.",
+                "no limit",
+            ),
+        ],
+    },
+    ConfigSection {
         id: "connections",
         title: "ACP and MCP",
         tables: &["acp", "mcp"],

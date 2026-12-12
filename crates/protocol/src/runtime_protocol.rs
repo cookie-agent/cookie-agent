@@ -310,6 +310,43 @@ pub struct RuntimeSettings {
     /// older daemon, the runtime keeps its own environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell_environment: Option<ShellEnvironmentSettings>,
+    /// How the runtime starts the processes agents run: `bash` calls, ACP
+    /// agents, and stdio MCP servers (`docs/site/specs/job-scopes.md`;
+    /// runtime protocol 1.25.0). Absent, as from an older daemon, the
+    /// runtime uses systemd scopes where it can, with no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processes: Option<ProcessSettings>,
+}
+
+/// `[processes]` as it applies to one runtime
+/// (`docs/site/specs/job-scopes.md`; runtime protocol 1.25.0).
+#[derive(
+    Clone, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize, schemars::JsonSchema,
+)]
+pub struct ProcessSettings {
+    pub systemd_scopes: SystemdScopes,
+    /// `MemoryHigh=` for `cookie-jobs.slice`, the slice every scope goes
+    /// in, as systemd takes it (`100G`, `80%`); empty for no limit.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub jobs_memory_high: String,
+}
+
+/// Whether a runtime starts each process agents run in a transient systemd
+/// scope of its own. Open: a value this build does not know reads as `off`,
+/// so a runtime starts processes plainly rather than in a way it does not
+/// understand.
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[schemars(extend("x-open" = true))]
+pub enum SystemdScopes {
+    /// Where `systemd-run --user --scope` works.
+    #[default]
+    Auto,
+    /// Never: processes share the runtime's own cgroup.
+    #[serde(other)]
+    Off,
 }
 
 /// `[shell_environment]` as it applies to one runtime
@@ -1474,6 +1511,24 @@ mod tests {
                 capture
             );
             assert_eq!(serde_json::to_value(capture).expect("capture"), value);
+        }
+    }
+
+    /// A scope mode from a newer daemon starts processes plainly; the
+    /// known ones keep their meaning.
+    #[test]
+    fn an_unknown_systemd_scopes_mode_reads_as_off() {
+        use super::{ProcessSettings, SystemdScopes};
+        let settings: ProcessSettings =
+            serde_json::from_value(serde_json::json!({"systemd_scopes": "per_session"}))
+                .expect("settings");
+        assert_eq!(settings.systemd_scopes, SystemdScopes::Off);
+        for (value, mode) in [("auto", SystemdScopes::Auto), ("off", SystemdScopes::Off)] {
+            assert_eq!(
+                serde_json::from_value::<SystemdScopes>(serde_json::json!(value)).expect("mode"),
+                mode
+            );
+            assert_eq!(serde_json::to_value(mode).expect("mode"), value);
         }
     }
 

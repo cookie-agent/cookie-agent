@@ -245,12 +245,17 @@ OOMPolicy=continue
 WantedBy=default.target
 ```
 
-`OOMPolicy=continue` keeps the daemon running when the kernel's OOM killer
-kills one of its child processes. Commands that agents run, background jobs
-included, start inside the daemon's service, even under `setsid` or `nohup`.
-With systemd's default policy (`stop`), one oversized job that the OOM
-killer kills stops the whole service: the daemon restarts, and every other
-running command, background job and ACP agent dies with it.
+The daemon's runtime starts the commands agents run, ACP agents, and MCP
+servers each in a systemd scope of its own (see
+[Processes](../engine/processes.md)): when memory runs short, systemd-oomd
+kills only the job that thrashes, not the daemon's service, and a job
+detached with `setsid` outlives a restart of the daemon. Where scopes do not
+work, or with `[processes] systemd_scopes = "off"`, everything starts inside
+the service. `OOMPolicy=continue` then keeps the daemon running when the
+kernel's OOM killer kills one of its child processes; with systemd's default
+policy (`stop`), that stops the whole service, and every other running
+command, background job and ACP agent dies with it. Nothing keeps
+systemd-oomd from killing the whole service then.
 
 Enable and start it, and let it run without a login session, so it starts at
 boot rather than at your first login:

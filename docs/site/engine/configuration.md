@@ -62,6 +62,7 @@ Every key is optional. Unknown keys, including removed top-level `pricing`, fail
 | `deferred_tools` | [Deferred Tools](deferred_tools.md): built-in tool groups sent up front instead of deferred |
 | `notifications` | [Push Notifications](notifications.md) |
 | `shell_environment` | [Shell Environment](shell_environment.md): the environment runtimes start processes in |
+| `processes` | [Processes](processes.md): each agent job in a systemd scope of its own, and a memory limit for them all |
 | `acp` | [ACP Agents](acp.md) |
 | `transfer` | [Transfers](transfer.md): `max_bytes`, the most one `transfer` call moves |
 | `public` | [Public address](public.md): `url`, the public address share links and webhook URLs use, and `listen`, a port that serves only those paths |
@@ -220,6 +221,7 @@ error. Applying a configuration does this:
 | `tool_output` for runtime instances | When an instance next starts or reconnects |
 | `server.session_idle_eviction_after` | At once, from the next check of idle sessions |
 | `runtimes.<id>.mcp`, `runtimes.<id>.acp` | At once, for a connected runtime: added servers and agents start, removed ones stop, changed ones restart (see [Runtime templates](../runtimes/templates.md)) |
+| `processes`, `runtimes.<id>.processes` | At once, for the processes each connected runtime starts afterwards; the slice's memory limit is set again (see [Processes](processes.md)) |
 | `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](shell_environment.md)) |
 | `server` (its other keys), `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
 | `usage.snapshot_interval` | Only after the persistent daemon restarts; changing it is reported as needing a daemon restart |

@@ -466,6 +466,7 @@ pub(crate) fn runtime_settings(
             .unwrap_or_default(),
         acp_agents: acp_agent_settings(config, runtime_id),
         shell_environment: Some(config.shell_environment(runtime_id).settings()),
+        processes: Some(config.processes(runtime_id).settings()),
     }
 }
 

@@ -35,12 +35,12 @@ use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
-    process::Command,
     sync::Mutex,
 };
 use tokio_util::sync::CancellationToken;
 
 use cookie_agent_runtime_api::WorkspaceContext;
+use cookie_agent_runtime_api::process_scope::{self, KillReason, ScopeKind};
 use cookie_agent_runtime_api::shell_environment::{self, ShellEnvironment};
 
 use crate::{fs_cap, parse_args, schema};
@@ -447,6 +447,9 @@ struct ProcessGroupChild {
     child: Option<Child>,
     process_group: i32,
     complete: bool,
+    /// The systemd scope the shell runs in, and its record, which goes
+    /// after the group is killed.
+    scope: Option<(process_scope::Scope, process_scope::ScopeRecord)>,
 }
 
 #[cfg(unix)]
@@ -697,6 +700,15 @@ impl ProcessGroupChild {
     fn pid(&self) -> Option<u32> {
         u32::try_from(self.process_group).ok()
     }
+
+    /// Why the system killed processes of the command for memory, if it
+    /// did.
+    async fn kill_reason(&self) -> Option<KillReason> {
+        match &self.scope {
+            Some((scope, _)) => scope.kill_reason().await,
+            None => None,
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -717,6 +729,11 @@ impl JobChild {
 
     fn pid(&self) -> Option<u32> {
         self.child.as_ref().and_then(|child| child.id())
+    }
+
+    #[allow(clippy::unused_async)]
+    async fn kill_reason(&self) -> Option<KillReason> {
+        None
     }
 }
 
@@ -778,7 +795,7 @@ fn has_controlling_terminal() -> bool {
 /// rather than `posix_spawn`, and a `fork` copies the page tables of a daemon
 /// that may hold hundreds of megabytes, tens of milliseconds per call.
 #[cfg(unix)]
-fn detach_from_terminal(command: &mut Command, has_terminal: bool) {
+fn detach_from_terminal(command: &mut tokio::process::Command, has_terminal: bool) {
     if !has_terminal {
         command.process_group(0);
         return;
@@ -797,16 +814,32 @@ fn detach_from_terminal(command: &mut Command, has_terminal: bool) {
 
 impl BashExecutor {
     fn spawn(&self, environment: Option<&ShellEnvironment>) -> Result<SpawnedShell, ToolError> {
-        let mut command = Command::new(self.executable.proc_fd_path());
+        let script = bash_script(&self.args.command, environment);
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut launch = process_scope::launch(
+            ScopeKind::Bash,
+            self.executable.proc_fd_path(),
+            [
+                std::ffi::OsStr::new("-c"),
+                std::ffi::OsStr::new(script.as_ref()),
+            ],
+        );
+        // `systemd-run` cannot open this process's `/proc/self/fd/<n>`.
+        #[cfg(target_os = "linux")]
+        if launch.scope().is_some() {
+            launch.set_program(self.executable.process_fd_path());
+        }
+        let mut command = launch.command();
         shell_environment::apply(environment, &mut command);
         command
-            .arg("-c")
-            .arg(bash_script(&self.args.command, environment).as_ref())
             .current_dir(self.cwd.proc_fd_path())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        launch
+            .finish(&mut command)
+            .map_err(|error| ToolError::execution(error.to_string()))?;
         #[cfg(unix)]
         let (tree, stdout, stderr) = {
             detach_from_terminal(&mut command, has_controlling_terminal());
@@ -818,10 +851,15 @@ impl BashExecutor {
                 .and_then(|id| i32::try_from(id).ok())
                 .ok_or_else(|| ToolError::execution("prepared bash child has no process id"))?;
             let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+            let scope = launch.into_scope().map(|scope| {
+                let record = scope.started(process_group.unsigned_abs());
+                (scope, record)
+            });
             let tree = ProcessGroupChild {
                 child: Some(child),
                 process_group,
                 complete: false,
+                scope,
             };
             (tree, stdout, stderr)
         };
@@ -937,11 +975,25 @@ impl BashExecutor {
         };
         stdout.map_err(|error| ToolError::execution(error.to_string()))??;
         stderr.map_err(|error| ToolError::execution(error.to_string()))??;
+        let kill_reason = if killed_by_sigkill(&status) {
+            tree.kill_reason().await
+        } else {
+            None
+        };
         if status.code().is_none() {
-            return Err(ToolError::execution(format!(
-                "bash {}",
-                signal_termination(&status)
-            )));
+            let mut message = format!("bash {}", signal_termination(&status));
+            if let Some(reason) = kill_reason {
+                message.push_str(": ");
+                message.push_str(reason.explanation());
+            }
+            return Err(ToolError::execution(message));
+        }
+        if let Some(reason) = kill_reason {
+            // The shell lived on and reported its child's `SIGKILL`.
+            merged.lock().await.append(
+                TerminalStream::Stderr,
+                &format!("\ncookie: {}\n", capitalized(reason.explanation())),
+            );
         }
         let terminal = std::mem::take(&mut *merged.lock().await).into_block(status.code());
         Ok(ToolResult {
@@ -988,6 +1040,23 @@ impl PreparedExecutor for BashExecutor {
         .await;
         result.map(cookie_agent_runtime_api::ToolCompletion::streamed)
     }
+}
+
+/// Whether the shell, or the last command it ran, ended by `SIGKILL`: a
+/// signal status, or the shell's `128 + 9`.
+fn killed_by_sigkill(status: &std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(status);
+    #[cfg(not(unix))]
+    let signal: Option<i32> = None;
+    signal == Some(9) || status.code() == Some(128 + 9)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// Describes an exit status that carries no exit code.

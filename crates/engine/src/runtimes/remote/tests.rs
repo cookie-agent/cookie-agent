@@ -1213,6 +1213,7 @@ fn local_mcp_config(
         cookie_agent_identity::RuntimeId::new("local").unwrap(),
         cookie_agent_config::RuntimeTemplateConfig {
             shell_environment: Default::default(),
+            processes: Default::default(),
             scope: cookie_agent_config::RuntimeScope::Shared,
             idle_stop_after: None,
             stop_command: Vec::new(),
@@ -3148,6 +3149,7 @@ async fn open_with_servers(
         cookie_agent_identity::RuntimeId::new("local").unwrap(),
         cookie_agent_config::RuntimeTemplateConfig {
             shell_environment: Default::default(),
+            processes: Default::default(),
             scope: cookie_agent_config::RuntimeScope::Shared,
             idle_stop_after: None,
             stop_command: Vec::new(),
@@ -3617,6 +3619,7 @@ async fn a_dial_in_runtime_hosts_its_daemon_table_and_follows_changes() {
             labpc.clone(),
             cookie_agent_config::RuntimeTemplateConfig {
                 shell_environment: Default::default(),
+                processes: Default::default(),
                 scope: cookie_agent_config::RuntimeScope::Shared,
                 idle_stop_after: None,
                 stop_command: Vec::new(),

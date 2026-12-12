@@ -111,10 +111,14 @@ loginctl enable-linger "$USER"
 Without it the runtime runs only while you are logged in. Follow the output
 with `journalctl --user -u cookie-runtime -f`.
 
-The commands the runtime runs start inside its service.
-`OOMPolicy=continue` keeps the runtime up when the OOM killer kills one of
-them; without it, systemd stops the whole service and every other running
-command with it.
+On Linux the runtime starts each command, ACP agent, and MCP server in a
+systemd scope of its own (see [Processes](../engine/processes.md)), so
+systemd-oomd, when memory runs short, kills only the job that thrashes and
+not the runtime's service. Where scopes do not work, or with
+`[processes] systemd_scopes = "off"`, the commands start inside the
+service: `OOMPolicy=continue` then keeps the runtime up when the kernel's
+OOM killer kills one of them, though nothing keeps systemd-oomd from killing
+the whole service.
 
 A user service starts with a minimal environment, not your shell's. The
 runtime captures your shell's environment when it connects, so the commands,

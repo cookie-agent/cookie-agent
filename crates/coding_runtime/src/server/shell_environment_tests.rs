@@ -57,6 +57,7 @@ fn settings(shell_environment: ShellEnvironmentSettings) -> RuntimeSettings {
         mcp_servers: Vec::new(),
         acp_agents: Vec::new(),
         shell_environment: Some(shell_environment),
+        processes: None,
     }
 }
 

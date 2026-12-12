@@ -13,7 +13,7 @@ emit only their current version and reject unsupported versions.
 | Agent document | unversioned | unversioned current shape |
 | Client protocol | 4.0.0 | 4.x |
 | Plugin protocol | 4.0.0 | 4.x |
-| Runtime protocol | 1.24.0 | 1.x |
+| Runtime protocol | 1.25.0 | 1.x |
 | Session history (events JSONL) | history format 7 | format 7; older formats are converted |
 | Session metadata | unversioned | unversioned current shape |
 | Session store layout (`sessions/layout.json`) | 3 | 3; 2 is moved to 3 at daemon start, a newer one is refused |
@@ -27,7 +27,7 @@ The three protocols have semver versions, as the
 [compatibility specification](../specs/compatibility-v1.md) describes: the
 client protocol `CLIENT_PROTOCOL_VERSION` (`4.0.0`), the plugin protocol
 `PLUGIN_PROTOCOL_VERSION` (`4.0.0`), and the runtime protocol
-`RUNTIME_PROTOCOL_VERSION` (`1.24.0`), all in `cookie_agent_protocol`. All
+`RUNTIME_PROTOCOL_VERSION` (`1.25.0`), all in `cookie_agent_protocol`. All
 three froze at `1.0.0`; the client and plugin protocols went to `2.0.0`
 with the [tool naming](../specs/tool-naming.md) changes, to `3.0.0`
 with [restart recovery](../specs/restart-recovery.md)'s new producer owner, and to

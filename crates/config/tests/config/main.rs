@@ -24,6 +24,7 @@ mod official_skills;
 mod output_previews;
 mod permission_schema_parity;
 mod plugin_config;
+mod processes;
 mod producers;
 mod prompt_caching;
 mod restart_recovery;

@@ -180,6 +180,17 @@ mod unix {
             PathBuf::from(format!("/proc/self/fd/{}", self.object.as_raw_fd()))
         }
 
+        /// The path another process can execute this file by while this
+        /// one holds it open, as `systemd-run` must before it `exec`s it.
+        #[cfg(target_os = "linux")]
+        pub fn process_fd_path(&self) -> PathBuf {
+            PathBuf::from(format!(
+                "/proc/{}/fd/{}",
+                std::process::id(),
+                self.object.as_raw_fd()
+            ))
+        }
+
         /// Opens the regular file now at the prepared location for reading.
         pub fn open_file(&self) -> Result<File, ToolError> {
             let file = self.open(OFlags::empty())?;

@@ -448,13 +448,21 @@ impl ChildCleanup {
 struct ReapingChildTransport {
     inner: Option<TokioChildProcess>,
     cleanup: ChildCleanup,
+    /// The record of the server's systemd scope, which goes once the
+    /// process is shut down.
+    scope: Option<cookie_agent_runtime_api::process_scope::ScopeRecord>,
 }
 
 impl ReapingChildTransport {
-    fn new(inner: TokioChildProcess, cleanup: ChildCleanup) -> Self {
+    fn new(
+        inner: TokioChildProcess,
+        cleanup: ChildCleanup,
+        scope: Option<cookie_agent_runtime_api::process_scope::ScopeRecord>,
+    ) -> Self {
         Self {
             inner: Some(inner),
             cleanup,
+            scope,
         }
     }
 }
@@ -479,11 +487,13 @@ impl Transport<RoleClient> for ReapingChildTransport {
     fn close(&mut self) -> impl Future<Output = Result<(), Self::Error>> + Send {
         let inner = self.inner.take();
         let cleanup = self.cleanup.clone();
+        let scope = self.scope.take();
         async move {
             let result = match inner {
                 Some(mut inner) => inner.graceful_shutdown().await,
                 None => Ok(()),
             };
+            drop(scope);
             cleanup.finish();
             result
         }
@@ -496,8 +506,10 @@ impl Drop for ReapingChildTransport {
             return;
         };
         let cleanup = self.cleanup.clone();
+        let scope = self.scope.take();
         tokio::spawn(async move {
             let _ = inner.graceful_shutdown().await;
+            drop(scope);
             cleanup.finish();
         });
     }
@@ -1428,9 +1440,14 @@ impl ServerRuntime {
         };
         let timeout = self.timeout();
         let mut service = if let Some(command) = &self.loaded.config.command {
-            let mut process = tokio::process::Command::new(
+            // In a systemd scope of its own where scopes work, apart from
+            // the runtime and the jobs agents run.
+            let launch = cookie_agent_runtime_api::process_scope::launch(
+                cookie_agent_runtime_api::process_scope::ScopeKind::Mcp,
                 cookie_agent_protocol::paths::resolve_program(command, &self.loaded.config.env),
+                &self.loaded.config.args,
             );
+            let mut process = launch.command();
             // The server's own `env` applies over the user's shell
             // environment.
             let environment = cookie_agent_runtime_api::shell_environment::environment().await;
@@ -1438,26 +1455,30 @@ impl ServerRuntime {
                 environment.as_deref(),
                 &mut process,
             );
-            process
-                .args(&self.loaded.config.args)
-                .envs(&self.loaded.config.env);
+            process.envs(&self.loaded.config.env);
             if let Some(cwd) = self.working_dir() {
                 process.current_dir(cwd);
             }
+            let spawn_failed = |error: std::io::Error| {
+                ToolError::execution(format!(
+                    "MCP server `{}` failed to spawn command `{command}`: {error}",
+                    self.name,
+                ))
+            };
+            launch.finish(&mut process).map_err(spawn_failed)?;
             let mut wrapped = CommandWrap::from(process);
             #[cfg(unix)]
             wrapped.wrap(ProcessGroup::leader());
             #[cfg(windows)]
             wrapped.wrap(JobObject);
-            let transport = TokioChildProcess::new(wrapped).map_err(|error| {
-                ToolError::execution(format!(
-                    "MCP server `{}` failed to spawn command `{command}`: {error}",
-                    self.name,
-                ))
-            })?;
+            let transport = TokioChildProcess::new(wrapped).map_err(spawn_failed)?;
             let cleanup = ChildCleanup::new();
+            let scope = launch
+                .scope()
+                .zip(transport.id())
+                .map(|(scope, pid)| scope.started(pid));
             let transport = WatchedTransport::new(
-                ReapingChildTransport::new(transport, cleanup.clone()),
+                ReapingChildTransport::new(transport, cleanup.clone(), scope),
                 &lost,
             );
             let outcome = tokio::select! {

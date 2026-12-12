@@ -28,6 +28,7 @@ use std::{
 };
 
 use cookie_agent_protocol::errors;
+use cookie_agent_runtime_api::process_scope::{self, ScopeKind};
 use cookie_agent_runtime_api::shell_environment::{self, ShellEnvironment};
 use cookie_agent_runtime_api::{
     DiagnosticTail,
@@ -269,27 +270,33 @@ impl AcpHost {
             .command
             .split_first()
             .ok_or_else(|| agent_error(agent, "the agent's command is empty"))?;
-        let mut command = tokio::process::Command::new(
+        // In a systemd scope of its own where scopes work, so everything the
+        // agent runs itself is apart from the runtime and other agents.
+        let launch = process_scope::launch(
+            ScopeKind::Acp,
             cookie_agent_protocol::paths::resolve_program(program, &settings.env),
+            arguments,
         );
+        let mut command = launch.command();
         shell_environment::apply(environment, &mut command);
+        command.envs(&settings.env);
         command
-            .args(arguments)
-            .envs(&settings.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Ok(home) = cookie_agent_protocol::paths::home_dir() {
             command.current_dir(home);
         }
+        let spawn_failed = |error: std::io::Error| {
+            agent_error(agent, format!("failed to run `{program}`: {error}"))
+        };
+        launch.finish(&mut command).map_err(spawn_failed)?;
         let mut wrapped = CommandWrap::from(command);
         #[cfg(unix)]
         wrapped.wrap(ProcessGroup::leader());
         #[cfg(windows)]
         wrapped.wrap(JobObject);
-        let mut child = wrapped
-            .spawn()
-            .map_err(|error| agent_error(agent, format!("failed to run `{program}`: {error}")))?;
+        let mut child = wrapped.spawn().map_err(spawn_failed)?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (
             child.stdin().take(),
             child.stdout().take(),
@@ -298,6 +305,10 @@ impl AcpHost {
             let _ = child.start_kill();
             return Err(agent_error(agent, "the process has no stdio pipes"));
         };
+        let scope = launch.into_scope().and_then(|scope| {
+            let record = scope.started(child.id()?);
+            Some((scope, record))
+        });
         let (input, input_rx) = mpsc::unbounded_channel();
         let kill = self.stop.child_token();
         let ended = CancellationToken::new();
@@ -319,7 +330,17 @@ impl AcpHost {
         let name = agent.to_owned();
         tokio::spawn(async move {
             host.relay_output(&name, stdout, &tail).await;
-            let (status, message) = wait_for(child, &kill).await;
+            let (status, mut message) = wait_for(child, &kill).await;
+            // Ended by a signal it was not sent: say so when it was for memory.
+            if status.is_none()
+                && !kill.is_cancelled()
+                && let Some((scope, _)) = &scope
+                && let Some(reason) = scope.kill_reason().await
+            {
+                let ended = message.unwrap_or_else(|| "the process ended".to_owned());
+                message = Some(format!("{ended}: {}", reason.explanation()));
+            }
+            drop(scope);
             ended.cancel();
             let _ =
                 tokio::time::timeout(std::time::Duration::from_secs(2), stderr_done.cancelled())

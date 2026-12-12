@@ -154,6 +154,21 @@ impl LoadedConfiguration {
                 |(_, template)| shell_environment.overridden(&template.shell_environment),
             )
     }
+
+    /// How runtime `runtime_id` starts the processes agents run:
+    /// `[processes]` with `[runtimes.<runtime_id>.processes]`'s keys in place
+    /// of its own.
+    #[must_use]
+    pub fn processes(&self, runtime_id: &str) -> crate::ProcessesConfig {
+        let processes = &self.runtime.processes;
+        self.runtimes
+            .iter()
+            .find(|(id, _)| id.as_str() == runtime_id)
+            .map_or_else(
+                || processes.clone(),
+                |(_, template)| processes.overridden(&template.processes),
+            )
+    }
 }
 
 /// Loads the built-in defaults and the user layer, and discovers user skills.
@@ -200,6 +215,7 @@ pub fn load_from_tree(tree: &ConfigTree) -> Result<LoadedConfiguration, ConfigEr
         deferred_tools: crate::DeferredToolsConfig::default(),
         notifications: crate::NotificationsConfig::default(),
         shell_environment: crate::ShellEnvironmentConfig::default(),
+        processes: crate::ProcessesConfig::default(),
         acp: crate::AcpConfig::default(),
         skills: crate::SkillsConfig::default(),
         agents: crate::AgentsConfig::default(),
@@ -668,6 +684,7 @@ fn decode_runtime_layer(
         "deferred_tools",
         "notifications",
         "shell_environment",
+        "processes",
         "acp",
         "skills",
         "agents",
