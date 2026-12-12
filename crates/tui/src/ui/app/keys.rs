@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// What the first Esc during a run says; the second stops it.
+const ESC_AGAIN_TO_STOP: &str = "press esc again to stop the run";
+
 pub(super) fn is_printable_key(key: KeyEvent) -> bool {
     key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT
 }
@@ -1395,7 +1398,12 @@ impl App {
             }
             Modal::None if key.code == KeyCode::Esc => {
                 if self.register_escape(Instant::now()) {
+                    if self.status == ESC_AGAIN_TO_STOP {
+                        self.status.clear();
+                    }
                     self.cancel_active_run();
+                } else if self.run_stoppable() {
+                    self.status = ESC_AGAIN_TO_STOP.into();
                 }
             }
             Modal::None

@@ -40,6 +40,7 @@ mod queue;
 mod reduced;
 mod refresh_races;
 mod render_preview;
+mod run_stop;
 mod runtimes;
 mod scrolling;
 mod selection;

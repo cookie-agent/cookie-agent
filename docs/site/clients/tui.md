@@ -393,8 +393,11 @@ past the visible rows. Ctrl-C copies the selected
 text and clears the selection; Ctrl-X cuts only a composer selection. With no
 selection, Ctrl-C cancels the active run, stopping the tool calls it is running
 at once (see [Cancelling a run](../reference/tools.md#cancelling-a-run)); when
-there is nothing to interrupt, pressing it twice within two seconds quits. Esc clears a selection before it can
-count toward the double-Esc run-cancel gesture.
+there is nothing to interrupt, pressing it twice within two seconds quits.
+Pressing Esc twice within two seconds also stops the active run or
+compaction: the first press says so in the status line, and while something
+runs the bottom bar shows `esc esc to stop` in place of `ctrl+p commands`. Esc
+clears a selection before it can count toward the double-Esc stop.
 
 Conversation copy removes role gutters, borders, and code-fence chrome, so code
 is copied as raw source. A line the pane wrapped copies as the one line it was:

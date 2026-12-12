@@ -663,8 +663,17 @@ impl App {
         self.status = "Provider connection cancelled.".into();
     }
 
+    /// Whether the viewed session has something a double Esc (or Ctrl-C)
+    /// stops: an active run or a compaction.
+    pub(in crate::ui) fn run_stoppable(&self) -> bool {
+        self.selected_active_run().is_some() || self.selected_compacting()
+    }
+
+    /// Records an Esc in the conversation. Returns true when it is the
+    /// second inside the window, which stops the run; the first says so in
+    /// the status line, and the window is long enough to read it.
     pub(in crate::ui) fn register_escape(&mut self, now: Instant) -> bool {
-        const ESC_CANCEL_WINDOW: Duration = Duration::from_millis(500);
+        const ESC_CANCEL_WINDOW: Duration = Duration::from_secs(2);
         let cancel = self
             .last_escape
             .and_then(|previous| now.checked_duration_since(previous))

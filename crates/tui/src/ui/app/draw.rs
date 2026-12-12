@@ -724,7 +724,12 @@ impl App {
             |option| cookie_agent_client_state::acp::current_name(&option),
         );
         let mode = mode_label.as_str();
-        let hint = "ctrl+p commands";
+        // While something runs, the bar says how to stop it.
+        let hint = if self.run_stoppable() {
+            "esc esc to stop"
+        } else {
+            "ctrl+p commands"
+        };
         let goal_hint =
             if self.projected_goal().is_some() && width >= UnicodeWidthStr::width(mode) + 15 {
                 "    F6 goal"
