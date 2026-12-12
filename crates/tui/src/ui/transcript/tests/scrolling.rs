@@ -722,3 +722,34 @@ async fn sending_while_scrolled_up_jumps_to_the_latest_and_follows_again() {
         );
     }
 }
+
+/// An app showing a 300-row transcript scrolled to its middle.
+async fn tall_app_mid_scroll() -> App {
+    let mut app = test_app().await;
+    let session = SessionId::new_v7();
+    app.selected = Some(session);
+    app.tree_root = Some(session);
+    app.store
+        .sessions
+        .insert(session, tall_transcript_state(300));
+    rendered_frame(&mut app, 80, 50);
+    app.conversation_scroll.scroll_to(100);
+    rendered_frame(&mut app, 80, 50);
+    assert_eq!(app.conversation_scroll.offset, 100);
+    app
+}
+
+#[tokio::test]
+async fn the_wheel_over_the_scrollbar_steps_the_same_both_ways() {
+    let mut app = tall_app_mid_scroll().await;
+    let track = app.hit_map.scrollbar.expect("scrollbar");
+    app.handle_wheel(track.x, track.y + 2, false);
+    let step = app.conversation_scroll.offset - 100;
+    assert!(step > 0);
+    app.handle_wheel(track.x, track.y + 2, true);
+    assert_eq!(app.conversation_scroll.offset, 100, "back where it started");
+    // And as far as the wheel over the content moves.
+    let viewport = app.hit_map.conversation.expect("viewport");
+    app.handle_wheel(viewport.x + 2, viewport.y + 2, false);
+    assert_eq!(app.conversation_scroll.offset, 100 + step);
+}

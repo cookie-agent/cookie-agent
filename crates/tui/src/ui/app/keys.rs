@@ -1914,28 +1914,12 @@ impl App {
             }
             return;
         }
-        // The reserved scrollbar column keeps wheel priority over content.
-        if self
-            .hit_map
-            .scrollbar
-            .is_some_and(|rect| contains(rect, column, row))
-        {
-            let page = usize::from(
-                self.hit_map
-                    .conversation
-                    .map_or(3, |rect| rect.height.max(1)),
-            );
-            if up {
-                self.conversation_scroll.up(3);
-            } else {
-                self.conversation_scroll.down(page.min(20));
-            }
-            return;
-        }
-        if self
-            .hit_map
-            .conversation
-            .is_some_and(|rect| contains(rect, column, row))
+        // The reserved scrollbar column scrolls by the same step as the
+        // content beside it, both ways.
+        if [self.hit_map.scrollbar, self.hit_map.conversation]
+            .into_iter()
+            .flatten()
+            .any(|rect| contains(rect, column, row))
         {
             if up {
                 self.conversation_scroll.up(3);
