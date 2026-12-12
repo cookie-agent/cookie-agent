@@ -130,6 +130,8 @@ pub(in crate::ui) struct FilesPanelState {
     pub(in crate::ui) renaming: Option<String>,
     /// The entries a delete waits on `y` for.
     pub(in crate::ui) confirm_delete: Option<Vec<String>>,
+    /// A large folder upload waiting on `y`.
+    pub(in crate::ui) confirm_upload: Option<super::files_manage_panel::LargeUpload>,
     /// What `c` or `x` took, kept while the panel is closed.
     pub(in crate::ui) clipboard: Option<super::files_manage_panel::FilesClip>,
     /// Copies, moves, and uploads, newest first, from `file.op.changed`.
@@ -1246,6 +1248,9 @@ impl App {
 
     /// What the last row says when no prompt is up, and whether it asks.
     fn files_note(&self) -> Option<(String, bool)> {
+        if let Some(large) = &self.files_panel.confirm_upload {
+            return Some((large.question(), true));
+        }
         if let Some(names) = &self.files_panel.confirm_delete {
             return Some((
                 format!(

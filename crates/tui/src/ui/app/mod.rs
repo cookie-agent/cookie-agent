@@ -1265,6 +1265,10 @@ pub(in crate::ui) enum RpcUpdate {
     },
     /// An outcome that is not a failure: shown in the status line only.
     Notice(String),
+    /// A folder upload's walk passed its limits: ask before going on.
+    FilesUploadLarge {
+        large: files_manage_panel::LargeUpload,
+    },
     /// A redial of the dropped daemon connection failed; the next follows.
     ReconnectFailed(String),
     /// The redialed daemon is starting: what it is doing.

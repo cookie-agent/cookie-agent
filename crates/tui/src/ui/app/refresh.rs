@@ -920,6 +920,7 @@ impl App {
                 self.install_files_changed(result, reveal)
             }
             RpcUpdate::FilesOpStarted { op } => self.install_files_op(*op),
+            RpcUpdate::FilesUploadLarge { large } => self.install_large_upload(large),
             RpcUpdate::FileEditLoaded { result } => self.install_file_edit_loaded(result),
             RpcUpdate::FileEditConflicted { conflict } => {
                 self.install_file_edit_conflict(conflict);

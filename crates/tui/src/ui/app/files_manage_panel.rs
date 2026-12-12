@@ -111,9 +111,32 @@ pub(in crate::ui) fn op_line(op: &FilesOp) -> String {
     format!("{verb} {items} to {}{progress}{failed}{state}", op.to.path)
 }
 
-/// The files of `local`, each with its path relative to its parent: a file
-/// alone, or a folder's files below its own name.
-fn local_files(local: &Path) -> Result<Vec<(PathBuf, String, u64)>, String> {
+/// How many files a folder upload holds before it asks first.
+pub(in crate::ui) const UPLOAD_CONFIRM_FILES: usize = 10_000;
+/// How many bytes a folder upload holds before it asks first.
+pub(in crate::ui) const UPLOAD_CONFIRM_BYTES: u64 = 1 << 30;
+/// How often a folder upload's walk says how far it got.
+const UPLOAD_SCAN_PROGRESS: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The files of a local file or folder to upload, or how far a walk got
+/// before passing its limit.
+#[derive(Debug, Eq, PartialEq)]
+pub(in crate::ui) enum LocalFiles {
+    /// Each file with its path relative to the upload's parent: a file
+    /// alone, or a folder's files below its own name, sorted by that path.
+    Found(Vec<(PathBuf, String, u64)>),
+    /// The walk stopped once the files found passed a limit.
+    Large { files: usize, bytes: u64 },
+}
+
+/// The files of `local` ([`LocalFiles::Found`]); with `limit`, the walk
+/// stops at the first file past `limit`'s count or bytes. `progress` hears
+/// the files and bytes found so far, now and then.
+pub(in crate::ui) fn local_files(
+    local: &Path,
+    limit: Option<(usize, u64)>,
+    progress: &mut dyn FnMut(usize, u64),
+) -> Result<LocalFiles, String> {
     let metadata =
         std::fs::metadata(local).map_err(|error| format!("{}: {error}", local.display()))?;
     let name = local
@@ -121,9 +144,15 @@ fn local_files(local: &Path) -> Result<Vec<(PathBuf, String, u64)>, String> {
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| format!("{} names no file", local.display()))?;
     if metadata.is_file() {
-        return Ok(vec![(local.to_owned(), name, metadata.len())]);
+        return Ok(LocalFiles::Found(vec![(
+            local.to_owned(),
+            name,
+            metadata.len(),
+        )]));
     }
     let mut found = Vec::new();
+    let mut bytes = 0_u64;
+    let mut told = std::time::Instant::now();
     let mut stack = vec![(local.to_owned(), name)];
     while let Some((folder, under)) = stack.pop() {
         let entries =
@@ -138,11 +167,59 @@ fn local_files(local: &Path) -> Result<Vec<(PathBuf, String, u64)>, String> {
             } else if kind.is_file() {
                 let size = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
                 found.push((entry.path(), path, size));
+                bytes = bytes.saturating_add(size);
+                if let Some((files, most)) = limit
+                    && (found.len() > files || bytes > most)
+                {
+                    return Ok(LocalFiles::Large {
+                        files: found.len(),
+                        bytes,
+                    });
+                }
             }
+        }
+        if told.elapsed() >= UPLOAD_SCAN_PROGRESS {
+            progress(found.len(), bytes);
+            told = std::time::Instant::now();
         }
     }
     found.sort_by(|left, right| left.1.cmp(&right.1));
-    Ok(found)
+    Ok(LocalFiles::Found(found))
+}
+
+/// A folder upload past the limits, waiting on `y`.
+#[derive(Clone, Debug)]
+pub(in crate::ui) struct LargeUpload {
+    pub local: PathBuf,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+impl LargeUpload {
+    /// The question the panel's last line asks.
+    pub(in crate::ui) fn question(&self) -> String {
+        format!(
+            "{} holds over {} files or {}: y uploads it all, anything else keeps it.",
+            self.local.display(),
+            self.files.min(UPLOAD_CONFIRM_FILES),
+            byte_size(self.bytes.min(UPLOAD_CONFIRM_BYTES)),
+        )
+    }
+}
+
+/// `bytes` in the largest unit that keeps it at least 1.
+fn byte_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 impl App {
@@ -201,6 +278,16 @@ impl App {
     pub(super) fn handle_files_change_key(&mut self, key: KeyEvent) -> bool {
         if self.files_panel.pick.is_some() {
             return false;
+        }
+        // A large upload waits on its confirm: `y` uploads, anything else
+        // keeps.
+        if let Some(large) = self.files_panel.confirm_upload.take() {
+            if key.code == KeyCode::Char('y') {
+                self.files_upload_path(large.local, None);
+            } else {
+                self.status = "Kept it.".into();
+            }
+            return true;
         }
         // A delete waits on its confirm: `y` deletes, anything else keeps.
         if let Some(names) = self.files_panel.confirm_delete.take() {
@@ -743,9 +830,6 @@ impl App {
     /// `U`: uploads the file or folder `local` of this computer into the
     /// folder shown, over the connection.
     fn files_upload(&mut self, local: String) {
-        let Some(place) = self.files_panel.place.clone() else {
-            return;
-        };
         let local = match local.strip_prefix("~/") {
             Some(rest) => std::env::var_os("HOME").map_or_else(
                 || PathBuf::from(&local),
@@ -753,22 +837,71 @@ impl App {
             ),
             None => PathBuf::from(&local),
         };
-        let files = match local_files(&local) {
-            Ok(files) if !files.is_empty() => files,
-            Ok(_) => {
-                self.status = format!("{} holds no files", local.display());
-                return;
-            }
-            Err(error) => {
-                self.show_error(error);
-                return;
-            }
+        self.files_upload_path(local, Some((UPLOAD_CONFIRM_FILES, UPLOAD_CONFIRM_BYTES)));
+    }
+
+    /// A large folder upload's question, once its walk passed `limit`.
+    pub(in crate::ui) fn install_large_upload(&mut self, large: LargeUpload) {
+        self.status = large.question();
+        self.files_panel.confirm_upload = Some(large);
+    }
+
+    /// Uploads `local` into the folder shown. The walk of a folder runs off
+    /// the UI thread and reports how far it got; past `limit` it stops and
+    /// asks first.
+    fn files_upload_path(&mut self, local: PathBuf, limit: Option<(usize, u64)>) {
+        let Some(place) = self.files_panel.place.clone() else {
+            return;
         };
         let (machine, runtime, session) = names(&place);
         let folder = self.files_panel_folder();
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
+        self.status = format!("Reading {}…", local.display());
         self.spawn_rpc(async move {
+            let walked = {
+                let local = local.clone();
+                let updates = updates.clone();
+                tokio::task::spawn_blocking(move || {
+                    local_files(&local, limit, &mut |files, bytes| {
+                        let _ = updates.send(RpcUpdate::Notice(format!(
+                            "Reading {}: {files} files, {}…",
+                            local.display(),
+                            byte_size(bytes)
+                        )));
+                    })
+                })
+                .await
+            };
+            let files = match walked {
+                Ok(Ok(LocalFiles::Found(files))) if !files.is_empty() => files,
+                Ok(Ok(LocalFiles::Found(_))) => {
+                    let _ = updates.send(RpcUpdate::Notice(format!(
+                        "{} holds no files",
+                        local.display()
+                    )));
+                    return;
+                }
+                Ok(Ok(LocalFiles::Large { files, bytes })) => {
+                    let _ = updates.send(RpcUpdate::FilesUploadLarge {
+                        large: LargeUpload {
+                            local,
+                            files,
+                            bytes,
+                        },
+                    });
+                    return;
+                }
+                Ok(Err(error)) => {
+                    let _ = updates.send(RpcUpdate::Status(error));
+                    return;
+                }
+                Err(error) => {
+                    let _ =
+                        updates.send(RpcUpdate::Status(format!("{}: {error}", local.display())));
+                    return;
+                }
+            };
             let begun = client
                 .files_upload_begin(FilesUploadBeginParams {
                     to: FilesDestination {
@@ -888,5 +1021,42 @@ async fn wait_resolved(client: &cookie_agent_protocol_transport::Client, op: &st
             }
             _ => return false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LocalFiles, local_files};
+
+    #[test]
+    fn a_folder_walk_stops_past_its_limits() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("up");
+        std::fs::create_dir_all(folder.join("deep")).unwrap();
+        std::fs::write(folder.join("a.txt"), "aaaa").unwrap();
+        std::fs::write(folder.join("deep/b.txt"), "bb").unwrap();
+        std::fs::write(folder.join("deep/c.txt"), "c").unwrap();
+        let mut quiet = |_: usize, _: u64| {};
+
+        let Ok(LocalFiles::Found(found)) = local_files(&folder, None, &mut quiet) else {
+            panic!("every file");
+        };
+        let paths = found
+            .iter()
+            .map(|(_, path, _)| path.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, ["up/a.txt", "up/deep/b.txt", "up/deep/c.txt"]);
+        assert!(matches!(
+            local_files(&folder, Some((3, 7)), &mut quiet),
+            Ok(LocalFiles::Found(_))
+        ));
+        assert!(matches!(
+            local_files(&folder, Some((2, 1 << 20)), &mut quiet),
+            Ok(LocalFiles::Large { files: 3, .. })
+        ));
+        assert!(matches!(
+            local_files(&folder, Some((100, 6)), &mut quiet),
+            Ok(LocalFiles::Large { bytes: 7, .. })
+        ));
     }
 }

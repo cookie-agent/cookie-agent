@@ -1084,7 +1084,7 @@ on the highlighted row:
 | `D` or Delete | Delete for good, after a confirm that names what goes: `y` deletes, anything else keeps |
 | `c` / `x` | Copy or cut the rows; the last line shows what is held |
 | `p` | Paste into the folder shown, which may be on another place (`m`): a copy, or for a cut a move whose sources go only once each copy is complete and checked |
-| `U` | Upload a file or folder of this computer, typed on the last line, into the folder shown |
+| `U` | Upload a file or folder of this computer, typed on the last line, into the folder shown. A folder is read in the background, the last line counting its files; one of more than 10,000 files or 1 GiB asks first: `y` uploads it all, anything else keeps it |
 
 Copies, moves, and uploads run in the daemon, and the last line shows the
 newest with its progress. When an item's name is taken it asks there:
