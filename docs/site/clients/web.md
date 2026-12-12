@@ -805,7 +805,9 @@ buttons.
   new session's draft is kept the same way, its files held in the page,
   until its first message creates the session. A message a session did
   not take goes back to that session's draft, even when another is open.
-  Drafts stay in the page and end with it.
+  The drafts' text, not their files, stays in the tab's session storage, so
+  a reload, or a phone discarding the tab, keeps it; sending a message
+  clears it, and closing the tab ends it. It never goes to the daemon.
 
   A status message, such as an error, shows for five seconds as a tip over
   the composer's top left corner, on every width, then dims out. What you

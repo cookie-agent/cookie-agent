@@ -4453,6 +4453,29 @@ def session_drafts(browser):
     clear_composer(browser)
     print("each session, and the new one, kept its own draft")
 
+    # A draft's text outlives a reload, which a phone discarding the tab
+    # does too; once sent, it does not come back.
+    def reopen(row, session):
+        browser.script("location.reload()")
+        time.sleep(0.5)
+        browser.wait("the connection", lambda: browser.text("#connected") != "")
+        browser.wait("the session row", lambda: count(browser, row) == 1)
+        show(row, session)
+
+    show(first, made[0])
+    browser.wait("the first's draft", lambda: value() == "for the first")
+    browser.type("#composer", ", typed last")
+    time.sleep(0.6)
+    reopen(first, made[0])
+    browser.wait("the first's draft after the reload", lambda: value() == "for the first, typed last")
+    browser.type("#composer", ENTER)
+    idle(browser, text="for the first, typed last")
+    assert value() == "", "the sent draft stayed: %r" % value()
+    reopen(first, made[0])
+    time.sleep(0.5)
+    assert value() == "", "the sent draft came back after a reload: %r" % value()
+    print("a draft outlives a reload, and a sent one does not come back")
+
 
 def unread_and_select(browser):
     """Select mode in the session list: a project section's checkbox

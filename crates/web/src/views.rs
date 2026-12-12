@@ -4127,6 +4127,13 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
         workspace.selected.track();
         request_animation_frame(fit);
     });
+    // The draft outlives a reload; not on the first run, which is no change.
+    Effect::new(move |first: Option<()>| {
+        workspace.composer.track();
+        if first.is_some() {
+            workspace.mirror_composer_draft();
+        }
+    });
     let resize = window_event_listener(ev::resize, move |_| fit());
     on_cleanup(move || resize.remove());
     // A dictation belongs to the session it started in: leaving it, or the

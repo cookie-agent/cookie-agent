@@ -1,8 +1,9 @@
 //! Each session's own composer draft: what the user typed and attached for
 //! a session stays with it when they open another and comes back when they
 //! return. The new session's draft has its own, its files held in the page
-//! until its first message. Drafts live in the page only: nothing writes
-//! them to the browser's storage or the daemon, and a reload ends them.
+//! until its first message. Each draft's text, not its files, is mirrored
+//! to the tab's `sessionStorage`, so a reload or a phone discarding the
+//! tab keeps it; closing the tab ends it, and the daemon never sees it.
 
 use std::collections::HashMap;
 
@@ -31,6 +32,37 @@ struct ParkedDraft {
 pub(super) struct ComposerDrafts {
     holder: Option<ComposerSlot>,
     parked: HashMap<ComposerSlot, ParkedDraft>,
+    /// Counts the composer's changes, so only the last of a burst of
+    /// typing is mirrored to storage.
+    edits: u64,
+}
+
+/// How long typing pauses before the composer's text is mirrored to
+/// storage.
+const MIRROR_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// The `sessionStorage` key of `slot`'s draft text.
+fn storage_key(slot: ComposerSlot) -> String {
+    match slot {
+        ComposerSlot::Session(session_id) => format!("cookie.draft:{session_id}"),
+        ComposerSlot::NewSession => "cookie.draft:new".to_owned(),
+    }
+}
+
+/// Keeps `slot`'s draft `text` in the tab's storage; an empty one is
+/// removed.
+fn mirror(slot: ComposerSlot, text: &str) {
+    let key = storage_key(slot);
+    if text.is_empty() {
+        crate::browser::forget_tab(&key);
+    } else {
+        crate::browser::store_tab(&key, text);
+    }
+}
+
+/// `slot`'s draft text the tab's storage kept, from before a reload.
+fn mirrored(slot: ComposerSlot) -> String {
+    crate::browser::load_tab(&storage_key(slot)).unwrap_or_default()
 }
 
 /// `text` ahead of `typed`, as a message that comes back to a draft goes.
@@ -82,6 +114,15 @@ impl Workspace {
         let Some(previous) = self.composer_drafts.with_value(|drafts| drafts.holder) else {
             self.composer_drafts
                 .update_value(|drafts| drafts.holder = slot);
+            // After a reload, the draft the tab kept.
+            if let Some(slot) = slot
+                && self.composer.with_untracked(String::is_empty)
+            {
+                let kept = mirrored(slot);
+                if !kept.is_empty() {
+                    self.composer.set(kept);
+                }
+            }
             return;
         };
         if Some(previous) == slot {
@@ -91,6 +132,9 @@ impl Workspace {
             text: self.composer.get_untracked(),
             attachments: self.attachments.get_untracked(),
         };
+        // What was typed since the last mirror, before the composer shows
+        // another draft.
+        mirror(previous, &draft.text);
         let restored = self
             .composer_drafts
             .try_update_value(|drafts| {
@@ -101,6 +145,13 @@ impl Workspace {
                 slot.and_then(|slot| drafts.parked.remove(&slot))
             })
             .flatten()
+            .or_else(|| {
+                // A draft from before a reload, not put aside in this page.
+                slot.map(|slot| ParkedDraft {
+                    text: mirrored(slot),
+                    attachments: Vec::new(),
+                })
+            })
             .unwrap_or_default();
         self.composer.set(restored.text);
         self.attachments.set(restored.attachments);
@@ -124,6 +175,11 @@ impl Workspace {
             self.composer_drafts.update_value(|drafts| {
                 drafts.holder = Some(ComposerSlot::Session(session_id));
             });
+            mirror(ComposerSlot::NewSession, "");
+            mirror(
+                ComposerSlot::Session(session_id),
+                &self.composer.get_untracked(),
+            );
         } else {
             self.follow_composer_slot();
         }
@@ -137,12 +193,15 @@ impl Workspace {
             self.composer.update(|composer| ahead_of(text, composer));
             self.attachments
                 .update(|attachments| files_ahead_of(files, attachments));
+            self.composer
+                .with_untracked(|composer| mirror(slot, composer));
             return;
         }
         self.composer_drafts.update_value(|drafts| {
             let draft = drafts.parked.entry(slot).or_default();
             ahead_of(text, &mut draft.text);
             files_ahead_of(files, &mut draft.attachments);
+            mirror(slot, &draft.text);
         });
     }
 
@@ -171,6 +230,39 @@ impl Workspace {
         self.composer_drafts.update_value(|drafts| {
             drafts.parked.remove(&ComposerSlot::Session(session_id));
         });
+        mirror(ComposerSlot::Session(session_id), "");
+    }
+
+    /// Mirrors the composer's text, just changed, to the tab's storage for
+    /// whose draft it is: after a pause in typing, or at once when it was
+    /// emptied (sent), so a reload never brings back a sent message.
+    pub fn mirror_composer_draft(self) {
+        let Some(slot) = self.composer_drafts.with_value(|drafts| drafts.holder) else {
+            // No view has taken the composer yet: nothing typed is whose.
+            return;
+        };
+        let edit = self.composer_drafts.try_update_value(|drafts| {
+            drafts.edits += 1;
+            drafts.edits
+        });
+        if self.composer.with_untracked(String::is_empty) {
+            mirror(slot, "");
+            return;
+        }
+        set_timeout(
+            move || {
+                let latest = self
+                    .composer_drafts
+                    .try_with_value(|drafts| (drafts.edits, drafts.holder));
+                if let Some((edits, Some(holder))) = latest
+                    && Some(edits) == edit
+                    && holder == slot
+                {
+                    mirror(slot, &self.composer.get_untracked());
+                }
+            },
+            MIRROR_AFTER,
+        );
     }
 }
 

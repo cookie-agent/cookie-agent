@@ -127,6 +127,13 @@ pub fn store_tab(key: &str, value: &str) {
     }
 }
 
+/// Removes a value from this tab's `sessionStorage`.
+pub fn forget_tab(key: &str) {
+    if let Some(storage) = session_storage() {
+        let _ = storage.remove_item(key);
+    }
+}
+
 /// An event listener added by this module; [`Listener::remove`] takes it
 /// away, and [`Listener::keep`] leaves it for the life of the page.
 pub struct Listener {
