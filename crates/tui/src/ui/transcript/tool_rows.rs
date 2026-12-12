@@ -132,6 +132,27 @@ pub(super) fn tool_header_title(tool: &crate::state::ToolCallState, budget: usiz
     let title = tool.presentation.title.as_str();
     let argument_width = header_argument_width(title, budget);
     let Some(argument) = header_argument(tool) else {
+        // A title that ends with the file the call works on, whole or
+        // relative (an ACP agent's `Edit src/app/main.rs`), keeps the
+        // file's name too.
+        if let Some(path) = tool.file_path() {
+            let named = title
+                .strip_suffix(path)
+                .map(|label| (label, path))
+                .or_else(|| {
+                    let (label, tail) = title.rsplit_once(' ')?;
+                    // The tail ends the path at a component boundary.
+                    let start = path.strip_suffix(tail)?;
+                    (!tail.is_empty() && (start.is_empty() || start.ends_with(['/', '\\'])))
+                        .then(|| (&title[..=label.len()], tail))
+                });
+            if let Some((label, named)) = named
+                && UnicodeWidthStr::width(label) < budget / 2
+            {
+                let room = budget - UnicodeWidthStr::width(label);
+                return format!("{label}{}", truncate_path_start(named, room));
+            }
+        }
         return crate::ui::app::truncate_with_ellipsis(title, budget);
     };
     if argument_width == 0 {

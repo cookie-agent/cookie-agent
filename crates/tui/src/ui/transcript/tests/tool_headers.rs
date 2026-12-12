@@ -56,6 +56,25 @@ fn tool_headers_cut_arguments_without_losing_expanded_content() {
         Some(path),
     );
     assert!(tool_header_title(&state.tools[&id], 33).starts_with("lookup src/very/"));
+    // So does a title that names the file itself.
+    state.tools.get_mut(&id).unwrap().presentation = hinted_presentation(
+        &format!("Read {path}"),
+        cookie_agent_protocol::ToolHint::FILE_READ,
+        Some(path),
+    );
+    let title = tool_header_title(&state.tools[&id], 33);
+    assert!(title.starts_with("Read …/"), "{title}");
+    assert!(title.ends_with("/transcript.rs"), "{title}");
+    assert!(UnicodeWidthStr::width(title.as_str()) <= 33);
+    state.tools.get_mut(&id).unwrap().presentation = hinted_presentation(
+        "Edit deeply/nested/module/transcript.rs",
+        cookie_agent_protocol::ToolHint::FILE_EDIT,
+        Some(&format!("/home/ada/{path}")),
+    );
+    let title = tool_header_title(&state.tools[&id], 30);
+    assert!(title.starts_with("Edit …/"), "{title}");
+    assert!(title.ends_with("/transcript.rs"), "{title}");
+    assert!(UnicodeWidthStr::width(title.as_str()) <= 30);
     // On-wire arguments may carry controls; the header flattens them.
     state.tools.get_mut(&id).unwrap().presentation =
         builtin_presentation("bash", Some("printf \u{1b}[31mred\u{0}\nsecond\tline"));
