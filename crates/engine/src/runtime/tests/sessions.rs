@@ -926,6 +926,40 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .await
         .expect("first run");
     wait_for_session_not_running(&fixture.engine, session.session_id).await;
+    let (artifact, digest) = fixture
+        .engine
+        .inner
+        .artifacts
+        .retain(session.session_id, b"fork-shared-artifact")
+        .expect("retain shared artifact");
+    assert_eq!(artifact.uri, format!("artifact://sha256/{digest}"));
+    assert!(
+        fixture
+            .engine
+            .inner
+            .artifacts
+            .open_existing(session.session_id, &digest)
+            .expect("resolve shared artifact")
+            .is_some()
+    );
+    // A record names it, so the source owns it and the fork, which keeps
+    // that record, shares it. A diagnostic reaches no model request.
+    fixture
+        .engine
+        .append(
+            session.session_id,
+            None,
+            cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
+            EventPayload::Diagnostic {
+                source: cookie_agent_protocol::DiagnosticSource::engine("test").expect("source"),
+                kind: cookie_agent_protocol::DiagnosticKind::new("artifact").expect("kind"),
+                message: format!("kept {}", artifact.uri),
+                count: None,
+                detail: None,
+            },
+        )
+        .await
+        .expect("a record naming the artifact");
     let through_seq = fixture
         .engine
         .inner
@@ -972,22 +1006,6 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         )
         .await
         .expect("fork active source");
-    let (artifact, digest) = fixture
-        .engine
-        .inner
-        .artifacts
-        .retain(session.session_id, b"fork-shared-artifact")
-        .expect("retain shared artifact");
-    assert_eq!(artifact.uri, format!("artifact://sha256/{digest}"));
-    assert!(
-        fixture
-            .engine
-            .inner
-            .artifacts
-            .open_existing(session.session_id, &digest)
-            .expect("resolve shared artifact")
-            .is_some()
-    );
     let source_prefix = fixture
         .engine
         .inner
