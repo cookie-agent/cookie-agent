@@ -2,17 +2,26 @@
 //! and loaded the first time a formula is on the page. Markdown draws each
 //! formula as its TeX source in an element marked `data-math` (`inline` or
 //! `display`), which reads as written until KaTeX sets it; a formula KaTeX
-//! cannot read shows as its source, in the error colour.
+//! cannot read shows as its source, in the error colour. A file that
+//! fails to load is fetched again by the next formula that needs it, after
+//! a wait (`crate::lazy_load`); until then the formulas read as source.
 
 use std::cell::Cell;
 
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
+use crate::lazy_load::{Retry, Settled};
+
 thread_local! {
-    static LOADING: Cell<bool> = const { Cell::new(false) };
-    /// How many of KaTeX's script and stylesheet have loaded (or failed).
+    static LOAD: Cell<Retry> = Cell::new(Retry::default());
+    /// Which of KaTeX's files have loaded, by [`STYLESHEET`] and [`SCRIPT`].
     static ARRIVED: Cell<u8> = const { Cell::new(0) };
 }
+
+/// KaTeX's stylesheet and script, as bits of [`ARRIVED`].
+const STYLESHEET: u8 = 1;
+const SCRIPT: u8 = 2;
+const BOTH: u8 = STYLESHEET | SCRIPT;
 
 const PENDING: &str = "[data-math]:not([data-typeset])";
 
@@ -25,7 +34,7 @@ const MAX_SIZE_EM: f64 = 20.0;
 const MAX_EXPAND: f64 = 500.0;
 
 fn renderer() -> Option<js_sys::Function> {
-    if ARRIVED.with(Cell::get) < 2 {
+    if ARRIVED.with(Cell::get) != BOTH {
         return None;
     }
     let window = web_sys::window()?;
@@ -118,51 +127,79 @@ fn typeset_pending() {
     }
 }
 
-/// Adds KaTeX's stylesheet and script, and its copy handler (a copied
-/// formula is its TeX), once; when both have arrived, the page's pending
-/// formulas are typeset.
+/// Adds KaTeX's stylesheet and script that have not loaded, unless they
+/// are loading or a failed load's wait has not passed, and its copy handler
+/// (a copied formula is its TeX) the first time; when both have arrived,
+/// the page's pending formulas are typeset. A file that fails is removed,
+/// for the next attempt to add again.
 fn load() {
-    if LOADING.with(|loading| loading.replace(true)) {
+    let missing = BOTH & !ARRIVED.with(Cell::get);
+    let now = crate::browser::now_ms();
+    if !LOAD.with(|load| {
+        let mut retry = load.get();
+        let started = retry.start(now, missing.count_ones() as u8);
+        load.set(retry);
+        started
+    }) {
         return;
     }
+    let first = missing == BOTH;
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
     let Some(head) = document.head() else {
         return;
     };
-    // A failed file counts as arrived too: the formulas then stay as source
-    // or set without their fonts, rather than waiting for ever.
-    let arrived = Closure::<dyn Fn()>::new(|| {
-        if ARRIVED.with(|arrived| {
-            arrived.set(arrived.get().saturating_add(1));
-            arrived.get() == 2
-        }) {
-            typeset_pending();
-        }
-    });
-    let add = |tag: &str, attributes: &[(&str, &str)], counts: bool| {
+    let settle = |ok: bool| {
+        LOAD.with(|load| {
+            let mut retry = load.get();
+            let settled = retry.settle(ok, crate::browser::now_ms());
+            load.set(retry);
+            settled
+        })
+    };
+    let add = |tag: &str, attributes: &[(&str, &str)], file: Option<u8>| {
         let Ok(element) = document.create_element(tag) else {
             return;
         };
         for (name, value) in attributes {
             let _ = element.set_attribute(name, value);
         }
-        if counts {
-            for event in ["load", "error"] {
-                let _ = element
-                    .add_event_listener_with_callback(event, arrived.as_ref().unchecked_ref());
-            }
+        if let Some(file) = file {
+            let loaded = Closure::<dyn Fn()>::new(move || {
+                ARRIVED.with(|arrived| arrived.set(arrived.get() | file));
+                if settle(true) == Settled::Loaded {
+                    typeset_pending();
+                }
+            });
+            let failed = {
+                let element = element.clone();
+                Closure::<dyn Fn()>::new(move || {
+                    settle(false);
+                    element.remove();
+                })
+            };
+            let _ =
+                element.add_event_listener_with_callback("load", loaded.as_ref().unchecked_ref());
+            let _ =
+                element.add_event_listener_with_callback("error", failed.as_ref().unchecked_ref());
+            // One of them fires, once per file added.
+            loaded.forget();
+            failed.forget();
         }
         let _ = head.append_child(&element);
     };
-    add(
-        "link",
-        &[("rel", "stylesheet"), ("href", "katex/katex.min.css")],
-        true,
-    );
-    add("script", &[("src", "katex/katex.min.js")], true);
-    add("script", &[("src", "katex/copy-tex.min.js")], false);
-    // Fires once per file, and the page never unloads them.
-    arrived.forget();
+    if missing & STYLESHEET != 0 {
+        add(
+            "link",
+            &[("rel", "stylesheet"), ("href", "katex/katex.min.css")],
+            Some(STYLESHEET),
+        );
+    }
+    if missing & SCRIPT != 0 {
+        add("script", &[("src", "katex/katex.min.js")], Some(SCRIPT));
+    }
+    if first {
+        add("script", &[("src", "katex/copy-tex.min.js")], None);
+    }
 }

@@ -1,13 +1,16 @@
 //! Code highlighting with highlight.js, shipped in the bundle
 //! (`highlight.min.js`, no CDN) and loaded the first time a code block that
-//! names its language is on the page.
+//! names its language is on the page, and again after a failed load
+//! (`crate::lazy_load`).
 
 use std::cell::Cell;
 
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
 
+use crate::lazy_load::{Retry, Settled};
+
 thread_local! {
-    static LOADING: Cell<bool> = const { Cell::new(false) };
+    static LOAD: Cell<Retry> = Cell::new(Retry::default());
 }
 
 const PENDING: &str = "pre code[class*=\"language-\"]:not([data-highlighted])";
@@ -73,10 +76,18 @@ fn highlight_pending() {
     }
 }
 
-/// Adds the highlighter's script once; when it has loaded, the page's pending
-/// blocks are highlighted.
+/// Adds the highlighter's script, unless it is loading or loaded, or a
+/// failed load's wait has not passed; when it has loaded, the page's pending
+/// blocks are highlighted. A failed load removes its script, so the next
+/// block to need it after the wait adds it again.
 fn load() {
-    if LOADING.with(|loading| loading.replace(true)) {
+    let now = crate::browser::now_ms();
+    if !LOAD.with(|load| {
+        let mut retry = load.get();
+        let started = retry.start(now, 1);
+        load.set(retry);
+        started
+    }) {
         return;
     }
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
@@ -86,10 +97,31 @@ fn load() {
         return;
     };
     let _ = script.set_attribute("src", "highlight.min.js");
-    let loaded = Closure::<dyn Fn()>::new(highlight_pending);
+    let settle = |ok: bool| {
+        LOAD.with(|load| {
+            let mut retry = load.get();
+            let settled = retry.settle(ok, crate::browser::now_ms());
+            load.set(retry);
+            settled
+        })
+    };
+    let loaded = Closure::<dyn Fn()>::new(move || {
+        if settle(true) == Settled::Loaded {
+            highlight_pending();
+        }
+    });
+    let failed = {
+        let script = script.clone();
+        Closure::<dyn Fn()>::new(move || {
+            settle(false);
+            script.remove();
+        })
+    };
     let _ = script.add_event_listener_with_callback("load", loaded.as_ref().unchecked_ref());
-    // Fires once, when the script loads, and the page never unloads it.
+    let _ = script.add_event_listener_with_callback("error", failed.as_ref().unchecked_ref());
+    // One of them fires, once per script added.
     loaded.forget();
+    failed.forget();
     if let Some(head) = document.head() {
         let _ = head.append_child(&script);
     }

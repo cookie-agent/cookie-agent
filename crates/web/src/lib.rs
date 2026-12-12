@@ -33,6 +33,7 @@ pub mod icons;
 pub mod install;
 pub mod keys;
 pub mod layout;
+mod lazy_load;
 pub mod machines;
 mod math;
 pub mod media;
