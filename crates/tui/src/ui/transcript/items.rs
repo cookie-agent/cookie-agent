@@ -607,36 +607,6 @@ pub(super) fn transcript_item_layout(
             status,
             ..
         } => match status {
-            // Another agent's message shows as the user message it is to
-            // the model, sent via that agent.
-            crate::state::ProducerMessageStatus::Claimed
-            | crate::state::ProducerMessageStatus::Consumed
-                if let Some(prompt) = cookie_agent_client_state::rows::producer_bubble(
-                    producer_owner,
-                    summary.as_deref(),
-                    state.parent_session,
-                ) =>
-            {
-                agent_bubble_layout(
-                    *id,
-                    BlockId::ProducerMessage(*message_id),
-                    &prompt,
-                    body,
-                    context,
-                )
-            }
-            // Any other agent's message is a block of its own.
-            crate::state::ProducerMessageStatus::Claimed
-            | crate::state::ProducerMessageStatus::Consumed
-                if let Some(block) = cookie_agent_client_state::rows::received_message(
-                    producer_owner,
-                    summary.as_deref(),
-                    state.parent_session,
-                    body,
-                ) =>
-            {
-                message_block_layout(BlockId::ProducerMessage(*message_id), &block, None, context)
-            }
             // A claim means the running request already carries the message,
             // so it shows before the response streams in, not after the turn
             // commits. Claims leave the queue before the request starts, and
@@ -645,15 +615,46 @@ pub(super) fn transcript_item_layout(
             crate::state::ProducerMessageStatus::Pending
             | crate::state::ProducerMessageStatus::Admitted => ItemLayout::default(),
             crate::state::ProducerMessageStatus::Claimed
-            | crate::state::ProducerMessageStatus::Consumed => producer_message_layout(
-                *message_id,
-                producer_owner,
-                *mode,
-                body,
-                &producer_summary(producer_owner, *mode, summary.as_deref()),
-                *status,
-                context,
-            ),
+            | crate::state::ProducerMessageStatus::Consumed => {
+                if let Some(prompt) = cookie_agent_client_state::rows::producer_bubble(
+                    producer_owner,
+                    summary.as_deref(),
+                    state.parent_session,
+                ) {
+                    // Another agent's message shows as the user message it is
+                    // to the model, sent via that agent.
+                    agent_bubble_layout(
+                        *id,
+                        BlockId::ProducerMessage(*message_id),
+                        &prompt,
+                        body,
+                        context,
+                    )
+                } else if let Some(block) = cookie_agent_client_state::rows::received_message(
+                    producer_owner,
+                    summary.as_deref(),
+                    state.parent_session,
+                    body,
+                ) {
+                    // Any other agent's message is a block of its own.
+                    message_block_layout(
+                        BlockId::ProducerMessage(*message_id),
+                        &block,
+                        None,
+                        context,
+                    )
+                } else {
+                    producer_message_layout(
+                        *message_id,
+                        producer_owner,
+                        *mode,
+                        body,
+                        &producer_summary(producer_owner, *mode, summary.as_deref()),
+                        *status,
+                        context,
+                    )
+                }
+            }
             crate::state::ProducerMessageStatus::Discarded
                 if context.minimum_event_level == crate::state::EventLevel::Debug =>
             {
