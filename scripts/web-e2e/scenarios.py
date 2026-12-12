@@ -7017,7 +7017,16 @@ def basics(browser):
     )
     assert browser.script("return document.querySelector('#transcript h1') !== null")
     assert browser.script("return document.querySelector('#transcript strong') !== null")
-    print("streamed markdown rendered and highlighted")
+    # Math, from LaTeX's delimiters and `$$`, is typeset with the bundled
+    # KaTeX, which the page's Content-Security-Policy lets it load.
+    browser.wait(
+        "the typeset math",
+        lambda: browser.script(
+            "return document.querySelector('#transcript .math-inline[data-typeset] .katex') !== null"
+            " && document.querySelector('#transcript .math-display[data-typeset] .katex-display') !== null"
+        ),
+    )
+    print("streamed markdown rendered, highlighted, and typeset")
     browser.shot("markdown")
 
     # A tool call that asks for approval.

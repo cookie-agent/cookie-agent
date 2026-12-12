@@ -321,6 +321,7 @@ def reply(request):
             [
                 "# A heading\n\n",
                 "Some **bold** text and `inline code`.\n\n",
+                "Euler: \\(e^{i\\pi} + 1 = 0\\), and\n$$\n\\frac{a}{b}\n$$\n\n",
                 "```rust\nfn main() {\n    println!(\"hi\");\n}\n```\n",
             ],
             pause=0.2,

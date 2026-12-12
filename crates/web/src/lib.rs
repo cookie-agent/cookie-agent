@@ -34,6 +34,7 @@ pub mod install;
 pub mod keys;
 pub mod layout;
 pub mod machines;
+mod math;
 pub mod media;
 pub mod memory;
 pub mod modes;

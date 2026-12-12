@@ -2,7 +2,8 @@
 //! in the text is escaped and shown as written, never rendered; links go
 //! only where [`super::safe_link`] allows and open in a new tab; images are
 //! shown as links, so a page never loads a remote image on its own; code
-//! blocks carry their language for the highlighter.
+//! blocks carry their language for the highlighter, and math its TeX for
+//! KaTeX ([`crate::math`]), shown as written until it is typeset.
 
 use std::sync::{Arc, OnceLock};
 
@@ -101,6 +102,14 @@ fn push_events<'a>(html: &mut String, events: impl Iterator<Item = Event<'a>>, a
         Event::End(TagEnd::Link | TagEnd::Image) => {
             Event::Html(CowStr::from(link_closers.pop().unwrap_or_default()))
         }
+        Event::InlineMath(tex) => Event::Html(CowStr::from(format!(
+            "<span class=\"math-inline\" data-math=\"inline\">{}</span>",
+            escape(&tex)
+        ))),
+        Event::DisplayMath(tex) => Event::Html(CowStr::from(format!(
+            "<span class=\"math-display\" data-math=\"display\">{}</span>",
+            escape(tex.trim())
+        ))),
         event => event,
     });
     pulldown_cmark::html::push_html(html, events);
@@ -172,6 +181,20 @@ mod tests {
         let html = markdown_html("![a cat](https://example.org/cat.png)");
         assert!(!html.contains("<img"), "{html}");
         assert!(html.contains(">a cat</a>"), "{html}");
+    }
+
+    #[test]
+    fn math_carries_its_tex_escaped_for_the_typesetter() {
+        let html = markdown_html("Inline \\(a<b\\) and $x$.\n\n$$\n\\frac{1}{2} & </span>\n$$\n");
+        assert!(
+            html.contains("<span class=\"math-inline\" data-math=\"inline\">a&lt;b</span>"),
+            "{html}"
+        );
+        assert!(html.contains("data-math=\"inline\">x</span>"), "{html}");
+        assert!(
+            html.contains("data-math=\"display\">\\frac{1}{2} &amp; &lt;/span&gt;</span>"),
+            "{html}"
+        );
     }
 
     #[test]

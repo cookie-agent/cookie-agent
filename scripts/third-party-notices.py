@@ -1,7 +1,7 @@
 """Writes THIRD-PARTY-NOTICES.txt: every third-party crate the `cookie`
 binary and the web client are built from, with its version, license, and
 source, the license texts those crates ship, and the web client's bundled
-font, icons, highlighter, code editor, and PDF viewer.
+font, icons, highlighter, math typesetter, code editor, and PDF viewer.
 
 Release archives include the file, the daemon serves it beside the web
 page, and the TUI's /about shows it. Run it after changing dependencies;
@@ -62,6 +62,12 @@ ASSETS = [
         "BSD-3-Clause",
         "crates/web/assets/vendor/highlight.js-LICENSE.txt",
         "https://github.com/highlightjs/highlight.js",
+    ),
+    (
+        "KaTeX 0.19.1 (math typesetting), by Khan Academy and other contributors",
+        "MIT",
+        "crates/web/assets/vendor/katex-LICENSE.txt",
+        "https://katex.org",
     ),
     (
         "CodeMirror 6 (code editor), by Marijn Haverbeke and others",

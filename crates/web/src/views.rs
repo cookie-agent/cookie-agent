@@ -3780,6 +3780,9 @@ fn drawn_later(node: NodeRef<html::Div>) {
 /// the blocks both start with stay, the rest go, and the new ones are added
 /// after them.
 fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blocks: &[Arc<str>]) {
+    // Drawn before: text still streaming, whose last blocks come again
+    // with each change.
+    let redrawn = !drawn.is_empty();
     let kept = drawn
         .iter()
         .zip(blocks)
@@ -3796,16 +3799,25 @@ fn draw_blocks(element: &web_sys::Element, drawn: &mut Vec<(Arc<str>, u32)>, blo
         let before = element.child_nodes().length();
         let _ = element.insert_adjacent_html("beforeend", block);
         let after = element.child_nodes().length();
-        // A code block is highlighted alone, once it is added and near the view.
+        // A code block is highlighted alone, once it is added and near the
+        // view. Math in streaming text is typeset at once: waiting for the
+        // view to report it near would show its source for a frame at
+        // every change.
         if fills_in(block) {
             let nodes = element.child_nodes();
             for index in before..after {
-                if let Some(node) = nodes
+                let Some(node) = nodes
                     .item(index)
                     .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
-                    && !crate::near_view::watch(&node)
-                {
+                else {
+                    continue;
+                };
+                if redrawn {
+                    crate::math::typeset_within(&node);
+                }
+                if !crate::near_view::watch(&node) {
                     crate::highlight::highlight_within(&node);
+                    crate::math::typeset_within(&node);
                 }
             }
         }
@@ -6928,5 +6940,6 @@ fn fill_row(row: &web_sys::Element, workspace: Workspace) {
     crate::badges::fit_work_machines(row);
     crate::assets::fit_seen(row);
     crate::highlight::highlight_within(row);
+    crate::math::typeset_within(row);
     crate::assets::show_within(row, workspace);
 }

@@ -522,6 +522,39 @@ body {
 .markdown li::marker {
   color: var(--color-faint);
 }
+/* Math (src/math.rs): TeX source until KaTeX sets it. A displayed formula
+   stands on its own line and scrolls sideways when wider than the reply;
+   KaTeX's colour follows the text's, so both palettes read. */
+.markdown .math-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.375rem 0;
+  padding: 0.125rem 0;
+  text-align: center;
+}
+.markdown .math-display .katex-display {
+  margin: 0;
+}
+/* The reply's text breaks anywhere; a formula breaks only where KaTeX
+   lets it. */
+.markdown .katex {
+  overflow-wrap: normal;
+}
+.markdown :is(.math-inline, .math-display):not([data-typeset]) {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: var(--color-muted);
+  white-space: pre-wrap;
+}
+.markdown .math-inline .katex {
+  font-size: 1.05em;
+}
+.markdown .katex-error {
+  color: var(--color-bad);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
 
 /* Terminal output: stderr, and the 16 standard SGR colours, readable on
    both palettes. Other colours arrive inline. */

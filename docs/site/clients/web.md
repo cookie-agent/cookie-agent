@@ -650,6 +650,13 @@ buttons.
     outside the fold. Settings › Display switches to the
     full transcript, which shows every thinking block and tool call; the
     choice stays in the browser and applies to its other tabs at once.
+  - **Math** in replies and messages, TeX between `$…$` or `\(…\)`
+    within a line and `$$…$$` or `\[…\]` on lines of their own, is
+    typeset with KaTeX, which the page ships and loads with the first
+    formula; until then, and for a formula KaTeX cannot read, the TeX
+    shows as written. A displayed formula wider than the reply scrolls
+    sideways. Copying a formula copies its TeX. Prices such as `$5 and
+    $10` stay text, since a `$` that opens math must touch the formula.
   - **Replies** end with the TUI's footer line, `14:02 · ⚡ 42.1 tps ·
     12.5K ctx · $0.0040`: when it was written, generation speed, the
     context the reply left, and its estimated cost when every request was

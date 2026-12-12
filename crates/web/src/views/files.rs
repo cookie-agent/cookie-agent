@@ -1135,6 +1135,7 @@ async fn show(
                     ));
                     resolve_images(workspace, &element, &place, &path).await;
                     crate::highlight::highlight_within(&element);
+                    crate::math::typeset_within(&element);
                 }
                 Err(error) => element.set_inner_html(&failed(&error)),
             }
@@ -1161,6 +1162,7 @@ async fn show(
                 Err(error) => element.set_inner_html(&failed(&error)),
             }
             crate::highlight::highlight_within(&element);
+            crate::math::typeset_within(&element);
         }
         Preview::Other => {
             let size = entry.size.map(human_bytes).unwrap_or_default();

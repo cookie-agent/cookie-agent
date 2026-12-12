@@ -1650,6 +1650,7 @@ fn panel(target: &web_sys::Element, content: &Content, asset: &Asset) {
                 crate::render::markdown::markdown_html(text)
             ));
             crate::highlight::highlight_within(target);
+            crate::math::typeset_within(target);
             resolve_relative(target, content.base.as_deref());
         }
         _ => {
@@ -1897,6 +1898,7 @@ fn document(target: &web_sys::Element, text: &str) {
         crate::render::markdown::markdown_html(text)
     ));
     crate::highlight::highlight_within(target);
+    crate::math::typeset_within(target);
     if let Ok(Some(document)) = target.query_selector("[data-asset-document]")
         && document.scroll_height() <= document.client_height()
         && let Ok(Some(button)) = target.query_selector("[data-action='asset-show-all']")
@@ -2317,6 +2319,7 @@ fn full_screen(figure: &web_sys::Element) {
             crate::render::markdown::markdown_html(&text)
         ));
         crate::highlight::highlight_within(&body);
+        crate::math::typeset_within(&body);
     }
     let close = Closure::<dyn Fn()>::new(move || {
         if let Some(document) = web_sys::window().and_then(|window| window.document()) {

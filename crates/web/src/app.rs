@@ -995,7 +995,7 @@ const LINKS: [(&str, &str); 3] = [
 
 /// What the page is built from and under which licences, as Settings ›
 /// About lists it: each with a link to its licence.
-const ATTRIBUTIONS: [(&str, &str, &str); 5] = [
+const ATTRIBUTIONS: [(&str, &str, &str); 6] = [
     (
         "Icons: Lucide by Lucide Icons and Contributors",
         "ISC",
@@ -1021,6 +1021,7 @@ const ATTRIBUTIONS: [(&str, &str, &str); 5] = [
         "BSD 3-Clause",
         "highlight.js-LICENSE.txt",
     ),
+    ("Math typesetting: KaTeX", "MIT", "katex-LICENSE.txt"),
 ];
 
 /// cookie's own license and the third-party notices, which

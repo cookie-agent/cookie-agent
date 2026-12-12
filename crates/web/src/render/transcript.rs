@@ -1399,10 +1399,11 @@ pub fn part_element_id(row: u64, part: u64) -> String {
 }
 
 /// Whether HTML holds what the page fills in after drawing it: a code
-/// block to highlight, a card of an asset or a stored file to read, or a
-/// work row's machines to fit.
+/// block to highlight, a formula to typeset, a card of an asset or a stored
+/// file to read, or a work row's machines to fit.
 pub fn fills_in(html: &str) -> bool {
     html.contains("language-")
+        || html.contains("data-math")
         || html.contains("data-asset")
         || html.contains("data-work-machines-fit")
 }
@@ -1438,7 +1439,8 @@ pub fn to_fill_in(old: &Rows, new: &Rows) -> Vec<String> {
                                 && fills_in(html)
                         }
                         // A text's attachment cards fill in once drawn too;
-                        // its code it highlights as it adds each block.
+                        // its code and math it fills in as it adds each
+                        // block.
                         PartHtml::Markdown(blocks) => {
                             !matches!(old.get(part), Some(PartHtml::Markdown(old)) if old == blocks)
                                 && blocks.iter().any(|block| block.contains("data-asset"))
