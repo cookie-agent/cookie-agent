@@ -1651,7 +1651,9 @@ when it ends. The **Sharing** view lists forward links beside the others.
   sidebar shows as the page, and the bottom bar sits beside the
   composer.
 - **The on-screen keyboard.** The page sizes itself to what the keyboard
-  leaves visible, so the composer and an open sheet stay above it. While
+  leaves visible, so the composer and an open sheet stay above it. A pinch
+  zoom magnifies the page as it is, rather than fitting it into the
+  zoomed view. While
   the composer has focus, the bottom bar steps aside, so only the composer
   (and the status line, when it shows) sits above the keyboard.
 - **Home screen.** The page installs as an app; see

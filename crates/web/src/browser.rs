@@ -685,8 +685,11 @@ pub fn scroll_element_near_edge(element: &web_sys::Element, y: f64) {
 /// Keeps `--app-height` on `<html>` at the visual viewport's height, which a
 /// phone's on-screen keyboard shrinks while the layout viewport (and
 /// `100dvh`) may not, so the composer and an open sheet stay above the
-/// keyboard. The page's frame and sheets size themselves from it. Called
-/// once, at startup.
+/// keyboard. The page's frame and sheets size themselves from it. A pinch
+/// zoom shrinks the visual viewport too, without the keyboard: the frame
+/// keeps the height it had unzoomed, so the zoom magnifies the page rather
+/// than laying it out again at a fraction of the screen. Called once, at
+/// startup.
 pub fn follow_visual_viewport() {
     let Some(window) = window() else {
         return;
@@ -698,6 +701,9 @@ pub fn follow_visual_viewport() {
         let viewport = viewport.clone();
         let window = window.clone();
         move || {
+            if (viewport.scale() - 1.0).abs() > 0.01 {
+                return;
+            }
             let Some(root) = window
                 .document()
                 .and_then(|document| document.document_element())

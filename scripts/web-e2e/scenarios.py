@@ -5268,6 +5268,19 @@ def phone_layout():
         phone.wait("the sessions closed", lambda: count(phone, SESSIONS_PAGE) == 0)
         print("phone: the page opens on its sessions, over a new session")
         phone.shot("phone-fresh-connect")
+        # A pinch zoom magnifies the page: the frame keeps its height,
+        # rather than laying itself out again at the zoomed viewport's.
+        app_height = lambda: phone.script(
+            "return getComputedStyle(document.documentElement).getPropertyValue('--app-height')"
+        )
+        before = app_height()
+        phone.cdp("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
+        phone.wait("the zoom", lambda: phone.script("return visualViewport.scale") > 1.5)
+        time.sleep(0.3)
+        assert app_height() == before, "zooming made the frame %s, from %s" % (app_height(), before)
+        phone.cdp("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+        phone.wait("the zoom's end", lambda: phone.script("return visualViewport.scale") == 1)
+        print("phone: a pinch zoom keeps the frame's height")
         # The sidebar button shows the sidebar as the page; Back closes it.
         phone.click("main [data-sidebar-toggle]")
         phone.wait("the sidebar", lambda: count(phone, SESSIONS_PAGE) == 1 and shown(phone, "#sidebar [data-view=agents]"))
