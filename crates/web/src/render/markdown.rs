@@ -3,7 +3,7 @@
 //! only where [`super::safe_link`] allows and open in a new tab; images are
 //! shown as links, so a page never loads a remote image on its own; code
 //! blocks carry their language for the highlighter, and math its TeX for
-//! KaTeX ([`crate::math`]), shown as written until it is typeset. A GFM
+//! KaTeX (`src/math.rs`), shown as written until it is typeset. A GFM
 //! alert (`> [!NOTE]`) shows its kind as a title; a footnote reference and
 //! its definition show the footnote's label, since each block renders on
 //! its own.
