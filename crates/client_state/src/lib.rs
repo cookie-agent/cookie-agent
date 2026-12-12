@@ -1159,9 +1159,9 @@ pub enum ReplayContextTransition {
         expected: Option<VariantId>,
     },
     /// A persisted artifact failed validation for the current target (for
-    /// example cross-adapter history after a fallback). Keyed by reason so
-    /// one logical incompatiblity warns once per run even though every later
-    /// attempt re-evaluates the same history entries.
+    /// example cross-adapter history after a model switch). Keyed by reason
+    /// so one logical incompatibility warns once per model switch even
+    /// though every later request re-evaluates the same history entries.
     InvalidPayload {
         reason: String,
     },
@@ -1560,10 +1560,15 @@ pub struct SessionState {
     pub turn_tool_index: HashMap<(u64, String), IndexedToolCall>,
     /// The assistant item owning each committed model-turn sequence.
     pub turn_items: HashMap<u64, u64>,
-    /// User-visible replay compatibility transitions already projected for a
-    /// run. Durable replay/reconnect and later tool-loop attempts may repeat
-    /// request diagnostics without creating another logical transition.
-    pub replay_context_warnings: HashSet<(RunId, Sha256Digest, ReplayContextTransition)>,
+    /// User-visible replay compatibility transitions already projected since
+    /// the replay evaluations last changed model. Every later request on
+    /// the same model re-evaluates the same history, in this run or the
+    /// next, without creating another logical transition; a switch to
+    /// another model (and back) starts a new one.
+    pub replay_context_warnings: HashSet<ReplayContextTransition>,
+    /// The selection fingerprint of the model the last replay evaluation
+    /// ran on: a different one clears `replay_context_warnings`.
+    pub replay_context_model: Option<Sha256Digest>,
     /// Adapter warnings already surfaced for a run. After a model fallback the
     /// same reconstruction warnings regenerate on every committed turn; each
     /// distinct warning text is shown only once per run.

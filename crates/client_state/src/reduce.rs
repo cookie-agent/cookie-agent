@@ -962,11 +962,17 @@ pub(super) fn reduce_event_from(
             ..
         } => {
             close_open_assistant(state, timestamp);
-            // Incompatible replay/cache discards are one WARNING per logical
-            // run transition. Reconstruction is the expected consequence and
-            // remains DEBUG, as do routine replay details. An evaluation
-            // written against a base lists only what it adds, and the base's
-            // decisions were rendered with it.
+            // Incompatible replay/cache discards are one WARNING per model
+            // switch: every later request on the same model, in this run or
+            // the next, re-evaluates the same history, so only the first
+            // evaluation after the model changed warns. Reconstruction is the
+            // expected consequence and remains DEBUG, as do routine replay
+            // details. An evaluation written against a base lists only what
+            // it adds, and the base's decisions were rendered with it.
+            if state.replay_context_model.as_ref() != Some(&resolved_model.selection_fingerprint) {
+                state.replay_context_warnings.clear();
+                state.replay_context_model = Some(resolved_model.selection_fingerprint.clone());
+            }
             if ordered_decisions.is_empty() && base_attempt_id.is_none() {
                 push_event(
                     state,
@@ -981,9 +987,8 @@ pub(super) fn reduce_event_from(
             for source in &ordered_decisions {
                 let (level, decision) = render_replay_decision(source);
                 if level == EventLevel::Warning
-                    && let Some(run_id) = run_id
-                    && let Some(key) = replay_context_warning_key(&resolved_model, source)
-                    && !state.replay_context_warnings.insert(key.with_run(run_id))
+                    && let Some(transition) = replay_context_transition(source)
+                    && !state.replay_context_warnings.insert(transition)
                 {
                     continue;
                 }
@@ -3885,11 +3890,10 @@ pub(super) fn render_replay_decision(decision: &ReplayDecision) -> (EventLevel, 
     (level, format!("#{} {disposition}", decision.history_index))
 }
 
-pub(super) fn replay_context_warning_key(
-    model: &ResolvedModelRef,
+pub(super) fn replay_context_transition(
     decision: &ReplayDecision,
-) -> Option<ReplayContextWarningKey> {
-    let transition = match &decision.disposition {
+) -> Option<ReplayContextTransition> {
+    Some(match &decision.disposition {
         ReplayDisposition::DiscardedForeignAdapter { found, expected } => {
             ReplayContextTransition::Adapter {
                 found: found.clone(),
@@ -3914,22 +3918,7 @@ pub(super) fn replay_context_warning_key(
             }
         }
         _ => return None,
-    };
-    Some(ReplayContextWarningKey {
-        selection_fingerprint: model.selection_fingerprint.clone(),
-        transition,
     })
-}
-
-pub struct ReplayContextWarningKey {
-    selection_fingerprint: Sha256Digest,
-    transition: ReplayContextTransition,
-}
-
-impl ReplayContextWarningKey {
-    fn with_run(self, run_id: RunId) -> (RunId, Sha256Digest, ReplayContextTransition) {
-        (run_id, self.selection_fingerprint, self.transition)
-    }
 }
 
 pub(super) fn render_model_error(error: &ModelErrorSummary) -> String {

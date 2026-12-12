@@ -251,8 +251,8 @@ fn replay_projection_deduplicates_logical_transitions_without_losing_evidence() 
 
     let assert_projection = |store: &StateStore| {
         let projected = &store.sessions[&session].transcript;
-        // Identical warnings fold into one row; the repeat count keeps the
-        // evidence of each logical transition.
+        // A discard warns once per model switch: the second run on the
+        // same model re-evaluates the same history and adds no warning.
         let warnings = projected
             .iter()
             .filter_map(|item| match item {
@@ -273,7 +273,7 @@ fn replay_projection_deduplicates_logical_transitions_without_losing_evidence() 
                 .map(|(_, repeat)| *repeat)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(occurrences("discarded foreign adapter"), [2]);
+        assert_eq!(occurrences("discarded foreign adapter"), [1]);
         assert_eq!(occurrences("other/model"), [1]);
         assert_eq!(occurrences("discarded foreign variant"), [1]);
         let reconstructions = projected
@@ -301,6 +301,62 @@ fn replay_projection_deduplicates_logical_transitions_without_losing_evidence() 
     let mut reopened = StateStore::default();
     assert!(reopened.rebuild_session(session, 0, events));
     assert_projection(&reopened);
+}
+
+#[test]
+fn replay_discards_warn_once_at_each_model_switch() {
+    let session = SessionId::new_v7();
+    let first = resolved_model(None);
+    let second = resolved_model(Some("high"));
+    let discard =
+        |resolved: &cookie_agent_protocol::ResolvedModelRef| EventPayload::ModelReplayEvaluated {
+            base_attempt_id: None,
+            attempt_id: AttemptId::new_v7(),
+            resolved_model: resolved.clone(),
+            ordered_decisions: vec![cookie_agent_protocol::ReplayDecision {
+                history_index: 3,
+                disposition: cookie_agent_protocol::ReplayDisposition::DiscardedInvalidPayload {
+                    reason: cookie_agent_protocol::SafeErrorMessage::new(
+                        "replay artifact format is not supported",
+                    )
+                    .expect("reason"),
+                },
+            }],
+        };
+    // Each model takes two runs before the next switch: first → second →
+    // first → second.
+    let models = [
+        &first, &first, &second, &second, &first, &first, &second, &second,
+    ];
+    let events = models
+        .iter()
+        .enumerate()
+        .map(|(seq, resolved)| event(session, seq as u64 + 1, run_id(), discard(resolved)))
+        .collect::<Vec<_>>();
+    let mut store = StateStore::default();
+    for event in events {
+        assert!(store.apply_event(event));
+    }
+    let warned = store.sessions[&session]
+        .transcript
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::Event {
+                level: EventLevel::Warning,
+                text,
+                repeat,
+                ..
+            } if text.contains("discarded invalid payload") => {
+                Some((text.contains("high"), *repeat))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // One warning per switch, none for the later run on the same model.
+    // Identical warnings fold onto one row that moves down to the newest
+    // occurrence, so each model's row counts the switches to it: two each,
+    // not one per run (four each).
+    assert_eq!(warned, [(false, 2), (true, 2)]);
 }
 
 #[tokio::test]
