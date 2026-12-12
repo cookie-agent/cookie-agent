@@ -616,6 +616,55 @@ def composer(browser):
     print("the composer's buttons follow the run: Send, Stop, Queue and Steer")
 
 
+# Dispatches a keydown of `arguments[1]` at `arguments[0]` as an input
+# method (IME) would: `arguments[2]` is `isComposing`, `arguments[3]` the
+# keyCode. A `compositionend` comes first when `arguments[4]` is set, as in
+# Safari, where the Enter accepting a candidate follows it. Returns whether
+# the page took the key (prevented its default).
+IME_KEY = """
+const e = document.querySelector(arguments[0]);
+if (arguments[4]) e.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true, data: ''}));
+const key = new KeyboardEvent('keydown', {
+    key: arguments[1], code: arguments[1], isComposing: arguments[2], keyCode: arguments[3],
+    bubbles: true, cancelable: true,
+});
+e.dispatchEvent(key);
+return key.defaultPrevented;
+"""
+
+
+def composer_keys(browser):
+    """An input method's Enter accepts its candidate and its Escape
+    dismisses the candidate list: neither sends the draft nor stops the
+    run, whether the browser marks the key as composing (Chrome, Firefox)
+    or sends it just after the composition ended (Safari). A plain Enter
+    still sends."""
+    new_session(browser)
+    set_text(browser, "#composer", "ime-test \u65e5\u672c")
+    for composing, code, ended in ((True, 229, False), (False, 229, False), (False, 13, True)):
+        taken = browser.script(IME_KEY, "#composer", "Enter", composing, code, ended)
+        assert not taken, "the page took an IME Enter (%s, %s, %s)" % (composing, code, ended)
+    time.sleep(0.5)
+    assert "ime-test" not in browser.text("#transcript"), "an IME Enter sent the draft"
+    assert composer_text(browser) == "ime-test \u65e5\u672c", composer_text(browser)
+    print("an input method's Enter leaves the draft in the composer")
+    # Well after the composition, Enter sends.
+    time.sleep(0.2)
+    clear_composer(browser)
+    send(browser, "go slow")
+    browser.wait("the slow run", lambda: "word3" in browser.text("#transcript"))
+    browser.wait("stop", lambda: buttons(browser) == [["stop", True]])
+    for composing, code in ((True, 229), (False, 229)):
+        taken = browser.script(IME_KEY, "#composer", "Escape", composing, code, False)
+        assert not taken, "the page took an IME Escape (%s, %s)" % (composing, code)
+    time.sleep(0.5)
+    assert count(browser, "#working") == 1, "an IME Escape stopped the run"
+    assert buttons(browser) == [["stop", True]], buttons(browser)
+    print("an input method's Escape leaves the run going")
+    browser.click("#stop")
+    idle(browser, "the stopped run")
+
+
 # How far the newest user bubble's right edge is from the right edge of the
 # transcript's content column, and how wide it is against that column.
 BUBBLE = """
@@ -8584,6 +8633,7 @@ SCENARIOS = [
     ("torn_down", torn_down, "chat", ["basics"]),
     ("long_lived", long_lived, "chat", ["basics"]),
     ("composer", composer, "chat", []),
+    ("composer_keys", composer_keys, "chat", []),
     ("tool_rows", tool_rows, "chat", []),
     ("pinned_rows", pinned_rows, "chat", ["tool_rows"]),
     ("streaming_scroll", streaming_scroll, "chat", []),

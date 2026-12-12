@@ -793,6 +793,10 @@ buttons.
   - **Up** in an empty composer takes back your newest pending or queued
     message.
 
+  While an input method (for Chinese, Japanese, or Korean) composes,
+  Enter and Escape are its own: they accept or dismiss its candidates and
+  neither send nor stop.
+
   Each session keeps its own draft, text and attached files: opening
   another session shows its draft, and coming back brings yours back. A
   new session's draft is kept the same way, its files held in the page,

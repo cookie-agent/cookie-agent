@@ -35,6 +35,33 @@ pub enum ComposerAction {
     Type,
 }
 
+/// The `keyCode` browsers give a key press an input method (IME) takes.
+const IME_KEY_CODE: u32 = 229;
+
+/// How long after a composition ends an Enter still belongs to it, in ms:
+/// Safari fires the keydown that accepts a candidate just after
+/// `compositionend`, with `isComposing` already false.
+pub const COMPOSITION_ENTER_GRACE_MS: f64 = 100.0;
+
+/// Whether a key press belongs to an input method (IME) composing Chinese,
+/// Japanese, or Korean text, so the composer must leave it alone: Enter
+/// then accepts a candidate and Escape dismisses the candidate list. The
+/// press is `composing` (`KeyboardEvent.isComposing`) or has `key_code`
+/// 229, or it is an Enter `since_composition_end` ms after a composition
+/// ended.
+pub fn ime_owns(
+    key: &str,
+    composing: bool,
+    key_code: u32,
+    since_composition_end: Option<f64>,
+) -> bool {
+    composing
+        || key_code == IME_KEY_CODE
+        || (key == "Enter"
+            && since_composition_end
+                .is_some_and(|since| (0.0..COMPOSITION_ENTER_GRACE_MS).contains(&since)))
+}
+
 /// The composer's action for `press`.
 pub fn composer_action(press: KeyPress<'_>) -> ComposerAction {
     match press.key {
@@ -94,9 +121,35 @@ pub fn composer_height(content: f64, line: f64, padding: f64) -> (f64, bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        COMPOSER_MAX_LINES, ComposerAction, ComposerButtons, KeyPress, composer_action,
-        composer_buttons, composer_height,
+        COMPOSER_MAX_LINES, COMPOSITION_ENTER_GRACE_MS, ComposerAction, ComposerButtons, KeyPress,
+        composer_action, composer_buttons, composer_height, ime_owns,
     };
+
+    #[test]
+    fn an_input_method_keeps_its_keys() {
+        // Composing, by either signal: Enter and Escape are the IME's.
+        for key in ["Enter", "Escape"] {
+            assert!(ime_owns(key, true, 13, None));
+            assert!(ime_owns(key, false, 229, None));
+        }
+        // Safari's accepting Enter, just after the composition ended.
+        assert!(ime_owns("Enter", false, 13, Some(0.0)));
+        assert!(ime_owns(
+            "Enter",
+            false,
+            13,
+            Some(COMPOSITION_ENTER_GRACE_MS - 1.0)
+        ));
+        // A later Enter sends, and Escape after a composition is the page's.
+        assert!(!ime_owns(
+            "Enter",
+            false,
+            13,
+            Some(COMPOSITION_ENTER_GRACE_MS)
+        ));
+        assert!(!ime_owns("Escape", false, 27, Some(0.0)));
+        assert!(!ime_owns("Enter", false, 13, None));
+    }
 
     #[test]
     fn the_buttons_follow_the_run_and_the_draft() {

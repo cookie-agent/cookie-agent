@@ -4103,6 +4103,9 @@ fn fit_composer(textarea: &web_sys::HtmlTextAreaElement) {
 fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
     let textarea = NodeRef::<html::Textarea>::new();
     let blurred = StoredValue::new(0_u64);
+    // When an input method last ended a composition in the composer, by the
+    // event clock: Safari's Enter that accepts a candidate comes just after.
+    let composition_ended = StoredValue::new(None::<f64>);
     let buttons = Memo::new(move |_| {
         let has_input = workspace.composer.with(|text| !text.trim().is_empty())
             || !workspace.attachments.with(Vec::is_empty);
@@ -4147,6 +4150,18 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
     };
     let on_keydown = move |event: ev::KeyboardEvent| {
         let key = event.key();
+        // An input method composing text takes Enter and Escape: they
+        // accept or dismiss its candidates, never send or stop.
+        if crate::keys::ime_owns(
+            &key,
+            event.is_composing(),
+            event.key_code(),
+            composition_ended
+                .get_value()
+                .map(|ended| event.time_stamp() - ended),
+        ) {
+            return;
+        }
         // While dictating, Enter and Escape belong to the recording bar.
         if workspace.dictation.phase.get_untracked() != crate::dictation::Phase::Idle
             && matches!(key.as_str(), "Enter" | "Escape")
@@ -4274,6 +4289,9 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                         );
                     }
                     on:keydown=on_keydown
+                    on:compositionend=move |event: ev::CompositionEvent| {
+                        composition_ended.set_value(Some(event.time_stamp()));
+                    }
                     on:paste=move |event: ev::ClipboardEvent| {
                         let files = crate::files::files_of(
                             event.clipboard_data().and_then(|data| data.files()),
@@ -4285,7 +4303,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                     }
                 ></textarea>
                 <Show when=move || workspace.dictation.active()>
-                    <RecordingBar workspace=workspace />
+                    <RecordingBar workspace=workspace composition_ended=composition_ended />
                 </Show>
                 <div
                     class="flex min-w-0 items-center gap-1 px-1.5 pb-1.5"
@@ -4376,13 +4394,26 @@ fn MicButton(workspace: Workspace) -> impl IntoView {
 /// Cancel, the clock, the level meter, and Stop; then a spinner; then why
 /// it failed, with Discard and Retry.
 #[component]
-fn RecordingBar(workspace: Workspace) -> impl IntoView {
+fn RecordingBar(
+    workspace: Workspace,
+    composition_ended: StoredValue<Option<f64>>,
+) -> impl IntoView {
     use crate::dictation::Phase;
     let dictation = workspace.dictation;
     let phase = move || dictation.phase.get();
     // Enter stops and Escape cancels wherever the focus is; a sheet's own
-    // Escape comes first.
+    // Escape comes first, and an input method's keys stay its own.
     let keys = window_event_listener(ev::keydown, move |event| {
+        if crate::keys::ime_owns(
+            &event.key(),
+            event.is_composing(),
+            event.key_code(),
+            composition_ended
+                .get_value()
+                .map(|ended| event.time_stamp() - ended),
+        ) {
+            return;
+        }
         match (event.key().as_str(), dictation.phase.get_untracked()) {
             ("Enter", Phase::Recording) if !event.shift_key() => {
                 event.prevent_default();
