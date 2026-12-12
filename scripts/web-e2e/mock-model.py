@@ -7,8 +7,10 @@ next transcription fail with 500.
 
 It answers `POST /v1/chat/completions` with a streamed reply chosen by the
 last message: a tool result gets a short final answer, a request without
-tools (a compaction) a summary, and a background call's report "ok";
-otherwise the last user text decides.
+tools (a compaction) a summary, a background call's report "ok", and
+the approval reviewer "ok", no verdict, so it fails and the call is the
+user's to decide (but see "reviewer scratch" below); otherwise the last
+user text decides.
 
 - containing "markdown": a streamed markdown answer with a code block;
 - containing "tool": a `bash` call to `printf`;
@@ -324,6 +326,13 @@ def reply(request):
                 "verdict_reason": "Confirm this read separately.",
             },
         )
+    if "<approval_request>" in text:
+        # Any other review: no verdict, at once, so the reviewer fails and
+        # the call is the user's to decide. The review carries the whole
+        # session, so the session's own prompts below must not answer it (a
+        # "stream only" earlier in it would stream past the reviewer's
+        # timeout).
+        return text_reply(["ok"])
     if any(marker in text for marker in (
         "<background_result", "<subagent_report",
         "the user paused the goal below", "the user cancelled the goal below",
