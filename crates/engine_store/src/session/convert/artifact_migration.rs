@@ -86,10 +86,10 @@ pub(super) fn logs(root_dir: &Path) -> Result<Vec<PathBuf>, SessionError> {
         Some(kind) if kind.is_dir() => {
             for entry in fs::read_dir(&children).map_err(|source| at(&children, source))? {
                 let entry = entry.map_err(|source| at(&children, source))?;
-                if !entry
+                if entry
                     .file_name()
                     .to_str()
-                    .is_some_and(|name| name.parse::<SessionId>().is_ok())
+                    .is_none_or(|name| name.parse::<SessionId>().is_err())
                 {
                     continue;
                 }

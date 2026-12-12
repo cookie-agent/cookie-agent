@@ -831,7 +831,7 @@ impl StateStore {
         let state = self.sessions.get_mut(&session_id)?;
         let seq = state.tools.get(&call_id)?.cut.as_ref()?.seq;
         let key = (call_id, seq);
-        if !held.cut.get(&seq).is_some_and(|(call, _)| *call == call_id)
+        if held.cut.get(&seq).is_none_or(|(call, _)| *call != call_id)
             || matches!(held.cut_reads.get(&key), Some(ReadState::Loading(_)))
         {
             return None;

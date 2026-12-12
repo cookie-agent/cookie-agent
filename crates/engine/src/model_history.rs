@@ -408,7 +408,7 @@ pub(crate) fn compaction_summary_count<E: Borrow<StoredEvent>>(events: &[E]) -> 
     let cookie = latest_summary_checkpoint(&events).map(|(event, _, _)| event.seq);
     let marker = acp::replay_marker(&events);
     usize::from(marker.is_some())
-        + usize::from(cookie.is_some() && !marker.is_some_and(|marker| marker.seeded_by == cookie))
+        + usize::from(cookie.is_some() && marker.is_none_or(|marker| marker.seeded_by != cookie))
 }
 
 /// Whether a checkpoint through `through_seq` that pins its older context, as
@@ -761,7 +761,7 @@ fn summary_context(
         ReplayExtras::new(fresh, marker.as_ref())
             .project_responses_switch(project_responses_switch),
     )?;
-    if !marker.is_some_and(|marker| marker.seeded_by == checkpoint_seq) {
+    if marker.is_none_or(|marker| marker.seeded_by != checkpoint_seq) {
         insert_summary(&mut assembled, events, summary, floors, fresh);
     }
     Ok(ModelContext {
@@ -814,10 +814,10 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
                     CheckpointSelectionMode::InternalSummary,
                     Pins::of(commit),
                 ),
-                (!marker
+                marker
                     .as_ref()
-                    .is_some_and(|marker| marker.seeded_by == Some(checkpoint.seq)))
-                .then_some(summary),
+                    .is_none_or(|marker| marker.seeded_by != Some(checkpoint.seq))
+                    .then_some(summary),
             )
         } else {
             (events.to_vec(), None)

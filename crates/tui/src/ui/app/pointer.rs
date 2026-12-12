@@ -93,10 +93,10 @@ impl App {
         if let Some(hit) = hits.queue_entries.iter().find(|hit| over(hit.rect)) {
             return Some(PointerTarget::QueueEntry(hit.index));
         }
-        if hits.queue_more.is_some_and(&over) {
+        if hits.queue_more.is_some_and(over) {
             return Some(PointerTarget::QueueMore);
         }
-        if hits.new_output.is_some_and(&over) {
+        if hits.new_output.is_some_and(over) {
             return Some(PointerTarget::NewOutput);
         }
         // The scrollbar column is reserved from content and block hit
