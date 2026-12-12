@@ -41,13 +41,21 @@ fn tool_headers_cut_arguments_without_losing_expanded_content() {
         5
     );
     assert_eq!(header_argument_width("read", 33), 28);
-    // Every argument cuts at the right edge; no argument is read as a path.
+    // A file the call works on keeps its name and the folders that fit
+    // before it; any other argument cuts at the right edge.
     let mut state = read_tool_state(path, ToolStatus::Completed, "result");
     let id = read_tool_id(&state);
     state.tools.get_mut(&id).unwrap().presentation = builtin_presentation("read", Some(path));
     let title = tool_header_title(&state.tools[&id], 33);
-    assert_eq!(title, "read src/very/deeply/nested/modu…");
-    assert_eq!(UnicodeWidthStr::width(title.as_str()), 33);
+    assert!(title.ends_with("/module/transcript.rs"), "{title}");
+    assert!(!title.contains("nested"), "{title}");
+    assert!(UnicodeWidthStr::width(title.as_str()) <= 33);
+    state.tools.get_mut(&id).unwrap().presentation = hinted_presentation(
+        "lookup",
+        cookie_agent_protocol::ToolHint::SEARCH,
+        Some(path),
+    );
+    assert!(tool_header_title(&state.tools[&id], 33).starts_with("lookup src/very/"));
     // On-wire arguments may carry controls; the header flattens them.
     state.tools.get_mut(&id).unwrap().presentation =
         builtin_presentation("bash", Some("printf \u{1b}[31mred\u{0}\nsecond\tline"));

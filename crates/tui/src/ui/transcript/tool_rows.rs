@@ -139,10 +139,50 @@ pub(super) fn tool_header_title(tool: &crate::state::ToolCallState, budget: usiz
         // keep the label legible and drop the argument rather than wrap.
         return crate::ui::app::truncate_with_ellipsis(title, budget);
     }
-    format!(
-        "{title} {}",
+    // A file's name is what matters about its path, so a path the call
+    // works on keeps its end; any other argument keeps its start.
+    let shown = if tool.file_path().is_some() {
+        truncate_path_start(&argument, argument_width)
+    } else {
         crate::ui::app::truncate_with_ellipsis(&argument, argument_width)
-    )
+    };
+    format!("{title} {shown}")
+}
+
+/// `path` cut to `width` columns from its start, as `…/dir/file.rs`: the
+/// longest run of whole trailing components that fits, else the end of
+/// the file name behind the ellipsis.
+pub(super) fn truncate_path_start(path: &str, width: usize) -> String {
+    if UnicodeWidthStr::width(path) <= width {
+        return path.to_owned();
+    }
+    let ellipsis = "…";
+    let room = width.saturating_sub(UnicodeWidthStr::width(ellipsis));
+    if room == 0 {
+        return crate::ui::app::truncate_with_ellipsis(path, width);
+    }
+    let fits = |tail: &str| UnicodeWidthStr::width(tail) <= room;
+    // Each separator starts a candidate tail; the earliest that fits keeps
+    // the most components.
+    if let Some(tail) = path
+        .match_indices(['/', '\\'])
+        .map(|(index, _)| &path[index..])
+        .find(|tail| tail.len() > 1 && fits(tail))
+    {
+        return format!("{ellipsis}{tail}");
+    }
+    let mut kept = Vec::new();
+    let mut used = 0;
+    for grapheme in path.graphemes(true).rev() {
+        let grapheme_width = UnicodeWidthStr::width(grapheme);
+        if used + grapheme_width > room {
+            break;
+        }
+        used += grapheme_width;
+        kept.push(grapheme);
+    }
+    kept.reverse();
+    format!("{ellipsis}{}", kept.concat())
 }
 
 /// Below this width a row names a machine by its short name.

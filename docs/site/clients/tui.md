@@ -656,8 +656,10 @@ tool's hint (shell, file read, file edit, fetch, search, delegation, and so on;
 any other tool gets the hammer), never from its name, so a plugin or MCP tool
 shows the same way a built-in one does when it describes itself the same way.
 The header shows the call's title, and its primary argument after it unless
-the title already names it. While a call runs, its latest progress message
-follows the title.
+the title already names it. A header too narrow for the argument cuts it at
+the end, except a file tool's path, which keeps the file name and the
+folders that fit before it (`…/transcript/wrap.rs`). While a call runs, its
+latest progress message follows the title.
 
 Expanded tools use ordinary text colours and end with a blank row: a grey
 title block over a lighter grey panel. The panel shows the call's argument
