@@ -702,6 +702,26 @@ wrapped. A command the TUI does not know shows as written. A `$` that opens
 math must touch the formula (`$x$`, not `$ x $`), so prices such as `$5 and
 $10` stay text, and math in code stays code.
 
+**Markdown** in replies and messages keeps its structure as the window wraps
+it: every row of a quote keeps its `> ` bar, a list item's wrapped rows hang
+under its text, a nested list stands under its parent item's text, and code
+blocks and tables inside a list item stay indented with it. A GFM alert
+(`> [!WARNING]`) shows its kind on a line of its own. A link shows where it
+goes after its text, as `text <https://…>`, unless the text is the address,
+as for `<https://…>` or a plain `https://…` URL in the text, which is a link
+too (never in code or math). A click on a URL anywhere in the conversation
+opens it in the browser, the whole address even where it wraps onto the next
+row, and the pointer highlights it first. A `<br>` breaks the line, in a
+table cell too; a `<details>` block shows its summary in bold and its text;
+other HTML shows as written. Footnotes show their label: `[1]` where the text
+cites one, and before its definition, which hangs behind it. Text in
+Chinese, Japanese, or Korean fills each row and breaks between any two
+characters, never before the punctuation that follows one.
+
+A user message longer than 12 rows shows its first 12 and a row
+`… N more lines (click to expand)`; a click shows the rest, and the row under
+it, `▴ click to collapse`, folds it again.
+
 OpenAI Responses turns can retain opaque continuation witnesses for provider
 metadata such as message phase, annotations, and logprobs. Keep these parts
 alongside native replay data when preserving or restoring history. Internal
