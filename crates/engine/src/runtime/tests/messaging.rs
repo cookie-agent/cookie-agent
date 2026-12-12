@@ -21,6 +21,15 @@ pub(super) fn tree_session(
     parent: SessionId,
     depth: u32,
 ) -> SessionId {
+    // A session delegates only once its first input wrote its log, so
+    // every member of a tree the store reopens has one.
+    for ancestor in [root, parent] {
+        engine
+            .inner
+            .store
+            .persist_buffered_session(ancestor)
+            .expect("the delegating session's log");
+    }
     let source = engine.inner.store.get(root).expect("root projection");
     let recipient = SessionId::new_v7();
     engine
