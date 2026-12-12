@@ -689,9 +689,11 @@ buttons.
     and argument a closed line cuts short. It shows its arguments under a muted
     **arguments** label, leaving out what the line already says (a block
     or key/value row that only repeats the primary argument or the text
-    the title quotes), then its output. Output past 64 lines ends with
-    "… N more lines (click to expand)", which shows up to 1024. The page
-    remembers which calls you opened in each session until you reload it.
+    the title quotes), then its output. Output past 64 lines is followed,
+    right after its last line, by "… N more lines (click to expand)",
+    which shows up to 1024; then come the block's own notes, such as the
+    lines its tool left out and the exit code. The page remembers which
+    calls you opened in each session until you reload it.
   - **A delegate call** names the subagent it started with its handle and
     an **open** link; while the subagent runs, the row says whether it is
     thinking, running a tool, or waiting for an approval. It also shows
@@ -711,7 +713,9 @@ buttons.
     viewer, with play and pause (Space), a frame back or forward (`,` and
     `.`), five seconds back or forward (Left and Right), a seek bar, its
     speed, and its sound. Escape, ✕, or a click beside the file closes it.
-  - **Cut output** offers its complete content.
+  - **Cut output** offers its complete content: once its first 64 lines
+    are expanded, **Show the complete output** reads what the tool left
+    out.
   - **Your messages** show the files they attached. Under each, icons
     **copy** it, **revert** to before it (it and every later turn are
     removed, and its text comes back into the composer), or **fork** a new

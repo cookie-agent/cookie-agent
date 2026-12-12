@@ -3313,11 +3313,6 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
         let all = view.expanded.all_output(&tool.id);
         let budget = if all { ALL_OUTPUT_LINES } else { OUTPUT_LINES };
         let (shown, omitted) = within_budget(tool.shown_display(), budget);
-        html.push_str(&display_html(&shown, |index| BlockPlace {
-            call_id: Some(&id),
-            index,
-            full: tool.full_content(index),
-        }));
         let notice = match (omitted, all) {
             (0, false) => None,
             (0, true) => Some("click to collapse".to_owned()),
@@ -3326,13 +3321,32 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
                 "… {omitted} more lines (maximum shown; click to collapse)"
             )),
         };
-        html.push_str(&cut_result_html(&id, tool.cut.as_ref()));
-        if let Some(notice) = notice {
-            html.push_str(&format!(
-                "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" data-more-lines class=\"min-h-11 rounded-md px-2 text-left text-xs text-muted hover:bg-hover active:bg-press\">{}</button>",
+        let notice = notice.map(|notice| {
+            format!(
+                "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" data-more-lines class=\"block min-h-11 w-full rounded-md px-2 text-left text-xs text-muted hover:bg-hover active:bg-press\">{}</button>",
                 escape(&all_key),
                 escape(&notice)
-            ));
+            )
+        });
+        // The budget's "N more lines" follows the lines it cut, before the
+        // tool's own notes; while it hides lines, the cut block waits to
+        // offer its complete output.
+        let last = shown
+            .iter()
+            .rposition(|block| matches!(block, cookie_agent_protocol::Open::Known(_)))
+            .filter(|_| omitted > 0);
+        html.push_str(&display_html(&shown, |index| BlockPlace {
+            call_id: Some(&id),
+            index,
+            full: tool.full_content(index),
+            more: notice.as_deref().filter(|_| last == Some(index)),
+            hold_full: last == Some(index) && !all,
+        }));
+        html.push_str(&cut_result_html(&id, tool.cut.as_ref()));
+        if last.is_none()
+            && let Some(notice) = &notice
+        {
+            html.push_str(notice);
         }
         html.push_str("</div>");
     }
@@ -4088,6 +4102,48 @@ mod tests {
         );
         assert!(all.contains("\n100"), "{all}");
         assert!(all.contains("click to collapse"), "{all}");
+    }
+
+    #[test]
+    fn a_cut_output_offers_more_lines_first_and_its_complete_output_once_expanded() {
+        let mut call = run("Run a command", "seq 400");
+        let text = (1..=375)
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
+        call.display = vec![cookie_agent_protocol::Open::Known(
+            cookie_agent_protocol::DisplayBlock::Terminal {
+                segments: vec![cookie_agent_protocol::TerminalSegment {
+                    stream: cookie_agent_protocol::TerminalStream::Stdout,
+                    text,
+                }],
+                exit_code: Some(0),
+                omitted_lines: Some(25),
+                full: Some(
+                    serde_json::from_value(serde_json::json!({
+                        "sha256": "a".repeat(64),
+                        "byte_length": 2048,
+                        "media_type": "text/plain",
+                    }))
+                    .expect("artifact"),
+                ),
+            },
+        )];
+        let id = call.id.to_string();
+        let open = rendered(&call, &Expanded::from_iter([id.clone()]));
+        // The budget's control sits right after the cut lines, before the
+        // tool's own note of what it left out, and is the only way on.
+        let more = open.find("data-more-lines").expect("more lines");
+        let lines = open.find("</pre>").expect("lines");
+        let omitted = open.find("25 lines omitted").expect("tool note");
+        assert!(lines < more && more < omitted, "{open}");
+        assert!(!open.contains("data-action=\"full\""), "{open}");
+        // Expanded to the budget, it offers the complete output.
+        let all = rendered(
+            &call,
+            &Expanded::from_iter([id.clone(), super::all_output_key(&id)]),
+        );
+        assert!(all.contains("data-action=\"full\""), "{all}");
+        assert_eq!(all.matches("data-more-lines").count(), 1, "{all}");
     }
 
     #[test]

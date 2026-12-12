@@ -21,6 +21,13 @@ pub struct BlockPlace<'a> {
     pub index: usize,
     /// The block's loaded complete content, when it was cut and asked for.
     pub full: Option<&'a FullContentState>,
+    /// HTML that goes right after the block's lines, before its own notes:
+    /// the row budget's "… N more lines" on the last block it shows.
+    pub more: Option<&'a str>,
+    /// Whether the row budget still hides lines here, so a cut block waits
+    /// to offer its complete content until the budget is expanded: one
+    /// control at a time says how to see more.
+    pub hold_full: bool,
 }
 
 impl BlockPlace<'_> {
@@ -30,6 +37,8 @@ impl BlockPlace<'_> {
             call_id: None,
             index,
             full: None,
+            more: None,
+            hold_full: false,
         }
     }
 }
@@ -114,36 +123,38 @@ pub fn display_html<'a>(
 
 /// One block.
 pub fn block_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
-    let body = match block {
+    // The block's lines, then its own notes (what its tool left out, an
+    // exit code).
+    let (body, notes) = match block {
         DisplayBlock::Text {
             text,
             omitted_lines,
-        } => format!(
-            "<pre class=\"{}\">{}</pre>{}",
-            PRE.replace("whitespace-pre ", "whitespace-pre-wrap "),
-            escape(text),
+        } => (
+            format!(
+                "<pre class=\"{}\">{}</pre>",
+                PRE.replace("whitespace-pre ", "whitespace-pre-wrap "),
+                escape(text),
+            ),
             omitted_note(*omitted_lines, "lines"),
         ),
         DisplayBlock::Markdown {
             text,
             omitted_lines,
-        } => format!(
-            "<div class=\"markdown\">{}</div>{}",
-            markdown_html(text),
-            omitted_note(*omitted_lines, "lines")
+        } => (
+            format!("<div class=\"markdown\">{}</div>", markdown_html(text)),
+            omitted_note(*omitted_lines, "lines"),
         ),
         DisplayBlock::Code {
             text,
             language,
             start_line,
             omitted_lines,
-        } => format!(
-            "{}{}",
+        } => (
             numbered_code(
                 text.lines(),
                 start_line.unwrap_or(1),
                 start_line.is_some(),
-                language.as_deref()
+                language.as_deref(),
             ),
             omitted_note(*omitted_lines, "lines"),
         ),
@@ -161,19 +172,21 @@ pub fn block_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
                 Some(total) => format!("lines {start_line}–{end} of {total}"),
                 None => format!("lines {start_line}–{end}"),
             };
-            format!(
-                "<div class=\"{NOTE} font-mono\">{} · {range}</div>{}{}",
-                escape(path),
-                numbered_code(
-                    lines.iter().map(String::as_str),
-                    *start_line,
-                    true,
-                    language.as_deref().or_else(|| extension(path))
+            (
+                format!(
+                    "<div class=\"{NOTE} font-mono\">{} · {range}</div>{}",
+                    escape(path),
+                    numbered_code(
+                        lines.iter().map(String::as_str),
+                        *start_line,
+                        true,
+                        language.as_deref().or_else(|| extension(path))
+                    ),
                 ),
                 omitted_note(*omitted_lines, "lines"),
             )
         }
-        DisplayBlock::Diff(diff) => diff_html(diff),
+        DisplayBlock::Diff(diff) => (diff_html(diff), String::new()),
         DisplayBlock::Terminal {
             segments,
             exit_code,
@@ -189,8 +202,21 @@ pub fn block_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
             rows,
             omitted_rows,
         } => table_html(columns, rows, *omitted_rows),
-        DisplayBlock::Plan { entries } => plan_html(entries),
-        DisplayBlock::Asset(asset) => asset_html(asset),
+        DisplayBlock::Plan { entries } => (plan_html(entries), String::new()),
+        DisplayBlock::Asset(asset) => (asset_html(asset), String::new()),
+        _ => (other_html(block), String::new()),
+    };
+    format!(
+        "<div class=\"block my-1\" data-kind=\"{}\">{body}{}{notes}{}</div>",
+        block.kind(),
+        place.more.unwrap_or_default(),
+        full_content_html(block, place)
+    )
+}
+
+/// A block with no notes of its own.
+fn other_html(block: &DisplayBlock) -> String {
+    match block {
         DisplayBlock::Json { value } => format!(
             "<pre class=\"{PRE}\"><code class=\"language-json\">{}</code></pre>",
             escape(&serde_json::to_string_pretty(value).unwrap_or_default())
@@ -248,12 +274,9 @@ pub fn block_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
                     .unwrap_or("open session")
             )
         ),
-    };
-    format!(
-        "<div class=\"block my-1\" data-kind=\"{}\">{body}{}</div>",
-        block.kind(),
-        full_content_html(block, place)
-    )
+        // Every other kind renders in `block_html`.
+        _ => String::new(),
+    }
 }
 
 /// What a cut block with a `full` artifact offers: a button for its complete
@@ -262,6 +285,9 @@ fn full_content_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
     let (Some(call_id), Some(_)) = (place.call_id, block_full(block)) else {
         return String::new();
     };
+    if place.hold_full && place.full.is_none() {
+        return String::new();
+    }
     let action = |label: &str| {
         format!(
             "<button type=\"button\" data-action=\"full\" data-call=\"{}\" data-block=\"{}\" class=\"mt-1 min-h-11 rounded px-3 py-1 text-sm hover:bg-sunken active:bg-press bg-raised shadow-[0_0_0_1px_var(--color-line-2)]\">{label}</button>",
@@ -401,11 +427,13 @@ pub fn diff_html(diff: &DiffBlock) -> String {
     html
 }
 
+/// A terminal's lines, and its notes: the lines its tool left out and its
+/// exit code.
 fn terminal_html(
     segments: &[TerminalSegment],
     exit_code: Option<i32>,
     omitted_lines: Option<u64>,
-) -> String {
+) -> (String, String) {
     let mut out = format!("<pre class=\"terminal {PRE}\">");
     let mut stdout = sgr::Rendition::default();
     let mut stderr = sgr::Rendition::default();
@@ -422,14 +450,14 @@ fn terminal_html(
         }
     }
     out.push_str("</pre>");
-    out.push_str(&omitted_note(omitted_lines, "lines"));
+    let mut notes = omitted_note(omitted_lines, "lines");
     if let Some(code) = exit_code {
-        out.push_str(&format!("<div class=\"{NOTE}\">exit code {code}</div>"));
+        notes.push_str(&format!("<div class=\"{NOTE}\">exit code {code}</div>"));
     }
-    out
+    (out, notes)
 }
 
-fn key_value_html(entries: &[KeyValueEntry], omitted: Option<u64>) -> String {
+fn key_value_html(entries: &[KeyValueEntry], omitted: Option<u64>) -> (String, String) {
     let mut html = String::from("<dl class=\"grid grid-cols-[auto_1fr] gap-x-3 text-sm\">");
     for entry in entries {
         html.push_str("<dt class=\"font-bold\">");
@@ -439,11 +467,10 @@ fn key_value_html(entries: &[KeyValueEntry], omitted: Option<u64>) -> String {
         html.push_str("</dd>");
     }
     html.push_str("</dl>");
-    html.push_str(&omitted_note(omitted, "entries"));
-    html
+    (html, omitted_note(omitted, "entries"))
 }
 
-fn table_html(columns: &[String], rows: &[Vec<String>], omitted: Option<u64>) -> String {
+fn table_html(columns: &[String], rows: &[Vec<String>], omitted: Option<u64>) -> (String, String) {
     let mut html = String::from(
         "<div class=\"overflow-x-auto\"><table class=\"border-collapse text-sm\"><thead><tr>",
     );
@@ -463,8 +490,7 @@ fn table_html(columns: &[String], rows: &[Vec<String>], omitted: Option<u64>) ->
         html.push_str("</tr>");
     }
     html.push_str("</tbody></table></div>");
-    html.push_str(&omitted_note(omitted, "rows"));
-    html
+    (html, omitted_note(omitted, "rows"))
 }
 
 #[cfg(test)]
@@ -785,6 +811,8 @@ mod tests {
             call_id: Some("call-1"),
             index,
             full: None,
+            more: None,
+            hold_full: false,
         });
         assert!(html.contains("data-action=\"full\""), "{html}");
         assert!(
