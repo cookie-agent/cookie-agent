@@ -654,6 +654,17 @@ long command's stdout, a large diff), `click to load the full output` reads up
 to 1 MiB of it from the daemon and shows it in place of the cut rows; click the
 row under it to put it away again.
 
+**Math** in replies and messages, TeX between `$…$` or `\(…\)` within a line
+and `$$…$$` or `\[…\]` on lines of its own, shows as Unicode: `\alpha^2 + x_i`
+reads `α² + xᵢ`, `\frac{1}{2}` reads `½`, and `\mathbb{R}` reads `ℝ`. Displayed
+math is laid out in two dimensions, indented under the text: fractions stack
+over a rule, the limits of a sum stand above and below it, and matrices,
+`cases`, and `aligned` rows line up in columns between tall delimiters. A
+formula laid out on several lines is cut at the window's edge rather than
+wrapped. A command the TUI does not know shows as written. A `$` that opens
+math must touch the formula (`$x$`, not `$ x $`), so prices such as `$5 and
+$10` stay text, and math in code stays code.
+
 OpenAI Responses turns can retain opaque continuation witnesses for provider
 metadata such as message phase, annotations, and logprobs. Keep these parts
 alongside native replay data when preserving or restoring history. Internal

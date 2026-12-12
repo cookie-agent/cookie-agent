@@ -30,6 +30,8 @@ pub use cookie_agent_client_state::markdown::{MarkdownBlock, MarkdownBlockKind, 
 
 use crate::theme::{Theme, ThemeKey, ThemeKind};
 
+/// How far displayed math stands in from the text around it.
+const DISPLAY_MATH_INDENT: &str = "    ";
 const HIGHLIGHT_CACHE_BUDGET_BYTES: usize = 8 * 1024 * 1024;
 const HIGHLIGHT_CACHE_ENTRY_OVERHEAD_BYTES: usize = 256;
 const HIGHLIGHT_CACHE_ALLOCATION_OVERHEAD_BYTES: usize = 16;
@@ -1377,11 +1379,38 @@ impl<'a> MarkdownRenderer<'a> {
                     None => self.span(format!("`{code}`"), style),
                 }
             }
-            Event::InlineMath(math) => self.span(format!("${math}$"), self.theme.inline_code()),
-            Event::DisplayMath(math) => {
+            // Math reads as Unicode in the code colour where the theme has
+            // one, else in italics, as TeX sets it.
+            Event::InlineMath(tex) => {
+                let style = self.math_style();
+                self.span(math::inline(tex), style);
+            }
+            // Displayed math stands on lines of its own, indented; laid out
+            // on several lines, they clip rather than wrap, as a table's do.
+            Event::DisplayMath(tex) => {
+                let style = self.math_style();
+                let lines = math::display(tex);
+                let laid_out = lines.len() > 1;
+                // A line break before the formula left only the line's
+                // prefix, which each of its lines takes again.
+                if self
+                    .current
+                    .iter()
+                    .all(|span| span.content.trim_matches(['>', ' ']).is_empty())
+                {
+                    self.current.clear();
+                    self.current_kind = MarkdownLineKind::Prose;
+                }
                 self.flush();
-                self.span(format!("$$ {math} $$"), self.theme.inline_code());
-                self.flush();
+                for line in lines {
+                    self.start_line_prefix();
+                    self.span(DISPLAY_MATH_INDENT.to_owned(), self.theme.body());
+                    self.span(line, style);
+                    if laid_out {
+                        self.current_kind = MarkdownLineKind::Table;
+                    }
+                    self.flush();
+                }
             }
             Event::FootnoteReference(reference) => {
                 self.span(format!("[^{reference}]"), self.theme.link())
@@ -1597,6 +1626,15 @@ impl<'a> MarkdownRenderer<'a> {
             | TagEnd::DefinitionListDefinition
             | TagEnd::Superscript
             | TagEnd::Subscript => {}
+        }
+    }
+
+    fn math_style(&self) -> Style {
+        let style = self.styles.last().copied().unwrap_or_default();
+        if self.theme.inline_code_is_coloured() {
+            style.patch(self.theme.inline_code())
+        } else {
+            style.add_modifier(Modifier::ITALIC)
         }
     }
 
@@ -2014,5 +2052,6 @@ pub(crate) fn wrap_code_spans(
     lines
 }
 
+mod math;
 #[cfg(test)]
 mod tests;
