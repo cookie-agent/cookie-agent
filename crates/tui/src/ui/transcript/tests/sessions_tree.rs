@@ -1642,10 +1642,17 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
     assert_eq!(subscribed_sessions(&recorded, 4).await, expected);
     assert_eq!(app.subscription_state_for_test(finished), "idle");
 
-    // Opening the finished child is what replays it, once its ownership
-    // says whether the replay gets a live tail.
+    // Opening the finished child is what replays it: at once, as a
+    // snapshot, while its ownership is still being classified.
     app.watch_session(finished);
-    assert_eq!(app.subscription_state_for_test(finished), "idle");
+    assert_eq!(app.subscription_state_for_test(finished), "subscribing");
+    assert!(
+        subscribed_sessions(&recorded, 5)
+            .await
+            .contains(&finished.to_string())
+    );
+    // Ownership arriving mid-replay sends nothing more yet: the snapshot
+    // becomes live once it finishes.
     let generation = app.ownership_classifications[&finished];
     app.handle_rpc_update(RpcUpdate::SessionOwnershipClassified {
         session_id: finished,
@@ -1655,13 +1662,7 @@ async fn attaching_a_tree_replays_only_its_live_nodes() {
             SessionStatus::Completed,
         ))),
     });
-    assert!(
-        subscribed_sessions(&recorded, 5)
-            .await
-            .contains(&finished.to_string())
-    );
-    // Watching it, the root and it again, or refreshing the tree, replays
-    // nothing more.
+    // Watching it, the root and it again replays nothing more.
     app.watch_session(root);
     app.watch_session(finished);
     app.watch_session(running);
