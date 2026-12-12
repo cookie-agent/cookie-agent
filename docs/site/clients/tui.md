@@ -56,7 +56,12 @@ files and previous runs' frozen chains are never rewritten.
 
 Enter submits the composer, and Alt-Enter queues it (see
 [Steering, queueing, and the pending strip](#steering-queueing-and-the-pending-strip)).
-Use Shift-Enter, Ctrl-Enter, or Ctrl-J to insert a newline.
+Ctrl-J inserts a newline in any terminal. Shift-Enter and Ctrl-Enter do too
+where the terminal tells them from Enter: one that speaks the kitty keyboard
+protocol (kitty, WezTerm, foot, Ghostty, recent iTerm2 and Alacritty), and
+the Windows console. Elsewhere, such as macOS Terminal or tmux without
+extended keys, they arrive as Enter and send the draft, so the empty
+composer's placeholder ends in `ctrl+j newline`.
 Arrow keys move by character or visual line; Ctrl-Left and Ctrl-Right move by
 word. Ctrl-Backspace and Ctrl-Delete remove a word. Home and End move within a
 line, while Ctrl-Home and Ctrl-End move to the start or end of the whole draft.

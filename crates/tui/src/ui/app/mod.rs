@@ -1083,6 +1083,9 @@ pub struct App {
     pub(super) pending_file_editor: Option<Box<files_manage_panel::FileEditRequest>>,
     /// Ctrl+Z asked the event loop to suspend the TUI (Unix job control).
     pub(super) pending_suspend: bool,
+    /// The terminal sends Shift+Enter as Enter, so the empty composer says
+    /// Ctrl+J inserts a newline.
+    pub(super) newline_hint: bool,
     pub(super) goal_focus: Option<GoalBarAction>,
     pub(super) picker_state: ListState,
     pub(super) session_search: SearchPickerState,
@@ -2025,6 +2028,7 @@ impl App {
             pending_forward_editor: None,
             pending_file_editor: None,
             pending_suspend: false,
+            newline_hint: false,
             goal_focus: None,
             picker_state: ListState::default().with_selected(Some(0)),
             session_search: SearchPickerState::default(),
@@ -2546,6 +2550,7 @@ async fn run_terminal(
     if execute!(stdout, EnableBracketedPaste).is_ok() {
         restore.bracketed_paste_enabled();
     }
+    app.newline_hint = !super::events::terminal_tells_shift_enter_apart();
     if super::events::enable_keyboard_enhancement(&mut stdout) {
         restore.keyboard_enhancement_enabled();
     }

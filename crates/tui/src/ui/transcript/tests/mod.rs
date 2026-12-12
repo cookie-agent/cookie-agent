@@ -10,6 +10,7 @@ mod attempts;
 mod catalog_refresh;
 mod chrome;
 mod commands;
+mod composer_hints;
 mod config_panel;
 mod cron_panel;
 mod diagnostics;

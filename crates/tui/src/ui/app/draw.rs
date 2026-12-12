@@ -255,6 +255,8 @@ impl App {
                     && self.new_session_draft.is_none()
                 {
                     "Read-only snapshot"
+                } else if self.newline_hint {
+                    "Type a message · / for commands · ctrl+j newline"
                 } else {
                     "Type a message · / for commands"
                 },

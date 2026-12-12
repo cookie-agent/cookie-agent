@@ -244,6 +244,14 @@ pub(super) fn resume_terminal() -> io::Result<()> {
     Ok(())
 }
 
+/// Whether the terminal tells Shift+Enter from Enter: it speaks the kitty
+/// keyboard protocol (asked before the event reader starts, in raw mode), or
+/// it is a Windows console, which reports modifiers on every key. Elsewhere
+/// both arrive as the same byte, so the composer points at Ctrl+J instead.
+pub(super) fn terminal_tells_shift_enter_apart() -> bool {
+    cfg!(windows) || crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false)
+}
+
 /// Asks the terminal to disambiguate escape codes, and says whether it did.
 /// Best effort: Windows' console API refuses the request ("Keyboard
 /// progressive enhancement not implemented for the legacy Windows API"),
