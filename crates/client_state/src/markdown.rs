@@ -22,6 +22,9 @@ pub struct MarkdownDocument {
     stable_reference_definitions: BTreeMap<String, ReferenceDefinition>,
     reference_definitions: BTreeMap<String, ReferenceDefinition>,
     stable_reference_dependencies: BTreeSet<String>,
+    /// The open tail's last block while it is a paragraph, list or table
+    /// that streams line by line.
+    open_block: Option<OpenBlock>,
     /// No more text follows: the open tail renders and caches like the
     /// stable prefix. Cleared by [`Self::append`].
     finished: bool,
@@ -118,15 +121,17 @@ impl MarkdownDocument {
             ..Self::default()
         };
         document.reparse_open_tail();
+        document.fix_open_block();
         document
     }
 
     pub fn append(&mut self, delta: &str) {
         self.source.push_str(delta);
         self.finished = false;
-        if !self.extend_open_fence(delta.len()) {
+        if !self.extend_open_fence(delta.len()) && !self.extend_open_block() {
             self.reparse_open_tail();
         }
+        self.fix_open_block();
     }
 
     /// Append the last `appended` bytes of the source to an open tail that
@@ -212,6 +217,129 @@ impl MarkdownDocument {
         true
     }
 
+    /// Append to the open tail's last block, a paragraph, list or table
+    /// ([`OpenBlock`]), by parsing only what follows its fixed lines and
+    /// joining their events: each step then parses about one line rather
+    /// than the whole block, which made a long block quadratic. False,
+    /// changing nothing, when that text may not parse alike on its own:
+    /// it ends the block, starts another, or could change a line before.
+    fn extend_open_block(&mut self) -> bool {
+        let Some(open) = self
+            .open_block
+            .as_ref()
+            .filter(|open| open.fixed_events > 0)
+        else {
+            return false;
+        };
+        let tail = &self.source[self.stable_prefix_len..];
+        let block = &tail[open.start..];
+        let rest = &block[open.fixed..];
+        if rest.is_empty() || !joins_alone(open.kind, rest) {
+            return false;
+        }
+        let head = match open.kind {
+            OpenKind::Table => table_head(block),
+            _ => "",
+        };
+        let text = if head.is_empty() {
+            std::borrow::Cow::Borrowed(rest)
+        } else {
+            std::borrow::Cow::Owned(format!("{head}{rest}"))
+        };
+        self.parse_passes = self.parse_passes.wrapping_add(1);
+        self.parsed_bytes = self.parsed_bytes.wrapping_add(text.len() as u64);
+        let footnotes = self.prefix_footnotes();
+        let Some((events, end)) = parse_alone(&text, open.kind, &footnotes) else {
+            return false;
+        };
+        let Some(inner) = inner_events(open.kind, &events) else {
+            return false;
+        };
+        let end = open.fixed + end - head.len();
+        let (start, fixed_events, kind) = (open.start, open.fixed_events, open.kind);
+        let Some(last) = self.tail_blocks.last_mut() else {
+            return false;
+        };
+        last.events.truncate(fixed_events);
+        if kind == OpenKind::Paragraph {
+            last.events.push(Event::HardBreak);
+        }
+        last.events.extend_from_slice(inner);
+        last.events.extend(events.last().cloned());
+        let source = &tail[start..start + end];
+        last.source = Arc::from(source);
+        last.content_hash = foldhash::fast::FixedState::default().hash_one(source);
+        last.content_len = source.len();
+        last.renderer_cache = RendererCache::default();
+        true
+    }
+
+    /// Fix more of the open tail's last block ([`OpenBlock`]): its whole
+    /// lines (for a list, its whole items) that no later text can change,
+    /// once a parse of them on their own gives the very events the block
+    /// shows for them.
+    fn fix_open_block(&mut self) {
+        let Some(open) = self.open_block.clone() else {
+            return;
+        };
+        let block = &self.source[self.stable_prefix_len + open.start..];
+        let after = &block[open.fixed..];
+        let boundary = match open.kind {
+            OpenKind::List { ordered, marker } => after
+                .rmatch_indices('\n')
+                .map(|(at, _)| at + 1)
+                .find(|at| list_marker(&after[*at..]) == Some((ordered, marker))),
+            OpenKind::Paragraph | OpenKind::Table => after.rfind('\n').map(|at| at + 1),
+        };
+        let Some(boundary) = boundary.filter(|boundary| *boundary >= open.retry_at) else {
+            return;
+        };
+        let mid = &after[..boundary];
+        let fixed_events = if !mid.contains("\\(")
+            && !mid.contains("\\[")
+            && !mid.contains("[^")
+            && !has_blank_line(mid)
+            && joins_alone(open.kind, mid)
+        {
+            let text = match open.kind {
+                OpenKind::Table if open.fixed > 0 => format!("{}{mid}", table_head(block)),
+                _ => mid.to_owned(),
+            };
+            self.parse_passes = self.parse_passes.wrapping_add(1);
+            self.parsed_bytes = self.parsed_bytes.wrapping_add(text.len() as u64);
+            let footnotes = self.prefix_footnotes();
+            parse_alone(&text, open.kind, &footnotes).and_then(|(events, _)| {
+                let shown = &self.tail_blocks.last()?.events;
+                fixed_count(&open, mid, &events, shown)
+            })
+        } else {
+            None
+        };
+        let Some(open) = self.open_block.as_mut() else {
+            return;
+        };
+        match fixed_events {
+            Some(count) => {
+                open.fixed += boundary;
+                open.fixed_events = count;
+                open.retry_at = 1;
+            }
+            // Tried again only once the block has grown as much again, so
+            // a block that never fixes costs no more than reparsing it.
+            None => open.retry_at = boundary * 2,
+        }
+    }
+
+    /// The footnotes the settled prefix defines, which a parse of the tail
+    /// alone does not see.
+    fn prefix_footnotes(&self) -> BTreeSet<String> {
+        self.stable_reference_definitions
+            .keys()
+            .filter_map(|label| label.strip_prefix('^'))
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// Mark the document complete, so its last block — never promoted to
     /// the stable prefix, since more text could still extend it — renders
     /// through the stable block and highlight caches instead of being
@@ -261,6 +389,7 @@ impl MarkdownDocument {
             self.stable_reference_definitions.clear();
             self.reference_definitions.clear();
             self.stable_reference_dependencies.clear();
+            self.open_block = None;
             let parsed = self.parse_from(0);
             self.reference_definitions = self.effective_definitions(&parsed.definitions);
             self.apply_parsed(parsed);
@@ -275,16 +404,10 @@ impl MarkdownDocument {
         let source = &self.source[start..];
         self.parse_passes = self.parse_passes.wrapping_add(1);
         self.parsed_bytes = self.parsed_bytes.wrapping_add(source.len() as u64);
-        // Footnotes the settled prefix defines, which a parse of the tail
-        // alone does not see.
         let footnotes = if start == 0 {
             BTreeSet::new()
         } else {
-            self.stable_reference_definitions
-                .keys()
-                .filter_map(|label| label.strip_prefix('^'))
-                .map(str::to_owned)
-                .collect()
+            self.prefix_footnotes()
         };
         parse_document(source, &footnotes)
     }
@@ -304,7 +427,55 @@ impl MarkdownDocument {
 
     /// Settle the blocks of `parsed`, a parse of the open tail.
     fn apply_parsed(&mut self, parsed: ParsedDocument) {
-        let split = settled_split(&self.source[self.stable_prefix_len..], &parsed.blocks);
+        let tail = &self.source[self.stable_prefix_len..];
+        let split = settled_split(tail, &parsed.blocks);
+        let previous = self.open_block.take();
+        self.open_block = parsed.blocks.last().and_then(|last| {
+            let start = last.range.start;
+            let at_line_start = start >= split && (start == 0 || tail[..start].ends_with('\n'));
+            // A reference the tail defines, the block's own or one before
+            // it, changes text that a parse of the block alone reads, and
+            // a LaTeX delimiter before it may pair with one in it.
+            let before = &tail[split.min(start)..start];
+            if !at_line_start
+                || !parsed.definitions.is_empty()
+                || before.contains("\\(")
+                || before.contains("\\[")
+            {
+                return None;
+            }
+            let kind = match last.block.kind {
+                MarkdownBlockKind::Paragraph => OpenKind::Paragraph,
+                MarkdownBlockKind::Table => OpenKind::Table,
+                MarkdownBlockKind::List => {
+                    let (ordered, marker) = list_marker(&tail[start..])?;
+                    OpenKind::List { ordered, marker }
+                }
+                _ => return None,
+            };
+            // The same block as before keeps what it fixed, which no later
+            // text changes.
+            let kept = previous
+                .filter(|previous| {
+                    previous.start == start
+                        && previous.kind == kind
+                        && self.tail_blocks.last().is_some_and(|shown| {
+                            shown.events.get(..previous.fixed_events)
+                                == last.block.events.get(..previous.fixed_events)
+                        })
+                })
+                .unwrap_or(OpenBlock {
+                    start,
+                    kind,
+                    fixed: 0,
+                    fixed_events: 0,
+                    retry_at: 1,
+                });
+            Some(OpenBlock {
+                start: start - split,
+                ..kept
+            })
+        });
         self.stable_reference_dependencies.extend(
             parsed
                 .blocks
@@ -384,6 +555,173 @@ fn settled_split(source: &str, blocks: &[ParsedBlock]) -> usize {
         .max()
         .unwrap_or(0);
     line_start.max(settled_end)
+}
+
+/// The open tail's last block while it is a paragraph, a list, or a table,
+/// and how much of it no later text can change: its first `fixed` bytes,
+/// whole lines, whose events are the block's first `fixed_events`. The
+/// text after them parses on its own and joins those events
+/// ([`MarkdownDocument::extend_open_block`]).
+#[derive(Clone, Debug)]
+struct OpenBlock {
+    /// Where the block starts in the open tail.
+    start: usize,
+    kind: OpenKind,
+    fixed: usize,
+    fixed_events: usize,
+    /// How many bytes after `fixed` the block must hold whole before
+    /// fixing more is tried again.
+    retry_at: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OpenKind {
+    Paragraph,
+    /// A list whose items start their lines with this marker: a bullet's
+    /// character, or an ordered list's delimiter after its number.
+    List {
+        ordered: bool,
+        marker: u8,
+    },
+    Table,
+}
+
+/// The list marker `line` starts with, followed by a space or a tab:
+/// whether it is ordered, and its bullet or delimiter.
+fn list_marker(line: &str) -> Option<(bool, u8)> {
+    let bytes = line.as_bytes();
+    let (ordered, at) = match bytes.first()? {
+        b'-' | b'+' | b'*' => (false, 0),
+        b'0'..=b'9' => {
+            let digits = bytes
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            if digits > 9 {
+                return None;
+            }
+            (true, digits)
+        }
+        _ => return None,
+    };
+    let marker = *bytes.get(at)?;
+    if ordered && !matches!(marker, b'.' | b')') {
+        return None;
+    }
+    matches!(bytes.get(at + 1), Some(b' ' | b'\t')).then_some((ordered, marker))
+}
+
+/// A table's header and delimiter rows: its first two lines.
+fn table_head(table: &str) -> &str {
+    let mut lines = table.match_indices('\n');
+    lines.nth(1).map_or(table, |(at, _)| &table[..=at])
+}
+
+/// Whether `text`, lines that follow fixed lines of an open block of
+/// `kind`, can join them as a parse of it alone says. A paragraph's next
+/// line must not be one a parse alone reads differently from a line that
+/// follows paragraph text: a setext underline (`===`, `---`) or a table's
+/// delimiter row. A list must stay tight: a blank line would turn every
+/// item loose.
+fn joins_alone(kind: OpenKind, text: &str) -> bool {
+    match kind {
+        OpenKind::Paragraph => {
+            let first = text.split('\n').next().unwrap_or_default();
+            !first
+                .chars()
+                .all(|character| matches!(character, '=' | '-' | '|' | ':' | ' ' | '\t'))
+        }
+        OpenKind::List { .. } => !has_blank_line(text),
+        OpenKind::Table => true,
+    }
+}
+
+/// Whether `text` holds a blank line, which ends a paragraph or a table,
+/// and makes a list loose.
+fn has_blank_line(text: &str) -> bool {
+    text.split_inclusive('\n')
+        .any(|line| line.trim().is_empty())
+}
+
+/// `text` parsed on its own, when it is one block of `kind` and defines no
+/// reference: the block's events and where it ends in `text`.
+fn parse_alone(
+    text: &str,
+    kind: OpenKind,
+    footnotes: &BTreeSet<String>,
+) -> Option<(Vec<Event<'static>>, usize)> {
+    let parsed = parse_document(text, footnotes);
+    let [block] = <[ParsedBlock; 1]>::try_from(parsed.blocks).ok()?;
+    if !parsed.definitions.is_empty() {
+        return None;
+    }
+    let same = match (kind, block.block.kind) {
+        (OpenKind::Paragraph, MarkdownBlockKind::Paragraph)
+        | (OpenKind::Table, MarkdownBlockKind::Table) => true,
+        (OpenKind::List { ordered, .. }, MarkdownBlockKind::List) => matches!(
+            block.block.events.first(),
+            Some(Event::Start(Tag::List(start))) if start.is_some() == ordered
+        ),
+        _ => false,
+    };
+    same.then_some((block.block.events, block.range.end))
+}
+
+/// The events of a block of `kind` parsed alone that join the fixed ones
+/// before them: a paragraph's text, a list's items, a table's body rows.
+fn inner_events<'a>(kind: OpenKind, events: &'a [Event<'static>]) -> Option<&'a [Event<'static>]> {
+    let inner = events.get(1..events.len().checked_sub(1)?)?;
+    match kind {
+        OpenKind::Paragraph | OpenKind::List { .. } => Some(inner),
+        OpenKind::Table => {
+            let head_end = inner
+                .iter()
+                .position(|event| matches!(event, Event::End(TagEnd::TableHead)))?;
+            Some(&inner[head_end + 1..])
+        }
+    }
+}
+
+/// Whether paragraph text parsed into `events` leaves nothing open that a
+/// later line could close: no emphasis, strikethrough, code, link, raw
+/// HTML or math delimiter left as text.
+fn closed_inline(events: &[Event<'static>]) -> bool {
+    events.iter().all(|event| match event {
+        Event::Text(text) => !text.contains(['*', '_', '~', '`', '[', ']', '<', '$']),
+        _ => true,
+    })
+}
+
+/// How many of a block's events, `shown`, are fixed once `open` fixes
+/// `mid` too, parsed alone into `events`: `None` unless the block shows
+/// those very events for it, and, for a paragraph, unless no later line
+/// can change them.
+fn fixed_count(
+    open: &OpenBlock,
+    mid: &str,
+    events: &[Event<'static>],
+    shown: &[Event<'static>],
+) -> Option<usize> {
+    let new = if open.fixed_events == 0 {
+        // The block's first lines: all their events but its end.
+        events.get(..events.len().checked_sub(1)?)?
+    } else {
+        inner_events(open.kind, events)?
+    };
+    let joiner = usize::from(open.kind == OpenKind::Paragraph && open.fixed_events > 0);
+    if open.kind == OpenKind::Paragraph {
+        // A backslash ending the last line breaks it only once a line
+        // follows.
+        let last_line = mid.strip_suffix('\n')?.rsplit('\n').next()?;
+        if last_line.trim_end().ends_with('\\') || !closed_inline(new) {
+            return None;
+        }
+    }
+    let shown = shown.get(open.fixed_events..)?;
+    let same = shown.len() > joiner + new.len()
+        && (joiner == 0 || matches!(shown[0], Event::HardBreak))
+        && shown[joiner..joiner + new.len()] == *new;
+    same.then_some(open.fixed_events + joiner + new.len())
 }
 
 /// The options the engine reads attach tags with too, so both see the
@@ -1048,6 +1386,102 @@ mod tests {
             .collect::<String>();
         assert!(sources.contains("\\( e^{i\\pi} + 1 = 0 \\)"), "{sources}");
         assert!(sources.contains("\\[\n\\int"), "{sources}");
+    }
+
+    /// A long paragraph, list or table streamed in pieces ends each step
+    /// with the blocks and events a whole parse gives, through every way a
+    /// later line can change the lines before it: a setext underline, a
+    /// table's delimiter row, inline markup across lines, a blank line that
+    /// makes a list loose, another marker, a reference defined later.
+    #[test]
+    fn streamed_long_blocks_match_a_whole_parse() {
+        let samples = [
+            "| A | B |\n|---|:-:|\n| `x \\| y` | **1** |\n| https://a.example | 2 |\n| c | \\(x\\) |\n| d \\( | e |\n| f | g \\) |\n\nDone.\n",
+            "Intro\n| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n- after\n> quote\n",
+            "| A |\n|---|\n| [a] |\n| b |\n\n[a]: https://a.example\n",
+            "| A |\n|---|\n| a[^1] |\n| b |\n\n[^1]: Note.\n",
+            "one\ntwo\nthree\n===\nafter\n",
+            "one\ntwo\nthree\n--\n",
+            "one\ntwo\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+            "one *a\nb* two\nthree `x\ny` four\n[link\ntext](https://l.example) and <span\nid=x> five\n$a\nb$ six\n",
+            "one\\\ntwo  \nthree \nfour\n  five\n2) six\n    seven\n```\ncode\n```\n",
+            "a * b\nc\nd _e\nf_ g\nh\n",
+            "one\ntwo \\(x\nthree\\) four\nfive\n",
+            "Lead [a] here\nmore\n\n[a]: https://a.example\n",
+            "- a\n- b *x\n- c* y\n- d\n",
+            "- a\n- b\n\n- c\n- d\n",
+            "- a\n+ b\n- c\n- d\n",
+            "1. a\n2. b\n3) c\n4) d\n",
+            "* a\n* b\n* * *\n* c\n",
+            "- a\n  - nested\n- b\n  continued\nlazy\n- c\n",
+            "- [ ] task\n- [x] done\n- plain\n",
+            "- a\n- ```\n  code\n- b\n- c\n",
+            "1. a\n2. b\n10. c\n11. d\n",
+            "- a [x]\n- b\n- [x]: https://x.example\n- c [x]\n",
+            "- a\n- b \\(x\n- c\\)\n- d\n",
+            "Intro:\n- a\n- b\n- c\n",
+            "# Title\npara one\npara two\npara three\n",
+        ];
+        let blocks = |document: &MarkdownDocument| {
+            document
+                .blocks()
+                .map(|block| {
+                    (
+                        block.kind(),
+                        block.source().to_string(),
+                        block.content_hash(),
+                        block.content_len(),
+                        block.events().to_vec(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for sample in samples {
+            for chunk in [1, 2, 3, 5, 11] {
+                let mut streamed = MarkdownDocument::default();
+                let mut source = String::new();
+                for piece in sample.chars().collect::<Vec<_>>().chunks(chunk) {
+                    let piece = piece.iter().collect::<String>();
+                    source.push_str(&piece);
+                    streamed.append(&piece);
+                    assert_eq!(
+                        blocks(&streamed),
+                        blocks(&MarkdownDocument::new(source.clone())),
+                        "{source:?} in chunks of {chunk}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Streaming a long table, list or paragraph parses each line about
+    /// once: twice the lines cost about twice the parsing, not four times.
+    #[test]
+    fn a_long_streamed_block_parses_in_linear_time() {
+        let parsed = |lines: usize, line: &dyn Fn(usize) -> String| {
+            let mut document = MarkdownDocument::new("Intro\n\n".to_owned());
+            let before = document.parsed_bytes();
+            for index in 0..lines {
+                for piece in line(index).as_bytes().chunks(8) {
+                    document.append(std::str::from_utf8(piece).unwrap());
+                }
+            }
+            assert_eq!(document.tail_blocks().len(), 1);
+            document.parsed_bytes() - before
+        };
+        let table = |index: usize| {
+            if index == 0 {
+                "| Name | Value | Note |\n|---|---:|---|\n".to_owned()
+            } else {
+                format!("| row {index} | {index} | **bold** `code` |\n")
+            }
+        };
+        let list = |index: usize| format!("- item {index} with **bold** and `code`\n");
+        let paragraph = |index: usize| format!("Line {index} has **bold** and `code` text.\n");
+        for line in [&table as &dyn Fn(usize) -> String, &list, &paragraph] {
+            let (short, long) = (parsed(200, line), parsed(400, line));
+            assert!(long < short * 5 / 2, "{short} then {long}");
+        }
     }
 
     fn link_targets(document: &MarkdownDocument) -> Vec<String> {
