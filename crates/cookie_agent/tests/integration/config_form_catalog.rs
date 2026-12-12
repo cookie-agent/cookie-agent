@@ -59,6 +59,7 @@ fn sample(path: &str) -> &'static str {
         "speech.language" => "en",
         "speech.prompt" => "cookie",
         "restart_recovery.scan_window" => "2d",
+        "processes.jobs_memory_high" => "100G",
         other => panic!("no sample for {other}"),
     }
 }
