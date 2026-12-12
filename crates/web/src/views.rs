@@ -3593,41 +3593,47 @@ fn draw_held_rows(
     rows: Memo<Rows>,
     workspace: Workspace,
 ) {
-    set_timeout(
-        move || {
-            let Some((session, waiting)) = held.try_get_untracked() else {
-                return;
-            };
-            if waiting == 0 || session != workspace.selected.get_untracked() {
-                return;
-            }
-            let next = waiting.saturating_sub(MORE_ROWS);
-            held.set((session, next));
-            let fill_in = rows.with_untracked(|rows| {
-                let first = rows.order.len().saturating_sub(FIRST_ROWS);
-                let drawn = Rows {
-                    order: rows.order[next.min(first)..waiting.min(first)].into(),
-                    html: Arc::clone(&rows.html),
-                };
-                to_fill_in(&Rows::default(), &drawn)
-            });
-            // Once they are on the page.
-            request_animation_frame(move || {
-                let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+    // From a frame, so what is on the page paints before each batch: a
+    // timeout alone can run before the next frame, drawing every row in
+    // the first one on a slow machine.
+    request_animation_frame(move || {
+        set_timeout(
+            move || {
+                let Some((session, waiting)) = held.try_get_untracked() else {
                     return;
                 };
-                for id in fill_in {
-                    if let Some(row) = document.get_element_by_id(&id)
-                        && !crate::near_view::watch(&row)
-                    {
-                        fill_row(&row, workspace);
-                    }
+                if waiting == 0 || session != workspace.selected.get_untracked() {
+                    return;
                 }
-            });
-            draw_held_rows(held, rows, workspace);
-        },
-        Duration::ZERO,
-    );
+                let next = waiting.saturating_sub(MORE_ROWS);
+                held.set((session, next));
+                let fill_in = rows.with_untracked(|rows| {
+                    let first = rows.order.len().saturating_sub(FIRST_ROWS);
+                    let drawn = Rows {
+                        order: rows.order[next.min(first)..waiting.min(first)].into(),
+                        html: Arc::clone(&rows.html),
+                    };
+                    to_fill_in(&Rows::default(), &drawn)
+                });
+                // Once they are on the page.
+                request_animation_frame(move || {
+                    let Some(document) = web_sys::window().and_then(|window| window.document())
+                    else {
+                        return;
+                    };
+                    for id in fill_in {
+                        if let Some(row) = document.get_element_by_id(&id)
+                            && !crate::near_view::watch(&row)
+                        {
+                            fill_row(&row, workspace);
+                        }
+                    }
+                });
+                draw_held_rows(held, rows, workspace);
+            },
+            Duration::ZERO,
+        );
+    });
 }
 
 /// Values by ID, each in a signal of its own, for the transcript's rows and
