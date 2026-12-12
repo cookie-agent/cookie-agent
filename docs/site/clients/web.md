@@ -657,6 +657,9 @@ buttons.
     outside the fold. Settings › Display switches to the
     full transcript, which shows every thinking block and tool call; the
     choice stays in the browser and applies to its other tabs at once.
+  - **Code blocks** in a reply have a copy button in their top corner,
+    shown while the mouse is over the block and always on a touch screen,
+    once the block is complete; it copies the code as written.
   - **Math** in replies and messages, TeX between `$…$` or `\(…\)`
     within a line and `$$…$$` or `\[…\]` on lines of their own, is
     typeset with KaTeX, which the page ships and loads with the first
@@ -744,8 +747,9 @@ buttons.
     opens a menu that copies that text, and reverts or forks at it once
     the run finished; one on a message the parent agent sent (such as a
     subagent's task) opens a menu that copies it.
-    Reply text is not selectable there; the menu's **copy** takes the
-    whole reply. See
+    Reply text is not selectable there, except code: a long press on a
+    code block or inline code selects it as anywhere else, and the menu's
+    **copy** takes the whole reply. See
     [Revert](../sessions/index.md#revert).
 - **An ACP agent's commands.** In a session of an
   [ACP agent](../extend/acp-agents.md), typing `/` in the composer lists the

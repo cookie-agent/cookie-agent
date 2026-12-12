@@ -337,11 +337,18 @@ impl<'a, 'v> Pass<'a, 'v> {
             tags: cookie_agent_protocol::attach_tags(markdown.as_str()),
         };
         let mut next = 0;
+        // The blocks no text that follows can change.
+        let settled = if markdown.is_finished() {
+            usize::MAX
+        } else {
+            markdown.stable_blocks().len()
+        };
         PartHtml::Markdown(
             markdown
                 .blocks()
-                .map(|block| {
-                    let mut html = block_html(block);
+                .enumerate()
+                .map(|(index, block)| {
+                    let mut html = block_html(block, index < settled);
                     if let Some(cards) =
                         super::attachments::with_attachments(&html, &part, &mut next)
                     {

@@ -33,29 +33,47 @@ pub fn document_html(document: &MarkdownDocument) -> String {
 struct PlainHtml(OnceLock<Arc<str>>);
 
 /// A block's HTML as a reply shows it, each attach tag an
-/// [`ATTACH_MARKER`], kept with the block.
+/// [`ATTACH_MARKER`], kept with the block: while text may still change it,
+/// and once settled, when its code blocks offer a copy button.
 #[derive(Default)]
-struct ReplyHtml(OnceLock<Arc<str>>);
+struct ReplyHtml {
+    open: OnceLock<Arc<str>>,
+    settled: OnceLock<Arc<str>>,
+}
 
 fn plain_block_html(block: &MarkdownBlock) -> Arc<str> {
     let slot = block.renderer_cache().get_or_default::<PlainHtml>();
     Arc::clone(slot.0.get_or_init(|| {
         let mut html = String::new();
-        push_events(&mut html, block.events().iter().cloned(), false);
+        push_events(&mut html, block.events().iter().cloned(), false, false);
         Arc::from(html)
     }))
 }
 
 /// One block of a reply as HTML, drawn once per block: a block never
 /// changes, and a settled one lasts while the text after it streams on.
-/// Each `<attach …/>` tag is an [`ATTACH_MARKER`].
-pub fn block_html(block: &MarkdownBlock) -> Arc<str> {
+/// Each `<attach …/>` tag is an [`ATTACH_MARKER`]. A `settled` block, one
+/// no text that follows can change, gives each code block a copy button.
+pub fn block_html(block: &MarkdownBlock, settled: bool) -> Arc<str> {
     let slot = block.renderer_cache().get_or_default::<ReplyHtml>();
-    Arc::clone(slot.0.get_or_init(|| {
+    let html = if settled { &slot.settled } else { &slot.open };
+    Arc::clone(html.get_or_init(|| {
         let mut html = String::new();
-        push_events(&mut html, block.events().iter().cloned(), true);
+        push_events(&mut html, block.events().iter().cloned(), true, settled);
         Arc::from(html)
     }))
+}
+
+/// What stands around a reply's code block: a box the copy button sits in
+/// the corner of, outside the `<pre>`, so it stays put while the code
+/// scrolls sideways and is no part of the code's text.
+const CODE_OPEN: &str = "<div class=\"code-block\" data-code-block>";
+
+fn code_close() -> String {
+    format!(
+        "<button type=\"button\" data-action=\"code-copy\" aria-label=\"Copy code\" title=\"Copy code\" class=\"code-copy hit-area inline-flex h-7 w-7 items-center justify-center rounded-md bg-raised text-muted shadow-[0_0_0_1px_var(--color-line)] hover:bg-sunken hover:text-fg active:bg-sunken\">{}</button></div>",
+        crate::icons::svg(icondata::LuCopy, "")
+    )
 }
 
 /// `text`, a whole markdown document, as HTML.
@@ -63,7 +81,12 @@ pub fn markdown_html(text: &str) -> String {
     document_html(&MarkdownDocument::new(text.to_owned()).finished())
 }
 
-fn push_events<'a>(html: &mut String, events: impl Iterator<Item = Event<'a>>, attach: bool) {
+fn push_events<'a>(
+    html: &mut String,
+    events: impl Iterator<Item = Event<'a>>,
+    attach: bool,
+    copy: bool,
+) {
     let mut link_closers = Vec::new();
     // A reply's attach tags become markers; the rest of its raw HTML, and
     // all of a document's, shows as text.
@@ -130,6 +153,19 @@ fn push_events<'a>(html: &mut String, events: impl Iterator<Item = Event<'a>>, a
         ))),
         Event::End(TagEnd::FootnoteDefinition) => Event::Html(CowStr::from("</div></div>")),
         event => event,
+    });
+    // After the text's raw HTML became text: a settled reply's code block
+    // sits in a box with its copy button.
+    let events = events.flat_map(|event| match event {
+        Event::Start(Tag::CodeBlock(kind)) if copy => vec![
+            Event::Html(CowStr::from(CODE_OPEN)),
+            Event::Start(Tag::CodeBlock(kind)),
+        ],
+        Event::End(TagEnd::CodeBlock) if copy => vec![
+            Event::End(TagEnd::CodeBlock),
+            Event::Html(CowStr::from(code_close())),
+        ],
+        event => vec![event],
     });
     pulldown_cmark::html::push_html(html, events);
 }
@@ -251,6 +287,35 @@ mod tests {
         assert!(!html.contains("[^src]"), "{html}");
         assert_eq!(html.matches(">src</sup>").count(), 2, "{html}");
         assert!(html.contains("The source."), "{html}");
+    }
+
+    #[test]
+    fn a_settled_reply_code_block_offers_a_copy_button_outside_its_code() {
+        use cookie_agent_client_state::markdown::MarkdownDocument;
+        let document = MarkdownDocument::new(
+            "Run:\n\n```sh\nls -la\n```\n\n<button data-action=\"code-copy\">x</button>\n"
+                .to_owned(),
+        )
+        .finished();
+        let html = document
+            .blocks()
+            .map(|block| super::block_html(block, true).to_string())
+            .collect::<String>();
+        // One button, the page's: the text's own raw HTML stays text.
+        assert_eq!(html.matches("<button").count(), 1, "{html}");
+        let button = html.find("data-action=\"code-copy\"").expect("copy button");
+        assert!(html.find("</pre>").expect("code") < button, "{html}");
+        assert!(html.contains("&lt;button"), "{html}");
+        // While text may still change it, a block offers none.
+        let open = document
+            .blocks()
+            .map(|block| super::block_html(block, false).to_string())
+            .collect::<String>();
+        assert!(!open.contains("<button"), "{open}");
+        assert!(
+            open.contains("<pre><code class=\"language-sh\">ls -la\n</code></pre>"),
+            "{open}"
+        );
     }
 
     #[test]

@@ -639,6 +639,11 @@ impl Workspace {
         }
     }
 
+    /// Copies a reply's code block, `code` being its text.
+    pub fn copy_code(self, code: String) {
+        self.copy_text(code, "code copied");
+    }
+
     /// Copies `text`, saying `copied` once it is. Elsewhere than a secure
     /// page the message sheet's text is selected for the user to copy, or
     /// from an icon, with no sheet open, the user is told to select it.

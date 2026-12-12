@@ -3045,6 +3045,18 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 }
             }
             "deferred-prompt" => workspace.panel.set(Some(Panel::DeferredPrompt)),
+            "code-copy" => {
+                // The code's own text, not the highlighter's markup.
+                if let Some(code) = target
+                    .closest("[data-code-block]")
+                    .ok()
+                    .flatten()
+                    .and_then(|block| block.query_selector("pre").ok().flatten())
+                    .and_then(|pre| pre.text_content())
+                {
+                    workspace.copy_code(code);
+                }
+            }
             "event-copy" => {
                 if let Some(id) = target
                     .get_attribute("data-event")
@@ -3963,10 +3975,15 @@ impl MessagePress {
     }
 
     /// What a press starting at `target` is on: a user message's bubble or
-    /// files, or a finished reply's text or footer, but not a link, button,
-    /// or player in them, which keep their own press.
+    /// files, or a finished reply's text or footer, but not code, a link,
+    /// button, or player in them, which keep their own press.
     fn pressed(self, target: &web_sys::Element) -> Option<Pressed> {
         let closest = |selector: &str| target.closest(selector).ok().flatten();
+        // Code keeps the browser's own press, which selects it: a command
+        // or a path is copied on its own, not with the whole text.
+        if closest("pre, code").is_some() {
+            return None;
+        }
         // Another agent's message: its label opens the agent's session.
         if let Some(message) = closest("[data-agent-message]") {
             if closest("a, button, [data-action], video, audio").is_some() {

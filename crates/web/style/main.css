@@ -178,6 +178,36 @@ html.dark {
     -webkit-user-select: none;
     user-select: none;
   }
+  /* Code in them is no part of the long press (`MessagePress::pressed`):
+     a finger selects it as anywhere else on a phone. */
+  :is(.user-row [data-bubble], [data-agent-message] [data-bubble], [data-reply-block] .markdown[data-part]) :is(pre, code) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* A settled reply's code block has a copy button in its top corner, shown
+   while a mouse is over the block or the keyboard is in it, and always on
+   a touch screen. */
+.code-block {
+  position: relative;
+}
+.code-copy {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.code-block:hover .code-copy,
+.code-block:focus-within .code-copy {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .code-copy {
+    opacity: 1;
+  }
 }
 
 /* A warning's or an error's copy button shows while a mouse is over its
