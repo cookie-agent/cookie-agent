@@ -534,13 +534,15 @@ impl App {
         Some(origin.map_or_else(|| "unknown client".to_owned(), short_client_label))
     }
 
-    /// Copy text to the system clipboard via an OSC 52 escape written to
+    /// Copy text to the system clipboard. The OSC 52 escape always goes to
     /// the terminal: no platform dependency, and it works over SSH (the
-    /// terminal emulator owns the clipboard, not the host). Terminals that
-    /// ignore OSC 52 simply leave the clipboard untouched.
+    /// terminal emulator owns the clipboard, not the host), but the terminal
+    /// never confirms it and some ignore it. Run locally, the text also goes
+    /// to the platform's clipboard command on a thread of its own, and the
+    /// status says "copied" only once that command took it.
     pub(super) fn copy_to_clipboard(&mut self, text: String) {
         let characters = text.chars().count();
-        let result = match &self.clipboard_sink {
+        let written = match &self.clipboard_sink {
             ClipboardSink::Osc52 => io::stdout()
                 .lock()
                 .write_all(osc52_sequence(&text).as_bytes())
@@ -548,13 +550,45 @@ impl App {
             #[cfg(test)]
             ClipboardSink::Capture(copied) => {
                 copied.lock().expect("clipboard capture").push(text);
-                Ok(())
+                self.status = clipboard::copied_status(characters);
+                return;
             }
         };
-        self.status = match result {
-            Ok(()) => format!("copied {characters} characters to the clipboard"),
-            Err(error) => format!("clipboard write failed: {error}"),
+        let tools = clipboard::local_clipboard_tools(|key| std::env::var_os(key));
+        let osc52 = written.as_ref().err().map(ToString::to_string);
+        if tools.is_empty() {
+            self.status = match osc52 {
+                None => clipboard::sent_to_terminal_status(characters),
+                Some(error) => format!("clipboard write failed: {error}"),
+            };
+            return;
+        }
+        self.status = format!("copying {characters} characters…");
+        let updates = self.rpc_updates_tx.clone();
+        let copy = move || {
+            let status = match (clipboard::copy_with_local_tool(&text, &tools), osc52) {
+                (clipboard::LocalCopy::Copied, _) => clipboard::copied_status(characters),
+                (clipboard::LocalCopy::NoTool, None) => {
+                    clipboard::sent_to_terminal_status(characters)
+                }
+                (clipboard::LocalCopy::Failed(error), None) => format!(
+                    "sent {characters} characters to the terminal clipboard (OSC 52); {error}"
+                ),
+                (clipboard::LocalCopy::NoTool, Some(error)) => {
+                    format!("clipboard write failed: {error}")
+                }
+                (clipboard::LocalCopy::Failed(local), Some(error)) => {
+                    format!("clipboard write failed: {error}; {local}")
+                }
+            };
+            let _ = updates.send(RpcUpdate::Notice(status));
         };
+        if let Err(error) = std::thread::Builder::new()
+            .name("clipboard".to_owned())
+            .spawn(copy)
+        {
+            self.status = format!("clipboard copy failed to start: {error}");
+        }
     }
 
     /// Prepend restored input to the composer, preserving FIFO order for

@@ -398,8 +398,18 @@ count toward the double-Esc run-cancel gesture.
 
 Conversation copy removes role gutters, borders, and code-fence chrome, so code
 is copied as raw source. A line the pane wrapped copies as the one line it was:
-a long shell command or paragraph pastes without the breaks the wrapping drew. Clipboard writes use OSC 52 and work over SSH when the
-terminal emulator supports OSC 52.
+a long shell command or paragraph pastes without the breaks the wrapping drew.
+
+Every copy sends the text to the terminal as an OSC 52 clipboard escape, which
+works over SSH when the terminal emulator supports it; the terminal never
+confirms it, and some ignore it (GNOME Terminal and other VTE-based terminals,
+tmux without `set-clipboard on`). When the TUI is not running over SSH, it
+also hands the text to the desktop's clipboard command: `wl-copy` on Wayland,
+`xclip` or `xsel` on X11, `pbcopy` on macOS, `clip` on Windows. The status
+line says *copied* once that command took the text, and *sent to the
+terminal clipboard* when only OSC 52 carried it. If nothing pastes, hold Shift
+while dragging: most terminals then make their own selection, which their
+copy keys copy, even while the TUI captures the mouse.
 
 ## Session picker
 

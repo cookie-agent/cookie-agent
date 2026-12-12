@@ -12,6 +12,7 @@ pub(in crate::ui) use approvals::{
 mod agent_documents;
 mod attachments;
 mod background;
+mod clipboard;
 mod composer;
 mod composer_drafts;
 pub(in crate::ui) mod config_panel;
