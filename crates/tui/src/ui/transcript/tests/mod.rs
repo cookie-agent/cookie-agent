@@ -43,6 +43,7 @@ mod refresh_races;
 mod render_preview;
 mod run_stop;
 mod runtimes;
+mod scroll_memory;
 mod scrolling;
 mod selection;
 mod session_delete;

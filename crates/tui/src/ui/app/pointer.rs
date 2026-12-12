@@ -96,6 +96,9 @@ impl App {
         if hits.queue_more.is_some_and(&over) {
             return Some(PointerTarget::QueueMore);
         }
+        if hits.new_output.is_some_and(&over) {
+            return Some(PointerTarget::NewOutput);
+        }
         // The scrollbar column is reserved from content and block hit
         // regions; it is a target only while there is a thumb to move.
         if hits.scrollbar.is_some_and(over) && self.scrollbar_geometry.is_some() {
@@ -629,6 +632,7 @@ impl App {
                 }
             }
             PointerTarget::QueueMore => self.open_queue_panel(),
+            PointerTarget::NewOutput => self.conversation_scroll.bottom(),
             PointerTarget::QueuePanelRow(index) => {
                 self.queue_panel.selected = index;
                 if let Some(hit) = self
@@ -1085,6 +1089,7 @@ impl App {
                 fill_style,
             ),
             PointerTarget::QueueMore => (one(hits.queue_more), text_style),
+            PointerTarget::NewOutput => (one(hits.new_output), text_style),
             PointerTarget::QueuePanelRow(index) => (
                 one(hits
                     .queue_panel_rows

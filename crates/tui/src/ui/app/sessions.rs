@@ -285,8 +285,10 @@ impl App {
             if self.modal == Modal::GoalDetail {
                 self.modal = Modal::None;
             }
-            // Watching a different session should begin at its live tail.
-            self.conversation_scroll = ConversationScroll::default();
+            // A session comes back where the user left it, or at its live
+            // tail the first time.
+            self.park_conversation_scroll();
+            self.restore_conversation_scroll(session_id);
             self.scrollbar_geometry = None;
             self.scrollbar_drag = None;
             // A conversation-leg selection addresses rendered lines of the

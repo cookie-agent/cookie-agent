@@ -64,7 +64,8 @@ extended keys, they arrive as Enter and send the draft, so the empty
 composer's placeholder ends in `ctrl+j newline`.
 Arrow keys move by character or visual line; Ctrl-Left and Ctrl-Right move by
 word. Ctrl-Backspace and Ctrl-Delete remove a word. Home and End move within a
-line, while Ctrl-Home and Ctrl-End move to the start or end of the whole draft.
+line, while Ctrl-Home and Ctrl-End move to the start or end of the whole draft
+(Ctrl-End at the draft's end jumps the conversation to its bottom).
 Tab and Shift-Tab cycle the draft agent; Ctrl-T cycles the draft model's
 variants, like clicking the bracketed variant in the composer title. In an
 existing session the agent, model, and variant are the session's: once a pick
@@ -597,9 +598,15 @@ which shows every thinking block and tool call, and save the choice; see
 
 The conversation follows new output while it rests at the bottom. Scrolling up
 (the wheel, Page Up, the scrollbar) stops following at once, and the title says
-`↑ scrolled · PgDn: bottom` until you scroll back to the bottom or send a
+`↑ scrolled · ctrl+end: bottom` until you scroll back to the bottom or send a
 message (steered or queued too): output that streams in, or a block that folds
-below, never moves a scrolled-up view.
+below, never moves a scrolled-up view. When output arrives below it, a
+`↓ new output` marker shows on the pane's bottom edge; click it to jump to the
+bottom. Ctrl+End jumps there too once the composer's cursor is at the end of
+the draft (always, for an empty one); before that it moves the cursor there.
+Each session keeps its place: switching to another session and back returns
+to the row you were reading, and a session you left at its bottom comes back
+following its output.
 
 System prompts, AGENTS.md context, loaded skills, context compaction
 checkpoints, plugin-injected messages, and committed media parts appear

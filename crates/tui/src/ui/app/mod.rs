@@ -639,6 +639,8 @@ pub(super) enum PointerTarget {
     QueueDismiss(usize),
     /// The strip's `+N more` row: opens the queue panel.
     QueueMore,
+    /// The conversation's `↓ new output` marker: jumps to the tail.
+    NewOutput,
     /// A row of the queue panel, by its place in the queue.
     QueuePanelRow(usize),
     /// A queue panel row's *dismiss* control.
@@ -730,6 +732,8 @@ pub(super) struct UiHitMap {
     pub(super) queue_dismiss: Vec<QueueDismissHit>,
     /// The strip's `+N more` row.
     pub(super) queue_more: Option<Rect>,
+    /// The conversation's `↓ new output` marker: a click follows the tail.
+    pub(super) new_output: Option<Rect>,
     /// The queue panel's rows that act on a click, and its *dismiss*
     /// controls.
     pub(super) queue_panel_rows: Vec<QueueEntryHit>,
@@ -795,6 +799,7 @@ impl UiHitMap {
         self.queue_entries.clear();
         self.queue_dismiss.clear();
         self.queue_more = None;
+        self.new_output = None;
         self.queue_panel_rows.clear();
         self.queue_panel_dismiss.clear();
         self.user_messages.clear();
@@ -1018,6 +1023,11 @@ pub struct App {
     pub(super) layout_cache: LayoutCache,
     /// Layout caches of recently viewed sessions, oldest first.
     pub(super) parked_layout_caches: Vec<LayoutCache>,
+    /// Where each session the user switched away from was scrolled.
+    pub(super) parked_scrolls: HashMap<SessionId, crate::ui::transcript::ParkedScroll>,
+    /// A parked scroll position to restore once the session it belongs to
+    /// is laid out.
+    pub(super) pending_scroll_restore: Option<crate::ui::transcript::ParkedScroll>,
     pub(super) tui_config: TuiConfig,
     /// The `tui.toml` a transcript mode change is saved to; none in tests
     /// unless a test gives one.
@@ -1990,6 +2000,8 @@ impl App {
             next_approval_refresh_id: 0,
             layout_cache: LayoutCache::default(),
             parked_layout_caches: Vec::new(),
+            parked_scrolls: HashMap::new(),
+            pending_scroll_restore: None,
             tui_config,
             #[cfg(not(test))]
             transcript_config_path: crate::config::config_path(),

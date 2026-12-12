@@ -378,7 +378,10 @@ async fn chrome_stays_coherent_across_themes_and_tiny_terminals() {
         let _ = rendered_frame(&mut app, 100, 30);
         app.conversation_scroll.top();
         let rendered = rendered_frame(&mut app, 100, 30);
-        assert!(rendered.contains("↑ scrolled · PgDn: bottom"), "{kind:?}");
+        assert!(
+            rendered.contains("↑ scrolled · ctrl+end: bottom"),
+            "{kind:?}"
+        );
     }
 }
 
@@ -399,12 +402,15 @@ async fn scroll_follow_state_is_loud_in_the_conversation_title() {
 
     // Following: the title row carries no scroll warning.
     let rendered = rendered_frame(&mut app, 100, 30);
-    assert!(!rendered.contains("PgDn: bottom"), "{rendered}");
+    assert!(!rendered.contains("ctrl+end: bottom"), "{rendered}");
 
     // Detached: the title row says so, with the truthful way back.
     app.conversation_scroll.top();
     let rendered = rendered_frame(&mut app, 100, 30);
-    assert!(rendered.contains("↑ scrolled · PgDn: bottom"), "{rendered}");
+    assert!(
+        rendered.contains("↑ scrolled · ctrl+end: bottom"),
+        "{rendered}"
+    );
 
     // Paging down re-engages following at the exact bottom and clears
     // the warning.
@@ -418,7 +424,7 @@ async fn scroll_follow_state_is_loud_in_the_conversation_title() {
     }
     assert!(app.conversation_scroll.following);
     let rendered = rendered_frame(&mut app, 100, 30);
-    assert!(!rendered.contains("PgDn: bottom"), "{rendered}");
+    assert!(!rendered.contains("ctrl+end: bottom"), "{rendered}");
 }
 
 #[tokio::test]

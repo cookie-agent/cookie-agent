@@ -174,6 +174,14 @@ impl App {
                 self.navigate_input(|input| input.move_buffer_home());
             }
             KeyCode::Home => self.navigate_input(|input| input.move_home()),
+            // With the cursor already at the end of the draft (an empty one
+            // included), Ctrl+End jumps the conversation to its tail.
+            KeyCode::End
+                if key.modifiers.contains(KeyModifiers::CONTROL)
+                    && self.input.cursor_byte() == self.input.as_str().len() =>
+            {
+                self.conversation_scroll.bottom();
+            }
             KeyCode::End if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.navigate_input(|input| input.move_buffer_end());
             }

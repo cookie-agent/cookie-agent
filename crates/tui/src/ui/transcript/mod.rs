@@ -248,6 +248,13 @@ pub struct ConversationScroll {
     /// clamp: resting on the bottom then means they came back to it, while
     /// content shrinking under a scrolled-up view only pushes it there.
     moved: bool,
+    /// Rows below the viewport, and the width they were laid out at, as of
+    /// the last frame: more of them at the same width, without the user
+    /// moving, is output that arrived below a scrolled-up view.
+    seen_below: Option<(usize, u16)>,
+    /// Output arrived below the scrolled-up view since the user last
+    /// followed the tail: the pane's bottom edge says so.
+    pub(super) new_below: bool,
 }
 
 impl Default for ConversationScroll {
@@ -257,6 +264,8 @@ impl Default for ConversationScroll {
             following: false,
             max_offset: None,
             moved: false,
+            seen_below: None,
+            new_below: false,
         };
         scroll.bottom();
         scroll
@@ -285,6 +294,23 @@ impl ConversationScroll {
         if self.offset == max_offset && !pushed {
             self.following = true;
         }
+    }
+
+    /// Notes how many rows lie below the viewport after a frame's clamp.
+    /// `user_moved` is whether the user scrolled, folded, or opened
+    /// something in it, which changes that count without new output; so
+    /// does a resize, and history loading above the view does not change it.
+    fn track_below(&mut self, rows_below: usize, width: u16, user_moved: bool) {
+        if self.following {
+            self.new_below = false;
+        } else if !user_moved
+            && self
+                .seen_below
+                .is_some_and(|(seen, seen_width)| seen_width == width && rows_below > seen)
+        {
+            self.new_below = true;
+        }
+        self.seen_below = Some((rows_below, width));
     }
 
     pub(super) fn up(&mut self, lines: usize) {
@@ -744,7 +770,16 @@ pub(crate) struct AttachmentKey {
     pub(super) ordinal: u32,
 }
 
-#[derive(Clone, Copy)]
+/// Where a session's conversation was scrolled when the user switched away
+/// from it: restored when they come back. A view following the tail parks
+/// nothing and comes back at the tail.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::ui) struct ParkedScroll {
+    anchor: ScrollAnchorPoint,
+    row_offset: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum ScrollAnchorPoint {
     Item(u64),
     /// This many rows above an item's start.
@@ -2279,11 +2314,31 @@ impl App {
                 None => splice_shifted(line, splice_shifts, true),
             };
         }
+        if cached_layout && let Some(parked) = self.pending_scroll_restore.take() {
+            // Back in a session the user left scrolled up: the row they
+            // read is where it was, unless it is gone, then the tail.
+            if let Some(line) = self.layout_cache.anchor_line(parked.anchor) {
+                let line = line.saturating_add(parked.row_offset);
+                self.conversation_scroll.offset = splice_shifted(line, splice_shifts, true);
+                self.conversation_scroll.following = false;
+                self.conversation_scroll.moved = true;
+            }
+        }
         self.conversation_splice_shifts.clear();
         self.conversation_splice_shifts
             .extend_from_slice(splice_shifts);
+        let user_moved = self.conversation_scroll.moved;
         self.conversation_scroll
             .clamp(content_height, viewport.height);
+        self.conversation_scroll.track_below(
+            content_height.saturating_sub(
+                self.conversation_scroll
+                    .offset
+                    .saturating_add(usize::from(viewport.height)),
+            ),
+            width,
+            user_moved,
+        );
         // Code rendered plain while out of view is highlighted as it comes
         // within a viewport of the visible rows, before this frame draws
         // it. Highlighting moves no row, so the scroll position holds.
@@ -2385,7 +2440,7 @@ impl App {
         let mut right = Vec::new();
         if !self.conversation_scroll.following {
             right.push(Span::styled(
-                "↑ scrolled · PgDn: bottom",
+                "↑ scrolled · ctrl+end: bottom",
                 self.theme.warning(),
             ));
             right.push(Span::raw("   "));
@@ -2479,6 +2534,28 @@ impl App {
                 self.pinned_work = Some(pinned);
             }
         }
+        // Output that arrived below a scrolled-up view: a marker on the
+        // pane's blank bottom edge, which a click follows to the tail.
+        if self.conversation_scroll.new_below && !self.conversation_scroll.following {
+            const MARKER: &str = "↓ new output";
+            let marker_width = UnicodeWidthStr::width(MARKER) as u16;
+            let bottom = viewport.bottom();
+            if bottom < area.bottom() && viewport.width >= marker_width {
+                let rect = Rect::new(
+                    viewport
+                        .x
+                        .saturating_add((viewport.width - marker_width) / 2),
+                    bottom,
+                    marker_width,
+                    1,
+                );
+                frame.render_widget(
+                    Paragraph::new(Span::styled(MARKER, self.theme.warning())),
+                    rect,
+                );
+                self.hit_map.new_output = Some(rect);
+            }
+        }
         // The reservation always exists; the thumb only does. A pane too tight
         // for the track, or content that fits the viewport, keeps its reserved
         // columns blank.
@@ -2537,6 +2614,45 @@ impl App {
             changed,
             !(state.transcript.is_empty() && state.run_snapshot.is_none()),
         ))
+    }
+
+    /// Remembers where the viewed session's conversation is scrolled, as the
+    /// user switches away from it. One following its tail remembers
+    /// nothing, so it comes back at the tail.
+    pub(in crate::ui) fn park_conversation_scroll(&mut self) {
+        let Some(session_id) = self.layout_cache.key.map(|key| key.session_id) else {
+            return;
+        };
+        if self.selected != Some(session_id) || self.new_session_draft.is_some() {
+            return;
+        }
+        let height = self
+            .hit_map
+            .conversation
+            .map_or(0, |viewport| usize::from(viewport.height));
+        let (offset, _) = unsplice_line(
+            self.conversation_scroll.offset,
+            &self.conversation_splice_shifts,
+        );
+        let parked = (!self.conversation_scroll.following)
+            .then(|| self.layout_cache.scroll_anchor(offset, height))
+            .flatten()
+            .map(|(anchor, row_offset)| ParkedScroll { anchor, row_offset });
+        match parked {
+            Some(parked) => {
+                self.parked_scrolls.insert(session_id, parked);
+            }
+            None => {
+                self.parked_scrolls.remove(&session_id);
+            }
+        }
+    }
+
+    /// Starts `session_id`'s view where the user left it, once it is laid
+    /// out, or at its live tail.
+    pub(in crate::ui) fn restore_conversation_scroll(&mut self, session_id: SessionId) {
+        self.conversation_scroll = ConversationScroll::default();
+        self.pending_scroll_restore = self.parked_scrolls.remove(&session_id);
     }
 
     /// Make `session_id`'s layout cache current, parking the current one,

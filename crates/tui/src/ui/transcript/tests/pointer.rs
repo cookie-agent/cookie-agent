@@ -88,6 +88,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::QueueEntry(_) => "queue entry",
         PointerTarget::QueueDismiss(_) => "queue dismiss",
         PointerTarget::QueueMore => "queue more",
+        PointerTarget::NewOutput => "new output",
         PointerTarget::QueuePanelRow(_) => "queue panel row",
         PointerTarget::QueuePanelDismiss(_) => "queue panel dismiss",
         PointerTarget::Scrollbar(ScrollbarTarget::Conversation) => "conversation scrollbar",
@@ -426,6 +427,14 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(reduced);
     app.tui_config.transcript = cookie_agent_client_state::transcript_mode::TranscriptMode::Full;
 
+    // Scrolled up while output arrived below: the `↓ new output` marker.
+    app.conversation_scroll.scroll_to(0);
+    draw(&mut app);
+    app.conversation_scroll.new_below = true;
+    seen.extend(sweep(&mut app, "scrolled up with new output"));
+    app.conversation_scroll.bottom();
+    draw(&mut app);
+
     // The strip's `+N more` opens the queue panel.
     let more = app.hit_map.queue_more.expect("queue fold");
     app.handle_click(more.x, more.y).await;
@@ -724,6 +733,7 @@ async fn every_clickable_element_hovers_visibly() {
         "queue entry",
         "queue dismiss",
         "queue more",
+        "new output",
         "queue panel row",
         "queue panel dismiss",
         "conversation scrollbar",
