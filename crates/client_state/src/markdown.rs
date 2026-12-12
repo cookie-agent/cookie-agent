@@ -407,18 +407,29 @@ struct ParsedReferenceDefinition {
 /// Every newline in a paragraph renders as a line break, as the text's
 /// author (a person or a model) wrote it, rather than joining with a space
 /// as CommonMark does; blank lines still end a paragraph, however many.
+/// LaTeX's `\(…\)` and `\[…\]` read as math, as `$…$` and `$$…$$` do; every
+/// offset still counts in `source` as written.
 fn parse_document(source: &str) -> ParsedDocument {
+    let math = cookie_agent_protocol::markdown_math::MathDelimiters::rewrite(source);
+    let parsed_text = math.as_ref().map_or(
+        source,
+        cookie_agent_protocol::markdown_math::MathDelimiters::text,
+    );
+    let written = |range: std::ops::Range<usize>| match &math {
+        Some(math) => math.original_range(range),
+        None => range,
+    };
     let (definitions, events, broken_references) = {
         let mut broken_references = Vec::new();
         let mut broken_link_callback = |broken: BrokenLink<'_>| {
             broken_references.push((
-                broken.span,
+                written(broken.span),
                 normalize_reference_label(broken.reference.as_ref()),
             ));
             None
         };
         let parser = Parser::new_with_broken_link_callback(
-            source,
+            parsed_text,
             markdown_options(),
             Some(&mut broken_link_callback),
         );
@@ -431,10 +442,13 @@ fn parse_document(source: &str) -> ParsedDocument {
                     destination: definition.dest.to_string(),
                     title: definition.title.as_ref().map(ToString::to_string),
                 },
-                span: definition.span.clone(),
+                span: written(definition.span.clone()),
             })
             .collect::<Vec<_>>();
-        let events = parser.into_offset_iter().collect::<Vec<_>>();
+        let events = parser
+            .into_offset_iter()
+            .map(|(event, range)| (event, written(range)))
+            .collect::<Vec<_>>();
         (definitions, events, broken_references)
     };
     let mut blocks = Vec::new();
@@ -657,6 +671,71 @@ mod tests {
         assert_eq!(code.kind(), MarkdownBlockKind::Code);
         assert!(code.source().ends_with("let value_1999 = 1999;\n"));
         assert!(document.parsed_bytes() - parsed < 2 * code.content_len() as u64);
+    }
+
+    /// Math between `$` or LaTeX delimiters, streamed in pieces, ends each
+    /// step with the blocks and events a whole parse gives; a block's source
+    /// is the text as written, its events read LaTeX delimiters as math.
+    #[test]
+    fn streamed_math_matches_a_whole_parse() {
+        let samples = [
+            "Euler: \\( e^{i\\pi} + 1 = 0 \\) holds.\n\nAnd\n\\[\n\\int_0^1 x\\,dx = \\tfrac12\n\\]\nafter\n",
+            "Cost $5 and $10, but $a+b$ is math.\n\n$$\nx^2\n$$\n",
+            "- item \\(x\\)\n- `\\(code\\)`\n\n> quote \\[y\\]\n",
+            "\\(open but\n\nnever closed\\)\n",
+        ];
+        let blocks = |document: &MarkdownDocument| {
+            document
+                .blocks()
+                .map(|block| {
+                    (
+                        block.kind(),
+                        block.source().to_string(),
+                        block.events().to_vec(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for sample in samples {
+            for chunk in [1, 2, 3, 7] {
+                let mut streamed = MarkdownDocument::default();
+                let mut source = String::new();
+                for piece in sample.chars().collect::<Vec<_>>().chunks(chunk) {
+                    let piece = piece.iter().collect::<String>();
+                    source.push_str(&piece);
+                    streamed.append(&piece);
+                    assert_eq!(
+                        blocks(&streamed),
+                        blocks(&MarkdownDocument::new(source.clone())),
+                        "{source:?} in chunks of {chunk}"
+                    );
+                }
+            }
+        }
+
+        let document = MarkdownDocument::new(samples[0].to_owned()).finished();
+        let math = document
+            .blocks()
+            .flat_map(MarkdownBlock::events)
+            .filter_map(|event| match event {
+                Event::InlineMath(math) => Some(("inline", math.trim().to_owned())),
+                Event::DisplayMath(math) => Some(("display", math.trim().to_owned())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            math,
+            [
+                ("inline", "e^{i\\pi} + 1 = 0".to_owned()),
+                ("display", "\\int_0^1 x\\,dx = \\tfrac12".to_owned()),
+            ]
+        );
+        let sources = document
+            .blocks()
+            .map(|block| block.source().to_string())
+            .collect::<String>();
+        assert!(sources.contains("\\( e^{i\\pi} + 1 = 0 \\)"), "{sources}");
+        assert!(sources.contains("\\[\n\\int"), "{sources}");
     }
 
     #[test]

@@ -19,13 +19,16 @@ pub const ATTACHMENT_SAVE_ASSET_METHOD: &str = "attachment.save_asset";
 pub const ATTACH_MAX_PER_MESSAGE: usize = 12;
 
 /// The options every reader of a reply's Markdown parses it with, so that
-/// all of them see the same HTML events and so the same tags.
+/// all of them see the same HTML events and so the same tags. Every reader
+/// also rewrites LaTeX's `\(…\)` and `\[…\]` math first
+/// ([`crate::markdown_math::MathDelimiters`]).
 #[must_use]
 pub fn markdown_options() -> pulldown_cmark::Options {
     pulldown_cmark::Options::ENABLE_STRIKETHROUGH
         | pulldown_cmark::Options::ENABLE_TABLES
         | pulldown_cmark::Options::ENABLE_TASKLISTS
         | pulldown_cmark::Options::ENABLE_GFM
+        | pulldown_cmark::Options::ENABLE_MATH
 }
 
 /// What a tag attaches. Open since client protocol 1.110.0: a kind a
@@ -177,6 +180,10 @@ pub fn attach_tags(markdown: &str) -> Vec<AttachTag> {
     if !markdown.contains("<attach") {
         return Vec::new();
     }
+    let math = crate::markdown_math::MathDelimiters::rewrite(markdown);
+    let markdown = math
+        .as_ref()
+        .map_or(markdown, crate::markdown_math::MathDelimiters::text);
     Parser::new_ext(markdown, markdown_options())
         .filter_map(|event| match event {
             Event::Html(raw) | Event::InlineHtml(raw) => Some(raw),

@@ -208,6 +208,7 @@ mod goal;
 mod identity;
 mod input_lanes;
 mod manifest;
+pub mod markdown_math;
 pub mod media_sniff;
 mod memory;
 mod message_attachment;
