@@ -199,7 +199,7 @@ pub(super) fn model_menu(
                 <input
                     type="search"
                     node_ref=field
-                    class="min-h-11 min-w-0 flex-1 bg-transparent text-sm placeholder:text-faint focus:outline-none lg:min-h-9"
+                    class="min-h-11 min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted focus:outline-none lg:min-h-9"
                     placeholder=move || format!("Search {} models", models.with(Vec::len))
                     aria-label="Search the models"
                     data-model-search

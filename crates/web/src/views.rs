@@ -713,7 +713,7 @@ fn SessionTools(workspace: Workspace) -> impl IntoView {
                         role="searchbox"
                         enterkeyhint="search"
                         id="session-search"
-                        class="h-8 w-full min-w-0 rounded-lg bg-surface pr-3 pl-8 text-[0.8125rem] text-fg shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
+                        class="h-8 w-full min-w-0 rounded-lg bg-surface pr-3 pl-8 text-[0.8125rem] text-fg shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
                         aria-label="Search sessions by title"
                         placeholder="Search by title"
                         node_ref=field
@@ -1643,7 +1643,7 @@ fn session_row(
                     // The time sits beside the title; the row's buttons
                     // take its place on hover.
                     <time
-                        class=move || format!("shrink-0 text-[0.6875rem] text-faint tabular-nums {}", if shown() { "invisible" } else { "" })
+                        class=move || format!("shrink-0 text-[0.6875rem] text-muted tabular-nums {}", if shown() { "invisible" } else { "" })
                         data-session-time
                         datetime=move || sort_time.get().to_string()
                         title=move || format!(
@@ -2033,7 +2033,7 @@ fn Subagents(
                                         {fold}
                                         <span class="min-w-0 flex-1 truncate">{row.task.clone()}</span>
                                         <time
-                                            class="shrink-0 text-[0.6875rem] text-faint tabular-nums"
+                                            class="shrink-0 text-[0.6875rem] text-muted tabular-nums"
                                             data-session-time
                                             datetime=sort_time.to_string()
                                         >
@@ -4233,7 +4233,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                     // Its sides keep clear of the buttons in the box's corners,
                     // from the first render: padding by which buttons show,
                     // not by measuring them once they have.
-                    class="block w-full resize-none appearance-none border-0 bg-transparent px-4 pt-3 pb-2 text-[0.9375rem] leading-6 text-fg shadow-none outline-none placeholder:text-faint focus:outline-none"
+                    class="block w-full resize-none appearance-none border-0 bg-transparent px-4 pt-3 pb-2 text-[0.9375rem] leading-6 text-fg shadow-none outline-none placeholder:text-muted focus:outline-none"
                     placeholder=move || {
                         if workspace.dictation.phase.get() == crate::dictation::Phase::Recording {
                             "Listening…"
@@ -4433,7 +4433,7 @@ fn RecordingBar(workspace: Workspace) -> impl IntoView {
                             <span class="size-2 animate-pulse rounded-full bg-bad" aria-hidden="true"></span>
                         </Show>
                         <span data-dictation-clock>{move || cookie_agent_client_state::speech::clock(dictation.elapsed.get())}</span>
-                        <span class="text-faint">{limit}</span>
+                        <span class="text-muted">{limit}</span>
                     </span>
                     <Show
                         when=move || phase() == Phase::Recording
@@ -5935,7 +5935,7 @@ fn menu_link(
             >
                 <Glyph icon=icon class="text-muted" />
                 <span class="min-w-0 flex-1 truncate">{label}</span>
-                <span class="inline-flex items-center gap-1 text-[0.6875rem] text-faint">
+                <span class="inline-flex items-center gap-1 text-[0.6875rem] text-muted">
                     {to}
                     <Glyph icon=icondata::LuChevronRight />
                 </span>
@@ -6285,7 +6285,7 @@ fn approval_card(
             {reviewer}
             <input
                 type="text"
-                class="h-9 w-full min-w-0 rounded-lg bg-surface px-3 text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
+                class="h-9 w-full min-w-0 rounded-lg bg-surface px-3 text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
                 data-approval-note
                 placeholder="Note for the agent, sent with a rejection"
                 prop:value=move || note.get()
@@ -6462,7 +6462,7 @@ fn usage_sheet(workspace: Workspace) -> impl IntoView {
                     <div class="flex min-w-0 flex-col rounded-xl bg-sunken px-3 py-2" id=id>
                         <span class="text-[0.6875rem] text-muted">{name}</span>
                         <span class="truncate text-lg leading-6 font-semibold tabular-nums" data-figure>{figure}</span>
-                        <span class="truncate text-[0.6875rem] text-faint">{note}</span>
+                        <span class="truncate text-[0.6875rem] text-muted">{note}</span>
                     </div>
                 }
             };

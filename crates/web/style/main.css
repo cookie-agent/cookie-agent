@@ -275,7 +275,9 @@ html.pressing * {
 /* Quiet Ink's colours, by role. Each token switches with the `dark` class,
    so a class names a role once (`bg-raised`), never a light and a dark
    colour. The TUI's palette tables hold the same values
-   (crates/tui/src/theme.rs). */
+   (crates/tui/src/theme.rs). Faint is for icons, borders and separators:
+   it is too light for text to read in either theme, so quiet text, a
+   placeholder included, is muted. */
 :root {
   --qi-surface: #ffffff;
   --qi-surface-2: #fafafa;

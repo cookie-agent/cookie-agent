@@ -255,7 +255,7 @@ fn job_row(
                 // (docs/site/specs/web-polish.md, P5).
                 <span class="pl-6 text-[0.8125rem] text-fg-2" data-cron-reading>
                     {reading}
-                    <span class="ml-2 font-mono text-[0.6875rem] text-faint">{schedule}</span>
+                    <span class="ml-2 font-mono text-[0.6875rem] text-muted">{schedule}</span>
                 </span>
                 <span class=format!("flex w-full flex-wrap gap-x-3 pl-6 {NOTE}")>
                     <span data-cron-next>

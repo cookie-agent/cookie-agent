@@ -683,7 +683,7 @@ fn item_html_in(
                 view.state
                     .item_time(*id)
                     .map(|at| format!(
-                        "<span class=\"mt-0.5 text-xs text-faint tabular-nums\" data-hover-only>{}</span>",
+                        "<span class=\"mt-0.5 text-xs text-muted tabular-nums\" data-hover-only>{}</span>",
                         sent_html(at, jiff::Timestamp::now())
                     ))
                     .unwrap_or_default(),
@@ -2132,7 +2132,7 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
         .filter(|_| !silent_reply(state, item_id))
     else {
         return interrupted.then(|| {
-            "<div class=\"text-xs text-faint tabular-nums\" data-reply-footer><span>interrupted</span></div>"
+            "<div class=\"text-xs text-muted tabular-nums\" data-reply-footer><span>interrupted</span></div>"
                 .to_owned()
         });
     };
@@ -2153,7 +2153,7 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
     }
     let revertible = point.revertible();
     Some(format!(
-        "<div class=\"flex flex-col items-start\" data-reply-footer><div class=\"flex min-h-5 items-center gap-1 text-xs text-faint tabular-nums\">{text}</div>{}</div>",
+        "<div class=\"flex flex-col items-start\" data-reply-footer><div class=\"flex min-h-5 items-center gap-1 text-xs text-muted tabular-nums\">{text}</div>{}</div>",
         point_actions_html(
             "reply",
             &format!("data-item=\"{item_id}\""),
@@ -2684,7 +2684,7 @@ fn event_html(row: &EventRow<'_>) -> String {
                 String::new()
             };
             let (text, look) = match row.tone {
-                EventTone::Debug => ("font-mono text-[0.6875rem] text-faint", "text-faint"),
+                EventTone::Debug => ("font-mono text-[0.6875rem] text-muted", "text-muted"),
                 _ => ("text-xs text-muted", "text-muted"),
             };
             let inner = format!(
@@ -3178,7 +3178,7 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
     if let Some(code) = summary.exit_code {
         result.push_str(&format!(
             "<span class=\"{}\">exit {code}</span>",
-            if code == 0 { "text-faint" } else { "text-bad" }
+            if code == 0 { "text-muted" } else { "text-bad" }
         ));
     }
     let status = if result.is_empty() {

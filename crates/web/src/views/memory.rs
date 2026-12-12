@@ -188,7 +188,7 @@ pub fn memory_sheet(workspace: Workspace) -> impl IntoView {
                     <input
                         type="search"
                         id="memory-search"
-                        class="h-11 w-full rounded-lg bg-sunken pr-3 pl-8 lg:h-9 text-[0.8125rem] text-fg placeholder:text-faint focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
+                        class="h-11 w-full rounded-lg bg-sunken pr-3 pl-8 lg:h-9 text-[0.8125rem] text-fg placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
                         placeholder="Search memory"
                         aria-label="Search memory"
                         prop:value=move || query.get()

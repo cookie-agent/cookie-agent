@@ -28,7 +28,7 @@ fn chip_class(state: ToolGroupState, hidden: bool, cached: bool) -> String {
     let look = match state {
         ToolGroupState::On => "border-line-2 bg-surface text-fg-2",
         ToolGroupState::Deferred => "border-transparent bg-accent-soft text-accent",
-        ToolGroupState::Off => "border-line-2 text-faint line-through decoration-warn",
+        ToolGroupState::Off => "border-line-2 text-muted line-through decoration-warn",
     };
     let style = if cached {
         "border-dotted opacity-80"

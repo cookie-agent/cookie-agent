@@ -318,7 +318,7 @@ fn field_row(workspace: Workspace, form_field: FormField, off: Signal<bool>) -> 
                         {move || pending().then(|| view! { <span class="rounded-full bg-accent-soft px-2 text-[0.6875rem] font-medium text-accent">"not applied"</span> })}
                     </div>
                     <p class="text-xs text-muted">{field.help}</p>
-                    <p class="font-mono text-[0.6875rem] text-faint">{shown_path}</p>
+                    <p class="font-mono text-[0.6875rem] text-muted">{shown_path}</p>
                 </div>
                 <div class="col-start-1 row-start-2 min-w-0 lg:col-start-2 lg:row-start-1">
                     {control}
@@ -548,7 +548,7 @@ fn control(
                     >
                         <span class="flex min-w-0 items-center gap-1.5">
                             <Glyph icon=icondata::LuSparkles class="shrink-0 text-muted" />
-                            <span class="min-w-0 truncate" class:text-faint=move || !has_value() data-model-label>
+                            <span class="min-w-0 truncate" class:text-muted=move || !has_value() data-model-label>
                                 {move || label_of().unwrap_or_else(|| note.to_owned())}
                             </span>
                         </span>

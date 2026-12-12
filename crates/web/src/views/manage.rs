@@ -34,7 +34,7 @@ use crate::{
     workspace::{CatalogRefresh, RUNTIMES_POLL, Workspace},
 };
 
-pub(super) const FIELD: &str = "min-h-11 w-full rounded-lg bg-surface px-3 font-mono text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] transition-shadow placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none lg:min-h-9";
+pub(super) const FIELD: &str = "min-h-11 w-full rounded-lg bg-surface px-3 font-mono text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] transition-shadow placeholder:text-muted hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none lg:min-h-9";
 /// A document's text: it fills what its page leaves.
 pub(super) const EDITOR: &str = "min-h-[12rem] w-full flex-1 resize-y rounded-lg bg-surface-2 p-3 font-mono text-[0.8125rem] leading-relaxed shadow-[inset_0_0_0_1px_var(--color-line)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none";
 /// A small label for a thing's state.

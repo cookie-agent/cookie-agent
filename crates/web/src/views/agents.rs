@@ -917,7 +917,7 @@ fn resolved_document(
                     )>
                         <span class=format!("h-1.5 w-1.5 rounded-full {dot}")></span>
                         {key.source.clone()}
-                        {note.map(|note| view! { <span class="text-faint">{format!("· {note}")}</span> })}
+                        {note.map(|note| view! { <span class="text-muted">{format!("· {note}")}</span> })}
                     </span>
                 }
             });

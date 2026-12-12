@@ -52,7 +52,7 @@ pub fn EffortControl(
             <div class="flex items-baseline gap-2 px-1">
                 <span class="text-xs font-semibold text-muted">{name}</span>
                 {value.map(|value| view! { <span class="effort-value text-[0.8125rem] font-semibold" data-effort-value>{value}</span> })}
-                {default_label.map(|label| view! { <span class="text-[0.6875rem] text-faint">{format!("default {label}")}</span> })}
+                {default_label.map(|label| view! { <span class="text-[0.6875rem] text-muted">{format!("default {label}")}</span> })}
                 {reset.map(|default| view! {
                     <button
                         type="button"
@@ -133,7 +133,7 @@ pub fn EffortControl(
             {body}
             {move || description().map(|text| view! { <p class="px-1 text-xs text-muted" data-effort-description>{text}</p> })}
             {scale.then(|| view! {
-                <div class="flex justify-between px-1 text-[0.6875rem] text-faint" aria-hidden="true">
+                <div class="flex justify-between px-1 text-[0.6875rem] text-muted" aria-hidden="true">
                     <span>"Faster · cheaper"</span>
                     <span>"Deeper · slower"</span>
                 </div>

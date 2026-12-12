@@ -672,7 +672,7 @@ fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
                                 <span class="flex min-w-0 items-center gap-2">
                                     <Glyph icon=icon class=if opens { "shrink-0 text-accent" } else { "shrink-0 text-muted" } />
                                     <span class="truncate" class:text-muted=hidden>{entry.name.clone()}</span>
-                                    {link.map(|link| view! { <span class="truncate text-xs text-faint">{link}</span> })}
+                                    {link.map(|link| view! { <span class="truncate text-xs text-muted">{link}</span> })}
                                 </span>
                                 <span class="text-right text-xs text-muted tabular-nums">{size}</span>
                                 <span class="hidden text-xs text-muted tabular-nums lg:block">{modified}</span>
