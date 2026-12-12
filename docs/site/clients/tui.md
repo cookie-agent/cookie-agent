@@ -65,7 +65,10 @@ variants, like clicking the bracketed variant in the composer title. In an
 existing session the agent, model, and variant are the session's: once a pick
 settles it is shared with every client attached to the daemon, whose drafts
 follow it and say another client picked it. The latest pick wins. Ctrl-A
-selects the whole draft; typing or pasting over a selection replaces it. The
+selects the whole draft; typing or pasting over a selection replaces it.
+Ctrl-Z takes back the last edit that replaced or removed text in bulk:
+typing or pasting over a selection, a paste, a cut, or a word delete, up to
+twenty of them; sending the draft clears that history. The
 composer keeps keyboard focus while you click around the conversation; only a
 panel, the command palette, or an approval on top of it takes focus away.
 Each session keeps its own draft, text and attached files: switching to another
@@ -85,8 +88,8 @@ whose inherited one is not there yet); they cannot be picked. An agent you
 turned off is not listed; the [agents' documents](../extend/agents.md) show
 it.
 
-On Unix, Ctrl+Z suspends the TUI to the shell as it would any terminal
-program, and `fg` brings it back with its screen redrawn. A TUI stopped some
+On Unix, Ctrl+Z, when the composer has nothing to undo, suspends the TUI to
+the shell as it would any terminal program, and `fg` brings it back with its screen redrawn. A TUI stopped some
 other way, such as `kill -STOP` or an editor opened from `/config` or `/memory` being
 suspended along with it, takes its terminal back and redraws when it is
 continued.

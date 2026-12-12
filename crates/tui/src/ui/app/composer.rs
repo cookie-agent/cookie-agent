@@ -36,7 +36,10 @@ impl App {
         if start == end {
             return false;
         }
-        self.mutate_input(|input| input.delete_byte_range(start, end));
+        self.mutate_input(|input| {
+            input.checkpoint();
+            input.delete_byte_range(start, end);
+        });
         true
     }
 
@@ -108,7 +111,10 @@ impl App {
             }
             KeyCode::Enter => self.submit_input(InputDelivery::Steer).await,
             KeyCode::Backspace if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.mutate_input(|input| input.delete_word_left());
+                self.mutate_input(|input| {
+                    input.checkpoint();
+                    input.delete_word_left();
+                });
             }
             // At the start of the draft, Backspace takes back the newest
             // attachment, the chip just before the text.
@@ -122,7 +128,10 @@ impl App {
                 self.mutate_input(|input| input.backspace());
             }
             KeyCode::Delete if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.mutate_input(|input| input.delete_word_right());
+                self.mutate_input(|input| {
+                    input.checkpoint();
+                    input.delete_word_right();
+                });
             }
             KeyCode::Delete => {
                 self.mutate_input(|input| input.delete());
@@ -332,7 +341,11 @@ impl App {
             self.modal = Modal::AttachConfirm;
             return;
         }
-        self.mutate_input(|input| input.insert_text(&normalized));
+        // A paste can bring in a lot at once: Ctrl+Z takes it back whole.
+        self.mutate_input(|input| {
+            input.checkpoint();
+            input.insert_text(&normalized);
+        });
     }
 
     /// Send the composer draft as a prompt. Commands never come from the

@@ -54,5 +54,6 @@ mod system_prompt;
 mod thinking;
 mod tool_headers;
 mod tool_rows;
+mod undo;
 mod user_menu;
 mod webhook_panel;

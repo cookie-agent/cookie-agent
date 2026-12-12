@@ -1239,11 +1239,17 @@ impl App {
         if !(key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL)) {
             self.last_quit_press = None;
         }
-        // Ctrl+Z suspends the TUI as it would any terminal program; raw
-        // mode means the terminal does not do it for us. Job control is
-        // Unix's only.
+        // Ctrl+Z first takes back the composer's last destructive edit
+        // (typing or pasting over a selection, a cut, a word delete). With
+        // nothing to undo it suspends the TUI as it would any terminal
+        // program; raw mode means the terminal does not do it for us. Job
+        // control is Unix's only.
         if key.code == KeyCode::Char('z') && key.modifiers == KeyModifiers::CONTROL {
-            if cfg!(unix) {
+            if self.composer_focused() && self.input.can_undo() {
+                self.mutate_input(|input| {
+                    input.undo();
+                });
+            } else if cfg!(unix) {
                 self.pending_suspend = true;
             }
             return;
@@ -1432,6 +1438,7 @@ impl App {
                         .unwrap_or((0, 0));
                     self.selection = None;
                     self.copy_to_clipboard(text);
+                    self.input.checkpoint();
                     self.input.delete_byte_range(start, end);
                 }
             }

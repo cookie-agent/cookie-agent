@@ -40,6 +40,18 @@ pub(crate) struct InputState {
     /// for. Every edit clears it, so a frame and the keystroke before it
     /// wrap a large draft once instead of once per query.
     wrap_cache: RefCell<WrapCache>,
+    /// Drafts as they were before each destructive edit, newest last, for
+    /// Ctrl+Z. Only the message composer records them ([`Self::checkpoint`]);
+    /// credential and search fields never keep copies of their text.
+    undo: Vec<UndoSnapshot>,
+}
+
+/// How many destructive edits the composer can take back.
+const UNDO_DEPTH: usize = 20;
+
+struct UndoSnapshot {
+    value: String,
+    cursor: usize,
 }
 
 /// Wrapped rows per width. A frame asks for at most two widths (the full
@@ -185,6 +197,44 @@ impl InputState {
     /// Drops the wrapped rows: called by every change to the value.
     fn value_changed(&mut self) {
         self.wrap_cache.get_mut().clear();
+    }
+
+    /// Records the draft as it is now, so [`Self::undo`] can bring it
+    /// back: called before an edit that removes text in bulk (replacing a
+    /// selection, a cut, a word delete) or pastes over it.
+    pub(crate) fn checkpoint(&mut self) {
+        if self
+            .undo
+            .last()
+            .is_some_and(|last| last.value == self.value && last.cursor == self.cursor)
+        {
+            return;
+        }
+        if self.undo.len() == UNDO_DEPTH {
+            self.undo.remove(0);
+        }
+        self.undo.push(UndoSnapshot {
+            value: self.value.clone(),
+            cursor: self.cursor,
+        });
+    }
+
+    pub(crate) fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Restores the draft recorded by the newest [`Self::checkpoint`].
+    /// Returns whether there was one.
+    pub(crate) fn undo(&mut self) -> bool {
+        let Some(snapshot) = self.undo.pop() else {
+            return false;
+        };
+        self.value = snapshot.value;
+        self.value_changed();
+        self.cursor = snapshot.cursor.min(self.value.len());
+        self.preferred_column = None;
+        self.reanchor_cursor();
+        true
     }
 
     #[cfg(test)]
@@ -432,6 +482,7 @@ impl InputState {
         self.viewport_row = 0;
         self.preferred_column = None;
         self.value_changed();
+        self.undo.clear();
         std::mem::take(&mut self.value)
     }
 
