@@ -240,7 +240,8 @@ buttons.
   and right-clicking selected text, a link, a field, or code, keep the
   browser's own menu.
 - **Long lines** in code, diffs, and terminal output scroll inside their
-  block.
+  block, and a table wider than the reply scrolls sideways rather than
+  breaking its words.
 
 ## Sessions and chat
 
