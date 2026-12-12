@@ -4,7 +4,12 @@
 //! pages ([`shell`]). Wide windows show the sheets on the right, phones
 //! from the bottom.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    hash::{BuildHasher as _, Hash as _, Hasher as _},
+    sync::Arc,
+    time::Duration,
+};
 
 use crate::modal::modal;
 use cookie_agent_client_state::{
@@ -2686,7 +2691,15 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         };
         let pinned: web_sys::HtmlElement = pinned.into();
         let head = if pins_work.try_get_untracked() == Some(true) {
-            if open_heads.with_value(Option::is_none) {
+            // Found again when a row they were found in left the page.
+            let stale = open_heads.with_value(|heads| {
+                heads.as_ref().is_none_or(|heads| {
+                    heads
+                        .iter()
+                        .any(|head| !head.head.is_connected() || !head.last_work.is_connected())
+                })
+            });
+            if stale {
                 open_heads.set_value(Some(open_work_heads(&column)));
             }
             open_heads
@@ -2723,12 +2736,16 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             draw_pin();
         });
     };
-    // The rows drew again, or work rows opened or closed: the heads are
-    // found again at the next placing.
+    // Work rows opened or closed, or the parts shown as their work
+    // changed: the heads are found again at the next placing. Any drawing
+    // of the rows may move the copy.
+    let heads_found_for = StoredValue::new(None::<(bool, u64)>);
     Effect::new(move |_| {
-        rows.track();
-        pins_work.track();
-        open_heads.set_value(None);
+        let found_for = (pins_work.get(), rows.with(work_parts_key));
+        if heads_found_for.with_value(|was| *was != Some(found_for)) {
+            heads_found_for.set_value(Some(found_for));
+            open_heads.set_value(None);
+        }
         pin_work();
     });
     // Mirrors `follow` into `following` once it changed, and whether the
@@ -3461,6 +3478,22 @@ struct PinnedHead {
 struct OpenHead {
     head: web_sys::Element,
     last_work: web_sys::Element,
+}
+
+/// A key of the parts the rows show as the work of open folds, and of the
+/// folds they belong to: what [`open_work_heads`] finds changes with it.
+fn work_parts_key(rows: &Rows) -> u64 {
+    let mut hasher = foldhash::fast::FixedState::default().build_hasher();
+    for id in rows.order.iter() {
+        if let Some(RowHtml::Reply { work, .. }) = rows.html.get(id)
+            && !work.is_empty()
+        {
+            let mut parts = work.iter().collect::<Vec<_>>();
+            parts.sort_unstable();
+            (id, parts).hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 /// The open work rows in `column`, in page order, each with the end of its
