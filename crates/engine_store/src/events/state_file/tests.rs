@@ -117,6 +117,13 @@ fn copy_of(log: &Path) -> (tempfile::TempDir, PathBuf) {
     crate::session::strip_artifact_ownership_for_test(&copied_root)
         .expect("strip ownership sidecars from the fixture copy");
     let copied = copied_root.join(parts.as_path());
+    // The recorder keeps the store's caches, the log's state file among
+    // them; these tests start from a log with none and write their own.
+    match fs::remove_file(copied.with_file_name(STATE_FILE)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("remove the recorded state file: {error}"),
+    }
     (directory, copied)
 }
 
