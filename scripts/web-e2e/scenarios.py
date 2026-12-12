@@ -5335,7 +5335,12 @@ def desktop_layout(browser):
     browser.click("#sheet h2 ~ button")
     browser.click("#model-chip")
     browser.wait("the model picker", lambda: "Scripted Model" in browser.text("#sheet"))
-    click_row_button(browser, "#sheet .flex.flex-col", "Scripted Model", "button")
+    clicked = browser.script(
+        "const row = [...document.querySelectorAll('#sheet [data-model-list] [data-model]')]"
+        ".find((row) => row.innerText.includes('Scripted Model'));"
+        "if (row) { row.click(); } return !!row"
+    )
+    assert clicked, "the model picker lists no Scripted Model row"
     browser.wait("the picked model", lambda: count(browser, "#sheet") == 0)
     assert "Scripted Model" in browser.text("#model-chip"), browser.text("#model-chip")
     # The title bar shows the session's ID, which copies on a click.
