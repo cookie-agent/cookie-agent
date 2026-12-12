@@ -667,6 +667,9 @@ pub(super) enum PointerTarget {
     /// without one the fold at its call.
     SeenMedia(BlockId),
     TranscriptBlock(BlockId),
+    /// A URL the conversation shows, by its place in the hit map's links:
+    /// opens it in the browser.
+    TranscriptLink(usize),
     /// A tree row's expand/collapse marker.
     TreeExpand(SessionId),
     TreeRow(SessionId),
@@ -740,6 +743,9 @@ pub(super) struct UiHitMap {
     pub(super) queue_panel_dismiss: Vec<QueueDismissHit>,
     /// Visible user-message rows that open the copy/revert/fork menu.
     pub(super) user_messages: Vec<UserMessageHit>,
+    /// The URLs the visible conversation rows show, which open in the
+    /// browser.
+    pub(super) links: Vec<crate::ui::transcript::LinkHit>,
     pub(super) permission_mode: Option<Rect>,
     pub(super) session_cost: Option<Rect>,
     pub(super) session_cache: Option<Rect>,

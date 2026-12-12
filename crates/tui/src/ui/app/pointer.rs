@@ -134,6 +134,14 @@ impl App {
         }) {
             return Some(PointerTarget::SeenMedia(hit.id));
         }
+        // A URL in the text opens in the browser, wherever its row is.
+        if let Some(index) = hits
+            .links
+            .iter()
+            .position(|link| link.rects.iter().copied().any(&over))
+        {
+            return Some(PointerTarget::TranscriptLink(index));
+        }
         // Past user-message rows open the copy/revert/fork menu — never
         // assistant/tool rows, which keep their expand/collapse toggle.
         if let Some(hit) = hits.user_messages.iter().find(|hit| over(hit.rect)) {
@@ -699,6 +707,12 @@ impl App {
             PointerTarget::FileOpen(id) => self.open_file(id),
             PointerTarget::SeenMedia(id) => self.open_seen(id),
             PointerTarget::TranscriptBlock(id) => self.toggle_block(id),
+            PointerTarget::TranscriptLink(index) => {
+                if let Some(link) = self.hit_map.links.get(index) {
+                    let url = link.url.clone();
+                    self.open_in_browser(&url, &url);
+                }
+            }
             PointerTarget::TreeExpand(session_id) => self.toggle_tree_session(session_id),
             PointerTarget::TreeRow(session_id) => {
                 self.tree_cursor = Some(session_id);
@@ -815,6 +829,21 @@ impl App {
                         Some(viewport) => rect.intersection(viewport),
                         None => rect,
                     })),
+                text_style,
+            ),
+            PointerTarget::TranscriptLink(index) => (
+                hits.links
+                    .get(index)
+                    .map(|link| {
+                        link.rects
+                            .iter()
+                            .map(|rect| match hits.conversation {
+                                Some(viewport) => rect.intersection(viewport),
+                                None => *rect,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 text_style,
             ),
             PointerTarget::FileOpen(id) | PointerTarget::SeenMedia(id) => (

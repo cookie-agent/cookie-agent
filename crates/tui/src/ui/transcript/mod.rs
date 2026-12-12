@@ -2423,6 +2423,12 @@ impl App {
             .extend(user_regions.iter().filter_map(|region| {
                 user_message_hit(*region, line_at, viewport, self.conversation_scroll.offset)
             }));
+        self.hit_map.links = link_hits(
+            line_at,
+            layout_len,
+            viewport,
+            self.conversation_scroll.offset,
+        );
         let filter = self.tui_config.minimum_event_level.name();
         // No frame: the pane's top row is its header, the session's title
         // on the left and on the right the events filter, behind a loud
@@ -2826,7 +2832,7 @@ impl App {
     }
 
     /// Opens `link`, which shows `name`, in the browser, saying so.
-    fn open_in_browser(&mut self, name: &str, link: &str) {
+    pub(in crate::ui) fn open_in_browser(&mut self, name: &str, link: &str) {
         self.status = match crate::ui::open_link::open(link) {
             Ok(()) => format!("Opened {name} in the browser"),
             Err(error) => format!("The browser did not open ({error}): {link}"),
@@ -3454,6 +3460,126 @@ fn append_item_layout(assembled: &mut TranscriptLayout, item_layout: ItemLayout)
             end_line,
         });
     }
+}
+
+/// A URL the conversation shows: where it opens, and the cells of each row
+/// it takes, one row after another when it wraps.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::ui) struct LinkHit {
+    pub(in crate::ui) url: String,
+    pub(in crate::ui) rects: Vec<Rect>,
+}
+
+/// The URLs the rows in view show ([`find_urls`]): a URL the wrapper cut
+/// at the end of a row goes on with the first word of the next row, past
+/// that row's gutter and indentation.
+///
+/// [`find_urls`]: cookie_agent_client_state::markdown::find_urls
+fn link_hits<'a>(
+    line_at: impl Fn(usize) -> Option<&'a Line<'static>>,
+    lines: usize,
+    viewport: Rect,
+    scroll_offset: usize,
+) -> Vec<LinkHit> {
+    let end = scroll_offset
+        .saturating_add(usize::from(viewport.height))
+        .min(lines);
+    let row_text = |index: usize| {
+        line_at(index).map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        })
+    };
+    let rect = |index: usize, column: usize, columns: usize| {
+        Rect::new(
+            viewport
+                .x
+                .saturating_add(u16::try_from(column).unwrap_or(u16::MAX)),
+            viewport
+                .y
+                .saturating_add(u16::try_from(index - scroll_offset).unwrap_or(u16::MAX)),
+            u16::try_from(columns).unwrap_or(u16::MAX),
+            1,
+        )
+    };
+    let mut links = Vec::new();
+    // A row, and where it starts past a URL the row before went on with.
+    let mut continued = (usize::MAX, 0);
+    for index in scroll_offset..end {
+        let Some(text) = row_text(index) else {
+            break;
+        };
+        let skip = if continued.0 == index { continued.1 } else { 0 };
+        let mut continued_at = (usize::MAX, 0);
+        for range in cookie_agent_client_state::markdown::find_urls(&text) {
+            if range.start < skip {
+                continue;
+            }
+            let column = UnicodeWidthStr::width(&text[..range.start]);
+            let mut url = text[range.clone()].to_owned();
+            let mut rects = vec![rect(
+                index,
+                column,
+                UnicodeWidthStr::width(&text[range.clone()]),
+            )];
+            // A URL that ends its row goes on on the next when the wrapper
+            // cut it there (see `crate::soft_wrap`).
+            let cut = |row: usize| {
+                line_at(row)
+                    .and_then(crate::soft_wrap::row_join)
+                    .is_some_and(|(_, join)| join == crate::soft_wrap::SoftJoin::Direct)
+            };
+            let mut row = index;
+            let mut row_full = text[range.end..].trim_end().is_empty();
+            while row_full && cut(row) && row + 1 < end {
+                let (Some(next), Some(next_line)) = (row_text(row + 1), line_at(row + 1)) else {
+                    break;
+                };
+                let gutter = usize::from(wrap::leading_gutter_columns(next_line));
+                let Some(start) = next
+                    .char_indices()
+                    .scan(0usize, |columns, (at, character)| {
+                        let column = *columns;
+                        *columns += unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
+                        Some((at, column, character))
+                    })
+                    .find(|(_, column, character)| *column >= gutter && !character.is_whitespace())
+                    .map(|(at, _, _)| at)
+                else {
+                    break;
+                };
+                let piece_end = next[start..]
+                    .find(char::is_whitespace)
+                    .map_or(next.len(), |length| start + length);
+                let piece = &next[start..piece_end];
+                if piece.starts_with("http") {
+                    break;
+                }
+                let piece_length =
+                    cookie_agent_client_state::markdown::find_urls(&format!("{url}{piece}"))
+                        .first()
+                        .map_or(0, |found| found.end.saturating_sub(url.len()));
+                if piece_length == 0 {
+                    break;
+                }
+                let piece = &piece[..piece_length.min(piece.len())];
+                url.push_str(piece);
+                row += 1;
+                rects.push(rect(
+                    row,
+                    UnicodeWidthStr::width(&next[..start]),
+                    UnicodeWidthStr::width(piece),
+                ));
+                continued_at = (row, start + piece.len());
+                row_full = next[start + piece.len()..].trim_end().is_empty();
+            }
+            links.push(LinkHit { url, rects });
+        }
+        continued = continued_at;
+    }
+    links
 }
 
 /// Where a file tool's title row shows the path it works on, which links

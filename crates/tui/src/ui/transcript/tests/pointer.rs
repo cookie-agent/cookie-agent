@@ -101,6 +101,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::FileOpen(_) => "file open",
         PointerTarget::SeenMedia(_) => "seen media",
         PointerTarget::TranscriptBlock(_) => "transcript block",
+        PointerTarget::TranscriptLink(_) => "transcript link",
         PointerTarget::TreeExpand(_) => "tree expand",
         PointerTarget::TreeRow(_) => "tree row",
     }
@@ -118,6 +119,7 @@ fn is_transcript(target: PointerTarget) -> bool {
             | PointerTarget::FileOpen(_)
             | PointerTarget::SeenMedia(_)
             | PointerTarget::UserMessage(_)
+            | PointerTarget::TranscriptLink(_)
     )
 }
 
@@ -356,10 +358,12 @@ async fn content_app() -> (App, SessionId, ToolCallId) {
         goal.updated_at = jiff::Timestamp::MAX;
         state.goal = Some(goal);
     }
-    assert!(
-        app.store
-            .apply_event(user_input(session, 1, run, "first question"))
-    );
+    assert!(app.store.apply_event(user_input(
+        session,
+        1,
+        run,
+        "first question, see https://example.com/docs"
+    )));
     assert!(app.store.apply_event(admitted(session, 2, run, "mine")));
     let mut theirs = admitted(session, 3, run, "theirs");
     theirs.origin = Some(
@@ -746,6 +750,7 @@ async fn every_clickable_element_hovers_visibly() {
         "file open",
         "seen media",
         "transcript block",
+        "transcript link",
         "tree expand",
         "tree row",
     ]

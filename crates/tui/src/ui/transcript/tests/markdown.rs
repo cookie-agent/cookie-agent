@@ -470,3 +470,61 @@ fn html_breaks_details_and_footnotes_render_as_meant() {
     );
     assert_eq!(text.matches("[1]").count(), 2, "{text}");
 }
+
+/// The URLs a reply shows are links on screen: one cut where it fills its
+/// row goes on with the next row's first word, wherever that row's text
+/// starts.
+#[test]
+fn urls_on_screen_link_across_wrapped_rows() {
+    let url = "https://example.com/a/very/long/path/that/keeps/going/and/going";
+    let state = assistant_state(vec![AssistantChild::Text {
+        id: 1,
+        version: 0,
+        markdown: MarkdownDocument::new(format!(
+            "See {url}. And http://short.example too.\n\n- in a list {url}\n"
+        ))
+        .finished(),
+    }]);
+    let width = 40;
+    let layout = transcript_layout(&state, None, width);
+    let viewport = Rect::new(0, 0, width, 100);
+    let links = link_hits(
+        |index| layout.lines.get(index),
+        layout.lines.len(),
+        viewport,
+        0,
+    );
+    let urls = links
+        .iter()
+        .map(|link| link.url.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(urls, [url, "http://short.example", url], "{links:#?}");
+    assert!(links[0].rects.len() >= 2, "{links:#?}");
+    assert!(links[2].rects.len() >= 2, "{links:#?}");
+    assert_eq!(links[1].rects.len(), 1);
+    // Each piece covers the text it is on.
+    for link in &links {
+        let covered = link
+            .rects
+            .iter()
+            .map(|rect| {
+                let row = layout.lines[usize::from(rect.y)].to_string();
+                let start = row
+                    .char_indices()
+                    .scan(0usize, |columns, (at, character)| {
+                        let column = *columns;
+                        *columns += unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
+                        Some((at, column))
+                    })
+                    .find(|(_, column)| *column == usize::from(rect.x))
+                    .map(|(at, _)| at)
+                    .unwrap();
+                row[start..]
+                    .chars()
+                    .take(usize::from(rect.width))
+                    .collect::<String>()
+            })
+            .collect::<String>();
+        assert_eq!(covered, link.url);
+    }
+}
