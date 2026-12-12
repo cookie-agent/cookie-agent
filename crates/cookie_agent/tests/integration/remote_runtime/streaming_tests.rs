@@ -7,7 +7,7 @@ fn payload() -> Vec<u8> {
     // Well above the HTTP cutoff and long enough to interrupt well
     // before EOF. A varying suffix makes truncation/repetition observable.
     let mut data = vec![0; 16 * 1024 * 1024];
-    for (i, block) in data.chunks_exact_mut(4096).enumerate() {
+    for (i, block) in data.as_chunks_mut::<4096>().0.iter_mut().enumerate() {
         block[..PAYLOAD_MARKER.len()].copy_from_slice(PAYLOAD_MARKER);
         block[PAYLOAD_MARKER.len()..][..8].copy_from_slice(&(i as u64).to_le_bytes());
     }

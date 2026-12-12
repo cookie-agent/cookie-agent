@@ -63,7 +63,7 @@ mod linux {
             .map_or(3, |s| s.parse::<usize>().unwrap());
         let mut block = [0u8; 65536];
         let mut x = 1u32;
-        for chunk in block.chunks_exact_mut(4) {
+        for chunk in block.as_chunks_mut::<4>().0 {
             x ^= x << 13;
             x ^= x >> 17;
             x ^= x << 5;
@@ -91,11 +91,8 @@ mod linux {
                         if let EventSubscriptionMessage::Event { event } = msg {
                             match &event.payload {
                                 EventPayload::ToolCallStarted { start } => {
-                                    active = Some((
-                                        event.run_id,
-                                        start.tool_call_id.clone(),
-                                        Instant::now(),
-                                    ))
+                                    active =
+                                        Some((event.run_id, start.tool_call_id, Instant::now()))
                                 }
                                 EventPayload::ToolCallTerminated { termination } => {
                                     assert_eq!(

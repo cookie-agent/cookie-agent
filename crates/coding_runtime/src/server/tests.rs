@@ -1108,7 +1108,7 @@ async fn scoped_agent_md_wire_diagnoses_bad_files_and_skips_oversized_ones() {
             .await
             .unwrap_err();
         assert_eq!(error.data_code(), Some(errors::CONTEXT_FAILED.code));
-        assert_eq!(error.data_member("path").as_deref(), Some(path));
+        assert_eq!(error.data_member("path"), Some(path));
     }
     std::fs::write(root.join("app/AGENTS.md"), vec![b'x'; 4100]).unwrap();
     let context = read_instruction_context(&harness, id, &["app/AGENTS.md"])

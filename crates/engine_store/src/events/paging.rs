@@ -77,7 +77,7 @@ impl PageBookmarks {
                     let mut remaining = marks.len();
                     marks.retain(|_| {
                         remaining -= 1;
-                        remaining % 2 == 0
+                        remaining.is_multiple_of(2)
                     });
                     self.spacing = self.spacing.max(FIRST_SPACING).saturating_mul(2);
                 }

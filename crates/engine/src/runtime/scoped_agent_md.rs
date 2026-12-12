@@ -269,16 +269,17 @@ fn legacy_windows_path(path: &str) -> bool {
             .is_some_and(|part| part.eq_ignore_ascii_case("agents"))
 }
 
+/// A runtime's scoped instruction reply, checked: the entries it read and
+/// the ones it skipped, each keyed by the path asked for.
+type CheckedReply = (
+    HashMap<SafeDisplayText, cookie_agent_protocol::AgentMdEntry>,
+    HashMap<SafeDisplayText, AgentMdSkipped>,
+);
+
 fn checked_reply(
     reply: AgentMdContext,
     selected: &[SafeDisplayText],
-) -> Result<
-    (
-        HashMap<SafeDisplayText, cookie_agent_protocol::AgentMdEntry>,
-        HashMap<SafeDisplayText, AgentMdSkipped>,
-    ),
-    ToolError,
-> {
+) -> Result<CheckedReply, ToolError> {
     let invalid = || ToolError::execution("runtime returned invalid scoped instruction results");
     let mut entries = HashMap::new();
     let mut skipped = HashMap::new();
