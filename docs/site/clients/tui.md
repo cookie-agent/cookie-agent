@@ -125,9 +125,13 @@ back from the pending strip, or handed back after it failed to send, returns
 its attachments with its text.
 
 The status line is the right end of the composer's bottom border, so it takes
-no row of its own. A message there, such as an error or why a key did nothing,
-shows for five seconds and dims out; what you can already see happen (a
-cancel, a rename, an answered approval) says nothing there. While the daemon
+no row of its own. A message there, such as why a key did nothing, shows for
+five seconds and dims out; what you can already see happen (a cancel, a
+rename, an answered approval) says nothing there. An error shows in red and
+stays until you press a key or click once it has been on screen for a
+second; hovering a control does not replace it. `/messages` (also `/errors`)
+lists the last hundred status messages with the time each showed, errors in
+red, so a long or vanished one can be read in full. While the daemon
 is unreachable, "daemon disconnected — reconnecting" stays until it is back.
 
 ## Command palette
@@ -175,6 +179,7 @@ Esc in a step returns to the command list with the search intact.
 | `/usage` | Show selected-session and session-tree usage, under the session's ID (and a subagent's handle) |
 | `/copy-id` (also `id`, `uuid`, `session-id`) | Copy the session's ID, which other sessions and the CLI reach it by, to the clipboard (through the terminal, as a selection copies) |
 | `/about` (also `version`, `licenses`, `notices`) | Show this TUI's version and client protocol, cookie's license, and the third-party notices: every crate cookie is built from, with its license and source, and the license texts |
+| `/messages` (also `errors`, `status`, `log`) | Show the last hundred status-line messages, oldest first, with the time each showed and errors in red |
 | `/cancel` | Cancel the active run |
 | `/goal` | Prompt for an objective and set the root session's goal; see [Goal mode](../sessions/goals.md) |
 | `/compact` | Prompt for an optional focus, then compact the selected idle session |

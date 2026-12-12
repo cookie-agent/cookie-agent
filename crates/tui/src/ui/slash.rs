@@ -64,6 +64,8 @@ pub(crate) enum SlashCommand {
     CopyId,
     /// `/about`: versions, cookie's license, and the third-party notices.
     About,
+    /// `/messages`: the recent status-line messages, errors marked.
+    Messages,
     Sessions,
     Project,
     /// The session's ACP agent options.
@@ -375,6 +377,13 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         aliases: &["version", "licenses", "notices"],
         description: "show versions, cookie's license, and third-party notices",
         action: PaletteAction::Run(SlashCommand::About),
+        writes_session: false,
+    },
+    CommandSpec {
+        name: "messages",
+        aliases: &["errors", "status", "log"],
+        description: "show the recent status-line messages, errors included",
+        action: PaletteAction::Run(SlashCommand::Messages),
         writes_session: false,
     },
     CommandSpec {

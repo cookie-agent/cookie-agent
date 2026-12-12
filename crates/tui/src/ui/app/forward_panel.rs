@@ -232,7 +232,7 @@ impl App {
         let text = match edited {
             Ok(text) => text,
             Err(error) => {
-                self.status = format!("The editor failed: {error}");
+                self.show_error(format!("The editor failed: {error}"));
                 return;
             }
         };
@@ -246,7 +246,7 @@ impl App {
         let params = match parse_form(&text) {
             Ok(params) => params,
             Err(error) => {
-                self.status = format!("No forward made: {error}");
+                self.show_error(format!("No forward made: {error}"));
                 return;
             }
         };

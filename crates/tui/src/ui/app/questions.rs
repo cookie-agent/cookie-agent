@@ -670,7 +670,7 @@ impl App {
                     }
                     self.status = "the question is no longer waiting".into();
                 } else {
-                    self.status = format!("answer not sent: {message}");
+                    self.show_error(format!("answer not sent: {message}"));
                     if self.question_panel.question == Some(elicitation_id) {
                         self.question_panel.notice = Some(format!("not sent: {message}"));
                     }

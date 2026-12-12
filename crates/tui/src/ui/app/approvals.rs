@@ -1098,7 +1098,7 @@ impl App {
                     return;
                 }
                 if self.approval_is_exact_pending(&approval) {
-                    self.status = format!("approval response failed: {}", error.message);
+                    self.show_error(format!("approval response failed: {}", error.message));
                     self.approval_panel.notice = Some(format!("not sent: {}", error.message));
                 } else {
                     self.status = format!(

@@ -73,7 +73,7 @@ impl App {
                 self.close_command_palette();
                 self.send_session_rename(session_id, change);
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.show_error(error.to_string()),
         }
     }
 
@@ -89,7 +89,7 @@ impl App {
             Ok(change) => change,
             Err(TitleError::Empty) => SessionRenameChange::Reset,
             Err(error) => {
-                self.status = error.to_string();
+                self.show_error(error.to_string());
                 return false;
             }
         };

@@ -629,7 +629,7 @@ impl App {
                 self.status = format!("editing {}", request.path);
                 self.pending_file_editor = Some(request);
             }
-            Err(error) => self.status = error,
+            Err(error) => self.show_error(error),
         }
     }
 
@@ -643,7 +643,7 @@ impl App {
         let edited = match edited {
             Ok(edited) => edited,
             Err(error) => {
-                self.status = format!("The editor failed: {error}");
+                self.show_error(format!("The editor failed: {error}"));
                 return;
             }
         };
@@ -760,7 +760,7 @@ impl App {
                 return;
             }
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };

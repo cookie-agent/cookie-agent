@@ -48,7 +48,7 @@ impl App {
         let again = self.plugin_panel.refresh.landed();
         match result {
             Ok(plugins) => self.plugin_panel.plugins = Some(plugins),
-            Err(error) => self.status = format!("plugin refresh failed: {error}"),
+            Err(error) => self.show_error(format!("plugin refresh failed: {error}")),
         }
         if again {
             self.poll_plugins();

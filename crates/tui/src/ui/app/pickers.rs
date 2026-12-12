@@ -449,7 +449,7 @@ impl App {
                     }
                 );
             }
-            Err(error) => self.status = format!("skill not switched: {error}"),
+            Err(error) => self.show_error(format!("skill not switched: {error}")),
         }
     }
 
@@ -767,7 +767,7 @@ impl App {
                 true
             }
             Err(error) => {
-                self.status = format!("list skills failed: {error}");
+                self.show_error(format!("list skills failed: {error}"));
                 false
             }
         }

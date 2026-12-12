@@ -194,13 +194,13 @@ impl App {
                         capability,
                         workspace,
                     )) => self.attach_runtime_choice(runtime_id, capability, workspace),
-                    Err(error) => self.status = error,
+                    Err(error) => self.show_error(error),
                 },
                 KeyCode::Enter => match self.runtime_panel.attach_request() {
                     Ok((runtime_id, capability, workspace)) => {
                         self.attach_runtime_choice(runtime_id, capability, workspace);
                     }
-                    Err(error) => self.status = error,
+                    Err(error) => self.show_error(error),
                 },
                 // The workspace field's folder picker.
                 KeyCode::Char('o')
@@ -218,7 +218,7 @@ impl App {
                         if self.runtime_browses(&runtime) {
                             self.open_workspace_picker(runtime, &field);
                         } else {
-                            self.status = format!("{runtime} cannot list its folders.");
+                            self.show_error(format!("{runtime} cannot list its folders."));
                         }
                     }
                 }
@@ -250,7 +250,7 @@ impl App {
             }
             KeyCode::Char('a') => {
                 if let Err(error) = self.runtime_panel.begin_attach() {
-                    self.status = error;
+                    self.show_error(error);
                 }
             }
             KeyCode::Char('d') if self.new_session_draft.is_some() => {
@@ -299,7 +299,7 @@ impl App {
                         Ok((runtime_id, capability, workspace)) => {
                             self.dispatch_runtime_reconnect(runtime_id, capability, workspace);
                         }
-                        Err(error) => self.status = error,
+                        Err(error) => self.show_error(error),
                     }
                 }
             }
@@ -621,10 +621,14 @@ impl App {
                 return;
             }
         }
-        if let Err(error) = &result {
-            self.status = format!("runtime `{runtime_id}` cannot start: {error}");
-        }
+        let failure = result
+            .as_ref()
+            .err()
+            .map(|error| format!("runtime `{runtime_id}` cannot start: {error}"));
         entries[index].opened = Some(result);
+        if let Some(failure) = failure {
+            self.show_error(failure);
+        }
     }
 
     /// The selected session's attachments with their instances, or the
@@ -661,7 +665,7 @@ impl App {
         let (name, definition) = match form.definition() {
             Ok(value) => value,
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 self.mcp_panel.form = Some(form);
                 return;
             }
@@ -1230,6 +1234,7 @@ impl App {
     }
 
     pub(in crate::ui) async fn handle_key(&mut self, key: KeyEvent) {
+        self.dismiss_error_status_at(Instant::now());
         self.handle_key_inner(key).await;
         // A panel the onboarding panel handed over to may just have closed.
         self.resume_onboarding();
@@ -1493,6 +1498,7 @@ impl App {
     /// presses until motion decides click-or-drag; every other press is an
     /// immediate click, preserving scrollbar capture and panel behavior.
     pub(super) async fn handle_press(&mut self, column: u16, row: u16) {
+        self.dismiss_error_status_at(Instant::now());
         self.selection = None;
         self.pending_press = None;
         self.drag_autoscroll = None;

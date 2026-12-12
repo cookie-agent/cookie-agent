@@ -1185,7 +1185,12 @@ impl App {
             },
             SlashCommand::About => {
                 self.modal = Modal::About;
-                self.about_panel.scroll = 0;
+                self.about_panel.show_about();
+            }
+            SlashCommand::Messages => {
+                self.modal = Modal::About;
+                self.about_panel
+                    .show_messages(self.status_log.iter().cloned().collect());
             }
             SlashCommand::Sessions => {
                 self.modal = Modal::Sessions;
@@ -1258,7 +1263,7 @@ impl App {
                     .await;
             }
             Ok(_) => self.status = "skill is not user-invocable".into(),
-            Err(error) => self.status = format!("load skill failed: {error}"),
+            Err(error) => self.show_error(format!("load skill failed: {error}")),
         }
     }
 

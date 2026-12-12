@@ -316,7 +316,7 @@ impl App {
     /// does not parse as a file when `force_file`, else asking first.
     async fn attach_file_as(&mut self, path: &str, force_file: bool) {
         let Some(path) = expand_home(path.trim()) else {
-            self.status = "cannot expand ~ without HOME".into();
+            self.show_error("cannot expand ~ without HOME");
             return;
         };
         let shown = path.display().to_string();
@@ -331,7 +331,7 @@ impl App {
                 return;
             }
             Err(error) => {
-                self.status = format!("cannot attach {shown}: {error}");
+                self.show_error(format!("cannot attach {shown}: {error}"));
                 return;
             }
         };
@@ -460,7 +460,7 @@ impl App {
             }
             Err(AttachError::Failed(error)) => {
                 self.session_errors.record(&error);
-                self.status = error;
+                self.show_error(error);
             }
         }
     }

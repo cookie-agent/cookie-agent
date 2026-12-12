@@ -467,7 +467,7 @@ impl App {
                 }
                 self.status = format!("Agent option {label}");
             }
-            Err(error) => self.status = format!("setting {label} failed: {error}"),
+            Err(error) => self.show_error(format!("setting {label} failed: {error}")),
         }
     }
 }

@@ -109,7 +109,7 @@ impl App {
         let again = self.config_panel.refresh.landed();
         match result {
             Ok(config) => self.config_panel.config = Some(config),
-            Err(error) => self.status = format!("configuration unavailable: {error}"),
+            Err(error) => self.show_error(format!("configuration unavailable: {error}")),
         }
         if again {
             self.poll_config();
@@ -149,7 +149,7 @@ impl App {
         let text = match edited {
             Ok(text) => text,
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };

@@ -1143,6 +1143,12 @@ pub struct App {
     pub(super) status: String,
     /// The status message on show and when it first showed.
     status_shown: Option<(String, Instant)>,
+    /// The text of [`Self::status`] when it was set as an error
+    /// ([`App::show_error`]): it is an error while the two match, so a later
+    /// plain assignment is a notice again.
+    status_error: Option<String>,
+    /// The status messages shown so far, newest last, for `/messages`.
+    status_log: VecDeque<crate::ui::management::LoggedMessage>,
     session_errors: SessionErrorSummary,
     pub(super) should_quit: bool,
     /// Active mouse text selection (conversation or composer); cleared by
@@ -2049,6 +2055,8 @@ impl App {
             modal: Modal::None,
             status: String::new(),
             status_shown: None,
+            status_error: None,
+            status_log: VecDeque::new(),
             session_errors: SessionErrorSummary::default(),
             should_quit: false,
             selection: None,
@@ -2222,7 +2230,7 @@ impl App {
                 self.read_only_sessions.insert(session_id);
                 self.session_errors.record(&error);
                 if self.selected == Some(session_id) {
-                    self.status = error;
+                    self.show_error(error);
                     self.subscribe_session(session_id, SubscribeIntent::Follow);
                 }
             }
@@ -2305,7 +2313,7 @@ impl App {
             Err(error) => {
                 // Preserve the draft so the user can retry after a transient
                 // create failure.
-                self.status = error.to_string();
+                self.show_error(error.to_string());
                 false
             }
         }
@@ -2757,7 +2765,7 @@ async fn event_loop(
                     }
                 }
                 Err(error) => {
-                    app.status = error.to_string();
+                    app.show_error(error.to_string());
                     render.mark_immediate();
                 }
             },

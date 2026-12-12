@@ -753,7 +753,7 @@ impl App {
         match result {
             Ok(path) if self.modal == Modal::Files => self.list_files_at(path),
             Ok(_) => {}
-            Err(error) => self.status = format!("No folder made: {error}"),
+            Err(error) => self.show_error(format!("No folder made: {error}")),
         }
     }
 

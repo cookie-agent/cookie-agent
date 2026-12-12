@@ -634,7 +634,7 @@ impl App {
         let text = match edited {
             Ok(text) => text,
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };
@@ -668,7 +668,7 @@ impl App {
     }
 
     fn refuse_webhook_form(&mut self, request: WebhookEditRequest, message: String) {
-        self.status = format!("Not saved: {message}");
+        self.show_error(format!("Not saved: {message}"));
         self.webhook_panel.pending = Some((request, message));
     }
 
@@ -806,7 +806,7 @@ impl App {
                     self.webhook_panel.secret = secret;
                 }
             }
-            Err(error) => self.status = error,
+            Err(error) => self.show_error(error),
         }
         self.poll_webhooks();
     }

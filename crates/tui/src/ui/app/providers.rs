@@ -489,7 +489,7 @@ impl App {
         let Some(catalog_revision) = self.catalog_view_revision.clone() else {
             let error = "Catalog revision is unavailable.".to_owned();
             form.error = Some(error.clone());
-            self.status = error;
+            self.show_error(error);
             return;
         };
         let setup_values = match form.setup_values() {
@@ -497,7 +497,7 @@ impl App {
             Err(error) => {
                 let error = format!("Invalid public setup: {error}");
                 form.error = Some(error.clone());
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };
@@ -506,7 +506,7 @@ impl App {
             Err(error) => {
                 let error = format!("Invalid credentials: {error}");
                 form.error = Some(error.clone());
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };
@@ -590,7 +590,7 @@ impl App {
             return;
         };
         let Some(snapshot) = self.runtime.snapshot() else {
-            self.status = "Runtime snapshot unavailable; retry before disconnecting.".into();
+            self.show_error("Runtime snapshot unavailable; retry before disconnecting.");
             return;
         };
         let baseline = Some(snapshot.revision.clone());

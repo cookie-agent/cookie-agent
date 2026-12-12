@@ -417,7 +417,7 @@ impl App {
             }
             Err(error) => {
                 self.close_goal_detail();
-                self.status = format!("could not read the message: {error}");
+                self.show_error(format!("could not read the message: {error}"));
             }
         }
     }

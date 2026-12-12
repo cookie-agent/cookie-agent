@@ -308,7 +308,7 @@ impl App {
         let read = match result {
             Ok(read) => read,
             Err(error) => {
-                self.status = format!("{url} could not be read: {error}");
+                self.show_error(format!("{url} could not be read: {error}"));
                 return;
             }
         };
@@ -358,7 +358,7 @@ impl App {
         let text = match edited {
             Ok(text) => text,
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };
@@ -403,15 +403,18 @@ impl App {
                     saved_status(&request.url, request.revision.is_none(), notice.as_deref());
             }
             MemoryWriteOutcome::Invalid(message) => {
-                self.status = format!("Not saved: {message}");
+                self.show_error(format!("Not saved: {message}"));
                 self.memory_panel.pending = Some(PendingEdit::Invalid { request, message });
             }
             MemoryWriteOutcome::Changed => {
-                self.status = format!("Not saved: {} changed since it was opened.", request.url);
+                self.show_error(format!(
+                    "Not saved: {} changed since it was opened.",
+                    request.url
+                ));
                 self.memory_panel.pending = Some(PendingEdit::Changed { request });
             }
             MemoryWriteOutcome::Failed(error) => {
-                self.status = format!("{} was not saved: {error}", request.url);
+                self.show_error(format!("{} was not saved: {error}", request.url));
             }
         }
         self.poll_memory();

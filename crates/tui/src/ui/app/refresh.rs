@@ -149,7 +149,7 @@ impl App {
                     .collect();
                 self.note_sessions_changed();
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.show_error(error.to_string()),
         }
     }
 
@@ -171,7 +171,7 @@ impl App {
                 self.note_sessions_changed();
                 self.session_search_changed();
             }
-            Err(error) => self.status = error.to_string(),
+            Err(error) => self.show_error(error.to_string()),
         }
     }
 
@@ -515,14 +515,14 @@ impl App {
         match update {
             RpcUpdate::Status(status) => {
                 self.session_errors.record(&status);
-                self.status = status;
+                self.show_error(status);
             }
             RpcUpdate::Failure { status, detail } => {
                 self.session_errors.record(&status);
                 if let (Some(detail), Some(session_id)) = (detail, self.selected) {
                     self.store.push_error_details(session_id, &status, &detail);
                 }
-                self.status = status;
+                self.show_error(status);
             }
             RpcUpdate::Notice(status) => self.status = status,
             RpcUpdate::ReconnectFailed(error) => {
@@ -553,7 +553,7 @@ impl App {
                             self.install_runtime_projection(*snapshot);
                         }
                     }
-                    Err(error) => self.status = format!("runtime refresh failed: {error}"),
+                    Err(error) => self.show_error(format!("runtime refresh failed: {error}")),
                 }
                 if again {
                     self.request_runtime_resync();
@@ -657,7 +657,9 @@ impl App {
             } => {
                 if self.selected == Some(session_id) {
                     self.restore_composer(vec![input]);
-                    self.status = format!("message not sent ({error}); restored to the composer");
+                    self.show_error(format!(
+                        "message not sent ({error}); restored to the composer"
+                    ));
                 } else {
                     self.store.park_voided_input(session_id, input);
                     self.status =
@@ -764,7 +766,7 @@ impl App {
                 self.tree_refresh_in_flight = None;
                 if self.tree_root == Some(session_id) && self.selection_generation == generation {
                     self.resolve_unread_sort_hold(None);
-                    self.status = error;
+                    self.show_error(error);
                 }
                 self.refresh_pending_tree();
             }
@@ -803,7 +805,7 @@ impl App {
                         self.apply_approval_list(root_session_id, result);
                         self.reconcile_pending_approval();
                     }
-                    Err(error) => self.status = format!("approval list refresh failed: {error}"),
+                    Err(error) => self.show_error(format!("approval list refresh failed: {error}")),
                 }
             }
             RpcUpdate::ApprovalList { .. } => {}
@@ -827,7 +829,7 @@ impl App {
                 }
                 if let Err(error) = result {
                     self.permission_modes.remove(&session_id);
-                    self.status = format!("permission mode update failed: {error}");
+                    self.show_error(format!("permission mode update failed: {error}"));
                     self.refresh_permission_mode_for_session(session_id);
                 }
             }
@@ -844,7 +846,7 @@ impl App {
                         self.permission_modes.insert(session_id, mode);
                     }
                     Ok(None) => {}
-                    Err(error) => self.status = format!("permission mode load failed: {error}"),
+                    Err(error) => self.show_error(format!("permission mode load failed: {error}")),
                 }
             }
             RpcUpdate::McpRefreshed { result } => {
@@ -853,7 +855,7 @@ impl App {
                     Ok(servers) => {
                         self.mcp_panel.install(servers.servers);
                     }
-                    Err(error) => self.status = format!("MCP refresh failed: {error}"),
+                    Err(error) => self.show_error(format!("MCP refresh failed: {error}")),
                 }
                 if again {
                     self.poll_mcp();
@@ -953,13 +955,13 @@ impl App {
                     );
                     self.runtime_panel.install(listing);
                 }
-                Err(error) => self.status = format!("runtime refresh failed: {error}"),
+                Err(error) => self.show_error(format!("runtime refresh failed: {error}")),
             },
             RpcUpdate::RuntimeMcpRefreshed { result } => {
                 let again = self.runtime_panel.refresh.landed();
                 match result {
                     Ok(listing) => self.runtime_panel.install_mcp_servers(listing.servers),
-                    Err(error) => self.status = format!("MCP refresh failed: {error}"),
+                    Err(error) => self.show_error(format!("MCP refresh failed: {error}")),
                 }
                 if again {
                     self.poll_runtime_listing();
@@ -1004,7 +1006,7 @@ impl App {
                     self.status = "MCP server state updated.".into();
                     self.poll_mcp();
                 }
-                Err(error) => self.status = format!("MCP update failed: {error}"),
+                Err(error) => self.show_error(format!("MCP update failed: {error}")),
             },
             RpcUpdate::ProviderAuthBegan {
                 provider_id,
@@ -1026,7 +1028,7 @@ impl App {
                     Err(error) => {
                         sign_in.listener = None;
                         sign_in.error = Some(error.clone());
-                        self.status = format!("Sign-in failed: {error}");
+                        self.show_error(format!("Sign-in failed: {error}"));
                     }
                 }
             }
@@ -1055,7 +1057,7 @@ impl App {
                         if let Some(sign_in) = self.provider_sign_in.as_mut().filter(|_| current) {
                             sign_in.error = Some(error.clone());
                         }
-                        self.status = format!("Sign-in failed: {error}");
+                        self.show_error(format!("Sign-in failed: {error}"));
                     }
                 }
             }
@@ -1069,7 +1071,7 @@ impl App {
                 }
                 Err(error) => {
                     self.mcp_panel.auth_listener = None;
-                    self.status = format!("MCP authentication failed: {error}");
+                    self.show_error(format!("MCP authentication failed: {error}"));
                 }
             },
             RpcUpdate::McpAuthCompleted { server, result } => {
@@ -1085,7 +1087,7 @@ impl App {
                         }
                         self.status = format!("MCP server `{server}` authorized; connecting.");
                     }
-                    Err(error) => self.status = format!("MCP authentication failed: {error}"),
+                    Err(error) => self.show_error(format!("MCP authentication failed: {error}")),
                 }
                 self.poll_mcp();
             }
@@ -1104,7 +1106,7 @@ impl App {
                 }
                 Err(error) => {
                     self.mcp_panel.clear_auth();
-                    self.status = format!("MCP authentication cancel failed: {error}");
+                    self.show_error(format!("MCP authentication cancel failed: {error}"));
                     self.poll_mcp();
                 }
             },
@@ -1147,7 +1149,7 @@ impl App {
                             self.load_skills_for_session(session_id);
                         }
                     }
-                    Err(error) => self.status = format!("permission update failed: {error}"),
+                    Err(error) => self.show_error(format!("permission update failed: {error}")),
                 }
             }
             RpcUpdate::SessionToolsLoaded { session_id, result } => {
@@ -1160,7 +1162,7 @@ impl App {
                         self.clamp_group_focus();
                     }
                     // A daemon without tool groups leaves the panel as it was.
-                    Err(error) => self.status = format!("tool groups: {error}"),
+                    Err(error) => self.show_error(format!("tool groups: {error}")),
                 }
             }
             RpcUpdate::SkillsLoaded {
@@ -1175,7 +1177,7 @@ impl App {
                 }
                 match result {
                     Ok(result) => self.skills = result.skills,
-                    Err(error) => self.status = format!("skill discovery failed: {error}"),
+                    Err(error) => self.show_error(format!("skill discovery failed: {error}")),
                 }
             }
             RpcUpdate::UsageLoaded {
@@ -1191,7 +1193,7 @@ impl App {
                 if self.selected == session_id {
                     match session {
                         Ok(result) => self.usage_panel.session = result,
-                        Err(error) => self.status = format!("session usage failed: {error}"),
+                        Err(error) => self.show_error(format!("session usage failed: {error}")),
                     }
                     match tree {
                         Ok(result) => self.usage_panel.tree = result,
@@ -1202,7 +1204,9 @@ impl App {
                         {
                             self.usage_panel.tree_corrupt = true;
                         }
-                        Err(error) => self.status = format!("session tree usage failed: {error}"),
+                        Err(error) => {
+                            self.show_error(format!("session tree usage failed: {error}"))
+                        }
                     }
                 }
             }
@@ -1288,7 +1292,7 @@ impl App {
                 {
                     form.error = Some(error.clone());
                     self.modal = Modal::ConnectError;
-                    self.status = format!("Provider {} failed: {error}", action_name(action));
+                    self.show_error(format!("Provider {} failed: {error}", action_name(action)));
                 } else {
                     self.status = format!(
                         "Provider {} failed: {error}. Enter the row to retry.",
@@ -1379,7 +1383,7 @@ impl App {
                 }
                 Ok(Err(error)) => {
                     self.resolve_unread_sort_hold(None);
-                    self.status = error.to_string();
+                    self.show_error(error.to_string());
                 }
                 Err(_) => {
                     self.resolve_unread_sort_hold(None);
@@ -1428,7 +1432,7 @@ impl App {
     /// is drawn.
     async fn reduce_delivery(&mut self, delivery: ClientDelivery) -> bool {
         if let ClientDelivery::Disconnected { error } = &delivery {
-            self.status = format!("connection failed: {error}");
+            self.show_error(format!("connection failed: {error}"));
             self.reset_subscriptions();
         }
         if let ClientDelivery::SessionsChanged(change) = &delivery {

@@ -399,6 +399,10 @@ impl App {
             return false;
         }
         self.hover = next;
+        // A hover label never covers an error the user has not acted on.
+        if self.status_is_error() {
+            return true;
+        }
         match next {
             Some(PointerTarget::GoalAction(action)) => {
                 self.status = format!("Goal: {}", goal::goal_action_label(action));

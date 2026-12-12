@@ -39,7 +39,7 @@ impl App {
                 KeyCode::Esc => self.runtime_panel.machine_form = None,
                 KeyCode::Enter => match self.runtime_panel.submit_machine_form() {
                     Ok(request) => self.dispatch_machine_request(request),
-                    Err(error) => self.status = error,
+                    Err(error) => self.show_error(error),
                 },
                 _ => edit_plain_input(&mut form.input, key),
             }
@@ -71,7 +71,7 @@ impl App {
             };
             match connection_request(self.runtime_panel.runtimes(), &runtime, action) {
                 Ok(()) => self.dispatch_runtime_connection(runtime, action),
-                Err(error) => self.status = error,
+                Err(error) => self.show_error(error),
             }
             return;
         }
@@ -98,7 +98,7 @@ impl App {
         match self.runtime_panel.begin_machine_action(action) {
             Ok(Some(request)) => self.dispatch_machine_request(request),
             Ok(None) => {}
-            Err(error) => self.status = error,
+            Err(error) => self.show_error(error),
         }
     }
 
@@ -207,7 +207,7 @@ impl App {
                 self.runtime_panel.machine_reads.supersede();
                 self.runtime_panel.install_machines(Ok(machines));
             }
-            Err(error) => self.status = error,
+            Err(error) => self.show_error(error),
         }
         self.poll_runtimes();
     }
@@ -236,7 +236,7 @@ impl App {
                                 view.form = None;
                             }
                         }
-                        Err(error) => self.status = error,
+                        Err(error) => self.show_error(error),
                     }
                 }
                 _ => {
@@ -274,7 +274,7 @@ impl App {
                     if let Err(error) =
                         self.submit_runtime_agent(runtime, &fields, Some(declaration.agent))
                     {
-                        self.status = error;
+                        self.show_error(error);
                     }
                 }
             }
@@ -405,7 +405,7 @@ impl App {
         status: Option<String>,
     ) {
         match (&result, status) {
-            (Err(error), Some(_)) => self.status = format!("ACP agent change failed: {error}"),
+            (Err(error), Some(_)) => self.show_error(format!("ACP agent change failed: {error}")),
             (Ok(_), Some(status)) => self.status = status,
             (_, None) => {}
         }
@@ -446,7 +446,7 @@ impl App {
         let config = match result {
             Ok(config) => config,
             Err(error) => {
-                self.status = format!("configuration unavailable: {error}");
+                self.show_error(format!("configuration unavailable: {error}"));
                 return;
             }
         };

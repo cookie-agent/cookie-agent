@@ -696,7 +696,7 @@ impl App {
         let text = match edited {
             Ok(text) => text,
             Err(error) => {
-                self.status = error;
+                self.show_error(error);
                 return;
             }
         };
@@ -732,7 +732,7 @@ impl App {
     }
 
     fn refuse_cron_form(&mut self, request: CronEditRequest, message: String) {
-        self.status = format!("Not saved: {message}");
+        self.show_error(format!("Not saved: {message}"));
         self.cron_panel.pending = Some((request, message));
     }
 

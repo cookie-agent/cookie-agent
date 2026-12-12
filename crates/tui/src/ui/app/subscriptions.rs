@@ -111,7 +111,7 @@ impl App {
         if current && let SubscriptionOutcome::Failed(error) = &outcome {
             self.session_errors.record(error);
             if self.selected == Some(session_id) {
-                self.status = error.clone();
+                self.show_error(error.clone());
             }
         }
         let owned = self.owned_sessions.contains(&session_id);

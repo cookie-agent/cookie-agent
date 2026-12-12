@@ -331,7 +331,7 @@ impl App {
                     self.fetch_agent_document_for_editor(path);
                 }
             }
-            Err(error) => self.status = error,
+            Err(error) => self.show_error(error),
         }
         if self.modal == Modal::AgentDocuments {
             self.poll_agent_documents();

@@ -391,10 +391,23 @@ impl UsagePanel {
 /// `scripts/third-party-notices.py`.
 const THIRD_PARTY_NOTICES: &str = include_str!("../../../../THIRD-PARTY-NOTICES.txt");
 
+/// A status message kept for `/messages`: when it showed, what it said,
+/// and whether it was an error.
+#[derive(Clone, Debug)]
+pub(super) struct LoggedMessage {
+    pub(super) at: String,
+    pub(super) text: String,
+    pub(super) error: bool,
+}
+
 /// `/about`: this TUI's version and protocol, cookie's license, and the
-/// third-party notices, scrolled like the usage view.
+/// third-party notices, scrolled like the usage view. `/messages` shows the
+/// recent status messages in the same scrolling page.
 #[derive(Default)]
 pub(super) struct AboutPanel {
+    /// The status messages `/messages` opened the page on, oldest first;
+    /// `None` shows the about page.
+    messages: Option<Vec<LoggedMessage>>,
     pub(super) scroll: u16,
     max_scroll: u16,
     page_size: u16,
@@ -419,9 +432,32 @@ impl AboutPanel {
         self.scroll_down(self.page_size.max(1));
     }
 
+    /// Shows the about page from its top.
+    pub(super) fn show_about(&mut self) {
+        self.messages = None;
+        self.wrapped = None;
+        self.scroll = 0;
+    }
+
+    /// Shows `messages`, oldest first, scrolled to the newest.
+    pub(super) fn show_messages(&mut self, messages: Vec<LoggedMessage>) {
+        self.messages = Some(messages);
+        self.wrapped = None;
+        self.scroll = u16::MAX;
+    }
+
+    #[cfg(test)]
+    pub(super) fn shown_messages(&self) -> Option<&[LoggedMessage]> {
+        self.messages.as_deref()
+    }
+
     fn lines(&mut self, width: usize, theme: &Theme) -> &[Line<'static>] {
         if self.wrapped.as_ref().is_none_or(|(at, _)| *at != width) {
-            self.wrapped = Some((width, about_lines(width, theme)));
+            let lines = match &self.messages {
+                Some(messages) => message_lines(messages, width, theme),
+                None => about_lines(width, theme),
+            };
+            self.wrapped = Some((width, lines));
         }
         self.wrapped
             .as_ref()
@@ -469,12 +505,52 @@ fn about_lines(width: usize, theme: &Theme) -> Vec<Line<'static>> {
     lines
 }
 
+fn message_lines(messages: &[LoggedMessage], width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    if messages.is_empty() {
+        return vec![Line::from(Span::styled(
+            "No status messages yet.",
+            theme.muted(),
+        ))];
+    }
+    let mut lines = Vec::new();
+    for message in messages {
+        let style = if message.error {
+            theme.error()
+        } else {
+            theme.body()
+        };
+        let stamp = format!("{}  ", message.at);
+        let indent = unicode_width::UnicodeWidthStr::width(stamp.as_str());
+        let rows = crate::markdown::wrap_code_spans(
+            vec![Span::styled(message.text.clone(), style)],
+            width.saturating_sub(indent).max(1),
+            width.saturating_sub(indent).max(1),
+        );
+        for (index, row) in rows.into_iter().enumerate() {
+            let lead = if index == 0 {
+                Span::styled(stamp.clone(), theme.muted())
+            } else {
+                Span::raw(" ".repeat(indent))
+            };
+            let mut spans = vec![lead];
+            spans.extend(row);
+            lines.push(Line::from(spans));
+        }
+    }
+    lines
+}
+
 pub(super) fn render_about(frame: &mut Frame, area: Rect, panel: &mut AboutPanel, theme: &Theme) {
     paint_panel(frame, area, theme);
+    let title = if panel.messages.is_some() {
+        "Messages"
+    } else {
+        "About"
+    };
     let block = crate::ui::panel_block()
         .border_style(theme.panel_border())
         .title(crate::ui::panel_title(Line::from(Span::styled(
-            "About",
+            title,
             theme.heading(),
         ))))
         .title_bottom(crate::ui::panel_title(
