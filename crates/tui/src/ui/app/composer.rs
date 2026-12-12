@@ -215,7 +215,7 @@ impl App {
             return;
         }
         if self.modal == Modal::Sessions {
-            let sanitized = text.replace(['\r', '\n'], "");
+            let sanitized = single_line_paste(text);
             self.session_search.focus_input();
             self.session_search.input_mut().insert_text(&sanitized);
             self.session_search_changed();
@@ -227,21 +227,21 @@ impl App {
             return;
         }
         if self.modal == Modal::ConnectProviders {
-            let sanitized = text.replace(['\r', '\n'], "");
+            let sanitized = single_line_paste(text);
             self.provider_search.focus_input();
             self.provider_search.input_mut().insert_text(&sanitized);
             self.provider_search_changed();
             return;
         }
         if self.modal == Modal::Models {
-            let sanitized = text.replace(['\r', '\n'], "");
+            let sanitized = single_line_paste(text);
             self.model_search.focus_input();
             self.model_search.input_mut().insert_text(&sanitized);
             self.model_search_changed();
             return;
         }
         if self.modal == Modal::Agents {
-            let sanitized = text.replace(['\r', '\n'], "");
+            let sanitized = single_line_paste(text);
             self.agent_search.focus_input();
             self.agent_search.input_mut().insert_text(&sanitized);
             self.agent_search_changed();
@@ -283,14 +283,13 @@ impl App {
                 .as_mut()
                 .and_then(McpForm::focused_input)
             {
-                input.insert_text(&text.replace(['\r', '\n'], ""));
+                input.insert_text(&single_line_paste(text));
             }
             return;
         }
         if self.modal == Modal::Runtimes {
             if let Some(form) = &mut self.runtime_panel.form {
-                form.input_mut()
-                    .insert_text(&text.replace(['\r', '\n'], ""));
+                form.input_mut().insert_text(&single_line_paste(text));
                 self.runtime_panel.clamp_choice();
             }
             return;
@@ -299,7 +298,7 @@ impl App {
             if let Some(form) = &mut self.permission_panel.form
                 && form.focus == PermissionFormFocus::Pattern
             {
-                form.pattern.insert_text(&text.replace(['\r', '\n'], ""));
+                form.pattern.insert_text(&single_line_paste(text));
             }
             return;
         }
@@ -1307,4 +1306,15 @@ fn short_client_label(origin: &cookie_agent_protocol::EventOrigin) -> String {
         Some((kind, instance)) if instance.len() > 6 => format!("{kind}-{}", &instance[..6]),
         _ => slug.to_owned(),
     }
+}
+
+/// A paste into a one-line field: its line breaks become spaces, as they
+/// would in a browser's text input, and the ends are trimmed, so `foo\nbar`
+/// searches for `foo bar` rather than `foobar`. Credential fields keep
+/// dropping line breaks instead: a key never holds a space.
+pub(super) fn single_line_paste(text: &str) -> String {
+    text.replace("\r\n", " ")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .to_owned()
 }

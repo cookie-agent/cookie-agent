@@ -903,3 +903,18 @@ async fn ctrl_z_asks_the_event_loop_to_suspend_and_types_nothing() {
     assert!(!app.pending_suspend);
     assert_eq!(app.input.as_str(), "draftz");
 }
+
+#[tokio::test]
+async fn pastes_into_picker_searches_keep_a_space_between_lines() {
+    let mut app = test_app().await;
+    for modal in [Modal::Sessions, Modal::Models, Modal::Agents] {
+        app.modal = modal;
+        app.handle_paste(" foo\r\nbar\n");
+        let query = match modal {
+            Modal::Sessions => app.session_search.query(),
+            Modal::Models => app.model_search.query(),
+            _ => app.agent_search.query(),
+        };
+        assert_eq!(query, "foo bar", "{modal:?}");
+    }
+}
