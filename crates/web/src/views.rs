@@ -2589,6 +2589,31 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             .unwrap_or_default()
     });
     let row_slots = Slots::new();
+    // Opening a long session draws its last rows first and its older ones
+    // a few at a time after, so the page answers at once: the session, and
+    // how many of its first rows still wait.
+    let held = RwSignal::new((None::<SessionId>, 0usize));
+    Effect::new(move |_| {
+        let selected = workspace.selected.get();
+        let count = rows.with(|rows| rows.order.len());
+        // No rows: whatever shows next opens anew, the same session too
+        // (the new session's page shows none).
+        if count == 0 {
+            if held.with_untracked(|held| held.0.is_some()) {
+                held.set((None, 0));
+            }
+            return;
+        }
+        // Its rows came: once per opening.
+        if held.with_untracked(|held| held.0) == selected {
+            return;
+        }
+        let waiting = count.saturating_sub(FIRST_ROWS);
+        held.set((selected, waiting));
+        if waiting > 0 {
+            draw_held_rows(held, rows, workspace);
+        }
+    });
     Effect::new(move |_| {
         rows.with(|rows| {
             row_slots.update(
@@ -3265,7 +3290,15 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 </div>
                 <div node_ref=content class="mx-auto flex max-w-[45rem] flex-col gap-3">
                     <For
-                        each=move || rows.with(|rows| rows.order.to_vec())
+                        each=move || {
+                            let selected = workspace.selected.get();
+                            let (session, waiting) = held.get();
+                            rows.with(|rows| {
+                                let most = rows.order.len().saturating_sub(FIRST_ROWS);
+                                let skipped = if session == selected { waiting.min(most) } else { most };
+                                rows.order[skipped..].to_vec()
+                            })
+                        }
                         key=|id| *id
                         children=move |id| {
                             let row = row_slots.slot(id, || {
@@ -3510,6 +3543,58 @@ fn reveal_work_row(
     if above < 0.0 {
         scroller.set_scroll_top(scroller.scroll_top() + above.floor() as i32);
     }
+}
+
+/// How many of a session's last rows draw at once as it opens: a screen or
+/// two of them.
+const FIRST_ROWS: usize = 30;
+
+/// How many more of its older rows draw at a time after.
+const MORE_ROWS: usize = 25;
+
+/// Draws [`MORE_ROWS`] more of the rows `held` keeps back, then fills in
+/// what they hold, as rows that changed are, and goes on in a later task
+/// until all are drawn, unless another session opened meanwhile.
+fn draw_held_rows(
+    held: RwSignal<(Option<SessionId>, usize)>,
+    rows: Memo<Rows>,
+    workspace: Workspace,
+) {
+    set_timeout(
+        move || {
+            let Some((session, waiting)) = held.try_get_untracked() else {
+                return;
+            };
+            if waiting == 0 || session != workspace.selected.get_untracked() {
+                return;
+            }
+            let next = waiting.saturating_sub(MORE_ROWS);
+            held.set((session, next));
+            let fill_in = rows.with_untracked(|rows| {
+                let first = rows.order.len().saturating_sub(FIRST_ROWS);
+                let drawn = Rows {
+                    order: rows.order[next.min(first)..waiting.min(first)].into(),
+                    html: Arc::clone(&rows.html),
+                };
+                to_fill_in(&Rows::default(), &drawn)
+            });
+            // Once they are on the page.
+            request_animation_frame(move || {
+                let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+                    return;
+                };
+                for id in fill_in {
+                    if let Some(row) = document.get_element_by_id(&id)
+                        && !crate::near_view::watch(&row)
+                    {
+                        fill_row(&row, workspace);
+                    }
+                }
+            });
+            draw_held_rows(held, rows, workspace);
+        },
+        Duration::ZERO,
+    );
 }
 
 /// Values by ID, each in a signal of its own, for the transcript's rows and

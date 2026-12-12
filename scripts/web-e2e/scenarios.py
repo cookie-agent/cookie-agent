@@ -1111,6 +1111,52 @@ def streaming_text(browser):
     idle(browser, "the paragraph's end", text="Done with the paragraph.")
 
 
+# Clicks the session row arguments[0] and answers how many transcript rows
+# each of the next frames showed, for two seconds.
+ROWS_PER_FRAME = """
+const done = arguments[arguments.length - 1];
+const counts = [];
+const start = performance.now();
+document.querySelector(arguments[0]).click();
+const frame = () => {
+  counts.push(document.querySelectorAll('#transcript .transcript-item').length);
+  if (performance.now() - start < 2000) requestAnimationFrame(frame); else done(counts);
+};
+requestAnimationFrame(frame);
+"""
+
+
+def long_opening(browser):
+    """Opening a session of many rows the page holds draws its last rows
+    first and the older ones after, a few at a time, and stays at the
+    end."""
+    new_session(browser)
+    rows = "#transcript .transcript-item"
+    for index in range(22):
+        before = count(browser, rows)
+        send(browser, "reply %d" % index)
+        # The message and its answer, each a row of its own.
+        browser.wait("reply %d" % index, lambda: count(browser, rows) >= before + 2)
+        idle(browser, "reply %d" % index)
+    session = open_session_id(browser)
+    total = count(browser, rows)
+    assert total > 40, "the session has %d rows" % total
+    # Away, to the new session's page, and back: the page has every row.
+    browser.click("aside [data-new-session]")
+    browser.wait("the new session's page", lambda: count(browser, "#transcript .transcript-item") == 0)
+    row = 'aside [data-session="%s"]' % session
+    counts = browser.script_async(ROWS_PER_FRAME, row)
+    first = next(drawn for drawn in counts if drawn > 0)
+    # The last rows, the pinned row with them.
+    assert first <= 31, "the first frame drew %d of %d rows" % (first, total)
+    # Every row, the pinned ones the page adds as it opens with them.
+    browser.wait("every row", lambda: count(browser, "#transcript .transcript-item") >= total)
+    total = count(browser, "#transcript .transcript-item")
+    state = browser.script(SCROLL_STATE)
+    assert state["gap"] <= 2 and not state["jump"], "the opened session left its end: %s" % state
+    print("a long session opened with %d of its %d rows, then drew the rest at its end" % (first, total))
+
+
 def open_row_streams(browser):
     """An open call whose output still changes keeps its header: the hover
     stays on it and a click that its output outlasts still folds it."""
@@ -8810,6 +8856,7 @@ SCENARIOS = [
     ("streaming_scroll", streaming_scroll, "chat", []),
     ("open_row_streams", open_row_streams, "chat", []),
     ("streaming_text", streaming_text, "chat", []),
+    ("long_opening", long_opening, "chat", []),
     ("long_session", long_session, "long", []),
     ("history_gap", history_gap, "long", ["long_session"]),
     ("newest_first", newest_first, "long", []),
