@@ -429,26 +429,64 @@ pub(in crate::ui) fn wrapped_line(line: Line<'static>, width: u16) -> Vec<Line<'
     lines
 }
 
+/// The words and runs of whitespace of `line`, with whether each is
+/// whitespace. Text in scripts written without spaces (CJK ideographs,
+/// kana, Hangul) breaks anywhere, so each of its characters is a word of
+/// its own, as is the Latin text that follows one; punctuation stays with
+/// what it follows.
 pub(in crate::ui) fn line_tokens(line: Line<'static>) -> Vec<(String, Style, bool)> {
     let mut tokens = Vec::new();
     for span in line.spans {
         let mut token = String::new();
         let mut whitespace = None;
+        let mut previous_character = None;
         for character in span.content.chars() {
             let is_whitespace = character.is_whitespace();
             if let Some(previous) = whitespace
-                && previous != is_whitespace
+                && (previous != is_whitespace
+                    || (!is_whitespace
+                        && previous_character.is_some_and(|previous_character| {
+                            breaks_between(previous_character, character)
+                        })))
             {
                 tokens.push((std::mem::take(&mut token), span.style, previous));
             }
             token.push(character);
             whitespace = Some(is_whitespace);
+            previous_character = Some(character);
         }
         if let Some(whitespace) = whitespace {
             tokens.push((token, span.style, whitespace));
         }
     }
     tokens
+}
+
+/// Whether a line may break between two characters with no space between
+/// them: before a character of a script that breaks anywhere, and after
+/// one before a letter or digit (UAX #14's ideographic class, roughly).
+fn breaks_between(previous: char, next: char) -> bool {
+    breaks_anywhere(next) || (breaks_anywhere(previous) && next.is_alphanumeric())
+}
+
+/// Ideographs, kana, Hangul syllables and the other scripts written
+/// without spaces between words; not their punctuation, which never starts
+/// a line, nor conjoining jamo, which are parts of one syllable.
+fn breaks_anywhere(character: char) -> bool {
+    matches!(
+        u32::from(character),
+        0x2E80..=0x2FDF
+            | 0x3040..=0x309F
+            | 0x30A0..=0x30FF
+            | 0x3100..=0x312F
+            | 0x3130..=0x318F
+            | 0x31A0..=0x31FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0x20000..=0x3FFFF
+    ) && character != '\u{30FC}'
 }
 
 pub(in crate::ui) fn append_word(

@@ -528,3 +528,25 @@ fn urls_on_screen_link_across_wrapped_rows() {
         assert_eq!(covered, link.url);
     }
 }
+
+/// Text in a script without spaces fills the row it starts on.
+#[test]
+fn cjk_text_after_latin_words_fills_the_row() {
+    let rows = reply_rows(
+        "Some English then 这是一个很长的中文句子没有空格需要在任意位置换行才可以，对吧。",
+        40,
+    );
+    let first = rows.iter().find(|row| row.contains("English")).unwrap();
+    assert!(first.contains("这是"), "{rows:#?}");
+    assert!(
+        rows.iter()
+            .all(|row| unicode_width::UnicodeWidthStr::width(row.as_str()) <= 40),
+        "{rows:#?}"
+    );
+    // Punctuation stays with what it follows.
+    assert!(
+        rows.iter()
+            .all(|row| !row.trim_start_matches(['│', ' ']).starts_with(['，', '。'])),
+        "{rows:#?}"
+    );
+}
