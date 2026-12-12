@@ -664,25 +664,33 @@ impl App {
             self.status = "message is no longer in the visible branch".into();
             return;
         };
-        self.open_message_menu(session_id, CutPoint::UserMessage { seq: hit.seq, text });
+        self.open_message_menu(
+            session_id,
+            CutPoint::UserMessage {
+                seq: hit.seq,
+                text: text.clone(),
+            },
+            Some(text),
+        );
     }
 
-    /// Open the revert/fork menu of the reply that ends with the assistant
-    /// block `item_id`, cutting where the transcript says now.
+    /// Open the copy/revert/fork menu of the reply that ends with the
+    /// assistant block `item_id`, cutting where the transcript says now. The
+    /// reply's markdown is captured now, as a user message's text is.
     pub(in crate::ui) fn open_reply_menu(&mut self, item_id: u64) {
         let Some(session_id) = self.selected else {
             return;
         };
-        let Some(point) = self
+        let Some((point, copy)) = self
             .store
             .sessions
             .get(&session_id)
-            .and_then(|state| state.reply_point(item_id))
+            .and_then(|state| Some((state.reply_point(item_id)?, state.reply_text(item_id))))
         else {
             self.status = "reply is no longer in the visible branch".into();
             return;
         };
-        self.open_message_menu(session_id, point);
+        self.open_message_menu(session_id, point, copy);
     }
 
     /// Ask to revert to before the compaction committed at `seq`.
@@ -699,12 +707,20 @@ impl App {
             self.status = "compaction is no longer in the visible branch".into();
             return;
         };
-        self.user_menu = Some(UserMenuState { session_id, target });
+        self.user_menu = Some(UserMenuState {
+            session_id,
+            target,
+            copy: None,
+        });
         self.modal = Modal::RevertConfirm;
     }
 
-    fn open_message_menu(&mut self, session_id: SessionId, target: CutPoint) {
-        self.user_menu = Some(UserMenuState { session_id, target });
+    fn open_message_menu(&mut self, session_id: SessionId, target: CutPoint, copy: Option<String>) {
+        self.user_menu = Some(UserMenuState {
+            session_id,
+            target,
+            copy,
+        });
         self.picker_state.select(Some(0));
         self.modal = Modal::UserMessage;
     }
@@ -713,7 +729,7 @@ impl App {
     pub(in crate::ui) fn user_menu_actions(&self) -> Vec<(MenuAction, &'static str)> {
         self.user_menu
             .as_ref()
-            .map(|menu| menu_actions(&menu.target))
+            .map(menu_actions)
             .unwrap_or_default()
     }
 
@@ -756,15 +772,15 @@ impl App {
             self.modal = Modal::None;
             return;
         };
-        let Some((action, _)) = menu_actions(&menu.target).get(index).copied() else {
+        let Some((action, _)) = menu_actions(&menu).get(index).copied() else {
             return;
         };
         match action {
             MenuAction::Copy => {
                 self.modal = Modal::None;
                 self.user_menu = None;
-                if let Some(text) = menu.target.text() {
-                    self.copy_to_clipboard(text.to_owned());
+                if let Some(text) = menu.copy {
+                    self.copy_to_clipboard(text);
                 }
             }
             MenuAction::Revert => self.modal = Modal::RevertConfirm,

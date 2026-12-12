@@ -226,10 +226,6 @@ async fn a_reply_footer_reverts_and_forks_at_the_end_of_the_reply() {
             at_tip: false
         }
     );
-    // No message to copy: `c` does nothing.
-    app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.modal, Modal::UserMessage);
     app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
         .await;
     assert_eq!(app.modal, Modal::RevertConfirm);
@@ -255,16 +251,36 @@ async fn the_last_reply_forks_the_whole_session_and_has_nothing_to_revert() {
     rendered_frame(&mut app, 80, 40);
     let footer = reply_end_hit(&app, 1);
     app.handle_click(footer.rect.x + 4, footer.rect.y).await;
-    assert_eq!(app.user_menu_actions().len(), 1);
+    let actions = app
+        .user_menu_actions()
+        .into_iter()
+        .map(|(action, _)| action)
+        .collect::<Vec<_>>();
+    assert_eq!(actions, [MenuAction::Copy, MenuAction::Fork]);
     app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
         .await;
     assert_eq!(app.modal, Modal::UserMessage, "no revert to confirm");
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+    app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE))
         .await;
     app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE))
         .await;
     assert_eq!(sent_through_seq(&recorded, "session.fork", 1).await, 11);
     assert_eq!(recorded_method_count(&recorded, "session.revert"), 0);
+}
+
+#[tokio::test]
+async fn a_reply_menu_copies_the_reply_markdown() {
+    let (mut app, _) = app_with_finished_replies().await;
+    let copied = Arc::new(Mutex::new(Vec::new()));
+    app.clipboard_sink = ClipboardSink::Capture(copied.clone());
+    rendered_frame(&mut app, 80, 40);
+    let footer = reply_end_hit(&app, 0);
+    app.handle_click(footer.rect.x + 4, footer.rect.y).await;
+    app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::None);
+    assert!(app.user_menu.is_none());
+    assert_eq!(copied.lock().expect("capture").as_slice(), ["first answer"]);
 }
 
 #[tokio::test]

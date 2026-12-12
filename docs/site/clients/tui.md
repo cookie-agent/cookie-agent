@@ -395,7 +395,8 @@ there is nothing to interrupt, pressing it twice within two seconds quits. Esc c
 count toward the double-Esc run-cancel gesture.
 
 Conversation copy removes role gutters, borders, and code-fence chrome, so code
-is copied as raw source. Clipboard writes use OSC 52 and work over SSH when the
+is copied as raw source. A line the pane wrapped copies as the one line it was:
+a long shell command or paragraph pastes without the breaks the wrapping drew. Clipboard writes use OSC 52 and work over SSH when the
 terminal emulator supports OSC 52.
 
 ## Session picker
@@ -531,9 +532,10 @@ to close, or the `c`, `r`, and `f` accelerators.
   text in its composer.
 
 A finished reply's footer ends in `⋯`; click it for the reply's menu:
-**Revert** removes everything after the reply (the last reply has nothing
-after it, so it offers only the fork), and **Fork** creates a session that
-ends with the reply. A compaction's row ends in `[revert]`, which asks to
+**Copy** writes the reply's markdown source to the clipboard, **Revert**
+removes everything after the reply (the last reply has nothing after it, so
+it offers no revert), and **Fork** creates a session that ends with the
+reply. A compaction's row ends in `[revert]`, which asks to
 revert to before the compaction. See [Revert](../sessions/index.md#revert)
 for where each cuts.
 

@@ -264,6 +264,9 @@ pub(super) enum ClipboardSink {
 pub(super) struct UserMenuState {
     pub(super) session_id: SessionId,
     pub(super) target: CutPoint,
+    /// What the menu's copy row copies: a user message's text, or a
+    /// reply's markdown source. `None` offers no copy.
+    pub(super) copy: Option<String>,
 }
 
 /// What a row of the message menu does.
@@ -274,12 +277,19 @@ pub(super) enum MenuAction {
     Fork,
 }
 
-/// The message menu's rows for `point`, in display/keyboard order, with
+/// The message menu's rows for `menu`, in display/keyboard order, with
 /// their descriptions.
-pub(super) fn menu_actions(point: &CutPoint) -> Vec<(MenuAction, &'static str)> {
+pub(super) fn menu_actions(menu: &UserMenuState) -> Vec<(MenuAction, &'static str)> {
+    let point = &menu.target;
     let mut actions = Vec::new();
-    if point.text().is_some() {
-        actions.push((MenuAction::Copy, "message text to the clipboard"));
+    if menu.copy.is_some() {
+        actions.push((
+            MenuAction::Copy,
+            match point {
+                CutPoint::UserMessage { .. } => "message text to the clipboard",
+                _ => "the reply's markdown to the clipboard",
+            },
+        ));
     }
     if point.revertible() {
         actions.push((

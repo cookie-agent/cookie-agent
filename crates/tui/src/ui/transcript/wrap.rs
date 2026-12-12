@@ -344,6 +344,15 @@ pub(in crate::ui) fn wrapped_line(line: Line<'static>, width: u16) -> Vec<Line<'
     // preserve it on each wrapped output line so underline/bold emphasis
     // survives wrapping.
     let line_style = line.style;
+    // The source text, to mark the rows a too-wide line breaks into as soft
+    // wraps; a row that already continues on another keeps its marker.
+    let source = (line.width() > width).then(|| {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    });
+    let carried = crate::soft_wrap::row_join(&line).map(|(_, join)| join);
     let mut lines = Vec::new();
     let mut current = Vec::new();
     let mut current_width = 0;
@@ -384,6 +393,12 @@ pub(in crate::ui) fn wrapped_line(line: Line<'static>, width: u16) -> Vec<Line<'
             current.append(&mut pending_whitespace);
         }
         lines.push(line_from_spans(current));
+    }
+    if let Some(source) = source {
+        crate::soft_wrap::mark_wrapped_rows(&source, &mut lines);
+    }
+    if let (Some(join), Some(last)) = (carried, lines.last_mut()) {
+        last.spans.push(crate::soft_wrap::marker(join));
     }
     if line_style != Style::default() {
         for line in &mut lines {
@@ -581,10 +596,13 @@ pub(super) fn extract_line(
     }
     let border_style = theme.code_border();
     let mut span_index = 0usize;
+    // A soft-wrapped row's text ends at its marker; what follows (a code
+    // band's padding) is not text, and a cut row keeps its trailing spaces.
+    let soft = crate::soft_wrap::row_join(line);
+    let text_spans = soft.map_or(line.spans.as_slice(), |(index, _)| &line.spans[..index]);
     // Empty spans occupy no cells; left in, one between the role gutter and
     // a code marker would end the chrome walk and leak the marker.
-    let mut spans = line
-        .spans
+    let mut spans = text_spans
         .iter()
         .filter(|span| !span.content.is_empty())
         .peekable();
@@ -701,6 +719,9 @@ pub(super) fn extract_line(
             column = next;
         }
     }
+    if matches!(soft, Some((_, crate::soft_wrap::SoftJoin::Direct))) {
+        return Some(extracted);
+    }
     Some(extracted.trim_end().to_owned())
 }
 
@@ -725,7 +746,10 @@ fn is_code_border(style: ratatui::style::Style, theme: &Theme) -> bool {
 /// Extract a normalized multi-line selection (start before end, both
 /// `(logical line, display column)`) from the rendered conversation lines.
 /// Chrome-only rows vanish; blank rows inside the range stay as paragraph
-/// breaks; leading/trailing blank rows are dropped.
+/// breaks; leading/trailing blank rows are dropped. A soft-wrapped row
+/// continues on the next one without a line break (see
+/// [`crate::soft_wrap`]), so a wrapped paragraph or code line copies as
+/// the one line it was written as.
 pub(in crate::ui) fn extract_selection(
     lines: &[Line<'static>],
     start: (usize, u16),
@@ -741,14 +765,36 @@ pub(in crate::ui) fn extract_selection(
         let col_start = if index == start.0 { start.1 } else { 0 };
         let col_end = if index == end.0 { end.1 } else { u16::MAX };
         if let Some(text) = extract_line(line, col_start, col_end, theme) {
-            extracted.push(text);
+            let join = crate::soft_wrap::row_join(line).map(|(_, join)| join);
+            extracted.push((text, join));
         }
     }
-    while extracted.first().is_some_and(String::is_empty) {
+    while extracted.first().is_some_and(|(text, _)| text.is_empty()) {
         extracted.remove(0);
     }
-    while extracted.last().is_some_and(String::is_empty) {
+    while extracted.last().is_some_and(|(text, _)| text.is_empty()) {
         extracted.pop();
     }
-    extracted.join("\n")
+    let mut copied = String::new();
+    let mut previous = None;
+    for (index, (text, join)) in extracted.iter().enumerate() {
+        let text = match previous {
+            _ if index == 0 => text.as_str(),
+            None => {
+                copied.push('\n');
+                text.as_str()
+            }
+            Some(crate::soft_wrap::SoftJoin::Direct) => text.as_str(),
+            // A hanging indent on the continuation is layout, not text.
+            Some(crate::soft_wrap::SoftJoin::Space) => {
+                if !copied.is_empty() && !copied.ends_with(char::is_whitespace) {
+                    copied.push(' ');
+                }
+                text.trim_start()
+            }
+        };
+        copied.push_str(text);
+        previous = *join;
+    }
+    copied
 }

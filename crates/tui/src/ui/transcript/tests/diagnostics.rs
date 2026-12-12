@@ -268,14 +268,10 @@ fn full_diagnostic_copy_omits_narrow_headers_but_preserves_literal_tags() {
                     assert_eq!(lines[0].to_string(), header);
                     assert_eq!(extract_line(&lines[0], 0, u16::MAX, &theme), None);
                 }
-                let expected = match width {
-                    6 => message.replacen("message", "mess\nage", 1),
-                    7 => message.replacen("message", "messa\nge", 1),
-                    _ => message.to_owned(),
-                };
+                // A word cut over rows copies whole at every width.
                 assert_eq!(
                     extract_selection(&lines, (0, 0), (lines.len() - 1, u16::MAX), &theme),
-                    expected,
+                    message,
                     "{header} at width {width}"
                 );
             }

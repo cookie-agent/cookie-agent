@@ -2049,6 +2049,7 @@ pub(crate) fn wrap_code_spans(
     if !current.is_empty() || lines.is_empty() {
         lines.push(current);
     }
+    crate::soft_wrap::mark_cut_rows(&mut lines);
     lines
 }
 

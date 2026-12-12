@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod markdown;
+mod soft_wrap;
 pub mod state;
 pub mod terminal_detect;
 pub mod theme;

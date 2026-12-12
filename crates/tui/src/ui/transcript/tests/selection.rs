@@ -82,7 +82,8 @@ fn code_band_markers_never_reach_copied_text() {
     );
     assert!(rendered.len() > 1, "{rendered:?}");
     let extracted = extract_selection(&lines, (0, 0), (lines.len() - 1, u16::MAX), &theme);
-    assert_eq!(extracted, "  echo abcdefgh\nijklmnop");
+    // The wrap is layout: the command copies as the one line it was.
+    assert_eq!(extracted, "  echo abcdefghijklmnop");
 }
 
 #[test]
@@ -116,14 +117,60 @@ fn code_line_numbers_never_reach_copied_text() {
             );
         }
         let extracted = extract_selection(&lines, (0, 0), (lines.len() - 1, u16::MAX), &theme);
-        // Rows are copied whole: a leaked number would change the joined
-        // text, and the long line adds one row per continuation.
-        assert_eq!(extracted.replace('\n', ""), source.replace('\n', ""));
-        assert!(
-            extracted.lines().count() > source.lines().count(),
-            "{extracted:?}"
-        );
+        // A leaked number would change the text, and the long line's
+        // continuation joins it without a break.
+        assert_eq!(extracted, source);
     }
+}
+
+#[test]
+fn wrapped_prose_copies_as_the_lines_it_was_written_as() {
+    let theme = Theme::default();
+    let lines = crate::markdown::render_markdown_width(
+        &MarkdownDocument::new(
+            "a paragraph long enough to wrap over several rows here\n\n\
+             - a list item that also wraps onto a hanging row\n\n\
+             after"
+                .into(),
+        ),
+        &theme,
+        &PlainHighlighter,
+        22,
+    )
+    .into_iter()
+    .flat_map(|line| assistant_body_line(line, 24, &theme))
+    .collect::<Vec<_>>();
+    assert!(lines.len() > 6, "{lines:?}");
+    let extracted = extract_selection(&lines, (0, 0), (lines.len() - 1, u16::MAX), &theme);
+    let copied = extracted.lines().collect::<Vec<_>>();
+    assert_eq!(
+        copied.first(),
+        Some(&"a paragraph long enough to wrap over several rows here")
+    );
+    assert!(
+        copied
+            .iter()
+            .any(|line| line.ends_with("a list item that also wraps onto a hanging row")),
+        "{copied:?}"
+    );
+    assert_eq!(copied.last(), Some(&"after"));
+}
+
+#[test]
+fn a_selection_ending_inside_a_wrapped_line_keeps_only_what_it_covers() {
+    let theme = Theme::default();
+    let lines = role_block(
+        Role::User,
+        vec![Line::from("alpha beta gamma delta epsilon".to_owned())],
+        14,
+        &theme,
+    );
+    // Header, then "│ alpha beta", "│ gamma delta", "│ epsilon".
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(
+        extract_selection(&lines, (1, 8), (2, 7), &theme),
+        "beta gamma"
+    );
 }
 
 #[test]
@@ -212,11 +259,10 @@ fn extraction_keeps_code_indentation_behind_real_gutters() {
         extracted.contains("  indented"),
         "code indentation preserved: {extracted:?}"
     );
-    // One copied line per rendered row: the wrapped user row's
-    // continuations strip their gutter and join with
-    // newlines, exactly as displayed.
+    // The wrapped user row's continuations strip their gutter and join
+    // back into the line that was written.
     assert!(
-        extracted.contains("\nenough to wrap at this"),
+        extracted.ends_with("\na user line long enough to wrap at this width for sure"),
         "continuation gutter stripped: {extracted:?}"
     );
 }
