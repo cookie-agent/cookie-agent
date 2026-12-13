@@ -902,11 +902,11 @@ async fn a_compaction_refused_for_a_thinking_binding_retries_without_reasoning()
 }
 
 #[tokio::test]
-async fn responses_model_switch_blocks_locally_on_an_unreplayable_tool_turn() {
+async fn responses_model_switch_after_a_cancelled_tool_turn_sends_no_private_state() {
     use std::sync::Arc;
 
     use cookie_agent_protocol::{
-        ClientRunId, EventOrigin, InputDelivery, Open, PermissionMode, RunOutcome, RunStartParams,
+        ClientRunId, EventOrigin, InputDelivery, PermissionMode, RunStartParams,
         SessionSubmitInputParams, SessionSubmitInputResult,
     };
     use serde_json::json;
@@ -925,10 +925,7 @@ async fn responses_model_switch_blocks_locally_on_an_unreplayable_tool_turn() {
     ]);
     let (endpoint, requests) = responses_route_server(
         vec![],
-        vec![
-            (200, first),
-            responses_text_stream("unexpected retry or fallback"),
-        ],
+        vec![(200, first), responses_text_stream("answer on the target")],
     )
     .await;
     let (fixture, target) = custom_fixture_with_capabilities(
@@ -980,8 +977,8 @@ async fn responses_model_switch_blocks_locally_on_an_unreplayable_tool_turn() {
     wait_for_run_inactive(engine, source_run).await;
     assert!(!executed.is_set());
 
-    // The target's configured fallback is the original model. A request
-    // assembly refusal must neither retry the target nor fall back to it.
+    // The target's configured fallback is the original model: the switched
+    // run must be served by the target itself, not by falling back to it.
     assert!(
         engine
             .select_model(session, target, origin.clone())
@@ -1007,37 +1004,32 @@ async fn responses_model_switch_blocks_locally_on_an_unreplayable_tool_turn() {
     };
     wait_for_session_not_running(engine, session).await;
     let events = engine.inner.store.log(session).unwrap().events();
-    assert_eq!(run_outcomes(&events), ["cancelled", "failed"]);
-    assert!(events.iter().any(|event| event.run_id == Some(run_id)
-        && matches!(&event.payload, EventPayload::RunStarted { agent, .. }
-            if agent.selected_suffix().len() == 2)));
-    assert_eq!(
-        requests.lock().unwrap().len(),
-        1,
-        "no request for the refused switch"
-    );
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(run_outcomes(&events), ["cancelled", "completed"]);
+    assert!(!executed.is_set(), "the switch executed the cancelled call");
     assert!(!events.iter().any(|event| event.run_id == Some(run_id)
-        && matches!(
-            event.payload,
-            EventPayload::ModelAttemptStarted { .. } | EventPayload::ModelFallback { .. }
-        )));
-    let error = events
+        && matches!(event.payload, EventPayload::ModelFallback { .. })));
+    let [_, (_, body)] = requests.as_slice() else {
+        panic!("expected the source request and one switched request: {requests:?}")
+    };
+    assert!(
+        !body.contains("opaque-tool-state"),
+        "foreign reasoning: {body}"
+    );
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(body["model"], "group/model");
+    let input = body["input"].as_array().unwrap();
+    assert!(input.iter().all(|item| item["type"] != "reasoning"));
+    let call = input
         .iter()
-        .filter(|event| event.run_id == Some(run_id))
-        .find_map(|event| match &event.payload {
-            EventPayload::RunFinished {
-                outcome:
-                    Open::Known(RunOutcome::Failed {
-                        error,
-                        model_error: None,
-                        resolved_model: None,
-                    }),
-            } => Some(error),
-            _ => None,
-        })
-        .expect("local failure, not an upstream provider error");
-    assert!(error.as_str().contains("previous model"));
-    assert!(error.as_str().contains("handoff summary"));
-    assert!(!error.as_str().contains("opaque-tool-state"));
+        .find(|item| item["type"] == "function_call")
+        .expect("the cancelled call stays in history");
+    assert_eq!(call["call_id"], "call_write");
+    assert!(call.get("id").is_none(), "foreign function item ID: {call}");
+    assert!(
+        input
+            .iter()
+            .any(|item| item["type"] == "function_call_output" && item["call_id"] == "call_write")
+    );
     engine.shutdown().await;
 }

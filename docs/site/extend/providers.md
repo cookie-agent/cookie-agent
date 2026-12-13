@@ -603,7 +603,12 @@ exclusion of an ineligible encrypted block.
 Ordinary tool history can reconstruct from normalized text and calls if native
 data is unavailable. Required continuation state cannot silently disappear:
 missing, corrupt, or ineligible required reasoning/signatures fail closed, even
-when ordinary siblings are portable. Saved evidence that opaque state was
+when ordinary siblings are portable. The exception is a known model switch:
+when a turn's recorded source wire model differs from the target's, the
+reasoning state the target cannot use is dropped and the turn is sent as
+client-built history (Responses function calls and messages without their
+provider item IDs), also in the middle of a tool loop. Anthropic thinking
+blocks are passed back unchanged, as Anthropic documents for model switches. Saved evidence that opaque state was
 required is distinct from an ordinary integrity marker; a tool call alone does
 not imply encrypted state. Legacy history without that evidence is read
 best-effort, not repaired by inventing missing native data. Missing source wire

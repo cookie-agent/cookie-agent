@@ -1,13 +1,13 @@
 use std::sync::{Arc, atomic::Ordering};
 
 use cookie_agent_protocol::{
-    AgentId, ClientRunId, EventOrigin, EventPayload, ModelSelection, Open, ReplayDisposition,
-    RunId, RunOutcome, RunSelection, RunStartParams, SessionId, ToolTerminationOutcome,
+    AgentId, ClientRunId, EventOrigin, EventPayload, ModelSelection, Open, RunId, RunOutcome,
+    RunSelection, RunStartParams, SessionId, ToolTerminationOutcome,
 };
 use serde_json::{Value, json};
 
 use super::support::*;
-use crate::Engine;
+use crate::{Engine, runtime::ModelRetrySleepMode};
 
 const ASTRA_62: &str = "gpt-6.2-astra";
 const ASTRA_63: &str = "gpt-6.3-astra";
@@ -120,6 +120,67 @@ async fn run_turn(
     run
 }
 
+/// Checks that `body` replays the fixture's one tool call and its result,
+/// and returns the request's input items.
+fn assert_call_pair<'a>(body: &'a Value, expected_output: &Value, index: usize) -> &'a [Value] {
+    let input = body["input"].as_array().expect("Responses input items");
+    let pair: Vec<_> = input
+        .iter()
+        .filter(|item| {
+            matches!(
+                item["type"].as_str(),
+                Some("function_call" | "function_call_output")
+            )
+        })
+        .collect();
+    let [call, output] = pair.as_slice() else {
+        panic!("expected exactly one call/result pair in request {index}: {input:?}")
+    };
+    assert_eq!(call["type"], "function_call");
+    assert_eq!(call["call_id"], CALL_ID);
+    assert_eq!(call["name"], TOOL);
+    assert_eq!(
+        serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
+        json!({"name": "replay fixture"})
+    );
+    assert_eq!(output["type"], "function_call_output");
+    assert_eq!(output["call_id"], CALL_ID);
+    let output: Value = serde_json::from_str(output["output"].as_str().unwrap()).unwrap();
+    assert_eq!(&output, expected_output, "request {index}");
+    input
+}
+
+/// A request to another model carries none of the source's private replay:
+/// no reasoning items and no provider item ID on the function call.
+fn assert_switched_replay(input: &[Value]) {
+    let call = input
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .expect("replayed function call");
+    assert!(call.get("id").is_none(), "foreign function item ID: {call}");
+    assert!(
+        input.iter().all(|item| item["type"] != "reasoning"),
+        "foreign reasoning: {input:?}"
+    );
+}
+
+fn tool_result(events: &[cookie_agent_protocol::StoredEvent]) -> Value {
+    let results: Vec<_> = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ToolCallTerminated { termination } => termination.result.as_ref(),
+            _ => None,
+        })
+        .collect();
+    let [result] = results.as_slice() else {
+        panic!("expected one recorded tool result: {results:?}")
+    };
+    json!([
+        {"type": "text", "value": result.output},
+        {"type": "json", "value": {"title": result.title, "metadata": result.metadata}},
+    ])
+}
+
 #[tokio::test]
 async fn responses_astra_switch_replays_completed_tool_without_fallback() {
     let (endpoint, requests) = responses_route_server(
@@ -161,27 +222,14 @@ async fn responses_astra_switch_replays_completed_tool_without_fallback() {
             .iter()
             .any(|event| matches!(event.payload, EventPayload::ModelFallback { .. }))
     );
-    // Preflight must audit the discard even though the adapter never sees
-    // the foreign artifact. Several prior turns can contribute decisions;
-    // the client coalesces their notices.
-    let mut decisions = events
-        .iter()
-        .filter(|event| event.run_id == Some(switched_run))
-        .filter_map(|event| match &event.payload {
-            EventPayload::ModelReplayEvaluated {
-                resolved_model,
-                ordered_decisions,
-                ..
-            } if resolved_model.selection == target.model => Some(ordered_decisions),
-            _ => None,
-        })
-        .flatten();
+    // The SDK, not the engine, rebuilt the switched turn, and says so on
+    // the turn the switched run committed.
     assert!(
-        decisions.any(|decision| matches!(&decision.disposition,
-            ReplayDisposition::DiscardedForeignModelSelection { found, expected }
-                if found == &source.model && expected == &target.model
-        )),
-        "the Astra 6.3 run must audit the preflight discard of Astra 6.2 replay"
+        events.iter().any(|event| event.run_id == Some(switched_run)
+            && matches!(&event.payload, EventPayload::ModelTurnCommitted { warnings, .. }
+                if warnings.iter().any(|warning|
+                    warning.as_str() == oven_sdk::replay::SWITCHED_MODEL_WARNING))),
+        "the Astra 6.3 turn must record the SDK's model-switch replay"
     );
     let (seq, artifact) = events
         .iter()
@@ -233,6 +281,10 @@ async fn responses_astra_switch_replays_completed_tool_without_fallback() {
     let result = termination.result.as_ref().expect("recorded tool result");
     assert_eq!(result.output, "replay fixture completed");
 
+    let expected_output = json!([
+        {"type": "text", "value": result.output},
+        {"type": "json", "value": {"title": result.title, "metadata": result.metadata}},
+    ]);
     let requests = requests.lock().expect("captured requests").clone();
     assert_eq!(
         requests.len(),
@@ -250,43 +302,9 @@ async fn responses_astra_switch_replays_completed_tool_without_fallback() {
         if index == 0 {
             continue; // The seed request precedes the tool call and result.
         }
-        let input = body["input"].as_array().expect("Responses input items");
-        let pair: Vec<_> = input
-            .iter()
-            .filter(|item| {
-                matches!(
-                    item["type"].as_str(),
-                    Some("function_call" | "function_call_output")
-                )
-            })
-            .collect();
-        let [call, output] = pair.as_slice() else {
-            panic!("expected exactly one call/result pair in request {index}: {input:?}")
-        };
-        assert_eq!(call["type"], "function_call");
-        assert_eq!(call["call_id"], CALL_ID);
-        assert_eq!(call["name"], TOOL);
-        assert_eq!(
-            serde_json::from_str::<Value>(call["arguments"].as_str().unwrap()).unwrap(),
-            json!({"name": "replay fixture"})
-        );
-        assert_eq!(output["type"], "function_call_output");
-        assert_eq!(output["call_id"], CALL_ID);
-        let output: Value = serde_json::from_str(output["output"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            output,
-            json!([
-                {"type": "text", "value": result.output},
-                {"type": "json", "value": {"title": result.title, "metadata": result.metadata}},
-            ])
-        );
-
+        let input = assert_call_pair(&body, &expected_output, index);
         if expected_model == ASTRA_63 {
-            assert!(call.get("id").is_none(), "foreign function item ID: {call}");
-            assert!(
-                input.iter().all(|item| item["type"] != "reasoning"),
-                "foreign reasoning: {input:?}"
-            );
+            assert_switched_replay(input);
             assert!(
                 input.iter().any(|item| item["role"] == "assistant"
                     && item["content"][0]["text"] == "seed complete")
@@ -294,11 +312,86 @@ async fn responses_astra_switch_replays_completed_tool_without_fallback() {
         } else {
             // In the live continuation and after switching back, the source's
             // private replay still goes out on its own wire model.
+            let call = input
+                .iter()
+                .find(|item| item["type"] == "function_call")
+                .unwrap();
             assert_eq!(call["id"], ITEM_ID);
             assert!(input.iter().any(|item| item["type"] == "reasoning"
                 && item["id"] == REASONING_ID
                 && item["encrypted_content"] == ENCRYPTED));
         }
     }
+    engine.shutdown().await;
+}
+
+/// A fallback in the middle of a tool loop switches models for a turn of the
+/// run still going: the next model continues the loop from the call and its
+/// result, without the previous model's encrypted reasoning or item IDs.
+#[tokio::test]
+async fn responses_fallback_mid_tool_loop_replays_the_live_turn_without_private_state() {
+    let attempts_on_first = (cookie_agent_config::ModelRetryConfig::default()
+        .standard_retries
+        .max(0) as usize)
+        + 1;
+    let mut responses = vec![encrypted_tool_stream()];
+    responses.extend(std::iter::repeat_n(
+        (
+            500,
+            r#"{"error":{"message":"scripted outage","type":"server_error"}}"#.to_owned(),
+        ),
+        attempts_on_first,
+    ));
+    responses.push(responses_text_stream("answer after fallback"));
+    let (endpoint, requests) = responses_route_server(vec![], responses).await;
+    let fixture = astra_fixture(&endpoint);
+    let engine = &fixture.engine;
+    engine
+        .inner
+        .test_hooks
+        .model_retry_sleep_hook
+        .set_mode(ModelRetrySleepMode::Immediate);
+    let state = Arc::new(ParallelToolState::default());
+    engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(TestParallelToolProvider {
+            state: Arc::clone(&state),
+            barrier: None,
+        }),
+    );
+    let primary = selection(ASTRA_63);
+    let session = engine.create_session(primary.clone()).unwrap().session_id;
+    let run = run_turn(engine, session, primary, "loop").await;
+    assert_eq!(
+        state.started.load(Ordering::SeqCst),
+        1,
+        "the fallback executed the tool again"
+    );
+
+    let events = engine.inner.store.get(session).unwrap().log.events();
+    assert!(
+        events.iter().any(|event| event.run_id == Some(run)
+            && matches!(event.payload, EventPayload::ModelFallback { .. })),
+        "the continuation must have moved to the fallback model"
+    );
+    let expected_output = tool_result(&events);
+    let requests = requests.lock().expect("captured requests").clone();
+    assert_eq!(requests.len(), attempts_on_first + 2);
+    let bodies: Vec<Value> = requests
+        .iter()
+        .map(|(_, body)| serde_json::from_str(body).expect("Responses request body"))
+        .collect();
+    let (last, sources) = bodies.split_last().unwrap();
+    assert!(sources.iter().all(|body| body["model"] == ASTRA_63));
+    assert_eq!(last["model"], ASTRA_62);
+    // The failed continuations on the source still carried its own state.
+    let source_input = assert_call_pair(&sources[1], &expected_output, 1);
+    assert!(
+        source_input
+            .iter()
+            .any(|item| item["type"] == "reasoning" && item["encrypted_content"] == ENCRYPTED)
+    );
+    let input = assert_call_pair(last, &expected_output, bodies.len() - 1);
+    assert_switched_replay(input);
     engine.shutdown().await;
 }
