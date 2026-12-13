@@ -5641,6 +5641,9 @@ def phone_layout():
         phone.click('#sheet [data-mode="ask"]')
         phone.wait("the ask mode", lambda: "ask" in phone.script("return document.querySelector('#permission-mode').getAttribute('aria-label')"))
         phone.click("#model-chip")
+        # Once it has risen, so the click lands on the row, not where it was.
+        phone.wait("the mode sheet again", lambda: count(phone, "#sheet [data-mode]") == 5)
+        phone.wait("the mode sheet in place again", lambda: abs(rect()[1] - rect()[2]) <= 2)
         phone.click('#sheet [data-mode="auto-approve"]')
         phone.wait("the default mode", lambda: count(phone, "#sheet") == 0)
         # The ⋮ menu and its sheets rise from the bottom too.
