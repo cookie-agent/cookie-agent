@@ -484,7 +484,10 @@ impl Engine {
                     acp_runtime: None,
                 };
                 let memory = self.memory_variables(binding.session);
-                Arc::new(self.freeze_root_selection(&selection, true, &memory)?.0)
+                Arc::new(
+                    self.freeze_root_selection(&selection, true, None, &memory)?
+                        .0,
+                )
             }
         })
     }

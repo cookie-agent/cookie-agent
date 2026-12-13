@@ -74,6 +74,14 @@ impl SessionModelState {
         }
     }
 
+    /// The fallback chain the session's latest run was frozen with, from the
+    /// model it started on. Empty before the first run, and after an explicit
+    /// pick until the next run freezes one.
+    #[must_use]
+    pub fn chain(&self) -> &[ModelSelection] {
+        &self.chain
+    }
+
     /// Resolve a stale/default selection against a freshly frozen chain. Exact
     /// model+variant identities, not an index from an earlier configuration, match.
     pub fn continuation(

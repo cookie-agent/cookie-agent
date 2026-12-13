@@ -60,6 +60,33 @@ as they do now (`fallback_chain`, `selected_suffix_start`), so falling back
 through the list needs nothing new at run time. ACP agents keep skipping
 `${...}` entries.
 
+### 3.1 Sessions keep their chain (D4)
+
+A change to these fields, or to an agent's `models`, reaches new sessions
+and explicit picks; a session that already exists keeps the model and the
+chain it resolved. A later run that continues with the session's own
+selection (a message without a pick, a producer or goal wake, a cron fire
+into the session, a delegated child's next run) is frozen as follows:
+
+1. The chain it keeps is the one its latest run was frozen with, from the
+   model that run started on, or, before its first run, the one the session
+   was created with (`creation_agent`).
+2. If the requested model is live and in that chain, the run starts on it
+   and falls back along the rest of that chain, leaving out the models that
+   are no longer live. This holds for a delegated session whose agent's
+   current chain no longer lists the model.
+3. If the model is gone (its provider or the model removed), the run takes
+   the agent's current default model and falls back as a new session would,
+   as before.
+4. An explicit pick (`session.select_model`, or a run request naming
+   another agent, preset, or a model outside the kept chain) resolves
+   against the agent's current chain, and the next run freezes the chain
+   later runs keep. A delegated session can still be picked onto only a
+   model its agent's current chain lists.
+
+A chain that loses a model in one run does not get it back when the model
+returns, because each run keeps the chain the previous one was frozen with.
+
 ## 4. Variant overrides on a reference (D1)
 
 An entry `{ model = "${X}", variant = "V" }` applies `V` to each model of
@@ -159,6 +186,11 @@ to a reference.
 - **D2** (user, 2026-11-01): the fields may refer to each other; a cycle
   is a configuration error and there is no hop limit (section 5).
 - **D3** (user, 2026-11-01): onboarding can pick a fallback list.
+- **D4** (user, 2026-12-12): a session that exists keeps the model and the
+  chain it resolved at creation or at its last explicit pick; changes to the
+  model lists affect only new sessions (section 3.1). Before, a delegated
+  session whose model had left its agent's chain moved to the agent's new
+  default, and a root session put the current chain behind its model.
 
 ## 9. Implementation notes
 

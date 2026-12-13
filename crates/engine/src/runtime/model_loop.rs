@@ -83,25 +83,72 @@ impl ResponseTelemetry {
     }
 }
 
+/// The fallback chain a later run of `session` keeps when it asks for
+/// `requested` (`docs/site/specs/model-fallback-lists.md` section 3.1): the one
+/// its latest run was frozen with, or, before its first run, the one it was
+/// created with, so editing the configuration's model lists changes only new
+/// sessions. `None` when `requested` names another agent or preset than the
+/// session's own selection, or after an explicit pick that no run has frozen
+/// a chain for yet: such a run resolves its agent's current chain.
+pub(super) fn pinned_chain(
+    session: &crate::session::SessionProjection,
+    requested: &cookie_agent_protocol::RunSelection,
+) -> Option<Vec<cookie_agent_protocol::ModelSelection>> {
+    let state = session.log.state();
+    let model = state.model();
+    let own = model
+        .selection
+        .as_ref()
+        .unwrap_or(&session.meta.creation_selection);
+    if own.agent != requested.agent || own.preset != requested.preset {
+        return None;
+    }
+    if !model.chain().is_empty() {
+        return Some(model.chain().to_vec());
+    }
+    // Before the first run, unless an explicit pick replaced the selection
+    // the session was created with.
+    (session.log.last_run_started().is_none()
+        && *own == session.meta.creation_selection
+        && session.creation_agent.agent == requested.agent)
+        .then(|| {
+            session
+                .creation_agent
+                .selected_suffix()
+                .iter()
+                .map(|binding| binding.selection.clone())
+                .collect()
+        })
+}
+
 impl Engine {
     /// Freezes a root run's policy from `selection`. With `best_effort` (a
     /// selection carried over from the session's history) it is first repaired
     /// against the live runtime (see [`policy::best_effort_root_selection`]);
-    /// an explicit request must name things that exist. Returns the selection
-    /// the policy was actually frozen for. The caller reconciles the provider
+    /// an explicit request must name things that exist. A model of `pinned`,
+    /// the chain the session keeps ([`pinned_chain`]), falls back along it;
+    /// any other along its agent's current chain. Returns the selection the
+    /// policy was actually frozen for. The caller reconciles the provider
     /// store first ([`Self::reconcile_provider_store_off_worker`]).
     pub(super) fn freeze_root_selection(
         &self,
         selection: &cookie_agent_protocol::RunSelection,
         best_effort: bool,
+        pinned: Option<&[cookie_agent_protocol::ModelSelection]>,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
         let runtime = self.current_runtime();
+        let requested = selection.clone();
         let selection = if best_effort {
             policy::best_effort_root_selection(&runtime, selection)?
         } else {
             selection.clone()
         };
+        // The chain is kept only for the agent and model asked for: one
+        // repaired to the agent's current default takes its current chain.
+        let pinned = pinned.filter(|_| {
+            selection.agent == requested.agent && selection.model.model == requested.model.model
+        });
         let agents = runtime.agents_for_preset(selection.preset.as_deref())?;
         let agent = resolve_agent(&agents, &selection.agent)?;
         if agent.acp.is_some() {
@@ -133,6 +180,7 @@ impl Engine {
             Arc::clone(&agents),
             runtime,
             &selection.model,
+            pinned,
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,
@@ -146,13 +194,18 @@ impl Engine {
     /// preset (the default agent when it is gone), and its model from the
     /// request, the agent's own chain, or, for an agent that inherits its
     /// parent's model, the first model it inherited at creation that is still
-    /// live. Returns the selection the policy was actually frozen for. The
-    /// caller reconciles the provider store first.
+    /// live. A requested model must be in the agent's current chain or in
+    /// `pinned`, the chain the session keeps ([`pinned_chain`]), and falls
+    /// back along the chain it is in, `pinned` first; one in neither, or no
+    /// longer live, gives way to the agent's current default. Returns the
+    /// selection the policy was actually frozen for. The caller reconciles
+    /// the provider store first.
     pub(super) fn freeze_delegated_selection(
         &self,
         creation_agent: &cookie_agent_protocol::AgentSnapshot,
         creation_preset: Option<&str>,
         requested: &cookie_agent_protocol::RunSelection,
+        pinned: Option<&[cookie_agent_protocol::ModelSelection]>,
         result_limits: policy::ResultLimits,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
@@ -196,6 +249,10 @@ impl Engine {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // The session's own chain belongs to the agent it was created with.
+        let pinned = pinned.filter(|_| {
+            agent.document.id == creation_agent.agent && requested.agent == creation_agent.agent
+        });
         let in_chain = |selection: &cookie_agent_protocol::ModelSelection| {
             agent.resolved_fallback.iter().any(|candidate| {
                 matches!(
@@ -203,6 +260,8 @@ impl Engine {
                     crate::runtime_snapshot::ResolvedAgentFallback::Selection { selection: known, .. }
                         if known.model == selection.model
                 )
+            }) || pinned.is_some_and(|chain| {
+                chain.iter().any(|known| known.model == selection.model)
             })
         };
         let model = if agent.resolved_fallback.is_empty() {
@@ -215,6 +274,9 @@ impl Engine {
                 .or_else(|| policy::agent_default_model(&runtime, agent))
         }
         .ok_or(EngineError::NoRunnableModel)?;
+        // The agent's current default, taken for a model that is gone, falls
+        // back along the agent's current chain.
+        let pinned = pinned.filter(|_| model.model == requested.model.model);
         let ceiling = creation_agent.delegation.as_ref().map_or(
             self.inner.config.load().runtime.delegation.max_depth,
             |delegation| delegation.effective_depth_ceiling,
@@ -225,6 +287,7 @@ impl Engine {
             Arc::clone(&runtime),
             &model,
             &inherited,
+            pinned,
             ceiling,
             policy::FreezeOptions {
                 result_limits,
@@ -390,6 +453,7 @@ impl Engine {
                 let (policy, selection) = self.freeze_root_selection(
                     &params.selection,
                     params.selection == history,
+                    pinned_chain(&session, &params.selection).as_deref(),
                     &memory_variables,
                 )?;
                 params.selection = selection;
@@ -400,6 +464,7 @@ impl Engine {
                     &session.creation_agent,
                     session.meta.creation_selection.preset.as_deref(),
                     &params.selection,
+                    pinned_chain(&session, &params.selection).as_deref(),
                     result_limits,
                     &memory_variables,
                 )?;

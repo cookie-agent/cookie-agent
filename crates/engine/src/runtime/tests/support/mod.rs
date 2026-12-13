@@ -1421,6 +1421,7 @@ pub(crate) fn try_frozen_root_policy(
         Arc::clone(&registry),
         runtime,
         &selection.model,
+        None,
         3,
         crate::policy::ResultLimits {
             tool_output: crate::preview::PreviewLimits::halves(2_000, 50 * 1024),

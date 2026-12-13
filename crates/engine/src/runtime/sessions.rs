@@ -137,6 +137,7 @@ impl Engine {
             agents,
             Arc::clone(&runtime),
             &selection.model,
+            None,
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,

@@ -1167,6 +1167,7 @@ impl Engine {
             self.freeze_root_selection(
                 selection,
                 false,
+                None,
                 &crate::permissions::MemoryVariables::default(),
             )?;
         }
@@ -1237,6 +1238,7 @@ impl Engine {
             self.freeze_root_selection(
                 selection,
                 false,
+                None,
                 &crate::permissions::MemoryVariables::default(),
             )?;
         }

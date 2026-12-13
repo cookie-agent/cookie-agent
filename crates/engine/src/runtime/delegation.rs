@@ -3584,6 +3584,7 @@ pub(crate) fn freeze_delegated_child_policy(
         Arc::clone(&parent_policy.runtime),
         child_selection,
         inherited_suffix,
+        None,
         inherited_depth_ceiling,
         policy::FreezeOptions {
             result_limits,

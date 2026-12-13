@@ -67,6 +67,7 @@ mod runtime_delegation;
 mod runtimes;
 mod scoped_agent_md;
 mod session_delete;
+mod session_model_pin;
 mod session_queue;
 mod sessions;
 mod skills;

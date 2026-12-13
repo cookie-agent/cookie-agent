@@ -117,11 +117,18 @@ impl Engine {
         self.ensure_session_owned(session)?;
         let projection = self.inner.store.get(session)?;
         self.reconcile_provider_store_off_worker().await?;
+        // An explicit pick resolves against the agent's current chain, so a
+        // delegated session can be switched only to a model its agent lists;
+        // picking the selection it already has keeps the chain it runs on.
+        let pinned = (self.session_model_selection(session)? == selection)
+            .then(|| super::model_loop::pinned_chain(&projection, &selection))
+            .flatten();
         match &projection.meta.origin {
             cookie_agent_protocol::SessionOrigin::Root => {
                 self.freeze_root_selection(
                     &selection,
                     false,
+                    pinned.as_deref(),
                     &crate::permissions::MemoryVariables::default(),
                 )?;
             }
@@ -130,6 +137,7 @@ impl Engine {
                     &projection.creation_agent,
                     projection.meta.creation_selection.preset.as_deref(),
                     &selection,
+                    pinned.as_deref(),
                     crate::policy::ResultLimits::from_config(&self.inner.config.load().runtime),
                     &crate::permissions::MemoryVariables::default(),
                 )?;

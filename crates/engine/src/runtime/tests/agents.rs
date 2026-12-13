@@ -832,6 +832,7 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
             &child_projection.creation_agent,
             child_projection.meta.creation_selection.preset.as_deref(),
             &switched_child,
+            None,
             crate::policy::ResultLimits {
                 tool_output: crate::preview::PreviewLimits::halves(100, 10_000),
             },

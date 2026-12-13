@@ -274,6 +274,35 @@ pub(crate) fn agent_default_model(
         })
 }
 
+/// The chain a later run of a session keeps (`docs/site/specs/model-fallback-lists.md`
+/// section 3.1): the live models of `pinned`, the chain the session was frozen
+/// with, from `selection`'s model on, with `selection` first. `None` when
+/// `pinned` does not name `selection`'s model, so the run takes its agent's
+/// current chain instead.
+fn pinned_selections(
+    runtime: &PublishedRuntime,
+    pinned: Option<&[protocol::ModelSelection]>,
+    selection: &protocol::ModelSelection,
+) -> Option<Vec<protocol::ModelSelection>> {
+    let pinned = pinned?;
+    let start = pinned
+        .iter()
+        .position(|candidate| candidate.model == selection.model)?;
+    Some(
+        std::iter::once(selection.clone())
+            .chain(
+                pinned[start + 1..]
+                    .iter()
+                    .filter(|candidate| candidate.model != selection.model)
+                    .filter_map(|candidate| live_model_selection(runtime, candidate))
+                    .filter(|candidate| {
+                        crate::runtime_snapshot::selection_available(&runtime.models, candidate)
+                    }),
+            )
+            .collect(),
+    )
+}
+
 /// The agent a run falls back to when its own is gone: `[agents] default`,
 /// else the first root-runnable agent of the registry.
 pub(crate) fn default_root_agent(registry: &AgentRegistry) -> Option<&ResolvedAgent> {
@@ -350,6 +379,7 @@ pub(crate) fn freeze_root_agent_policy(
     registry: Arc<AgentRegistry>,
     runtime: Arc<PublishedRuntime>,
     selection: &protocol::ModelSelection,
+    pinned: Option<&[protocol::ModelSelection]>,
     max_depth: u32,
     result_limits: ResultLimits,
     model_retry: cookie_agent_config::ModelRetryConfig,
@@ -360,6 +390,23 @@ pub(crate) fn freeze_root_agent_policy(
     }
     if !agent.runnable_as_root {
         return Err(unavailable_error(agent).unwrap_or(EngineError::NoRunnableModel));
+    }
+    let options = FreezeOptions {
+        result_limits,
+        model_retry,
+        inherited_authored_caches: None,
+    };
+    if let Some(selections) = pinned_selections(runtime.as_ref(), pinned, selection) {
+        return freeze_planned_policy(
+            agent,
+            registry,
+            runtime,
+            selections,
+            selection,
+            Some(max_depth),
+            options,
+            memory,
+        );
     }
     let start = agent
         .resolved_fallback
@@ -402,11 +449,7 @@ pub(crate) fn freeze_root_agent_policy(
         selections,
         selection,
         Some(max_depth),
-        FreezeOptions {
-            result_limits,
-            model_retry,
-            inherited_authored_caches: None,
-        },
+        options,
         memory,
     )
 }
@@ -418,6 +461,7 @@ pub(crate) fn freeze_delegated_agent_policy(
     runtime: Arc<PublishedRuntime>,
     selection: &protocol::ModelSelection,
     inherited_suffix: &[protocol::FrozenModelBinding],
+    pinned: Option<&[protocol::ModelSelection]>,
     inherited_depth_ceiling: u32,
     options: FreezeOptions,
     memory: &MemoryVariables,
@@ -430,6 +474,13 @@ pub(crate) fn freeze_delegated_agent_policy(
             return Err(EngineError::NoRunnableModel);
         }
         inherited_suffix.to_vec()
+    } else if let Some(selections) = pinned_selections(runtime.as_ref(), pinned, selection) {
+        selections
+            .iter()
+            .map(|candidate| {
+                binding_for_selection(&runtime.current_manifest, &runtime.models, candidate)
+            })
+            .collect::<Result<Vec<_>, _>>()?
     } else {
         let index = agent
             .resolved_fallback

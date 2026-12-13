@@ -75,7 +75,9 @@ models:
   `${parent_model}` stays limited to internal agents, as today.
 - **Resolution:** when the agent registry compiles (at start and on every
   configuration reload), so changing a field retargets every agent that uses
-  it without touching documents.
+  it without touching documents. The new chain reaches new sessions and
+  explicit picks; a session that exists keeps the model and chain it
+  resolved (`model-fallback-lists.md` section 3.1).
 - **Variants:** an entry's `variant` overrides the variable's; without one the
   variable's variant applies, and a variable without a variant means the
   model's default variant. The same now holds for `${parent_model}`.

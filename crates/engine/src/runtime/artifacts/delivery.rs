@@ -140,13 +140,18 @@ impl Engine {
             selection.acp_runtime = current.acp_runtime;
         }
         let memory = self.memory_variables(session);
+        let pinned = crate::runtime::model_loop::pinned_chain(&projection, &selection);
         let policy = match &projection.meta.origin {
-            SessionOrigin::Root => self.freeze_root_selection(&selection, false, &memory)?.0,
+            SessionOrigin::Root => {
+                self.freeze_root_selection(&selection, false, pinned.as_deref(), &memory)?
+                    .0
+            }
             SessionOrigin::Delegated { .. } => {
                 self.freeze_delegated_selection(
                     &projection.creation_agent,
                     projection.meta.creation_selection.preset.as_deref(),
                     &selection,
+                    pinned.as_deref(),
                     policy::ResultLimits::from_config(&self.inner.config.load().runtime),
                     &memory,
                 )?
