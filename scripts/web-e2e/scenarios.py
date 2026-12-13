@@ -8718,7 +8718,10 @@ def guest_link(browser):
         guest.wait("the guest's message", lambda: "from the guest" in guest.text("#transcript"))
         guest.wait("the label", lambda: count(guest, "[data-guest-label]") == 1)
         browser.wait("the label for the owner", lambda: count(browser, "[data-guest-label]") == 1)
-        assert "Alice" in browser.text("[data-guest-label]")
+        # Its text, not `innerText`: an off-screen row skips rendering
+        # (`content-visibility: auto`), and its `innerText` can be empty.
+        label = lambda: browser.script("return document.querySelector('[data-guest-label]').textContent")
+        browser.wait("the label names Alice for the owner", lambda: "Alice" in label())
         browser.shot("guest-link-owner")
         guest.check()
 
