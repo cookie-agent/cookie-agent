@@ -87,9 +87,16 @@ A recipient that can send messages may also answer at once:
 <agent_message from="main">
 Also check the tests
 
-[for an immediate answer you can also use `send_message(to="main", content="...")` to respond now; otherwise reply in your final answer: it always reaches `main` when this turn ends]
+[reply immediately with `send_message(to="main", content="...")`; otherwise reply in your final answer: it always reaches `main` when this turn ends]
 </agent_message>
 ```
+
+The task an agent delegates a child with (`delegate_subagent`'s `prompt`) is
+the parent's first message to it: the child's first input comes in the same
+envelope, with the same hint, as every later message from the parent. The
+delegation's own record keeps the prompt as written. A `cron_run` child's
+task is the job the engine rendered (`<scheduled_job …>`), which no agent
+wrote, so it starts with that unwrapped.
 
 The `from` attribute identifies the sender in every variant. The
 `send_message` hint appears only when the recipient's `send_message` tool is

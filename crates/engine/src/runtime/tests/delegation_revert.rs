@@ -49,8 +49,10 @@ async fn held_background_child_server(
             let request = read_scripted_http_request(&mut socket).await;
             let is_child = scripted_effective_last_message(&request).is_some_and(|message| {
                 message.get("role").and_then(serde_json::Value::as_str) == Some("user")
-                    && message.get("content").and_then(serde_json::Value::as_str)
-                        == Some("held child request")
+                    && message
+                        .get("content")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|content| content.contains("held child request"))
             });
             let request_text = String::from_utf8(request).expect("delegation request UTF-8");
             requests.push(request_text);

@@ -1594,6 +1594,8 @@ async fn cron_run_runs_a_new_session_job_as_a_subagent_of_the_caller() {
     wait_for_session_not_running(engine, session).await;
     let requests = captured.await.expect("model requests");
     assert!(requests[1].contains("Summarize the day."));
+    // The job's task is the engine's, not a message from the caller.
+    assert!(!requests[1].contains("<agent_message"));
     assert!(requests[2].contains("child summary"));
 }
 

@@ -509,6 +509,17 @@ def insert(request_id, session_id, params):
     respond(request_id, {"messageId": message_id})
 
 
+def message_body(text):
+    """What an `<agent_message>` from another agent says, without its
+    element and the hint on how to reply that closes it, as the agent reads
+    it; any other text whole."""
+    if not (text.startswith("<agent_message ") and text.endswith("</agent_message>")):
+        return text
+    body = text.split("\n", 1)[1][: -len("</agent_message>")].rstrip("\n")
+    head, sep, hint = body.rpartition("\n\n[")
+    return head if sep and hint.endswith("]") else body
+
+
 def prompt(request_id, params):
     session_id = params["sessionId"]
     session = sessions.setdefault(session_id, {"mode": "default", "model": "small", "turn": 0})
@@ -520,7 +531,7 @@ def prompt(request_id, params):
     if texts:
         session.setdefault("first_text", texts[0])
     kinds = [block.get("type") for block in params.get("prompt", [])]
-    command = texts[-1] if texts else ""
+    command = message_body(texts[-1]) if texts else ""
     word, _, rest = command.partition(" ")
     session.setdefault("history", []).append({"role": "user", "text": command})
     insert(request_id, session_id, params)

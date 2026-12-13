@@ -496,3 +496,65 @@ async fn claimed_delegation_result_shows_above_the_reply_while_it_streams() {
         .expect("the reply streams");
     assert!(row.end_line <= reply, "result above the reply");
 }
+
+/// The task an agent delegated the session with shows as its parent's
+/// message: under the parent's label, which opens its session, without its
+/// `<agent_message>` element, the hint on how to reply folded under it.
+#[test]
+fn a_delegated_task_shows_as_the_parents_message() {
+    let parent = SessionId::new_v7();
+    let mut state = SessionState {
+        parent_session: Some(parent),
+        ..SessionState::default()
+    };
+    let text = "<agent_message from=\"main_1a2b3c4d\">\nSurvey the module.\n\n[reply in your final answer: it reaches `main_1a2b3c4d` when this turn ends]\n</agent_message>";
+    state.transcript = vec![TranscriptItem::user(text)];
+    let seq = match &state.transcript[0] {
+        TranscriptItem::User { seq, .. } => *seq,
+        _ => unreachable!(),
+    };
+    let bubble = cookie_agent_client_state::rows::MessageBubble {
+        sender: Some(parent),
+        label: "from parent agent main_1a2b3c4d".to_owned(),
+    };
+    state.delegated_tasks.insert(seq, (bubble, text.to_owned()));
+    let rows_of = |layout: &TranscriptLayout| {
+        layout
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+
+    let layout = transcript_layout(&state, None, 80);
+    let rows = rows_of(&layout);
+    assert!(
+        rows.iter().any(|row| row.contains("Survey the module.")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("agent_message")),
+        "{rows:#?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("final answer")),
+        "{rows:#?}"
+    );
+    assert!(layout.regions.iter().any(|region| matches!(
+        region.id,
+        BlockId::SenderSession { session, .. } if session == parent
+    )));
+    assert!(
+        layout
+            .regions
+            .iter()
+            .any(|region| region.id == BlockId::DelegatedTask(seq))
+    );
+
+    let expanded = HashSet::from([BlockId::DelegatedTask(seq)]);
+    let rows = rows_of(&transcript_layout(&state, Some(&expanded), 80));
+    assert!(
+        rows.iter().any(|row| row.contains("final answer")),
+        "{rows:#?}"
+    );
+}

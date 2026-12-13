@@ -123,14 +123,42 @@ async fn wildcard_delegation_pattern_spawns_matching_subagent() {
     let child_prompt = request_body(&requests[1]).to_string();
     assert!(!child_prompt.contains("Available subagents:"));
     assert!(!child_prompt.contains("tool_instructions provider=\\\"test.delegate\\\""));
-    assert_eq!(
-        fixture
-            .engine
-            .children(parent.session_id)
-            .expect("children")
-            .len(),
-        1
+    let children = fixture
+        .engine
+        .children(parent.session_id)
+        .expect("children");
+    assert_eq!(children.len(), 1);
+    // The task is the parent's first message, in the envelope its later
+    // ones come in, with the hint on how to reply: the worker cannot send
+    // messages, so its final answer is the reply.
+    let task = fixture
+        .engine
+        .inner
+        .store
+        .get(children[0].session_id)
+        .unwrap()
+        .log
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::UserInputSubmitted { content } => {
+                Some(content.as_plain_text().into_owned())
+            }
+            _ => None,
+        })
+        .expect("the child's task");
+    let parent_handle = fixture
+        .engine
+        .session_short_id(parent.session_id)
+        .unwrap_or_else(|| parent.session_id.to_string());
+    assert!(
+        task.starts_with(&format!(
+            "<agent_message from=\"{parent_handle}\">\nwildcard child task"
+        )),
+        "{task}"
     );
+    assert!(task.contains("[reply in your final answer"), "{task}");
+    assert!(!task.contains("send_message"), "{task}");
     fixture.engine.shutdown().await;
 }
 

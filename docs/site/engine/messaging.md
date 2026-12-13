@@ -41,7 +41,9 @@ In the TUI and the web client, mail from a session's parent shows in the
 session's transcript as a message bubble under a label that says where it
 came from: *from parent agent `explore_1a2b3c4d`*. The bubble shows what the
 message says, without its `<agent_message>` tags; the hint on how to reply
-that closes it, as the model reads it, folds under **How to reply**. The user's own messages have no
+that closes it, as the model reads it, folds under **How to reply**. The
+task the parent delegated the session with is its first such message and
+shows the same way. The user's own messages have no
 label. Clicking the label (in the TUI, its `↗ open`) opens the parent's
 session. An ACP agent's own subagent shows its task, and any later message
 from its parent, the same way.

@@ -208,7 +208,9 @@ pub(super) fn for_each_item_block_id(
         }
         TranscriptItem::Event { id, .. } => visit(BlockId::Event(*id)),
         TranscriptItem::History { before, .. } => visit(BlockId::History(*before)),
-        TranscriptItem::User { seq, .. } => visit(BlockId::UserMore(*seq)),
+        TranscriptItem::User { seq, .. } => {
+            visit(BlockId::UserMore(*seq)) && visit(BlockId::DelegatedTask(*seq))
+        }
         TranscriptItem::Goal { .. }
         | TranscriptItem::Plan { .. }
         | TranscriptItem::AcpNotice { .. } => true,
@@ -378,7 +380,20 @@ pub(super) fn transcript_item_layout(
             failed,
             ..
         } => super::events::history_layout(*before, *skipped, *loading, failed.as_deref(), context),
-        TranscriptItem::User { markdown, seq, .. } => {
+        TranscriptItem::User {
+            id, markdown, seq, ..
+        } => {
+            // The task an agent delegated the session with is its parent's
+            // first message, and shows as every later one does.
+            if let Some((prompt, text)) = state.delegated_tasks.get(seq) {
+                return agent_bubble_layout(
+                    *id,
+                    BlockId::DelegatedTask(*seq),
+                    prompt,
+                    text,
+                    context,
+                );
+            }
             let mut regions = Vec::new();
             let lines = {
                 let width = context.width;

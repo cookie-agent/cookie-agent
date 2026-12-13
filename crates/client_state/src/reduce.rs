@@ -558,6 +558,12 @@ pub(super) fn reduce_event_from(
             {
                 state.thread_prompt_origins.insert(sequence, origin.clone());
             }
+            let text = user_content_text(&content);
+            if let Some(bubble) =
+                crate::rows::delegated_task_bubble(origin.as_ref(), &text, state.parent_session)
+            {
+                state.delegated_tasks.insert(sequence, (bubble, text));
+            }
             push_item(state, timestamp, |id| TranscriptItem::User {
                 id,
                 version: 0,

@@ -1634,6 +1634,40 @@ impl Engine {
         Ok(resolved)
     }
 
+    /// The input a delegated child starts with. A task an agent gave with
+    /// `delegate_subagent` reads as its parent's first message, in the
+    /// `<agent_message>` envelope every later one comes in; the task a
+    /// `cron_run` child starts with is the job the engine rendered, which no
+    /// agent wrote, so it stays as it is. The parent's call is still pending
+    /// whenever the child has yet to start, after a restart too. Should a
+    /// session not load, the task goes as it is rather than fail the start.
+    fn delegate_input(&self, entry: &delegation_events::DelegationEntry) -> String {
+        let reservation = &entry.reservation;
+        let from_agent = self
+            .inner
+            .store
+            .get(reservation.parent_session_id)
+            .ok()
+            .and_then(|parent| {
+                parent
+                    .runs
+                    .get(&reservation.parent_run_id)?
+                    .pending_calls
+                    .get(&reservation.parent_tool_call_id)
+                    .cloned()
+            })
+            .is_some_and(|tool| tool == "delegate_subagent");
+        if !from_agent {
+            return entry.request.prompt.clone();
+        }
+        self.agent_message_envelope(
+            reservation.parent_session_id,
+            reservation.child_session_id,
+            &entry.request.prompt,
+        )
+        .unwrap_or_else(|_| entry.request.prompt.clone())
+    }
+
     pub(super) async fn ensure_delegate_run(
         &self,
         entry: &delegation_events::DelegationEntry,
@@ -1704,9 +1738,9 @@ impl Engine {
                             session: entry.reservation.child_session_id,
                             client_run_id: client_run_id.clone(),
                             selection: child.meta.creation_selection.clone(),
-                            content: render_delegate_input(&entry.request).into(),
+                            content: self.delegate_input(entry).into(),
                         },
-                        origin: super::event_origin("engine:delegation"),
+                        origin: super::event_origin(cookie_agent_protocol::DELEGATION_ORIGIN),
                         admission,
                         reply,
                     }
@@ -3605,10 +3639,6 @@ pub(super) fn delegate_client_run_id(
 ) -> cookie_agent_protocol::ClientRunId {
     cookie_agent_protocol::ClientRunId::new(format!("delegate:{invocation_id}"))
         .expect("bounded delegate client run id")
-}
-
-pub(super) fn render_delegate_input(request: &DelegateRequestPayload) -> String {
-    request.prompt.clone()
 }
 
 const DELEGATED_CONTEXT_MAX_BYTES: usize = 64 * 1024;

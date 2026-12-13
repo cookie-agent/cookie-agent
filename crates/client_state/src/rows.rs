@@ -101,6 +101,44 @@ pub fn producer_bubble(
     }
 }
 
+/// The [`MessageBubble`] a delegated session's input `text` is when it is
+/// the task an agent gave it: an `<agent_message>` from its parent `parent`
+/// that came with the delegation (`origin`), as every later message from the
+/// parent does. `None` for any other input: the user's, a cron job's task,
+/// or a task from before tasks came as messages.
+#[must_use]
+pub fn delegated_task_bubble(
+    origin: Option<&cookie_agent_protocol::EventOrigin>,
+    text: &str,
+    parent: Option<cookie_agent_protocol::SessionId>,
+) -> Option<MessageBubble> {
+    let parent = parent?;
+    if origin?.as_str() != cookie_agent_protocol::DELEGATION_ORIGIN {
+        return None;
+    }
+    let sender = agent_message_sender(text)?;
+    Some(MessageBubble {
+        sender: Some(parent),
+        label: format!(
+            "from {}",
+            cookie_agent_protocol::message_source(
+                cookie_agent_protocol::MessageSource::Parent,
+                Some(sender),
+                parent,
+            )
+        ),
+    })
+}
+
+/// Who an `<agent_message>` names as its sender; `None` for any other text.
+fn agent_message_sender(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let (sender, rest) = text
+        .strip_prefix("<agent_message from=\"")?
+        .split_once('"')?;
+    (rest.starts_with(">\n") && text.ends_with("</agent_message>")).then_some(sender)
+}
+
 /// A message between agents that shows as a block of its own, out of any
 /// worked-for fold: one the session sent with `send_message`, or one
 /// another agent but its parent sent it.
@@ -268,6 +306,8 @@ pub fn agent_message_parts(text: &str) -> (&str, Option<&str>) {
                 && [
                     "use `send_message",
                     "reply in your final answer",
+                    "reply immediately with",
+                    // Before the hint read `reply immediately with …`.
                     "for an immediate answer",
                 ]
                 .iter()

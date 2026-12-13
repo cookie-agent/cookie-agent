@@ -235,20 +235,22 @@ impl Workspace {
             return;
         };
         let text = self.store.with_value(|store| {
-            store
-                .sessions
-                .get(&session_id)?
-                .transcript
-                .iter()
-                .find_map(|item| match item {
-                    TranscriptItem::ProducerMessage { id, body, .. } if *id == item_id => {
-                        Some(cookie_agent_client_state::rows::agent_message_body(body).to_owned())
-                    }
-                    TranscriptItem::AgentSessionMessage { id, message, .. } if *id == item_id => {
-                        Some(message.text.clone())
-                    }
-                    _ => None,
-                })
+            let session = store.sessions.get(&session_id)?;
+            session.transcript.iter().find_map(|item| match item {
+                TranscriptItem::ProducerMessage { id, body, .. } if *id == item_id => {
+                    Some(cookie_agent_client_state::rows::agent_message_body(body).to_owned())
+                }
+                TranscriptItem::AgentSessionMessage { id, message, .. } if *id == item_id => {
+                    Some(message.text.clone())
+                }
+                // The task an agent delegated the session with.
+                TranscriptItem::User { id, seq, .. } if *id == item_id => {
+                    session.delegated_tasks.get(seq).map(|(_, text)| {
+                        cookie_agent_client_state::rows::agent_message_body(text).to_owned()
+                    })
+                }
+                _ => None,
+            })
         });
         let Some(text) = text else {
             self.status.set("the message is no longer shown".into());

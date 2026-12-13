@@ -637,6 +637,18 @@ fn item_html_in(
         TranscriptItem::User {
             id, markdown, seq, ..
         } => {
+            // The task an agent delegated the session with is its parent's
+            // first message, and shows as every later one does.
+            if let Some((prompt, text)) = view.state.delegated_tasks.get(seq) {
+                let key = block_key(item).unwrap_or_default();
+                return Some(agent_bubble_html(
+                    prompt,
+                    text,
+                    *id,
+                    &key,
+                    view.expanded.block(&key),
+                ));
+            }
             // Its files are cards under the bubble, as a reply's
             // attachments are; the bubble's text no longer names them.
             let files = view
@@ -2338,6 +2350,8 @@ fn block_key(item: &TranscriptItem) -> Option<String> {
         TranscriptItem::SkillLoaded { seq, .. } => format!("skill:{seq}"),
         TranscriptItem::ModelInput { seq, .. } => format!("model-input:{seq}"),
         TranscriptItem::ProducerMessage { message_id, .. } => format!("producer:{message_id}"),
+        // The fold of how to reply to a delegated task.
+        TranscriptItem::User { seq, .. } => format!("user:{seq}"),
         TranscriptItem::Event { id, .. } => format!("event:{id}"),
         TranscriptItem::AcpNotice { id, .. } => format!("notice:{id}"),
         _ => return None,
@@ -3602,6 +3616,80 @@ mod tests {
         assert_ne!(
             super::item_key(&view(&named), &first),
             super::item_key(&view(&renamed), &first)
+        );
+    }
+
+    /// The task an agent delegated the session with shows as its parent's
+    /// message: under the parent's label, without its `<agent_message>`
+    /// element, the hint on how to reply folded in it, and draws again when
+    /// the hint opens.
+    #[test]
+    fn a_delegated_task_shows_as_the_parents_message() {
+        let mut store = cookie_agent_client_state::StateStore::default();
+        let mut session_id = None;
+        for line in include_str!(
+            "../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
+        )
+        .lines()
+        {
+            let event: cookie_agent_protocol::StoredEvent = serde_json::from_str(line).unwrap();
+            session_id = Some(event.session_id);
+            store.apply_event(event);
+        }
+        let session_id = session_id.unwrap();
+        let mut state = store.sessions[&session_id].clone();
+        let parent = cookie_agent_protocol::SessionId::new_v7();
+        state.parent_session = Some(parent);
+        let (first, seq) = state
+            .transcript
+            .iter()
+            .find_map(|item| match item {
+                TranscriptItem::User { seq, .. } => Some((item.clone(), *seq)),
+                _ => None,
+            })
+            .expect("a user message");
+        let text = "<agent_message from=\"main_1a2b3c4d\">\nSurvey the module.\n\n[reply in your final answer: it reaches `main_1a2b3c4d` when this turn ends]\n</agent_message>";
+        state.delegated_tasks.insert(
+            seq,
+            (
+                cookie_agent_client_state::rows::MessageBubble {
+                    sender: Some(parent),
+                    label: "from parent agent main_1a2b3c4d".to_owned(),
+                },
+                text.to_owned(),
+            ),
+        );
+        let names = ModelDisplayNames::default();
+        let closed = Expanded::default();
+        let mut open = Expanded::default();
+        open.toggle(&format!("user:{seq}"));
+        let view = |expanded| TranscriptView {
+            session_id,
+            state: &state,
+            names: &names,
+            minimum_level: EventLevel::Warning,
+            expanded,
+            delegates: &NO_DELEGATES,
+            homes: &NO_HOMES,
+            machines: &NO_MACHINES,
+            thread_owners: &[],
+            transcript: TranscriptMode::Full,
+            now: jiff::Timestamp::UNIX_EPOCH,
+        };
+        let html = super::item_html(&view(&closed), &first).expect("the task's row");
+        assert!(html.contains("data-bubble-source"), "{html}");
+        assert!(
+            html.contains(&format!("data-session=\"{parent}\"")),
+            "{html}"
+        );
+        assert!(html.contains("Survey the module."), "{html}");
+        assert!(!html.contains("agent_message&gt;"), "{html}");
+        assert!(!html.contains("data-reply-hint"), "{html}");
+        let html = super::item_html(&view(&open), &first).expect("the task's row");
+        assert!(html.contains("data-reply-hint"), "{html}");
+        assert_ne!(
+            super::item_key(&view(&closed), &first),
+            super::item_key(&view(&open), &first)
         );
     }
 

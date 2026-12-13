@@ -23,6 +23,12 @@ pub const LEGACY_AGENT_MESSAGE_DESCRIPTION_PREFIX: &str = "Agent message from ";
 /// task had before [`AGENT_MESSAGE_DESCRIPTION_PREFIX`].
 pub const LEGACY_ACP_TASK_DESCRIPTION: &str = "Started with a task";
 
+/// The origin of the events the engine writes for a delegation, the
+/// delegated child's first input among them. When that input is a task an
+/// agent gave, its text is an `<agent_message>` from the parent, as every
+/// later message from it is; clients show it as the parent's message.
+pub const DELEGATION_ORIGIN: &str = "engine:delegation";
+
 /// Where a message to a session came from, relative to that session, as
 /// its description names it after [`AGENT_MESSAGE_DESCRIPTION_PREFIX`].
 #[must_use]

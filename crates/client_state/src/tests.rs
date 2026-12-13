@@ -4689,6 +4689,75 @@ fn a_thread_prompt_records_the_cron_job_or_webhook_that_sent_it() {
     assert_eq!(state.thread_prompt_origins.get(&2), None);
 }
 
+/// The task an agent delegated a session with comes as its parent's
+/// `<agent_message>`, and shows as the parent's message; a task the engine
+/// wrote (a cron job's), one from before tasks came as messages, and the
+/// user's own messages stay the user's.
+#[test]
+fn a_delegated_task_shows_as_the_parents_message() {
+    let parent = SessionId::new_v7();
+    let delegation =
+        cookie_agent_protocol::EventOrigin::new(cookie_agent_protocol::DELEGATION_ORIGIN)
+            .expect("origin");
+    let user = cookie_agent_protocol::EventOrigin::new("client:test").expect("origin");
+    let task = "<agent_message from=\"main_1a2b3c4d\">\nSurvey the module.\n\n[reply immediately with `send_message(to=\"main_1a2b3c4d\", content=\"...\")`; otherwise reply in your final answer: it always reaches `main_1a2b3c4d` when this turn ends]\n</agent_message>";
+    let mut state = SessionState {
+        parent_session: Some(parent),
+        ..SessionState::default()
+    };
+    for (sequence, origin, text) in [
+        (1, Some(delegation.clone()), task),
+        (
+            2,
+            Some(delegation.clone()),
+            "<scheduled_job id=\"cron_1\">Summarize.</scheduled_job>",
+        ),
+        (3, Some(user), task),
+        (4, None, task),
+    ] {
+        super::reduce::reduce_event_from(
+            &mut state,
+            SessionId::new_v7(),
+            Some(RunId::new_v7()),
+            sequence,
+            jiff::Timestamp::new(sequence as i64, 0).expect("timestamp"),
+            origin,
+            EventPayload::UserInputSubmitted {
+                content: text.into(),
+            },
+        );
+    }
+    let (bubble, text) = state
+        .delegated_tasks
+        .get(&1)
+        .expect("the task is the parent's");
+    assert_eq!(bubble.sender, Some(parent));
+    assert!(bubble.label.contains("main_1a2b3c4d"), "{}", bubble.label);
+    // It shows what the parent wrote, the hint on how to reply apart.
+    let (body, hint) = crate::rows::agent_message_parts(text);
+    assert_eq!(body, "Survey the module.");
+    assert!(hint.is_some_and(|hint| hint.contains("send_message")));
+    assert_eq!(
+        state.delegated_tasks.keys().copied().collect::<Vec<_>>(),
+        vec![1]
+    );
+
+    // A root session has no parent to show it from.
+    let mut root = SessionState::default();
+    super::reduce::reduce_event_from(
+        &mut root,
+        SessionId::new_v7(),
+        Some(RunId::new_v7()),
+        1,
+        jiff::Timestamp::new(1, 0).expect("timestamp"),
+        Some(delegation),
+        EventPayload::UserInputSubmitted {
+            content: task.into(),
+        },
+    );
+    assert!(root.delegated_tasks.is_empty());
+}
+
 /// `presentation` as `tool_call_started` stores it for base-layer tool
 /// `presentation.title`.
 fn base_presentation(

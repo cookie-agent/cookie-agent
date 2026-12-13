@@ -458,6 +458,9 @@ pub(super) enum BlockId {
     /// The row under a long user message, input `seq`, that shows the rest
     /// of it or folds it again.
     UserMore(u64),
+    /// The fold under the task an agent delegated the session with, input
+    /// `seq`, that shows how to reply to it.
+    DelegatedTask(u64),
     /// The line of the file at `index` of the user message `seq`, whose
     /// `↗ open` opens it in the web page.
     UserFile {

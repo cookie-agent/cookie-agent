@@ -149,7 +149,7 @@ pub(in crate::runtime) fn render_agent_message_envelope(
             "\n\n[reply in your final answer: it reaches `{sender_label}` when this turn ends]"
         ),
         ReplyHint::SendMessageOrFinalAnswer => format!(
-            "\n\n[for an immediate answer you can also use `send_message(to=\"{sender_label}\", content=\"...\")` to respond now; otherwise reply in your final answer: it always reaches `{sender_label}` when this turn ends]"
+            "\n\n[reply immediately with `send_message(to=\"{sender_label}\", content=\"...\")`; otherwise reply in your final answer: it always reaches `{sender_label}` when this turn ends]"
         ),
     };
     format!(
@@ -204,6 +204,63 @@ fn origin_root(origin: &SessionOrigin, session: SessionId) -> SessionId {
 }
 
 impl Engine {
+    /// How a message from `sender` tells `recipient` to answer: its parent's
+    /// message is answered by the final answer, which reaches the parent
+    /// whatever it says, and by `send_message` when the recipient can send.
+    pub(in crate::runtime) fn reply_hint(
+        &self,
+        sender: SessionId,
+        recipient: SessionId,
+    ) -> Result<ReplyHint, EngineError> {
+        let from_parent = self.parent_of(recipient) == Some(sender);
+        Ok(
+            match (from_parent, self.send_message_tool_visible(recipient)?) {
+                (true, true) => ReplyHint::SendMessageOrFinalAnswer,
+                (true, false) => ReplyHint::FinalAnswer,
+                (false, true) => ReplyHint::SendMessage,
+                (false, false) => ReplyHint::None,
+            },
+        )
+    }
+
+    /// The handle `recipient` is told `sender` by: `None`, for its full
+    /// UUID, when the two are in different trees, where a handle does not
+    /// resolve.
+    pub(in crate::runtime) fn agent_message_sender_label(
+        &self,
+        sender: SessionId,
+        recipient: SessionId,
+    ) -> Option<String> {
+        let other_tree = matches!(
+            (self.session_root(sender), self.session_root(recipient)),
+            (Ok(sender_root), Ok(recipient_root)) if sender_root != recipient_root
+        );
+        if other_tree {
+            None
+        } else {
+            self.session_short_id(sender)
+        }
+    }
+
+    /// `body` as `recipient` reads a message from `sender`: in its
+    /// `<agent_message>` envelope, with the hint on how to answer. A
+    /// delegated child's task reads like this too, as its parent's first
+    /// message.
+    pub(in crate::runtime) fn agent_message_envelope(
+        &self,
+        sender: SessionId,
+        recipient: SessionId,
+        body: &str,
+    ) -> Result<String, EngineError> {
+        Ok(render_agent_message_envelope(
+            sender,
+            self.agent_message_sender_label(sender, recipient)
+                .as_deref(),
+            body,
+            self.reply_hint(sender, recipient)?,
+        ))
+    }
+
     /// Whether the recipient's current governing agent exposes the built-in
     /// `send_message` tool. The provider is checked as well so engine-only
     /// fixtures without the message provider do not receive a misleading
@@ -384,17 +441,10 @@ impl Engine {
             invocation.recipient_session_id,
         )?;
         let recipient_state = self.agent_recipient_state(invocation.recipient_session_id)?;
-        let from_parent =
-            self.parent_of(invocation.recipient_session_id) == Some(invocation.sender_session_id);
-        let reply = match (
-            from_parent,
-            self.send_message_tool_visible(invocation.recipient_session_id)?,
-        ) {
-            (true, true) => ReplyHint::SendMessageOrFinalAnswer,
-            (true, false) => ReplyHint::FinalAnswer,
-            (false, true) => ReplyHint::SendMessage,
-            (false, false) => ReplyHint::None,
-        };
+        let reply = self.reply_hint(
+            invocation.sender_session_id,
+            invocation.recipient_session_id,
+        )?;
         let sender = self.messaging_projection(invocation.sender_session_id)?;
         let sender_agent_type = sender.creation_agent.agent.to_string();
         let mut hop = self

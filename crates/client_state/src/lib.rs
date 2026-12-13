@@ -1496,6 +1496,12 @@ pub struct SessionState {
     /// sender ([`crate::webhook::thread_prompt_label`]) instead of as the
     /// user's (`docs/site/specs/webhooks.md` section 7.5).
     pub thread_prompt_origins: HashMap<u64, cookie_agent_protocol::EventOrigin>,
+    /// Each user message that is the task an agent delegated the session
+    /// with, by its sequence: the parent's bubble and the message as the
+    /// model reads it, envelope and all
+    /// ([`rows::delegated_task_bubble`]). Clients show it as the parent's
+    /// message, not the user's.
+    pub delegated_tasks: HashMap<u64, (rows::MessageBubble, String)>,
     /// Where each committed text child stands in its model turn: its
     /// `model_turn_seq` and `content_index`, by the child's ID, which its
     /// attachments are keyed by.
