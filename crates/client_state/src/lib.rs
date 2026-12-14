@@ -39,6 +39,7 @@ mod model_names;
 pub mod onboarding;
 pub mod ownership;
 pub mod paths;
+pub mod permission_modes;
 pub mod permissions;
 pub mod pins;
 pub mod plugins;

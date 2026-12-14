@@ -650,6 +650,7 @@ impl App {
                 );
             }
             Modal::Keys => self.render_keys_panel(frame),
+            Modal::PermissionModes => self.render_mode_picker(frame),
             Modal::None => {}
         }
         if self.command_palette_visible() {
@@ -766,8 +767,20 @@ impl App {
         let cache = self.cache_badge().map(|badge| self.cache_part(&badge));
         let cache_text = cache.as_ref().map(|(text, _)| text.as_str());
         // An ACP agent's own mode is the session's permission mode.
+        // Yolo approves every ask: it says so, in the warning colour.
+        let yolo = self.agent_mode().is_none()
+            && self.displayed_permission_mode() == cookie_agent_protocol::PermissionMode::Yolo;
         let mode_label = self.agent_mode().map_or_else(
-            || permission_mode_label(self.displayed_permission_mode()).to_owned(),
+            || {
+                let name = cookie_agent_client_state::permission_modes::mode_name(
+                    self.displayed_permission_mode(),
+                );
+                if yolo {
+                    format!("⚠ {name}")
+                } else {
+                    name.to_owned()
+                }
+            },
             |option| cookie_agent_client_state::acp::current_name(&option),
         );
         let mode = mode_label.as_str();
@@ -945,7 +958,14 @@ impl App {
         }
         let mode_text = selected.map_or(right.as_str(), |_| mode);
         let mode_span = (!mode_text.is_empty()).then_some(spans.len());
-        spans.push(Span::styled(mode_text.to_owned(), self.theme.accent()));
+        spans.push(Span::styled(
+            mode_text.to_owned(),
+            if yolo {
+                self.theme.warning()
+            } else {
+                self.theme.accent()
+            },
+        ));
         let mut cost_span = None;
         let mut cache_span = None;
         let mut goal_span = None;

@@ -243,6 +243,7 @@ Esc in a step returns to the command list with the search intact.
 | `/cron` (also `crons`) | List, create, edit, enable and disable, run now, and delete the daemon's cron jobs; see [Scheduled prompts](#scheduled-prompts) |
 | `/cron new` | Schedule a prompt in the session on screen: opens a new job's form for it; listed only while a session is open; see [Scheduled prompts](#scheduled-prompts) |
 | `/plugins` (also `plugin`) | Show each plugin's status, tools, hooks, and last failure, and restart one with `r`; see [Plugins](../extend/plugins.md#status-and-restarts) |
+| `/mode` | Choose the permission mode from a list with what each does |
 | `/permissions` (also `perms`) | Edit session permission overrides; see [Permissions](../extend/agents.md#permissions) |
 | `/sessions` (also `resume`, `load`, `continue`) | Choose a session, rename or delete one, or list every directory's; see [Session picker](#session-picker) |
 | `/project` (also `projects`) | Choose the project of the selected session, or of a new session before its first prompt; see [Projects](#projects) |
@@ -1259,10 +1260,15 @@ presses for 400 ms after a request appears, so keystrokes already on their way
 to the composer cannot answer it; the panel says so beside its buttons, and a
 second press once it has settled goes through.
 
-The permission mode appears in the bottom bar. Click it to cycle
-`auto-approve -> auto-n -> auto-y -> ask -> yolo`; the mode applies to
+The permission mode appears in the bottom bar, `⚠ yolo` in the warning colour.
+Click it, or run `/mode`, to choose one from a list above the bar that says
+what each does: `auto-approve`, `auto-approve-n`, `auto-approve-y`, `ask`, and
+`yolo`, the current one ticked. Up/Down and Enter, a row's number, or a click
+choose; Esc or a click beside the list closes it. In `/permissions`, `m` or a
+click on the panel's mode opens the same list, which goes back to the panel.
+An ACP agent's own modes still cycle with a click. The mode applies to
 subsequent approvals throughout the selected session tree, including delegated
-descendants. While a new-session draft is open, the mode shown and cycled is the
+descendants. While a new-session draft is open, the mode shown and chosen is the
 draft's own, applied when its first prompt creates the session; it starts as
 the daemon's [`[approval] default_mode`](../engine/approval.md). Hard policy denies and doom-loop rejection still win in every
 mode. See [Permissions](../extend/agents.md#permissions).

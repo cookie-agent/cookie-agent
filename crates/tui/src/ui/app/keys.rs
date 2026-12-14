@@ -938,7 +938,7 @@ impl App {
             KeyCode::Char('d') | KeyCode::Delete | KeyCode::Backspace => {
                 self.remove_selected_permission();
             }
-            KeyCode::Char('m') => self.cycle_permission_mode(),
+            KeyCode::Char('m') => self.open_mode_picker(),
             _ => {}
         }
     }
@@ -1343,6 +1343,7 @@ impl App {
             Modal::Runtimes => self.handle_runtime_key(key),
             Modal::Permissions => self.handle_permissions_key(key).await,
             Modal::Keys => self.handle_keys_panel_key(key),
+            Modal::PermissionModes => self.handle_mode_picker_key(key),
             Modal::Usage => match key.code {
                 KeyCode::Esc => self.modal = Modal::None,
                 KeyCode::Up => self.usage_panel.scroll_up(1),
@@ -1945,6 +1946,7 @@ impl App {
                     | Modal::Queue
                     | Modal::Onboarding
                     | Modal::Keys
+                    | Modal::PermissionModes
                     | Modal::Plugins
                     | Modal::AgentDocuments
                     | Modal::Config

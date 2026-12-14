@@ -589,6 +589,7 @@ impl App {
             | Modal::Queue
             | Modal::Plugins
             | Modal::Keys
+            | Modal::PermissionModes
             | Modal::AgentDocuments => 0,
             Modal::ConnectDetails
             | Modal::ConnectSetup

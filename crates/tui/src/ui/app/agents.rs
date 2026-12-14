@@ -1018,27 +1018,27 @@ impl App {
             self.choose_agent_option_value(option.id.clone(), next.value, label);
             return;
         }
+        self.set_permission_mode(next_permission_mode(self.displayed_permission_mode()));
+    }
+
+    /// Sets the permission mode of the session shown, or holds it for the
+    /// new session's draft.
+    pub(super) fn set_permission_mode(&mut self, mode: PermissionMode) {
+        let name = cookie_agent_client_state::permission_modes::mode_name(mode);
         if self.new_session_draft.is_some() {
             // The draft has no session yet: hold the mode for creation.
-            let mode = next_permission_mode(self.displayed_permission_mode());
             self.draft_permissions.mode = Some(mode);
-            self.status = format!(
-                "Permission mode: {} — applies when the new session starts",
-                permission_mode_label(mode)
-            );
+            self.status = format!("Permission mode: {name} — applies when the new session starts");
             return;
         }
         let Some(selected) = self.selected else {
             return;
         };
         let session_id = self.permission_mode_root(selected);
-        let previous = self.permission_mode(session_id);
-        let mode = next_permission_mode(previous);
         let generation = self.next_permission_mode_generation(session_id);
         self.permission_modes.insert(session_id, mode);
         self.status = format!(
-            "Permission mode: {} — applies to subsequent approvals in this session tree",
-            permission_mode_label(mode)
+            "Permission mode: {name} — applies to subsequent approvals in this session tree"
         );
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();

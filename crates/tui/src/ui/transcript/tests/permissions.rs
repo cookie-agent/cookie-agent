@@ -158,7 +158,7 @@ async fn enter_edits_a_session_rule_and_replaces_its_pattern() {
 }
 
 #[tokio::test]
-async fn new_rule_row_click_opens_the_form_and_m_cycles_the_mode() {
+async fn new_rule_row_click_opens_the_form_and_m_picks_the_mode() {
     let (mut app, recorded, incoming_guard) = app_with_permissions().await;
     let (rect, _) = *app.hit_map.permissions.rows.last().expect("new rule row");
     app.handle_mouse(mouse(
@@ -172,7 +172,12 @@ async fn new_rule_row_click_opens_the_form_and_m_cycles_the_mode() {
     assert!(app.permission_panel.form.is_none());
     assert_eq!(app.modal, Modal::Permissions);
 
+    // `m` opens the mode picker over the panel, which it goes back to.
     app.handle_key(key(KeyCode::Char('m'))).await;
+    assert_eq!(app.modal, Modal::PermissionModes);
+    app.handle_key(key(KeyCode::Down)).await;
+    app.handle_key(key(KeyCode::Enter)).await;
+    assert_eq!(app.modal, Modal::Permissions);
     wait_for_method(&recorded, "session.permission.set_mode", 1).await;
     drop(incoming_guard);
 }
@@ -218,7 +223,8 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
     assert_eq!(app.modal, Modal::None);
     assert!(app.new_session_draft.is_some());
 
-    // Clicking the bottom-bar mode cycles the draft's mode.
+    // Clicking the bottom-bar mode opens the picker; its next row sets the
+    // draft's mode.
     rendered_frame(&mut app, 120, 40);
     let mode = app.hit_map.permission_mode.expect("bottom-bar mode");
     app.handle_mouse(mouse(
@@ -227,11 +233,36 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
         mode.y,
     ))
     .await;
+    assert_eq!(app.modal, Modal::PermissionModes);
+    app.handle_key(key(KeyCode::Down)).await;
+    app.handle_key(key(KeyCode::Enter)).await;
     assert_eq!(
         app.draft_permissions.mode,
         Some(cookie_agent_protocol::PermissionMode::AutoApproveN)
     );
-    assert!(rendered_frame(&mut app, 120, 40).contains("auto-n"));
+    assert!(rendered_frame(&mut app, 120, 40).contains("auto-approve-n"));
+    // A click beside the picker closes it and changes nothing.
+    app.run_command(SlashCommand::Mode).await;
+    assert_eq!(app.modal, Modal::PermissionModes);
+    rendered_frame(&mut app, 120, 40);
+    app.handle_click(0, 0).await;
+    assert_eq!(app.modal, Modal::None);
+    assert_eq!(
+        app.draft_permissions.mode,
+        Some(cookie_agent_protocol::PermissionMode::AutoApproveN)
+    );
+    // A row's click chooses it: yolo, which the bar marks.
+    app.run_command(SlashCommand::Mode).await;
+    rendered_frame(&mut app, 120, 40);
+    let (yolo, _) = app.hit_map.ux.mode_rows[4];
+    app.handle_click(yolo.x + 2, yolo.y).await;
+    assert_eq!(app.modal, Modal::None);
+    assert_eq!(
+        app.draft_permissions.mode,
+        Some(cookie_agent_protocol::PermissionMode::Yolo)
+    );
+    assert!(rendered_frame(&mut app, 120, 40).contains("⚠ yolo"));
+    app.draft_permissions.mode = Some(cookie_agent_protocol::PermissionMode::AutoApproveN);
 
     // /permissions previews the draft agent's real rules.
     app.run_command(SlashCommand::Permissions).await;

@@ -73,6 +73,8 @@ pub(crate) enum SlashCommand {
     Cancel,
     /// `/keys`: the key reference.
     Keys,
+    /// `/mode`: the permission-mode picker.
+    Mode,
 }
 
 /// What choosing a palette entry does: run immediately, or open the step
@@ -310,6 +312,13 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         description: "list what waits for the session's model: open, take back, or dismiss",
         action: PaletteAction::Run(SlashCommand::Queue),
         writes_session: false,
+    },
+    CommandSpec {
+        name: "mode",
+        aliases: &[],
+        description: "choose the permission mode: who answers what the agent asks",
+        action: PaletteAction::Run(SlashCommand::Mode),
+        writes_session: true,
     },
     CommandSpec {
         name: "permissions",

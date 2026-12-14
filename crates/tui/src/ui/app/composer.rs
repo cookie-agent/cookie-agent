@@ -1221,6 +1221,7 @@ impl App {
             }
             SlashCommand::Cancel => self.cancel_active_run(),
             SlashCommand::Keys => self.open_keys_panel(),
+            SlashCommand::Mode => self.open_mode_picker(),
         }
     }
 

@@ -24,6 +24,7 @@ pub(in crate::ui) mod files_panel;
 pub(in crate::ui) mod forward_panel;
 mod keys;
 mod keys_panel;
+mod mode_picker;
 pub(in crate::ui) use keys_panel::UxState;
 mod machines;
 pub(in crate::ui) mod memory_panel;
@@ -223,6 +224,8 @@ pub(super) enum Modal {
     AgentOptions,
     /// `/onboard` or the notice's "Set up": the onboarding panel.
     Onboarding,
+    /// The bottom bar's mode or `/mode`: the permission-mode picker.
+    PermissionModes,
     /// `/keys`, or `?` in an empty composer: the key reference.
     Keys,
 }
@@ -619,6 +622,8 @@ pub(super) enum PointerTarget {
     SessionPickerAction(session_delete::SessionPickerAction),
     /// The empty session picker's *ctrl+a shows all directories*.
     SessionPickerEmptyScope,
+    /// A row of the permission-mode picker, by its place in the list.
+    PermissionModeRow(usize),
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),

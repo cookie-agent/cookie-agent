@@ -71,6 +71,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::PickerRow(_) => "picker row",
         PointerTarget::SessionPickerAction(_) => "session picker action",
         PointerTarget::SessionPickerEmptyScope => "session picker empty scope",
+        PointerTarget::PermissionModeRow(_) => "permission mode row",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -600,6 +601,11 @@ async fn every_clickable_element_hovers_visibly() {
     app.memory_panel = Default::default();
     app.modal = Modal::None;
 
+    app.open_mode_picker();
+    assert_eq!(app.modal, Modal::PermissionModes);
+    seen.extend(sweep(&mut app, "permission mode picker"));
+    app.modal = Modal::None;
+
     // The panel opens on a daemon that keeps cron jobs; set it up as one.
     app.modal = Modal::Cron;
     app.cron_panel.listing = Some(Ok(sample_crons()));
@@ -728,6 +734,7 @@ async fn every_clickable_element_hovers_visibly() {
         "picker row",
         "session picker action",
         "session picker empty scope",
+        "permission mode row",
         "provider submit",
         "provider cancel",
         "provider field",

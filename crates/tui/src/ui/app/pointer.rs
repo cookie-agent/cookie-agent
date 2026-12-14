@@ -326,6 +326,14 @@ impl App {
             Modal::Sessions if self.session_rename.is_some() => return None,
             // So does the new-project field.
             Modal::Projects if self.project_create.is_some() => return None,
+            Modal::PermissionModes => {
+                return hits
+                    .ux
+                    .mode_rows
+                    .iter()
+                    .find(|(rect, _)| over(*rect))
+                    .map(|(_, index)| PointerTarget::PermissionModeRow(*index));
+            }
             Modal::Sessions => {
                 if let Some((_, action)) = hits
                     .session_picker_actions
@@ -471,6 +479,10 @@ impl App {
                 None if matches!(self.modal, Modal::Background | Modal::Queue) => {
                     self.modal = Modal::None;
                 }
+                // So does one beside the mode picker's.
+                None if self.modal == Modal::PermissionModes => {
+                    self.handle_mode_picker_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+                }
                 None => {}
             }
             return;
@@ -499,8 +511,9 @@ impl App {
                 self.handle_goal_detail_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
             }
             PointerTarget::PermissionPanelMode | PointerTarget::PermissionMode => {
-                self.cycle_permission_mode();
+                self.open_mode_picker();
             }
+            PointerTarget::PermissionModeRow(index) => self.choose_mode_row(index),
             PointerTarget::PermissionEffect(effect) => {
                 if let Some(form) = &mut self.permission_panel.form {
                     form.effect = effect;
@@ -1096,6 +1109,15 @@ impl App {
             PointerTarget::SessionPickerEmptyScope => {
                 (one(hits.ux.session_empty_scope), fill_style)
             }
+            PointerTarget::PermissionModeRow(index) => (
+                hits.ux
+                    .mode_rows
+                    .iter()
+                    .filter(|(_, row)| *row == index)
+                    .map(|(rect, _)| *rect)
+                    .collect(),
+                fill_style,
+            ),
             PointerTarget::ProviderField(focus) => (
                 one(hits
                     .provider_fields

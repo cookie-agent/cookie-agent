@@ -17,6 +17,8 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) keys_filter: InputState,
     /// How far the `/keys` overlay is scrolled, in rows.
     pub(in crate::ui) keys_scroll: u16,
+    /// The permission-mode picker.
+    pub(in crate::ui) mode_picker: super::mode_picker::ModePicker,
 }
 
 /// Per-frame targets of the UX review's additions.
@@ -24,6 +26,8 @@ pub(in crate::ui) struct UxState {
 pub(in crate::ui) struct UxHits {
     /// The empty session picker's *ctrl+a shows all directories*.
     pub(in crate::ui) session_empty_scope: Option<Rect>,
+    /// The permission-mode picker's rows, by their place in the list.
+    pub(in crate::ui) mode_rows: Vec<(Rect, usize)>,
 }
 
 /// How many recently used commands an empty palette search lists first.

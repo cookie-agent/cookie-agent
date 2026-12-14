@@ -815,6 +815,19 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
     assert!(!child_row.contains("ctx"), "{child_row}");
     let hit = app.hit_map.permission_mode.expect("permission mode hit");
     app.handle_click(hit.x, hit.y).await;
+    // The picker opens on the current mode; the next row is chosen.
+    assert_eq!(app.modal, Modal::PermissionModes);
+    for code in [
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyCode::Enter,
+    ] {
+        app.handle_key(crossterm::event::KeyEvent::new(
+            code,
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .await;
+    }
+    assert_eq!(app.modal, Modal::None);
     assert_eq!(
         app.permission_modes[&root],
         cookie_agent_protocol::PermissionMode::Yolo
@@ -852,24 +865,34 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
 
     app.selected = Some(root);
     assert!(rendered_row(&mut app, 80, 24, 23).contains("yolo"));
-    for (expected_mode, expected_label) in [
+    // Each mode is one choice away: the picker's row number picks it.
+    for (row, (expected_mode, expected_label)) in [
         (
             cookie_agent_protocol::PermissionMode::AutoApprove,
             "auto-approve",
         ),
         (
             cookie_agent_protocol::PermissionMode::AutoApproveN,
-            "auto-n",
+            "auto-approve-n",
         ),
         (
             cookie_agent_protocol::PermissionMode::AutoApproveY,
-            "auto-y",
+            "auto-approve-y",
         ),
         (cookie_agent_protocol::PermissionMode::Ask, "ask"),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         rendered_row(&mut app, 80, 24, 23);
         let hit = app.hit_map.permission_mode.expect("permission mode hit");
         app.handle_click(hit.x, hit.y).await;
+        let digit = char::from_digit(u32::try_from(row).unwrap() + 1, 10).unwrap();
+        app.handle_key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char(digit),
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .await;
         assert_eq!(app.permission_modes[&root], expected_mode);
         assert!(
             rendered_row(&mut app, 80, 24, 23).contains(expected_label),
@@ -923,7 +946,7 @@ async fn selecting_a_child_loads_the_tree_permission_mode_from_the_root() {
         cookie_agent_protocol::PermissionMode::AutoApproveY
     );
     assert!(!app.permission_modes.contains_key(&child));
-    assert!(rendered_row(&mut app, 80, 24, 23).contains("auto-y"));
+    assert!(rendered_row(&mut app, 80, 24, 23).contains("auto-approve-y"));
 }
 
 #[tokio::test]
@@ -942,6 +965,18 @@ async fn failed_mode_click_reloads_authoritative_state_after_stale_hydration() {
     rendered_row(&mut app, 80, 24, 23);
     let hit = app.hit_map.permission_mode.expect("permission mode hit");
     app.handle_click(hit.x, hit.y).await;
+    // The picker opens on the current mode; the next row is chosen.
+    assert_eq!(app.modal, Modal::PermissionModes);
+    for code in [
+        crossterm::event::KeyCode::Down,
+        crossterm::event::KeyCode::Enter,
+    ] {
+        app.handle_key(crossterm::event::KeyEvent::new(
+            code,
+            crossterm::event::KeyModifiers::NONE,
+        ))
+        .await;
+    }
     assert_eq!(
         app.permission_modes[&session],
         cookie_agent_protocol::PermissionMode::AutoApproveN
@@ -1007,7 +1042,7 @@ async fn failed_mode_click_reloads_authoritative_state_after_stale_hydration() {
         app.permission_modes[&session],
         cookie_agent_protocol::PermissionMode::AutoApproveY
     );
-    assert!(rendered_row(&mut app, 80, 24, 23).contains("auto-y"));
+    assert!(rendered_row(&mut app, 80, 24, 23).contains("auto-approve-y"));
 }
 
 #[tokio::test]

@@ -1367,7 +1367,8 @@ impl App {
             | Modal::Webhooks
             | Modal::Forwards
             | Modal::Files
-            | Modal::Keys => {}
+            | Modal::Keys
+            | Modal::PermissionModes => {}
             Modal::Projects => self.choose_project_entry(index),
             Modal::AgentOptions => self.choose_agent_option(index),
             Modal::None => {}
