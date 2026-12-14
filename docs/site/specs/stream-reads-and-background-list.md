@@ -194,7 +194,10 @@ result is `Nothing is running in the background.`
 Description: "List the calls of this session running in the background, and
 the turns its subagents are running: each one's job ID or subagent session
 ID, tool, what it runs, and how long it has run. Read a call's output with
-`read_artifact` and stop one with `stop_background`, by that ID."
+`read_artifact` by its job ID, and a subagent's status and latest result with
+`read_subagent_result` by its session ID; stop either with `stop_background`,
+by that ID." (Corrected 2026-12-14: it first sent the model to `read_artifact`
+for subagents too, which takes no subagent session ID.)
 
 ## 6. Compatibility and documentation
 

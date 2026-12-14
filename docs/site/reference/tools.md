@@ -771,7 +771,7 @@ list_background()
 Description sent to the model:
 
 ```text
-List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` and stop one with `stop_background`, by that ID.
+List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` by its job ID, and a subagent's status and latest result with `read_subagent_result` by its session ID; stop either with `stop_background`, by that ID.
 ```
 
 Only while the model can see a tool that can run in the background.
