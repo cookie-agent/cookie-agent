@@ -619,9 +619,13 @@ buttons.
   - **Older messages.** Scrolling up reads older messages a page at a time,
     a little before you reach them, and what you are reading stays where it
     is as they arrive. A row at the top of what has loaded shows a loading
-    block while a page reads, and also reads a page on a click. Find in page
-    only reaches what has loaded, so scroll further up to search older
-    messages.
+    block while a page reads, and also reads a page on a click. A long
+    session keeps only the rows near what you are reading on the page (up
+    to 240 of them), standing in for the rest with blank space as tall as
+    they are, so it scrolls and streams as fast as a short one. Find in page
+    (`Ctrl+F`) and printing reach the rows on the page: all of a session of
+    up to 240 rows, otherwise those around the view, so scroll up to search
+    older messages.
   - **Pinned at the top**, behind one muted line, **Context: prompt, N
     tools, memory**, which opens to them: the system prompt of the session's last run (`system prompt ·
     primary (last run) (42 lines)`; before its first run, the one it was
