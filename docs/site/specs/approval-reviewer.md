@@ -524,6 +524,22 @@ because it lives only in memory.
   and loading a tree restores the newest one.
 - A cron job's or headless run's mode is still applied at start, as today.
 
+**g. A mode change leaves calls already waiting on the user asking**
+(reported 2026-12-07: a subagent's tree set to `auto_approve_y` still
+asked; fixed 2026-12-14 via the UX review, approved by the user
+2026-12-13). The mode was read only as a call escalated.
+- Setting the tree's mode now decides each of its calls waiting on the
+  user as that mode decides an escalation: `yolo` approves every one;
+  `auto_approve_y` approves those the reviewer left to the user, not a
+  failed review; `auto_approve_n` rejects those the reviewer looked at,
+  failed reviews included. The final decision records the mode as its
+  source (`yolo`'s, as from the start, the policy).
+- A call no reviewer looked at (escalated under `ask`) stays with the user
+  under the review modes: the reviewer never saw it, so no mode can say
+  what it would have answered. `yolo` approves it.
+- An ACP agent's calls stay with the user, as the mode never applies to
+  them.
+
 The stale line in `acp-agents.md` §15, which says an ACP agent's reviewer
 always escalates, is corrected: it uses `${small_model}`.
 

@@ -1250,6 +1250,33 @@ impl Engine {
                 changed_by: origin,
             },
         );
+        // A call already waiting on the user is decided as the new mode
+        // decides an escalation, so switching to `auto_approve_y` does not
+        // leave earlier prompts asking.
+        let waiting = self
+            .inner
+            .approvals
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .keys()
+            .copied()
+            .collect::<Vec<_>>();
+        for (session, approval_id) in waiting {
+            if self.root_session_of(session) != root {
+                continue;
+            }
+            if let Err(error) = self
+                .on_actor(session, move |engine| {
+                    engine.approval_mode_changed_direct(session, approval_id, mode)
+                })
+                .await
+            {
+                eprintln!(
+                    "session {session}: approval {approval_id} was not decided by the new permission mode: {error}"
+                );
+            }
+        }
         Ok(())
     }
 

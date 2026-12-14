@@ -792,6 +792,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
                 sender: approval_sender,
                 executor: Arc::new(tokio::sync::Mutex::new(None)),
                 permission_overlay_epoch: 0,
+                review: crate::runtime::approval::flow::PendingReview::Unreviewed,
             },
         );
     assert!(

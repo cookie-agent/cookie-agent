@@ -1624,10 +1624,13 @@ change made by another client:
 - `yolo` approves asks immediately.
 
 Hard denies, the doom-loop guard, and existing tree grants are evaluated before
-the mode shortcut. Changing a mode does not alter an already pending approval
-but does apply to subsequent approvals in every delegated descendant. As a
-result, root trees in `ask` or `yolo` now gate descendant tool calls with that
-same mode.
+the mode shortcut. A mode change applies to subsequent approvals in every
+delegated descendant, and decides the calls already waiting on the user as the
+new mode decides an escalation: `yolo` approves them, `auto_approve_y` approves
+those the reviewer left to the user, and `auto_approve_n` rejects those the
+reviewer looked at. A call no reviewer saw (one `ask` escalated) keeps waiting
+under the review modes. As a result, root trees in `ask` or `yolo` now gate
+descendant tool calls with that same mode.
 
 When one model turn contains multiple tool calls, the engine computes every
 permission decision before executing any call. Policy asks and model-requested

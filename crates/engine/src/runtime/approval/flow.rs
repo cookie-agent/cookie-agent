@@ -64,6 +64,20 @@ pub(crate) struct PendingApproval {
     pub(crate) sender: oneshot::Sender<ApprovalOutcome>,
     pub(crate) executor: PreparedExecutorCell,
     pub(crate) permission_overlay_epoch: u64,
+    /// What the review concluded before the call escalated: a later change
+    /// of the tree's permission mode decides it from this.
+    pub(crate) review: PendingReview,
+}
+
+/// How a call waiting on the user got there.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PendingReview {
+    /// No reviewer looked at it (`ask` mode, or no review ran).
+    Unreviewed,
+    /// The reviewer looked and left it to the user.
+    Escalated,
+    /// The review failed.
+    Failed,
 }
 
 #[derive(Clone, Copy)]

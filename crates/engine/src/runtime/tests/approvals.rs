@@ -3249,3 +3249,170 @@ async fn reviewer_session_rule_is_discarded_after_a_permission_change() {
         fixture.engine.shutdown().await;
     }
 }
+
+/// The approval a mode change decided, by its final decision.
+fn mode_decision(
+    engine: &crate::Engine,
+    session: cookie_agent_protocol::SessionId,
+    approval_id: cookie_agent_protocol::ApprovalId,
+) -> Option<(
+    cookie_agent_protocol::ApprovalFinalOutcome,
+    ApprovalReasonCode,
+)> {
+    engine
+        .inner
+        .store
+        .get(session)
+        .expect("projection")
+        .log
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::ApprovalFinalized {
+                approval_id: event_id,
+                outcome:
+                    cookie_agent_protocol::Open::Known(
+                        cookie_agent_protocol::ApprovalFinalization::Decided { decision, .. },
+                    ),
+                ..
+            } if event_id == &approval_id
+                && matches!(
+                    decision.source,
+                    ApprovalDecisionSource::PermissionMode | ApprovalDecisionSource::Policy
+                ) =>
+            {
+                Some((decision.outcome, decision.reason_code))
+            }
+            _ => None,
+        })
+}
+
+/// Switching the tree to `auto_approve_y` while the reviewer's escalation
+/// waits on the user approves it, as the mode approves an escalation, and
+/// the call runs (reported 2026-12-07: a subagent set to `auto-approve-y`
+/// still asked).
+#[tokio::test]
+async fn switching_to_auto_approve_y_approves_an_escalation_already_waiting() {
+    let (endpoint, captured) = scripted_approval_server(r#"{"decision":"ask"}"#).await;
+    let (fixture, selection) = approval_fixture_with_endpoint(&endpoint);
+    let executed = Arc::new(TestFlag::default());
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(TestWriteProvider {
+            executed: Arc::clone(&executed),
+        }),
+    );
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("session");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: session.session_id,
+                client_run_id: cookie_agent_protocol::ClientRunId::new("mode-switch").unwrap(),
+                selection,
+                content: "request the write tool".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("run");
+    let approval = wait_for_escalated_approval(&fixture.engine, session.session_id).await;
+    fixture
+        .engine
+        .set_permission_mode(
+            session.session_id,
+            PermissionMode::AutoApproveY,
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("auto-approve-y");
+    wait_for_tool_execution(&fixture.engine, session.session_id, &executed).await;
+    assert_eq!(
+        mode_decision(
+            &fixture.engine,
+            session.session_id,
+            approval.request.approval_id()
+        ),
+        Some((
+            cookie_agent_protocol::ApprovalFinalOutcome::Approved,
+            ApprovalReasonCode::AutoApproveYApproved
+        ))
+    );
+    wait_for_session_not_running(&fixture.engine, session.session_id).await;
+    captured.abort();
+    fixture.engine.shutdown().await;
+}
+
+/// An approval no reviewer looked at (`ask` mode) stays with the user when
+/// the tree switches to `auto_approve_y`, and `yolo` approves it.
+#[tokio::test]
+async fn an_unreviewed_approval_waits_through_auto_approve_y_and_yolo_approves_it() {
+    let (endpoint, captured) = scripted_approval_server(r#"{"decision":"allow"}"#).await;
+    let (fixture, selection) = approval_fixture_with_endpoint(&endpoint);
+    let executed = Arc::new(TestFlag::default());
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Local,
+        Arc::new(TestWriteProvider {
+            executed: Arc::clone(&executed),
+        }),
+    );
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("session");
+    let origin = || cookie_agent_protocol::EventOrigin::new("client:test").unwrap();
+    fixture
+        .engine
+        .set_permission_mode(session.session_id, PermissionMode::Ask, origin())
+        .await
+        .expect("ask mode");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: session.session_id,
+                client_run_id: cookie_agent_protocol::ClientRunId::new("unreviewed").unwrap(),
+                selection,
+                content: "request the write tool".into(),
+            },
+            origin(),
+        )
+        .await
+        .expect("run");
+    let approval = wait_for_escalated_approval(&fixture.engine, session.session_id).await;
+    let approval_id = approval.request.approval_id();
+    fixture
+        .engine
+        .set_permission_mode(session.session_id, PermissionMode::AutoApproveY, origin())
+        .await
+        .expect("auto-approve-y");
+    assert_eq!(
+        mode_decision(&fixture.engine, session.session_id, approval_id),
+        None
+    );
+    assert!(
+        !executed.is_set(),
+        "an unreviewed call ran without the user"
+    );
+    fixture
+        .engine
+        .set_permission_mode(session.session_id, PermissionMode::Yolo, origin())
+        .await
+        .expect("yolo");
+    wait_for_tool_execution(&fixture.engine, session.session_id, &executed).await;
+    assert_eq!(
+        mode_decision(&fixture.engine, session.session_id, approval_id),
+        Some((
+            cookie_agent_protocol::ApprovalFinalOutcome::Approved,
+            ApprovalReasonCode::YoloApproved
+        ))
+    );
+    wait_for_session_not_running(&fixture.engine, session.session_id).await;
+    captured.abort();
+    fixture.engine.shutdown().await;
+}

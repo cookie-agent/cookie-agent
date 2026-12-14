@@ -19,7 +19,8 @@ use crate::runtime::{
     Engine, EngineError, Event, PendingApproval, PreparedApprovalInvalidation, ReviewOutcome,
     ReviewerDenial,
     approval::flow::{
-        approval_constraints, approval_deadline_exhausted, approval_evaluations, approval_expiry,
+        PendingReview, approval_constraints, approval_deadline_exhausted, approval_evaluations,
+        approval_expiry,
     },
     helpers::root_id,
 };
@@ -191,6 +192,13 @@ impl Engine {
             ),
         };
         let reviewer_failed = reason_code == ApprovalReasonCode::InternalAgentFailed;
+        let pending_review = if reviewer_failed {
+            PendingReview::Failed
+        } else if reviewed {
+            PendingReview::Escalated
+        } else {
+            PendingReview::Unreviewed
+        };
         let denial_reason = rationale.clone();
         let evaluated = self.append_direct_record(
             session,
@@ -324,6 +332,7 @@ impl Engine {
                     sender,
                     executor,
                     permission_overlay_epoch: overlay_epoch,
+                    review: pending_review,
                 },
             );
         if replaced.is_some() {
@@ -771,6 +780,103 @@ impl Engine {
             ),
         )?;
         self.drain_approval_waiter(session, approval_id, terminal);
+        Ok(true)
+    }
+
+    /// Decides `approval_id`, waiting on the user in `session`, as the
+    /// tree's new permission `mode` decides an escalation (approval
+    /// reviewer spec section 10a): `yolo` approves it, `auto_approve_y`
+    /// approves one the reviewer left to the user, and `auto_approve_n`
+    /// rejects one the reviewer looked at. One no reviewer looked at
+    /// stays with the user under the review modes, and an ACP agent's
+    /// always does. Returns whether it was decided. Called on the session
+    /// actor.
+    pub(in crate::runtime) fn approval_mode_changed_direct(
+        &self,
+        session: SessionId,
+        approval_id: ApprovalId,
+        mode: PermissionMode,
+    ) -> Result<bool, EngineError> {
+        let Some(review) = self
+            .inner
+            .approvals
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&(session, approval_id))
+            .map(|pending| pending.review)
+        else {
+            return Ok(false);
+        };
+        let resolution = match (mode, review) {
+            (PermissionMode::Yolo, _) => (
+                ApprovalFinalOutcome::Approved,
+                ApprovalReasonCode::YoloApproved,
+                None,
+            ),
+            (PermissionMode::AutoApproveY, PendingReview::Escalated) => (
+                ApprovalFinalOutcome::Approved,
+                ApprovalReasonCode::AutoApproveYApproved,
+                None,
+            ),
+            (PermissionMode::AutoApproveN, PendingReview::Escalated | PendingReview::Failed) => (
+                ApprovalFinalOutcome::Rejected,
+                ApprovalReasonCode::AutoApproveNRejected,
+                Some(AUTO_APPROVE_N_REJECTION_FEEDBACK),
+            ),
+            _ => return Ok(false),
+        };
+        let log = self.inner.store.log(session)?;
+        let Some((record, Some(run))) = approval_with_run(&log, session, approval_id)? else {
+            return Ok(false);
+        };
+        if record.status != ApprovalStatus::Escalated
+            || self.active_run_in(session, run).map_or(true, |active| {
+                active.cancellation.is_cancelled() || active.policy.acp_agent().is_some()
+            })
+        {
+            return Ok(false);
+        }
+        let (outcome, reason_code, feedback) = resolution;
+        self.append_direct(
+            session,
+            Some(run),
+            crate::runtime::event_origin("engine:approvals"),
+            Event::approval_finalized(
+                approval_id,
+                cookie_agent_protocol::ApprovalFinalization::Decided {
+                    decision: ApprovalFinalDecision {
+                        outcome,
+                        // As a call under `yolo` records it from the start.
+                        source: if reason_code == ApprovalReasonCode::YoloApproved {
+                            ApprovalDecisionSource::Policy
+                        } else {
+                            ApprovalDecisionSource::PermissionMode
+                        },
+                        reason_code,
+                        feedback: feedback.map(|message| ApprovalFeedback {
+                            message: SafeErrorMessage::new(message)
+                                .expect("static permission mode feedback is safe"),
+                        }),
+                        tree_grant_id: None,
+                    },
+                },
+            ),
+        )?;
+        if let Some(pending) = self
+            .inner
+            .approvals
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&(session, approval_id))
+        {
+            let _ = pending.sender.send(ApprovalOutcome {
+                approved: outcome == ApprovalFinalOutcome::Approved,
+                feedback: feedback.map(str::to_owned),
+                reviewer_denial: None,
+            });
+        }
         Ok(true)
     }
 
