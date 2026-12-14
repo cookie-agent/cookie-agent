@@ -204,6 +204,7 @@ impl ServerContext {
             share_url: about.share_url.clone(),
             default_permission_mode: about.default_permission_mode,
             guest: None,
+            server_time: Some(jiff::Timestamp::now()),
         };
         match &self.guard {
             Some(guard) => guard.hello(answer),

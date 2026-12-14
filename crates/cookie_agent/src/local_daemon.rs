@@ -272,6 +272,7 @@ mod tests {
             share_url: None,
             default_permission_mode: None,
             guest: None,
+            server_time: None,
         }
     }
 

@@ -426,6 +426,12 @@ pub struct ServerHello {
     /// 1.88.0): it reaches one session and what the link allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest: Option<crate::GuestHello>,
+    /// The daemon's clock when it answered (client protocol 4.3.0), which
+    /// stamps every event: a client whose own clock is off measures the
+    /// difference here and shows times ("5m ago", "running for") by the
+    /// daemon's clock. Absent from older daemons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_time: Option<jiff::Timestamp>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

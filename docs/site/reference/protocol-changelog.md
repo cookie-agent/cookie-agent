@@ -5,6 +5,12 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.3.0
+
+- The `handshake` reply adds `server_time`, the daemon's clock when it
+  answered, so a client whose clock is off shows times by the daemon's
+  ([Server clock](../specs/server-clock.md)).
+
 ## 4.2.0
 
 - [Send feedback](../specs/send-feedback.md): `session.submit_input`'s

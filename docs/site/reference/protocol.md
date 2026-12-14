@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.2.0",
+    "protocol_version": "4.3.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,9 +21,10 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.2.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.3.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
-  "status": { "phase": "ready" } }
+  "status": { "phase": "ready" },
+  "server_time": "2026-12-14T10:00:00.123Z" }
 ```
 
 - **`protocol_version`** is the sender's semver version, a
@@ -69,6 +70,11 @@ The reply:
   `[approval] default_mode`. Clients show it in a new-session draft. It is
   absent while the daemon starts, from guests, and from older daemons,
   which mean `auto_approve`.
+- **`server_time`** (since 4.3.0) is the daemon's clock when it answered,
+  the clock that stamps every event. A client whose own clock is off
+  measures the difference (against the midpoint of its request and the
+  reply) and shows relative times and elapsed timers by the daemon's clock
+  ([UX review follow-up](../specs/server-clock.md)).
 
 **Authentication.** A client authenticates with the daemon's bearer token
 (`[server] token`) in one of two places:
