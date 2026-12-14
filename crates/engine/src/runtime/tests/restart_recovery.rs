@@ -96,7 +96,7 @@ fn run_inputs(engine: &Engine, session: SessionId, run: RunId) -> Vec<String> {
                     "message".to_owned()
                 })
             }
-            EventPayload::UserInputSubmitted { content } => {
+            EventPayload::UserInputSubmitted { content, .. } => {
                 Some(content.as_plain_text().into_owned())
             }
             _ => None,
@@ -179,6 +179,7 @@ fn crash_mid_run(engine: &Engine, session: SessionId, selection: &RunSelection, 
         Some(run),
         EventPayload::UserInputSubmitted {
             content: "the cut-off run's input".into(),
+            client_input_id: None,
         },
     );
     if inputs {
@@ -194,6 +195,7 @@ fn crash_mid_run(engine: &Engine, session: SessionId, selection: &RunSelection, 
             Some(run),
             EventPayload::UserInputAdmitted {
                 content: "steered in".into(),
+                client_input_id: None,
             },
         );
     }

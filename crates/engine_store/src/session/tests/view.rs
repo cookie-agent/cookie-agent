@@ -54,6 +54,7 @@ fn long_session(store: &SessionStore, runs: usize) -> (SessionId, RunId) {
             run,
             EventPayload::UserInputSubmitted {
                 content: format!("input {number}").into(),
+                client_input_id: None,
             },
         );
     }

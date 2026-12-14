@@ -1442,6 +1442,7 @@ mod tests {
             timestamp: "2026-01-01T00:00:00Z".parse().expect("timestamp"),
             payload: EventPayload::UserInputSubmitted {
                 content: "cursor test".into(),
+                client_input_id: None,
             },
         };
         let mut state = DriverState::new(RunWatch::new(session_id, RunId::new_v7()), 2);

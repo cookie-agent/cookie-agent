@@ -50,6 +50,7 @@ fn start_run(engine: &Engine, session: SessionId, selection: &RunSelection) -> R
         Some(run),
         EventPayload::UserInputSubmitted {
             content: "the run's input".into(),
+            client_input_id: None,
         },
     );
     run
@@ -166,6 +167,7 @@ async fn a_running_session_lists_its_steers_then_what_waits_for_its_end() {
         Some(run),
         EventPayload::UserInputAdmitted {
             content: "look here\nand more".into(),
+            client_input_id: None,
         },
     );
     let report = accepted(
@@ -230,6 +232,7 @@ async fn a_running_session_lists_its_steers_then_what_waits_for_its_end() {
         Some(run),
         EventPayload::UserInputSubmitted {
             content: "look here\nand more".into(),
+            client_input_id: None,
         },
     );
     assert_eq!(

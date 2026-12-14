@@ -134,6 +134,19 @@ impl Engine {
         content: UserContent,
         origin: EventOrigin,
     ) -> Result<RunSteerResult, EngineError> {
+        self.steer_input(run_id, content, origin, None).await
+    }
+
+    /// Steers `content` into `run_id`. With a client's key, a steer that key
+    /// already admitted answers with that admission instead of steering
+    /// again (`docs/site/specs/send-feedback.md`).
+    pub(super) async fn steer_input(
+        &self,
+        run_id: RunId,
+        content: UserContent,
+        origin: EventOrigin,
+        client_input_id: Option<cookie_agent_protocol::ClientRunId>,
+    ) -> Result<RunSteerResult, EngineError> {
         let active = self
             .inner
             .sessions
@@ -162,6 +175,15 @@ impl Engine {
                 let input_artifacts = self.admit_input_media(session, &content).await?;
                 self.on_actor(session, move |engine| {
                     let _input_artifacts = input_artifacts;
+                    if let Some(key) = &client_input_id
+                        && let Some((_, user_input_seq)) = engine.recent_steer(session, key)
+                    {
+                        return Ok(RunSteerResult {
+                            accepted: true,
+                            handled_reason: None,
+                            user_input_seq: Some(user_input_seq),
+                        });
+                    }
                     engine.active_run_in(session, run_id)?;
                     if !engine.run_is_running(session, run_id)? {
                         return Ok(RunSteerResult {
@@ -185,9 +207,15 @@ impl Engine {
                         session,
                         Some(run_id),
                         origin,
-                        Event::UserInputAdmitted { content },
+                        Event::UserInputAdmitted {
+                            content,
+                            client_input_id: client_input_id.clone(),
+                        },
                     )?;
                     let user_input_seq = engine.inner.store.get(session)?.meta.last_event_seq;
+                    if let Some(key) = client_input_id {
+                        engine.remember_steer(session, key, run_id, user_input_seq);
+                    }
                     engine.clear_skill_turn_state(session);
                     Ok(RunSteerResult {
                         accepted: true,

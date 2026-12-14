@@ -69,7 +69,7 @@ impl Engine {
         }
         let state = projection.log.state();
         let text = |event: &cookie_agent_protocol::StoredEvent| match &event.payload {
-            Event::UserInputSubmitted { content } => content.as_plain_text().into_owned(),
+            Event::UserInputSubmitted { content, .. } => content.as_plain_text().into_owned(),
             _ => String::new(),
         };
         let opening = state.opening_inputs();

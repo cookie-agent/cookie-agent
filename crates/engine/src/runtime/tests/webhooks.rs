@@ -106,7 +106,7 @@ fn thread_prompts(engine: &Engine, session: SessionId, id: &WebhookId) -> usize 
         .events()
         .iter()
         .filter(|event| {
-            matches!(&event.payload, EventPayload::UserInputSubmitted { content }
+            matches!(&event.payload, EventPayload::UserInputSubmitted { content, .. }
                 if content.as_plain_text() == THREAD_PROMPT)
                 && event.origin.as_ref() == Some(&origin)
         })

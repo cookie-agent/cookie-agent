@@ -89,6 +89,7 @@ async fn adopting_a_session_reconciles_its_dead_run_before_resume() {
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputSubmitted {
                 content: "persist abandoned run".into(),
+                client_input_id: None,
             },
         )
         .expect("persist abandoned run");
@@ -968,6 +969,7 @@ async fn an_unreadable_frozen_binding_fails_only_what_runs_it_again() {
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputSubmitted {
                 content: "persist the run".into(),
+                client_input_id: None,
             },
         )
         .expect("persist the run");

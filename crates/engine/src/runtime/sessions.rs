@@ -842,7 +842,7 @@ impl Engine {
         let mut instructions =
             log.history_range(through_seq + 1..)?
                 .find_map_ok(|event| match &event.payload {
-                    cookie_agent_protocol::EventPayload::UserInputSubmitted { content } => {
+                    cookie_agent_protocol::EventPayload::UserInputSubmitted { content, .. } => {
                         Some(content.as_plain_text().into_owned())
                     }
                     _ => None,

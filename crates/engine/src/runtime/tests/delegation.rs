@@ -141,7 +141,7 @@ async fn wildcard_delegation_pattern_spawns_matching_subagent() {
         .events()
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::UserInputSubmitted { content } => {
+            EventPayload::UserInputSubmitted { content, .. } => {
                 Some(content.as_plain_text().into_owned())
             }
             _ => None,

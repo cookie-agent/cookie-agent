@@ -372,6 +372,7 @@ async fn replayed_footer_cost_matches_engine_session_usage() {
                 run,
                 EventPayload::UserInputSubmitted {
                     content: "question".into(),
+                    client_input_id: None,
                 },
             ),
             0,

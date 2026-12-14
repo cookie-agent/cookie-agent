@@ -59,6 +59,7 @@ fn event(session_id: SessionId, seq: u64) -> ClientEvent {
         timestamp: Timestamp::now(),
         payload: EventPayload::UserInputAdmitted {
             content: seq.to_string().into(),
+            client_input_id: None,
         },
     }
     .into()

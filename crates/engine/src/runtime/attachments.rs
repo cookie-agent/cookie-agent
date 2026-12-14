@@ -470,17 +470,9 @@ impl Engine {
         Ok(self.on_acp_host_machine(existing, instance, Some(&(offers, host))))
     }
 
-    /// Makes sure every instance `session` is attached to is running, as when
-    /// the session is opened in a daemon that has not started them. Returns
-    /// the attachments that could not be started.
-    pub(crate) async fn ensure_session_runtimes(
-        &self,
-        session: SessionId,
-    ) -> Result<Vec<(AttachmentName, EngineError)>, EngineError> {
-        self.ensure_session_runtimes_where(session, |_| true).await
-    }
-
-    /// [`Self::ensure_session_runtimes`] for the attachments `wanted` keeps.
+    /// Makes sure every instance `session` is attached to that `wanted`
+    /// keeps is running, as when the session is opened in a daemon that has
+    /// not started them. Returns the attachments that could not be started.
     async fn ensure_session_runtimes_where(
         &self,
         session: SessionId,
@@ -636,13 +628,6 @@ impl Engine {
         if let Some(runtime) = &self.inner.runtime {
             self.inner.mcp.retry_failed(runtime);
         }
-    }
-
-    /// [`Self::ensure_session_runtimes`] that reports failures on stderr:
-    /// the attachment then publishes no tools.
-    pub(crate) async fn ensure_session_runtimes_logged(&self, session: SessionId) {
-        let result = self.ensure_session_runtimes(session).await;
-        Self::log_session_runtimes(session, result);
     }
 
     fn log_session_runtimes(

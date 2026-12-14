@@ -531,6 +531,7 @@ mod listed_tag_tests {
         check::<crate::DisplayDelta>();
         check::<crate::ToolSource>();
         check::<crate::EventPayload>();
+        check::<crate::RunPreparingStage>();
         check::<crate::EventSubscriptionMessage>();
         check::<crate::ClientSubscriptionMessage>();
     }

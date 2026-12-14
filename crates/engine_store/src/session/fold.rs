@@ -725,7 +725,7 @@ impl ProjectionFolds {
                 );
             }
             // User input is prompt history, not a lifecycle transition.
-            EventPayload::UserInputSubmitted { content } => {
+            EventPayload::UserInputSubmitted { content, .. } => {
                 if let Some(run) = self.runs.get_mut(&run_id)
                     && run.input.is_none()
                 {

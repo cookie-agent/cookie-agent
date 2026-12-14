@@ -37,6 +37,7 @@ pub mod model_input;
 pub mod model_menu;
 mod model_names;
 pub mod onboarding;
+pub mod outbox;
 pub mod ownership;
 pub mod paths;
 pub mod permission_modes;
@@ -559,7 +560,7 @@ pub fn user_content_text(content: &cookie_agent_protocol::UserContent) -> String
 
 /// What of a user's input goes back into the composer for editing: its text
 /// parts, joined by newlines, and its file parts as attachments.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct ComposerInput {
     pub text: String,
     pub files: Vec<cookie_agent_protocol::ArtifactRef>,
@@ -1528,6 +1529,9 @@ pub struct SessionState {
     /// parked here until the UI restores their text into the composer —
     /// user text is never silently lost. Drained by the UI on sight.
     pub voided_inputs: Vec<VoidedInput>,
+    /// What this session's records say of each input key a client chose
+    /// (see [`outbox::InputKey`]).
+    pub input_keys: HashMap<cookie_agent_protocol::ClientRunId, outbox::InputKey>,
     /// Inputs queued behind the running run, from every client.
     pub queued_inputs: cookie_agent_protocol::QueuedInputs,
     /// The id of the transcript item pushed last (see `push_item`).
@@ -1984,6 +1988,13 @@ pub struct StateStore {
     /// How many `background.changed` notifications each session had, which
     /// a `session.background.list` answer checks before it is installed.
     background_changes: HashMap<SessionId, u64>,
+    /// The messages this client sent that their sessions have not recorded
+    /// yet (`docs/site/specs/send-feedback.md`).
+    pub outbox: outbox::Outbox,
+    /// This client's input handed back for a session it was not showing,
+    /// kept here rather than in the session's projection so letting the
+    /// session go does not drop it.
+    parked_inputs: HashMap<SessionId, Vec<ComposerInput>>,
 }
 
 /// The `background.changed` notifications a session had when its
@@ -2098,6 +2109,14 @@ impl StateStore {
     /// is abandoned, that session's visible projection is immutable until a
     /// validated replacement replay ends.
     pub fn apply_delivery(&mut self, delivery: ClientDelivery) -> DeliveryOutcome {
+        let outcome = self.apply_delivery_to_sessions(delivery);
+        if !self.outbox.is_empty() {
+            self.outbox.settle(&self.sessions);
+        }
+        outcome
+    }
+
+    fn apply_delivery_to_sessions(&mut self, delivery: ClientDelivery) -> DeliveryOutcome {
         match delivery {
             ClientDelivery::Live {
                 message,
@@ -2557,30 +2576,37 @@ impl StateStore {
         session_id: SessionId,
         own: Option<&cookie_agent_protocol::EventOrigin>,
     ) -> Vec<ComposerInput> {
-        let Some(state) = self.sessions.get_mut(&session_id) else {
-            return Vec::new();
-        };
-        let mut voided = std::mem::take(&mut state.voided_inputs);
-        voided.sort_by_key(|input| input.seq);
-        voided
-            .into_iter()
-            .filter(|input| input.parked || input.origin.as_ref() == own)
-            .map(|input| input.input)
-            .collect()
+        let mut restored = Vec::new();
+        if let Some(state) = self.sessions.get_mut(&session_id) {
+            let mut voided = std::mem::take(&mut state.voided_inputs);
+            voided.sort_by_key(|input| input.seq);
+            restored.extend(
+                voided
+                    .into_iter()
+                    .filter(|input| input.parked || input.origin.as_ref() == own)
+                    .map(|input| input.input),
+            );
+        }
+        restored.extend(self.parked_inputs.remove(&session_id).unwrap_or_default());
+        restored
     }
 
     /// Park this client's input as voided for a session (e.g. a recall
     /// resolved while a different session was being viewed); the UI
     /// restores it on sight.
     pub fn park_voided_input(&mut self, session_id: SessionId, input: ComposerInput) {
-        if let Some(state) = self.sessions.get_mut(&session_id) {
-            state.voided_inputs.push(VoidedInput {
-                seq: u64::MAX,
-                origin: None,
-                parked: true,
-                input,
-            });
-        }
+        self.parked_inputs
+            .entry(session_id)
+            .or_default()
+            .push(input);
+    }
+
+    /// Whether `session_id` holds input this client parked for it.
+    #[must_use]
+    pub fn has_parked_input(&self, session_id: SessionId) -> bool {
+        self.parked_inputs
+            .get(&session_id)
+            .is_some_and(|parked| !parked.is_empty())
     }
 
     /// Apply a persisted event. Replayed duplicates are ignored by sequence.
@@ -2647,6 +2673,16 @@ impl StateStore {
     /// Output for an attempt this view never saw start is ignored too, so a
     /// view attached mid-reply shows the reply from its first live delta on.
     pub fn apply_transient_for_generation(&mut self, event: TransientEvent, generation: u64) {
+        // What a run this client asked for waits on belongs to the message
+        // in the outbox, not to the session's projection.
+        if let EventPayload::RunPreparing {
+            client_run_id,
+            stage,
+        } = event.payload
+        {
+            self.outbox.preparing(&client_run_id, stage);
+            return;
+        }
         if self.quarantined_sessions.contains(&event.session_id)
             || self.awaiting_rebuild.contains(&event.session_id)
             || self.replays.contains_key(&event.session_id)
@@ -2725,6 +2761,7 @@ impl StateStore {
     #[must_use]
     pub fn can_evict(&self, session_id: SessionId) -> bool {
         !self.replays.contains_key(&session_id)
+            && !self.outbox.holds(session_id)
             && self
                 .sessions
                 .get(&session_id)

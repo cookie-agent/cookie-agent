@@ -154,7 +154,7 @@ async fn pending_steering_promotes_after_tools_and_compaction_in_admission_order
     assert!(before_boundary.iter().any(|event| {
         matches!(
             &event.payload,
-            EventPayload::UserInputAdmitted { content: input } if input == first_pending
+            EventPayload::UserInputAdmitted { content: input, .. } if input == first_pending
         ) && event
             .origin
             .as_ref()
@@ -163,7 +163,7 @@ async fn pending_steering_promotes_after_tools_and_compaction_in_admission_order
     }));
     assert!(!before_boundary.iter().any(|event| matches!(
         &event.payload,
-        EventPayload::UserInputSubmitted { content: input } if input != &initial_input
+        EventPayload::UserInputSubmitted { content: input, .. } if input != &initial_input
     )));
     approve_once(&fixture.engine, &approval, "steering-race-approval").await;
     wait_for_tool_execution(&fixture.engine, session.session_id, &executed).await;
@@ -231,7 +231,7 @@ async fn pending_steering_promotes_after_tools_and_compaction_in_admission_order
     let submitted = events
         .iter()
         .filter_map(|event| match &event.payload {
-            EventPayload::UserInputSubmitted { content: input } if input != &initial_input => {
+            EventPayload::UserInputSubmitted { content: input, .. } if input != &initial_input => {
                 Some((
                     event.seq,
                     input.as_plain_text().into_owned(),
@@ -791,7 +791,7 @@ async fn user_input_transform_audit_uses_the_final_chain_value() {
             .events();
         assert!(events.iter().any(|event| matches!(
             &event.payload,
-            EventPayload::UserInputSubmitted { content: input } if input == expected_input
+            EventPayload::UserInputSubmitted { content: input, .. } if input == expected_input
         )));
         let audits = events
             .iter()
@@ -896,7 +896,7 @@ async fn active_run_steering_uses_user_input_interception_and_audit() {
     )));
     assert!(events.iter().any(|event| matches!(
         &event.payload,
-        EventPayload::UserInputAdmitted { content: input } if input == "steer transformed"
+        EventPayload::UserInputAdmitted { content: input, .. } if input == "steer transformed"
     )));
     fixture.engine.shutdown().await;
 }

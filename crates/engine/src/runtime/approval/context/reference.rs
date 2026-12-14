@@ -410,7 +410,7 @@ fn gather(events: &[Arc<StoredEvent>], current: ApprovalId) -> LogFacts {
                     facts.agents_md.push((event.seq, event.run_id, text));
                 }
             }
-            Event::UserInputSubmitted { content } => {
+            Event::UserInputSubmitted { content, .. } => {
                 let origin = event.origin.as_ref().map(|origin| origin.as_str());
                 let when = run_label(event.run_id, &run_ordinals, &mut runs_with_input);
                 facts.entries.push(Positioned {

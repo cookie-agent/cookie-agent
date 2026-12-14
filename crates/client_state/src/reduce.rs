@@ -156,6 +156,7 @@ pub(super) fn reduce_event_from(
 ) {
     state.item_id_seq = sequence;
     state.last_event_at = Some(timestamp);
+    crate::outbox::note_input_key(&mut state.input_keys, run_id, &payload);
     // The queued lane is the protocol's own reduction, shared with the
     // engine; what it voids goes back to its authors.
     let voided = state
@@ -523,7 +524,7 @@ pub(super) fn reduce_event_from(
                 snapshot.prompt_fingerprint = prompt_fingerprint;
             }
         }
-        EventPayload::UserInputAdmitted { content } => {
+        EventPayload::UserInputAdmitted { content, .. } => {
             close_open_assistant(state, timestamp);
             state.last_agent_activity = Some(timestamp);
             state.pending_inputs.push_back(PendingInput {
@@ -534,7 +535,7 @@ pub(super) fn reduce_event_from(
                 origin,
             });
         }
-        EventPayload::UserInputSubmitted { content } => {
+        EventPayload::UserInputSubmitted { content, .. } => {
             // The user acting clears a hold.
             clear_hold(state);
             close_open_assistant(state, timestamp);
@@ -683,6 +684,7 @@ pub(super) fn reduce_event_from(
         | EventPayload::InternalAgentTextDelta { .. }
         | EventPayload::NativeCompactionStarted { .. }
         | EventPayload::NativeCompactionFinished { .. }
+        | EventPayload::RunPreparing { .. }
         | EventPayload::ToolCallProgress { .. }
         | EventPayload::AcpLiveUpdate { .. } => {}
         // The attempt has visible output from here on, so a later input

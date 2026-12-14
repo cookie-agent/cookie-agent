@@ -178,6 +178,7 @@ async fn code_highlights_as_it_comes_into_view_in(theme: Theme) {
             run,
             EventPayload::UserInputSubmitted {
                 content: format!("step {turn}").into(),
+                client_input_id: None,
             },
         ));
         seq += 1;

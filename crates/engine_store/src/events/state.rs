@@ -277,7 +277,7 @@ impl LogState {
             .filter(|taken| taken.seq() > boundary)
             .filter_map(|taken| match taken {
                 Taken::User { submission, .. } => match &submission.payload {
-                    EventPayload::UserInputSubmitted { content } => Some(TakenInput::User {
+                    EventPayload::UserInputSubmitted { content, .. } => Some(TakenInput::User {
                         user_input_seq: submission.seq,
                         content,
                     }),

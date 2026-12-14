@@ -5,6 +5,20 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.2.0
+
+- [Send feedback](../specs/send-feedback.md): `session.submit_input`'s
+  `client_run_id` is the input's idempotency key in every mode. A repeat
+  with the same key answers with what the first submission did (the run it
+  started, the steer it was admitted as, or the queue entry it made) and
+  never runs the input twice. `user_input_submitted` and
+  `user_input_admitted` carry it as `client_input_id`, so a client matches
+  the message it shows as sending to its record.
+- The live-only `run_preparing` event (`client_run_id`, open `stage`) says
+  what a requested run's start waits on when a step takes more than a
+  moment: the session, a runtime starting, MCP servers, plugins, or reading
+  AGENTS.md. Plugin protocol 4.1.0 carries the same event additions.
+
 ## 4.1.0
 
 - `session.usage` with `tree` adds `storage_bytes`: the bytes the files of

@@ -1001,6 +1001,7 @@ async fn producer_reminders_never_restore_into_the_user_composer() {
         },
         EventPayload::UserInputAdmitted {
             content: "user pending text".into(),
+            client_input_id: None,
         },
         EventPayload::run_finished(cookie_agent_protocol::RunOutcome::Interrupted { reason: None }),
     ]

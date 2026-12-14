@@ -4,8 +4,10 @@
 //! connection lost (the daemon restarting, say), is the client's to put
 //! back.
 
-use cookie_agent_protocol::{SessionSubmitInputParams, SessionSubmitInputResult};
+use cookie_agent_protocol::{ClientRunId, SessionSubmitInputParams, SessionSubmitInputResult};
 use cookie_agent_protocol_transport::{Client, ClientError};
+
+use crate::outbox::Outbox;
 
 /// Why a message did not reach the daemon, or may not have.
 #[derive(Debug)]
@@ -24,6 +26,50 @@ impl Unsent {
                 "not connected to the daemon: the message was not sent".to_owned()
             }
             Self::Failed(failure) => error(failure),
+        }
+    }
+}
+
+impl Unsent {
+    /// Whether the connection, not the daemon, failed the send: there was
+    /// none, or it closed before the answer. The message goes out again,
+    /// under the same key, once the client is connected.
+    #[must_use]
+    pub fn connection_lost(&self) -> bool {
+        matches!(
+            self,
+            Self::NotConnected
+                | Self::Failed(
+                    ClientError::Closed | ClientError::Transport(_) | ClientError::WebSocket(_)
+                )
+        )
+    }
+}
+
+/// Records in `outbox` what became of its message `key`: the daemon took
+/// it, refused it, or the connection failed it (it waits to be sent again).
+/// Returns the reason when a plugin handled it instead.
+pub fn record(
+    outbox: &mut Outbox,
+    key: &ClientRunId,
+    result: Result<SessionSubmitInputResult, Unsent>,
+    describe: impl FnOnce(&ClientError) -> String,
+) -> Option<String> {
+    match result {
+        Ok(answer) => {
+            outbox.answered(key, &answer);
+            match answer {
+                SessionSubmitInputResult::Handled { reason } => Some(reason),
+                _ => None,
+            }
+        }
+        Err(unsent) if unsent.connection_lost() => {
+            outbox.offline(key);
+            None
+        }
+        Err(unsent) => {
+            outbox.failed(key, unsent.describe(describe));
+            None
         }
     }
 }

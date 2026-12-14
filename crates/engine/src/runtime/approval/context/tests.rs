@@ -82,6 +82,7 @@ impl Log {
             Some(origin),
             Event::UserInputSubmitted {
                 content: text.to_owned().into(),
+                client_input_id: None,
             },
         );
     }

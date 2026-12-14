@@ -4188,6 +4188,7 @@ impl Engine {
                 input.origin,
                 Event::UserInputSubmitted {
                     content: input.content,
+                    client_input_id: None,
                 },
             )?;
             submitted.push(record.seq);

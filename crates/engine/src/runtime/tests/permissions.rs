@@ -536,6 +536,7 @@ async fn child_log_tree_grants_arrive_with_the_lazy_tree_load() {
                 origin.clone(),
                 EventPayload::UserInputSubmitted {
                     content: "persist the log".into(),
+                    client_input_id: None,
                 },
             )
             .expect("publish the session");

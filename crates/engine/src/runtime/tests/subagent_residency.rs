@@ -712,6 +712,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputAdmitted {
                 content: "queued steer must stay resident".into(),
+                client_input_id: None,
             },
         )
         .await

@@ -124,6 +124,11 @@ pub(crate) struct SessionRuntimeState {
     /// Per-session order for steers, held across plugin input interception
     /// so two steers are admitted in the order they arrived.
     pub(in crate::runtime) steer_order: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+    /// The latest steers clients submitted with a key, oldest first, so a
+    /// resent steer resolves to its admission instead of steering twice.
+    pub(in crate::runtime) recent_steers: Mutex<
+        std::collections::VecDeque<(SessionId, cookie_agent_protocol::ClientRunId, RunId, u64)>,
+    >,
 }
 
 /// Removes a run task's join handle when its task ends, however it ends.
@@ -850,13 +855,13 @@ impl Engine {
     pub(in crate::runtime) fn publish_transient(
         &self,
         session: SessionId,
-        run: RunId,
+        run: impl Into<Option<RunId>>,
         payload: Event,
     ) {
         let Some(event) = self
             .inner
             .store
-            .publish_transient(session, Some(run), payload)
+            .publish_transient(session, run.into(), payload)
         else {
             return;
         };
@@ -1719,6 +1724,7 @@ impl Engine {
                 pending.origin,
                 Event::UserInputSubmitted {
                     content: pending.content,
+                    client_input_id: None,
                 },
             )?;
             promoted = true;
@@ -1761,7 +1767,7 @@ pub(in crate::runtime) fn pending_inputs(
         .pending_inputs(run)
         .iter()
         .filter_map(|event| match &event.payload {
-            Event::UserInputAdmitted { content } => Some(PendingInput {
+            Event::UserInputAdmitted { content, .. } => Some(PendingInput {
                 admission_seq: event.seq,
                 origin: event
                     .origin
@@ -1809,7 +1815,7 @@ pub(in crate::runtime) fn pending_inputs_scan<E: std::borrow::Borrow<StoredEvent
     }) {
         match &event.payload {
             Event::ProducerMessageAdmitted { .. } => initial_input_submitted = true,
-            Event::UserInputAdmitted { content } => pending.push_back(PendingInput {
+            Event::UserInputAdmitted { content, .. } => pending.push_back(PendingInput {
                 admission_seq: event.seq,
                 origin: event
                     .origin
@@ -1866,6 +1872,7 @@ mod tests {
                 1,
                 Event::UserInputSubmitted {
                     content: "initial".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1873,6 +1880,7 @@ mod tests {
                 2,
                 Event::UserInputAdmitted {
                     content: "one".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1880,6 +1888,7 @@ mod tests {
                 3,
                 Event::UserInputAdmitted {
                     content: "two".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1895,6 +1904,7 @@ mod tests {
                 5,
                 Event::UserInputAdmitted {
                     content: "three".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1902,6 +1912,7 @@ mod tests {
                 6,
                 Event::UserInputSubmitted {
                     content: "one".into(),
+                    client_input_id: None,
                 },
             ),
         ];
@@ -1940,6 +1951,7 @@ mod tests {
                 1,
                 Event::UserInputSubmitted {
                     content: "initial".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1947,6 +1959,7 @@ mod tests {
                 2,
                 Event::UserInputAdmitted {
                     content: "resume".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1954,6 +1967,7 @@ mod tests {
                 3,
                 Event::UserInputAdmitted {
                     content: "direct steer".into(),
+                    client_input_id: None,
                 },
             ),
             event(

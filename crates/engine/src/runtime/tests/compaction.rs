@@ -1142,7 +1142,7 @@ async fn compaction_full_history_preserves_eligible_reasoning_and_recent_tail() 
     let recent_seq = before
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::UserInputSubmitted { content: input } if input == RECENT_TAIL => {
+            EventPayload::UserInputSubmitted { content: input, .. } if input == RECENT_TAIL => {
                 Some(event.seq)
             }
             _ => None,

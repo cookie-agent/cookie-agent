@@ -121,7 +121,7 @@ fn waiting(message: &ProducerMessageRecord) -> bool {
 
 /// The user's `user_input_admitted` `event` as a queue item.
 fn user_item(event: &StoredEvent, mode: InputDelivery, take_back: bool) -> Option<QueueItem> {
-    let EventPayload::UserInputAdmitted { content } = &event.payload else {
+    let EventPayload::UserInputAdmitted { content, .. } = &event.payload else {
         return None;
     };
     Some(QueueItem {

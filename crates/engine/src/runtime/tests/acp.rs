@@ -2396,7 +2396,7 @@ async fn a_steer_reaches_the_running_work_as_a_prompt_during_it() {
     let submitted = events
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::UserInputSubmitted { content }
+            EventPayload::UserInputSubmitted { content, .. }
                 if matches!(
                     content.parts().first(),
                     Some(Open::Known(cookie_agent_protocol::UserContentPart::Text { text }))
@@ -2437,7 +2437,7 @@ fn turn_texts_and_input(engine: &Engine, session: SessionId, input: &str) -> Vec
                     })
                     .collect::<String>(),
             ),
-            EventPayload::UserInputSubmitted { content }
+            EventPayload::UserInputSubmitted { content, .. }
                 if matches!(
                     content.parts().first(),
                     Some(Open::Known(cookie_agent_protocol::UserContentPart::Text { text }))
@@ -2529,7 +2529,7 @@ async fn a_declined_steer_stays_waiting_and_can_be_taken_back() {
     .await;
     assert!(!events(engine, session).iter().any(|event| matches!(
         &event.payload,
-        EventPayload::UserInputSubmitted { content }
+        EventPayload::UserInputSubmitted { content, .. }
             if content.as_plain_text() == "say later"
     )));
     assert_eq!(

@@ -1803,6 +1803,7 @@ pub(crate) fn footer_event_log(
                 run,
                 EventPayload::UserInputSubmitted {
                     content: "question".into(),
+                    client_input_id: None,
                 },
             ),
             0,
@@ -2371,6 +2372,7 @@ pub(crate) fn admitted(session: SessionId, seq: u64, run: RunId, input: &str) ->
         run,
         EventPayload::UserInputAdmitted {
             content: input.into(),
+            client_input_id: None,
         },
     )
 }
@@ -2400,6 +2402,7 @@ pub(crate) fn user_input(session: SessionId, seq: u64, run: RunId, input: &str) 
         run,
         EventPayload::UserInputSubmitted {
             content: input.into(),
+            client_input_id: None,
         },
     )
 }

@@ -349,6 +349,7 @@ fn input_since_a_boundary_is_what_was_applied_and_admitted_after_it() {
             Some(run),
             EventPayload::UserInputSubmitted {
                 content: "first".into(),
+                client_input_id: None,
             },
         ),
         (
@@ -360,6 +361,7 @@ fn input_since_a_boundary_is_what_was_applied_and_admitted_after_it() {
             Some(run),
             EventPayload::UserInputSubmitted {
                 content: "second".into(),
+                client_input_id: None,
             },
         ),
         (Some(run), accepted(woken, agent_owner, "wake")),
@@ -672,6 +674,7 @@ fn a_restart_keeps_the_streak_and_carries_the_unreached_input() {
                     Some(cut),
                     EventPayload::UserInputAdmitted {
                         content: "never reached".into(),
+                        client_input_id: None,
                     },
                 ),
                 finished(cut, end),
@@ -720,6 +723,7 @@ fn a_restart_keeps_the_streak_and_carries_the_unreached_input() {
             Some(cancelled),
             EventPayload::UserInputAdmitted {
                 content: "dropped".into(),
+                client_input_id: None,
             },
         ),
         finished(

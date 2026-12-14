@@ -219,6 +219,7 @@ impl Engine {
                 origin.clone(),
                 Event::UserInputSubmitted {
                     content: UserContent::text(prompt),
+                    client_input_id: None,
                 },
             )?;
             self.append_direct(

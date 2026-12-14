@@ -639,7 +639,7 @@ fn agents_md_text(event: &StoredEvent) -> Option<String> {
 /// first of them is what a descendant inherits of it (section 4.3).
 pub(in crate::runtime) fn delegation_prompt(event: &StoredEvent) -> Option<String> {
     match &event.payload {
-        Event::UserInputSubmitted { content }
+        Event::UserInputSubmitted { content, .. }
             if event
                 .origin
                 .as_ref()

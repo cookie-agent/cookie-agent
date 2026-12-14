@@ -1665,6 +1665,7 @@ pub fn syncs_on_append(payload: &EventPayload) -> bool {
         | EventPayload::InternalAgentTextDelta { .. }
         | EventPayload::NativeCompactionStarted { .. }
         | EventPayload::NativeCompactionFinished { .. }
+        | EventPayload::RunPreparing { .. }
         | EventPayload::ToolCallProgress { .. }
         | EventPayload::AcpLiveUpdate { .. } => false,
         // The approval reviewer's own log: one per review, and a lost one
@@ -5772,7 +5773,7 @@ fn validate_record(
         let_go,
         ..
     } = state;
-    if let EventPayload::UserInputAdmitted { content } = &record.payload {
+    if let EventPayload::UserInputAdmitted { content, .. } = &record.payload {
         admissions.insert(record.seq, (record.run_id, input_digest(content)));
     }
     let missing_admission =

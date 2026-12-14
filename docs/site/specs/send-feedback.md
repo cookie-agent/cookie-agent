@@ -1,0 +1,159 @@
+# Send feedback: a sent message stays visible until the daemon records it
+
+Status: **implementing** (2026-12-13; client protocol 4.2.0, plugin protocol
+4.1.0). The design is the UX review of 2026-12-12 (send path, findings 1–5
+and 36), approved by the user on 2026-12-13 with its previews.
+
+## 1. Problem
+
+Both clients emptied the composer the moment Enter was pressed and showed
+nothing of the message until the daemon broadcast `user_input_submitted`.
+For a message that starts a run, the daemon records it as the last step of
+run setup, after runtimes start, MCP servers settle, plugin hooks answer,
+AGENTS.md is read, and the memory snapshot is taken: up to tens of seconds
+when the daemon was slow (about 50 s during the write stalls of
+2026-12-12). Meanwhile:
+
+- the message was nowhere on screen, and a second message typed "to check"
+  vanished the same way and was steered into the first's run;
+- a connection lost before the answer put the text back as "not sent",
+  although the daemon went on to run it; sending it again ran it twice,
+  because every send made a new key and a steer had no key at all;
+- reloading the web page during the gap lost the message for good;
+- a send had no time limit: a daemon that never answered left the TUI
+  waiting forever, and its first message of a new session froze the whole
+  TUI inside the key handler;
+- a failure was a 5 s grey tip, or in the TUI text "kept for its session"
+  that evicting the session could drop.
+
+## 2. Design
+
+### 2.1 One key per message (protocol)
+
+`session.submit_input`'s `client_run_id` is the message's key in every mode.
+A client chooses it once per message and reuses it for every retry: after a
+lost answer, a reconnect, a reload, or the user's Retry.
+
+The daemon resolves a submission whose key it has seen to what the first
+did, and records nothing:
+
+- a run the key started that is still setting up, or that recorded the
+  input: `started` with that run;
+- a queue entry the key made: `queued` with its seq;
+- a steer the key was admitted as: `steered` with its run and seq. The
+  daemon remembers its latest 256 keyed steers since it started; the other
+  two come from the session's projection.
+
+The check runs again inside each serialized step (the steer's actor
+command, the queue's, the start's reservation), so two copies of one
+message racing each other still record it once.
+
+`user_input_submitted` and `user_input_admitted` gain an optional
+`client_input_id`: the key of the client that submitted the input. A client
+matches the message it shows as sending to this record, also when it reads
+the record in a replay after a reconnect. History additions are additive:
+older logs have no key, and older readers ignore it.
+
+### 2.2 What the start waits on (protocol)
+
+A step of preparing a client's run that takes longer than 300 ms publishes
+the live-only, runless `run_preparing` (`client_run_id`, open `stage`):
+`waiting_for_session` (a compaction or another start holds the session),
+`starting_runtime` (`runtime`), `connecting_mcp`, `running_plugins`, or
+`reading_instructions`. A quick setup publishes nothing. It is never stored
+and never replayed to a later subscriber.
+
+### 2.3 The outbox (`client_state`)
+
+`StateStore::outbox` holds the messages this client sent that their session
+has not recorded, beside the session projections rather than in them, so
+evicting a session never drops one. Each entry has its key, session (none
+while the session is being created), input, mode, and state:
+`creating`, `sending`, `offline`, `answered`, or `failed { reason }`.
+
+- The reducer notes per session what each key's records say
+  (`SessionState::input_keys`): a run started under it, its input
+  recorded (submitted, admitted, or queued), or its run ended without it.
+  `Outbox::settle` then drops recorded entries, and fails entries whose run
+  ended first ("its run ended before it took the message").
+- `run_preparing` sets the entry's stage.
+- `Outgoing::phase` gives what to show from the state and age: *sending*
+  (under 1.5 s), *waiting* (to 10 s), *slow* (past 10 s), *preparing* with
+  the daemon's stage, *offline*, or *failed*.
+- `Outbox::expire` is the send's time limit: an entry nothing was heard of
+  (no answer, no stage) for 30 s becomes *failed* ("the daemon didn't answer
+  in 30 s"). Retrying it reuses the key, so a daemon that got it after all
+  answers with what it did, and a record that arrives later still replaces
+  the entry.
+- A session with entries is not settled, so a client does not let go of it
+  while a message is on its way.
+
+### 2.4 Web
+
+- The message shows at once as a pending bubble at the end of the
+  transcript, dimmed, with its state line: *Sending…*, *Waiting for the
+  daemon · 4 s*, the daemon's stage (*Starting runtime box… · 9 s*),
+  *Will send when reconnected · Edit · Discard*, or *Not sent: why · Retry ·
+  Edit · Discard*. Retry resends with the same key; Edit puts the text back
+  in the composer (replacing nothing the user typed since: it is appended);
+  Discard drops it. The record replaces the bubble.
+- A start that is on its way shows the turn's "working…" at once.
+- A session with unsent messages gets a "N unsent" badge on its sidebar row.
+- The outbox is kept in `sessionStorage` (`cookie.outbox`), and a reload
+  shows the entries again and resends them with their keys.
+- A message sent without a connection waits in the outbox and goes out when
+  the page reconnects, as do messages whose answer a closed connection lost.
+- The visibility check after a tab returns (5 s probe) no longer drops a
+  connection that has requests in flight; a send can no longer be turned
+  into "not sent" by the page itself.
+
+### 2.5 TUI
+
+- The same pending block as a dimmed *You* block at the transcript's end,
+  with a state line: `⇡ sending… 2s`, `⇡ daemon slow — still waiting 14s ·
+  esc to take back`, the daemon's stage, or `✗ not sent — why · r retry ·
+  e edit`; retry and edit are click targets with hover. Esc in an empty
+  composer takes a waiting message back into the composer; `r` and `e` act
+  on a failed one while the composer is empty.
+- The first message of a new session no longer awaits `session.create`
+  inside the key handler: the block shows `creating session…` at once and
+  the composer keeps taking input; the message is sent when the session
+  exists, and a failed creation leaves the same not-sent block.
+- Every request the TUI awaited inside key handling runs in the background:
+  `session.create`, the session list, compaction, skills, and the session's
+  tool exposure. A test drives the TUI against a transport that never
+  answers.
+- Unsent text parked for a session the user is not viewing lives in the
+  app, not in the session's projection.
+
+## 3. Decisions
+
+Approved by the user on 2026-12-13 via the UX review, with the previews
+web #1, #5 and TUI #1/#4, #36.
+
+Choices made while implementing, within that approval:
+
+- The key is the existing `client_run_id`; no second id on the wire.
+- The answer to `session.submit_input` still comes when the start is set up,
+  not when it is admitted, and the user's message is still recorded after
+  the run's context (AGENTS.md, memory, refresh notices, hook messages,
+  input a restart carried over). Answering early would hide setup errors
+  from clients older than 4.2.0, which read them from the answer; moving the
+  record would reorder what the model reads against the frozen-context and
+  restart-recovery rules. The outbox, `run_preparing`, and idempotent
+  resends cover what both were for: the message is on screen at once, says
+  what it waits on, and a resend is safe.
+- A promoted steer's `user_input_submitted` and input a restart carried
+  over carry no key: the admission already did.
+- The time limit counts from the last sign of the daemon (the send or a
+  stage), so a long but visible setup does not read as lost.
+
+## 4. Implementation notes
+
+- Protocol: `EventPayload::RunPreparing`, `RunPreparingStage`,
+  `client_input_id` on the two input events; client protocol 4.2.0,
+  plugin protocol 4.1.0.
+- Engine: `Engine::submitted_input`, `steer_input`, `recent_steers`,
+  `Engine::preparing` around each setup step of `start_run_direct`, and
+  `prepare_session_runtimes` (one stage per runtime).
+- Clients: `cookie_agent_client_state::outbox`.

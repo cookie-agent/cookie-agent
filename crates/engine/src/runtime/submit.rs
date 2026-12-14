@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use cookie_agent_protocol::{
-    EventOrigin, InputDelivery, RunId, RunSelection, RunStartParams, SessionId,
-    SessionRecallInputResult, SessionStatus, SessionSubmitInputParams, SessionSubmitInputResult,
+    ClientRunId, EventOrigin, InputDelivery, Open, RunId, RunPreparingStage, RunSelection,
+    RunStartParams, SessionId, SessionRecallInputResult, SessionStatus, SessionSubmitInputParams,
+    SessionSubmitInputResult,
 };
 
 use super::{Engine, EngineError, Event, messaging::mailbox::pending_inputs};
@@ -15,6 +16,14 @@ use super::{Engine, EngineError, Event, messaging::mailbox::pending_inputs};
 /// the input was on its way. Each wait is longer than the last.
 const SUBMIT_ATTEMPTS: u32 = 6;
 const SUBMIT_RETRY_BASE: Duration = Duration::from_millis(20);
+
+/// How long a step of preparing a client's run may take before the client
+/// hears what it waits on (`run_preparing`).
+const PREPARING_QUIET: Duration = Duration::from_millis(300);
+
+/// How many keyed steers the engine remembers, across sessions, so a resent
+/// steer resolves to its admission.
+const RECENT_STEERS: usize = 256;
 
 impl Engine {
     /// Starts a run when the session is idle; otherwise steers or queues
@@ -32,16 +41,31 @@ impl Engine {
             if attempt > 0 {
                 tokio::time::sleep(SUBMIT_RETRY_BASE * attempt).await;
             }
-            // A manual compaction holds the session; the input waits for it
-            // rather than failing.
-            self.wait_for_compaction(session).await;
+            // A manual compaction, or another run's start, holds the
+            // session; the input waits for it rather than failing.
+            self.preparing(
+                session,
+                &params.client_run_id,
+                RunPreparingStage::WaitingForSession {},
+                self.wait_for_compaction(session),
+            )
+            .await;
+            // A resent input resolves to what its first submission did.
+            if let Some(done) = self.submitted_input(session, &params.client_run_id)? {
+                return Ok(done);
+            }
             if let Some(run_id) = self.running_run(session)? {
                 match params.mode {
                     InputDelivery::Steer => {
                         #[cfg(test)]
                         self.pause_before_submit_steer().await;
                         match self
-                            .steer(run_id, params.content.clone(), origin.clone())
+                            .steer_input(
+                                run_id,
+                                params.content.clone(),
+                                origin.clone(),
+                                Some(params.client_run_id.clone()),
+                            )
                             .await
                         {
                             Ok(steered) => {
@@ -376,6 +400,135 @@ impl Engine {
             Ok(Some(engine.inner.store.get(session)?.meta.last_event_seq))
         })
         .await
+    }
+
+    /// What an input submitted with `key` already did, when it did: the run
+    /// it started (one still setting up, or one that took it), the queue
+    /// entry it made, or the steer it was admitted as.
+    fn submitted_input(
+        &self,
+        session: SessionId,
+        key: &ClientRunId,
+    ) -> Result<Option<SessionSubmitInputResult>, EngineError> {
+        if let Some((run_id, user_input_seq)) = self.recent_steer(session, key) {
+            return Ok(Some(SessionSubmitInputResult::Steered {
+                run_id,
+                user_input_seq,
+            }));
+        }
+        let projection = self.inner.store.get(session)?;
+        if let Some(run) = projection.runs.values().find(|run| {
+            &run.client_run_id == key
+                && (run.input.is_some() || run.status == SessionStatus::Running)
+        }) {
+            return Ok(Some(SessionSubmitInputResult::Started { run_id: run.id }));
+        }
+        Ok(projection
+            .log
+            .state()
+            .queue()
+            .entries()
+            .iter()
+            .find(|entry| &entry.client_run_id == key)
+            .map(|entry| SessionSubmitInputResult::Queued {
+                queued_seq: entry.queued_seq,
+            }))
+    }
+
+    /// The run and admission of a steer `key` submitted lately.
+    pub(super) fn recent_steer(
+        &self,
+        session: SessionId,
+        key: &ClientRunId,
+    ) -> Option<(RunId, u64)> {
+        self.inner
+            .sessions
+            .recent_steers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .rev()
+            .find(|(held, held_key, ..)| *held == session && held_key == key)
+            .map(|(_, _, run, seq)| (*run, *seq))
+    }
+
+    pub(super) fn remember_steer(
+        &self,
+        session: SessionId,
+        key: ClientRunId,
+        run: RunId,
+        user_input_seq: u64,
+    ) {
+        let mut recent = self
+            .inner
+            .sessions
+            .recent_steers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if recent.len() == RECENT_STEERS {
+            recent.pop_front();
+        }
+        recent.push_back((session, key, run, user_input_seq));
+    }
+
+    /// Awaits `step` of preparing the run `key` asked for. One that takes
+    /// longer than [`PREPARING_QUIET`] tells the session's clients what the
+    /// input waits on, as a live-only `run_preparing`.
+    pub(super) async fn preparing<F: std::future::Future>(
+        &self,
+        session: SessionId,
+        key: &ClientRunId,
+        stage: RunPreparingStage,
+        step: F,
+    ) -> F::Output {
+        let step = std::pin::pin!(step);
+        let mut step = step;
+        tokio::select! {
+            biased;
+            done = &mut step => return done,
+            () = tokio::time::sleep(PREPARING_QUIET) => {}
+        }
+        self.publish_transient(
+            session,
+            None,
+            super::Event::RunPreparing {
+                client_run_id: key.clone(),
+                stage: Open::Known(stage),
+            },
+        );
+        step.await
+    }
+
+    /// Starts the runtimes `session` attaches that are not running, one at a
+    /// time, naming each slow one to the clients of the run `key` asked for.
+    pub(super) async fn prepare_session_runtimes(&self, session: SessionId, key: &ClientRunId) {
+        let attachments = match self.session_runtimes(session) {
+            Ok(attachments) => attachments,
+            Err(error) => {
+                eprintln!("cookie-agent: session {session}: runtimes not checked: {error}");
+                return;
+            }
+        };
+        let root = self.root_session_of(session);
+        for attachment in attachments {
+            let stage = RunPreparingStage::StartingRuntime {
+                runtime: attachment.runtime_id.as_str().to_owned(),
+            };
+            if let Err(error) = self
+                .preparing(
+                    session,
+                    key,
+                    stage,
+                    self.inner.runtimes.ensure_attachment(root, &attachment),
+                )
+                .await
+            {
+                eprintln!(
+                    "cookie-agent: session {session}: runtime `{}` is unavailable: {error}",
+                    attachment.name
+                );
+            }
+        }
     }
 
     fn running_run(&self, session: SessionId) -> Result<Option<RunId>, EngineError> {

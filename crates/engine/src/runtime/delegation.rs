@@ -979,6 +979,7 @@ impl Engine {
                         super::event_origin("engine:delegation"),
                         Event::UserInputAdmitted {
                             content: input.into(),
+                            client_input_id: None,
                         },
                     )?;
                     engine.clear_skill_turn_state(child_session_id);
@@ -2504,7 +2505,7 @@ impl Engine {
             .runless_pending_inputs()
             .iter()
             .filter_map(|event| match &event.payload {
-                Event::UserInputAdmitted { content } => Some((event.seq, content.clone())),
+                Event::UserInputAdmitted { content, .. } => Some((event.seq, content.clone())),
                 _ => None,
             })
             .collect::<Vec<_>>();

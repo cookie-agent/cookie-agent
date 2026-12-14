@@ -176,6 +176,7 @@ fn persist_test_session_with_id(
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputSubmitted {
                 content: "persist me".into(),
+                client_input_id: None,
             },
         )
         .unwrap();
@@ -370,6 +371,7 @@ fn a_blocked_sync_holds_no_lock_and_holds_back_later_publications() {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: "steer".into(),
+                    client_input_id: None,
                 },
             )
             .expect("append commit point")
@@ -423,6 +425,7 @@ fn a_tail_registered_during_a_sync_skips_what_its_page_held() {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: "steer".into(),
+                    client_input_id: None,
                 },
             )
             .expect("append commit point")
@@ -1183,6 +1186,7 @@ fn message_time_counts_the_user_send_not_queue_delivery() {
     let delivered = cookie_agent_protocol::StoredEvent {
         payload: EventPayload::UserInputSubmitted {
             content: "next".into(),
+            client_input_id: None,
         },
         seq: 5,
         ..drained
@@ -1245,6 +1249,7 @@ fn a_child_message_time_counts_only_inbound_parent_mail() {
         timestamp: "2026-12-08T10:04:00Z".parse().unwrap(),
         payload: EventPayload::UserInputAdmitted {
             content: "next task".into(),
+            client_input_id: None,
         },
         ..initial
     };
@@ -3451,6 +3456,7 @@ fn replayed_stamps_keep_footer_and_session_cost_equal_across_pricing_changes() {
         cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
         EventPayload::UserInputSubmitted {
             content: "question".into(),
+            client_input_id: None,
         },
     )
     .unwrap();
@@ -4239,6 +4245,7 @@ fn run_projection_fuzz(seed: u64, steps: usize) {
                     Some(run_id),
                     EventPayload::UserInputSubmitted {
                         content: format!("follow-up {step}").into(),
+                        client_input_id: None,
                     },
                 ),
             },
@@ -4279,6 +4286,7 @@ fn run_projection_fuzz(seed: u64, steps: usize) {
                 Some(run_id),
                 EventPayload::UserInputSubmitted {
                     content: format!("input {seed}-{step}").into(),
+                    client_input_id: None,
                 },
             ),
         }
@@ -4362,6 +4370,7 @@ fn usage_rollup_after_a_usage_less_commit(
         cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
         EventPayload::UserInputSubmitted {
             content: "question".into(),
+            client_input_id: None,
         },
     )
     .unwrap();
@@ -4533,6 +4542,7 @@ fn append_realistic_run(
                 content: "Please refactor the session store so appends stay cheap. "
                     .repeat(4)
                     .into(),
+                client_input_id: None,
             },
         );
     }

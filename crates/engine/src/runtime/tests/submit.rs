@@ -108,7 +108,7 @@ async fn a_steer_whose_run_ends_on_its_way_starts_a_run() {
     assert!(projection.log.events().iter().any(|event| {
         event.run_id == Some(second)
             && event.origin == Some(origin("client:guest-a"))
-            && matches!(&event.payload, EventPayload::UserInputSubmitted { content }
+            && matches!(&event.payload, EventPayload::UserInputSubmitted { content, .. }
                 if content.as_plain_text() == "late")
     }));
     fixture.engine.shutdown().await;
@@ -540,5 +540,161 @@ async fn model_pick_waits_for_the_run_with_a_pending_tool_approval() {
         },
     )
     .await;
+    fixture.engine.shutdown().await;
+}
+
+/// A client that resends an input with the key it first sent it under
+/// (`docs/site/specs/send-feedback.md`) gets what the first submission did,
+/// whatever the mode, and the session records the input once.
+#[tokio::test]
+async fn a_resent_input_resolves_to_what_its_first_submission_did() {
+    let (endpoint, _captured, reached, release) = scripted_server_with_delayed_response(
+        vec![
+            text_response("first done"),
+            text_response("steer done"),
+            text_response("queued done"),
+        ],
+        0,
+    )
+    .await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let session = fixture.engine.create_session(selection).unwrap();
+    let id = session.session_id;
+    let send = |input: &str, delivery, key: &str| {
+        let engine = fixture.engine.clone();
+        let params = submit(id, input, delivery, key);
+        async move { engine.submit_input(params, origin("client:tui-a")).await }
+    };
+    let started = send("first", InputDelivery::Steer, "k-start")
+        .await
+        .unwrap();
+    let SessionSubmitInputResult::Started { run_id } = started else {
+        panic!("an idle session starts a run: {started:?}");
+    };
+    tokio::time::timeout(Duration::from_secs(5), reached)
+        .await
+        .expect("first model request")
+        .expect("reached");
+    // The start's resend arrives while its run goes: it does not steer.
+    assert_eq!(
+        send("first", InputDelivery::Steer, "k-start")
+            .await
+            .unwrap(),
+        started
+    );
+    let steered = send("also", InputDelivery::Steer, "k-steer").await.unwrap();
+    assert!(
+        matches!(steered, SessionSubmitInputResult::Steered { run_id: run, .. } if run == run_id),
+        "{steered:?}"
+    );
+    assert_eq!(
+        send("also", InputDelivery::Steer, "k-steer").await.unwrap(),
+        steered
+    );
+    let queued = send("later", InputDelivery::Queue, "k-queue")
+        .await
+        .unwrap();
+    assert!(
+        matches!(queued, SessionSubmitInputResult::Queued { .. }),
+        "{queued:?}"
+    );
+    assert_eq!(
+        send("later", InputDelivery::Queue, "k-queue")
+            .await
+            .unwrap(),
+        queued
+    );
+    let records = |key: &str| {
+        let key = ClientRunId::new(key).unwrap();
+        let projection = fixture.engine.inner.store.get(id).unwrap();
+        projection
+            .log
+            .events()
+            .iter()
+            .filter(|event| match &event.payload {
+                EventPayload::UserInputSubmitted {
+                    client_input_id, ..
+                }
+                | EventPayload::UserInputAdmitted {
+                    client_input_id, ..
+                } => client_input_id.as_ref() == Some(&key),
+                EventPayload::UserInputQueued { client_run_id, .. } => client_run_id == &key,
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(records("k-start"), 1);
+    assert_eq!(records("k-steer"), 1);
+    assert_eq!(records("k-queue"), 1);
+
+    // Once the runs are over, a resend still resolves.
+    release.notify_one();
+    await_projection(
+        &fixture.engine,
+        id,
+        "the queued run completed",
+        |projection| projection.status == SessionStatus::Completed && projection.runs.len() == 2,
+    )
+    .await;
+    assert_eq!(
+        send("first", InputDelivery::Steer, "k-start")
+            .await
+            .unwrap(),
+        started
+    );
+    assert_eq!(
+        send("also", InputDelivery::Steer, "k-steer").await.unwrap(),
+        steered
+    );
+    assert!(matches!(
+        send("later", InputDelivery::Queue, "k-queue")
+            .await
+            .unwrap(),
+        SessionSubmitInputResult::Started { .. }
+    ));
+    assert_eq!(fixture.engine.inner.store.get(id).unwrap().runs.len(), 2);
+    fixture.engine.shutdown().await;
+}
+
+/// A step of preparing a client's run that keeps it waiting tells the
+/// session's clients what it waits on; a quick one says nothing.
+#[tokio::test]
+async fn a_slow_preparing_step_tells_the_clients_what_the_input_waits_on() {
+    let (fixture, selection) = custom_fixture_with_endpoint("http://127.0.0.1:9/v1");
+    let session = fixture.engine.create_session(selection).unwrap();
+    let (_, mut live) = fixture
+        .engine
+        .subscribe(session.session_id, None)
+        .await
+        .expect("subscribe");
+    let key = ClientRunId::new("k").unwrap();
+    let stage = cookie_agent_protocol::RunPreparingStage::ReadingInstructions {};
+    fixture
+        .engine
+        .preparing(session.session_id, &key, stage.clone(), async {})
+        .await;
+    assert!(live.try_recv().is_err(), "a quick step publishes nothing");
+    fixture
+        .engine
+        .preparing(
+            session.session_id,
+            &key,
+            stage.clone(),
+            tokio::time::sleep(Duration::from_millis(600)),
+        )
+        .await;
+    let message = live.try_recv().expect("the slow step's stage");
+    let cookie_agent_protocol::EventSubscriptionMessage::Transient { event } = message else {
+        panic!("a live-only event: {message:?}");
+    };
+    event.validate().expect("valid transient event");
+    assert_eq!(event.run_id, None);
+    assert_eq!(
+        event.payload,
+        EventPayload::RunPreparing {
+            client_run_id: key,
+            stage: cookie_agent_protocol::Open::Known(stage),
+        }
+    );
     fixture.engine.shutdown().await;
 }

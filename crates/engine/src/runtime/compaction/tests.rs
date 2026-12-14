@@ -468,6 +468,7 @@ fn compact_provider_request_is_the_assembled_normal_prefix_plus_one_instruction(
         timestamp: jiff::Timestamp::now(),
         payload: Event::UserInputSubmitted {
             content: "work".into(),
+            client_input_id: None,
         },
     }];
     let context =

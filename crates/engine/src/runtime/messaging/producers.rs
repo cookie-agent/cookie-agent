@@ -2702,7 +2702,7 @@ pub(crate) fn carried_inputs(state: &crate::events::LogState) -> Vec<CarriedInpu
             .carried_inputs()
             .iter()
             .filter_map(|event| match &event.payload {
-                Event::UserInputAdmitted { content } => Some(CarriedInput {
+                Event::UserInputAdmitted { content, .. } => Some(CarriedInput {
                     seq: event.seq,
                     origin: event.origin.clone().unwrap_or_else(|| event_origin("user")),
                     content: content.clone(),
@@ -2730,6 +2730,7 @@ impl Engine {
                 input.origin,
                 Event::UserInputSubmitted {
                     content: input.content,
+                    client_input_id: None,
                 },
             )?;
         }

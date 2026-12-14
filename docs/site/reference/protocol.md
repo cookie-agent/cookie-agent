@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.1.0",
+    "protocol_version": "4.2.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.1.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.2.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -2126,8 +2126,19 @@ A run that starts or ends while the request is in flight only changes which
 outcome happens; the daemon retries a few times before answering with a
 `session_running` conflict. An omitted `selection` means the session's current
 selection. A plugin that handles the input yields `{ "outcome": "handled",
-"reason" }`. Retrying the same `client_run_id` with the same input returns the
-original run or queue entry; different input is an `idempotency_conflict`.
+"reason" }`.
+
+`client_run_id` is the input's key in every mode (since 4.2.0, see
+[send feedback](../specs/send-feedback.md)): a client chooses one per
+message and reuses it for every retry, after a lost answer or a reload. A
+submission whose key already started a run (one still setting up, or one that
+recorded the input), made a queue entry, or was admitted as a steer answers
+with that outcome and records nothing, whatever its `mode`; the steers a
+daemon remembers this way are its latest few hundred since it started. The
+daemon records the key on the input's `user_input_submitted` or
+`user_input_admitted` as `client_input_id`. While the start waits on a slow
+step, the daemon publishes live-only [`run_preparing`](events.md#run-preparation)
+events naming it.
 
 When a run completes normally, the daemon starts a run with the oldest queued
 input under the origin of the client that queued it; that run's `run_started`

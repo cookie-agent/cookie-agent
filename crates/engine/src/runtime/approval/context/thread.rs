@@ -258,7 +258,7 @@ impl<'a> Gatherer<'a> {
                     });
                 }
             }
-            Event::UserInputSubmitted { content } => {
+            Event::UserInputSubmitted { content, .. } => {
                 let origin = event.origin.as_ref().map(|origin| origin.as_str());
                 let when = self.run_label(event.run_id);
                 let text = format!(

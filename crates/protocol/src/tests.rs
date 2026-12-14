@@ -484,6 +484,7 @@ fn input_lane_events_store_user_content_and_text_only_events_refuse_files() {
     };
     let submitted = EventPayload::UserInputSubmitted {
         content: with_file("ab".repeat(32)),
+        client_input_id: None,
     };
     assert!(validate(submitted.clone()).is_ok());
     assert_eq!(
@@ -493,6 +494,7 @@ fn input_lane_events_store_user_content_and_text_only_events_refuse_files() {
     assert_eq!(
         validate(EventPayload::UserInputAdmitted {
             content: with_file("AB".repeat(32)),
+            client_input_id: None,
         }),
         Err(EventSchemaError::InvalidUserContent)
     );
@@ -537,6 +539,7 @@ fn pending_input_events_and_recall_rpc_round_trip() {
     for payload in [
         EventPayload::UserInputAdmitted {
             content: "pending".into(),
+            client_input_id: None,
         },
         EventPayload::UserInputRecalled {
             user_input_seq: 1,
@@ -544,6 +547,7 @@ fn pending_input_events_and_recall_rpc_round_trip() {
         },
         EventPayload::UserInputSubmitted {
             content: "pending".into(),
+            client_input_id: None,
         },
     ] {
         let value = serde_json::to_value(&payload).expect("serialize pending-input event");
@@ -561,6 +565,7 @@ fn pending_input_events_and_recall_rpc_round_trip() {
         timestamp: jiff::Timestamp::now(),
         payload: EventPayload::UserInputAdmitted {
             content: "queued steer".into(),
+            client_input_id: None,
         },
     };
     assert!(runless_admission.validate().is_ok());
@@ -3441,6 +3446,7 @@ fn audit_events_and_only_they_carry_skippable() {
     });
     let state = event(EventPayload::UserInputSubmitted {
         content: "hello".into(),
+        client_input_id: None,
     });
     let audit_wire = serde_json::to_value(&audit).unwrap();
     assert_eq!(audit_wire["skippable"], json!(true));
@@ -3722,6 +3728,7 @@ fn events_reach_each_client_with_the_display_blocks_its_version_reads() {
     let plain = std::sync::Arc::new(StoredEvent {
         payload: EventPayload::UserInputAdmitted {
             content: "hi".into(),
+            client_input_id: None,
         },
         ..StoredEvent::clone(&event)
     });

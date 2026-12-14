@@ -878,7 +878,7 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
         .map(|event| event.as_ref().clone())
         .collect::<Vec<_>>();
     for record in &mut records {
-        if let EventPayload::UserInputSubmitted { content } = &mut record.payload {
+        if let EventPayload::UserInputSubmitted { content, .. } = &mut record.payload {
             *content = "large ".repeat(40 * 1024).into();
         }
     }

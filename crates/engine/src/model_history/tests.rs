@@ -462,7 +462,14 @@ fn a_stored_user_file_part_becomes_a_file_input_part() {
     ])
     .unwrap();
     let events = vec![
-        event(1, run, EventPayload::UserInputSubmitted { content }),
+        event(
+            1,
+            run,
+            EventPayload::UserInputSubmitted {
+                content,
+                client_input_id: None,
+            },
+        ),
         event(2, run, EventPayload::UserInputApplied { user_input_seq: 1 }),
     ];
     let history = assemble_full_history(&events, &store, &binding(), "system").unwrap();
@@ -1102,6 +1109,7 @@ fn user_events(seq: u64, run: RunId, input: &str) -> [StoredEvent; 2] {
             run,
             EventPayload::UserInputSubmitted {
                 content: input.into(),
+                client_input_id: None,
             },
         ),
         event(
@@ -1717,6 +1725,7 @@ fn checkpoint_before_new_user_keeps_summary_and_user_live() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "old compacted input".into(),
+                client_input_id: None,
             },
         ),
         event(
@@ -1754,6 +1763,7 @@ fn checkpoint_before_new_user_keeps_summary_and_user_live() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "extremely long live user input".into(),
+                client_input_id: None,
             },
         ),
         event(4, run, EventPayload::UserInputApplied { user_input_seq: 3 }),
@@ -1797,6 +1807,7 @@ fn injected_and_transformed_messages_replay_from_durable_events() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "committed transformed input".into(),
+                client_input_id: None,
             },
         ),
         event(4, run, EventPayload::UserInputApplied { user_input_seq: 3 }),
@@ -1838,6 +1849,7 @@ fn native_checkpoint_carries_window_and_drops_pre_checkpoint_history() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "old compacted input".into(),
+                client_input_id: None,
             },
         ),
         event(
@@ -1871,6 +1883,7 @@ fn native_checkpoint_carries_window_and_drops_pre_checkpoint_history() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "live input".into(),
+                client_input_id: None,
             },
         ),
         event(4, run, EventPayload::UserInputApplied { user_input_seq: 3 }),
@@ -2288,6 +2301,7 @@ fn tail_candidates_do_not_split_queued_user_application() {
         run,
         EventPayload::UserInputSubmitted {
             content: "queued input".into(),
+            client_input_id: None,
         },
     ));
     events.push(event(
@@ -2480,6 +2494,7 @@ fn assembled_tool_transcript_snapshot_is_stable() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "inspect the workspace".into(),
+                client_input_id: None,
             },
         ),
         event(2, run, EventPayload::UserInputApplied { user_input_seq: 1 }),
@@ -3184,6 +3199,7 @@ fn checkpointed_log(run: RunId, checkpoint: ContextCheckpoint) -> Vec<StoredEven
             run,
             EventPayload::UserInputSubmitted {
                 content: "covered input".into(),
+                client_input_id: None,
             },
         ),
         event(2, run, EventPayload::UserInputApplied { user_input_seq: 1 }),
@@ -3192,6 +3208,7 @@ fn checkpointed_log(run: RunId, checkpoint: ContextCheckpoint) -> Vec<StoredEven
             run,
             EventPayload::UserInputSubmitted {
                 content: "covered follow-up".into(),
+                client_input_id: None,
             },
         ),
         event(
@@ -3225,6 +3242,7 @@ fn checkpointed_log(run: RunId, checkpoint: ContextCheckpoint) -> Vec<StoredEven
             run,
             EventPayload::UserInputSubmitted {
                 content: "live input".into(),
+                client_input_id: None,
             },
         ),
         event(6, run, EventPayload::UserInputApplied { user_input_seq: 5 }),

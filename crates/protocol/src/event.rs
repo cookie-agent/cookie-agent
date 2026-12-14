@@ -3092,6 +3092,33 @@ crate::open_enum!(tagged DelegationStage, tag = "type", {
     Queued => "queued",
 });
 
+/// What the engine waits on while it prepares a run a client asked for: the
+/// `stage` of [`EventPayload::RunPreparing`].
+///
+/// Open: a client that does not know a stage shows a generic one.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RunPreparingStage {
+    /// The session is busy with a compaction or another run's start; the
+    /// input waits its turn.
+    WaitingForSession {},
+    /// A runtime the session attaches is starting (or reconnecting).
+    StartingRuntime { runtime: String },
+    /// MCP servers the session uses are still connecting.
+    ConnectingMcp {},
+    /// Plugins are still starting, or a plugin hook is deciding.
+    RunningPlugins {},
+    /// The session's instruction files (AGENTS.md) are being read.
+    ReadingInstructions {},
+}
+crate::open_enum!(tagged RunPreparingStage, tag = "type", {
+    WaitingForSession => "waiting_for_session",
+    StartingRuntime => "starting_runtime",
+    ConnectingMcp => "connecting_mcp",
+    RunningPlugins => "running_plugins",
+    ReadingInstructions => "reading_instructions",
+});
+
 /// One step of an approval before its finalization: the `step` of
 /// [`EventPayload::ApprovalStep`].
 ///
@@ -3503,9 +3530,19 @@ pub enum EventPayload {
     },
     UserInputAdmitted {
         content: UserContent,
+        /// The idempotency key the submitting client chose for this input
+        /// (`session.submit_input`'s `client_run_id`), so the client can
+        /// match the message it shows as sending to this record. Absent for
+        /// input no client submitted, and in logs written before client
+        /// protocol 4.2.0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_input_id: Option<ClientRunId>,
     },
     UserInputSubmitted {
         content: UserContent,
+        /// As in `user_input_admitted`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        client_input_id: Option<ClientRunId>,
     },
     UserInputTransformed {
         original_content: UserContent,
@@ -3697,6 +3734,15 @@ pub enum EventPayload {
     /// of a success.
     NativeCompactionFinished {
         resolved_model: ResolvedModelRef,
+    },
+    /// Live-only: the engine is still preparing the run a client's
+    /// `session.submit_input` asked for (keyed by its `client_run_id`), and
+    /// is now at `stage`. Delivered as a [`TransientEvent`] with no run yet,
+    /// and never persisted; `run_started` and the input's own record follow,
+    /// or the request fails.
+    RunPreparing {
+        client_run_id: ClientRunId,
+        stage: Open<RunPreparingStage>,
     },
     AttemptAbandoned {
         attempt_id: AttemptId,
@@ -4051,6 +4097,7 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "reasoning_delta",
     "record_omitted",
     "run_finished",
+    "run_preparing",
     "run_started",
     "runtime_attached",
     "runtime_detached",
@@ -4227,6 +4274,7 @@ impl EventPayload {
             | Self::InternalAgentTextDelta { .. }
             | Self::NativeCompactionStarted { .. }
             | Self::NativeCompactionFinished { .. }
+            | Self::RunPreparing { .. }
             | Self::ToolCallProgress { .. }
             | Self::AcpLiveUpdate { .. }
             | Self::MemoryChanged { .. }
@@ -4334,6 +4382,7 @@ impl EventPayload {
                 | Self::InternalAgentTextDelta { .. }
                 | Self::NativeCompactionStarted { .. }
                 | Self::NativeCompactionFinished { .. }
+                | Self::RunPreparing { .. }
                 | Self::ToolCallProgress { .. }
                 | Self::AcpLiveUpdate { .. }
         )
@@ -4361,6 +4410,7 @@ impl EventPayload {
                 | Self::SessionProjectSet { .. }
                 | Self::DelegatedAttachmentsAdded { .. }
                 | Self::UserInputAdmitted { .. }
+                | Self::RunPreparing { .. }
                 | Self::UserInputRecalled { .. }
                 | Self::UserInputQueued { .. }
                 | Self::UserInputQueueRecalled { .. }
@@ -4695,8 +4745,8 @@ impl EventPayload {
                     .and_then(|()| content.validate())
                     .map_err(|_| EventSchemaError::InvalidUserContent)?;
             }
-            Self::UserInputAdmitted { content }
-            | Self::UserInputSubmitted { content }
+            Self::UserInputAdmitted { content, .. }
+            | Self::UserInputSubmitted { content, .. }
             | Self::UserInputRecalled { content, .. }
             | Self::UserInputQueued { content, .. } => content
                 .validate()

@@ -524,6 +524,7 @@ fn retry_started_before_input_promotion_rebinds_without_losing_committed_tools()
                 run,
                 EventPayload::UserInputAdmitted {
                     content: "user steering".into(),
+                    client_input_id: None,
                 },
             ),
             // stream_attempt emits retry/fallback metadata BEFORE prompt_events
@@ -543,6 +544,7 @@ fn retry_started_before_input_promotion_rebinds_without_losing_committed_tools()
                 run,
                 EventPayload::UserInputSubmitted {
                     content: "user steering".into(),
+                    client_input_id: None,
                 },
             ),
             event(
@@ -1170,6 +1172,7 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "initial request".into(),
+                client_input_id: None,
             },
         ),
         event(
@@ -1307,6 +1310,7 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             run,
             EventPayload::UserInputAdmitted {
                 content: "user steering".into(),
+                client_input_id: None,
             },
         ),
         commit(28, attempts[2], 25, vec![text_part("after cancel")], None),
@@ -1331,6 +1335,7 @@ fn steering_boundaries_split_assistants_in_model_input_order_live_and_replay() {
             run,
             EventPayload::UserInputSubmitted {
                 content: "user steering".into(),
+                client_input_id: None,
             },
         ),
         event(

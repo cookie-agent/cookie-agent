@@ -10,8 +10,9 @@ use cookie_agent_protocol::{
     ExtensionAgentBeforeStartParams, ExtensionInterceptionHook, ExtensionToolAfterResultAction,
     ExtensionToolAfterResultParams, ExtensionUserBeforeInputAction, ExtensionUserBeforeInputParams,
     InternalAgentKind, InvocationId, OperationFingerprint, PersistedAssistantPart,
-    PluginDiagnosticKind, RunId, RunStartParams, RunStartResult, SafeCode, SessionId,
-    SessionOrigin, SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId, ToolCallStart,
+    PluginDiagnosticKind, RunId, RunPreparingStage, RunStartParams, RunStartResult, SafeCode,
+    SessionId, SessionOrigin, SessionStatus, Sha256Digest, StreamedOutputKind, ToolCallId,
+    ToolCallStart,
 };
 use futures_util::StreamExt;
 use oven_sdk::{ModelError, Request as ModelRequest, ToolDefinition};
@@ -318,13 +319,32 @@ impl Engine {
         // Before anything is read from the session: waiting for a runtime
         // change in progress suspends the start.
         self.reconcile_provider_store_off_worker().await?;
-        self.inner.mcp.await_eager_ready().await;
-        self.inner.plugins.await_eager_ready().await;
-        self.ensure_session_runtimes_logged(params.session).await;
+        // Each step that keeps the input waiting tells the clients what it
+        // waits on (`docs/site/specs/send-feedback.md`).
+        let key = params.client_run_id.clone();
+        let mcp = RunPreparingStage::ConnectingMcp {};
+        self.preparing(
+            params.session,
+            &key,
+            mcp.clone(),
+            self.inner.mcp.await_eager_ready(),
+        )
+        .await;
+        self.preparing(
+            params.session,
+            &key,
+            RunPreparingStage::RunningPlugins {},
+            self.inner.plugins.await_eager_ready(),
+        )
+        .await;
+        self.prepare_session_runtimes(params.session, &key).await;
         // The servers the session wants connect now, if they have not.
         self.refresh_mcp_wanted();
-        self.inner.mcp.await_eager_ready().await;
-        self.await_session_mcp(params.session).await;
+        self.preparing(params.session, &key, mcp.clone(), async {
+            self.inner.mcp.await_eager_ready().await;
+            self.await_session_mcp(params.session).await;
+        })
+        .await;
         if let Some((invocation_id, generation)) = admission
             && !self.admission_generation_live(invocation_id, generation)
         {
@@ -337,7 +357,12 @@ impl Engine {
             None
         } else {
             match self
-                .intercept_user_input(params.session, params.content)
+                .preparing(
+                    params.session,
+                    &key,
+                    RunPreparingStage::RunningPlugins {},
+                    self.intercept_user_input(params.session, params.content),
+                )
                 .await?
             {
                 UserInputInterception::Accepted { content, original } => {
@@ -405,7 +430,7 @@ impl Engine {
                     .filter_map(Result::ok)
                     .any(|event| {
                         event.run_id == Some(run.id)
-                            && matches!(&event.payload, Event::UserInputSubmitted { content } if content == &params.content)
+                            && matches!(&event.payload, Event::UserInputSubmitted { content, .. } if content == &params.content)
                     });
             if !submitted || run.selection != params.selection {
                 return Err(EngineError::RunIdempotencyConflict);
@@ -601,10 +626,15 @@ impl Engine {
                 .registry
                 .get(&run_policy.agent.agent)
                 .and_then(|agent| agent.document.frontmatter.agent_md);
-            self.load_agent_md(
+            self.preparing(
                 params.session,
-                params.selection.preset.as_deref(),
-                agent_override,
+                &key,
+                RunPreparingStage::ReadingInstructions {},
+                self.load_agent_md(
+                    params.session,
+                    params.selection.preset.as_deref(),
+                    agent_override,
+                ),
             )
             .await?
         } else {
@@ -627,10 +657,16 @@ impl Engine {
         let hooked = if acp {
             AgentPromptHooks::default()
         } else {
-            self.agent_prompt_hooks(
+            let hooks = self.agent_prompt_hooks(
                 params.session,
                 &mut run_policy,
                 (!producer_start).then(|| params.content.clone()),
+            );
+            self.preparing(
+                params.session,
+                &key,
+                RunPreparingStage::RunningPlugins {},
+                hooks,
             )
             .await?
         };
@@ -921,6 +957,7 @@ impl Engine {
                 origin,
                 Event::UserInputSubmitted {
                     content: params.content,
+                    client_input_id: Some(params.client_run_id),
                 },
             )
             .await

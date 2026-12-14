@@ -186,6 +186,7 @@ fn user_input(root: SessionId, seq: &mut Seq, run_id: RunId, base: i64, text: &s
             run_id,
             EventPayload::UserInputSubmitted {
                 content: text.into(),
+                client_input_id: None,
             },
         ),
         base,

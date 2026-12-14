@@ -4183,6 +4183,16 @@
         },
         {
           "properties": {
+            "client_input_id": {
+              "description": "The idempotency key the submitting client chose for this input\n(`session.submit_input`'s `client_run_id`), so the client can\nmatch the message it shows as sending to this record. Absent for\ninput no client submitted, and in logs written before client\nprotocol 4.2.0.",
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "content": {
               "$ref": "#/$defs/UserContent"
             },
@@ -4199,6 +4209,16 @@
         },
         {
           "properties": {
+            "client_input_id": {
+              "description": "As in `user_input_admitted`.",
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "content": {
               "$ref": "#/$defs/UserContent"
             },
@@ -4810,6 +4830,31 @@
           "required": [
             "type",
             "resolved_model"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Live-only: the engine is still preparing the run a client's\n`session.submit_input` asked for (keyed by its `client_run_id`), and\nis now at `stage`. Delivered as a [`TransientEvent`] with no run yet,\nand never persisted; `run_started` and the input's own record follow,\nor the request fails.",
+          "properties": {
+            "client_run_id": {
+              "description": "Bounded run idempotency key.",
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+              "type": "string"
+            },
+            "stage": {
+              "$ref": "#/$defs/RunPreparingStage"
+            },
+            "type": {
+              "const": "run_preparing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "client_run_id",
+            "stage"
           ],
           "type": "object"
         },
@@ -10076,6 +10121,81 @@
             },
             "type": {
               "const": "interrupted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-open": true
+    },
+    "RunPreparingStage": {
+      "description": "What the engine waits on while it prepares a run a client asked for: the\n`stage` of [`EventPayload::RunPreparing`].\n\nOpen: a client that does not know a stage shows a generic one.",
+      "oneOf": [
+        {
+          "description": "The session is busy with a compaction or another run's start; the\ninput waits its turn.",
+          "properties": {
+            "type": {
+              "const": "waiting_for_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A runtime the session attaches is starting (or reconnecting).",
+          "properties": {
+            "runtime": {
+              "type": "string"
+            },
+            "type": {
+              "const": "starting_runtime",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "runtime"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "MCP servers the session uses are still connecting.",
+          "properties": {
+            "type": {
+              "const": "connecting_mcp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Plugins are still starting, or a plugin hook is deciding.",
+          "properties": {
+            "type": {
+              "const": "running_plugins",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session's instruction files (AGENTS.md) are being read.",
+          "properties": {
+            "type": {
+              "const": "reading_instructions",
               "type": "string"
             }
           },

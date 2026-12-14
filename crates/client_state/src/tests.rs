@@ -2076,6 +2076,7 @@ fn input_rows_follow_application_order_without_changing_queue_identity() {
         accepted_message(second, owner, "second", None),
         EventPayload::UserInputSubmitted {
             content: "user input".into(),
+            client_input_id: None,
         },
         EventPayload::ProducerMessageAdmitted { message_id: second },
         EventPayload::UserInputApplied { user_input_seq: 3 },
@@ -2142,6 +2143,7 @@ fn valid_producer_admission_marks_initial_input_and_promotes_pending_user_input(
             Some(run_id),
             EventPayload::UserInputAdmitted {
                 content: "steer after producer start".into(),
+                client_input_id: None,
             },
         ),
         (
@@ -2183,6 +2185,7 @@ fn valid_producer_admission_marks_initial_input_and_promotes_pending_user_input(
         jiff::Timestamp::new(4, 0).expect("timestamp"),
         EventPayload::UserInputSubmitted {
             content: "steer after producer start".into(),
+            client_input_id: None,
         },
     );
     assert!(state.pending_inputs.is_empty());
@@ -4143,6 +4146,7 @@ fn submitted(session_id: SessionId, seq: u64, input: &str) -> StoredEvent {
         seq,
         EventPayload::UserInputSubmitted {
             content: input.into(),
+            client_input_id: None,
         },
     )
 }
@@ -4648,7 +4652,10 @@ fn user_file_parts_render_as_attachment_chips() {
         Some(RunId::new_v7()),
         1,
         jiff::Timestamp::new(1, 0).expect("timestamp"),
-        EventPayload::UserInputSubmitted { content },
+        EventPayload::UserInputSubmitted {
+            content,
+            client_input_id: None,
+        },
     );
     let Some(TranscriptItem::User { markdown, .. }) = state.transcript.last() else {
         panic!("expected a user row");
@@ -4682,6 +4689,7 @@ fn a_thread_prompt_records_the_cron_job_or_webhook_that_sent_it() {
             origin,
             EventPayload::UserInputSubmitted {
                 content: "look after the issue".into(),
+                client_input_id: None,
             },
         );
     }
@@ -4724,6 +4732,7 @@ fn a_delegated_task_shows_as_the_parents_message() {
             origin,
             EventPayload::UserInputSubmitted {
                 content: text.into(),
+                client_input_id: None,
             },
         );
     }
@@ -4753,6 +4762,7 @@ fn a_delegated_task_shows_as_the_parents_message() {
         Some(delegation),
         EventPayload::UserInputSubmitted {
             content: task.into(),
+            client_input_id: None,
         },
     );
     assert!(root.delegated_tasks.is_empty());
@@ -4798,6 +4808,7 @@ fn unknown_events_advance_the_sequence_and_show_only_in_the_debug_view() {
         1,
         EventPayload::UserInputAdmitted {
             content: "hello".into(),
+            client_input_id: None,
         },
     );
     for delivery in [
@@ -4877,7 +4888,10 @@ fn a_user_messages_files_are_kept_by_its_sequence() {
         None,
         7,
         jiff::Timestamp::new(7, 0).expect("timestamp"),
-        EventPayload::UserInputSubmitted { content },
+        EventPayload::UserInputSubmitted {
+            content,
+            client_input_id: None,
+        },
     );
     assert_eq!(state.user_files.get(&7), Some(&vec![artifact]));
 }
@@ -5161,6 +5175,7 @@ fn an_acp_sessions_steering_notices_and_late_tool_presentations_fold_from_its_ev
         2,
         EventPayload::UserInputSubmitted {
             content: "look at notes.txt".into(),
+            client_input_id: None,
         },
     );
     let version = state.transcript.last().unwrap().version();

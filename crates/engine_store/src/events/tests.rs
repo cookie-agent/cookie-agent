@@ -417,7 +417,7 @@ fn reference_validate_records(
                     && prior.run_id == run_id
                     && matches!(
                         &prior.payload,
-                        EventPayload::UserInputAdmitted { content: admitted } if admitted == input
+                        EventPayload::UserInputAdmitted { content: admitted, .. } if admitted == input
                     )
             })
             };
@@ -1505,6 +1505,7 @@ fn incremental_validation_matches_historical_reference_corpus() {
         3,
         EventPayload::UserInputAdmitted {
             content: "admitted".into(),
+            client_input_id: None,
         },
     );
     let recalled = event(
@@ -2340,6 +2341,7 @@ fn a_commit_point_is_written_before_its_sync_and_returns_after_it() {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: "steer".into(),
+                    client_input_id: None,
                 },
             )
         })
@@ -2382,6 +2384,7 @@ fn commit_points_written_together_share_one_sync() {
             origin(),
             EventPayload::UserInputAdmitted {
                 content: content.into(),
+                client_input_id: None,
             },
         )
         .expect("write commit point")
@@ -2699,6 +2702,7 @@ fn event_log_best_effort_reader_applies_all_three_tiers() {
         3,
         EventPayload::UserInputAdmitted {
             content: "future".into(),
+            client_input_id: None,
         },
     ))
     .expect("unknown event");
@@ -2727,6 +2731,7 @@ fn event_log_best_effort_reader_applies_all_three_tiers() {
         5,
         EventPayload::UserInputAdmitted {
             content: "accepted".into(),
+            client_input_id: None,
         },
     ))
     .expect("future field event");
@@ -2739,6 +2744,7 @@ fn event_log_best_effort_reader_applies_all_three_tiers() {
         6,
         EventPayload::UserInputAdmitted {
             content: "skip envelope".into(),
+            client_input_id: None,
         },
     ))
     .expect("unknown envelope");
@@ -2781,6 +2787,7 @@ fn event_log_best_effort_reader_applies_all_three_tiers() {
             EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputAdmitted {
                 content: "after skipped tail".into(),
+                client_input_id: None,
             },
         )
         .expect("append after skipped tail");
@@ -2818,6 +2825,7 @@ fn log_around_future_event(skippable: bool) -> (tempfile::TempDir, std::path::Pa
         3,
         EventPayload::UserInputAdmitted {
             content: "still readable".into(),
+            client_input_id: None,
         },
     );
     write_event_values(
@@ -4422,6 +4430,7 @@ fn an_inconsistent_record_is_quarantined_and_what_depends_on_it_is_excused() {
             EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputAdmitted {
                 content: "after the quarantine".into(),
+                client_input_id: None,
             },
         )
         .expect("append after a quarantined record");
@@ -4479,6 +4488,7 @@ fn a_sequence_that_stops_increasing_ends_the_log_there_and_leaves_it_render_only
             EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputAdmitted {
                 content: "refused".into(),
+                client_input_id: None,
             },
         )
         .is_err()

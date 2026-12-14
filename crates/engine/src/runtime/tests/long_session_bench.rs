@@ -250,6 +250,7 @@ impl Grower<'_> {
             None,
             EventPayload::UserInputAdmitted {
                 content: "Please keep going with the refactor.".into(),
+                client_input_id: None,
             },
         )
         .await;
@@ -259,6 +260,7 @@ impl Grower<'_> {
             Some(run),
             EventPayload::UserInputSubmitted {
                 content: "Please keep going with the refactor.".into(),
+                client_input_id: None,
             },
         )
         .await;

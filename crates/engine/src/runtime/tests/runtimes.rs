@@ -1859,7 +1859,13 @@ async fn a_disconnected_runtime_stays_down_on_open_and_starts_on_use() {
         Some(crate::RuntimeInstanceStatus::Stopped)
     );
     // A run's start uses it, which starts it again; opening then keeps it.
-    fixture.engine.ensure_session_runtimes_logged(session).await;
+    fixture
+        .engine
+        .prepare_session_runtimes(
+            session,
+            &cookie_agent_protocol::ClientRunId::new("run").unwrap(),
+        )
+        .await;
     assert_eq!(starts(), 2);
     assert_eq!(
         instance_status(&fixture.engine, "labpc"),

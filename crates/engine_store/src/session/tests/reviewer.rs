@@ -26,6 +26,7 @@ fn reviewed_session(store: &SessionStore, messages: usize) -> SessionId {
                 test_origin(),
                 EventPayload::UserInputSubmitted {
                     content: format!("message {index}").into(),
+                    client_input_id: None,
                 },
             )
             .expect("an input");

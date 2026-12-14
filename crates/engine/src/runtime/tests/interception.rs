@@ -469,7 +469,7 @@ async fn a_user_input_transform_cannot_add_a_file() {
     assert!(!request.contains("with this"), "the transform was applied");
     assert!(events(&fixture, session_id).iter().any(|payload| matches!(
         payload,
-        EventPayload::UserInputSubmitted { content } if content == "run the chain"
+        EventPayload::UserInputSubmitted { content, .. } if content == "run the chain"
     )));
     await_projection(
         &fixture.engine,

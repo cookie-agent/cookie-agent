@@ -553,6 +553,7 @@ fn input_event(session_id: SessionId, seq: u64, input: &str) -> StoredEvent {
         timestamp: Timestamp::now(),
         payload: EventPayload::UserInputAdmitted {
             content: input.into(),
+            client_input_id: None,
         },
     }
 }

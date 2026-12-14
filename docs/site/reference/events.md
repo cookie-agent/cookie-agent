@@ -302,12 +302,13 @@ never stored.
 | `internal_agent_started`, `internal_agent_usage_recorded`, `internal_agent_finished`, `internal_agent_fallback` | state | run | An internal agent invocation |
 | `context_checkpoint_committed` | state | run | A [compaction checkpoint](#compaction-checkpoints) |
 | `text_delta`, `reasoning_delta`, `internal_agent_text_delta`, `native_compaction_started`, `native_compaction_finished`, `tool_call_progress`, `acp_live_update` | live-only | run | [Stream output](#live-only-stream-output) |
+| `run_preparing` | live-only | runless | [A requested run's start waits](#run-preparation) (since client protocol 4.2.0) |
 
 ## Live-only stream output
 
 `text_delta`, `reasoning_delta`, `internal_agent_text_delta`,
 `native_compaction_started`, `native_compaction_finished`,
-`tool_call_progress`, and `acp_live_update` are live-only. The engine
+`tool_call_progress`, `acp_live_update`, and `run_preparing` are live-only. The engine
 delivers them to event subscribers and plugins as they stream but never
 appends them to `events.jsonl` or to a session's in-memory log, and a stored
 record carrying one fails validation. Their durable record is the committed
@@ -357,6 +358,19 @@ agent's summary text. Other internal agents do not stream.
 `native_compaction_started` and `native_compaction_finished` (`resolved_model`)
 bracket a provider-native compaction call, whether or not it succeeds; a
 committed `context_checkpoint_committed` is the durable record of a success.
+
+### Run preparation
+
+`run_preparing` (`client_run_id`, `stage`; since client protocol 4.2.0,
+[send feedback](../specs/send-feedback.md)) says that the start a client
+asked for with `session.submit_input` still waits, and on what: a step of
+preparing the run that takes more than a moment publishes it, runless, before
+`run_started`. `stage` is open, tagged by `type`: `waiting_for_session` (a
+compaction or another start holds the session), `starting_runtime`
+(`runtime`), `connecting_mcp`, `running_plugins`, or `reading_instructions`;
+a client that does not know a stage shows a generic one. Nothing follows it
+when the start fails: the request's error says why. It is not kept for a
+later subscriber.
 
 `model_output_started` (`attempt_id`, `kind`: `text` or `reasoning`) is the
 durable trace of streaming. The engine appends it before the first delta of each
@@ -1038,6 +1052,12 @@ appends a runless `user_input_recalled` naming each such admission so those
 inputs cannot leak into a later resume. Promotion appends the ordinary run-owned
 `user_input_submitted` event, so transcript rendering and model history use the
 same path as interactive run steering.
+
+`user_input_submitted` and `user_input_admitted` carry `client_input_id`
+(since client protocol 4.2.0) when a client submitted the input: the
+`client_run_id` of its `session.submit_input`, so the client matches the
+message it shows as sending to its record. Input no client submitted, input
+promoted from a steer or carried over a restart, and older logs carry none.
 
 Every input-lane event stores its input as `content: UserContent`, a nonempty
 list of parts tagged by `type`: `text { text }` or

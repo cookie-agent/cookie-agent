@@ -1500,7 +1500,7 @@ fn assemble_history_with_replay(
                 }
                 cookie_agent_protocol::ExtensionMessageRole::Tool => {}
             },
-            EventPayload::UserInputSubmitted { content } => {
+            EventPayload::UserInputSubmitted { content, .. } => {
                 submitted.insert(envelope.seq, content);
             }
             EventPayload::UserInputApplied { user_input_seq } => {

@@ -534,7 +534,7 @@ pub fn input_since<'a>(
     let mut taken = Vec::new();
     for event in events {
         match &event.payload {
-            Event::UserInputSubmitted { content } => {
+            Event::UserInputSubmitted { content, .. } => {
                 submitted.insert(event.seq, content);
             }
             Event::UserInputApplied { user_input_seq } if event.seq > boundary => {

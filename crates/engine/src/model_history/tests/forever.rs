@@ -83,6 +83,7 @@ impl Scenario {
     fn user(&mut self, text: &str) {
         let submitted = self.record(EventPayload::UserInputSubmitted {
             content: text.into(),
+            client_input_id: None,
         });
         self.record(EventPayload::UserInputApplied {
             user_input_seq: submitted,

@@ -28,6 +28,7 @@ async fn direct_store_appends_share_the_subscription_handoff() {
                     cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                     EventPayload::UserInputAdmitted {
                         content: format!("input {index}").into(),
+                        client_input_id: None,
                     },
                 )
                 .expect("direct append");
@@ -60,7 +61,7 @@ async fn direct_store_appends_share_the_subscription_handoff() {
     for (index, event) in events.iter().enumerate() {
         assert_eq!(event.seq, cursor + index as u64 + 1);
         assert!(
-            matches!(&event.payload, EventPayload::UserInputAdmitted { content: input }
+            matches!(&event.payload, EventPayload::UserInputAdmitted { content: input, .. }
             if input == &format!("input {index}"))
         );
     }
@@ -73,6 +74,7 @@ async fn direct_store_appends_share_the_subscription_handoff() {
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::UserInputAdmitted {
                 content: "actor append".into(),
+                client_input_id: None,
             },
         )
         .await
@@ -764,7 +766,7 @@ async fn revert_truncates_closes_cut_runs_and_rewinds_live_tails() {
         .event_snapshot()
         .iter()
         .find(|event| {
-            matches!(&event.payload, EventPayload::UserInputSubmitted { content: input } if input == "second input")
+            matches!(&event.payload, EventPayload::UserInputSubmitted { content: input, .. } if input == "second input")
         })
         .cloned()
         .expect("second message");
@@ -1146,7 +1148,7 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
         .events();
     assert!(visible.iter().all(|event| !matches!(
         &event.payload,
-        EventPayload::UserInputSubmitted { content: input } if input == "second input must disappear"
+        EventPayload::UserInputSubmitted { content: input, .. } if input == "second input must disappear"
     )));
 
     fixture
@@ -1248,11 +1250,11 @@ async fn revert_and_fork_preserve_prefix_context_replay_and_independence() {
     assert_eq!(reopened_meta.last_activity, reopened_physical_tip.timestamp);
     assert!(reopened_visible.iter().any(|event| matches!(
         &event.payload,
-        EventPayload::UserInputSubmitted { content: input } if input == "branch input"
+        EventPayload::UserInputSubmitted { content: input, .. } if input == "branch input"
     )));
     assert!(reopened_visible.iter().all(|event| !matches!(
         &event.payload,
-        EventPayload::UserInputSubmitted { content: input } if input == "second input must disappear"
+        EventPayload::UserInputSubmitted { content: input, .. } if input == "second input must disappear"
     )));
     assert_eq!(
         reopened
@@ -1281,6 +1283,7 @@ fn append_inputs(
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: format!("input {index}").into(),
+                    client_input_id: None,
                 },
             )
             .expect("direct append");
@@ -1348,6 +1351,7 @@ async fn replay_pages_stop_at_their_byte_budget_but_always_make_progress() {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: "x".repeat(size).into(),
+                    client_input_id: None,
                 },
             )
             .expect("direct append");
@@ -1392,7 +1396,7 @@ async fn replay_pages_stop_at_their_byte_budget_but_always_make_progress() {
         .map(|page| {
             page.iter()
                 .filter_map(|event| match &event.payload {
-                    EventPayload::UserInputAdmitted { content: input } => {
+                    EventPayload::UserInputAdmitted { content: input, .. } => {
                         Some(input.as_plain_text().len() / unit)
                     }
                     _ => None,
@@ -1556,6 +1560,7 @@ async fn a_tail_owner_holds_one_live_tail_per_session() {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputAdmitted {
                     content: input.into(),
+                    client_input_id: None,
                 },
             )
             .expect("append")
