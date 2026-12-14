@@ -580,6 +580,7 @@ pub fn mcp_sheet(workspace: Workspace) -> impl IntoView {
                                     form.set(Some(McpEdit::edit(&edited)));
                                 }),
                                 danger: false,
+                                note: None,
                             },
                             MenuItem {
                                 id: if toggled.1 { "enable" } else { "disable" },
@@ -587,6 +588,7 @@ pub fn mcp_sheet(workspace: Workspace) -> impl IntoView {
                                 icon: if toggled.1 { icondata::LuPlay } else { icondata::LuPause },
                                 act: Callback::new(move |()| workspace.toggle_mcp(&toggled.0, toggled.1)),
                                 danger: false,
+                                note: None,
                             },
                             MenuItem {
                                 id: "remove",
@@ -594,6 +596,7 @@ pub fn mcp_sheet(workspace: Workspace) -> impl IntoView {
                                 icon: icondata::LuTrash2,
                                 act: Callback::new(move |()| workspace.remove_mcp(&removed)),
                                 danger: true,
+                                note: None,
                             },
                         ]
                     }

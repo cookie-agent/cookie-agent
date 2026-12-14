@@ -4190,6 +4190,33 @@ return [open.top + open.height / 2, box.top + box.height / 2, box.width, box.hei
 """
 
 
+def pick(browser, menu, item):
+    """Opens the ⋯ menu `menu` (its `data-row-menu`) and picks `item`."""
+    browser.click('[data-row-menu="%s"]' % menu)
+    browser.wait("the menu's %s" % item, lambda: count(browser, "[data-row-menu-list] [data-menu-item='%s']" % item) == 1)
+    browser.click("[data-row-menu-list] [data-menu-item='%s']" % item)
+
+
+# Opens a session panel tab by its label: a main tab of the strip, or one
+# under its More menu (UX review #28). Clicks by script, so it works on a
+# phone's strip too.
+SESSION_TAB = """
+const label = arguments[0];
+const tab = document.querySelector('button[data-session-tab="' + label.toLowerCase() + '"]');
+if (tab) { tab.click(); return 'tab'; }
+document.querySelector('[data-session-tab-more] [data-row-menu]').click();
+return 'more';
+"""
+
+
+def session_tab(browser, label):
+    """Opens the session panel's `label` tab, from More when it is there."""
+    if browser.script(SESSION_TAB, label) == "more":
+        item = "[data-row-menu-list] [data-menu-item='%s']" % label
+        browser.wait("More's " + label, lambda: count(browser, item) == 1)
+        browser.script("document.querySelector(arguments[0]).click()", item)
+
+
 def row_action(browser, row, item):
     """Hovers session row `row` and picks `item` from its ⋮'s menu."""
     hover(browser, row)
@@ -4422,7 +4449,7 @@ def session_schedules(browser):
     print("session schedules: a job firing into the session shows its clock and its tab")
 
     # The Webhooks tab: empty, then the webhook that delivers here.
-    browser.click("[data-session-tab=webhooks]")
+    session_tab(browser, "Webhooks")
     browser.wait("the empty Webhooks tab", lambda: count(browser, "[data-session-webhooks-empty]") == 1)
     cli("webhook", "create", "--session", session, "--name", "E2E session hook")
     browser.wait("its webhook", lambda: count(browser, '[data-session-webhooks] [data-webhook][data-title="E2E session hook"]') == 1)
@@ -4430,7 +4457,7 @@ def session_schedules(browser):
     print("session schedules: the Webhooks tab lists a webhook that delivers here")
 
     # Deleting the job from its tab asks first; the clock goes with it.
-    browser.click("[data-session-tab=schedules]")
+    session_tab(browser, "Schedules")
     browser.wait("the job again", lambda: count(browser, "[data-session-job]") == 1)
     browser.click("[data-session-job] [data-row-menu]")
     browser.click("[data-row-menu-list] [data-menu-item='delete']")
@@ -8989,10 +9016,7 @@ def guest_link(browser):
         for tab in ["Usage", "Runtimes", "Skills", "Goal", "Background", "Events"]:
             # The tabs show their icons; each names itself in its label
             # (docs/site/specs/web-polish.md, B10).
-            guest.script(
-                "document.querySelector('[data-session-tab=\"' + arguments[0] + '\"]').click()",
-                tab.lower(),
-            )
+            session_tab(guest, tab)
             settle(guest)
             guest.shot("guest-link-tab-" + tab.lower())
             assert "cannot use" not in guest.text("body"), (tab, guest.text("body"))

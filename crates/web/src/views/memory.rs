@@ -298,6 +298,7 @@ fn memory_row(
                             icon: icondata::LuFileText,
                             act: Callback::new(move |()| workspace.edit_memory(url.clone())),
                             danger: false,
+                            note: None,
                         },
                         super::row_menu::MenuItem {
                             id: "delete",
@@ -305,6 +306,7 @@ fn memory_row(
                             icon: icondata::LuTrash2,
                             act: Callback::new(move |()| confirm_delete.set(Some(deleted.clone()))),
                             danger: true,
+                            note: None,
                         },
                     ]
                 }

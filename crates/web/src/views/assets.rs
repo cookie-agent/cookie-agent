@@ -516,6 +516,7 @@ pub(super) fn menu_items(
             icon: icondata::LuEye,
             act: open,
             danger: false,
+            note: None,
         });
     }
     let handle = asset.handle.to_string();
@@ -525,6 +526,7 @@ pub(super) fn menu_items(
         icon: icondata::LuCopy,
         act: Callback::new(move |()| crate::assets::copy_handle(handle.clone(), workspace)),
         danger: false,
+        note: None,
     });
     let renamed = asset.clone();
     items.push(MenuItem {
@@ -537,6 +539,7 @@ pub(super) fn menu_items(
                 .set(Some((renamed.clone(), renamed.title.clone())));
         }),
         danger: false,
+        note: None,
     });
     let downloaded = asset.clone();
     items.push(MenuItem {
@@ -545,6 +548,7 @@ pub(super) fn menu_items(
         icon: icondata::LuDownload,
         act: Callback::new(move |()| crate::assets::download(workspace, downloaded.clone())),
         danger: false,
+        note: None,
     });
     if workspace.has_shares.get_untracked() {
         let (store, id, title) = (asset.store.clone(), asset.id, asset.title.clone());
@@ -556,6 +560,7 @@ pub(super) fn menu_items(
                 workspace.open_share_dialog(store.clone(), id, title.clone());
             }),
             danger: false,
+            note: None,
         });
     }
     let session = match &asset.store {
@@ -572,6 +577,7 @@ pub(super) fn menu_items(
                 open_session(workspace, session);
             }),
             danger: false,
+            note: None,
         });
     }
     let deleted = asset.clone();
@@ -581,6 +587,7 @@ pub(super) fn menu_items(
         icon: icondata::LuTrash2,
         act: Callback::new(move |()| workspace.asset_deleting.set(Some(deleted.clone()))),
         danger: true,
+        note: None,
     });
     items
 }

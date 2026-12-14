@@ -127,6 +127,7 @@ fn job_row(
                     icon: icondata::LuPlay,
                     act: Callback::new(move |()| workspace.run_cron(ran.clone())),
                     danger: false,
+                    note: None,
                 },
                 MenuItem {
                     id: "edit",
@@ -137,6 +138,7 @@ fn job_row(
                         workspace.edit_cron(edited.clone());
                     }),
                     danger: false,
+                    note: None,
                 },
                 MenuItem {
                     id: "delete",
@@ -144,6 +146,7 @@ fn job_row(
                     icon: icondata::LuTrash2,
                     act: Callback::new(move |()| confirm.set(Some(asked.clone()))),
                     danger: true,
+                    note: None,
                 },
             ]
         }

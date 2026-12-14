@@ -239,7 +239,10 @@ buttons.
   Usage, permission rules, the session's runtimes, the goal, background
   calls, the session's schedules and webhooks, and the diagnostics filter
   are the tabs of one sheet, the **session panel**, whose tabs carry the
-  same counts as the badges. On a phone its tabs scroll sideways, the open
+  same counts as the badges. **Usage**, **Runtimes**, **Files**, and
+  **Goal** are tabs with their names; the rest are under **More**, which
+  takes the name of the one open and marks a hidden tab with something
+  live. On a phone its tabs scroll sideways, the open
   one in view, and fade at the edge there is more to scroll to.
   On a phone a sheet rises from the bottom with a grip at its top: drag the
   grip (or the sheet's heading) down past about a third of the sheet, or

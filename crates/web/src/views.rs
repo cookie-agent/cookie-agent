@@ -1445,6 +1445,7 @@ fn session_row(
                         workspace.set_pinned(vec![session_id], !pinned);
                     }),
                     danger: false,
+                    note: None,
                 });
             }
             if workspace.has_projects.get() {
@@ -1459,6 +1460,7 @@ fn session_row(
                         workspace.ask_move(session_id);
                     }),
                     danger: false,
+                    note: None,
                 });
             }
             if workspace.keeps_unread.get() {
@@ -1477,6 +1479,7 @@ fn session_row(
                         workspace.set_unread(vec![session_id], !unread);
                     }),
                     danger: false,
+                    note: None,
                 });
             }
             if workspace.has_shares.get() {
@@ -1491,6 +1494,7 @@ fn session_row(
                         workspace.open_session_share_dialog_of(session_id);
                     }),
                     danger: false,
+                    note: None,
                 });
             }
             items.push(row_menu::MenuItem {
@@ -1504,6 +1508,7 @@ fn session_row(
                     workspace.copy_session_id(session_id);
                 }),
                 danger: false,
+                note: None,
             });
             items
         }
@@ -1518,6 +1523,7 @@ fn session_row(
             icon: icondata::LuPencil,
             act: Callback::new(move |()| actions.begin_rename(workspace, session_id)),
             danger: false,
+            note: None,
         }];
         items.extend(menu_items(revealed_row)());
         if workspace.can_delete.get() {
@@ -1531,6 +1537,7 @@ fn session_row(
                     confirming.set(Some(session_id));
                 }),
                 danger: true,
+                note: None,
             });
         }
         items
@@ -5228,11 +5235,20 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                     id="places"
                     // The first chip to give way when the row runs short.
                     class=format!("{} compact:hidden", CHIP.replace("shrink-0", "shrink"))
-                    aria-label=format!("Runtimes: {places}")
+                    // Named for where it goes: the workspace's files, or the
+                    // runtimes where the daemon browses no files.
+                    aria-label={
+                        let places = places.clone();
+                        move || if workspace.has_files.get() {
+                            format!("Files in workspace: {places}")
+                        } else {
+                            format!("Runtimes: {places}")
+                        }
+                    }
                     title=move || if workspace.has_files.get() {
-                        format!("Works in {places} (click for its files)")
+                        format!("Files in workspace {places}")
                     } else {
-                        format!("Works in {places} (click for the runtimes)")
+                        format!("Runtimes of {places}")
                     }
                     // The session's files (docs/site/specs/file-browsing.md
                     // section 7.3); its runtimes are in the ⋮ menu.
@@ -5507,67 +5523,68 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
             cookie_agent_client_state::forward::tree_forwards(&workspace.forward_list(), root).len()
         })
     });
+    // What is live in each tab: a count, or the goal's progress.
+    let count = move |panel: Panel| match panel {
+        Panel::Goal => goal
+            .get()
+            .filter(|(_, total)| *total > 0)
+            .map(|(done, total)| format!("{done}/{total}")),
+        Panel::Background => Some(background.get())
+            .filter(|count| *count > 0)
+            .map(|count| count.to_string()),
+        // What fires or delivers into the session.
+        Panel::Schedules => Some(owned.get().0)
+            .filter(|count| *count > 0)
+            .map(|count| count.to_string()),
+        Panel::Webhooks => Some(owned.get().1)
+            .filter(|count| *count > 0)
+            .map(|count| count.to_string()),
+        Panel::Forwards => Some(forwards.get())
+            .filter(|count| *count > 0)
+            .map(|count| count.to_string()),
+        // The groups and the skills that are off.
+        Panel::Runtimes | Panel::Skills => workspace.session_tools.with(|tools| {
+            let Some(Ok(tools)) = tools else {
+                return None;
+            };
+            let off = if panel == Panel::Runtimes {
+                tools
+                    .groups
+                    .iter()
+                    .filter(|group| group.state == cookie_agent_protocol::ToolGroupState::Off)
+                    .count()
+            } else {
+                tools
+                    .skills
+                    .iter()
+                    .filter(|skill| skill.state == cookie_agent_protocol::SkillState::Off)
+                    .count()
+            };
+            (off > 0).then(|| off.to_string())
+        }),
+        _ => None,
+    };
+    // A daemon without cron jobs or webhooks has no such tab, and a guest
+    // sees only what it may act on.
+    let offered = move |command: Command| {
+        crate::commands::offered(command, workspace.keeps())
+            && (!workspace.is_guest() || crate::commands::offered_to_guest(command))
+    };
     let tabs = SESSION_TABS
         .into_iter()
+        .filter(|(panel, ..)| MAIN_SESSION_TABS.contains(panel))
         .map(|(panel, command, label, icon)| {
             let current = move || workspace.panel.get() == Some(panel);
-            let count = move || match panel {
-                Panel::Goal => goal
-                    .get()
-                    .filter(|(_, total)| *total > 0)
-                    .map(|(done, total)| format!("{done}/{total}")),
-                Panel::Background => {
-                    Some(background.get()).filter(|count| *count > 0).map(|count| count.to_string())
-                }
-                // What fires or delivers into the session.
-                Panel::Schedules => {
-                    Some(owned.get().0).filter(|count| *count > 0).map(|count| count.to_string())
-                }
-                Panel::Webhooks => {
-                    Some(owned.get().1).filter(|count| *count > 0).map(|count| count.to_string())
-                }
-                Panel::Forwards => {
-                    Some(forwards.get()).filter(|count| *count > 0).map(|count| count.to_string())
-                }
-                // The groups and the skills that are off.
-                Panel::Runtimes | Panel::Skills => workspace.session_tools.with(|tools| {
-                    let Some(Ok(tools)) = tools else {
-                        return None;
-                    };
-                    let off = if panel == Panel::Runtimes {
-                        tools
-                            .groups
-                            .iter()
-                            .filter(|group| group.state == cookie_agent_protocol::ToolGroupState::Off)
-                            .count()
-                    } else {
-                        tools
-                            .skills
-                            .iter()
-                            .filter(|skill| skill.state == cookie_agent_protocol::SkillState::Off)
-                            .count()
-                    };
-                    (off > 0).then(|| off.to_string())
-                }),
-                _ => None,
-            };
-            // A daemon without cron jobs or webhooks has no such tab, and a
-            // guest sees only what it may act on.
-            let offered = move || {
-                crate::commands::offered(command, workspace.keeps())
-                    && (!workspace.is_guest() || crate::commands::offered_to_guest(command))
-            };
             let goal_tab = panel == Panel::Goal;
             let selected_tone = if goal_tab { "aria-selected:text-accent" } else { "aria-selected:text-fg" };
             view! {
-                // An icon each, the label on the current tab only; on a
-                // phone the strip scrolls sideways
-                // (docs/site/specs/session-schedules.md, section 3).
-                <Show when=offered>
+                // The main tabs, each with its icon and its name; a phone
+                // names only the open one, and the Goal tab (UX review #28).
+                <Show when=move || offered(command)>
                 <button
                     type="button"
                     role="tab"
-                    class=format!("relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 px-2 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-selected:font-semibold max-sm:gap-1 max-sm:px-0.5 lg:h-9 lg:min-w-9 {selected_tone}")
+                    class=format!("{SESSION_TAB} {selected_tone}")
                     aria-selected=move || current().to_string()
                     aria-label=label
                     title=label
@@ -5575,12 +5592,13 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
                     on:click=move |_| workspace.run_command(command)
                 >
                     <Glyph icon=icon class="text-sm" />
-                    // Keep the Goal label on the phone's bottom sheet. The
-                    // other tabs use their icons when the strip is narrow.
-                    <Show when=current>
-                        <span class=if goal_tab { "" } else { "max-sm:hidden" } aria-hidden="true">{label}</span>
-                    </Show>
-                    {move || count().map(|count| view! {
+                    <span
+                        class=move || if goal_tab || current() { "" } else { "max-sm:hidden" }
+                        aria-hidden="true"
+                    >
+                        {label}
+                    </span>
+                    {move || count(panel).map(|count| view! {
                         <span class="rounded-full bg-sunken px-1.5 text-[0.6875rem] leading-4 font-normal text-muted tabular-nums">{count}</span>
                     })}
                     <span
@@ -5593,12 +5611,89 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
             }
         })
         .collect_view();
+    // The other tabs, under More: it takes the open one's name while one
+    // of them is open.
+    let more_open = RwSignal::new(None::<()>);
+    let open_more = move || {
+        workspace.panel.get().and_then(|panel| {
+            SESSION_TABS
+                .into_iter()
+                .find(|(tab, ..)| *tab == panel && !MAIN_SESSION_TABS.contains(tab))
+        })
+    };
+    let more_items = move || {
+        SESSION_TABS
+            .into_iter()
+            .filter(|(panel, command, ..)| !MAIN_SESSION_TABS.contains(panel) && offered(*command))
+            .map(|(panel, command, label, icon)| row_menu::MenuItem {
+                id: label,
+                label,
+                icon,
+                act: Callback::new(move |()| workspace.run_command(command)),
+                danger: false,
+                note: count(panel),
+            })
+            .collect::<Vec<_>>()
+    };
+    // Something is live in a tab under More: its button says so.
+    let more_live = move || {
+        SESSION_TABS.into_iter().any(|(panel, command, ..)| {
+            !MAIN_SESSION_TABS.contains(&panel) && offered(command) && count(panel).is_some()
+        })
+    };
+    let more = view! {
+        <span
+            class="contents"
+            role="presentation"
+            data-session-tab-more
+            data-session-tab=move || open_more().map(|(_, _, label, _)| label.to_lowercase())
+            aria-selected=move || open_more().is_some().to_string()
+        >
+            {row_menu::menu_button(
+                more_open,
+                (),
+                "session-tabs".to_owned(),
+                "More tabs".to_owned(),
+                "relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 px-2 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-expanded:text-fg max-sm:gap-1 max-sm:px-0.5 lg:h-9 lg:min-w-9",
+                "More tabs",
+                move || {
+                    let (icon, label, selected) = match open_more() {
+                        Some((_, _, label, icon)) => (Some(icon), label, true),
+                        None => (None, "More", false),
+                    };
+                    view! {
+                        {icon.map(|icon| view! { <Glyph icon=icon class="text-sm text-fg" /> })}
+                        <span class:font-semibold=selected class:text-fg=selected class:max-sm:hidden=!selected>{label}</span>
+                        {(!selected && more_live()).then(|| view! {
+                            <span class="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true"></span>
+                        })}
+                        <Glyph icon=icondata::LuChevronDown class="text-[0.625rem] opacity-60" />
+                        <span
+                            class="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent transition-opacity"
+                            class:opacity-0=!selected
+                            aria-hidden="true"
+                        ></span>
+                    }
+                    .into_any()
+                },
+                more_items,
+            )}
+        </span>
+    };
     view! {
         <div role="tablist" aria-label="Session" class="scroll-fade flex overflow-x-auto px-2 [scrollbar-width:none] max-sm:justify-between max-sm:px-1" data-session-tabs>
             {tabs}
+            {more}
         </div>
     }
 }
+
+/// A tab of the session panel's strip.
+const SESSION_TAB: &str = "relative inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 px-2 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-selected:font-semibold max-sm:gap-1 max-sm:px-0.5 lg:h-9 lg:min-w-9";
+
+/// The session panel's tabs that show in its strip, named; the rest are
+/// under More (UX review #28).
+const MAIN_SESSION_TABS: [Panel; 4] = [Panel::Usage, Panel::Runtimes, Panel::Files, Panel::Goal];
 
 #[component]
 fn Sheet(workspace: Workspace) -> impl IntoView {

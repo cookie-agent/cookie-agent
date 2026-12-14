@@ -213,6 +213,7 @@ fn menu_items(
                 icon: icondata::LuCopy,
                 act: Callback::new(move |()| copy(workspace, "Address", address.clone())),
                 danger: false,
+                note: None,
             });
         }
         let deleted = handle.clone();
@@ -229,6 +230,7 @@ fn menu_items(
                 workspace.forward_confirm.set(Some(deleted.clone()));
             }),
             danger: true,
+            note: None,
         });
         items
     }

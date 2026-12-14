@@ -169,6 +169,7 @@ fn job_row(
                     icon: icondata::LuPencil,
                     act: Callback::new(move |()| workspace.edit_cron(edited.clone())),
                     danger: false,
+                    note: None,
                 },
                 MenuItem {
                     id: if enabled { "disable" } else { "enable" },
@@ -182,6 +183,7 @@ fn job_row(
                         workspace.set_cron_enabled(toggled.clone(), !enabled)
                     }),
                     danger: false,
+                    note: None,
                 },
                 MenuItem {
                     id: "run",
@@ -189,6 +191,7 @@ fn job_row(
                     icon: icondata::LuSkipForward,
                     act: Callback::new(move |()| workspace.run_cron(ran.clone())),
                     danger: false,
+                    note: None,
                 },
                 MenuItem {
                     id: "delete",
@@ -200,6 +203,7 @@ fn job_row(
                         confirm_delete.set(Some(asked.clone()));
                     }),
                     danger: true,
+                    note: None,
                 },
             ]
         }

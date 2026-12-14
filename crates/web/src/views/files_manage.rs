@@ -245,6 +245,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 }
             }),
             danger: false,
+            note: None,
         });
     }
     {
@@ -265,6 +266,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 });
             }),
             danger: false,
+            note: None,
         });
     }
     {
@@ -279,6 +281,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 }
             }),
             danger: false,
+            note: None,
         });
     }
     {
@@ -301,6 +304,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 });
             }),
             danger: false,
+            note: None,
         });
     }
     if !workspace.changes_files() {
@@ -314,6 +318,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
             icon: icondata::LuDownload,
             act: Callback::new(move |()| download(workspace, state, name.clone())),
             danger: false,
+            note: None,
         });
     }
     {
@@ -324,6 +329,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
             icon: icondata::LuCopy,
             act: Callback::new(move |()| workspace.files_clip(state, targets(), false)),
             danger: false,
+            note: None,
         });
     }
     {
@@ -334,6 +340,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
             icon: icondata::LuScissors,
             act: Callback::new(move |()| workspace.files_clip(state, targets(), true)),
             danger: false,
+            note: None,
         });
     }
     if workspace.files_clipboard.with_untracked(Option::is_some) && opens {
@@ -361,6 +368,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 workspace.files_transfer(clip.place, paths, place, join(&folder, &name), clip.cut);
             }),
             danger: false,
+            note: None,
         });
     }
     {
@@ -373,6 +381,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
                 state.naming.set(Some((Naming::Rename(name.clone()), None)));
             }),
             danger: false,
+            note: None,
         });
     }
     items.push(MenuItem {
@@ -381,6 +390,7 @@ pub fn entry_menu(workspace: Workspace, state: FilesState, entry: FileEntry) -> 
         icon: icondata::LuTrash2,
         act: Callback::new(move |()| ask_delete(state, targets())),
         danger: true,
+        note: None,
     });
     items
 }

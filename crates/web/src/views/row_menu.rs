@@ -35,6 +35,8 @@ pub(super) struct MenuItem {
     pub act: Callback<()>,
     /// It destroys something: drawn in the error colour.
     pub danger: bool,
+    /// What is live behind it, at the end of its line (a count).
+    pub note: Option<String>,
 }
 
 /// Whether a right-click should open the page's context menu rather than
@@ -149,7 +151,36 @@ pub(super) fn row_menu<K>(
 where
     K: Clone + PartialEq + Send + Sync + 'static,
 {
+    menu_button(
+        open,
+        key,
+        name,
+        title,
+        class,
+        "More actions",
+        || view! { <Glyph icon=icondata::LuEllipsisVertical /> }.into_any(),
+        items,
+    )
+}
+
+/// [`row_menu`] with a button of its own: `label` names it, and `content`
+/// draws it (an icon, or a name and a chevron).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn menu_button<K>(
+    open: RwSignal<Option<K>>,
+    key: K,
+    name: String,
+    title: String,
+    class: &'static str,
+    label: &'static str,
+    content: impl Fn() -> AnyView + Send + Sync + 'static,
+    items: impl Fn() -> Vec<MenuItem> + Send + Sync + Clone + 'static,
+) -> impl IntoView
+where
+    K: Clone + PartialEq + Send + Sync + 'static,
+{
     let trigger = NodeRef::<html::Button>::new();
+    let content = StoredValue::new(content);
     let is_open = {
         let key = key.clone();
         move || open.with(|open| open.as_ref() == Some(&key))
@@ -214,8 +245,8 @@ where
             <button
                 type="button"
                 class=class
-                aria-label="More actions"
-                title="More actions"
+                aria-label=label
+                title=label
                 aria-haspopup="menu"
                 aria-expanded={
                     let is_open = is_open.clone();
@@ -225,7 +256,7 @@ where
                 node_ref=trigger
                 on:click=toggle.clone()
             >
-                <Glyph icon=icondata::LuEllipsisVertical />
+                {move || content.with_value(|content| content())}
             </button>
             <Show when=is_open.clone()>
                 {move || menu(listed(), title.get_value(), place, close)}
@@ -342,7 +373,10 @@ fn menu(
                                 icon=item.icon
                                 class=if item.danger { "w-5 justify-center text-bad" } else { "w-5 justify-center text-muted" }
                             />
-                            <span>{item.label}</span>
+                            <span class="flex-1">{item.label}</span>
+                            {item.note.map(|note| view! {
+                                <span class="rounded-full bg-accent-soft px-1.5 text-[0.6875rem] leading-4 text-accent tabular-nums">{note}</span>
+                            })}
                         </button>
                     }
                 })

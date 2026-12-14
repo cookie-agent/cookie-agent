@@ -328,6 +328,7 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                                                 }
                                             }),
                                             danger: action.confirms(),
+                                            note: None,
                                         }
                                     })
                                     .collect::<Vec<_>>()

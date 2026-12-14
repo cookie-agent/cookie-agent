@@ -311,6 +311,7 @@ fn menu_items(
                 icon: icondata::LuPencil,
                 act: Callback::new(move |()| workspace.edit_webhook(edited.clone())),
                 danger: false,
+                note: None,
             },
             MenuItem {
                 id: "test",
@@ -318,6 +319,7 @@ fn menu_items(
                 icon: icondata::LuSend,
                 act: Callback::new(move |()| workspace.test_webhook(tested.clone())),
                 danger: false,
+                note: None,
             },
             MenuItem {
                 id: "rotate-url",
@@ -325,6 +327,7 @@ fn menu_items(
                 icon: icondata::LuRefreshCw,
                 act: ask(Confirm::RotateUrl),
                 danger: false,
+                note: None,
             },
         ];
         if webhook.verify.is_some() {
@@ -334,6 +337,7 @@ fn menu_items(
                 icon: icondata::LuKeyRound,
                 act: ask(Confirm::RotateSecret),
                 danger: false,
+                note: None,
             });
         }
         items.push(MenuItem {
@@ -342,6 +346,7 @@ fn menu_items(
             icon: icondata::LuTrash2,
             act: ask(Confirm::Delete),
             danger: true,
+            note: None,
         });
         items
     }

@@ -1347,6 +1347,7 @@ fn runtime_row(
                             workspace.set_runtime_connected(id.clone(), connect)
                         }),
                         danger: false,
+                        note: None,
                     });
                 }
             }
@@ -1357,6 +1358,7 @@ fn runtime_row(
                 icon: icondata::LuArrowRightLeft,
                 act: Callback::new(move |()| form.set(Some(Form::Move(Box::new(moving.clone()))))),
                 danger: false,
+                note: None,
             });
             if card.pinned {
                 let runtime = card.id.clone();
@@ -1372,6 +1374,7 @@ fn runtime_row(
                         );
                     }),
                     danger: false,
+                    note: None,
                 });
             }
             if offline {
@@ -1388,6 +1391,7 @@ fn runtime_row(
                         );
                     }),
                     danger: true,
+                    note: None,
                 });
             }
             items
