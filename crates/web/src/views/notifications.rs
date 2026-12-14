@@ -221,7 +221,7 @@ fn device_row(
     connection: Connection,
     device: PushSubscription,
 ) -> impl IntoView {
-    let now = jiff::Timestamp::now();
+    let now = crate::clock::now();
     let mine = workspace.own_subscription(&connection.url()).as_deref() == Some(device.id.as_str());
     let sent = device.last_sent_at.map_or_else(
         || "nothing sent yet".to_owned(),

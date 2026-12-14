@@ -42,9 +42,9 @@ pub(super) const LINK: &str =
 
 pub fn cron_page(workspace: Workspace) -> impl IntoView {
     // "in 5 minutes" moves on while the view shows.
-    let now = RwSignal::new(jiff::Timestamp::now());
+    let now = RwSignal::new(crate::clock::now());
     let ticker = set_interval_with_handle(
-        move || now.set(jiff::Timestamp::now()),
+        move || now.set(crate::clock::now()),
         Duration::from_secs(30),
     )
     .ok();
@@ -118,7 +118,7 @@ fn job_row(
                 .with(|selected| selected.as_ref() == Some(&id))
         })
     };
-    let zone = zone_at(jiff::Timestamp::now());
+    let zone = zone_at(crate::clock::now());
     let title = job_title(&job);
     let reading = schedule_reading(&job.schedule, job.max_runs, &zone);
     let schedule = schedule_text(&job.schedule, &zone);
@@ -282,7 +282,7 @@ fn job_details(
     now: RwSignal<jiff::Timestamp>,
     confirm_delete: RwSignal<Option<CronJobId>>,
 ) -> impl IntoView {
-    let zone = zone_at(jiff::Timestamp::now());
+    let zone = zone_at(crate::clock::now());
     let title = |session| {
         workspace
             .sessions
@@ -468,7 +468,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
     let threaded = move || new.get() && !thread_key.with(|key| key.trim().is_empty());
     // A plain reading of what is typed, or why it is not a schedule.
     let reading = move || {
-        let zone = zone_at(jiff::Timestamp::now());
+        let zone = zone_at(crate::clock::now());
         match parse_schedule(&schedule.get()) {
             Err(message) => Err(message),
             Ok(parsed) => parse_max_runs(&max_runs.get()).map(|runs| {
@@ -558,7 +558,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
             schedule.track();
             thread_key.track();
             new.track();
-            let now = jiff::Timestamp::now();
+            let now = crate::clock::now();
             build().thread_preview(now, &zone_at(now))
         })
     };

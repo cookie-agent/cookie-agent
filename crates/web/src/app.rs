@@ -276,7 +276,15 @@ impl Connection {
         url: &str,
         token: &str,
     ) -> Result<(Client, ServerHello), ClientError> {
+        // The daemon's clock against the browser's, read across the
+        // handshake (docs/site/specs/server-clock.md).
+        let sent = browser::now_ms();
         let (client, hello) = connection::open(url, token, self.identity.get_value()).await?;
+        crate::clock::set_offset(
+            hello
+                .server_time
+                .map(|server| crate::clock::offset_ms(server, sent, browser::now_ms())),
+        );
         let waited = client
             .wait_ready_with(
                 &hello,

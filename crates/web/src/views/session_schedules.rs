@@ -100,13 +100,13 @@ fn job_row(
     confirm: RwSignal<Option<CronJobId>>,
     menu: RwSignal<Option<CronJobId>>,
 ) -> impl IntoView {
-    let zone = zone_at(jiff::Timestamp::now());
+    let zone = zone_at(crate::clock::now());
     let id = job.id.clone();
     let title = job_title(&job);
     let reading = schedule_reading(&job.schedule, job.max_runs, &zone);
     let next = job
         .next_fire
-        .map(|at| format!("next {}", until(at, jiff::Timestamp::now())));
+        .map(|at| format!("next {}", until(at, crate::clock::now())));
     let mut facts = Vec::new();
     if matches!(job.target, CronTarget::New(_)) {
         facts.push("a new session each run".to_owned());

@@ -489,7 +489,7 @@ pub(super) fn saved_by(workspace: Workspace, asset: &Asset) -> (String, Option<S
             .find(|meta| meta.session_id == session)
             .map(super::session_label)
     });
-    let age = cookie_agent_protocol::memory_age(asset.updated.at, jiff::Timestamp::now());
+    let age = cookie_agent_protocol::memory_age(asset.updated.at, crate::clock::now());
     match title {
         Some(title) => (format!("saved by {title}, {age} ago"), Some(session)),
         None => (format!("saved by another session, {age} ago"), None),
@@ -691,7 +691,7 @@ fn item(
     };
     let label =
         crate::render::attachments::type_label_of(asset.filename.as_deref(), &asset.media_type);
-    let age = cookie_agent_protocol::memory_age(asset.updated.at, jiff::Timestamp::now());
+    let age = cookie_agent_protocol::memory_age(asset.updated.at, crate::clock::now());
     let thumbnail_html = crate::assets::tab_thumbnail_html(&asset);
     let handle = asset.handle.to_string();
     let copy = handle.clone();

@@ -14,12 +14,9 @@ use crate::{
 };
 
 fn clock() -> RwSignal<jiff::Timestamp> {
-    let now = RwSignal::new(jiff::Timestamp::now());
-    let ticker = set_interval_with_handle(
-        move || now.set(jiff::Timestamp::now()),
-        Duration::from_secs(1),
-    )
-    .ok();
+    let now = RwSignal::new(crate::clock::now());
+    let ticker =
+        set_interval_with_handle(move || now.set(crate::clock::now()), Duration::from_secs(1)).ok();
     on_cleanup(move || {
         if let Some(ticker) = ticker {
             ticker.clear();

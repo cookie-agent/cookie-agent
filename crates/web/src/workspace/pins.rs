@@ -39,7 +39,7 @@ impl Workspace {
         self.session_rollback.set(None);
         self.session_filter.update(|filter| filter.within = within);
         self.session_window
-            .set_value(within.window(&crate::cron::zone_at(jiff::Timestamp::now())));
+            .set_value(within.window(&crate::cron::zone_at(crate::clock::now())));
         let Some(client) = self.client() else {
             return;
         };
@@ -72,7 +72,7 @@ impl Workspace {
     pub fn filter_passes(self, session: &SessionMeta) -> bool {
         self.session_filter.with(|filter| {
             if let ActiveWithin::Between(range) = filter.within
-                && let Some(bounds) = range.bounds(&crate::cron::zone_at(jiff::Timestamp::now()))
+                && let Some(bounds) = range.bounds(&crate::cron::zone_at(crate::clock::now()))
                 && !cookie_agent_client_state::session_filter::in_range(session, bounds)
             {
                 return false;
@@ -94,7 +94,7 @@ impl Workspace {
 
 /// The browser's date today.
 pub(crate) fn local_today() -> jiff::civil::Date {
-    let now = jiff::Timestamp::now();
+    let now = crate::clock::now();
     now.to_zoned(crate::cron::zone_at(now)).date()
 }
 

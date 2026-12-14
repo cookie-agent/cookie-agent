@@ -1273,7 +1273,7 @@ impl Workspace {
         }
         let read = self.session_list.try_update_value(|list| list.begin());
         let read_params = |window: SessionWindow| {
-            window.read_params(SessionListParams::default(), jiff::Timestamp::now())
+            window.read_params(SessionListParams::default(), crate::clock::now())
         };
         let params = self
             .session_window

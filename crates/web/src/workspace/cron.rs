@@ -172,7 +172,7 @@ impl Workspace {
 
     /// The form, filled from `job`.
     pub fn edit_cron(self, job: CronJob) {
-        let zone = zone_at(jiff::Timestamp::now());
+        let zone = zone_at(crate::clock::now());
         let session = job.target.session().map(|session| {
             (
                 session,
@@ -208,7 +208,7 @@ impl Workspace {
         let Some(form) = self.cron_form.get_untracked() else {
             return;
         };
-        let zone = zone_at(jiff::Timestamp::now());
+        let zone = zone_at(crate::clock::now());
         let request = match &form.editing {
             None => draft.create_params().map(Ok),
             Some(job) => draft.update_params(job, &zone).map(Err),

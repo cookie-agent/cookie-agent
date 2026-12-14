@@ -259,7 +259,7 @@ fn forward_row(
     forward: Forward,
     menu: RwSignal<Option<String>>,
 ) -> impl IntoView {
-    let now = Timestamp::now();
+    let now = crate::clock::now();
     let title = forward_title(&forward);
     let handle = forward.handle.clone();
     let guest = workspace.is_guest();
@@ -463,7 +463,7 @@ fn made_by(workspace: Workspace, forward: &Forward, now: Timestamp) -> impl Into
 /// The Overview tab: the route, where it is reached, its status, its
 /// expiry with a change, who made it, its share links, and Delete.
 fn overview_tab(workspace: Workspace, forward: &Forward) -> impl IntoView + use<> {
-    let now = Timestamp::now();
+    let now = crate::clock::now();
     let guest = workspace.is_guest();
     let handle = forward.handle.clone();
     let lifetime = RwSignal::new(ForwardLifetime::default());
@@ -534,7 +534,7 @@ fn shares_group(workspace: Workspace, handle: String) -> impl IntoView {
     let lifetime = RwSignal::new(ShareLifetime::default());
     let made = handle.clone();
     let links = move || {
-        let now = Timestamp::now();
+        let now = crate::clock::now();
         workspace
             .forward_links(&handle)
             .into_iter()
@@ -610,7 +610,7 @@ fn shares_group(workspace: Workspace, handle: String) -> impl IntoView {
 
 /// The Connections tab: the latest connections, newest first.
 fn connections_tab(forward: &Forward) -> impl IntoView + use<> {
-    let now = Timestamp::now();
+    let now = crate::clock::now();
     if forward.recent.is_empty() {
         return view! { <p class=NOTE data-forward-connections-empty>"No connections yet."</p> }
             .into_any();

@@ -104,7 +104,7 @@ impl Workspace {
             })?;
             state
                 .item_time(id)
-                .map(|at| crate::render::transcript::sent_text(at, jiff::Timestamp::now()))
+                .map(|at| crate::render::transcript::sent_text(at, crate::clock::now()))
         });
         self.open_point_menu(session_id, CutPoint::UserMessage { seq, text }, None, None);
         self.set_menu_info(info);
@@ -395,7 +395,7 @@ impl Workspace {
             let parts = [
                 state
                     .item_time(item_id)
-                    .map(|at| crate::render::transcript::sent_text(at, jiff::Timestamp::now())),
+                    .map(|at| crate::render::transcript::sent_text(at, crate::clock::now())),
                 cookie_agent_client_state::reply::assistant_footer(state, item_id),
             ]
             .into_iter()

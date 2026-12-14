@@ -703,7 +703,7 @@ pub(crate) fn FilesOpsView(workspace: Workspace) -> impl IntoView {
 pub fn ops_tray(workspace: Workspace) -> impl IntoView {
     move || {
         let ops = workspace.files_ops.get();
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::now();
         // Running ones, and those that ended in the last minute.
         let shown = ops
             .into_iter()
@@ -855,7 +855,7 @@ pub fn conflict_dialog(workspace: Workspace) -> impl IntoView {
                 all.set(false);
             }
         };
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::now();
         let there = RwSignal::new(None::<FileEntry>);
         {
             // What is there now: its size and time.

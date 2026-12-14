@@ -578,7 +578,7 @@ fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
     let selected = state.selected.get();
     let cursor = state.cursor.get();
     let folder = listed.path.clone();
-    let now = jiff::Timestamp::now();
+    let now = crate::clock::now();
     let header = |label: &'static str, by: FilesSort, class: &'static str| {
         view! {
             <button
@@ -851,7 +851,7 @@ fn FilePreview(
                     .modified
                     .as_deref()
                     .and_then(|modified| modified.parse::<jiff::Timestamp>().ok())
-                    .map(|then| relative_time(jiff::Timestamp::now(), then))
+                    .map(|then| relative_time(crate::clock::now(), then))
                     .unwrap_or_default();
                 [size, when]
                     .into_iter()

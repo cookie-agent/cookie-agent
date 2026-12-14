@@ -94,7 +94,7 @@ pub fn memory_sheet(workspace: Workspace) -> impl IntoView {
             Some(Err(error)) => return view! { <p class=ERROR>{error}</p> }.into_any(),
             Some(Ok(listing)) => listing,
         };
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::now();
         // The memory the view was opened at, when it is gone.
         let gone = workspace
             .memory_focus
@@ -604,7 +604,7 @@ fn memory_editor(workspace: Workspace, edit: MemoryEdit) -> impl IntoView {
     // The daemon owns the stamps and rewrites them on every save: they show
     // here, read-only, and not in the text.
     let stamps = edit.stamps.as_ref().map(|stamps| {
-        let ages = stamps.ages(jiff::Timestamp::now());
+        let ages = stamps.ages(crate::clock::now());
         let over = stamps.over_limit();
         view! {
             <p

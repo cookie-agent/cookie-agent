@@ -418,9 +418,9 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
     });
     let nothing_shown = Memo::new(move |_| shown.with(Vec::is_empty));
     // The rows' "5m ago" moves on while the list shows.
-    let now = RwSignal::new(jiff::Timestamp::now());
+    let now = RwSignal::new(crate::clock::now());
     let ticker = set_interval_with_handle(
-        move || now.set(jiff::Timestamp::now()),
+        move || now.set(crate::clock::now()),
         Duration::from_secs(30),
     )
     .ok();
@@ -2471,7 +2471,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     // A reduced transcript's live work row counts its time each second
     // while the session runs. An ended background command's row settles for
     // a while with no run to draw it, and draws once more when that ends.
-    let now = RwSignal::new(jiff::Timestamp::now());
+    let now = RwSignal::new(crate::clock::now());
     let settling = StoredValue::new(false);
     let ticker = set_interval_with_handle(
         move || {
@@ -2481,9 +2481,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 untrack(|| {
                     workspace.with_store(|store| {
                         store.sessions.get(&session).is_some_and(|state| {
-                            state
-                                .background_settles_at(jiff::Timestamp::now())
-                                .is_some()
+                            state.background_settles_at(crate::clock::now()).is_some()
                         })
                     })
                 })
@@ -2508,7 +2506,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 || settled
                 || reviewing
             {
-                now.set(jiff::Timestamp::now());
+                now.set(crate::clock::now());
             }
         },
         Duration::from_secs(1),
@@ -2569,7 +2567,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         let transcript = workspace.transcript.get();
         // Each tick draws again; the time is read as the rows draw.
         now.track();
-        let now = jiff::Timestamp::now();
+        let now = crate::clock::now();
         let draft_agent = workspace
             .draft
             .with(|draft| draft.as_ref().map(|draft| draft.agent.clone()));
@@ -7029,7 +7027,7 @@ fn cache_card(workspace: Workspace) -> Option<impl IntoView + use<>> {
             .find(|meta| meta.session_id == session)
             .and_then(|meta| meta.cache_compaction.clone())
     });
-    let now = jiff::Timestamp::now();
+    let now = crate::clock::now();
     let badge = clock.badge(now, viewed.running, plan.as_ref());
     let lines = cookie_agent_client_state::cache::detail_lines(
         &clock,

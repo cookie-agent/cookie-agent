@@ -355,7 +355,7 @@ pub(super) fn webhook_row(
     menu: RwSignal<Option<WebhookId>>,
     context: RwSignal<Option<(WebhookId, f64, f64)>>,
 ) -> impl IntoView {
-    let now = Timestamp::now();
+    let now = crate::clock::now();
     let id = webhook.id.clone();
     let title = webhook_title(&webhook);
     let enabled = webhook.enabled;
@@ -768,7 +768,7 @@ fn setup_tab(workspace: Workspace, webhook: Webhook, url: String) -> impl IntoVi
 
 /// Events (H3): the counters, then each event newest first.
 fn events_tab(workspace: Workspace, webhook: &Webhook) -> impl IntoView + use<> {
-    let now = Timestamp::now();
+    let now = crate::clock::now();
     let zone = zone_at(now);
     let counters = counters(webhook)
         .into_iter()
@@ -978,7 +978,7 @@ fn event_request(workspace: Workspace, path: String) -> impl IntoView {
 /// Rules & limits: the webhook's details as clients list them, its
 /// prompts, and when it was made.
 fn rules_tab(workspace: Workspace, webhook: &Webhook, url: &str) -> impl IntoView + use<> {
-    let zone = zone_at(Timestamp::now());
+    let zone = zone_at(crate::clock::now());
     let lines = workspace
         .projects
         .with_untracked(|projects| detail_lines(webhook, url, &zone, projects, name_of(workspace)))

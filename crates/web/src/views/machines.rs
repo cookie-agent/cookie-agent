@@ -1240,7 +1240,7 @@ fn runtime_row(
             format!(
                 "last seen {}",
                 cookie_agent_client_state::format::relative_time(
-                    jiff::Timestamp::now(),
+                    crate::clock::now(),
                     remembered.last_seen
                 )
             )

@@ -99,9 +99,9 @@ fn cache_icon(badge: &CacheBadge) -> (icondata::Icon, &'static str, bool) {
 #[component]
 pub fn LiveBadges(workspace: Workspace) -> impl IntoView {
     // The cache badge counts down while it shows.
-    let now = RwSignal::new(jiff::Timestamp::now());
+    let now = RwSignal::new(crate::clock::now());
     let ticker = set_interval_with_handle(
-        move || now.set(jiff::Timestamp::now()),
+        move || now.set(crate::clock::now()),
         std::time::Duration::from_secs(1),
     )
     .ok();

@@ -175,7 +175,7 @@ impl Placeholder {
             return None;
         };
         let stamp = cookie_agent_protocol::AssetStamp {
-            at: jiff::Timestamp::now(),
+            at: crate::clock::now(),
             session: cookie_agent_protocol::SessionId::new_v7(),
             agent: None,
         };
@@ -1768,7 +1768,7 @@ fn card_state(element: &web_sys::Element, asset: &Asset, shown: &Placeholder) {
                 "<span class=\"pointer-events-none absolute top-1.5 left-1.5 z-20 rounded-full bg-accent px-1.5 text-[0.6875rem] text-on-accent\" title=\"updated {} ago\" data-asset-updated>updated</span>",
                 escape(&cookie_agent_protocol::memory_age(
                     asset.updated.at,
-                    jiff::Timestamp::now()
+                    crate::clock::now()
                 ))
             ),
         );
@@ -1814,7 +1814,7 @@ fn set_head(element: &web_sys::Element, asset: &Asset, shown: &Placeholder) {
             "<span class=\"{NOTE} italic\" data-asset-updated>updated {} ago</span>",
             escape(&cookie_agent_protocol::memory_age(
                 asset.updated.at,
-                jiff::Timestamp::now()
+                crate::clock::now()
             ))
         )
     } else {

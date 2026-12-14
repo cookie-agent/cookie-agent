@@ -435,7 +435,7 @@ fn as_of(offer: &RuntimeGroupsResult) -> Option<String> {
     }
     let when = offer
         .as_of
-        .map(|at| cookie_agent_client_state::format::relative_time(jiff::Timestamp::now(), at))?;
+        .map(|at| cookie_agent_client_state::format::relative_time(crate::clock::now(), at))?;
     Some(match &offer.seen_at {
         Some(seen_at) => format!("as of its last start, {when}, at {seen_at}"),
         None => format!("as of its last start, {when}"),

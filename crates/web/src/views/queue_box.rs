@@ -42,7 +42,7 @@ pub fn QueueBox(workspace: Workspace) -> impl IntoView {
         rows.with(|rows| rows.iter().take(count).cloned().collect::<Vec<_>>())
     });
     // A delayed run's "in 2 minutes" moves on while a row shows it.
-    let now = RwSignal::new(jiff::Timestamp::now());
+    let now = RwSignal::new(crate::clock::now());
     let delayed = Memo::new(move |_| {
         rows.with(|rows| rows.iter().any(|row| row.item.delayed_until.is_some()))
     });
@@ -51,12 +51,9 @@ pub fn QueueBox(workspace: Workspace) -> impl IntoView {
             ticker.clear();
         }
         delayed.get().then(|| {
-            now.set(jiff::Timestamp::now());
-            set_interval_with_handle(
-                move || now.set(jiff::Timestamp::now()),
-                Duration::from_secs(1),
-            )
-            .ok()
+            now.set(crate::clock::now());
+            set_interval_with_handle(move || now.set(crate::clock::now()), Duration::from_secs(1))
+                .ok()
         })?
     });
     view! {

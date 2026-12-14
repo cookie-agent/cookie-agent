@@ -137,7 +137,7 @@ fn Page(workspace: Workspace, asset: Asset) -> impl IntoView {
     );
     let is_html = asset.media_type == "text/html";
     let place = super::assets::place_of(workspace, &asset);
-    let age = cookie_agent_protocol::memory_age(asset.updated.at, jiff::Timestamp::now());
+    let age = cookie_agent_protocol::memory_age(asset.updated.at, crate::clock::now());
     let lives = match place.session {
         Some((session, title)) => view! {
             <button

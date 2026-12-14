@@ -735,7 +735,7 @@ fn item_html_in(
                     .item_time(*id)
                     .map(|at| format!(
                         "<span class=\"mt-0.5 text-xs text-muted tabular-nums\" data-hover-only>{}</span>",
-                        sent_html(at, jiff::Timestamp::now())
+                        sent_html(at, crate::clock::now())
                     ))
                     .unwrap_or_default(),
                 point_actions_html(
@@ -847,7 +847,7 @@ fn item_html_in(
                     )
                 }
             };
-            let zone = crate::cron::zone_at(jiff::Timestamp::now());
+            let zone = crate::cron::zone_at(crate::clock::now());
             let header = cookie_agent_client_state::rows::compaction_header(commit, &zone);
             // Beside its toggle, the button that reverts to before it.
             let revert = format!(
@@ -2207,7 +2207,7 @@ fn reply_footer_html(state: &SessionState, item_id: u64, latest: bool) -> Option
     let mut text = [
         state
             .item_time(item_id)
-            .map(|at| sent_html(at, jiff::Timestamp::now())),
+            .map(|at| sent_html(at, crate::clock::now())),
         cookie_agent_client_state::reply::assistant_metrics(state, item_id)
             .map(|metrics| escape(&metrics).to_string()),
         interrupted.then(|| "interrupted".to_owned()),
@@ -5397,7 +5397,7 @@ mod tests {
             session_id,
             run_id: None,
             seq: 1,
-            timestamp: jiff::Timestamp::now(),
+            timestamp: crate::clock::now(),
             payload: cookie_agent_protocol::EventPayload::AcpSessionUpdated {
                 update: cookie_agent_protocol::AcpSessionUpdate {
                     tool_presentation: Some(cookie_agent_protocol::AcpToolPresentation {
