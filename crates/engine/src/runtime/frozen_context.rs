@@ -127,6 +127,17 @@ impl Engine {
                 previous,
             });
         }
+        // A machine the session is attached to that is down (a runtime that
+        // failed to start after a restart, a machine not connected yet) takes
+        // its tools out of the live set and changes the `machine` argument of
+        // the tools it shared. That is no reason to refresh either: a new
+        // round would start without its tools, and their return would defer
+        // them as mid-round arrivals until the next compaction. The round
+        // keeps them declared, a call refused while nothing serves it, and
+        // they are up front again once the machine is back.
+        if self.has_unavailable_attachment(session) {
+            return Ok(ContextComposition::Frozen(previous));
+        }
         // A tool set that cannot be composed now is no reason to refresh;
         // the run's first request reports it.
         let drift = self

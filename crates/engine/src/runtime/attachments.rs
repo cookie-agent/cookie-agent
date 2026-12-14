@@ -261,6 +261,20 @@ impl Engine {
         sources
     }
 
+    /// Whether a runtime instance `session` is attached to, other than the
+    /// global runtime, is not up, so contributes no tools: one that failed
+    /// to start, or a machine that is not connected.
+    pub(crate) fn has_unavailable_attachment(&self, session: SessionId) -> bool {
+        let root = self.root_session_of(session);
+        self.session_runtimes(session)
+            .unwrap_or_default()
+            .iter()
+            .any(|attachment| {
+                attachment.runtime_id.as_str() != RuntimeId::GLOBAL
+                    && self.inner.runtimes.instance(root, attachment).is_none()
+            })
+    }
+
     /// The tool sources of `session` (see [`Self::tool_sources_for`]).
     pub(crate) fn session_tool_sources(
         &self,

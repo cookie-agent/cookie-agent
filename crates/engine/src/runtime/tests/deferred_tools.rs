@@ -1323,3 +1323,107 @@ async fn an_eager_group_turned_off_mid_round_is_announced_once() {
     assert_eq!(notices, 1, "announced once");
     fixture.engine.shutdown().await;
 }
+
+/// A machine that is down when a run starts, as after a daemon restart that
+/// could not start it, leaves the context as it was: its tools stay in the
+/// round, and once it is back they are up front again. A refresh, which the
+/// shared tools' `machine` argument changing default would call for, starts
+/// a round without them, and their return defers them until the next
+/// compaction (the 2026-12-12 UX review, item 45).
+#[tokio::test]
+async fn a_machine_down_for_one_run_keeps_its_tools_up_front() {
+    let (endpoint, responses, _captured) = scripted_channel_server(3).await;
+    for input in ["one", "two", "three"] {
+        responses
+            .send(MatchedScriptedResponse::last_message_contains(
+                input,
+                scripted_text_body("done"),
+            ))
+            .expect("scripted reply");
+    }
+    let (fixture, selection, _, present) = deferral_fixture(&endpoint);
+    present.store(false, Ordering::SeqCst);
+    // Both machines offer `write`, routed by a `machine` argument whose
+    // default is the first attached; only the first offers `read`.
+    for (id, reads) in [("labpc", true), ("labpc2", false)] {
+        fixture
+            .engine
+            .register_runtime_template(FakeRuntimeTemplate::with_workspace(
+                id,
+                Arc::new(move |_| {
+                    let mut tools = vec![Arc::new(TestWriteProvider {
+                        executed: Arc::new(TestFlag::default()),
+                    }) as Arc<dyn ToolProvider>];
+                    if reads {
+                        tools.push(Arc::new(TestMediaReadProvider));
+                    }
+                    tools
+                }),
+            ))
+            .expect("register a machine");
+    }
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("machine session")
+        .session_id;
+    let workspace = |id: &str| fixture._directory.path().join(id);
+    for id in ["labpc", "labpc2"] {
+        create_private_test_dir(&workspace(id));
+        fixture
+            .engine
+            .attach_runtime(
+                session,
+                id,
+                None,
+                Some(workspace(id)),
+                cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+            )
+            .await
+            .expect("attach a machine");
+    }
+    run(&fixture, session, &selection, "down-1", "one").await;
+    // The first machine stops and cannot start again: its workspace is gone.
+    fixture
+        .engine
+        .disconnect_runtime("labpc", None)
+        .await
+        .expect("disconnect labpc");
+    let away = fixture._directory.path().join("labpc-away");
+    std::fs::rename(workspace("labpc"), &away).expect("move the workspace away");
+    run(&fixture, session, &selection, "down-2", "two").await;
+    std::fs::rename(&away, workspace("labpc")).expect("bring the workspace back");
+    run(&fixture, session, &selection, "down-3", "three").await;
+
+    let events = fixture
+        .engine
+        .inner
+        .store
+        .get(session)
+        .unwrap()
+        .log
+        .events();
+    let refreshes = events
+        .iter()
+        .filter(|event| matches!(event.payload, EventPayload::ContextRefreshed { .. }))
+        .count();
+    assert_eq!(refreshes, 0, "a machine that is down refreshed the context");
+    let published = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ModelToolsPublished {
+                tool_names,
+                deferred_tool_names,
+                ..
+            } => Some((tool_names.clone(), deferred_tool_names.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let (tools, deferred) = published.last().expect("the third run's tools");
+    assert!(tools.iter().any(|tool| tool == "read"), "{tools:?}");
+    assert!(
+        !deferred.iter().any(|tool| tool == "read"),
+        "the machine's tool came back deferred: {deferred:?}"
+    );
+    fixture.engine.shutdown().await;
+}

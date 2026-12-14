@@ -206,6 +206,17 @@ attachment, and a new memory snapshot. The refresh points are:
 
 A change of the session's project is not a refresh point (section 6.2).
 
+**An attached machine that is down is not a refresh point either**
+(2026-12-13, approved by the user via the UX review, item 45). While a
+runtime instance the session is attached to is not up when a run starts
+(one that failed to start after a daemon restart, a machine not connected
+yet), the eager tool change check is skipped: its tools leaving and the
+`machine` argument of the tools it shared changing would otherwise start a
+round without them, and their return would defer them as mid-round
+arrivals until the next compaction. The round keeps them declared, a call
+to one is refused as no longer available, and they are up front again when
+the machine is back. A refresh the run's agent calls for still happens.
+
 An eager tool that leaves still stays declared until the next refresh point,
 and a call to it is refused as no longer available (stable prefix,
 section 4).
