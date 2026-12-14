@@ -350,7 +350,7 @@ impl ToolCallState {
         let argument =
             flatten_header_argument(self.presentation.primary_argument.as_ref()?.as_str());
         let title = flatten_header_argument(self.presentation.title.as_str());
-        (!title_names_argument(&title, &argument)).then_some(argument)
+        argument_after_title(&title, argument)
     }
 
     /// The memory URL the call names as its primary argument, which its
@@ -414,6 +414,23 @@ impl ToolCallState {
     }
 }
 
+/// What of `argument` a header shows after `title`: none when the title
+/// names it, and only the rest when the title ends with what the argument
+/// starts with (`Read artifact job_1a2b`, then `job_1a2b · last 15 lines`).
+fn argument_after_title(title: &str, argument: String) -> Option<String> {
+    if title_names_argument(title, &argument) {
+        return None;
+    }
+    if let Some((_, last)) = title.rsplit_once(' ')
+        && let Some(rest) = argument.strip_prefix(last)
+        && rest.starts_with(' ')
+        && !rest.trim().is_empty()
+    {
+        return Some(rest.trim_start().to_owned());
+    }
+    Some(argument)
+}
+
 #[cfg(test)]
 mod quiet_header_tests {
     use super::split_cd_prefix;
@@ -451,8 +468,8 @@ mod tests {
     };
 
     use super::{
-        flatten_header_argument, hint_icon, is_memory_url, memory_url_span, shown_arguments,
-        title_names_argument,
+        argument_after_title, flatten_header_argument, hint_icon, is_memory_url, memory_url_span,
+        shown_arguments, title_names_argument,
     };
 
     fn presentation(
@@ -556,6 +573,25 @@ mod tests {
             start_line: None,
             omitted_lines: None,
         }
+    }
+
+    #[test]
+    fn a_header_leaves_out_the_start_of_an_argument_its_title_ends_with() {
+        let after = |title: &str, argument: &str| argument_after_title(title, argument.into());
+        assert_eq!(
+            after("Read artifact job_1a2b", "job_1a2b · last 15 lines").as_deref(),
+            Some("· last 15 lines")
+        );
+        assert_eq!(after("Read artifact job_1a2b", "job_1a2b"), None);
+        assert_eq!(after("Run", "Run it").as_deref(), Some("Run it"));
+        assert_eq!(
+            after("Read file", "src/lib.rs").as_deref(),
+            Some("src/lib.rs")
+        );
+        assert_eq!(
+            after("Read artifact job_1", "job_12 x").as_deref(),
+            Some("job_12 x")
+        );
     }
 
     #[test]

@@ -59,6 +59,40 @@ struct ReadArtifactArgs {
 /// What the model reads about `read_artifact`.
 const DESCRIPTION: &str = "Read retained tool output by line, as `read` reads a file, or the output of a call running in the background. An image, PDF, audio, or video artifact the model takes comes back as the file itself, as `read` returns one. A truncated result names the artifact (and stream) to read in a `read_artifact` hint, with the 1-based `offset` of the first line it left out: read from there. Elided history names the artifact to read from its first line. `artifact` is the digest a hint names, or its first 8 or more hex digits, or a background call's job ID, such as `job_1a2b3c4d`. Given only a job ID, it returns the call's output so far as its result would show it if it ended now; with a `stream`, `offset`, or `limit`, it pages that output as it stands. Without a `stream`, output with several streams comes back with every stream, each under its `[name]` header; `offset` and `limit` then apply to each stream on its own, so `offset=-50` reads the last 50 lines of each. A job ID keeps reading for a while after the call ends. A folder artifact, as a `[folder …]` label names one, lists its files; `path` reads one of them. Lines come back numbered, `N: text`, counting from 1. `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000). A line longer than 4 KiB is cut and ends with `... [line truncated: N more bytes]`, and a page stops before it passes the result size limit (about 2 MiB). A page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`: read again from that offset. An offset past the last line of every stream is an error.";
 
+/// The lines a read asks for, in words, for its header: `last 15 lines`,
+/// `lines 10–29`, `from line 10`, or `first 25 lines`; `None` for the whole
+/// output. A limit of 0 or less, as many as fit, is no limit.
+fn line_window(offset: Option<i64>, limit: Option<i64>) -> Option<String> {
+    let lines = |count: u64| {
+        if count == 1 {
+            "1 line".to_owned()
+        } else {
+            format!("{count} lines")
+        }
+    };
+    let limit = limit.filter(|limit| *limit > 0).map(i64::unsigned_abs);
+    match (offset.filter(|offset| *offset != 1 && *offset != 0), limit) {
+        (Some(offset), limit) if offset < 0 => {
+            let back = offset.unsigned_abs();
+            match limit {
+                Some(limit) if limit < back => Some(format!(
+                    "{} from {} before the end",
+                    lines(limit),
+                    lines(back)
+                )),
+                _ => Some(format!("last {}", lines(back))),
+            }
+        }
+        (Some(offset), Some(limit)) => Some(format!(
+            "lines {offset}–{}",
+            offset.unsigned_abs() + limit - 1
+        )),
+        (Some(offset), None) => Some(format!("from line {offset}")),
+        (None, Some(limit)) => Some(format!("first {}", lines(limit))),
+        (None, None) => None,
+    }
+}
+
 impl ReadArtifactArgs {
     /// Checks the artifact and stream the call names; the executor finds
     /// the artifact a shortened digest names.
@@ -173,16 +207,9 @@ impl ToolProvider for ReadArtifactTool {
         let args: ReadArtifactArgs = parse_args(TOOL_NAME, arguments.clone())?;
         args.check()?;
         let mut display = shown(&args.artifact, args.stream.as_deref());
-        let window = match (args.offset, args.limit) {
-            (Some(offset), Some(limit)) => Some(format!("offset={offset}, limit={limit}")),
-            (Some(offset), None) => Some(format!("offset={offset}")),
-            (None, Some(limit)) => Some(format!("limit={limit}")),
-            (None, None) => None,
-        };
-        if let Some(window) = window {
-            display.push_str(" [");
+        if let Some(window) = line_window(args.offset, args.limit) {
+            display.push_str(" · ");
             display.push_str(&window);
-            display.push(']');
         }
         Ok(display)
     }
@@ -667,6 +694,42 @@ impl PreparedExecutor for ReadArtifactExecutor {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reads_line_window_reads_as_words() {
+        use super::line_window;
+        assert_eq!(line_window(None, None), None);
+        assert_eq!(line_window(Some(1), Some(0)), None);
+        assert_eq!(
+            line_window(Some(-15), Some(15)).as_deref(),
+            Some("last 15 lines")
+        );
+        assert_eq!(
+            line_window(Some(-15), None).as_deref(),
+            Some("last 15 lines")
+        );
+        assert_eq!(
+            line_window(Some(-1), Some(2000)).as_deref(),
+            Some("last 1 line")
+        );
+        assert_eq!(
+            line_window(Some(-50), Some(10)).as_deref(),
+            Some("10 lines from 50 lines before the end")
+        );
+        assert_eq!(
+            line_window(Some(10), Some(20)).as_deref(),
+            Some("lines 10–29")
+        );
+        assert_eq!(line_window(Some(10), None).as_deref(), Some("from line 10"));
+        assert_eq!(
+            line_window(None, Some(25)).as_deref(),
+            Some("first 25 lines")
+        );
+        assert_eq!(
+            line_window(Some(1), Some(1)).as_deref(),
+            Some("first 1 line")
+        );
+    }
+
     use cookie_agent_protocol::{RunId, ToolCallId};
 
     use super::*;
