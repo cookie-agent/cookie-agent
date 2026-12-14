@@ -231,6 +231,13 @@ fn attachment_layout(
                     _ => (None, None),
                 };
                 let link = sha256.is_some() && context.figure_links.linkable();
+                // A tag without a title names an asset by its handle: the
+                // attached file's own name says more.
+                let label = file
+                    .filename
+                    .as_deref()
+                    .filter(|name| tag.title.is_none() && !name.trim().is_empty())
+                    .map_or(label, flatten_header_argument);
                 let label = FileLabel {
                     name: &label,
                     media_type: file.media_type.as_str(),
@@ -1289,11 +1296,24 @@ pub(super) fn thinking_body_lines(
     width: u16,
     theme: &Theme,
 ) -> (Vec<Line<'static>>, usize) {
-    let text_rows = text
+    let mut text_rows = text
         .split('\n')
         .flat_map(|text| thinking_text_rows(text, width, theme))
         .collect::<Vec<_>>();
     let rows = text_rows.len();
+    // Blank rows a trace starts or ends with would only pad the panel.
+    let blank = |line: &Line<'_>| {
+        line.spans.iter().all(|span| {
+            span.content
+                .chars()
+                .all(|character| character == ' ' || character == '│')
+        })
+    };
+    while text_rows.last().is_some_and(blank) {
+        text_rows.pop();
+    }
+    let leading = text_rows.iter().take_while(|line| blank(line)).count();
+    text_rows.drain(..leading);
     if panel_margin(width) {
         let background = theme.terminal_background();
         let blank = || padded_band_rows(Line::default(), width, theme, background);

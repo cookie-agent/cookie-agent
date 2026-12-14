@@ -219,7 +219,125 @@ pub fn shown_arguments(presentation: &ToolPresentation) -> Vec<Open<DisplayBlock
         .collect()
 }
 
+/// What a call's header row shows once the noise is taken out (UX review
+/// 2026-12-12, #41): the title without a leading `cd DIR && ` (or `;`) in
+/// its quoted command, which moves to [`Self::directory`]; paths under the
+/// session's workspace shown relative to it; an argument that only repeats
+/// what the title names left out; and, for a call with no primary
+/// argument, the search query its arguments hold.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct QuietHeader {
+    pub title: String,
+    /// The title with its `cd` kept (paths still relative), for a row with
+    /// no room to show [`Self::directory`] apart.
+    pub full_title: String,
+    pub argument: Option<String>,
+    /// The directory the command changes into first, relative to the
+    /// workspace; `None` when there is none or it is the workspace.
+    pub directory: Option<String>,
+}
+
+/// The keys of a key/value argument that hold a search's query, which a
+/// header shows when the call names no primary argument.
+const QUERY_KEYS: [&str; 4] = ["query", "q", "search_query", "search"];
+
+/// `text` with every path under `workspace` written relative to it.
+pub fn relative_paths(text: &str, workspace: Option<&str>) -> String {
+    let Some(workspace) = workspace
+        .map(|workspace| workspace.trim_end_matches(['/', '\\']))
+        .filter(|workspace| workspace.len() > 1)
+    else {
+        return text.to_owned();
+    };
+    text.replace(&format!("{workspace}/"), "")
+}
+
+/// A title whose first quoted command starts with `cd DIR && ` or
+/// `cd DIR; `: the title without it, and `DIR`. `None` when the command is
+/// nothing but the `cd`.
+pub fn split_cd_prefix(title: &str) -> Option<(String, String)> {
+    let quote = title.find('`')?;
+    let command = title[quote + 1..].strip_prefix("cd ")?;
+    let command = command.trim_start();
+    let (directory, rest) = match command.chars().next()? {
+        delimiter @ ('"' | '\'') => {
+            let end = command[1..].find(delimiter)? + 1;
+            (&command[1..end], &command[end + 1..])
+        }
+        _ => {
+            let end = command
+                .find(|character: char| character.is_whitespace() || matches!(character, ';' | '&'))
+                .unwrap_or(command.len());
+            (&command[..end], &command[end..])
+        }
+    };
+    let rest = rest.trim_start();
+    let rest = rest
+        .strip_prefix("&&")
+        .or_else(|| rest.strip_prefix(';'))?
+        .trim_start();
+    if directory.is_empty() || rest.is_empty() || rest.starts_with('`') {
+        return None;
+    }
+    Some((format!("{}{rest}", &title[..=quote]), directory.to_owned()))
+}
+
 impl ToolCallState {
+    /// The header with the noise taken out ([`QuietHeader`]), for a call of
+    /// a session working in `workspace`.
+    pub fn quiet_header(&self, workspace: Option<&str>) -> QuietHeader {
+        let title = flatten_header_argument(self.presentation.title.as_str());
+        let full_title = relative_paths(&title, workspace);
+        let (title, directory) = match split_cd_prefix(&title) {
+            Some((title, directory)) => (title, Some(directory)),
+            None => (title, None),
+        };
+        let title = relative_paths(&title, workspace);
+        let directory = directory
+            .map(|directory| relative_paths(&directory, workspace))
+            .filter(|directory| {
+                let workspace = workspace.map(|workspace| workspace.trim_end_matches('/'));
+                !matches!(directory.as_str(), "." | "./") && Some(directory.as_str()) != workspace
+            });
+        let argument = self
+            .header_argument()
+            .map(|argument| relative_paths(&argument, workspace))
+            .and_then(|argument| {
+                if title.contains(argument.as_str()) {
+                    return None;
+                }
+                // `Read artifact job_1/stderr` with `job_1/stderr [offset=-16]`
+                // names the artifact once.
+                match argument.split_once(' ') {
+                    Some((head, rest)) if title_has_path(&title, head) => {
+                        Some(rest.trim().to_owned()).filter(|rest| !rest.is_empty())
+                    }
+                    _ => Some(argument),
+                }
+            })
+            .or_else(|| {
+                if self.presentation.primary_argument.is_some() {
+                    return None;
+                }
+                self.presentation
+                    .arguments
+                    .iter()
+                    .find_map(|block| match block {
+                        Open::Known(DisplayBlock::KeyValue { entries, .. }) => entries
+                            .iter()
+                            .find(|entry| QUERY_KEYS.contains(&entry.key.as_str()))
+                            .map(|entry| format!("“{}”", flatten_header_argument(&entry.value))),
+                        _ => None,
+                    })
+            });
+        QuietHeader {
+            title,
+            full_title,
+            argument,
+            directory,
+        }
+    }
+
     /// The argument blocks its expanded body shows ([`shown_arguments`]).
     pub fn shown_arguments(&self) -> Vec<Open<DisplayBlock>> {
         shown_arguments(&self.presentation)
@@ -297,6 +415,35 @@ impl ToolCallState {
 }
 
 #[cfg(test)]
+mod quiet_header_tests {
+    use super::split_cd_prefix;
+
+    #[test]
+    fn a_leading_cd_moves_out_of_the_title() {
+        assert_eq!(
+            split_cd_prefix("Run `cd cookie-agent; cargo fmt --all`"),
+            Some((
+                "Run `cargo fmt --all`".to_owned(),
+                "cookie-agent".to_owned()
+            ))
+        );
+        assert_eq!(
+            split_cd_prefix("Run `cd \"my dir\" && ls -la`"),
+            Some(("Run `ls -la`".to_owned(), "my dir".to_owned()))
+        );
+        assert_eq!(
+            split_cd_prefix("Run `cd /tmp/x&&make`"),
+            Some(("Run `make`".to_owned(), "/tmp/x".to_owned()))
+        );
+        // Nothing after the `cd`, or no `cd` first: unchanged.
+        assert_eq!(split_cd_prefix("Run `cd /tmp/x`"), None);
+        assert_eq!(split_cd_prefix("Run `ls; cd x && y`"), None);
+        assert_eq!(split_cd_prefix("Run `cd x | y`"), None);
+        assert_eq!(split_cd_prefix("Read file"), None);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use cookie_agent_protocol::{
         BoundedDisplayText, DisplayBlock, KeyValueEntry, Open, PreparedPresentation,
@@ -327,6 +474,79 @@ mod tests {
                 source: None,
             },
         )
+    }
+
+    fn call(presentation: ToolPresentation) -> crate::ToolCallState {
+        crate::ToolCallState::started(
+            cookie_agent_protocol::ToolCallId::new_v7(),
+            crate::AssistantToolCallRef {
+                model_turn_seq: 1,
+                content_index: 0,
+                model_call_id: cookie_agent_protocol::ModelCallId::new("call").unwrap(),
+                provider_item_id: None,
+            },
+            presentation,
+            "{}".into(),
+        )
+    }
+
+    #[test]
+    fn a_quiet_header_moves_the_cd_out_and_shows_workspace_paths_relative() {
+        let quiet = call(presentation(
+            "Run `cd /work/repo/sub && cat /work/repo/src/main.rs`",
+            None,
+            Vec::new(),
+        ))
+        .quiet_header(Some("/work/repo"));
+        assert_eq!(quiet.title, "Run `cat src/main.rs`");
+        assert_eq!(quiet.directory.as_deref(), Some("sub"));
+        assert_eq!(quiet.full_title, "Run `cd sub && cat src/main.rs`");
+        // Changing into the workspace itself says nothing.
+        let quiet = call(presentation("Run `cd /work/repo; ls`", None, Vec::new()))
+            .quiet_header(Some("/work/repo/"));
+        assert_eq!(quiet.directory, None);
+        assert_eq!(quiet.title, "Run `ls`");
+        // Outside the workspace a path stays whole.
+        let quiet = call(presentation("Read", Some("/tmp/x/shot.png"), Vec::new()))
+            .quiet_header(Some("/work/repo"));
+        assert_eq!(quiet.argument.as_deref(), Some("/tmp/x/shot.png"));
+        let quiet = call(presentation(
+            "Read",
+            Some("/work/repo/shots/a.png"),
+            Vec::new(),
+        ))
+        .quiet_header(Some("/work/repo"));
+        assert_eq!(quiet.argument.as_deref(), Some("shots/a.png"));
+    }
+
+    #[test]
+    fn a_quiet_header_names_an_artifact_once_and_shows_a_search_query() {
+        let quiet = call(presentation(
+            "Read artifact job_1/stderr",
+            Some("job_1/stderr [offset=-16]"),
+            Vec::new(),
+        ))
+        .quiet_header(None);
+        assert_eq!(quiet.argument.as_deref(), Some("[offset=-16]"));
+        let quiet = call(presentation(
+            "exa_web_search_exa",
+            None,
+            vec![DisplayBlock::KeyValue {
+                entries: vec![
+                    KeyValueEntry {
+                        key: "numResults".into(),
+                        value: "5".into(),
+                    },
+                    KeyValueEntry {
+                        key: "query".into(),
+                        value: "codex-acp steering".into(),
+                    },
+                ],
+                omitted_entries: None,
+            }],
+        ))
+        .quiet_header(None);
+        assert_eq!(quiet.argument.as_deref(), Some("“codex-acp steering”"));
     }
 
     fn code(text: &str) -> DisplayBlock {

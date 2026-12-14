@@ -88,8 +88,29 @@ pub(super) fn tool_header_chrome(icon: &str, chevron: char, width: u16) -> Strin
 /// was lost. Text that does not fit drops out rather than wrapping: the status
 /// suffix goes first (the row style already carries the status), then the
 /// argument, then the label.
+#[cfg(test)]
 pub(super) fn tool_header_row(
     tool: &crate::state::ToolCallState,
+    chevron: char,
+    suffix: &str,
+    width: u16,
+) -> (String, String) {
+    tool_header_row_quiet(
+        tool,
+        &tool.quiet_header(None),
+        false,
+        chevron,
+        suffix,
+        width,
+    )
+}
+
+/// [`tool_header_row`] with the noise taken out (`quiet`); `apart` says
+/// whether the row shows the `cd`'s directory apart, in its own column.
+pub(super) fn tool_header_row_quiet(
+    tool: &crate::state::ToolCallState,
+    quiet: &cookie_agent_client_state::tool_header::QuietHeader,
+    apart: bool,
     chevron: char,
     suffix: &str,
     width: u16,
@@ -102,7 +123,7 @@ pub(super) fn tool_header_row(
     } else {
         (content, "")
     };
-    let title = tool_header_title(tool, budget);
+    let title = tool_header_title_quiet(tool, quiet, apart, budget);
     // An empty title must not leave the markers' separator space behind.
     let chrome = if title.is_empty() {
         chrome.trim_end().to_owned()
@@ -128,10 +149,24 @@ pub(in crate::ui) fn header_argument(tool: &crate::state::ToolCallState) -> Opti
     tool.header_argument()
 }
 
+#[cfg(test)]
 pub(super) fn tool_header_title(tool: &crate::state::ToolCallState, budget: usize) -> String {
-    let title = tool.presentation.title.as_str();
+    tool_header_title_quiet(tool, &tool.quiet_header(None), false, budget)
+}
+
+pub(super) fn tool_header_title_quiet(
+    tool: &crate::state::ToolCallState,
+    quiet: &cookie_agent_client_state::tool_header::QuietHeader,
+    apart: bool,
+    budget: usize,
+) -> String {
+    let title = if apart {
+        quiet.title.as_str()
+    } else {
+        quiet.full_title.as_str()
+    };
     let argument_width = header_argument_width(title, budget);
-    let Some(argument) = header_argument(tool) else {
+    let Some(argument) = quiet.argument.clone() else {
         // A title that ends with the file the call works on, whole or
         // relative (an ACP agent's `Edit src/app/main.rs`), keeps the
         // file's name too.
@@ -254,6 +289,26 @@ fn machine_column(
         ],
         columns,
     ))
+}
+
+/// Title columns a row must keep beside its `in DIR` for that to show.
+const MIN_TITLE_BESIDE_DIRECTORY: usize = 32;
+
+/// The workspace of the session's runtime that ran `tool`, else of its first
+/// attachment with one: paths under it show relative.
+fn call_workspace(state: &SessionState, tool: &crate::state::ToolCallState) -> Option<String> {
+    let attachments = state.runtime_attachments.attachments();
+    let runtime = cookie_agent_client_state::call_machines::call_runtime(tool);
+    attachments
+        .iter()
+        .filter(|attachment| attachment.workspace.is_some())
+        .find(|attachment| Some(&attachment.runtime_id) == runtime)
+        .or_else(|| {
+            attachments
+                .iter()
+                .find(|attachment| attachment.workspace.is_some())
+        })
+        .and_then(|attachment| attachment.workspace.clone())
 }
 
 /// The button at the right end of a running background-capable call's title
@@ -399,23 +454,53 @@ pub(super) fn tool_child_layout(
         context.theme,
     );
     let machine_columns = machine.as_ref().map_or(0, |(_, columns)| columns + 2);
-    let row_width = header_width
-        .saturating_sub(u16::try_from(button_columns + machine_columns).unwrap_or(u16::MAX));
-    let (header, title) = tool_header_row(tool, chevron, &suffix, row_width);
-    // What the row ends in, pushed to its right edge: the machine, then the
-    // button.
+    // Paths under the workspace read relative to it, and a command's
+    // leading `cd DIR &&` moves to a quiet `in DIR` at the right, while
+    // the row has room for it; otherwise the title keeps it.
+    let quiet = tool.quiet_header(call_workspace(state, tool).as_deref());
+    let directory = quiet.directory.as_ref().and_then(|directory| {
+        // A third of the row at most, keeping the directory's last parts.
+        let room = content_width.saturating_sub(button_columns + machine_columns);
+        let most = (room / 3).min(room.saturating_sub(MIN_TITLE_BESIDE_DIRECTORY + 2));
+        let shown = truncate_path_start(directory, most.saturating_sub(3));
+        let label = format!("in {shown}");
+        // A directory cut inside its last part says too little to keep.
+        let last = directory.rsplit(['/', '\\']).next().unwrap_or(directory);
+        (most > 3 && shown.ends_with(last)).then_some(label)
+    });
+    let directory_columns = directory
+        .as_ref()
+        .map_or(0, |label| UnicodeWidthStr::width(label.as_str()) + 2);
+    let row_width = header_width.saturating_sub(
+        u16::try_from(button_columns + machine_columns + directory_columns).unwrap_or(u16::MAX),
+    );
+    let (header, title) = tool_header_row_quiet(
+        tool,
+        &quiet,
+        directory.is_some(),
+        chevron,
+        &suffix,
+        row_width,
+    );
+    // What the row ends in, pushed to its right edge: the directory, the
+    // machine, then the button.
     let (machine_spans, machine_width) = machine.unwrap_or_default();
-    let mut tail = machine_spans.clone();
+    let mut tail = Vec::new();
+    if let Some(label) = &directory {
+        tail.push(Span::styled(label.clone(), context.theme.faint()));
+        if machine_width > 0 {
+            tail.push(Span::raw("  "));
+        }
+    }
+    tail.extend(machine_spans.clone());
     if offer_background {
         tail.push(Span::raw(if machine_width > 0 { " " } else { "" }));
         tail.push(Span::raw(BACKGROUND_BUTTON));
     }
-    let end_columns = machine_width
-        + if offer_background {
-            button_width + usize::from(machine_width > 0)
-        } else {
-            0
-        };
+    let end_columns = tail
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum::<usize>();
     let gap = if tail.is_empty() {
         String::new()
     } else {

@@ -11,7 +11,6 @@ use crate::state::{FrozenAssistantAttribution, StateStore};
 
 use crate::ui::app::*;
 
-
 use crate::ui::slash::{GoalCommand, SlashCommand};
 
 use cookie_agent_protocol::MessageFrame;
