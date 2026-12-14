@@ -2133,7 +2133,7 @@ impl EventLog {
                 let mut copied = if left_behind_by_fork(&event.payload) {
                     omitted.push(event.seq);
                     StoredEvent {
-                        engine_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+                        engine_version: None,
                         origin: event.origin.clone(),
                         session_id,
                         run_id: event.run_id,
@@ -2387,7 +2387,7 @@ impl EventLog {
         let mut payload = payload;
         events.index.revisions.elide_unchanged(&mut payload);
         let event = StoredEvent {
-            engine_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            engine_version: stamped_engine_version(&payload),
             origin: Some(origin),
             session_id: self.session_id,
             run_id,
@@ -7686,6 +7686,17 @@ pub fn append_jsonl<T: Serialize>(path: &Path, value: &T) -> Result<(), EventLog
         fsync_directory(parent)?;
     }
     Ok(())
+}
+
+/// The build version a record of `payload` carries in its envelope: only a
+/// log's creation and each run's start name the build that wrote them, and
+/// every record after one was written by the build it names until the next.
+pub(crate) fn stamped_engine_version(payload: &EventPayload) -> Option<String> {
+    matches!(
+        payload,
+        EventPayload::SessionCreated { .. } | EventPayload::RunStarted { .. }
+    )
+    .then(|| env!("CARGO_PKG_VERSION").to_owned())
 }
 
 /// The line `event` is stored as, newline excluded: serialized in the

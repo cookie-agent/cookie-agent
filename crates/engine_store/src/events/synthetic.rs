@@ -154,7 +154,7 @@ impl Sink for FileSink {
         let timestamp = Timestamp::from_millisecond(1_790_000_000_000 + self.next_seq as i64)
             .expect("a time in range");
         let event = StoredEvent {
-            engine_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            engine_version: super::stamped_engine_version(&payload),
             origin: Some(EventOrigin::new(origin).expect("a valid origin")),
             session_id: self.session,
             run_id: run,

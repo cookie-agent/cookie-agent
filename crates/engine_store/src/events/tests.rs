@@ -2792,10 +2792,8 @@ fn event_log_best_effort_reader_applies_all_three_tiers() {
         )
         .expect("append after skipped tail");
     assert_eq!(appended.seq, 7);
-    assert_eq!(
-        appended.engine_version.as_deref(),
-        Some(env!("CARGO_PKG_VERSION"))
-    );
+    // Only a creation and a run's start name the build that wrote them.
+    assert_eq!(appended.engine_version, None);
 }
 
 fn future_event(session: SessionId, seq: u64, tag: &str, skippable: bool) -> Value {
