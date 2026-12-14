@@ -1196,6 +1196,13 @@ pub(super) fn reduce_event_from(
                     .find(|approval| approval.approval_id == approval_id)
                 {
                     approval.reviewer = crate::ReviewerNote::of(&decision);
+                    if let Some(review) =
+                        crate::ToolReview::of(&decision, approval.requested_at, timestamp)
+                    {
+                        let call = approval.tool_call_id;
+                        state.tool_reviews.insert(call, review);
+                        state.update_tool(call, |_| {});
+                    }
                 }
                 push_event(
                     state,

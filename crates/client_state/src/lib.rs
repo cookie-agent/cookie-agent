@@ -367,6 +367,54 @@ pub enum ReviewerNote {
     Failed,
 }
 
+/// What the approval reviewer decided about a call, and how long it took
+/// (UX review #14).
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct ToolReview {
+    /// How long from the request to the reviewer's decision, when the
+    /// request's time is known.
+    pub took: Option<std::time::Duration>,
+    pub verdict: ReviewVerdict,
+}
+
+/// The approval reviewer's verdict on a call.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ReviewVerdict {
+    /// It let the call run.
+    Allowed,
+    /// It refused the call.
+    Denied,
+    /// It handed the call to the user.
+    Asked,
+    /// It failed, so the call went to the user.
+    Failed,
+}
+
+impl ToolReview {
+    /// The review the reviewer's `decision` at `at` makes of a request made
+    /// at `requested_at`; `None` when no reviewer made it.
+    #[must_use]
+    pub fn of(
+        decision: &cookie_agent_protocol::ApprovalInternalDecision,
+        requested_at: Option<jiff::Timestamp>,
+        at: jiff::Timestamp,
+    ) -> Option<Self> {
+        use cookie_agent_protocol::ApprovalInternalDecisionKind as Kind;
+        let verdict = match ReviewerNote::of(decision)? {
+            ReviewerNote::Failed => ReviewVerdict::Failed,
+            ReviewerNote::Decided { .. } => match decision.decision {
+                Kind::Allow => ReviewVerdict::Allowed,
+                Kind::Deny => ReviewVerdict::Denied,
+                Kind::Escalate | Kind::Ask => ReviewVerdict::Asked,
+            },
+        };
+        let took = requested_at.map(|since| {
+            std::time::Duration::try_from(at.duration_since(since)).unwrap_or_default()
+        });
+        Some(Self { took, verdict })
+    }
+}
+
 impl ReviewerNote {
     /// The note of an internal decision, or `None` when no reviewer made it.
     #[must_use]
@@ -1635,6 +1683,9 @@ pub struct SessionState {
     pub producer_claims: HashMap<u64, ProducerClaimProjection>,
     pub terminal_runs: HashSet<RunId>,
     pub approvals: Vec<ApprovalState>,
+    /// What the approval reviewer decided about each call it reviewed, kept
+    /// after the approval ends, for the call's row (UX review #14).
+    pub tool_reviews: HashMap<ToolCallId, ToolReview>,
     /// The questions an agent asked the user that still wait for an
     /// answer, oldest first.
     pub questions: Vec<elicitation::QuestionState>,

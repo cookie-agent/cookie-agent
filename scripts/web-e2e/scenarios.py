@@ -763,6 +763,9 @@ def tool_rows(browser):
     idle(browser, "the tool's answer", text="The tool ran.")
     assert bubble_aligned(browser), "the user's bubble is not at the right: %s" % browser.script(BUBBLE)
     row = "#transcript [data-tool]"
+    # The reviewer's verdict stays on the row once the call is decided.
+    assert count(browser, row + " [data-reviewed]") == 1, "the reviewer's mark left the row"
+    review_shots(browser, "tool-reviewed", row)
     assert expanded(browser, row) == "false", "the row starts open"
     assert count(browser, row + " [data-tool-body]") == 0
     browser.click(row + " [data-action=toggle-tool]")

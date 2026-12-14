@@ -469,8 +469,36 @@ impl<'a, 'v> Pass<'a, 'v> {
             .hash(hasher);
         self.waiting.contains(call_id).hash(hasher);
         self.reviewing.get(call_id).hash(hasher);
+        view.state.tool_reviews.get(call_id).hash(hasher);
         view.delegates.get(call_id).hash(hasher);
     }
+}
+
+/// The mark a call the approval reviewer decided keeps: its verdict's icon
+/// and how long the review took, the verdict in words on hover.
+fn review_html(review: &cookie_agent_client_state::ToolReview) -> String {
+    use cookie_agent_client_state::ReviewVerdict;
+    let took = review
+        .took
+        .map(cookie_agent_client_state::format::format_elapsed);
+    let (icon, verdict) = match review.verdict {
+        ReviewVerdict::Allowed => (icondata::LuShieldCheck, "Approved by the reviewer"),
+        ReviewVerdict::Denied => (icondata::LuShieldBan, "Refused by the reviewer"),
+        ReviewVerdict::Asked => (icondata::LuShieldQuestion, "Handed to you by the reviewer"),
+        ReviewVerdict::Failed => (
+            icondata::LuShieldAlert,
+            "The reviewer failed and handed it to you",
+        ),
+    };
+    let title = match &took {
+        Some(took) => format!("{verdict} after {took}"),
+        None => verdict.to_owned(),
+    };
+    format!(
+        "<span class=\"mr-1 inline-flex min-h-7 shrink-0 items-center gap-1 self-center px-1 text-xs text-muted tabular-nums\" title=\"{title}\" aria-label=\"{title}\" data-reviewed>{}{}</span>",
+        svg(icon, ""),
+        escape(took.as_deref().unwrap_or_default())
+    )
 }
 
 /// How many whole seconds the reviewer has decided a call requested at
@@ -3385,6 +3413,10 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
             escape(&id),
             svg(icondata::LuLayers, "")
         )
+    } else if let Some(review) = view.state.tool_reviews.get(&tool.id) {
+        // Once the reviewer decided, a quiet mark says how long it took, and
+        // its verdict on hover (UX review #14).
+        review_html(review)
     } else {
         String::new()
     };

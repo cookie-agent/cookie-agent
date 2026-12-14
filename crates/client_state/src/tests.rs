@@ -5825,6 +5825,98 @@ fn the_reviewers_reason_reaches_the_approval_and_its_info_row() {
     );
 }
 
+/// The reviewer's verdict on a call, and how long it took from the
+/// request, stay with the call after its approval ends (UX review #14).
+#[test]
+fn a_reviewed_call_keeps_the_reviewers_verdict_and_time() {
+    let session_id = SessionId::new_v7();
+    let request = windowless_approval_request();
+    let approval_id = request.approval_id();
+    let call = request.tool_call_id();
+    let evaluations = request.evaluations().to_vec();
+    let mut state = SessionState::default();
+    let asked = jiff::Timestamp::from_second(1_000_000).unwrap();
+    reduce_event(
+        &mut state,
+        session_id,
+        None,
+        1,
+        asked,
+        EventPayload::ApprovalRequested { request },
+    );
+    assert!(state.tool_reviews.is_empty(), "no verdict while it reviews");
+    let decision = |kind, reason_code| cookie_agent_protocol::ApprovalInternalDecision {
+        decision: kind,
+        source: cookie_agent_protocol::ApprovalDecisionSource::InternalAgent,
+        reason_code,
+        evaluations: evaluations.clone(),
+        rationale: None,
+    };
+    reduce_event(
+        &mut state,
+        session_id,
+        None,
+        2,
+        asked
+            .checked_add(jiff::SignedDuration::from_secs(4))
+            .unwrap(),
+        EventPayload::approval_step(
+            approval_id,
+            cookie_agent_protocol::ApprovalStep::Evaluated {
+                decision: decision(
+                    cookie_agent_protocol::ApprovalInternalDecisionKind::Allow,
+                    cookie_agent_protocol::ApprovalReasonCode::InternalAgentAllowed,
+                ),
+            },
+        ),
+    );
+    reduce_event(
+        &mut state,
+        session_id,
+        None,
+        3,
+        asked
+            .checked_add(jiff::SignedDuration::from_secs(5))
+            .unwrap(),
+        EventPayload::approval_finalized(
+            approval_id,
+            cookie_agent_protocol::ApprovalFinalization::Decided {
+                decision: cookie_agent_protocol::ApprovalFinalDecision {
+                    outcome: ApprovalFinalOutcome::Approved,
+                    source: cookie_agent_protocol::ApprovalDecisionSource::InternalAgent,
+                    reason_code: cookie_agent_protocol::ApprovalReasonCode::InternalAgentAllowed,
+                    feedback: None,
+                    tree_grant_id: None,
+                },
+            },
+        ),
+    );
+    assert!(state.approvals.is_empty());
+    assert_eq!(
+        state.tool_reviews.get(&call),
+        Some(&crate::ToolReview {
+            took: Some(std::time::Duration::from_secs(4)),
+            verdict: crate::ReviewVerdict::Allowed,
+        })
+    );
+    // A review that fails hands the call to the user.
+    let failed = crate::ToolReview::of(
+        &decision(
+            cookie_agent_protocol::ApprovalInternalDecisionKind::Escalate,
+            cookie_agent_protocol::ApprovalReasonCode::InternalAgentFailed,
+        ),
+        None,
+        asked,
+    );
+    assert_eq!(
+        failed,
+        Some(crate::ToolReview {
+            took: None,
+            verdict: crate::ReviewVerdict::Failed,
+        })
+    );
+}
+
 #[test]
 fn an_acp_reply_is_headed_by_the_agents_model_and_effort_as_it_started() {
     let session = SessionId::new_v7();
