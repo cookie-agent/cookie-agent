@@ -73,6 +73,9 @@ pub(crate) struct CompactionState {
     pub(crate) manual: Mutex<HashMap<SessionId, CancellationToken>>,
     pub(super) deferred: Mutex<HashMap<SessionId, VecDeque<SessionCommand>>>,
     pub(crate) context_token_estimators: Mutex<HashMap<SessionId, ContextTokenEstimator>>,
+    /// Sessions whose summary of a server-side compaction runs in the
+    /// background ([`Engine::spawn_in_stream_checkpoint`]).
+    pub(crate) in_stream: Mutex<HashSet<SessionId>>,
 }
 
 pub(crate) const COMPACTION_PROMPT_INTRO: &str = "Summarize the conversation above into a checkpoint that another agent will use to continue the work. The checkpoint replaces everything above except the system prompt and pinned context; any later messages stay verbatim after it.";
@@ -148,6 +151,11 @@ pub(super) struct CompactionInput<'a> {
     /// The server compacts the model's context in the stream at the trigger,
     /// so the engine's own checkpoint waits for the backstop.
     pub(super) compacts_in_stream: bool,
+    /// The server compacted the context in the stream: the record of its
+    /// latest compaction item, the native window the summary commits beside
+    /// in place of a native compaction call (chatgpt-sign-in spec, section
+    /// 7.4).
+    pub(super) in_stream_window: Option<CheckpointNativeWindow>,
     pub(super) focus: Option<&'a str>,
     pub(super) origin: cookie_agent_protocol::EventOrigin,
     /// Why the checkpoint is made, when not for the usual reasons.
@@ -339,6 +347,7 @@ impl Engine {
                 force: true,
                 overflow_recovery: false,
                 compacts_in_stream: false,
+                in_stream_window: None,
                 focus,
                 origin,
                 reason,
@@ -367,6 +376,100 @@ impl Engine {
                 .is_cancelled()
                 .then(|| "compaction cancelled".to_owned()),
         })
+    }
+
+    /// Starts the internal summary of what a turn the server compacted in
+    /// the stream saw, beside the continuing session, and commits it as a
+    /// summary checkpoint with `window`, the record of the turn's latest
+    /// compaction item, as its native window (chatgpt-sign-in spec, section
+    /// 7.4). Requests on the same provider and model then read from the
+    /// window, and the log lets go of what came before it; another model
+    /// reads the summary. A failed summary commits nothing. One runs per
+    /// session at a time: a compaction while one runs is summarized by the
+    /// next one, or by the backstop.
+    pub(super) fn spawn_in_stream_checkpoint(
+        &self,
+        session: SessionId,
+        run: RunId,
+        binding: cookie_agent_protocol::FrozenModelBinding,
+        policy: FrozenRunPolicy,
+        tools: Vec<ToolDefinition>,
+        window: CheckpointNativeWindow,
+    ) {
+        if !self
+            .inner
+            .compaction
+            .in_stream
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(session)
+        {
+            return;
+        }
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let result = engine
+                .in_stream_checkpoint(session, run, &binding, &policy, &tools, window)
+                .await;
+            engine
+                .inner
+                .compaction
+                .in_stream
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&session);
+            if let Err(error) = result {
+                tracing::warn!(%session, %error, "summary of a server-side compaction failed");
+            }
+        });
+    }
+
+    async fn in_stream_checkpoint(
+        &self,
+        session: SessionId,
+        run: RunId,
+        binding: &cookie_agent_protocol::FrozenModelBinding,
+        policy: &FrozenRunPolicy,
+        tools: &[ToolDefinition],
+        window: CheckpointNativeWindow,
+    ) -> Result<(), EngineError> {
+        let internal_policy = self.internal_agent_policy(
+            InternalAgentKind::ContextCompaction,
+            policy,
+            Some(binding),
+        )?;
+        let events = self.inner.store.log(session)?.model_context_events()?;
+        let cancellation = CancellationToken::new();
+        self.maybe_compact_context(CompactionInput {
+            session,
+            run,
+            cancellation: &cancellation,
+            binding,
+            owner_policy: policy,
+            internal_policy: &internal_policy,
+            tools,
+            events,
+            force: true,
+            overflow_recovery: false,
+            compacts_in_stream: true,
+            in_stream_window: Some(window),
+            focus: None,
+            origin: super::event_origin("engine:auto-compact"),
+            reason: None,
+            handoff: None,
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Whether the summary of a server-side compaction runs for `session`.
+    pub(super) fn in_stream_summary_running(&self, session: SessionId) -> bool {
+        self.inner
+            .compaction
+            .in_stream
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&session)
     }
 
     /// Cancels `session`'s running manual compaction. Returns whether one
@@ -410,6 +513,12 @@ impl Engine {
         if !compaction_gate(input.force, config.auto_compaction, trigger_tokens) {
             return Ok(input.events);
         }
+        // The summary of the server's own compaction runs beside the session;
+        // the backstop waits for it.
+        if !input.force && input.compacts_in_stream && self.in_stream_summary_running(input.session)
+        {
+            return Ok(input.events);
+        }
         let active_run = self
             .inner
             .sessions
@@ -449,6 +558,7 @@ impl Engine {
         }
 
         let has_producer_input = input.handoff.is_none()
+            && input.in_stream_window.is_none()
             && crate::goal_projection::GoalProducerProjection::from_events(&input.events)
                 .messages
                 .iter()
@@ -570,6 +680,7 @@ impl Engine {
         // Native compaction runs beside the summary when the model has it and
         // the provider record allows it (native compaction spec section 3).
         let native_model = (input.handoff.is_none()
+            && input.in_stream_window.is_none()
             && input.binding.descriptor.capabilities.compaction == CompactionCapability::Native
             && self
                 .inner
@@ -650,6 +761,12 @@ impl Engine {
         };
 
         let native = async {
+            if let Some(window) = &input.in_stream_window {
+                return NativeOutcome {
+                    window: Some(window.clone()),
+                    mark: None,
+                };
+            }
             let Some(model) = &native_model else {
                 return NativeOutcome::default();
             };

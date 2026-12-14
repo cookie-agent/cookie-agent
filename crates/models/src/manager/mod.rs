@@ -199,23 +199,23 @@ impl ResolvedExecutableModel {
     /// Asks the server to compact once the request's rendered input passes
     /// `threshold` tokens. Models that do not compact in the stream ignore it.
     #[must_use]
-    pub fn with_compact_threshold(&self, mut request: Request, threshold: u64) -> Request {
+    pub fn with_compact_threshold(&self, request: Request, threshold: u64) -> Request {
         if !self.compacts_in_stream || threshold == 0 {
             return request;
         }
-        let openai = request
-            .provider_options
-            .entry("openai".to_owned())
-            .or_insert_with(|| serde_json::json!({}));
-        if let Some(openai) = openai.as_object_mut() {
-            let responses = openai
-                .entry("responses".to_owned())
-                .or_insert_with(|| serde_json::json!({}));
-            if let Some(responses) = responses.as_object_mut() {
-                responses.insert("compact_threshold".to_owned(), threshold.into());
-            }
+        with_responses_option(request, "compact_threshold", threshold.into())
+    }
+
+    /// Keeps the first `turns` history turns in place when the request
+    /// starts at the latest server-side compaction item, which stands for
+    /// everything else before it. Models that do not compact in the stream
+    /// ignore it.
+    #[must_use]
+    pub fn with_compaction_kept_turns(&self, request: Request, turns: usize) -> Request {
+        if !self.compacts_in_stream || turns == 0 {
+            return request;
         }
-        request
+        with_responses_option(request, "compaction_kept_turns", turns.into())
     }
 
     #[must_use]
@@ -3049,6 +3049,23 @@ fn oven_capabilities(
             },
         },
     })
+}
+
+/// `request` with the OpenAI Responses option `key` set to `value`.
+fn with_responses_option(mut request: Request, key: &str, value: serde_json::Value) -> Request {
+    let openai = request
+        .provider_options
+        .entry("openai".to_owned())
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(openai) = openai.as_object_mut() {
+        let responses = openai
+            .entry("responses".to_owned())
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(responses) = responses.as_object_mut() {
+            responses.insert(key.to_owned(), value);
+        }
+    }
+    request
 }
 
 #[cfg(test)]

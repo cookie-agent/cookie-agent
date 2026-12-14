@@ -3384,8 +3384,27 @@ fn in_stream_compaction_is_an_openai_responses_override() {
             .unwrap()
             .compacts_in_stream()
     );
+    // A request keeps its pinned turns when it starts at a compaction item;
+    // a model that does not compact in the stream sends no such option.
+    let selection = cookie_agent_identity::ModelSelection {
+        model: mini.clone(),
+        variant: None,
+    };
+    let kept = runtime
+        .resolve(&selection)
+        .unwrap()
+        .with_compaction_kept_turns(oven_sdk::Request::new(Vec::new()), 3);
+    assert_eq!(
+        kept.provider_options["openai"]["responses"]["compaction_kept_turns"],
+        3
+    );
     let unsupported = compile("unsupported").unwrap().current();
     assert!(!unsupported.model(&mini).unwrap().model.in_stream_compaction);
+    let plain = unsupported
+        .resolve(&selection)
+        .unwrap()
+        .with_compaction_kept_turns(oven_sdk::Request::new(Vec::new()), 3);
+    assert!(plain.provider_options.is_empty());
     assert!(
         toml::from_str::<ProviderDefinition>(
             "source = \"models_dev\"\n[models.\"gpt-5-mini\"]\ncompaction = \"in_stream\"\n"

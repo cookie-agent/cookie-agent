@@ -410,3 +410,170 @@ async fn a_compatible_gateway_compacts_natively_unless_its_model_opts_out() {
         fixture.engine.shutdown().await;
     }
 }
+
+/// What each `input` item of a Responses request body is: a message's role
+/// and its first text, or a compaction item's state.
+fn input_shape(body: &str) -> Vec<String> {
+    let body: serde_json::Value = serde_json::from_str(body).expect("request body");
+    body["input"]
+        .as_array()
+        .expect("input")
+        .iter()
+        .map(|item| match item["type"].as_str() {
+            Some("compaction") => {
+                format!("compaction:{}", item["encrypted_content"].as_str().unwrap())
+            }
+            Some("message") | None => format!(
+                "{}:{}",
+                item["role"].as_str().unwrap_or_default(),
+                item["content"][0]["text"].as_str().unwrap_or_default()
+            ),
+            Some(other) => other.to_owned(),
+        })
+        .collect()
+}
+
+/// A session whose first turn the server compacted in the stream, with
+/// `summary` answering the summary that follows in the background, and the
+/// `input` shape of its second turn's request on the same model.
+async fn second_turn_after_a_server_compaction(
+    summary: (u16, String),
+) -> (Fixture, SessionId, RunSelection, RouteRequests, Vec<String>) {
+    let (endpoint, requests) = responses_route_server(
+        Vec::new(),
+        vec![
+            responses_compacted_stream("cmp_live", "first answer"),
+            summary,
+            responses_text_stream("second answer"),
+            responses_text_stream("answer on the other model"),
+        ],
+    )
+    .await;
+    let (mut fixture, selection) = managed_in_stream_compaction_fixture(&endpoint);
+    // Nothing stays verbatim beside the summary, so its checkpoint lets go
+    // of everything the window covers.
+    fixture.engine.shutdown().await;
+    fixture.config.runtime.context_compaction.keep_recent_tokens = 0;
+    fixture.engine = reopen_engine(&fixture);
+    let engine = &fixture.engine;
+    let session = engine.create_session(selection.clone()).unwrap().session_id;
+    run_turn(engine, session, &selection, "first").await;
+    for _ in 0..500 {
+        if !engine.in_stream_summary_running(session) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    run_turn(engine, session, &selection, "second").await;
+    let shape = input_shape(&last_response_request(&requests));
+    (fixture, session, selection, requests, shape)
+}
+
+/// ChatGPT sign-in spec section 7.4: a turn the server compacted in the
+/// stream commits a summary checkpoint in the background, with the turn's
+/// latest compaction item as its window. The same model then starts at the
+/// item: the request carries the system prompt, the item once, and what
+/// follows it, which is what the whole log gives under the same rule; the
+/// whole log also held the first prompt, which the item stands for. Another
+/// model reads the summary, and the log lets go of what the window covers.
+#[tokio::test]
+async fn a_server_compaction_commits_a_summary_beside_its_item() {
+    let (fixture, session, base, requests, shape) =
+        second_turn_after_a_server_compaction(responses_text_stream("STREAM-SUMMARY")).await;
+    let engine = &fixture.engine;
+    let commits = commits(engine, session);
+    assert_eq!(commits.len(), 1);
+    let (summary, native) = summary_and_window(&commits[0]);
+    assert_eq!(summary, "STREAM-SUMMARY");
+    let native = native.expect("the compaction item is the window");
+    let first_input = events(engine, session)
+        .into_iter()
+        .find_map(|payload| match payload {
+            EventPayload::ModelTurnCommitted {
+                input_through_seq, ..
+            } => Some(input_through_seq),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(native.source_through_seq, first_input);
+    assert_eq!(native.window.payload()["item"]["id"], "cmp_live");
+
+    assert!(shape[0].starts_with("developer:"), "{shape:?}");
+    assert_eq!(
+        shape[1..],
+        [
+            "compaction:cmp_live-state",
+            "assistant:first answer",
+            "user:prompt second",
+        ],
+        "{shape:?}"
+    );
+    let body = last_response_request(&requests);
+    assert!(!body.contains("STREAM-SUMMARY"), "{body}");
+
+    // The log holds what follows the window, and what it pins.
+    let log = engine.inner.store.log(session).unwrap();
+    assert_eq!(log.window_for_test(), Some(first_input + 1));
+    assert!(
+        (log.recent().len() as u64) < log.record_count(),
+        "{} of {}",
+        log.recent().len(),
+        log.record_count()
+    );
+
+    // Another model continues from the summary, without the item.
+    run_turn(
+        engine,
+        session,
+        &selection(&base, "openai/gpt-other"),
+        "other",
+    )
+    .await;
+    assert!(matches!(
+        last_outcome(engine, session),
+        RunOutcome::Completed { .. }
+    ));
+    let body = last_response_request(&requests);
+    assert!(body.contains("STREAM-SUMMARY"), "{body}");
+    assert!(!body.contains("cmp_live"), "{body}");
+    fixture.engine.shutdown().await;
+}
+
+/// A summary that fails leaves the log as it was: no checkpoint, and the
+/// same model's request is the whole log's, starting at the item, equal to
+/// the one the window gives when the summary lands.
+#[tokio::test]
+async fn a_failed_summary_of_a_server_compaction_changes_nothing() {
+    let refused = (
+        400,
+        r#"{"error":{"message":"unrelated invalid request","type":"invalid_request_error","code":"invalid_request"}}"#
+            .to_owned(),
+    );
+    let (fixture, session, _, _, failed) = second_turn_after_a_server_compaction(refused).await;
+    assert!(commits(&fixture.engine, session).is_empty());
+    let log = fixture.engine.inner.store.log(session).unwrap();
+    assert_eq!(log.window_for_test(), None);
+    assert!(matches!(
+        last_outcome(&fixture.engine, session),
+        RunOutcome::Completed { .. }
+    ));
+    fixture.engine.shutdown().await;
+
+    let (fixture, _, _, _, summarized) =
+        second_turn_after_a_server_compaction(responses_text_stream("STREAM-SUMMARY")).await;
+    // Each fixture's workspace is its own directory, which the system
+    // prompt names.
+    let without_directory = |shape: Vec<String>| {
+        shape
+            .into_iter()
+            .map(|item| match item.split_once(" directory=\"") {
+                Some((head, tail)) => {
+                    format!("{head}{}", &tail[tail.find('"').unwrap()..])
+                }
+                None => item,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(without_directory(failed), without_directory(summarized));
+    fixture.engine.shutdown().await;
+}

@@ -2269,6 +2269,7 @@ impl Engine {
                         force: false,
                         overflow_recovery: false,
                         compacts_in_stream: model.compacts_in_stream(),
+                        in_stream_window: None,
                         focus: None,
                         origin: event_origin("engine:auto-compact"),
                     })
@@ -2342,6 +2343,7 @@ impl Engine {
                                 force: true,
                                 overflow_recovery: false,
                                 compacts_in_stream: model.compacts_in_stream(),
+                                in_stream_window: None,
                                 focus: None,
                                 origin: event_origin("engine:auto-compact"),
                             })
@@ -2420,6 +2422,7 @@ impl Engine {
                         .clone();
                 let input_through_seq = request_events.last().map_or(0, |event| event.seq);
                 let carries_window = context.native_context.is_some();
+                let pinned_turns = context.pinned_turns;
                 // The context is built from the snapshot alone, so it is built
                 // first: a snapshot still held when the attempt is appended,
                 // or through the call, makes each append copy the event list.
@@ -2496,6 +2499,10 @@ impl Engine {
                 {
                     request = model.with_compact_threshold(request, threshold);
                 }
+                // A request that starts at the latest server-side compaction
+                // item keeps the context pinned before the conversation
+                // (chatgpt-sign-in spec, section 7.4).
+                request = model.with_compaction_kept_turns(request, pinned_turns);
                 let context_id = crate::plugin::plugin_context_id();
                 // Serialized once and refreshed only after a plugin replaces the request.
                 let mut extension_view = None;
@@ -2881,6 +2888,20 @@ impl Engine {
                             .collect::<HashMap<_, _>>();
                         let reasoning_transformations =
                             std::mem::take(&mut turn.finish.reasoning_transformations);
+                        // The server compacted the context in the stream: its
+                        // latest compaction item becomes the window of a
+                        // checkpoint over what this request saw.
+                        let compaction_window = model
+                            .compacts_in_stream()
+                            .then(|| {
+                                turn.finish.native_replay.as_ref().and_then(|artifact| {
+                                    oven_sdk::replay::responses_compaction_window(
+                                        artifact,
+                                        &turn.message.content,
+                                    )
+                                })
+                            })
+                            .flatten();
                         let (mut turn, warnings) =
                             persist_turn(turn, &self.inner.artifacts, session, binding)?;
                         let normalized_names = turn
@@ -3029,6 +3050,26 @@ impl Engine {
                                 serialized_context_bytes,
                                 turn.usage.input_tokens,
                             );
+                        if let Some(window) = compaction_window {
+                            match crate::model_history::persist_native_context(window, binding) {
+                                Ok(window) => self.spawn_in_stream_checkpoint(
+                                    session,
+                                    run,
+                                    binding.clone(),
+                                    policy.clone(),
+                                    tools.clone(),
+                                    cookie_agent_protocol::CheckpointNativeWindow {
+                                        window,
+                                        source_through_seq: input_through_seq,
+                                    },
+                                ),
+                                Err(error) => tracing::warn!(
+                                    %session,
+                                    %error,
+                                    "a server-side compaction could not be recorded"
+                                ),
+                            }
+                        }
                         if !matches!(
                             self.inner.store.origin(session)?,
                             cookie_agent_protocol::SessionOrigin::Delegated { .. }
@@ -3107,6 +3148,7 @@ impl Engine {
                                 force: true,
                                 overflow_recovery: true,
                                 compacts_in_stream: model.compacts_in_stream(),
+                                in_stream_window: None,
                                 focus: None,
                                 origin: event_origin("engine:auto-compact"),
                             })

@@ -359,6 +359,10 @@ pub(crate) struct ModelContext {
     /// media are fitted ([`crate::media::settle_file_labels`]).
     pub(crate) file_labels: crate::media::FileLabels,
     pub(crate) scoped_instructions: scoped_agent_md::RenderedScopedRounds,
+    /// The turns at the start of `history` that come before the
+    /// conversation: the system prompt, `AGENTS.md`, memory, and skills. A
+    /// request that starts at a server-side compaction item keeps them.
+    pub(crate) pinned_turns: usize,
 }
 
 fn latest_checkpoint<'a>(
@@ -758,6 +762,7 @@ fn summary_context(
         assistant_prefixes: assembled.assistant_prefixes,
         file_labels: assembled.file_labels,
         scoped_instructions: assembled.scoped_instructions,
+        pinned_turns: assembled.pinned_turns,
     })
 }
 
@@ -1032,6 +1037,7 @@ struct AssembledHistory {
     assistant_prefixes: Vec<AssistantPrefix>,
     file_labels: crate::media::FileLabels,
     scoped_instructions: scoped_agent_md::RenderedScopedRounds,
+    pinned_turns: usize,
 }
 
 /// The context a request on `binding` sends, any provider window allowed:
@@ -1093,11 +1099,12 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
         )?;
         return Ok(ModelContext {
             history: assembled.history,
-            native_context: Some(native_context),
+            native_context,
             replay_decisions: assembled.replay_decisions,
             assistant_prefixes: assembled.assistant_prefixes,
             file_labels: assembled.file_labels,
             scoped_instructions: assembled.scoped_instructions,
+            pinned_turns: assembled.pinned_turns,
         });
     }
     if matches!(commit.checkpoint, ContextCheckpoint::NativeWindow { .. }) {
@@ -1107,12 +1114,15 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
 }
 
 /// The window `commit` holds and the last event it covers, when a request
-/// on `binding` may carry it.
+/// on `binding` may read from it. A server-side compaction item's record
+/// ([`oven_sdk::replay::is_responses_compaction_window`]) is not sent: the
+/// turn after the window carries the item, and the request starts there
+/// (`docs/site/specs/chatgpt-sign-in.md` section 7.4).
 fn usable_window(
     commit: &cookie_agent_protocol::ContextCheckpointCommit,
     binding: &FrozenModelBinding,
     use_windows: bool,
-) -> Option<(u64, OvenNativeContextWindow)> {
+) -> Option<(u64, Option<OvenNativeContextWindow>)> {
     if !use_windows {
         return None;
     }
@@ -1127,7 +1137,8 @@ fn usable_window(
     };
     window.validate_for_binding(binding).ok()?;
     let restored = restore_native_context(window, binding).ok()?;
-    Some((source_through_seq, restored))
+    let sent = !oven_sdk::replay::is_responses_compaction_window(&restored);
+    Some((source_through_seq, sent.then_some(restored)))
 }
 
 /// The context built on the latest summary, ignoring provider windows: the
@@ -1180,6 +1191,7 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
                 assistant_prefixes: assembled.assistant_prefixes,
                 file_labels: assembled.file_labels,
                 scoped_instructions: assembled.scoped_instructions,
+                pinned_turns: assembled.pinned_turns,
             })
         }
     }
@@ -1759,6 +1771,7 @@ fn assemble_history_with_replay(
             .into_iter()
             .map(|body| HistoryTurn::user(user_text(body))),
     );
+    let pinned_turns = history.len();
     let mut replay_decisions = Vec::new();
     let mut assistant_prefixes = Vec::new();
     let mut scoped = scoped_agent_md::VisibleScopedAgentMd::default();
@@ -1971,6 +1984,7 @@ fn assemble_history_with_replay(
         assistant_prefixes,
         file_labels,
         scoped_instructions: scoped.into_rounds(),
+        pinned_turns,
     })
 }
 

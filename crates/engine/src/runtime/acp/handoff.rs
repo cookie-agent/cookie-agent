@@ -360,6 +360,7 @@ impl Engine {
             force: true,
             overflow_recovery: false,
             compacts_in_stream: false,
+            in_stream_window: None,
             focus: None,
             origin: event_origin("engine:handoff"),
             reason: Some(Open::Known(CheckpointReason::AgentSwitch {

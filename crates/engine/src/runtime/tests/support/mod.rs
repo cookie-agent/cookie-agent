@@ -775,6 +775,22 @@ pub(crate) fn managed_native_compaction_fixture(
     endpoint: &str,
     extra: &str,
 ) -> (Fixture, RunSelection) {
+    managed_compaction_fixture(endpoint, "openai-responses-compact", extra)
+}
+
+/// [`managed_native_compaction_fixture`] with `gpt-test` compacting in the
+/// stream, as ChatGPT sign-ins do.
+pub(crate) fn managed_in_stream_compaction_fixture(endpoint: &str) -> (Fixture, RunSelection) {
+    managed_compaction_fixture(endpoint, "in-stream", "")
+}
+
+/// The managed `openai` provider of [`managed_native_compaction_fixture`],
+/// with `gpt-test`'s `compaction` override set to `compaction`.
+fn managed_compaction_fixture(
+    endpoint: &str,
+    compaction: &str,
+    extra: &str,
+) -> (Fixture, RunSelection) {
     let directory = private_tempdir();
     let project = directory.path().join(".cookie-agent");
     create_private_test_dir(&project);
@@ -789,7 +805,7 @@ api_key = "test-secret"
 [providers.openai.models."gpt-test"]
 model_id = "wire-native"
 adaptor_options = {{ request_endpoint = "responses" }}
-compaction = "openai-responses-compact"
+compaction = "{compaction}"
 
 [providers.openai.models."gpt-other"]
 adaptor_options = {{ request_endpoint = "responses" }}

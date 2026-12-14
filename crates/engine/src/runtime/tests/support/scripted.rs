@@ -2149,6 +2149,44 @@ pub(crate) fn responses_text_stream(text: &str) -> (u16, String) {
     )
 }
 
+/// A Responses stream the server compacted in the stream, as ChatGPT
+/// sign-ins send it: the compaction item `item`, then the answer `text`, and
+/// an empty terminal `output`.
+pub(crate) fn responses_compacted_stream(item: &str, text: &str) -> (u16, String) {
+    let compaction = serde_json::json!({
+        "type": "compaction", "id": item, "encrypted_content": format!("{item}-state")
+    });
+    let message = serde_json::json!({
+        "type": "message", "id": "msg_compacted", "role": "assistant",
+        "content": [{"type": "output_text", "text": text}]
+    });
+    let events = [
+        serde_json::json!({"type": "response.created", "response": {"id": "resp", "model": "gpt-test"}}),
+        serde_json::json!({"type": "response.output_item.added", "output_index": 0,
+            "item": {"type": "compaction", "id": item, "encrypted_content": "partial"}}),
+        serde_json::json!({"type": "response.output_item.done", "output_index": 0, "item": compaction}),
+        serde_json::json!({"type": "response.output_item.added", "output_index": 1,
+            "item": {"type": "message", "id": "msg_compacted", "role": "assistant", "content": []}}),
+        serde_json::json!({"type": "response.output_text.delta", "output_index": 1,
+            "content_index": 0, "delta": text}),
+        serde_json::json!({"type": "response.output_item.done", "output_index": 1, "item": message}),
+        serde_json::json!({"type": "response.completed",
+            "response": {"status": "completed", "output": []}}),
+    ];
+    (
+        200,
+        events
+            .iter()
+            .map(|event| {
+                format!(
+                    "event: {}\ndata: {event}\n\n",
+                    event["type"].as_str().unwrap()
+                )
+            })
+            .collect(),
+    )
+}
+
 /// A successful standalone compaction answer whose window's compaction
 /// item has ID `item`.
 pub(crate) fn responses_compacted(item: &str) -> (u16, String) {
