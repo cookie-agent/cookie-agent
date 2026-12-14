@@ -2402,6 +2402,22 @@ fn TitleBar(workspace: Workspace) -> impl IntoView {
                 >
                     <TitleField workspace=workspace />
                 </Show>
+                // After a reconnect, until the open session caught up: what
+                // shows may still be behind.
+                <Show when=move || {
+                    let syncing = workspace.syncing.get();
+                    syncing.is_some() && syncing == workspace.selected.get()
+                }>
+                    <span
+                        class="inline-flex shrink-0 items-center gap-1 text-xs text-muted"
+                        role="status"
+                        title="Reconnected: catching up with what happened meanwhile"
+                        data-syncing
+                    >
+                        <Glyph icon=icondata::LuLoaderCircle class="animate-spin" />
+                        <span class="@max-lg/chat:sr-only">"Syncing…"</span>
+                    </span>
+                </Show>
                 <Show when=read_only>
                     <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-sunken px-2 py-1 text-xs" title="read-only snapshot">
                         <Glyph icon=icondata::LuLock />

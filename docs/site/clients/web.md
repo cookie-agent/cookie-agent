@@ -60,9 +60,17 @@ address bar.
   daemon**. Settings › This browser has
   **Forget this daemon** too.
   - **Dropped connection.** The page redials with the TUI's backoff,
-    500 ms rising to 10 s, under the same client identity. The banner's
-    **Retry now** redials at once, and so does the page when the network
-    comes back or the tab shows again.
+    500 ms rising to 10 s, under the same client identity. A notice over
+    the top of the page, which moves nothing under it, counts down to the
+    next try (*Lost connection to the daemon. Reconnecting in 4 s…*) and
+    says which attempt it is; the reason the connection closed is in its
+    tooltip. Its **Retry now** redials at once, and so does the page when
+    the network comes back or the tab shows again. Once reconnected, the
+    open session is read first, and its title bar says **Syncing…** until
+    it has caught up.
+  - **Times.** The handshake carries the daemon's clock (client protocol
+    4.3), and the page shows every time by it, so a browser whose clock is
+    off does not write "in 3 minutes" or "-2m".
   - **Background tab.** When it becomes visible again, the page checks the
     connection.
   - **Separate clients.** Each browser tab is its own client.

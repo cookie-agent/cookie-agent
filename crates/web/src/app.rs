@@ -96,6 +96,18 @@ pub(crate) struct Connection {
     guest_gone: RwSignal<bool>,
     /// A redial should go now rather than wait out its backoff.
     redial_now: StoredValue<bool>,
+    /// While reconnecting: when the next redial goes (`Date.now()`), none
+    /// while one is dialing; how many redials failed; and whether the
+    /// daemon went down to restart.
+    redial: RwSignal<Redial>,
+}
+
+/// Where a reconnecting page's redials are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Redial {
+    pub(crate) at: Option<f64>,
+    pub(crate) attempt: u32,
+    pub(crate) for_restart: bool,
 }
 
 impl Connection {
@@ -186,6 +198,7 @@ impl Connection {
             is_guest: guest_socket.is_some(),
             guest_gone: RwSignal::new(false),
             redial_now: StoredValue::new(false),
+            redial: RwSignal::new(Redial::default()),
         }
     }
 
@@ -431,11 +444,24 @@ impl Connection {
         spawn_local(async move {
             let mut delays = RedialDelays::new(for_restart);
             self.redial_now.set_value(false);
+            let mut attempt = 0;
             loop {
-                self.redial_wait(delays.next_delay()).await;
+                let delay = delays.next_delay();
+                self.redial.set(Redial {
+                    at: Some(browser::now_ms() + delay.as_secs_f64() * 1000.0),
+                    attempt,
+                    for_restart,
+                });
+                self.redial_wait(delay).await;
                 if !self.is_current(generation) {
                     return;
                 }
+                attempt += 1;
+                self.redial.set(Redial {
+                    at: None,
+                    attempt,
+                    for_restart,
+                });
                 match self.open_ready(generation, &url, &token).await {
                     Ok((client, hello)) if self.is_current(generation) => {
                         self.adopt(generation, &url, client, &hello);
@@ -680,29 +706,7 @@ pub fn App() -> impl IntoView {
                 }
                 view! {
                     <Show when=move || reconnecting_reason.get().is_some()>
-                        <div id="reconnecting" role="status" class="flex items-center gap-2 border-b border-accent bg-sunken px-3 py-2 text-sm">
-                            <Glyph icon=icondata::LuRefreshCw class="animate-spin text-accent" />
-                            <span class="min-w-0 flex-1">
-                                {move || {
-                                    match connection.daemon.get().filter(daemon_status::is_starting) {
-                                        Some(status) => daemon_status::starting_text(&status),
-                                        None => format!(
-                                            "Connection lost ({}); reconnecting…",
-                                            reconnecting_reason.get().unwrap_or_default(),
-                                        ),
-                                    }
-                                }}
-                            </span>
-                            <button
-                                type="button"
-                                id="retry-now"
-                                class="shrink-0 rounded-md px-2 py-1 font-medium text-accent hover:bg-hover active:bg-press"
-                                on:click=move |_| connection.retry_now()
-                            >
-                                "Retry now"
-                            </button>
-                        </div>
-                        <StartingProgress connection=connection />
+                        <ReconnectingPill connection=connection reason=reconnecting_reason />
                     </Show>
                     <Show when=move || connected.get()>
                         <DaemonNotice connection=connection />
@@ -721,6 +725,81 @@ pub fn App() -> impl IntoView {
                 }
                     .into_any()
             }}
+        </div>
+    }
+}
+
+/// A dropped connection, floating over the top of the page so nothing
+/// under it moves: what happened in plain words, the countdown to the next
+/// redial or the attempt dialing now, and Retry now. The raw reason is in
+/// its tooltip and read out to a screen reader. A daemon that is starting
+/// says how its start goes instead, with its progress bars.
+#[component]
+fn ReconnectingPill(connection: Connection, reason: Memo<Option<String>>) -> impl IntoView {
+    // The countdown moves on while the pill shows.
+    let now = RwSignal::new(browser::now_ms());
+    let ticker = set_interval_with_handle(
+        move || now.set(browser::now_ms()),
+        std::time::Duration::from_millis(500),
+    )
+    .ok();
+    on_cleanup(move || {
+        if let Some(ticker) = ticker {
+            ticker.clear();
+        }
+    });
+    let headline = move || {
+        if let Some(status) = connection.daemon.get().filter(daemon_status::is_starting) {
+            return daemon_status::starting_text(&status);
+        }
+        let redial = connection.redial.get();
+        match redial.at {
+            Some(at) => {
+                let seconds = ((at - now.get()) / 1000.0).ceil();
+                if seconds >= 1.0 {
+                    format!("Lost connection to the daemon. Reconnecting in {seconds:.0} s…")
+                } else {
+                    "Lost connection to the daemon. Reconnecting…".to_owned()
+                }
+            }
+            None if redial.attempt > 1 => format!("Reconnecting… attempt {}", redial.attempt),
+            None => "Reconnecting…".to_owned(),
+        }
+    };
+    let restarting = move || {
+        connection
+            .redial
+            .with(|redial| redial.for_restart && redial.at.is_none())
+            && connection
+                .daemon
+                .with(|status| !status.as_ref().is_some_and(daemon_status::is_starting))
+    };
+    view! {
+        <div class="pointer-events-none fixed inset-x-0 top-14 z-40 flex justify-center px-3">
+            <div
+                id="reconnecting"
+                role="status"
+                class="pointer-events-auto flex max-w-full min-w-0 flex-col overflow-hidden rounded-xl bg-raised text-sm shadow-menu ring-1 ring-line"
+                title=move || reason.get().map(|reason| format!("Connection lost: {reason}"))
+            >
+                <div class="flex min-w-0 items-center gap-2 px-3 py-2">
+                    <Glyph icon=icondata::LuRefreshCw class="shrink-0 animate-spin text-accent" />
+                    <span class="min-w-0 truncate">{headline}</span>
+                    <Show when=restarting>
+                        <span class="shrink-0 text-muted">"· the daemon may be restarting"</span>
+                    </Show>
+                    <span class="sr-only">{move || reason.get().map(|reason| format!("({reason})"))}</span>
+                    <button
+                        type="button"
+                        id="retry-now"
+                        class="shrink-0 rounded-md px-2 py-0.5 font-medium text-accent hover:bg-hover active:bg-press"
+                        on:click=move |_| connection.retry_now()
+                    >
+                        "Retry now"
+                    </button>
+                </div>
+                <StartingProgress connection=connection />
+            </div>
         </div>
     }
 }

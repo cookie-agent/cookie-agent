@@ -264,6 +264,9 @@ pub struct Workspace {
     pub sent: Trigger,
     pub sessions: RwSignal<Vec<SessionMeta>>,
     pub selected: RwSignal<Option<SessionId>>,
+    /// The open session after a reconnect, until its replay caught up: the
+    /// title bar says "Syncing…" meanwhile.
+    pub syncing: RwSignal<Option<SessionId>>,
     /// Where each session's transcript was left while it did not follow
     /// its end, for when it opens again.
     pub scroll_marks: StoredValue<HashMap<SessionId, crate::scroll_mark::ScrollMark>>,
@@ -823,6 +826,7 @@ impl Workspace {
             sent: Trigger::new(),
             sessions: RwSignal::new(Vec::new()),
             selected,
+            syncing: RwSignal::new(None),
             scroll_marks: StoredValue::new(HashMap::new()),
             held_unread: RwSignal::new(None),
             opening_tree: StoredValue::new(None),
@@ -1187,36 +1191,52 @@ impl Workspace {
             // Each is classified (taken) again, as opening it does.
             self.owned.set_value(HashSet::new());
         }
+        // The open session reads first, before the lists: what the user
+        // looks at catches up soonest, and says "Syncing…" until it has.
+        if reconnected && let Some(session_id) = selected {
+            self.syncing.set(Some(session_id));
+            // What the page holds of a settled session is still good, so
+            // it reads on from there. One with a run going reads again:
+            // only a read from the start gets the reply streaming now.
+            let settled = self.store.with_value(|store| {
+                store.sessions.get(&session_id).is_some_and(|state| {
+                    state.active_run.is_none() && state.last_event_at.is_some()
+                })
+            });
+            let subscribe = self
+                .subscriptions
+                .try_update_value(|subscriptions| {
+                    if settled {
+                        subscriptions.subscribe_from_cursor(session_id, false)
+                    } else {
+                        subscriptions.subscribe_from_scratch(session_id, false)
+                    }
+                })
+                .expect("the subscriptions live");
+            self.send_subscribe(subscribe);
+            // Owned again, the snapshot subscription becomes live.
+            self.classify_again(session_id);
+            // A replay that never says it ended leaves no "Syncing…" up.
+            set_timeout(
+                move || {
+                    if self.syncing.try_get_untracked().flatten() == Some(session_id) {
+                        self.syncing.set(None);
+                    }
+                },
+                std::time::Duration::from_secs(30),
+            );
+        } else {
+            self.syncing.set(None);
+        }
         spawn_local(async move {
-            self.refresh_lists().await;
-            if !reconnected && let Some(guest) = self.guest.get_untracked() {
-                self.open_session(guest.session);
-            }
             if reconnected && let Some(session_id) = selected {
-                // What the page holds of a settled session is still good, so
-                // it reads on from there. One with a run going reads again:
-                // only a read from the start gets the reply streaming now.
-                let settled = self.store.with_value(|store| {
-                    store.sessions.get(&session_id).is_some_and(|state| {
-                        state.active_run.is_none() && state.last_event_at.is_some()
-                    })
-                });
-                let subscribe = self
-                    .subscriptions
-                    .try_update_value(|subscriptions| {
-                        if settled {
-                            subscriptions.subscribe_from_cursor(session_id, false)
-                        } else {
-                            subscriptions.subscribe_from_scratch(session_id, false)
-                        }
-                    })
-                    .expect("the subscriptions live");
-                self.send_subscribe(subscribe);
-                // Owned again, the snapshot subscription becomes live.
-                self.classify_again(session_id);
                 self.refresh_approvals(session_id);
                 self.load_permission_mode(session_id);
                 self.refresh_cost(session_id);
+            }
+            self.refresh_lists().await;
+            if !reconnected && let Some(guest) = self.guest.get_untracked() {
+                self.open_session(guest.session);
             }
         });
     }
@@ -1506,6 +1526,9 @@ impl Workspace {
             self.opening.update(|opening| {
                 opening.remove(&session_id);
             });
+            if self.syncing.get_untracked() == Some(session_id) {
+                self.syncing.set(None);
+            }
         }
         // The daemon took this client's pick: the draft follows the
         // session's selection again, as the daemon recorded it.
