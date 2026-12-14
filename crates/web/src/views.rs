@@ -1331,9 +1331,6 @@ fn session_row(
     };
     let badge_line = NodeRef::<html::Span>::new();
     crate::badges::keep_fitted(badge_line);
-    // The second line: where the session runs, on every row that has
-    // badges.
-    let second_line = Memo::new(move |_| shown_badges.with(|badges| !badges.is_empty()));
     // The row's state before the title, a shape for each (its colour only
     // helps): a raised hand while an approval or a question waits for the
     // user in it or a subagent; a turning circle while it runs; while it waits to wake on its
@@ -1663,10 +1660,59 @@ fn session_row(
                             </span>
                         })
                     }}
-                    // The time sits beside the title; the row's buttons
-                    // take its place on hover.
+                </span>
+                // The second line: the subagent chevron in the state's
+                // column, under its mark, then where the session runs, then
+                // the time; titles and badges start at one x on every row.
+                <span class=format!("flex w-full min-w-0 items-center gap-2 {NOTE}")>
+                    // Under the select mode's box, its width.
+                    <Show when=picking>
+                        <span class="invisible inline-flex shrink-0" aria-hidden="true">
+                            <Glyph icon=icondata::LuSquare />
+                        </span>
+                    </Show>
+                    <span class="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                        // The open session's row folds and unfolds its subagent
+                        // tree: its chevron, before the badges, turns with it.
+                        // With a subagent open, the row's click opens the root
+                        // again, so the chevron folds and unfolds on its own.
+                        // Another root's row opens its session on a click, so
+                        // only its chevron expands and collapses its tree.
+                        <Show when=move || tree_root() || row_tree()>
+                            // The chevron turns inside its touch target, which
+                            // stays where it is.
+                            <span
+                                class="hit-area relative inline-flex shrink-0 opacity-70 hover:opacity-100"
+                                class:hit-area-near=move || !tree_root()
+                                data-tree-chevron
+                                title="Switch between all subagents and the active tree"
+                                // Its own tap always: on a phone, the open
+                                // session's row goes back to it instead.
+                                on:click=move |event: ev::MouseEvent| {
+                                    event.stop_propagation();
+                                    if tree_root() {
+                                        workspace.toggle_tree();
+                                    } else {
+                                        workspace.toggle_row_tree(session_id);
+                                    }
+                                }
+                            >
+                                <span
+                                    class="inline-flex transition-transform"
+                                    class:rotate-90=move || if tree_root() { workspace.tree_expanded.get() } else { row_expanded() }
+                                >
+                                    <Glyph icon=icondata::LuChevronRight class="text-[0.625rem]" />
+                                </span>
+                            </span>
+                        </Show>
+                    </span>
+                    <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" node_ref=badge_line data-session-badges>
+                        {move || badges(badge_line)}
+                    </span>
+                    // The time ends the second line, so the title has the
+                    // first to itself; the row's buttons cover it on hover.
                     <time
-                        class=move || format!("shrink-0 text-[0.6875rem] text-muted tabular-nums {}", if shown() { "invisible" } else { "" })
+                        class=move || format!("ml-auto shrink-0 pl-1 text-[0.6875rem] text-muted tabular-nums {}", if shown() { "invisible" } else { "" })
                         data-session-time
                         datetime=move || sort_time.get().to_string()
                         title=move || format!(
@@ -1677,48 +1723,6 @@ fn session_row(
                     >
                         {move || cookie_agent_client_state::format::short_relative_time(now.get(), sort_time.get())}
                     </time>
-                </span>
-                <span
-                    class=format!("w-full min-w-0 items-center gap-1.5 pl-[1.375rem] {NOTE}")
-                    class:flex=move || second_line.get() || tree_root() || row_tree()
-                    class:hidden=move || !(second_line.get() || tree_root() || row_tree())
-                >
-                    // The open session's row folds and unfolds its subagent
-                    // tree: its chevron, before the badges, turns with it.
-                    // With a subagent open, the row's click opens the root
-                    // again, so the chevron folds and unfolds on its own.
-                    // Another root's row opens its session on a click, so
-                    // only its chevron expands and collapses its tree.
-                    <Show when=move || tree_root() || row_tree()>
-                        // The chevron turns inside its touch target, which
-                        // stays where it is.
-                        <span
-                            class="hit-area relative inline-flex shrink-0 opacity-70 hover:opacity-100"
-                            class:hit-area-near=move || !tree_root()
-                            data-tree-chevron
-                            title="Switch between all subagents and the active tree"
-                            // Its own tap always: on a phone, the open
-                            // session's row goes back to it instead.
-                            on:click=move |event: ev::MouseEvent| {
-                                event.stop_propagation();
-                                if tree_root() {
-                                    workspace.toggle_tree();
-                                } else {
-                                    workspace.toggle_row_tree(session_id);
-                                }
-                            }
-                        >
-                            <span
-                                class="inline-flex transition-transform"
-                                class:rotate-90=move || if tree_root() { workspace.tree_expanded.get() } else { row_expanded() }
-                            >
-                                <Glyph icon=icondata::LuChevronRight class="text-[0.625rem]" />
-                            </span>
-                        </span>
-                    </Show>
-                    <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" node_ref=badge_line data-session-badges>
-                        {move || badges(badge_line)}
-                    </span>
                 </span>
             </button>
             // Shown while a mouse is over the row, or the keyboard is in

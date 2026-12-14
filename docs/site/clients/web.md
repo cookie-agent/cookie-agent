@@ -158,7 +158,10 @@ buttons.
   navigation: **New session**, then the views in two columns (on a phone,
   a grid of tiles), then the sessions by project (see [Sessions and chat](#sessions-and-chat)), and
   at its foot **Settings**, the connection, and the theme button. The view
-  shown is tinted and marked. The views:
+  shown is tinted and marked. On a desktop, drag its right edge to resize
+  it (or focus the edge and use the arrow keys, Home and End); double-click
+  it, or press Enter on it, to go back to the default width. The browser
+  remembers the width. The views:
   - **Agents**: the agent documents and their presets, listed beside the
     one open;
   - **Skills**: the skills sessions can use;
@@ -275,8 +278,9 @@ buttons.
   daemon older than client protocol 1.8 keeps no projects: its list has a
   filter by the session's directory (its first workspace) instead, named
   by its runtime, such as `labpc · ~/api`.
-  - **Rows.** Each session shows its title, the relative time used for
-    ordering, and where it runs as badges on the line below.
+  - **Rows.** Each session shows its title, then on the line below where
+    it runs as badges and the relative time used for ordering. Opening a
+    session, or making one, scrolls its row into view.
     A mark before each title says its state, each a shape of its own: an
     amber raised hand while an approval or a question waits for you in it
     or one of its subagents (`waiting for your approval`), even while its

@@ -75,12 +75,17 @@ pub fn badge_view(badge: SessionBadge) -> AnyView {
             <span class="min-w-[2ch] shrink truncate font-mono" data-badge="workspace">{path}</span>
         }
         .into_any(),
-        SessionBadge::Machine { name, platform } => {
+        SessionBadge::Machine {
+            name,
+            short,
+            platform,
+        } => {
             let icon = platform_icon(platform.as_deref());
+            // The short name shows; the whole one on hover.
             view! {
-                <span class=class data-badge="machine" data-hue=hue>
+                <span class=class data-badge="machine" data-hue=hue data-machine=name.clone() title=name>
                     <Glyph icon=icon class="shrink-0 text-[0.625rem]" />
-                    <span>{name}</span>
+                    <span>{short}</span>
                 </span>
             }
             .into_any()
@@ -138,7 +143,13 @@ pub fn fit(line: &web_sys::Element) {
     let mut left_out = Vec::new();
     for machine in machines.iter().rev() {
         machine.set_hidden(true);
-        left_out.insert(0, machine.text_content().unwrap_or_default());
+        left_out.insert(
+            0,
+            machine
+                .get_attribute("data-machine")
+                .or_else(|| machine.text_content())
+                .unwrap_or_default(),
+        );
         more.set_text_content(Some(&format!("+{}", left_out.len())));
         more.set_title(&left_out.join(", "));
         if fits() {

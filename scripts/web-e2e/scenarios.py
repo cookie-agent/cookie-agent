@@ -4607,7 +4607,7 @@ def runtime_cards(browser):
     browser.wait("the row's badges", lambda: badge_kinds(browser, row) == ["machine", "workspace"])
     shown_badges = badges(browser, row)
     assert shown_badges[0][1] == daemon_group, shown_badges
-    assert shown_badges[1][1] == "~/workspace", shown_badges
+    assert shown_badges[1][1] == "workspace", shown_badges
     MADE["one machine"] = open_session_id(browser)
     browser.shot("cards-session-places")
     print("a runtime at its workspace on one machine:", shown_badges)
@@ -4631,7 +4631,8 @@ def runtime_cards(browser):
     send(browser, "hello from elsewhere")
     browser.wait("the session", lambda: browser.text("#session-title") != "New session" and answers(browser) >= 1, timeout=60)
     browser.wait("its row", lambda: badge_kinds(browser, row) == ["machine", "workspace"])
-    assert badges(browser, row)[1][1] == "~/elsewhere", badges(browser, row)
+    # A workspace badge names its folder; the tooltip has the path.
+    assert badges(browser, row)[1][1] == "elsewhere", badges(browser, row)
     MADE["one"] = open_session_id(browser)
 
     open_cards(browser)
@@ -5177,10 +5178,11 @@ def open_session_id(browser):
 
 
 def badges(browser, row):
-    """A session row's badges, as [kind, text] pairs."""
+    """A session row's badges, as [kind, text] pairs; a machine badge's
+    text is the machine's whole name, which the badge may shorten."""
     return browser.script(
         "return [...document.querySelectorAll(arguments[0] + ' [data-session-badges] [data-badge]')]"
-        ".filter((b) => !b.hidden).map((b) => [b.dataset.badge, b.textContent.trim()])",
+        ".filter((b) => !b.hidden).map((b) => [b.dataset.badge, b.dataset.machine || b.textContent.trim()])",
         row,
     )
 
@@ -5221,11 +5223,15 @@ def session_badges(browser):
     assert badge_kinds(browser, rows["none"]) == []
     assert badge_kinds(browser, rows["one"]) == ["machine", "workspace"]
     machine, _ = badges(browser, rows["one machine"])
-    # The time is on the title's line; the badges have the second to themselves.
+    # The title has the first line to itself; the time ends the badges'
+    # line (UX review #19).
     assert browser.script(
         "const r = document.querySelector(arguments[0]);"
-        "return r.querySelector('[data-session-time]').getBoundingClientRect().top"
-        "  < r.querySelector('[data-session-badges]').getBoundingClientRect().top",
+        "const time = r.querySelector('[data-session-time]').getBoundingClientRect();"
+        "const line = r.querySelector('[data-session-badges]').getBoundingClientRect();"
+        "const title = r.querySelector('[data-session-title]').getBoundingClientRect();"
+        "return Math.abs((time.top + time.bottom) / 2 - (line.top + line.bottom) / 2) < 4"
+        "  && time.left >= line.right - 1 && title.bottom <= line.top + 1",
         rows["one machine"],
     )
     # A runtime pinned to another machine is no longer on this one: a
@@ -5277,7 +5283,7 @@ def session_badges(browser):
     browser.script("document.querySelector('#sidebar').style.width = ''")
     print("a line too narrow for its machines shows only whole ones, then", more, "for", more_title)
     # One attachment shows its machine, now the studio, and its workspace.
-    browser.wait("alt on the studio", lambda: badges(browser, rows["one"]) == [["machine", "e2e-studio"], ["workspace", "~/elsewhere"]])
+    browser.wait("alt on the studio", lambda: badges(browser, rows["one"]) == [["machine", "e2e-studio"], ["workspace", "elsewhere"]])
     tooltip = browser.script(TOOLTIP, rows["two machines"])
     assert "e2e-studio · alt" in tooltip and "~/elsewhere" in tooltip, tooltip
     assert "%s · local · ~/workspace" % machine[1] in tooltip, tooltip

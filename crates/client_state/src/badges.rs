@@ -2,8 +2,9 @@
 //! (`docs/site/specs/projects.md` section 9), and the stable colour of a
 //! machine. Badges show machines, never runtime IDs, and the `global`
 //! attachment never counts. A session with no other attachment has no
-//! badge; one machine shows its badge and the workspaces, as `~/…`; several
-//! machines show each machine, in attachment order. A root's badges count
+//! badge; one machine shows its badge and the workspaces' folder names;
+//! several machines show each machine, in attachment order. A machine's
+//! badge shows its short name ([`short_machine_name`]). A root's badges count
 //! its own attachments followed by the ones its subagents brought
 //! (`SessionMeta::delegated_attachments`, client protocol 1.10.0;
 //! `docs/site/specs/runtime-delegation.md` section 5.3). The machine comes
@@ -53,14 +54,17 @@ pub fn hue_key(listing: Option<&RuntimesListResult>, runtime_id: &str) -> String
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SessionBadge {
     /// A machine, with the operating system its runtimes report; a runtime
-    /// of no known machine is one under its runtime ID.
+    /// of no known machine is one under its runtime ID. `short` is what the
+    /// badge says ([`short_machine_name`]); `name` names it in full, and
+    /// keys its hue.
     Machine {
         name: String,
+        short: String,
         platform: Option<String>,
     },
-    /// The workspaces on the one machine, as clients show paths (`~/…`),
-    /// comma-joined. From a daemon that lists no attachments, the session's
-    /// directory.
+    /// The folder names of the workspaces on the one machine (the last part
+    /// of each path; the row's tooltip has them whole), comma-joined. From a
+    /// daemon that lists no attachments, the session's directory's.
     Workspace(String),
 }
 
@@ -78,10 +82,67 @@ impl SessionBadge {
     #[must_use]
     pub fn label(&self) -> String {
         match self {
-            Self::Machine { name, .. } => name.clone(),
+            Self::Machine { short, .. } => short.clone(),
             Self::Workspace(path) => path.clone(),
         }
     }
+}
+
+/// The last part of `path`, as a session row names a workspace:
+/// `~/Documents/cookie_code` is `cookie_code`; `~` and `/` stay whole.
+#[must_use]
+pub fn folder_name(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return path;
+    }
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(trimmed)
+}
+
+/// The name a session row shows for `machine`: without the `<prefix>-` it
+/// shares with another machine `listing` knows, so `yunhao-labserver`
+/// beside `yunhao-labpc` reads `labserver`. A name no other machine shares
+/// a prefix with stays whole, and so does one whose short form another
+/// machine's name or short form already is.
+#[must_use]
+pub fn short_machine_name(listing: Option<&RuntimesListResult>, machine: &str) -> String {
+    let mut machines = vec![machine];
+    for name in listing
+        .into_iter()
+        .flat_map(|listing| &listing.runtimes)
+        .filter_map(|runtime| runtime.machine.as_ref())
+        .map(|name| name.as_str())
+    {
+        if !machines.contains(&name) {
+            machines.push(name);
+        }
+    }
+    let shortened = |name: &str| -> Option<String> {
+        let (prefix, rest) = name
+            .split_once('-')
+            .filter(|(prefix, rest)| !prefix.is_empty() && !rest.is_empty())?;
+        machines
+            .iter()
+            .any(|other| {
+                *other != name
+                    && other
+                        .split_once('-')
+                        .is_some_and(|(theirs, rest)| theirs == prefix && !rest.is_empty())
+            })
+            .then(|| rest.to_owned())
+    };
+    let Some(short) = shortened(machine) else {
+        return machine.to_owned();
+    };
+    let taken = machines.iter().any(|other| {
+        *other != machine
+            && (*other == short || shortened(other).as_deref() == Some(short.as_str()))
+    });
+    if taken { machine.to_owned() } else { short }
 }
 
 /// What `runtime.list` says of the runtime `runtime_id`.
@@ -207,10 +268,12 @@ impl Place {
         match self {
             Self::Machine(name) => SessionBadge::Machine {
                 platform: machine_platform(listing, name),
+                short: short_machine_name(listing, name),
                 name: name.clone(),
             },
             Self::Runtime(runtime_id) => SessionBadge::Machine {
                 name: runtime_id.to_string(),
+                short: runtime_id.to_string(),
                 platform: listing_of(listing, runtime_id)
                     .and_then(|runtime| runtime.platform.clone()),
             },
@@ -262,7 +325,9 @@ pub fn session_badges(
     listed: bool,
 ) -> Vec<SessionBadge> {
     if session.attachments.is_empty() && !listed {
-        return vec![SessionBadge::Workspace(homes.session_directory(session))];
+        return vec![SessionBadge::Workspace(
+            folder_name(&homes.session_directory(session)).to_owned(),
+        )];
     }
     placed_badges(&counted(session), listing, homes)
 }
@@ -298,7 +363,8 @@ fn placed_badges(
             let mut workspaces = Vec::<String>::new();
             for attachment in attachments {
                 if let Some(workspace) = attachment.workspace {
-                    let shown = homes.display(attachment.runtime_id, workspace);
+                    let shown =
+                        folder_name(&homes.display(attachment.runtime_id, workspace)).to_owned();
                     if !workspaces.contains(&shown) {
                         workspaces.push(shown);
                     }
@@ -479,7 +545,7 @@ mod tests {
             ("labpc", "coding", Some("/home/labpc/api")),
         ]);
         root.delegated_attachments = delegated.attachments;
-        assert_eq!(labels(&badges(&root)), ["lab", "~/api"]);
+        assert_eq!(labels(&badges(&root)), ["lab", "api"]);
         // Its own attachments come first, then the delegated ones.
         root.attachments
             .extend(session(&[("local", "coding", Some("/home/local/web"))]).attachments);
@@ -492,6 +558,63 @@ mod tests {
             true,
         );
         assert_eq!(tooltip, "desk · local · ~/web\nlab · labpc · ~/api");
+    }
+
+    #[test]
+    fn rows_name_a_workspace_by_its_folder() {
+        assert_eq!(
+            folder_name("~/Documents/Projects/cookie_code"),
+            "cookie_code"
+        );
+        assert_eq!(folder_name("/srv/x/"), "x");
+        assert_eq!(folder_name("C:\\work\\api"), "api");
+        assert_eq!(folder_name("~"), "~");
+        assert_eq!(folder_name("/"), "/");
+    }
+
+    #[test]
+    fn a_machine_drops_the_prefix_it_shares_with_another() {
+        let listing = |machines: &[&str]| {
+            let mut listing = listing();
+            listing.runtimes.truncate(1);
+            let template = listing.runtimes[0].clone();
+            listing.runtimes = machines
+                .iter()
+                .map(|machine| RuntimeListing {
+                    machine: Some(MachineName::new(*machine).unwrap()),
+                    ..template.clone()
+                })
+                .collect();
+            listing
+        };
+        let shared = listing(&[
+            "yunhao-labserver",
+            "yunhao-labpc",
+            "unicorn-login-04",
+            "alt",
+        ]);
+        assert_eq!(
+            short_machine_name(Some(&shared), "yunhao-labserver"),
+            "labserver"
+        );
+        assert_eq!(short_machine_name(Some(&shared), "yunhao-labpc"), "labpc");
+        // Alone with its prefix, or with no prefix: whole.
+        assert_eq!(
+            short_machine_name(Some(&shared), "unicorn-login-04"),
+            "unicorn-login-04"
+        );
+        assert_eq!(short_machine_name(Some(&shared), "alt"), "alt");
+        assert_eq!(
+            short_machine_name(None, "yunhao-labserver"),
+            "yunhao-labserver"
+        );
+        // A short form another machine already shows stays whole.
+        let clash = listing(&["a-x", "a-y", "b-x", "b-y", "y"]);
+        assert_eq!(short_machine_name(Some(&clash), "a-x"), "a-x");
+        assert_eq!(short_machine_name(Some(&clash), "a-y"), "a-y");
+        let named = listing(&["lab-pc", "lab-gpu", "pc"]);
+        assert_eq!(short_machine_name(Some(&named), "lab-pc"), "lab-pc");
+        assert_eq!(short_machine_name(Some(&named), "lab-gpu"), "gpu");
     }
 
     #[test]
@@ -517,7 +640,7 @@ mod tests {
         assert!(badges(&session(&[("global", "global", None)])).is_empty());
         assert!(badges(&session(&[])).is_empty());
         let listing = listing();
-        // A daemon that lists no attachments: the directory, absolute.
+        // A daemon that lists no attachments: the directory's folder.
         assert_eq!(
             session_badges(
                 &session(&[]),
@@ -525,7 +648,7 @@ mod tests {
                 &RuntimeHomes::default(),
                 false
             ),
-            [SessionBadge::Workspace("/home/local/old".into())]
+            [SessionBadge::Workspace("old".into())]
         );
     }
 
@@ -540,14 +663,15 @@ mod tests {
             [
                 SessionBadge::Machine {
                     name: "lab".into(),
+                    short: "lab".into(),
                     platform: Some("macos".into())
                 },
-                SessionBadge::Workspace("~/api".into()),
+                SessionBadge::Workspace("api".into()),
             ]
         );
         // No runtime ID shows, whatever its capabilities.
         let alt = session(&[("alt", "notes", Some("/srv/notes"))]);
-        assert_eq!(labels(&badges(&alt)), ["desk", "/srv/notes"]);
+        assert_eq!(labels(&badges(&alt)), ["desk", "notes"]);
     }
 
     #[test]
@@ -559,18 +683,19 @@ mod tests {
             ("local", "coding", Some("/home/local/docs")),
         ]);
         let shown = badges(&desk);
-        assert_eq!(labels(&shown), ["desk", "~/web, ~/api, ~/docs"]);
+        assert_eq!(labels(&shown), ["desk", "web, api, docs"]);
         assert_eq!(
             shown[0],
             SessionBadge::Machine {
                 name: "desk".into(),
+                short: "desk".into(),
                 platform: Some("linux".into())
             }
         );
         // Two workspaces of a runtime of no known machine: that runtime,
         // as a machine.
         let boxed = session(&[("box", "coding", Some("/a")), ("box", "coding", Some("/b"))]);
-        assert_eq!(labels(&badges(&boxed)), ["box", "/a, /b"]);
+        assert_eq!(labels(&badges(&boxed)), ["box", "a, b"]);
         assert!(matches!(badges(&boxed)[0], SessionBadge::Machine { .. }));
     }
 
@@ -595,7 +720,7 @@ mod tests {
         defaults.runtimes = vec![runtime("labpc", Some("coding"), Some("/home/labpc/api"))];
         assert_eq!(
             labels(&project_badges(Some(&defaults), Some(&listing), &homes)),
-            ["lab", "~/api"]
+            ["lab", "api"]
         );
         // Several machines show each machine.
         defaults.runtimes = vec![
@@ -626,6 +751,7 @@ mod tests {
             shown[0],
             SessionBadge::Machine {
                 name: "lab".into(),
+                short: "lab".into(),
                 platform: Some("macos".into())
             }
         );

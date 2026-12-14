@@ -246,7 +246,7 @@ fn settings_page(workspace: Workspace, connection: Connection) -> impl IntoView 
             // shows and hides it.
             <nav
                 aria-label="Settings sections"
-                class="flex w-full shrink-0 flex-col gap-px overflow-y-auto p-2 sm:w-56 sm:border-r sm:border-line lg:w-64 lg:bg-surface-2"
+                class="flex w-full shrink-0 flex-col gap-px overflow-y-auto p-2 sm:w-56 sm:border-r sm:border-line lg:w-(--sidebar-w) lg:bg-surface-2"
                 class:hidden=move || workspace.shown_section().is_some() && workspace.narrow.get()
                 class:lg:hidden=move || !workspace.sidebar_pinned.get()
                 data-settings-sections

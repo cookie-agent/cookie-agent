@@ -8,7 +8,7 @@
 //! A phone's has a tab bar at its foot (the UX review of 2026-12-12, #34):
 //! Chats, the sessions; Files; and More, the views' tiles and the foot.
 
-use leptos::prelude::*;
+use leptos::{ev, prelude::*};
 
 use super::{SessionList, shell::view_icon};
 use crate::{
@@ -85,6 +85,114 @@ fn nav_entry(workspace: Workspace, view: View) -> impl IntoView {
     }
 }
 
+/// The width the desktop sidebar was dragged to, kept in the browser and
+/// put on the page as `--sidebar-w`, which the sidebar and the Settings
+/// sections that take its place read.
+fn sidebar_width() -> RwSignal<i32> {
+    use crate::connect::{SIDEBAR_WIDTH_KEY, stored_sidebar_width};
+    let width = RwSignal::new(stored_sidebar_width(
+        crate::browser::load(SIDEBAR_WIDTH_KEY).as_deref(),
+    ));
+    Effect::new(move |_| {
+        let width = width.get();
+        if let Some(root) = document().document_element() {
+            use wasm_bindgen::JsCast as _;
+            if let Ok(root) = root.dyn_into::<web_sys::HtmlElement>() {
+                let _ = root
+                    .style()
+                    .set_property("--sidebar-w", &format!("{width}px"));
+            }
+        }
+    });
+    width
+}
+
+/// The handle on the desktop sidebar's right edge: a drag sets its width,
+/// the arrow keys move it 16 px (48 with Shift), Home and End go to the
+/// narrowest and widest, and a double click or Enter goes back to the
+/// default. The width is kept once the drag or key ends.
+fn resize_handle(width: RwSignal<i32>) -> impl IntoView {
+    use crate::connect::{
+        SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH_RANGE, sidebar_width,
+    };
+    let keep = move || crate::browser::store(SIDEBAR_WIDTH_KEY, &width.get_untracked().to_string());
+    // Where a drag started: the pointer's x and the width then.
+    let drag = StoredValue::new(None::<(f64, i32)>);
+    let dragging = RwSignal::new(false);
+    view! {
+        <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the sidebar"
+            aria-valuemin=SIDEBAR_WIDTH_RANGE.0
+            aria-valuemax=SIDEBAR_WIDTH_RANGE.1
+            aria-valuenow=move || width.get()
+            title="Drag to resize · double-click for the default width"
+            tabindex="0"
+            class="group/resize absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-col-resize touch-none select-none focus-visible:outline-none lg:block"
+            data-sidebar-resize
+            on:pointerdown=move |event: ev::PointerEvent| {
+                if event.button() != 0 {
+                    return;
+                }
+                event.prevent_default();
+                if let Some(target) = event
+                    .current_target()
+                    .and_then(|target| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(target).ok())
+                {
+                    let _ = target.set_pointer_capture(event.pointer_id());
+                }
+                drag.set_value(Some((f64::from(event.client_x()), width.get_untracked())));
+                dragging.set(true);
+            }
+            on:pointermove=move |event: ev::PointerEvent| {
+                if let Some((from, start)) = drag.get_value() {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let moved = (f64::from(event.client_x()) - from).round() as i32;
+                    width.set(sidebar_width(start + moved));
+                }
+            }
+            on:pointerup=move |_| {
+                if drag.get_value().is_some() {
+                    drag.set_value(None);
+                    dragging.set(false);
+                    keep();
+                }
+            }
+            on:pointercancel=move |_| {
+                drag.set_value(None);
+                dragging.set(false);
+                keep();
+            }
+            on:dblclick=move |_| {
+                width.set(SIDEBAR_WIDTH_DEFAULT);
+                keep();
+            }
+            on:keydown=move |event: ev::KeyboardEvent| {
+                let step = if event.shift_key() { 48 } else { 16 };
+                let next = match event.key().as_str() {
+                    "ArrowLeft" => width.get_untracked() - step,
+                    "ArrowRight" => width.get_untracked() + step,
+                    "Home" => SIDEBAR_WIDTH_RANGE.0,
+                    "End" => SIDEBAR_WIDTH_RANGE.1,
+                    "Enter" => SIDEBAR_WIDTH_DEFAULT,
+                    _ => return,
+                };
+                event.prevent_default();
+                width.set(sidebar_width(next));
+                keep();
+            }
+        >
+            // A hairline over the border while hovered, dragged, or
+            // focused from the keyboard.
+            <span
+                class="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-accent opacity-0 transition-opacity group-hover/resize:opacity-60 group-focus-visible/resize:opacity-100"
+                class:opacity-100=move || dragging.get()
+            ></span>
+        </div>
+    }
+}
+
 /// The sidebar: what [`WorkspaceView`](super::WorkspaceView) shows beside
 /// every view, or as the page below desktop widths.
 #[component]
@@ -109,6 +217,7 @@ pub fn Sidebar(
     let phone = move || workspace.narrow.get();
     let sessions_shown = move || !(phone() && more.get());
     let views_shown = move || !phone() || more.get();
+    let width = sidebar_width();
     let nav = WORKSPACE_VIEWS
         .into_iter()
         .map(|view| nav_entry(workspace, view))
@@ -116,10 +225,11 @@ pub fn Sidebar(
     view! {
         <aside
             id="sidebar"
-            class="z-10 w-64 shrink-0 flex-col border-r border-line bg-surface-2"
+            class="z-10 shrink-0 flex-col border-r border-line bg-surface-2 lg:w-(--sidebar-w)"
             class:hidden=move || !paged()
             class:flex=paged
             class:absolute=paged
+            class:relative=move || !paged()
             class:inset-0=paged
             class:w-full=paged
             // Settings takes the sidebar's place on a desktop
@@ -181,6 +291,9 @@ pub fn Sidebar(
             </div>
             <Show when=phone>
                 {phone_tabs(workspace, more)}
+            </Show>
+            <Show when=move || !paged()>
+                {resize_handle(width)}
             </Show>
         </aside>
     }

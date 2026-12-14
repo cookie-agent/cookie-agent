@@ -22,6 +22,29 @@ pub fn sidebar_shown(stored: Option<&str>) -> bool {
     stored != Some("hidden")
 }
 
+/// The `localStorage` key of the desktop sidebar's width, in CSS pixels,
+/// as the user dragged it.
+pub const SIDEBAR_WIDTH_KEY: &str = "cookie.sidebar_width";
+
+/// The desktop sidebar's width before the user drags it, in CSS pixels.
+pub const SIDEBAR_WIDTH_DEFAULT: i32 = 288;
+
+/// The narrowest and widest the sidebar can be dragged, in CSS pixels.
+pub const SIDEBAR_WIDTH_RANGE: (i32, i32) = (224, 480);
+
+/// The sidebar width `width` asks for, kept in [`SIDEBAR_WIDTH_RANGE`].
+pub fn sidebar_width(width: i32) -> i32 {
+    width.clamp(SIDEBAR_WIDTH_RANGE.0, SIDEBAR_WIDTH_RANGE.1)
+}
+
+/// The sidebar width a stored value names, kept in range; a missing or
+/// malformed one is the default.
+pub fn stored_sidebar_width(stored: Option<&str>) -> i32 {
+    stored
+        .and_then(|stored| stored.trim().parse::<i32>().ok())
+        .map_or(SIDEBAR_WIDTH_DEFAULT, sidebar_width)
+}
+
 /// The `localStorage` key of the lowest diagnostic level the transcript
 /// shows (`/events`).
 pub const EVENT_LEVEL_KEY: &str = "cookie.event_level";
@@ -173,6 +196,28 @@ pub fn refused_before_handshake_hint() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stored_sidebar_width_stays_in_its_range() {
+        let (narrowest, widest) = SIDEBAR_WIDTH_RANGE;
+        assert_eq!(stored_sidebar_width(Some("300")), 300);
+        assert_eq!(
+            stored_sidebar_width(Some(&narrowest.to_string())),
+            narrowest
+        );
+        assert_eq!(
+            stored_sidebar_width(Some(&(narrowest - 1).to_string())),
+            narrowest
+        );
+        assert_eq!(stored_sidebar_width(Some(&widest.to_string())), widest);
+        assert_eq!(
+            stored_sidebar_width(Some(&(widest + 1).to_string())),
+            widest
+        );
+        assert_eq!(stored_sidebar_width(Some("-5")), narrowest);
+        assert_eq!(stored_sidebar_width(Some("wide")), SIDEBAR_WIDTH_DEFAULT);
+        assert_eq!(stored_sidebar_width(None), SIDEBAR_WIDTH_DEFAULT);
+    }
 
     #[test]
     fn the_daemon_url_follows_the_page_scheme_host_and_directory() {
