@@ -478,6 +478,159 @@ async fn background_delegation_rejects_when_four_x_queue_is_full() {
     fixture.engine.shutdown().await;
 }
 
+/// A background completion that drains the queue into a child busy with
+/// another run waits for that run to end instead of retrying every 100 ms:
+/// one such loop logged ten lines a second for 37 minutes.
+#[tokio::test]
+async fn a_queued_child_busy_with_another_run_does_not_spin_the_completion() {
+    let (endpoint, server) = scripted_full_delegation_queue_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("busy queue parent");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent.session_id,
+                client_run_id: ClientRunId::new("busy-queued-child").expect("run ID"),
+                selection: selection.clone(),
+                content: "fill the background delegation queue".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("accepted busy queue parent run");
+    let projection = await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "busy queue parent completion",
+        |projection| projection.status == SessionStatus::Completed,
+    )
+    .await;
+    let events = projection.log.events();
+    let started = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::DelegationProgressed {
+                invocation_id,
+                stage:
+                    cookie_agent_protocol::Open::Known(
+                        cookie_agent_protocol::DelegationStage::Started { child_session_id },
+                    ),
+            } => Some((*invocation_id, *child_session_id)),
+            _ => None,
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    let first_queued = events
+        .iter()
+        .filter(|event| is_queued(&event.payload))
+        .find_map(|event| match &event.payload {
+            EventPayload::DelegationProgressed { invocation_id, .. } => {
+                started.get(invocation_id).copied()
+            }
+            _ => None,
+        })
+        .expect("a queued child");
+
+    // Someone talks to the queued child directly: it runs before its
+    // delegated task could start.
+    let direct = fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: first_queued,
+                client_run_id: ClientRunId::new("direct-to-queued-child").expect("run ID"),
+                selection,
+                content: "a direct message to the queued child".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("direct run on the queued child");
+
+    let running_id = fixture
+        .engine
+        .children(parent.session_id)
+        .expect("children")
+        .into_iter()
+        .find(|child| child.status == SessionStatus::Running && child.session_id != first_queued)
+        .expect("running child")
+        .session_id;
+    fixture
+        .engine
+        .stop_subagent(parent.session_id, running_id, Some("free one slot".into()))
+        .await
+        .expect("cancel running child");
+
+    // The freed slot's completion now drains into the busy child. Give a
+    // fixed retry loop time to show itself.
+    let retries = || {
+        fixture
+            .engine
+            .inner
+            .test_hooks
+            .background_completion_retries
+            .load(Ordering::Acquire)
+    };
+    tokio::time::timeout(test_timeout(EVENT_WATCHDOG_SECONDS), async {
+        while retries() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the drain reached the busy child");
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(
+        retries() <= 2,
+        "the completion retried {} times while the child was busy",
+        retries()
+    );
+    let queued_entry_started = || {
+        fixture
+            .engine
+            .inner
+            .delegation_events
+            .entries()
+            .iter()
+            .find(|entry| entry.reservation.child_session_id == first_queued)
+            .is_some_and(|entry| entry.child_run_id.is_some())
+    };
+    assert!(!queued_entry_started());
+
+    // The direct run ends: the queued task starts without waiting out a
+    // backoff.
+    fixture
+        .engine
+        .cancel_run(
+            direct.run_id,
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("cancel the direct run");
+    let ended = std::time::Instant::now();
+    await_session_change(&fixture.engine, first_queued, "queued task started", || {
+        queued_entry_started().then_some(())
+    })
+    .await;
+    assert!(
+        ended.elapsed() < std::time::Duration::from_secs(4),
+        "the queued task started {:?} after the busy run ended",
+        ended.elapsed()
+    );
+    server.abort();
+    fixture.engine.shutdown().await;
+}
+
 fn is_queued(payload: &EventPayload) -> bool {
     matches!(
         payload,

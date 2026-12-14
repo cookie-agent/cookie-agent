@@ -193,6 +193,8 @@ pub(crate) struct TestHooks {
     pub(crate) publication_failure: AtomicBool,
     pub(crate) delegate_start_failures: AtomicU64,
     pub(crate) delegate_start_failure_observed: tokio::sync::Notify,
+    /// Counts retries of background delegate completions.
+    pub(crate) background_completion_retries: AtomicU64,
     pub(crate) delegate_terminal_append_failures: AtomicU64,
     pub(crate) run_setup_append_failures: AtomicU64,
     pub(crate) resume_monitor_failures: AtomicU64,

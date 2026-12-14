@@ -84,6 +84,19 @@ pub(crate) struct DelegationRuntimeState {
 /// [`Engine::subagent_changed`].
 const SUBAGENT_WAIT_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The longest pause between retries of a background delegate's completion
+/// that failed for a reason no session change will clear.
+const BACKGROUND_COMPLETION_RETRY_CAP: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The pauses between retries of a background delegate's completion: from
+/// 100 ms, doubling up to [`BACKGROUND_COMPLETION_RETRY_CAP`].
+fn background_completion_backoff() -> cookie_agent_identity::Backoff {
+    cookie_agent_identity::Backoff::new(
+        std::time::Duration::from_millis(100),
+        BACKGROUND_COMPLETION_RETRY_CAP,
+    )
+}
+
 /// Waits for `changes` to signal, or [`SUBAGENT_WAIT_RECHECK`] at most.
 pub(super) async fn subagent_changed_or_recheck(changes: &mut tokio::sync::watch::Receiver<()>) {
     if let Ok(Err(_)) = tokio::time::timeout(SUBAGENT_WAIT_RECHECK, changes.changed()).await {
@@ -1933,27 +1946,72 @@ impl Engine {
 
     /// Retries finishing a background delegate until it succeeds or the
     /// engine starts shutting down.
+    ///
+    /// A completion that fails because a session it must start is still
+    /// running (a queued delegate whose child is busy with another run)
+    /// waits for that session's next run change instead of polling; any
+    /// other failure backs off exponentially up to
+    /// [`BACKGROUND_COMPLETION_RETRY_CAP`]. Each distinct failure is logged
+    /// once, not once per attempt: a 100 ms fixed retry once logged ten lines
+    /// a second for 37 minutes while a queued child finished another run.
     async fn finish_background_until_done(
         &self,
         child_session_id: SessionId,
         invocation_id: InvocationId,
     ) {
-        let mut pauses =
-            cookie_agent_identity::Backoff::fixed(std::time::Duration::from_millis(100)).delays();
-        while let Err(error) = self
-            .finish_background_delegate(child_session_id, invocation_id)
-            .await
-        {
+        let mut pauses = background_completion_backoff().delays();
+        let mut retries = 0_u64;
+        let mut last_logged: Option<String> = None;
+        loop {
+            let error = match self
+                .finish_background_delegate(child_session_id, invocation_id)
+                .await
+            {
+                Ok(()) => break,
+                Err(error) => error,
+            };
             if self
                 .inner
                 .delegation
                 .admission_tasks_closing
                 .load(Ordering::Acquire)
             {
-                break;
+                return;
             }
-            eprintln!("background delegate completion retrying: {error}");
+            retries += 1;
+            #[cfg(test)]
+            self.inner
+                .test_hooks
+                .background_completion_retries
+                .fetch_add(1, Ordering::AcqRel);
+            let message = error.to_string();
+            if last_logged.as_deref() != Some(message.as_str()) {
+                eprintln!(
+                    "background delegate completion of {child_session_id} retrying: {message}"
+                );
+                last_logged = Some(message);
+            }
+            if let EngineError::SessionRunning(busy) = error {
+                // Subscribe before reading the status so a run ending in
+                // between still wakes the wait.
+                let mut changes = self.watch_subagent(busy);
+                let running = self
+                    .inner
+                    .store
+                    .get(busy)
+                    .is_ok_and(|session| session.status == SessionStatus::Running);
+                if running {
+                    subagent_changed_or_recheck(&mut changes).await;
+                    pauses.reset();
+                    continue;
+                }
+            }
             tokio::time::sleep(pauses.next_delay()).await;
+        }
+        if last_logged.is_some() {
+            eprintln!(
+                "background delegate completion of {child_session_id} went through after {retries} retries"
+            );
         }
     }
 
