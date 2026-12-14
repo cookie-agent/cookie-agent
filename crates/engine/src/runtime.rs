@@ -81,6 +81,7 @@ mod helpers;
 mod internal_agents;
 mod loop_guard;
 mod mcp_wanted;
+mod memory_watch;
 mod model_diagnostics;
 mod model_loop;
 mod output_capture;

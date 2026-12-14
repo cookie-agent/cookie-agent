@@ -24,6 +24,7 @@ impl Engine {
         let task = runtime.spawn(async move {
             let mut passes = 0_u32;
             let mut freed = crate::heap::FreedMemory::default();
+            let mut memory = crate::runtime::memory_watch::MemoryWatch::default();
             loop {
                 tokio::time::sleep(JANITOR_INTERVAL).await;
                 passes += 1;
@@ -36,6 +37,8 @@ impl Engine {
                     break;
                 };
                 let engine = Engine { inner };
+                // Before oomd would kill the whole unit, say so.
+                memory.check(&engine.inner.status);
                 if engine
                     .inner
                     .delegation
