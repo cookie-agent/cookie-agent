@@ -568,8 +568,19 @@ fn approval_body(
     width: u16,
     theme: &Theme,
     highlighter: &dyn crate::markdown::Highlighter,
+    compact: bool,
 ) -> (Vec<ApprovalPreviewRow>, usize) {
     let mut rows = Vec::new();
+    // The compact profile drops the blank rows between the parts, so the
+    // request's context stays in view above the panel.
+    let gap = |rows: &mut Vec<ApprovalPreviewRow>| {
+        if !compact {
+            rows.push(ApprovalPreviewRow {
+                line: Line::default(),
+                band: None,
+            });
+        }
+    };
     let first_action = &approval.resources[0].capability;
     let title = tool.map_or_else(
         || crate::ui::management::action_label(first_action).to_owned(),
@@ -601,10 +612,7 @@ fn approval_body(
         hero.push(Span::styled(argument, theme.user()));
     }
     rows.extend(plain_rows(wrapped_line(Line::from(hero), width)));
-    rows.push(ApprovalPreviewRow {
-        line: Line::default(),
-        band: None,
-    });
+    gap(&mut rows);
 
     let preview = tool.and_then(|tool| approval_presentation_rows(tool, width, theme, highlighter));
     let show_resources = preview.is_none() || approval.resources.len() > 1;
@@ -640,10 +648,7 @@ fn approval_body(
             );
         }
     }
-    rows.push(ApprovalPreviewRow {
-        line: Line::default(),
-        band: None,
-    });
+    gap(&mut rows);
 
     rows.extend(plain_rows(labeled_rows(
         Span::styled("why", theme.muted()),
@@ -670,10 +675,7 @@ fn approval_body(
             width,
         )));
     }
-    rows.push(ApprovalPreviewRow {
-        line: Line::default(),
-        band: None,
-    });
+    gap(&mut rows);
 
     let details_row = rows.len();
     rows.push(ApprovalPreviewRow {
@@ -1340,6 +1342,8 @@ impl App {
             .call(tool)
             .cloned()
         });
+        // A short screen drops the panel's blank rows.
+        let area_rows_compact = screen.height < crate::ui::COMPACT_HEIGHT;
         let theme = &self.theme;
         let text_width = screen.width.saturating_sub(4).max(1);
         let (rows, details_row) = approval_body(
@@ -1351,6 +1355,7 @@ impl App {
             text_width,
             theme,
             &*self.highlighter,
+            area_rows_compact,
         );
         // The note field is three rows under a one-row gap.
         let note_height = if self.approval_panel.note.is_some() {

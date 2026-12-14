@@ -23,6 +23,9 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) start_selected: usize,
     /// The redial's progress while the connection is down.
     pub(in crate::ui) reconnect: super::disconnect::ReconnectView,
+    /// Whether the last frame drew the compact profile
+    /// ([`crate::ui::compact`]).
+    pub(in crate::ui) compact: bool,
 }
 
 /// Per-frame targets of the UX review's additions.

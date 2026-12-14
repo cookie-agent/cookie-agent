@@ -177,6 +177,7 @@ impl App {
         // their own panels over it instead of clearing to the terminal.
         frame.render_widget(Block::default().style(self.theme.surface()), frame.area());
         self.hit_map.clear();
+        self.ux.compact = crate::ui::compact(frame.area());
         // The draft chips say what the next message gives its model.
         self.follow_deliveries();
         // The composer takes one text row by default and grows with its
@@ -396,7 +397,14 @@ impl App {
             Modal::Files => self.render_files_panel(frame),
             Modal::Projects => self.render_project_picker(frame),
             Modal::Sessions => {
-                let area = centered(frame.area(), 72, 60);
+                // The compact profile gives the picker every row between
+                // the pane's header and the bar.
+                let screen = frame.area();
+                let area = if self.ux.compact && screen.height > 4 {
+                    Rect::new(screen.x, screen.y + 1, screen.width, screen.height - 2)
+                } else {
+                    centered(screen, 72, 60)
+                };
                 self.render_session_search(frame, area);
                 self.render_session_rename(frame, area);
             }
@@ -733,10 +741,11 @@ impl App {
         } else {
             cwd
         };
-        // Where the daemon runs leads: its address, or `standalone`.
+        // Where the daemon runs leads: its address, or `standalone`; the
+        // compact profile leaves the address out.
         let cwd = match &self.connection_label {
-            Some(connection) => format!("{connection} · {cwd}"),
-            None => cwd,
+            Some(connection) if !self.ux.compact => format!("{connection} · {cwd}"),
+            _ => cwd,
         };
 
         let state = self
@@ -804,6 +813,8 @@ impl App {
         // While something runs, the bar says how to stop it.
         let hint = if self.run_stoppable() {
             "esc esc to stop"
+        } else if self.ux.compact {
+            "^P commands"
         } else {
             "ctrl+p commands"
         };
@@ -1733,17 +1744,48 @@ impl App {
             );
             match row {
                 SessionSearchRow::Header { group, day } => {
+                    let heading = if self.ux.compact {
+                        crate::ui::pickers::group_heading(*group).to_owned()
+                    } else {
+                        day.heading(*group)
+                    };
                     frame.render_widget(
                         Paragraph::new(format!(
                             "  {}",
-                            truncate_with_ellipsis(
-                                &day.heading(*group),
-                                inner.width.saturating_sub(2).into(),
-                            )
+                            truncate_with_ellipsis(&heading, inner.width.saturating_sub(2).into(),)
                         ))
                         .style(self.theme.muted()),
                         row_area,
                     );
+                }
+                SessionSearchRow::Session {
+                    label,
+                    interrupted,
+                    compact,
+                    ..
+                } if self.ux.compact => {
+                    let is_selected = selectable_index == selected;
+                    let line = self.compact_session_row(
+                        label,
+                        interrupted.clone(),
+                        compact,
+                        is_selected,
+                        usize::from(inner.width),
+                    );
+                    let paragraph = Paragraph::new(line);
+                    frame.render_widget(
+                        if is_selected {
+                            paragraph.style(self.theme.selected())
+                        } else {
+                            paragraph
+                        },
+                        row_area,
+                    );
+                    self.hit_map.picker_rows.push(PickerRowHit {
+                        rect: row_area,
+                        index: selectable_index,
+                    });
+                    selectable_index += 1;
                 }
                 SessionSearchRow::Session {
                     label, interrupted, ..

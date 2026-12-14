@@ -2532,8 +2532,14 @@ impl App {
         };
         let mut right = Vec::new();
         if !self.conversation_scroll.following {
+            // The compact profile keeps the title in view with the short
+            // form.
             right.push(Span::styled(
-                "↑ scrolled · ctrl+end: bottom",
+                if self.ux.compact {
+                    "↑ ^End"
+                } else {
+                    "↑ scrolled · ctrl+end: bottom"
+                },
                 self.theme.warning(),
             ));
             right.push(Span::raw("   "));

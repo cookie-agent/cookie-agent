@@ -815,7 +815,7 @@ async fn bottom_bar_permission_mode_is_shared_by_tree_and_child_click_updates_ro
         .insert(root, cookie_agent_protocol::PermissionMode::Ask);
     requests.lock().expect("requests lock").clear();
 
-    let child_row = rendered_row(&mut app, 80, 24, 23);
+    let child_row = rendered_row(&mut app, 120, 24, 23);
     // Without token data the bar shows no placeholder segment — just
     // the mode and the commands hint.
     assert!(child_row.contains("ask    ctrl+p commands"));

@@ -1744,6 +1744,7 @@ async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
                     session_id,
                     label,
                     interrupted,
+                    ..
                 } if *session_id == meta.session_id => Some((label.clone(), interrupted.clone())),
                 _ => None,
             })

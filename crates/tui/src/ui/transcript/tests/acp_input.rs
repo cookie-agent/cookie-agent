@@ -281,7 +281,8 @@ async fn the_agents_model_and_effort_pickers_show_each_values_id() {
     // A narrow picker truncates the ID first, with an ellipsis.
     app.modal = Modal::None;
     app.open_selection_modal(Modal::Models);
-    let rows = picker_rows(&mut app, 44, 30);
+    // Below 100 columns the picker takes the full width.
+    let rows = picker_rows(&mut app, 24, 30);
     assert!(rows[0].0.contains("sonnet! (current) s"), "{rows:?}");
     assert!(rows[0].0.ends_with('…'), "{rows:?}");
 }

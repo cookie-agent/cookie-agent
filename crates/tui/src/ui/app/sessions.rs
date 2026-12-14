@@ -507,7 +507,9 @@ impl App {
     pub(super) fn refresh_session_search_rows_cache(&mut self) {
         let now = jiff::Timestamp::now();
         let query = self.session_search.query();
+        let compact = self.ux.compact;
         if self.session_search_rows_cache.query == query
+            && self.session_search_rows_cache.compact == compact
             && self.session_search_rows_cache.sessions_revision == self.sessions_revision
             && self.session_search_rows_cache.sessions_len == self.sessions.len()
             && self
@@ -525,7 +527,7 @@ impl App {
             .and_then(|tomorrow| tomorrow.to_zoned(time_zone.clone()))
             .map(|tomorrow| tomorrow.timestamp())
             .ok();
-        let rows = session_search_rows(
+        let mut rows = session_search_rows(
             self.picker_sessions()
                 .filter(|session| self.session_passes_project_filter(session)),
             self.held_unread(),
@@ -535,12 +537,21 @@ impl App {
             self.session_scope_all.then_some(&self.runtime_homes),
             &self.projects,
         );
+        // The compact profile heads each group once: the day is a column.
+        if compact {
+            let mut group = None;
+            rows.retain(|row| match row {
+                SessionSearchRow::Header { group: next, .. } => group.replace(*next) != Some(*next),
+                SessionSearchRow::Session { .. } => true,
+            });
+        }
         let ids = rows
             .iter()
             .filter_map(SessionSearchRow::session_id)
             .collect();
         self.session_search_rows_cache = SessionSearchRowsCache {
             query: query.to_owned(),
+            compact,
             sessions_revision: self.sessions_revision,
             sessions_len: self.sessions.len(),
             day_ends,

@@ -155,6 +155,16 @@ that redials at once instead of waiting out the delay. The conversation under
 it is dimmed, since it may be out of date; the bar says *disconnected*, and
 why the last try failed stays in the composer's border until it is back.
 
+Below 100 columns the TUI draws a compact profile. Overlays take the full
+width, and the session picker takes every row between the pane's header and
+the bar: each group (Pinned, Attention, History) is headed once, with the
+agent and the day in columns at the right, and its actions shrink to their
+keys (`^R rename`, `^D delete`, `^K read`, `^T pin`, `^A this dir`,
+`^P project`). The bar leaves out the daemon's address and says
+`^P commands`; the pane's header keeps the session's title while scrolled
+up, with `↑ ^End` beside it. Below 30 rows the approval panel drops its
+blank rows, so the request's context stays in view.
+
 ## Keys
 
 `/keys` (also `help`), or `?` in an empty composer, opens the key reference:

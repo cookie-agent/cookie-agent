@@ -27,6 +27,19 @@ use ratatui::{
 /// never butts against the corner: `╭ Conversation ───╮`.
 pub(crate) const PANEL_TITLE_PAD: u16 = 1;
 
+/// Below this many columns the TUI draws its compact profile: overlays take
+/// the full width, the session picker every row and its actions shrink to
+/// their keys, the bar drops the daemon's address, and the pane's header
+/// keeps its title.
+pub(crate) const COMPACT_WIDTH: u16 = 100;
+/// Below this many rows the approval panel drops its blank rows.
+pub(crate) const COMPACT_HEIGHT: u16 = 30;
+
+/// Whether a screen of `area` draws the compact profile.
+pub(crate) fn compact(area: Rect) -> bool {
+    area.width < COMPACT_WIDTH
+}
+
 /// Every bordered panel, dialog, and button: rounded corners, echoing the
 /// transcript's `╭─` message gutters.
 pub(crate) fn panel_block<'a>() -> Block<'a> {

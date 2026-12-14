@@ -372,7 +372,8 @@ async fn global_out_of_chain_models_render_and_select_at_normal_and_narrow_width
 
     for (width, theme) in [
         (100, Theme::new(ThemeKind::Default, ColorLevel::TrueColor)),
-        (48, Theme::new(ThemeKind::Default, ColorLevel::None)),
+        // Below 100 columns the picker takes the full width.
+        (28, Theme::new(ThemeKind::Default, ColorLevel::None)),
     ] {
         app.theme = theme;
         app.modal = Modal::Models;
@@ -393,7 +394,8 @@ async fn global_out_of_chain_models_render_and_select_at_normal_and_narrow_width
             // trailing canonical key.
             assert!(
                 rows.iter()
-                    .any(|row| row.contains("Outside other/catalog") && row.contains('…'))
+                    .any(|row| row.contains("Outside other/catalog") && row.contains('…')),
+                "{rows:#?}"
             );
             assert!(
                 rows.iter()

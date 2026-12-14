@@ -13,6 +13,7 @@ mod agent_documents;
 mod attachments;
 mod background;
 mod clipboard;
+mod compact;
 mod composer;
 mod composer_drafts;
 pub(in crate::ui) mod config_panel;
@@ -881,6 +882,8 @@ pub(super) struct SessionCostRefresh {
 #[derive(Default)]
 struct SessionSearchRowsCache {
     query: String,
+    /// Whether the rows head each group once, for the compact profile.
+    compact: bool,
     sessions_revision: u64,
     sessions_len: usize,
     /// When the local day the rows were dated in ends: their day headers
@@ -3180,7 +3183,14 @@ pub(super) fn compact_width(area: Rect) -> bool {
     area.width < COMPACT_WIDTH
 }
 
+/// An overlay `width` and `height` percent of `area`, in its middle; the
+/// full width of a narrow (compact) screen.
 fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let width = if area.width < crate::ui::COMPACT_WIDTH {
+        100
+    } else {
+        width
+    };
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([

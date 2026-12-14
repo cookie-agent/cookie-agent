@@ -302,8 +302,13 @@ impl App {
             SessionPickerAction::ShowOlder => self.session_window.has_older(),
             _ => true,
         });
+        let compact = self.ux.compact;
         for action in shown {
-            let label = action.label(self.session_scope_all, &project, marks);
+            let label = if compact {
+                action.compact_label(self.session_scope_all, marks)
+            } else {
+                action.label(self.session_scope_all, &project, marks)
+            };
             let width = u16::try_from(UnicodeWidthStr::width(label.as_str())).unwrap_or(u16::MAX);
             if x.saturating_add(width) <= row.right() {
                 self.hit_map
@@ -315,7 +320,11 @@ impl App {
             x = x.saturating_add(width + 1);
         }
         spans.push(Span::styled(
-            "enter open · esc close",
+            if compact {
+                "⏎ open · esc"
+            } else {
+                "enter open · esc close"
+            },
             self.theme.internal(),
         ));
         frame.render_widget(Paragraph::new(Line::from(spans)), row);

@@ -432,3 +432,44 @@ async fn ctrl_o_adds_older_sessions_while_the_daemon_has_any() {
     app.refresh_session_list().await;
     assert_eq!(requests(&recorded, "session.list").last(), Some(&json!({})));
 }
+
+/// Below 100 columns the picker takes the full width and every row between
+/// the header and the bar, heads each group once with the day in a column,
+/// and its actions shrink to their keys, so every one of them fits.
+#[tokio::test]
+async fn a_narrow_picker_is_compact() {
+    let (mut app, _viewed, other, _recorded) = picker_app().await;
+    // A day apart: the wide picker heads each day.
+    app.sessions
+        .iter_mut()
+        .find(|session| session.session_id == other)
+        .expect("other")
+        .last_activity = "2026-08-05T12:00:00Z".parse().expect("timestamp");
+    app.note_sessions_changed();
+    let headers = |app: &mut App| {
+        app.current_session_search_rows()
+            .iter()
+            .filter(|row| row.session_id().is_none())
+            .count()
+    };
+
+    let wide = frame_rows(&mut app, 120, 30);
+    let wide_picker = app.hit_map.picker.expect("picker");
+    let wide_actions = app.hit_map.session_picker_actions.len();
+    assert_eq!(headers(&mut app), 2, "{wide:#?}");
+    assert!(wide_picker.width < 120);
+
+    let narrow = frame_rows(&mut app, 80, 24);
+    let picker = app.hit_map.picker.expect("picker");
+    assert_eq!(picker.width, 80, "{narrow:#?}");
+    assert_eq!(headers(&mut app), 1, "{narrow:#?}");
+    // Every action has its button, where the wide labels would not fit.
+    assert!(
+        app.hit_map.session_picker_actions.len() >= wide_actions,
+        "{narrow:#?}"
+    );
+    assert!(app.hit_map.session_picker_actions.len() >= 6, "{narrow:#?}");
+    // Both sessions are listed, each with its row.
+    assert_eq!(app.hit_map.picker_rows.len(), 2);
+    assert!(narrow.iter().any(|row| row.contains("viewed session")));
+}

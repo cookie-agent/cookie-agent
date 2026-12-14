@@ -157,7 +157,22 @@ pub(crate) enum SessionSearchRow {
         /// Where `label` holds the mark of a session a daemon restart
         /// interrupted, which draws in its own colour.
         interrupted: Option<std::ops::Range<usize>>,
+        /// The compact profile's columns: where `label`'s marks and title
+        /// end, then the agent (and directory) and the day, each drawn in
+        /// a column of its own.
+        compact: Box<CompactSessionColumns>,
     },
+}
+
+/// A session row's columns in the compact profile.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CompactSessionColumns {
+    /// The end of the marks and title in the row's label.
+    pub(crate) title_end: usize,
+    /// Its agent, and its directory while every directory is listed.
+    pub(crate) details: String,
+    /// The day of its last activity.
+    pub(crate) day: SessionSearchDay,
 }
 
 impl SessionSearchRow {
@@ -177,18 +192,32 @@ pub(crate) enum SessionSearchDay {
 }
 
 impl SessionSearchDay {
+    /// The day as the compact profile's date column says it.
+    pub(crate) fn short(self) -> String {
+        match self {
+            Self::Today => "Today".to_owned(),
+            Self::Yesterday => "Yest.".to_owned(),
+            Self::Date(date) => date.strftime("%b %-d").to_string(),
+        }
+    }
+
     pub(crate) fn heading(self, group: SessionSortGroup) -> String {
-        let group = match group {
-            SessionSortGroup::Pinned => "Pinned",
-            SessionSortGroup::Attention => "Attention",
-            SessionSortGroup::History => "History",
-        };
+        let group = group_heading(group);
         let day = match self {
             Self::Today => "Today".to_owned(),
             Self::Yesterday => "Yesterday".to_owned(),
             Self::Date(date) => date.strftime("%b %-d").to_string(),
         };
         format!("{group} · {day}")
+    }
+}
+
+/// A group's heading, which the compact profile shows alone.
+pub(crate) fn group_heading(group: SessionSortGroup) -> &'static str {
+    match group {
+        SessionSortGroup::Pinned => "Pinned",
+        SessionSortGroup::Attention => "Attention",
+        SessionSortGroup::History => "History",
     }
 }
 
@@ -218,14 +247,14 @@ pub(crate) fn session_search_rows<'a>(
     let mut current_heading = None;
     for ((group, stamp), session) in sessions {
         let date = stamp.0.to_zoned(time_zone.clone()).date();
+        let day = if date == today {
+            SessionSearchDay::Today
+        } else if Some(date) == yesterday {
+            SessionSearchDay::Yesterday
+        } else {
+            SessionSearchDay::Date(date)
+        };
         if current_heading != Some((group, date)) {
-            let day = if date == today {
-                SessionSearchDay::Today
-            } else if Some(date) == yesterday {
-                SessionSearchDay::Yesterday
-            } else {
-                SessionSearchDay::Date(date)
-            };
             rows.push(SessionSearchRow::Header { group, day });
             current_heading = Some((group, date));
         }
@@ -288,14 +317,19 @@ pub(crate) fn session_search_rows<'a>(
                 let start = lead.len() + at;
                 start..start + crate::ui::app::INTERRUPTED_MARK.len()
             });
+        let agent = &session.creation_selection.agent;
         rows.push(SessionSearchRow::Session {
             session_id: session.session_id,
             label: format!(
-                "{lead}{marker}  ({project}{} · {}{subagents}{directory})",
-                session.creation_selection.agent,
+                "{lead}{marker}  ({project}{agent} · {}{subagents}{directory})",
                 short_id(session)
             ),
             interrupted,
+            compact: Box::new(CompactSessionColumns {
+                title_end: lead.len() + marker.len(),
+                details: format!("{project}{agent}{directory}"),
+                day,
+            }),
         });
     }
     rows
