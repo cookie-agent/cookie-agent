@@ -280,6 +280,7 @@ fn the_migration_moves_every_work_dir_tree_into_its_month() {
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
             build: Some(env!("CARGO_PKG_VERSION").to_owned()),
             pending: Vec::new(),
+            deferred: Vec::new(),
         })
     );
     let revisions = fs::read_to_string(sessions_dir.join(RUNTIME_REVISIONS_FILE))
@@ -996,6 +997,122 @@ fn a_format_one_store_converts_every_tree_once_at_startup() {
     );
     assert!(!held_dir.join(LEGACY_ARTIFACTS_DIR).exists());
     assert_eq!(listed_ids(&store.list_roots()), sorted(vec![free, held]));
+}
+
+/// Only the trees written lately convert before the store opens: an older
+/// one is left for the background (a start once converted every tree for
+/// 406 s before any session worked). Until then it reads whole, converted in
+/// memory; the background conversion then converts it on disk and takes it
+/// off `layout.json`.
+#[test]
+fn an_old_tree_converts_in_the_background_after_the_recent_ones() {
+    let temporary = private_tempdir();
+    let data = temporary.path().join("data");
+    let store = open_store(&data);
+    let recent = persist_test_session(&store);
+    let old = persist_test_session(&store);
+    drop(store);
+    let sessions_dir = sessions(&data);
+    for root in [recent, old] {
+        demote_to_format_one(&root_dir_in(&sessions_dir, root));
+    }
+    let old_log = root_dir_in(&sessions_dir, old).join(EVENTS_FILE);
+    let recent_log = root_dir_in(&sessions_dir, recent).join(EVENTS_FILE);
+    let ten_days_ago =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 24 * 60 * 60);
+    fs::File::options()
+        .write(true)
+        .open(&old_log)
+        .expect("the old log")
+        .set_modified(ten_days_ago)
+        .expect("age the old log");
+    fs::write(
+        sessions_dir.join(LAYOUT_MARKER_FILE),
+        r#"{"version": 3, "history_format": 1, "pending": []}"#,
+    )
+    .expect("a format-1 marker");
+
+    let store = open_store(&data);
+    assert_eq!(
+        first_line_format(&recent_log),
+        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+    );
+    assert_eq!(first_line_format(&old_log), 1, "left for the background");
+    assert!(store.pending_trees().is_empty(), "deferred is not pending");
+    let deferred = store.deferred_conversions();
+    assert_eq!(
+        deferred
+            .iter()
+            .map(|tree| tree.root_session_id)
+            .collect::<Vec<_>>(),
+        [old]
+    );
+    let layout = read_layout(&sessions_dir).expect("layout").expect("marker");
+    assert_eq!(layout.history_format, cookie_agent_protocol::HISTORY_FORMAT);
+    assert_eq!(layout.deferred, deferred);
+    store.get(old).expect("an unconverted tree reads");
+
+    let board = crate::status::StatusBoard::default();
+    store.start_deferred_conversion(&board);
+    let waited = std::time::Instant::now();
+    while !store.deferred_conversions().is_empty() {
+        assert!(
+            waited.elapsed() < std::time::Duration::from_secs(30),
+            "the background conversion finishes"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        first_line_format(&old_log),
+        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+    );
+    let layout = read_layout(&sessions_dir).expect("layout").expect("marker");
+    assert!(layout.deferred.is_empty());
+    assert_eq!(listed_ids(&store.list_roots()), sorted(vec![recent, old]));
+}
+
+/// A tree this process took for writing before the background reached it
+/// was converted as it was taken, and the background skips it.
+#[test]
+fn a_deferred_tree_taken_for_writing_converts_as_it_is_taken() {
+    let temporary = private_tempdir();
+    let data = temporary.path().join("data");
+    let store = open_store(&data);
+    let old = persist_test_session(&store);
+    drop(store);
+    let sessions_dir = sessions(&data);
+    demote_to_format_one(&root_dir_in(&sessions_dir, old));
+    let old_log = root_dir_in(&sessions_dir, old).join(EVENTS_FILE);
+    fs::File::options()
+        .write(true)
+        .open(&old_log)
+        .expect("the old log")
+        .set_modified(
+            std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 24 * 60 * 60),
+        )
+        .expect("age the old log");
+    fs::write(
+        sessions_dir.join(LAYOUT_MARKER_FILE),
+        r#"{"version": 3, "history_format": 1, "pending": []}"#,
+    )
+    .expect("a format-1 marker");
+
+    let store = open_store(&data);
+    assert_eq!(first_line_format(&old_log), 1);
+    store.open_for_write(old).expect("take the tree");
+    assert_eq!(
+        first_line_format(&old_log),
+        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+    );
+    store.start_deferred_conversion(&crate::status::StatusBoard::default());
+    let waited = std::time::Instant::now();
+    while !store.deferred_conversions().is_empty() {
+        assert!(waited.elapsed() < std::time::Duration::from_secs(30));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The tree is still this process's: an append goes through.
+    let attempt = super::start_test_attempt(&store, old);
+    super::append_test_in_run_record(&store, old, &attempt);
 }
 
 /// A conversion a crash cut short, its original still beside the converted

@@ -175,15 +175,22 @@ pub struct StoreLayout {
     /// The trees the migration could not move yet, retried at every start.
     #[serde(default)]
     pub pending: Vec<PendingTree>,
+    /// Trees in month folders still in an older history format, which the
+    /// start left for the background: they convert after the daemon is
+    /// ready, or when one of their sessions opens for writing first. Until
+    /// then a read converts them in memory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deferred: Vec<PendingTree>,
 }
 
 impl StoreLayout {
-    fn current(pending: Vec<PendingTree>) -> Self {
+    pub(super) fn current(pending: Vec<PendingTree>, deferred: Vec<PendingTree>) -> Self {
         Self {
             version: LAYOUT_VERSION,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
             build: Some(env!("CARGO_PKG_VERSION").to_owned()),
             pending,
+            deferred,
         }
     }
 
@@ -292,7 +299,7 @@ fn refuse_newer(sessions_dir: &Path, layout: &StoreLayout) -> Result<(), Session
 
 /// Writes `layout.json` durably: the file, then its directory. This is the
 /// migration's commit point.
-fn write_layout(sessions_dir: &Path, layout: &StoreLayout) -> Result<(), SessionError> {
+pub(super) fn write_layout(sessions_dir: &Path, layout: &StoreLayout) -> Result<(), SessionError> {
     let path = layout_path(sessions_dir);
     let bytes = serde_json::to_vec_pretty(layout).map_err(|source| SessionError::Json {
         path: path.clone(),
@@ -305,10 +312,89 @@ fn write_layout(sessions_dir: &Path, layout: &StoreLayout) -> Result<(), Session
     Ok(())
 }
 
-/// One root folder still in a v2 work-dir folder.
-struct OldTree {
-    root: SessionId,
-    dir: PathBuf,
+/// One root folder to migrate: still in a v2 work-dir folder, or in its
+/// month in an older history format.
+pub(super) struct OldTree {
+    pub(super) root: SessionId,
+    pub(super) dir: PathBuf,
+}
+
+/// A tree whose newest log changed this recently converts before the
+/// daemon is ready; an older one converts in the background
+/// (`docs/site/specs/daemon-startup.md`, deferred history conversion).
+const RECENT_TREE_WINDOW: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 60 * 60);
+
+/// Trees converted at once before the daemon is ready.
+const STARTUP_CONVERSION_THREADS: usize = 4;
+
+/// Whether `dir`'s tree was written within [`RECENT_TREE_WINDOW`] of `now`:
+/// its root log or any subagent log. A tree whose times do not read counts
+/// as recent, so it converts at once as before.
+fn recently_written(dir: &Path, now: std::time::SystemTime) -> bool {
+    let mut logs = vec![dir.join(EVENTS_FILE)];
+    logs.extend(
+        session_dir_ids(&dir.join(SUBAGENTS_DIR))
+            .into_iter()
+            .map(|child| {
+                dir.join(SUBAGENTS_DIR)
+                    .join(child.to_string())
+                    .join(EVENTS_FILE)
+            }),
+    );
+    let mut newest = None;
+    for log in logs {
+        match fs::metadata(&log).and_then(|metadata| metadata.modified()) {
+            Ok(modified) => newest = newest.max(Some(modified)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return true,
+        }
+    }
+    newest.is_none_or(|newest| {
+        now.duration_since(newest)
+            .is_ok_and(|age| age <= RECENT_TREE_WINDOW)
+            || now < newest
+    })
+}
+
+/// Converts `trees` in place on up to `threads` threads, reporting each
+/// one's start to `task`. The results are in `trees`' order.
+pub(super) fn convert_trees_in_place(
+    sessions_dir: &Path,
+    trees: &[OldTree],
+    threads: usize,
+    task: Option<&crate::status::StatusTask>,
+) -> Vec<Result<bool, String>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = Mutex::new(
+        std::iter::repeat_with(|| Ok(false))
+            .take(trees.len())
+            .collect::<Vec<_>>(),
+    );
+    std::thread::scope(|scope| {
+        for _ in 0..threads.clamp(1, trees.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(tree) = trees.get(index) else {
+                        break;
+                    };
+                    if let Some(task) = task {
+                        task.set_detail(tree_detail(sessions_dir, &tree.dir));
+                    }
+                    let result = convert_in_place(sessions_dir, tree);
+                    if let Some(task) = task {
+                        task.advance(1);
+                    }
+                    results
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())[index] = result;
+                }
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Every v2 work-dir folder under `sessions_dir`: a folder that is not a
@@ -381,9 +467,9 @@ fn migrate(
             .collect::<Vec<_>>()
     } else {
         existing
-            .map(|layout| layout.pending.as_slice())
-            .unwrap_or(&[])
-            .iter()
+            .map(|layout| layout.pending.iter().chain(&layout.deferred))
+            .into_iter()
+            .flatten()
             .filter(|tree| {
                 Path::new(&tree.path)
                     .components()
@@ -406,31 +492,49 @@ fn migrate(
         );
     }
     check_free_space(sessions_dir, trees.iter().chain(&in_months))?;
+    // Only the trees written lately convert before the daemon is ready, a
+    // few at a time; the rest convert in the background once it is
+    // (`SessionStore::start_deferred_conversion`), or when a session of
+    // theirs opens for writing first. A start once spent minutes on every
+    // tree the store ever had.
+    let now = std::time::SystemTime::now();
+    let (in_months, later): (Vec<_>, Vec<_>) = in_months
+        .into_iter()
+        .partition(|tree| recently_written(&tree.dir, now));
+    let deferred = later
+        .iter()
+        .map(|tree| PendingTree {
+            root_session_id: tree.root,
+            path: relative_tree_path(sessions_dir, tree),
+            error: "converted in the background".to_owned(),
+        })
+        .collect::<Vec<_>>();
     let mut pending = Vec::new();
     let converting = Instant::now();
     let mut converted = 0;
-    if !in_months.is_empty() {
+    if !in_months.is_empty() || !later.is_empty() {
         eprintln!(
-            "cookie-agent: converting {} session tree(s) to history format {format}",
-            in_months.len()
+            "cookie-agent: converting {} recent session tree(s) to history format {format}; \
+             {} older tree(s) convert in the background",
+            in_months.len(),
+            later.len()
         );
     }
     let converting_task = (!in_months.is_empty()).then(|| {
         let task = board.start(
-            format!("Converting sessions to history format {format}"),
+            format!("Converting recent sessions to history format {format}"),
             true,
         );
         task.set_total(in_months.len() as u64, "trees");
         task
     });
-    for tree in &in_months {
-        if let Some(task) = &converting_task {
-            task.set_detail(tree_detail(sessions_dir, &tree.dir));
-        }
-        let converted_one = convert_in_place(sessions_dir, tree);
-        if let Some(task) = &converting_task {
-            task.advance(1);
-        }
+    let results = convert_trees_in_place(
+        sessions_dir,
+        &in_months,
+        STARTUP_CONVERSION_THREADS,
+        converting_task.as_ref(),
+    );
+    for (tree, converted_one) in in_months.iter().zip(results) {
         match converted_one {
             Ok(true) => converted += 1,
             Ok(false) => {}
@@ -497,7 +601,7 @@ fn migrate(
         super::activity::append_migrated(sessions_dir, &entries)?;
     }
     merge_runtime_revisions(sessions_dir, &work_dirs)?;
-    let layout = StoreLayout::current(pending);
+    let layout = StoreLayout::current(pending, deferred);
     write_layout(sessions_dir, &layout)?;
     if !trees.is_empty() {
         eprintln!(
@@ -571,12 +675,7 @@ fn first_event_time(path: &Path) -> Option<Timestamp> {
 /// A tree a migration step failed for, which stays where it is until a
 /// later start retries it.
 fn pending_tree(sessions_dir: &Path, tree: &OldTree, error: String) -> PendingTree {
-    let path = tree
-        .dir
-        .strip_prefix(sessions_dir)
-        .unwrap_or(&tree.dir)
-        .to_string_lossy()
-        .into_owned();
+    let path = relative_tree_path(sessions_dir, tree);
     eprintln!(
         "cookie-agent: session tree {} stays in {path}: {error}",
         tree.root
@@ -588,11 +687,20 @@ fn pending_tree(sessions_dir: &Path, tree: &OldTree, error: String) -> PendingTr
     }
 }
 
+/// `tree`'s folder relative to `sessions/`.
+fn relative_tree_path(sessions_dir: &Path, tree: &OldTree) -> String {
+    tree.dir
+        .strip_prefix(sessions_dir)
+        .unwrap_or(&tree.dir)
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// One conversion step for a tree already in its month folder: takes the
 /// tree's lock, converts its logs to this build's history format, and backs
 /// up the originals. Returns whether anything changed; an error leaves the
 /// tree as it was.
-fn convert_in_place(sessions_dir: &Path, tree: &OldTree) -> Result<bool, String> {
+pub(super) fn convert_in_place(sessions_dir: &Path, tree: &OldTree) -> Result<bool, String> {
     let _lock = match try_acquire(&tree.dir) {
         Ok(SessionOwnership::Owned(lock)) => lock,
         Ok(SessionOwnership::Foreign) => {

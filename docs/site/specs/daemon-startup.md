@@ -2,7 +2,9 @@
 
 Status: **implemented** (2026-11-01), with the user's decisions in
 [section 9](#9-decisions); client protocol 1.65.0. Notes in
-[section 10](#10-implementation-notes).
+[section 10](#10-implementation-notes). Since 2026-12-13 only recently
+written trees convert to a new history format before the daemon is ready
+([section 10.1](#101-deferred-history-conversion-2026-12-13)).
 
 ## 1. Problem
 
@@ -364,3 +366,37 @@ protocols unchanged).
   the web scenario `daemon_starting`, which restarts the daemon while
   `COOKIE_AGENT_TEST_STARTUP_HOLD_FILE` exists.
 
+### 10.1 Deferred history conversion (2026-12-13)
+
+After the out-of-memory kill of 2026-12-12 the new build spent 406 s
+converting 286 session trees to history format 7 before `cookie daemon
+ready`, one tree at a time, idle October trees included; no session worked
+meanwhile (UX review 2026-12-12, finding 10; approved by the user
+2026-12-13 via the UX review).
+
+- **Recent trees first.** A start that finds trees in an older history
+  format converts, before it is ready, only those whose root or subagent
+  log changed in the last two days, four trees at a time
+  (`layout::convert_trees_in_place`); the task reads "Converting recent
+  sessions to history format N".
+- **The rest in the background.** The others are listed in `layout.json`
+  as `deferred` (an additive field; a build that does not know it ignores
+  it, and the trees still convert when opened) and are not `pending`: they
+  raise no diagnostic. Once the daemon is ready, `Engine::start_background_work`
+  (called by `DaemonListener::hand_over`) runs
+  `SessionStore::start_deferred_conversion`: newest tree first, two at a
+  time, on threads of their own, with a non-blocking task "Converting older
+  sessions to history format N" counting trees. `layout.json` drops
+  converted trees every 16 trees and at the end, so a restart picks up
+  where the last run stopped; a tree whose conversion fails stays listed for
+  the next start.
+- **Opening before the background gets there.** A read converts the log in
+  memory, as it always could. Taking a tree for writing converts it on
+  disk (`hold_tree`, as before). A per-tree gate (`conversion_gates`)
+  serializes the background's conversion of a tree with `hold_tree`, which
+  would otherwise find the tree's lock held by the conversion and take the
+  tree for another process's; the background skips a tree this process
+  already holds.
+- **Tests:** `an_old_tree_converts_in_the_background_after_the_recent_ones`
+  and `a_deferred_tree_taken_for_writing_converts_as_it_is_taken`
+  (`engine_store/src/session/tests/layout.rs`).

@@ -217,12 +217,13 @@ impl DaemonListener {
                 .transfer_listeners
                 .lock()
                 .expect("listener lock");
-            let _ = self.server.set(server);
+            let _ = self.server.set(Arc::clone(&server));
             if !self.shared.shutdown.is_cancelled() {
                 listeners.enable(&self.server);
             }
         }
         self.shared.board.ready();
+        server.engine.start_background_work();
     }
 
     /// Says startup failed with `reason`, then waits until every client
