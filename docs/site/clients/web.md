@@ -221,7 +221,13 @@ buttons.
   calls, the session's schedules and webhooks, and the diagnostics filter
   are the tabs of one sheet, the **session panel**, whose tabs carry the
   same counts as the badges. On a phone its tabs scroll sideways, the open
-  one in view.
+  one in view, and fade at the edge there is more to scroll to.
+  On a phone a sheet rises from the bottom with a grip at its top: drag the
+  grip (or the sheet's heading) down past about a third of the sheet, or
+  flick it down, to close it; let go sooner and it springs back. Drag it up,
+  or tap it, for the full height, and tap or drag down again to go back.
+  With the keyboard, Enter on the grip does the same and Escape closes the
+  sheet. A row's ⋮ menu and the project's emoji picker drag the same way.
   - **Schedules** lists the cron jobs that fire into the session, those an
     agent made in it that start sessions of their own, and the job that
     started it, each with when it fires, its next fire, who made it, its

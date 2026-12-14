@@ -590,6 +590,48 @@ impl TouchHold {
     }
 }
 
+/// Swallows the click the browser sends after a gesture the page already
+/// acted on (a sheet's grip, tapped or dragged): it lands where the
+/// pointer let go, on whatever moved under it since (the backdrop of a
+/// sheet that just shrank). The browser's clicks within `ms` ms.
+pub fn swallow_next_click(ms: u64) {
+    let Some(window) = window() else {
+        return;
+    };
+    // Only the browser's own click, never one a script sends.
+    let listener = Closure::<dyn Fn(web_sys::Event)>::new(move |event: web_sys::Event| {
+        if event.is_trusted() {
+            event.prevent_default();
+            event.stop_immediate_propagation();
+        }
+    });
+    let options = web_sys::AddEventListenerOptions::new();
+    options.set_capture(true);
+    if window
+        .add_event_listener_with_callback_and_add_event_listener_options(
+            "click",
+            listener.as_ref().unchecked_ref(),
+            &options,
+        )
+        .is_err()
+    {
+        return;
+    }
+    leptos::prelude::set_timeout(
+        move || {
+            if let Some(window) = self::window() {
+                let _ = window.remove_event_listener_with_callback_and_bool(
+                    "click",
+                    listener.as_ref().unchecked_ref(),
+                    true,
+                );
+            }
+            drop(listener);
+        },
+        std::time::Duration::from_millis(ms),
+    );
+}
+
 /// Marks the page as pressed, or not: while it is, nothing on the page can
 /// be selected (`html.pressing` in the style sheet). A phone otherwise
 /// selects the words under and around a finger held on a row, and extends

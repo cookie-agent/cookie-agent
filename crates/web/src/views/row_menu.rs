@@ -301,6 +301,7 @@ fn menu(
         <div
             class="fixed inset-0 z-50 compact:bg-scrim"
             data-row-menu-backdrop
+            data-drag-scrim
             on:click=move |_| close(false)
             // A wheel would scroll the list from under the menu.
             on:wheel=move |_| close(false)
@@ -312,9 +313,11 @@ fn menu(
             style=move || place.get()
             data-row-menu-list
             node_ref=list
+            data-drag-sheet
             on:keydown=on_keydown
         >
-            <span class="mx-auto mb-1 hidden h-1 w-10 rounded-full bg-line-2 compact:block" aria-hidden="true"></span>
+            // A phone's sheet drags down to close.
+            {super::grip::SheetDrag::new(Callback::new(move |()| close(false)), None).grip("-mt-2 hidden compact:flex", true)}
             <p class="hidden truncate px-3 pt-1 pb-2 text-sm font-bold compact:block" aria-hidden="true">{heading}</p>
             {items
                 .into_iter()

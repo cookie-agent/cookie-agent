@@ -60,6 +60,7 @@ mod files_manage;
 mod folder_picker;
 mod forwards;
 mod goal;
+mod grip;
 mod install;
 mod live;
 mod loader;
@@ -5497,8 +5498,13 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
             .get()
             .is_some_and(|panel| SESSION_TABS.iter().any(|(tab, _, _, _)| *tab == panel))
     };
-    // The project editor fills a phone's screen.
-    let tall = move || workspace.panel.get() == Some(Panel::Project);
+    // A phone's sheet goes to full height by its grip (and the project
+    // editor starts there), and back to its own on another sheet.
+    let full = RwSignal::new(false);
+    Effect::new(move |_| full.set(open_panel.get() == Some(Panel::Project)));
+    let tall = move || full.get();
+    let drag = grip::SheetDrag::new(Callback::new(move |()| workspace.close_panel()), Some(full));
+
     // A chip's picker opens at its chip on a wider window, as a menu over
     // the composer, instead of a sheet: where, as CSS (D7).
     let anchor = RwSignal::new(None::<String>);
@@ -5593,6 +5599,8 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
         anchor.set(at);
     });
     let anchored = move || anchor.with(Option::is_some);
+    // Only a phone's sheet, risen from the bottom, drags.
+    let drags = move || workspace.narrow.get_untracked() && !anchor.with_untracked(Option::is_some);
     let title = move || match workspace.panel.get() {
         _ if session_tab() => "Session",
         Some(Panel::Agents) => "Agent",
@@ -5652,6 +5660,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
             <div
                 class="scrim-in fixed inset-0 z-10 bg-scrim sm:bg-scrim/40"
                 class:sm:bg-transparent=anchored
+                data-drag-scrim
                 on:click=close
             ></div>
             // A phone's sheet rises from the bottom of what the keyboard
@@ -5670,6 +5679,7 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                     id="sheet"
                     role="dialog"
                     use:modal
+                    data-drag-sheet
                     aria-label=title
                     data-anchored=move || anchored().to_string()
                     style=move || anchor.get().unwrap_or_default()
@@ -5684,8 +5694,18 @@ fn Sheet(workspace: Workspace) -> impl IntoView {
                         }
                     }
                 >
-                    <div class="sticky top-0 z-10 flex flex-col border-b border-line bg-raised" class:border-b-0=anchored>
-                        <span class="mx-auto mt-1.5 h-1 w-10 rounded-full bg-line-2 sm:hidden" aria-hidden="true"></span>
+                    // Its heading drags the sheet as its grip does; its tabs
+                    // still scroll across.
+                    <div
+                        class="sticky top-0 z-10 flex touch-pan-x flex-col border-b border-line bg-raised sm:touch-auto"
+                        class:border-b-0=anchored
+                        on:pointerdown=move |event| if drags() { drag.down(&event) }
+                        on:pointermove=move |event| drag.moved(&event)
+                        on:pointerup=move |event| drag.up(&event)
+                        on:pointercancel=move |_| drag.cancel()
+                        on:lostpointercapture=move |event| drag.lost(&event)
+                    >
+                        {drag.grip("sm:hidden", false)}
                         <div class="flex items-center gap-2 py-1 pr-1 pl-4" class:pl-3=anchored class:py-0=anchored>
                             <h2 class=move || if anchored() { "shrink-0 text-xs font-semibold text-muted" } else { "shrink-0 text-[0.9375rem] font-semibold" }>{title}</h2>
                             // The session panel's heading has the session's ID.

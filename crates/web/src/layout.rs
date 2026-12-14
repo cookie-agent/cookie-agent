@@ -398,6 +398,50 @@ pub fn context_place(
     menu_place((y, y, right_edge), (width, viewport_height), height)
 }
 
+/// How far a finger may move and still tap a sheet's grip, in px.
+pub const GRIP_TAP_SLOP: f64 = 8.0;
+/// How long a tap on a sheet's grip may last, in ms.
+pub const GRIP_TAP_MS: f64 = 500.0;
+/// The speed of a flick on a sheet's grip, in px per ms.
+pub const GRIP_FLICK_SPEED: f64 = 0.6;
+/// How far a sheet's grip moves up, or a full sheet's down, to change its
+/// height, in px.
+pub const GRIP_STEP: f64 = 48.0;
+
+/// What a sheet does when the finger, mouse, or pen dragging its grip lets
+/// go.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GripRelease {
+    /// It closes.
+    Close,
+    /// It goes to full height (`true`) or back to its own (`false`).
+    Full(bool),
+    /// It springs back to where it was.
+    Back,
+}
+
+/// What a sheet `height` px tall does after its grip moved `dy` px down
+/// (negative: up) in `ms` ms. `full` is whether it is at full height, or
+/// `None` for a sheet that has no full height. Down past a third of the
+/// sheet, or a flick down, closes it; up, or a tap, goes to full height and
+/// back; anything less springs back.
+pub fn grip_release(dy: f64, ms: f64, height: f64, full: Option<bool>) -> GripRelease {
+    if dy.abs() < GRIP_TAP_SLOP && ms < GRIP_TAP_MS {
+        return full.map_or(GripRelease::Back, |full| GripRelease::Full(!full));
+    }
+    let speed = dy / ms.max(1.0);
+    if dy > height / 3.0 || (speed > GRIP_FLICK_SPEED && dy > 2.0 * GRIP_TAP_SLOP) {
+        return GripRelease::Close;
+    }
+    match full {
+        Some(false) if dy < -GRIP_STEP || (speed < -GRIP_FLICK_SPEED && dy < -2.0 * GRIP_TAP_SLOP) => {
+            GripRelease::Full(true)
+        }
+        Some(true) if dy > GRIP_STEP => GripRelease::Full(false),
+        _ => GripRelease::Back,
+    }
+}
+
 /// The `localStorage` key of the share of its row the side panel takes.
 pub const ASSET_PANEL_SHARE_KEY: &str = "cookie.asset_panel_share";
 
@@ -655,5 +699,34 @@ mod tests {
             menu_place((100.0, 144.0, 1300.0), (1280.0, 800.0), 60.0).right,
             0.0
         );
+    }
+
+    #[test]
+    fn a_grip_closes_past_a_third_or_on_a_flick_and_springs_back_short_of_it() {
+        // Slowly, 200 px over 2 s: a third of a 600 px sheet is 200 px.
+        assert_eq!(grip_release(201.0, 2000.0, 600.0, None), GripRelease::Close);
+        assert_eq!(grip_release(199.0, 2000.0, 600.0, None), GripRelease::Back);
+        // A flick: 60 px in 50 ms.
+        assert_eq!(grip_release(60.0, 50.0, 600.0, Some(false)), GripRelease::Close);
+        // Too short to be a flick, however fast.
+        assert_eq!(grip_release(10.0, 5.0, 600.0, Some(false)), GripRelease::Back);
+    }
+
+    #[test]
+    fn a_grip_tap_or_a_drag_up_changes_the_height_of_a_sheet_that_has_two() {
+        assert_eq!(grip_release(2.0, 100.0, 600.0, Some(false)), GripRelease::Full(true));
+        assert_eq!(grip_release(-2.0, 100.0, 600.0, Some(true)), GripRelease::Full(false));
+        // A held press is no tap.
+        assert_eq!(grip_release(2.0, 900.0, 600.0, Some(false)), GripRelease::Back);
+        // A sheet of one height ignores a tap and a drag up.
+        assert_eq!(grip_release(2.0, 100.0, 600.0, None), GripRelease::Back);
+        assert_eq!(grip_release(-200.0, 2000.0, 600.0, None), GripRelease::Back);
+        // Up a step, slowly, or a flick up.
+        assert_eq!(grip_release(-49.0, 2000.0, 600.0, Some(false)), GripRelease::Full(true));
+        assert_eq!(grip_release(-47.0, 2000.0, 600.0, Some(false)), GripRelease::Back);
+        assert_eq!(grip_release(-30.0, 20.0, 600.0, Some(false)), GripRelease::Full(true));
+        // A full sheet steps down before it closes.
+        assert_eq!(grip_release(49.0, 2000.0, 600.0, Some(true)), GripRelease::Full(false));
+        assert_eq!(grip_release(-200.0, 2000.0, 600.0, Some(true)), GripRelease::Back);
     }
 }

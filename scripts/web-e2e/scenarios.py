@@ -3202,6 +3202,81 @@ def touch_message_menu():
         phone.close()
 
 
+def grip_drag(browser, dy, ms, selector="#sheet [data-sheet-grip]"):
+    """A finger on `selector` moved `dy` px down (negative: up) over `ms`
+    ms and lifted; 0 px is a tap."""
+    steps = [
+        {"type": "pointerMove", "duration": 0, "origin": {ELEMENT: browser.find(selector)}, "x": 0, "y": 0},
+        {"type": "pointerDown", "button": 0},
+    ]
+    if dy:
+        steps.append({"type": "pointerMove", "duration": ms, "origin": "pointer", "x": 0, "y": dy})
+    steps.append({"type": "pointerUp", "button": 0})
+    perform(browser, [{
+        "type": "pointer", "id": "finger", "parameters": {"pointerType": "touch"}, "actions": steps,
+    }])
+
+
+SHEET_TOP = "const s = document.querySelector('#sheet'); return s ? Math.round(s.getBoundingClientRect().top) : -1"
+
+
+def sheet_grip():
+    """A phone sheet's grip drags: down a little springs back, a tap or a
+    drag up goes to full height and back, a flick or past a third closes;
+    the heading drags too, its tabs scroll."""
+    phone = Browser(touch=True)
+    try:
+        phone.go(LINK)
+        phone.wait("the connection", lambda: phone.text("#connected") != "")
+        phone.phone(390, 844)
+        phone.click("main [data-sidebar-toggle]")
+        phone.wait("the sessions", lambda: count(phone, "#sidebar nav[aria-label=Sessions] [data-session]") > 0)
+        phone.script("document.querySelector('#sidebar nav[aria-label=Sessions] [data-session]').click()")
+        phone.wait("a session", lambda: not shown(phone, "#sidebar"))
+
+        def open_sheet():
+            menu(phone, "runtime")
+            phone.wait("the sheet", lambda: count(phone, "#sheet [data-sheet-grip]") == 1)
+            sheet_at_rest(phone)
+            # Its runtimes fill in after it opens, which raises it.
+            settle(phone)
+            return phone.script(SHEET_TOP)
+
+        rest = open_sheet()
+        assert rest > 0, "the sheet starts at full height"
+        def at_rest():
+            return abs(phone.script(SHEET_TOP) - rest) <= 2
+        grip_drag(phone, 30, 1500)
+        phone.wait("the spring back", at_rest)
+        grip_drag(phone, 0, 0)
+        phone.wait("full height", lambda: phone.script(SHEET_TOP) == 0)
+        # The tap's click lands nowhere: the sheet back at its height is
+        # not closed by it.
+        grip_drag(phone, 0, 0)
+        phone.wait("its own height", at_rest)
+        # Up past a step (this sheet stands near the top of the screen).
+        grip_drag(phone, -min(55, rest + 8), 400)
+        phone.wait("full height again", lambda: phone.script(SHEET_TOP) == 0)
+        grip_drag(phone, 60, 600)
+        phone.wait("a step down", at_rest)
+        grip_drag(phone, 90, 60)
+        phone.wait("the flick closing it", lambda: count(phone, "#sheet") == 0)
+        open_sheet()
+        grip_drag(phone, 320, 1500, "#sheet h2")
+        phone.wait("the heading's drag closing it", lambda: count(phone, "#sheet") == 0)
+        # The keyboard: Enter on the grip changes the height.
+        open_sheet()
+        phone.script("document.querySelector('#sheet [data-sheet-grip]').focus()")
+        phone.script(
+            "document.querySelector('#sheet [data-sheet-grip]').dispatchEvent("
+            "new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))"
+        )
+        phone.wait("full height by the keyboard", lambda: phone.script(SHEET_TOP) == 0)
+        print("phone: the sheet's grip drags it down to close, up or by a tap to full height, and springs back")
+    finally:
+        phone.close()
+
+
 def sheet_at_rest(browser):
     """Waits for the open sheet to stop moving."""
     browser.wait(
@@ -9103,6 +9178,7 @@ SCENARIOS = [
     ("foreign_origin", foreign_origin, "chat", []),
     ("phone_layout", phone_layout, "chat", []),
     ("touch_message_menu", touch_message_menu, "chat", []),
+    ("sheet_grip", sheet_grip, "chat", []),
     ("projects_phone", projects_phone, "chat", []),
     ("phone_audit", audit, "chat", []),
     # Its daemon's agent keeps memory (test-web-page.sh).

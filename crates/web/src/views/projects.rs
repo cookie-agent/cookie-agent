@@ -1087,6 +1087,8 @@ fn agent_choices(workspace: Workspace, open: RwSignal<bool>) -> impl IntoView {
 fn EmojiPicker(workspace: Workspace, open: RwSignal<bool>) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let typed = RwSignal::new(String::new());
+    // A phone's picker dragged up to the screen's full height.
+    let full = RwSignal::new(false);
     // The emoji the pointer or the keyboard is on, named below the grid:
     // a native tooltip on each would pop up afresh as the pointer crosses
     // the grid, which lags.
@@ -1122,15 +1124,20 @@ fn EmojiPicker(workspace: Workspace, open: RwSignal<bool>) -> impl IntoView {
     };
     view! {
         // A phone's sheet covers the page below a dimmed backdrop.
-        <div class="fixed inset-0 z-30 bg-scrim sm:hidden" on:click=move |_| open.set(false)></div>
+        <div class="fixed inset-0 z-30 bg-scrim sm:hidden" data-drag-scrim on:click=move |_| open.set(false)></div>
         <div
             id="emoji-picker"
             role="dialog"
             use:popover
             aria-label="Choose an emoji"
-            class="fixed inset-x-0 bottom-0 z-40 flex max-h-[75dvh] flex-col gap-2 rounded-t-2xl border-t border-line bg-surface p-3 shadow-xl sm:static sm:z-auto sm:max-h-96 sm:rounded-lg sm:border sm:shadow-md"
+            class="fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 rounded-t-2xl border-t border-line bg-surface p-3 pt-0 shadow-xl sm:static sm:z-auto sm:max-h-96 sm:rounded-lg sm:border sm:pt-3 sm:shadow-md"
+            class=("max-h-[75dvh]", move || !full.get())
+            class=("h-dvh", move || full.get())
+            data-drag-sheet
         >
-            <span class="mx-auto h-1 w-10 shrink-0 rounded-full bg-line-2 sm:hidden" aria-hidden="true"></span>
+            // A phone's grip drags the picker down to close, or up to full
+            // height.
+            {super::grip::SheetDrag::new(Callback::new(move |()| open.set(false)), Some(full)).grip("sm:hidden", true)}
             <div class="flex items-center gap-2">
                 <input
                     type="search"
