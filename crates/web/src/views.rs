@@ -961,7 +961,7 @@ fn SessionFilterPanel(workspace: Workspace) -> impl IntoView {
             <div class="fixed inset-0 z-30 hidden lg:block" data-filter-backdrop on:click=move |_| close()></div>
         </Show>
         <div
-            class="session-filter grid lg:fixed lg:top-24 lg:left-[16.5rem] lg:z-40 lg:w-80"
+            class="session-filter grid lg:fixed lg:top-24 lg:left-[calc(var(--sidebar-w)+0.5rem)] lg:z-40 lg:w-80"
             data-open=move || open().to_string()
             inert=move || (!open()).then_some("")
         >
