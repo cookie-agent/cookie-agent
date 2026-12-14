@@ -297,6 +297,16 @@ async fn future_daemon_messages_reach_the_plugin_as_this_sdk_reads_them() {
                 assert_eq!(&reply["error"]["code"], code, "{}: {reply}", entry["about"]);
             } else {
                 assert!(reply.get("result").is_some(), "{}: {reply}", entry["about"]);
+                // The plugin answers a handshake with its own build's version,
+                // whatever newer minor the daemon speaks.
+                if message["method"] == "plugin/initialize" {
+                    assert_eq!(
+                        reply["result"]["protocol_version"],
+                        cookie_agent_protocol::PLUGIN_PROTOCOL_VERSION.to_string(),
+                        "{}: {reply}",
+                        entry["about"]
+                    );
+                }
                 for (member, expected) in answer["result"].as_object().into_iter().flatten() {
                     assert_eq!(
                         &reply["result"][member], expected,
