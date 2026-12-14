@@ -343,9 +343,13 @@ that is away does not lose its instructions, as a refresh already does for memor
 older records only under a commit without it, so existing logs read as they did, and hold those
 records until their next checkpoint. No format bump is needed.
 
-**In-stream compaction** (ChatGPT sign-ins) commits no checkpoint, as built: the server's
-compaction items stay in their turn's native replay. Its backstop is an ordinary checkpoint,
-which reads these first like any other (section 12).
+**In-stream compaction** (ChatGPT sign-ins) commits a summary checkpoint in the background
+once the server compacts. Its native window records the turn's latest compaction item and covers
+what the compacting request saw ([ChatGPT sign-in](chatgpt-sign-in.md) section 7.4, D11, user,
+2026-12-14). The same model reads from the window, where the turn after it carries the item;
+another model reads the summary, and the log lets go of what came before, as for any checkpoint.
+A failed summary commits nothing. Its backstop is an ordinary checkpoint, which reads these first
+like any other (section 12).
 
 ### 5.3 The check that matters most
 
@@ -1271,12 +1275,20 @@ compared with a fold of the whole file exactly, as before. The producer fold is 
   twice. Nothing cleared `skills_runtime` before, and nothing does now. The summarizer's rule
   reads "Omit pinned context such as AGENTS.md; it stays available separately.", and its input
   shows the skills it now covers. `checkpoint_retained_history` counts no skill.
-- **In-stream compaction commits no checkpoint.** The ChatGPT sign-in spec's phase 6 kept the
-  server's compaction items in their turn's native replay, with no window checkpoint and no
-  background summary, so nothing commits inside a request. The engine's own checkpoint, the
-  backstop, is `maybe_compact_context` like any other and reads the context afresh. Nothing
-  was needed. Phase 7 should know that such a session's log is windowed only when the
-  backstop fires.
+- **In-stream compaction commits no checkpoint (until D11).** The ChatGPT sign-in spec's
+  phase 6 kept the server's compaction items in their turn's native replay, with no window
+  checkpoint and no background summary, so nothing commits inside a request. The engine's own
+  checkpoint, the backstop, is `maybe_compact_context` like any other and reads the context
+  afresh. So such a session's log was windowed only when the backstop fired, and the user's
+  largest sessions kept their whole log: a 137 MB subagent log held 26 compaction items and no
+  checkpoint. Since D11 (2026-12-14) a server compaction commits a summary checkpoint in the
+  background whose window records the item, so the log lets go at each server compaction. The
+  window's record is not sent; the request reads from it, as from any window. On a copy of
+  that log with the checkpoint appended after its latest item (release build, opened by fold),
+  the live heap after open fell from 265 MB to 33 MB (68,677 records held, then 1,958),
+  assembling a request from 98 ms to 3 ms, and the request body, from 46.7 MB to 1.48 MB, the
+  same size as the whole log's once oven-sdk starts it at the latest item. The open still reads
+  the whole file, about 1.8 s either way.
 - **The approval reviewer renders from `history()`**, the whole log as a pass, against phase
   2's choice of `model_context_events()`: its epochs and run numbers count from the log's
   start, which the model context no longer reaches once a checkpoint commits, so phase 6
@@ -1408,8 +1420,9 @@ compared with a fold of the whole file exactly, as before. The producer fold is 
   check, whose whole log is now a pass over the file. The loop guard, the doom loop, `cache_expiry`,
   titles, `run_agent_prompt`, and the prompt in force are folds. `get_history`'s full view, revert, fork,
   older pages, `event.read`, the delegation prompt, and the approval reviewer are passes, which read the
-  file. `cut_native_replay` reads the tip. In-stream compaction's backstop is an ordinary checkpoint, so
-  such a session's window moves only when it fires.
+  file. `cut_native_replay` reads the tip. In-stream compaction's backstop is an ordinary checkpoint,
+  and since D11 so is the summary each server compaction commits, so such a session's window
+  moves at each server compaction.
 - **Passes a native session still takes:** none on an ordinary turn, nor in a compaction, nor for the
   assembled history (`a_native_window_moves_at_its_checkpoint_and_an_ordinary_turn_reads_no_pass`). The
   full history, a revert, a fork, older pages, and `event.read` read the file, as for ACP logs, and so does

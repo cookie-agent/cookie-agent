@@ -69,12 +69,20 @@ model, compacts inside its own requests instead of with the standalone call:
 - **The items travel with their turn.** They are kept in the turn's native
   replay and sent back to the same model, which continues from them. Another
   model replays the turn without them, from the turns themselves.
+- **A request starts at the latest item.** The item stands for everything
+  before it, so the same model is sent the system prompt, the pinned context
+  (`AGENTS.md`, memory, skills), the latest item, and what follows it.
+- **A summary follows in the background.** Once the server compacts, the
+  engine summarizes the session beside it, and commits a checkpoint whose
+  window records the item. The same model reads from that window; another
+  model reads the summary; the session's log then lets go of what came
+  before. A summary that fails commits nothing.
 - **The engine's own checkpoint is a backstop.** It waits until the latest
   turn's usage reaches halfway from the trigger to the input budget (85% of
   the budget with the default 70% trigger), so it fires only when the server
   did not compact. The context-length retry is unchanged.
-- **No standalone call.** Such a model declares compaction unsupported, so a
-  checkpoint holds the summary alone.
+- **No standalone call.** Such a model declares compaction unsupported, so
+  the backstop's checkpoint holds the summary alone.
 
 ### The provider record
 
