@@ -27,6 +27,7 @@ pub(in crate::ui) mod forward_panel;
 mod keys;
 mod keys_panel;
 mod mode_picker;
+pub(in crate::ui) mod sidebar;
 mod start_screen;
 mod waiting_badge;
 pub(in crate::ui) use keys_panel::UxState;
@@ -634,6 +635,8 @@ pub(super) enum PointerTarget {
     ReconnectRetry,
     /// The bar's `✋ N` badge of other sessions waiting for the user.
     WaitingBadge,
+    /// A session's row in the sidebar.
+    SidebarSession(SessionId),
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),

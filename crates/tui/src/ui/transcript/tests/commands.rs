@@ -1082,3 +1082,59 @@ async fn the_bar_counts_other_sessions_that_wait_and_opens_the_latest() {
     rendered_frame(&mut app, 120, 30);
     assert!(app.hit_map.ux.waiting_badge.is_none());
 }
+
+#[tokio::test]
+async fn a_wide_screen_lists_sessions_in_a_sidebar_that_switches_and_hides() {
+    let mut app = test_app().await;
+    let (pinned, waiting, recent) = (
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+    );
+    let base = jiff::Timestamp::now();
+    for (session_id, minutes_ago) in [(pinned, 30), (waiting, 20), (recent, 1)] {
+        let mut meta = session_meta(session_id);
+        meta.last_activity = base - jiff::SignedDuration::from_mins(minutes_ago);
+        meta.pinned = session_id == pinned;
+        if session_id == waiting {
+            meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+        }
+        app.sessions.push(meta);
+    }
+    // Too narrow: no sidebar.
+    rendered_frame(&mut app, 120, 30);
+    assert!(app.hit_map.ux.sidebar_rows.is_empty());
+
+    rendered_frame(&mut app, 160, 30);
+    let rows = app
+        .hit_map
+        .ux
+        .sidebar_rows
+        .iter()
+        .map(|(_, session_id)| *session_id)
+        .collect::<Vec<_>>();
+    // Pinned, then waiting for the user, then recent.
+    assert_eq!(rows, [pinned, waiting, recent]);
+    // The conversation lays out beside it.
+    let sidebar = app.hit_map.ux.sidebar_rows[0].0;
+    let conversation = app.hit_map.conversation.expect("conversation");
+    assert!(conversation.x > sidebar.right());
+
+    // A click opens a session; Alt+↓ opens the next.
+    app.handle_click(sidebar.x + 2, sidebar.y).await;
+    assert_eq!(app.selected, Some(pinned));
+    rendered_frame(&mut app, 160, 30);
+    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT))
+        .await;
+    assert_eq!(app.selected, Some(waiting));
+
+    // Ctrl+B hides it, and shows it again.
+    app.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL))
+        .await;
+    rendered_frame(&mut app, 160, 30);
+    assert!(app.hit_map.ux.sidebar_rows.is_empty());
+    app.handle_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL))
+        .await;
+    rendered_frame(&mut app, 160, 30);
+    assert_eq!(app.hit_map.ux.sidebar_rows.len(), 3);
+}

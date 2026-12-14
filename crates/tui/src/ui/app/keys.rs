@@ -1394,6 +1394,21 @@ impl App {
                     self.status = "this model has no other variants".into();
                 }
             }
+            Modal::None
+                if !self.command_palette_visible()
+                    && key.code == KeyCode::Char('b')
+                    && key.modifiers == KeyModifiers::CONTROL =>
+            {
+                self.toggle_sidebar();
+            }
+            Modal::None
+                if !self.command_palette_visible()
+                    && self.ux.sidebar_shown
+                    && key.modifiers == KeyModifiers::ALT
+                    && matches!(key.code, KeyCode::Up | KeyCode::Down) =>
+            {
+                self.switch_sidebar_session(key.code == KeyCode::Down);
+            }
             Modal::None if self.command_palette_visible() => self.handle_palette_key(key).await,
             Modal::None if self.current_approval().is_some() => self.handle_approval_key(key).await,
             Modal::None if self.current_question().is_some() => self.handle_question_key(key).await,

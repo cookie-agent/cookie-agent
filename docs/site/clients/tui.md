@@ -32,7 +32,11 @@ after a switch to a smaller model); on a narrow terminal the cost gives way
 first, then the cache. With no session open and no draft, the bar says
 `no workspace` where the workspace goes. While other sessions wait for you
 (an approval or a question), a `✋ 2` badge before the permission mode
-counts them; click it to open the one that waited last. Configure the
+counts them; click it to open the one that waited last. On a terminal at
+least 140 columns wide, a session sidebar at the left lists the pinned
+sessions, those waiting for you, then the recent ones, marked `✋` (waits for
+you), `⏳` (runs), or `●` (unread); click a row or press Alt+↑/↓ to switch,
+and Ctrl+B to hide it or show it again. Configure the
 [theme](../tui/theme.md) and [diagnostic filter](../tui/minimum_event_level.md)
 in the independent client configuration.
 When at least one model is available, select an agent and model if needed, type
@@ -200,6 +204,8 @@ The palette shows the same keys beside the commands that have them.
 | `pgup pgdn` | scroll |
 | `ctrl+end` | back to the bottom |
 | `click` | open or fold a row |
+| `alt+↑↓` | previous / next session (sidebar) |
+| `ctrl+b` | hide / show the session sidebar |
 
 **Pickers**
 

@@ -25,8 +25,15 @@ use super::support::*;
 const WIDTH: u16 = 110;
 const HEIGHT: u16 = 56;
 
+thread_local! {
+    /// The screen's width for [`draw`] and [`sweep`]: [`WIDTH`], or wider
+    /// for what shows only on a wide screen.
+    static SCREEN_WIDTH: std::cell::Cell<u16> = const { std::cell::Cell::new(WIDTH) };
+}
+
 fn draw(app: &mut App) -> Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).expect("terminal");
+    let width = SCREEN_WIDTH.with(std::cell::Cell::get);
+    let mut terminal = Terminal::new(TestBackend::new(width, HEIGHT)).expect("terminal");
     terminal
         .draw(|frame| app.draw_for_test(frame))
         .expect("render");
@@ -75,6 +82,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::StartSession(_) => "start session",
         PointerTarget::ReconnectRetry => "reconnect retry",
         PointerTarget::WaitingBadge => "waiting badge",
+        PointerTarget::SidebarSession(_) => "sidebar session",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -153,8 +161,9 @@ fn sweep(app: &mut App, surface: &str) -> BTreeSet<&'static str> {
     app.hover = None;
     draw(app);
     let mut targets: Vec<(PointerTarget, Vec<(u16, u16)>)> = Vec::new();
+    let width = SCREEN_WIDTH.with(std::cell::Cell::get);
     for y in 0..HEIGHT {
-        for x in 0..WIDTH {
+        for x in 0..width {
             let Some(target) = app.pointer_target_at(x, y) else {
                 assert_eq!(app.hover_target_at(x, y), None, "{surface} at {x},{y}");
                 continue;
@@ -571,6 +580,11 @@ async fn every_clickable_element_hovers_visibly() {
     meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
     app.sessions.push(meta);
     seen.extend(sweep(&mut app, "waiting badge"));
+
+    // A wide screen: the session sidebar's rows.
+    SCREEN_WIDTH.with(|width| width.set(crate::ui::app::sidebar::SIDEBAR_MIN_WIDTH));
+    seen.extend(sweep(&mut app, "session sidebar"));
+    SCREEN_WIDTH.with(|width| width.set(WIDTH));
     app.sessions.retain(|session| session.session_id != waiting);
 
     // The `/config` panel's action row: Reload from disk and Restart
@@ -763,6 +777,7 @@ async fn every_clickable_element_hovers_visibly() {
         "start session",
         "reconnect retry",
         "waiting badge",
+        "sidebar session",
         "provider submit",
         "provider cancel",
         "provider field",

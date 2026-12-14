@@ -178,6 +178,18 @@ impl App {
         frame.render_widget(Block::default().style(self.theme.surface()), frame.area());
         self.hit_map.clear();
         self.ux.compact = crate::ui::compact(frame.area());
+        // A wide screen keeps the session sidebar at its left; the rest
+        // lays out beside it, and the bar spans both.
+        let screen = frame.area();
+        let sidebar = self.sidebar_area(screen);
+        let main = sidebar.map_or(screen, |sidebar| {
+            Rect::new(
+                screen.x + sidebar.width,
+                screen.y,
+                screen.width - sidebar.width,
+                screen.height,
+            )
+        });
         // The draft chips say what the next message gives its model.
         self.follow_deliveries();
         // The composer takes one text row by default and grows with its
@@ -185,26 +197,27 @@ impl App {
         // rows from the conversation pane. The row count comes from the same
         // scrollbar-aware wrap width the renderer uses, so the box never
         // changes height (or re-wraps) because the track appeared.
-        let input_text_rows = u16::try_from(
-            self.input
-                .composer_rows(frame.area().width.saturating_sub(2)),
-        )
-        .unwrap_or(u16::MAX)
-        .clamp(1, crate::ui::input::MAX_TEXT_ROWS);
+        let input_text_rows = u16::try_from(self.input.composer_rows(main.width.saturating_sub(2)))
+            .unwrap_or(u16::MAX)
+            .clamp(1, crate::ui::input::MAX_TEXT_ROWS);
         let tree_entries = self.tree_entries();
         let tree_rows = if self.agent_panel_visible() {
             tree_entries.len().max(2)
         } else {
             0
         };
-        let layout = crate::ui::terminal_layout_with_tree_rows(
-            frame.area(),
+        let mut layout = crate::ui::terminal_layout_with_tree_rows(
+            main,
             tree_rows,
             self.queue_strip_height(),
             self.goal_bar_visible(),
             self.background_bar_visible() || self.onboarding_notice_visible(),
             input_text_rows,
         );
+        if sidebar.is_some() {
+            layout.bar = Rect::new(screen.x, layout.bar.y, screen.width, layout.bar.height);
+        }
+        self.render_sidebar(frame, sidebar);
         self.render_tree(frame, layout.agent, &tree_entries);
         // The restart banner, or while the connection is down the
         // disconnect banner, takes the conversation's top row while there
@@ -366,9 +379,9 @@ impl App {
         );
         if let Some(approval) = self.current_approval().cloned() {
             self.hit_map.approval_actions =
-                self.render_approval(frame, &approval, frame.area(), layout.input.bottom());
+                self.render_approval(frame, &approval, main, layout.input.bottom());
         } else if let Some(question) = self.current_question().cloned() {
-            self.render_question(frame, &question, frame.area(), layout.input.bottom());
+            self.render_question(frame, &question, main, layout.input.bottom());
         }
         // A modal or the command palette floats over the screen, which
         // steps back behind it.

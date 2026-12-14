@@ -58,6 +58,9 @@ impl App {
         if hits.ux.waiting_badge.is_some_and(over) {
             return Some(PointerTarget::WaitingBadge);
         }
+        if let Some((_, session_id)) = hits.ux.sidebar_rows.iter().find(|(rect, _)| over(*rect)) {
+            return Some(PointerTarget::SidebarSession(*session_id));
+        }
         if hits.held_resume.is_some_and(over) {
             return Some(PointerTarget::HeldResume);
         }
@@ -624,6 +627,7 @@ impl App {
             PointerTarget::RestartBanner => self.open_restart_confirm(),
             PointerTarget::ReconnectRetry => self.retry_reconnect_now(),
             PointerTarget::WaitingBadge => self.open_first_waiting(),
+            PointerTarget::SidebarSession(session_id) => self.open_session(session_id),
             PointerTarget::HeldResume => self.resume_held(),
             PointerTarget::ConfigAction(action) => self.activate_config_action(action),
             PointerTarget::RestartChoice(choice) => self.answer_restart_confirm(choice),
@@ -1170,6 +1174,15 @@ impl App {
             PointerTarget::RestartBanner => (one(hits.restart_banner), fill_style),
             PointerTarget::ReconnectRetry => (one(hits.ux.reconnect_retry), fill_style),
             PointerTarget::WaitingBadge => (one(hits.ux.waiting_badge), fill_style),
+            PointerTarget::SidebarSession(session_id) => (
+                hits.ux
+                    .sidebar_rows
+                    .iter()
+                    .filter(|(_, id)| *id == session_id)
+                    .map(|(rect, _)| *rect)
+                    .collect(),
+                fill_style,
+            ),
             PointerTarget::HeldResume => (one(hits.held_resume), fill_style),
             PointerTarget::ConfigAction(action) => (
                 one(hits

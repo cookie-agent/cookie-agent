@@ -26,6 +26,12 @@ pub(in crate::ui) struct UxState {
     /// Whether the last frame drew the compact profile
     /// ([`crate::ui::compact`]).
     pub(in crate::ui) compact: bool,
+    /// Whether Ctrl+B hid the session sidebar.
+    pub(in crate::ui) sidebar_hidden: bool,
+    /// Whether the last frame drew the sidebar.
+    pub(in crate::ui) sidebar_shown: bool,
+    /// The sidebar's sessions in their rows' order, for Alt+↑/↓.
+    pub(in crate::ui) sidebar_order: Vec<SessionId>,
 }
 
 /// Per-frame targets of the UX review's additions.
@@ -41,6 +47,8 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) reconnect_retry: Option<Rect>,
     /// The bar's `✋ N` badge.
     pub(in crate::ui) waiting_badge: Option<Rect>,
+    /// The sidebar's session rows.
+    pub(in crate::ui) sidebar_rows: Vec<(Rect, SessionId)>,
 }
 
 /// How many recently used commands an empty palette search lists first.
