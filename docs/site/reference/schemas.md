@@ -14,7 +14,7 @@ emit only their current version and reject unsupported versions.
 | Client protocol | 4.3.0 | 4.x |
 | Plugin protocol | 4.1.0 | 4.x |
 | Runtime protocol | 1.25.0 | 1.x |
-| Session history (events JSONL) | history format 7 | format 7; older formats are converted |
+| Session history (events JSONL) | history format 8 | formats 7 and 8 as they are; older formats are converted |
 | Session metadata | unversioned | unversioned current shape |
 | Session store layout (`sessions/layout.json`) | 3 | 3; 2 is moved to 3 at daemon start, a newer one is refused |
 | Machine registry (`machines.json`) | 2 | 1 (read with no runtime records), 2 |
@@ -39,7 +39,7 @@ one. The client protocol's versions are listed in its
 [changelog](protocol-changelog.md).
 
 Session history is versioned apart from the protocols, by the
-`history_format` that `session_created` records (format 7 in this build). It
+`history_format` that `session_created` records (format 8 in this build). It
 bumps only when a change cannot follow the additive rules of
 [Events](events.md#history-formats); a log of a lower format is converted when
 a newer build opens it, and a log of a higher format is refused.

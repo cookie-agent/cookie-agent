@@ -196,7 +196,7 @@ impl StoreLayout {
 
     fn is_current(&self) -> bool {
         self.version == LAYOUT_VERSION
-            && self.history_format == cookie_agent_protocol::HISTORY_FORMAT
+            && cookie_agent_protocol::is_current_history_format(self.history_format)
             && self.pending.is_empty()
     }
 }
@@ -450,7 +450,8 @@ fn migrate(
     // The trees in month folders an older history format wrote are
     // converted where they are, every one of them once; a retry converts
     // the pending ones only.
-    let format = cookie_agent_protocol::HISTORY_FORMAT;
+    // A store of a format this build reads as it is has nothing to convert.
+    let format = cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT;
     let older_format = existing.is_none_or(|layout| layout.history_format < format);
     let in_months = if older_format {
         month_dirs(sessions_dir)
@@ -826,8 +827,7 @@ fn check_free_space<'a>(
             matches!(
                 convert::log_format(log),
                 Ok(Some(Some(format)))
-                    if format != cookie_agent_protocol::HISTORY_FORMAT
-                        && crate::events::convert::convertible(format)
+                    if crate::events::convert::convertible(format)
             )
         })
         .filter_map(|log| fs::metadata(log).ok().map(|metadata| metadata.len()))

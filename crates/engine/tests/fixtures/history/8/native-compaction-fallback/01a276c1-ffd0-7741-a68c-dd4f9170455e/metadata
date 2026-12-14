@@ -1,0 +1,58 @@
+{
+  "session_id": "01a276c1-ffd0-7741-a68c-dd4f9170455e",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_9544ab66",
+  "cwd_identity": "/tmp/.tmpSZDuvI",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "openai/gpt-test",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:ae30c8b4c05e1a0c2ceca6b55c92d38c037962afdcaea238fe474eb0bf830c66",
+  "catalog_revision": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:7ce80a5ea27dfbbc18cd2e0c1bfb59d1d98700b289cd2fdf403c7aa7b5f096be",
+  "agent_revision": "sha256:d09781f1391b49cd92916e1b8b46a2275e4383d34702214414e7d59da24fd0d9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:ef76213be1c63dfdb2d6540538571c3053af0e5bf0aad7817e8eee01f96d4e39",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 19,
+  "last_activity": "2026-12-14T22:52:36.415836477Z",
+  "last_agent_activity": "2026-12-14T22:52:35.175505085Z",
+  "last_incoming_message": "2026-12-14T22:52:35.166752782Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmpszduvi",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpSZDuvI"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 25117,
+      "modified": {
+        "secs_since_epoch": 1797288756,
+        "nanos_since_epoch": 415773888
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {}
+    }
+  }
+}

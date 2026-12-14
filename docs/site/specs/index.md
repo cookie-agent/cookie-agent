@@ -85,6 +85,7 @@ configuration reference.
 | [Store lock retention](store-lock-retention.md) | Implemented; bounded acquisition, commit-time CAS, lock-free OAuth reads, and per-run daemon token for `~/.cookie-agent` secure stores |
 | [Tool output streams and artifact reads](tool-output-streams.md) | Implemented; correctness and performance/code-quality reviews passed |
 | [Artifact ownership and cleanup](artifact-ownership.md) | History format 6; tree-local ownership for shared uploads, tool results and manifests. |
+| [Lean session logs](lean-session-log.md) | Implemented (2026-12-14); history format 8: `session_id` only on a log's first line, `engine_version` only on its creation and run starts, and `same_as` references for a tool call's title and primary argument, an approval request's copies of its call, and the reviewer's evaluations. Format-7 logs are read and appended to as they are. |
 
 ## Drafts and records
 

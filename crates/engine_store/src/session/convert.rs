@@ -404,7 +404,7 @@ fn stage(id: SessionId, dir: &Path, with_metadata: bool) -> Result<Stage, Sessio
     let path = dir.join(EVENTS_FILE);
     let format = match log_format(&path)? {
         None => return Ok(Stage::Current),
-        Some(Some(format)) if format == cookie_agent_protocol::HISTORY_FORMAT => {
+        Some(Some(format)) if cookie_agent_protocol::is_current_history_format(format) => {
             return Ok(Stage::Current);
         }
         Some(Some(format)) if history::convertible(format) => format,

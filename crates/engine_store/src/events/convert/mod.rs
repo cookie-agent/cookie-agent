@@ -63,6 +63,7 @@ mod v3_to_v4;
 mod v4_to_v5;
 mod v5_to_v6;
 mod v6_to_v7;
+mod v7_to_v8;
 
 /// Format 4's change to a record of an older format: its permission rules
 /// under their new action names, for readers of recorded snapshots.
@@ -165,6 +166,10 @@ const CONVERTERS: &[Converter] = &[
         from: 6,
         convert: v6_to_v7::convert,
     },
+    Converter {
+        from: 7,
+        convert: v7_to_v8::convert,
+    },
 ];
 
 /// Steps only tests use: format 0 exists only to exercise the machinery
@@ -203,9 +208,12 @@ pub fn history_format(first: &Value) -> Option<u32> {
         .map(|format| u32::try_from(format).unwrap_or(u32::MAX))
 }
 
-/// Whether a log in `format` can be converted to this build's.
+/// Whether a log in `format` is converted to this build's: one older than
+/// any it reads as it is ([`cookie_agent_protocol::is_current_history_format`]),
+/// from which a conversion exists.
 pub fn convertible(format: u32) -> bool {
-    format < HISTORY_FORMAT && (format..HISTORY_FORMAT).all(|from| converter(from).is_some())
+    format < cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT
+        && (format..HISTORY_FORMAT).all(|from| converter(from).is_some())
 }
 
 /// Converts a log's lines from `from` to [`HISTORY_FORMAT`], one step at a

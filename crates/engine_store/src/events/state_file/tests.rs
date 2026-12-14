@@ -33,9 +33,11 @@ use crate::session::projection;
 /// Version 21: a model selection made during a run is not replaced by that
 /// run's subsequent fallback. Re-recorded for the format-7 golden logs:
 /// the independent history-format stamp already invalidates earlier caches.
+/// Re-recorded under version 21 for the format-8 golden logs, which are new
+/// recordings: no fold changed, so a format-7 log's state file stays valid.
 const RECORDED_DIGEST: (u32, &str) = (
     21,
-    "ef5b8e14e58df5ffd9c8e2e969994cef09b23183fb43eabbb6e2d9a94c617f44",
+    "025f83814b643f210cff673aed1ad6436c35835b0cfd0c40b5f9277a1d4c34b1",
 );
 
 fn golden_root() -> PathBuf {

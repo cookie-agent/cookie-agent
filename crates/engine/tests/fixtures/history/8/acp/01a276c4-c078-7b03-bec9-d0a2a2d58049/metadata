@@ -1,0 +1,60 @@
+{
+  "session_id": "01a276c4-c078-7b03-bec9-d0a2a2d58049",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "fixture_70b20170",
+  "cwd_identity": "/tmp/.tmpqk6EWy/workspace/project",
+  "creation_selection": {
+    "agent": "fixture",
+    "model": {
+      "model": "acp/fixture",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:58e07d0ffd1435c9b3d40360f49b84e841ba5001b0e4dd3cbdd157f23b20ea00",
+  "catalog_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:0f42e7b4a7a5a31440763fdd660622e9502471733f0177467f7172c68d2b12e6",
+  "agent_revision": "sha256:2ea5bd900bddd68df80391b9bab37a223aad2f02cfd3a7661679f939cf12482b",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:cf183c6115820da983700a42c52cb81000954657657226b04daeb05151f7ccf8",
+  "title": "Golden title",
+  "title_updated_seq": 39,
+  "last_event_seq": 273,
+  "last_activity": "2026-12-14T22:58:09.715811008Z",
+  "last_agent_activity": "2026-12-14T22:58:04.015476934Z",
+  "last_incoming_message": "2026-12-14T22:58:03.783402119Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_project",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpqk6EWy/workspace/project"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 312055,
+      "modified": {
+        "secs_since_epoch": 1797289089,
+        "nanos_since_epoch": 715438544
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "9c9e465a-2dd4-b19d-f01a-207ba0764dad": "01a276c5-680e-70b3-83ee-72f14991278b"
+      }
+    }
+  }
+}

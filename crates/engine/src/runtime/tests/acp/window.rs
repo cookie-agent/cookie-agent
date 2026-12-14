@@ -901,14 +901,15 @@ fn windowed_log_of_large_records(directory: &Path) -> (Arc<EventLog>, Vec<Stored
 }
 
 fn golden_acp_session() -> SessionId {
-    // The fork in the current, unconverted golden ACP scenario.
+    // The fork in the format-7 golden ACP scenario, which this build reads as
+    // it is, unconverted, and which reaches every fold.
     "01a267de-3491-7ea2-9c91-bfde5814312d".parse().unwrap()
 }
 
 fn golden_acp_root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/history")
-        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        .join(cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT.to_string())
         .join("acp")
         .join(golden_acp_session().to_string())
         .join("events.jsonl")

@@ -2351,7 +2351,7 @@ fn a_commit_point_is_written_before_its_sync_and_returns_after_it() {
     assert!(log.snapshot_lock_available_for_test());
     assert_eq!(log.event_snapshot().len(), 2, "readable at once");
     assert_eq!(
-        load_jsonl::<StoredEvent>(&path)
+        load_whole_records(&path)
             .expect("read written records")
             .len(),
         2,
@@ -4709,8 +4709,14 @@ fn a_log_keeps_only_unreproducible_lines_and_reads_the_rest_again() {
                     super::blobs::read(&blob_dir, digest)
                 })
                 .expect("the blobs read back");
-                StoredEvent::decode_strict(serde_json::to_string(&value).unwrap().as_bytes())
-                    .expect("a record")
+                // A lean line names no session: the file does.
+                let mut record = StoredEvent::decode_strict_in(
+                    serde_json::to_string(&value).unwrap().as_bytes(),
+                    session,
+                )
+                .expect("a record");
+                record.session_id = session;
+                record
             };
             assert_eq!(decoded(line), decoded(&expected));
         }

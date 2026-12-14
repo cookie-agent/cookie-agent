@@ -467,7 +467,8 @@ async fn golden_history_reads_as_recorded() {
         .expect("recorded snapshot JSON");
         expand_recorded_events(&scenario, &mut recorded);
         without_file_labels(&mut recorded);
-        if format < HISTORY_FORMAT {
+        // A log of a format this build reads as it is is not converted.
+        if !cookie_agent_protocol::is_current_history_format(format) {
             as_converted(&mut recorded, format);
         }
         let name = scenario.strip_prefix(GOLDEN_ROOT).unwrap_or(&scenario);
@@ -956,11 +957,12 @@ async fn golden_logs_assemble_from_their_model_context_as_from_the_whole_log() {
 }
 
 /// The ACP scenario holds the records every fold reads, so a fold that went
-/// wrong has something to differ on.
+/// wrong has something to differ on. The format-7 recording does, and this
+/// build reads it as it is; the format-8 one records no recalled input.
 #[test]
 fn the_golden_acp_scenario_reaches_the_folds() {
     let scenario = Path::new(GOLDEN_ROOT)
-        .join(HISTORY_FORMAT.to_string())
+        .join(cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT.to_string())
         .join("acp");
     let logs = scenario_logs(&scenario);
     let mut seen = std::collections::BTreeSet::new();
@@ -2050,7 +2052,11 @@ async fn record_acp(scenario: &Path) {
         })
     );
     let answer = final_text(&turn(engine, session, "delegate", &call).await);
-    assert!(answer.ends_with("error: False"), "{answer}");
+    // The child may finish before the turn does, its report then ending it.
+    assert!(
+        answer.ends_with("error: False") || answer.contains("<subagent_report"),
+        "{answer}"
+    );
     logged(engine, session, |payload| {
         matches!(
             payload,

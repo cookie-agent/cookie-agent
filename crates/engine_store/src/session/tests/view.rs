@@ -368,7 +368,8 @@ fn a_view_cache_of_another_history_format_is_not_used() {
     assert!(store.evict(id).expect("evict"));
     let mut written: serde_json::Value =
         serde_json::from_slice(&fs::read(&cache).expect("cache")).expect("cache json");
-    written["history_format"] = serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT - 1);
+    written["history_format"] =
+        serde_json::json!(cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT - 1);
     fs::write(&cache, serde_json::to_vec(&written).unwrap()).expect("older cache");
     let opens = store.log_open_count(id);
     assert_eq!(cold_answers(&store, id), expected);

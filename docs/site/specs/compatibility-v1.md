@@ -565,7 +565,7 @@ follows:
 - **Same format:** read under 8.4 and 8.5.
 - **Higher format:** the open fails with `data.code`
   `session_requires_newer_engine`.
-- **Lower format:** converted.
+- **Lower format:** converted, unless every record of it is one the current format reads as it is (format 7 under format 8, see the notes on history format 8): such a log is read and appended to as it is.
 
 The history format bumps only when a change cannot follow 8.4's additive
 rules.
@@ -2739,3 +2739,16 @@ tree, the store switches the seal to a conversion intent under the tree lock
 before replacing any log, rebuilds the byte-positioned artifact journals, and
 reseals after validating them. The client and plugin protocols move to 4.0.0
 for the breaking changes to goal event payloads; the runtime wire is unchanged.
+
+### History format 8
+
+[Lean session logs](lean-session-log.md) leave out what a log already holds:
+`session_id` on every line but the first, and, in a payload's `same_as` list,
+values repeated from the record itself or from an earlier record of the log
+that was still open when it was written, found with one seek. Older readers
+would misread such lines, so the format bumps. Format-7 records are format-8
+records that spell everything out, so section 8.7's conversion does not apply
+to them: a format-8 build reads and appends to a format-7 log as it is,
+writing format-7 records there, and the store's layout keeps format 7. The
+`v7_to_v8` step is the identity, ending the chain from older formats. None of
+the three protocol versions change.

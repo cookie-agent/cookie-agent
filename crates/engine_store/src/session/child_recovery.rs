@@ -118,7 +118,7 @@ pub(super) fn load(log: &Path, id: SessionId, expected: &Stamp) -> Option<SavedC
     let r: Record<Stamp, SavedChild> = serde_json::from_str(&frame.record).ok()?;
     (r.id == id
         && r.version == VERSION
-        && r.history_format == HISTORY_FORMAT
+        && cookie_agent_protocol::is_current_history_format(r.history_format)
         && r.fold_version == STATE_VERSION
         && r.stamp == *expected
         && r.child.valid_for(id)

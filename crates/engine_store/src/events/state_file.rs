@@ -291,7 +291,7 @@ impl Folding<'_> {
         length: u64,
         fetch: &mut dyn FnMut(&str) -> io::Result<Vec<u8>>,
     ) -> Option<()> {
-        let read = self.reader.read(index, line, fetch).ok()?;
+        let read = self.reader.read(index, line, Some(start), fetch).ok()?;
         if read.stop
             || self.reader.render_only.is_some()
             || self.reader.validation_taint != ValidationTaint::default()
@@ -387,7 +387,7 @@ pub(super) fn open_from_state(
     let file = serde_json::from_slice::<StateFile>(&bytes).ok()?;
     drop(bytes);
     if file.version != STATE_VERSION
-        || file.history_format != cookie_agent_protocol::HISTORY_FORMAT
+        || !cookie_agent_protocol::is_current_history_format(file.history_format)
         || file.session_id != session_id
         || file.folds.render_only.is_some()
         || !file
@@ -409,7 +409,12 @@ pub(super) fn open_from_state(
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.skipped);
-    let mut read = LineReader::new(path);
+    let mut read = match &creation {
+        Some(creation) => {
+            LineReader::new(path).in_log(session_id, super::is_lean_creation(&creation.payload))
+        }
+        None => LineReader::new(path),
+    };
     read.last_observed_seq = first_seq.saturating_sub(1);
     let mut held = Vec::new();
     loop {
@@ -422,7 +427,7 @@ pub(super) fn open_from_state(
             continue;
         }
         let index = usize::from(line_start != 0);
-        let line = read.read(index, line, &mut fetch).ok()?;
+        let line = read.read(index, line, Some(line_start), &mut fetch).ok()?;
         if line.stop || (clean && read.diagnostics.iter().any(|noted| noted.skipped)) {
             return None;
         }
@@ -455,6 +460,8 @@ pub(super) fn open_from_state(
     if cursor.position != folds.lines.len {
         return None;
     }
+    // What the tail refers to that is still open, the tail's reader finds here.
+    let referents = std::mem::take(&mut read.referents);
     drop(read);
     let creation = creation.or_else(|| held.first().cloned())?;
     let covered = folds.lines.len;
@@ -480,8 +487,14 @@ pub(super) fn open_from_state(
         lines: Some(folds.lines),
         raw: Arc::new(raw),
         child_recovery_blobs: ChildRecoveryBlobs::default(),
+        lean_writer: super::lean::Referents::default(),
     };
-    let mut reader = LineReader::new(path);
+    let lean = storage
+        .creation
+        .as_ref()
+        .is_some_and(|creation| super::is_lean_creation(&creation.payload));
+    let mut reader = LineReader::new(path).in_log(session_id, lean);
+    reader.referents = referents;
     reader.last_observed_seq = at.seq;
     let mut folding = Folding {
         path,
@@ -564,7 +577,7 @@ fn window_start(
         let line = &cursor.line[..cursor.line.len() - 1];
         if !line.is_empty() {
             let mut reader = LineReader::new(path);
-            break reader.read(0, line, fetch).ok()?.record?;
+            break reader.read(0, line, Some(0), fetch).ok()?.record?;
         }
     };
     if creation.session_id != session_id {

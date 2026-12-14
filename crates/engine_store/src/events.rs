@@ -36,6 +36,7 @@ pub use artifact_refs::expand_artifact_lease_manifests;
 pub mod blobs;
 mod durability;
 mod history;
+mod lean;
 pub mod model_context;
 mod paging;
 pub(crate) mod sorted;
@@ -707,6 +708,9 @@ struct EventStorage {
     /// in memory.
     raw: Arc<RawLines>,
     child_recovery_blobs: ChildRecoveryBlobs,
+    /// The open records this process wrote, which a lean record it writes
+    /// may refer to (history format 8).
+    lean_writer: lean::Referents,
 }
 
 /// The bounded set of externalized values observed by the live writer or a
@@ -808,6 +812,15 @@ impl LineIndex {
             self.gaps.push((last + 1, seq - 1));
         }
         self.starts.push((seq, start));
+    }
+
+    /// Where the line of `seq` starts, when the index holds it.
+    fn start_of(&self, seq: u64) -> Option<u64> {
+        let index = self
+            .starts
+            .binary_search_by_key(&seq, |(line, _)| *line)
+            .ok()?;
+        Some(self.starts[index].1)
     }
 
     /// The first sequence of `starts`, while the index let go of any line.
@@ -1042,11 +1055,22 @@ struct LoadedLine {
 /// The record `line`, which names values in the blobs of `blob_dir`, reads as
 /// with them read back, as the loader reads it, typed as it is. `None` when one
 /// is missing, or the loader would repair or skip the line.
-fn read_restored(line: &[u8], blob_dir: &Path) -> Option<StoredEvent> {
+///
+/// What a lean line repeats of other records is taken from `record`, the
+/// record held for it, which was checked against them when it was read.
+fn read_restored(line: &[u8], blob_dir: &Path, record: &StoredEvent) -> Option<StoredEvent> {
     let mut value = serde_json::from_slice::<Value>(line).ok()?;
     let payload = value.get_mut("payload")?;
-    blobs::internalize(payload, &mut |digest| blobs::read(blob_dir, digest)).ok()?;
-    StoredEvent::decode_strict(&serde_json::to_vec(&value).ok()?)
+    if blobs::has_references(line) {
+        blobs::internalize(payload, &mut |digest| blobs::read(blob_dir, digest)).ok()?;
+    }
+    if lean::has_references(line) {
+        let held =
+            cookie_agent_protocol::write_stored_history(|| serde_json::to_value(&record.payload))
+                .ok()?;
+        lean::restore_from(payload, &held).ok()?;
+    }
+    StoredEvent::decode_strict_in(&serde_json::to_vec(&value).ok()?, record.session_id)
 }
 
 impl RawLines {
@@ -1264,11 +1288,11 @@ impl ReadRawLines<'_> {
             RawBytes::InFile { start, end } => {
                 let bytes = self.window.as_ref()?.line(*start, *end)?;
                 let record = record?;
-                let mut read = if blobs::has_references(bytes) {
+                let mut read = if blobs::has_references(bytes) || lean::has_references(bytes) {
                     let file = self.raw.file.as_deref()?;
-                    read_restored(bytes, &blobs::tree_blob_dir(file))?
+                    read_restored(bytes, &blobs::tree_blob_dir(file), record)?
                 } else {
-                    StoredEvent::decode_strict(bytes)?
+                    StoredEvent::decode_strict_in(bytes, record.session_id)?
                 };
                 read.session_id = record.session_id;
                 (read == *record).then_some(bytes)
@@ -1331,6 +1355,7 @@ impl EventStorage {
             lines: None,
             raw: Arc::default(),
             child_recovery_blobs: ChildRecoveryBlobs::default(),
+            lean_writer: lean::Referents::default(),
         };
         storage.rebuild_index();
         storage
@@ -2410,15 +2435,35 @@ impl EventLog {
             });
         }
         let mut moved = Vec::new();
-        let mut record = stored_line(&event, &mut |digest, bytes| {
-            moved.push((digest.to_owned(), bytes));
-        })
+        let written = self.persisted.load(Ordering::Acquire);
+        let lean = is_lean_creation(
+            events
+                .creation
+                .as_ref()
+                .map_or(&event.payload, |creation| &creation.payload),
+        );
+        let mut events = events;
+        let mut record = if lean {
+            // A reference names where its record's line starts, which only
+            // a written log's layout says.
+            let start = written
+                .then(|| events.lines.as_ref().map(|lines| lines.len))
+                .flatten();
+            stored_line(
+                &event,
+                Some((&mut events.lean_writer, start)),
+                &mut |digest, bytes| moved.push((digest.to_owned(), bytes)),
+            )
+        } else {
+            stored_line(&event, None, &mut |digest, bytes| {
+                moved.push((digest.to_owned(), bytes));
+            })
+        }
         .map_err(|source| EventLogError::Json {
             path: self.path.clone(),
             source,
         })?;
         record.push(b'\n');
-        let written = self.persisted.load(Ordering::Acquire);
         let buffered_artifact_owner = if !written && artifact_refs::may_reference(&record) {
             // An externalization that will be written during first publication
             // is not itself a handoff from a publisher. Keep the session
@@ -2493,6 +2538,7 @@ impl EventLog {
                 }
                 // Part of the record may have reached the file.
                 events.lines = None;
+                events.lean_writer.clear();
                 drop(events);
                 let rebuilt = self.rebuilt_validation()?;
                 *self
@@ -2641,6 +2687,11 @@ impl EventLog {
             });
         (from < until && end != Some(offset)).then(|| history::FileRange {
             path: self.path.clone(),
+            session_id: self.session_id,
+            lean: storage
+                .creation
+                .as_ref()
+                .is_some_and(|creation| is_lean_creation(&creation.payload)),
             offset,
             end,
             from_seq: from,
@@ -2779,12 +2830,18 @@ impl EventLog {
         seqs: impl std::ops::RangeBounds<u64>,
         mut visit: impl FnMut(&Value),
     ) -> Result<(), EventLogError> {
-        let (events, raw, windowed) = {
+        let (events, raw, windowed, lean) = {
             let storage = self.storage();
             let windowed = storage.window.is_some() || storage.raw.partial;
-            (storage.snapshot(), Arc::clone(&storage.raw), windowed)
+            let lean = storage
+                .creation
+                .as_ref()
+                .is_some_and(|creation| is_lean_creation(&creation.payload));
+            (storage.snapshot(), Arc::clone(&storage.raw), windowed, lean)
         };
-        if windowed {
+        // A lean line refers to where others start in the file, which only
+        // the file says.
+        if windowed || (lean && self.persisted.load(Ordering::Acquire)) {
             return self.visit_file_json(seqs, visit);
         }
         let json_error = |source| EventLogError::Json {
@@ -3938,7 +3995,11 @@ impl EventLog {
         }
         // The proof is for the whole previous prefix. In particular a cut
         // may fold its new prefix from disk, independently of that proof.
-        self.storage().child_recovery_blobs = ChildRecoveryBlobs::default();
+        {
+            let mut storage = self.storage();
+            storage.child_recovery_blobs = ChildRecoveryBlobs::default();
+            storage.lean_writer.clear();
+        }
         // What stays is folded, from the file for a windowed log, before
         // anything is cut: once the file is, nothing returns early, or the log
         // would go on from records the file no longer has.
@@ -6732,12 +6793,23 @@ struct LoadedEvents {
     next_seq: u64,
 }
 
-/// Whether `payload` is a `session_created` of this build's history format.
+/// Whether `payload` is a `session_created` of a history format this build
+/// reads and appends to as it is.
 fn is_current_creation(payload: &EventPayload) -> bool {
     matches!(
         payload,
         EventPayload::SessionCreated { history_format, .. }
-            if *history_format == cookie_agent_protocol::HISTORY_FORMAT
+            if cookie_agent_protocol::is_current_history_format(*history_format)
+    )
+}
+
+/// Whether the log `creation` starts stores lean records (history format 8):
+/// its lines leave out their session, and refer to what they repeat.
+fn is_lean_creation(creation: &EventPayload) -> bool {
+    matches!(
+        creation,
+        EventPayload::SessionCreated { history_format, .. }
+            if *history_format >= cookie_agent_protocol::LEAN_HISTORY_FORMAT
     )
 }
 
@@ -6755,6 +6827,9 @@ fn check_history_format(path: &Path, creation: Option<&Value>) -> Result<(), Eve
         );
     };
     let format = u32::try_from(format).unwrap_or(u32::MAX);
+    if cookie_agent_protocol::is_current_history_format(format) {
+        return Ok(());
+    }
     match format.cmp(&cookie_agent_protocol::HISTORY_FORMAT) {
         std::cmp::Ordering::Equal => Ok(()),
         std::cmp::Ordering::Greater => Err(EventLogError::RequiresNewerEngine {
@@ -6897,7 +6972,8 @@ fn load_event_jsonl_in_place(
         .filter(|line| !line.is_empty())
         .enumerate()
     {
-        let read = reader.read(index, line, &mut fetch)?;
+        let start = (!converted).then(|| line_start(line));
+        let read = reader.read(index, line, start, &mut fetch)?;
         if let Some((seq, strict)) = read.sequenced {
             lines.note(seq, line_start(line));
             raw.push(raw_line(seq, line, strict));
@@ -6944,6 +7020,9 @@ struct LineRead {
     record: Option<StoredEvent>,
     /// The sequence stopped increasing here: nothing from this line on is read.
     stop: bool,
+    /// The payload as restored from a lean line's references, before it was
+    /// typed, for the open records a reader keeps.
+    restored: Option<Value>,
 }
 
 /// Reads a log's lines in order, one at a time, what [`EventLog`]'s load and a
@@ -6955,6 +7034,14 @@ struct LineReader<'a> {
     validation_taint: ValidationTaint,
     last_observed_seq: u64,
     render_only: Option<RenderOnly>,
+    /// The log's session, which a lean line leaves out: from its first line,
+    /// or told by a reader that starts later ([`Self::in_log`]).
+    session: Option<SessionId>,
+    /// Whether the log stores lean records, whose open referents it keeps.
+    lean: bool,
+    referents: lean::Referents,
+    /// Where the line being read starts in the file, when known.
+    line_start: Option<u64>,
 }
 
 impl<'a> LineReader<'a> {
@@ -6965,12 +7052,54 @@ impl<'a> LineReader<'a> {
             validation_taint: ValidationTaint::default(),
             last_observed_seq: 0,
             render_only: None,
+            session: None,
+            lean: false,
+            referents: lean::Referents::default(),
+            line_start: None,
         }
     }
 
+    /// A reader of the log of `session`, lean or not, from a line after its
+    /// first.
+    fn in_log(mut self, session: SessionId, lean: bool) -> Self {
+        self.session = Some(session);
+        self.lean = lean;
+        self
+    }
+
     /// Reads `line`, the log's line at `index` among those that are not empty,
-    /// taking the values it keeps in blobs from `fetch`.
+    /// starting at `start` in the file when known, taking the values it keeps
+    /// in blobs from `fetch`.
     fn read(
+        &mut self,
+        index: usize,
+        line: &[u8],
+        start: Option<u64>,
+        fetch: &mut dyn FnMut(&str) -> io::Result<Vec<u8>>,
+    ) -> Result<LineRead, EventLogError> {
+        self.line_start = start;
+        let read = self.read_line(index, line, fetch)?;
+        if let Some(record) = &read.record {
+            if index == 0 {
+                self.session = Some(record.session_id);
+                self.lean = is_lean_creation(&record.payload);
+            }
+            if self.lean {
+                match read.restored {
+                    Some(payload) => self.referents.note_value(record.seq, start, payload),
+                    None => {
+                        lean::note_record(&mut self.referents, record.seq, start, &record.payload);
+                    }
+                }
+            }
+        }
+        Ok(LineRead {
+            restored: None,
+            ..read
+        })
+    }
+
+    fn read_line(
         &mut self,
         index: usize,
         line: &[u8],
@@ -6980,12 +7109,18 @@ impl<'a> LineReader<'a> {
         let line_number = index as u64 + 1;
         // Nearly every record is intact: type it straight from the bytes and
         // leave the untyped, repairing reader to the rest, and to a record
-        // whose large values it reads back from blobs.
+        // whose large values it reads back from blobs or whose repeats it
+        // restores (history format 8).
         let references = blobs::has_references(line);
+        let repeats = lean::has_references(line);
         // The first record also has to be of this build's history format,
         // which the slower reader explains when it is not.
         if !references
-            && let Some(event) = StoredEvent::decode_strict(line)
+            && !repeats
+            && let Some(event) = match self.session {
+                Some(session) => StoredEvent::decode_strict_in(line, session),
+                None => StoredEvent::decode_strict(line),
+            }
             && (index > 0 || is_current_creation(&event.payload))
         {
             if !observe_sequence(
@@ -7005,6 +7140,7 @@ impl<'a> LineReader<'a> {
                 sequenced: Some((event.seq, true)),
                 record: Some(event),
                 stop: false,
+                restored: None,
             });
         }
         let mut value = match serde_json::from_slice::<serde_json::Value>(line) {
@@ -7144,6 +7280,39 @@ impl<'a> LineReader<'a> {
                 })?;
             return Ok(read);
         }
+        if repeats
+            && let Err(reason) = lean::restore(
+                &mut payload_value,
+                self.line_start,
+                &mut lean::FileResolver {
+                    path,
+                    referents: &self.referents,
+                    fetch: &mut *fetch,
+                },
+            )
+        {
+            // The record it refers to is gone or damaged: this one cannot be
+            // read whole either.
+            if index == 0 {
+                return corrupt_value(
+                    path,
+                    format!("SessionCreated is unsupported or corrupt: {reason}"),
+                );
+            }
+            self.diagnostics.push(EventLoadDiagnostic {
+                seq,
+                reason,
+                engine_version,
+                skipped: true,
+            });
+            self.validation_taint
+                .mark_record(seq, envelope_run_id, &payload_value)
+                .map_err(|message| EventLogError::Corrupt {
+                    path: path.to_owned(),
+                    message: message.into(),
+                })?;
+            return Ok(read);
+        }
         let payload = match deserialize_event_payload_best_effort(&payload_value) {
             Ok(read) => {
                 degraded.extend(
@@ -7175,7 +7344,9 @@ impl<'a> LineReader<'a> {
                 return Ok(read);
             }
         };
-        drop(payload_value);
+        // A lean line's restored payload is kept for the open records; any
+        // other is let go of now.
+        let restored = repeats.then_some(payload_value);
         // The envelope is decoded without its payload, which is already typed:
         // no line is re-serialized or decoded a second time.
         let event = match StoredEventEnvelope::deserialize(&value) {
@@ -7183,13 +7354,13 @@ impl<'a> LineReader<'a> {
                 cookie_agent_protocol::EventSchemaError::SkippableMismatch.to_string(),
                 payload,
             )),
-            Ok(envelope) => {
-                let event = envelope.with_payload(payload);
-                match event.validate() {
+            Ok(envelope) => match envelope.with_payload(payload, self.session) {
+                Ok(event) => match event.validate() {
                     Ok(()) => Ok(event),
                     Err(error) => Err((error.to_string(), event.payload)),
-                }
-            }
+                },
+                Err(payload) => Err(("the record names no session".to_owned(), *payload)),
+            },
             Err(error) => Err((error.to_string(), payload)),
         };
         match event {
@@ -7201,9 +7372,12 @@ impl<'a> LineReader<'a> {
                         engine_version: event.engine_version.clone(),
                         skipped: false,
                     });
-                } else if references && let Some((_, strict)) = &mut read.sequenced {
+                } else if (references || repeats)
+                    && let Some((_, strict)) = &mut read.sequenced
+                {
                     *strict = true;
                 }
+                read.restored = restored;
                 read.record = Some(event);
             }
             Err((error, payload)) => {
@@ -7456,22 +7630,55 @@ pub fn load_whole_records(path: &Path) -> Result<Vec<StoredEvent>, EventLogError
         path: path.to_owned(),
         source,
     })?;
+    let corrupt = |message| EventLogError::Corrupt {
+        path: path.to_owned(),
+        message,
+    };
+    // What lean lines leave out: the log's session, and what they repeat of
+    // the records still open.
+    let mut session = None;
+    let mut referents = lean::Referents::default();
     cookie_agent_protocol::read_stored_history(|| {
-        bytes
-            .split(|byte| *byte == b'\n')
-            .filter(|line| !line.is_empty())
-            .map(|line| {
-                let mut value = serde_json::from_slice::<Value>(line).map_err(json_error)?;
-                if let Some(payload) = value.get_mut("payload") {
-                    blobs::internalize(payload, &mut |digest| blobs::read(&blob_dir, digest))
-                        .map_err(|message| EventLogError::Corrupt {
-                            path: path.to_owned(),
-                            message,
-                        })?;
+        let mut records = Vec::new();
+        let mut start = 0_u64;
+        for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+            let line_start = start;
+            start += line.len() as u64;
+            let line = line.strip_suffix(b"\n").unwrap_or(line);
+            if line.is_empty() {
+                continue;
+            }
+            let mut value = serde_json::from_slice::<Value>(line).map_err(json_error)?;
+            if let Some(payload) = value.get_mut("payload") {
+                blobs::internalize(payload, &mut |digest| blobs::read(&blob_dir, digest))
+                    .map_err(corrupt)?;
+                let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
+                lean::restore(
+                    payload,
+                    Some(line_start),
+                    &mut lean::FileResolver {
+                        path,
+                        referents: &referents,
+                        fetch: &mut fetch,
+                    },
+                )
+                .map_err(corrupt)?;
+                if let Some(seq) = value.get("seq").and_then(Value::as_u64) {
+                    referents.note(seq, Some(line_start), &value["payload"]);
                 }
-                serde_json::from_value(value).map_err(json_error)
-            })
-            .collect()
+            }
+            if let Some(envelope) = value.as_object_mut() {
+                match (envelope.get("session_id"), &session) {
+                    (Some(named), _) => session = Some(named.clone()),
+                    (None, Some(named)) => {
+                        envelope.insert("session_id".into(), named.clone());
+                    }
+                    (None, None) => {}
+                }
+            }
+            records.push(serde_json::from_value(value).map_err(json_error)?);
+        }
+        Ok(records)
     })
 }
 
@@ -7585,18 +7792,34 @@ pub fn read_records_from(
         .rposition(|byte| *byte == b'\n')
         .map_or(0, |at| at + 1);
     let blob_dir = blobs::tree_blob_dir(path);
+    let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
+    // A lean line leaves out its session, which the log's first line names.
+    let (session, lean) = match first_record(path)? {
+        Some(creation) => (creation.session_id, is_lean_creation(&creation.payload)),
+        None => return Ok(None),
+    };
     cookie_agent_protocol::read_stored_history(|| {
+        let mut reader = LineReader::new(path).in_log(session, lean);
         let mut records: Vec<StoredEvent> = Vec::new();
-        for line in bytes[..complete]
-            .split(|byte| *byte == b'\n')
-            .filter(|line| !line.is_empty())
-        {
-            let record = if blobs::has_references(line) {
-                read_restored(line, &blob_dir)
-            } else {
-                StoredEvent::decode_strict(line)
+        let mut start = offset;
+        for line in bytes[..complete].split_inclusive(|byte| *byte == b'\n') {
+            let line_start = start;
+            start += line.len() as u64;
+            let line = &line[..line.len() - 1];
+            if line.is_empty() {
+                continue;
+            }
+            let index = usize::from(line_start != 0);
+            let Ok(read) = reader.read(index, line, Some(line_start), &mut fetch) else {
+                return Ok(None);
             };
-            let Some(record) = record else {
+            if read.stop
+                || !reader.diagnostics.is_empty()
+                || read.sequenced.is_none_or(|(_, strict)| !strict)
+            {
+                return Ok(None);
+            }
+            let Some(record) = read.record else {
                 return Ok(None);
             };
             if records.last().is_some_and(|last| last.seq >= record.seq) {
@@ -7606,6 +7829,16 @@ pub fn read_records_from(
         }
         Ok(Some(records))
     })
+}
+
+/// The first record of the log at `path`, read as it is; `None` when it does
+/// not read that way.
+fn first_record(path: &Path) -> Result<Option<StoredEvent>, EventLogError> {
+    let line = lean::read_line_at(path, 0).map_err(|source| EventLogError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    Ok(StoredEvent::decode_strict(&line))
 }
 
 /// The length `truncate_event_file` keeps of `bytes`, found by reading the
@@ -7702,17 +7935,37 @@ pub(crate) fn stamped_engine_version(payload: &EventPayload) -> Option<String> {
 /// The line `event` is stored as, newline excluded: serialized in the
 /// storage encoding, its large values moved to blobs ([`blobs`]), each
 /// handed to `keep` with its digest.
+///
+/// A lean log's line (history format 8, `lean` holding the open records the
+/// writer may refer to and where the line will start, when known) leaves
+/// out its session, but on the creation, and refers to what it repeats.
 fn stored_line(
     event: &StoredEvent,
+    lean: Option<(&mut lean::Referents, Option<u64>)>,
     keep: &mut dyn FnMut(&str, Vec<u8>),
 ) -> Result<Vec<u8>, serde_json::Error> {
     cookie_agent_protocol::write_stored_history(|| {
-        if !blobs::may_move(&event.payload) {
-            return serde_json::to_vec(event);
-        }
+        let Some((referents, start)) = lean else {
+            if !blobs::may_move(&event.payload) {
+                return serde_json::to_vec(event);
+            }
+            let mut value = serde_json::to_value(event)?;
+            if let Some(payload) = value.get_mut("payload") {
+                blobs::externalize(payload, keep);
+            }
+            return serde_json::to_vec(&value);
+        };
         let mut value = serde_json::to_value(event)?;
+        if let Some(envelope) = value.as_object_mut()
+            && !matches!(event.payload, EventPayload::SessionCreated { .. })
+        {
+            envelope.remove("session_id");
+        }
         if let Some(payload) = value.get_mut("payload") {
-            blobs::externalize(payload, keep);
+            lean::encode(payload, event.seq, start, referents);
+            if blobs::may_move(&event.payload) {
+                blobs::externalize(payload, keep);
+            }
         }
         serde_json::to_vec(&value)
     })
@@ -7809,6 +8062,11 @@ fn write_event_jsonl_in_place(
     let mut lines = LineIndex::default();
     let mut record = Vec::new();
     let mut moved = blobs::Blobs::new();
+    let lean = events
+        .first()
+        .is_some_and(|first| is_lean_creation(&first.payload));
+    // What a record serialized here refers to; a line copied keeps its own.
+    let mut referents = lean::Referents::default();
     let mut copied = raw.raw.lines.iter().peekable();
     let mut events = events.iter().peekable();
     loop {
@@ -7827,7 +8085,13 @@ fn write_event_jsonl_in_place(
             raw.bytes(line, event.map(AsRef::as_ref))
         });
         let raw_value = if let Some(bytes) = read {
-            let value = copy_raw_line(bytes, session_id, &mut record).map_err(json_error)?;
+            let mut value = copy_raw_line(bytes, session_id, &mut record).map_err(json_error)?;
+            // A reference names how far back its record's line starts, which
+            // a line serialized before it here may have moved.
+            if lean::rebase(&mut value, lines.len, |seq| lines.start_of(seq)) {
+                record.clear();
+                serde_json::to_writer(&mut record, &value).map_err(json_error)?;
+            }
             events.next_if(|event| event.seq == seq);
             Some(value)
         } else if line.is_some() && events.peek().is_none_or(|event| event.seq != seq) {
@@ -7835,9 +8099,13 @@ fn write_event_jsonl_in_place(
             continue;
         } else {
             let event = events.next().expect("peeked event");
-            record = stored_line(event, &mut |digest, bytes| {
-                moved.insert(digest.to_owned(), bytes);
-            })
+            record = stored_line(
+                event,
+                lean.then_some((&mut referents, Some(lines.len))),
+                &mut |digest, bytes| {
+                    moved.insert(digest.to_owned(), bytes);
+                },
+            )
             .map_err(json_error)?;
             None
         };

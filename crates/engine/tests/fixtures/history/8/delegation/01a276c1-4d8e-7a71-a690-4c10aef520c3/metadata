@@ -1,0 +1,61 @@
+{
+  "session_id": "01a276c1-4d8e-7a71-a690-4c10aef520c3",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_24f3b407",
+  "cwd_identity": "/tmp/.tmpLg1e1N",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:eb6bf9a1bee5a0d9e0daeb5ab938740f611e6fde413ce01a84dedd929f2d38ed",
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:30b5857a6b02476ef70271f9362d75c7ecfdc766d2bd216fd99a55bdf737fd2f",
+  "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:d2d75ffb9f121b2d15a18599a2fdb8c549f2aac2bf5f4d3a4b14fd798df612be",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 171,
+  "last_activity": "2026-12-14T22:52:22.41717177Z",
+  "last_agent_activity": "2026-12-14T22:52:22.254056196Z",
+  "last_incoming_message": "2026-12-14T22:52:20.283251723Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmplg1e1n",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpLg1e1N"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 193065,
+      "modified": {
+        "secs_since_epoch": 1797288742,
+        "nanos_since_epoch": 416536140
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "8c32c20e-340c-7fa3-5020-6e228dc28141": "01a276c1-51b7-7060-8ac6-0735a7e4c346",
+        "a34a2ed4-71d2-de9c-3ce7-2d48b3c6c69f": "01a276c1-5cb6-73e3-b559-e80d26836a45"
+      }
+    }
+  }
+}

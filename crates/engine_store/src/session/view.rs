@@ -61,7 +61,7 @@ pub(super) fn read_view(dir: &Path, events_path: &Path) -> Option<CachedView> {
         serde_json::from_slice::<ViewCache>(&bytes).ok()
     })?;
     if cache.version != VIEW_VERSION
-        || cache.history_format != cookie_agent_protocol::HISTORY_FORMAT
+        || !cookie_agent_protocol::is_current_history_format(cache.history_format)
     {
         return None;
     }

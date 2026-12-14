@@ -114,6 +114,8 @@ pub struct FileSink {
     next_seq: u64,
     bytes: u64,
     path: PathBuf,
+    /// Whether the log stores lean records, and the open ones they refer to.
+    lean: Option<super::lean::Referents>,
 }
 
 impl FileSink {
@@ -128,6 +130,7 @@ impl FileSink {
             next_seq: 1,
             bytes: 0,
             path: path.to_owned(),
+            lean: None,
         })
     }
 
@@ -162,10 +165,16 @@ impl Sink for FileSink {
             timestamp,
             payload,
         };
+        if super::is_lean_creation(&event.payload) {
+            self.lean = Some(super::lean::Referents::default());
+        }
         let mut moved = Vec::new();
-        let mut line = stored_line(&event, &mut |digest, bytes| {
-            moved.push((digest.to_owned(), bytes));
-        })
+        let start = self.bytes;
+        let mut line = stored_line(
+            &event,
+            self.lean.as_mut().map(|referents| (referents, Some(start))),
+            &mut |digest, bytes| moved.push((digest.to_owned(), bytes)),
+        )
         .map_err(|source| EventLogError::Json {
             path: self.path.clone(),
             source,
@@ -261,7 +270,7 @@ impl Templates {
                 .enumerate()
             {
                 let record = reader
-                    .read(index, line, &mut fetch)
+                    .read(index, line, None, &mut fetch)
                     .expect("a golden line reads")
                     .record
                     .expect("a golden line holds a record");

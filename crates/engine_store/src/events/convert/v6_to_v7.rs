@@ -88,7 +88,10 @@ mod tests {
             untouched.clone(),
         ];
         let converted = super::super::convert(6, lines, None).unwrap();
-        assert_eq!(super::super::history_format(&converted.log[0]), Some(7));
+        assert_eq!(
+            super::super::history_format(&converted.log[0]),
+            Some(cookie_agent_protocol::HISTORY_FORMAT)
+        );
         assert_eq!(converted.log[6], untouched);
         assert_eq!(
             converted.log[3]["payload"]["requirements"][0]["future_member"],

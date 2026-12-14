@@ -21,6 +21,7 @@ cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
 cookie_agent_models = { version = "=0.4.0", path = "../models" }
 cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
 jiff.workspace = true
+memchr = "2.8.3"
 serde.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true

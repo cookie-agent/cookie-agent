@@ -71,6 +71,10 @@ pub struct History {
 #[derive(Clone, Debug)]
 pub(super) struct FileRange {
     pub(super) path: PathBuf,
+    /// The log's session, which its lean lines leave out.
+    pub(super) session_id: cookie_agent_protocol::SessionId,
+    /// Whether the log stores lean records (history format 8).
+    pub(super) lean: bool,
     /// Where the first line of the range starts, or an earlier one.
     pub(super) offset: u64,
     /// Where the range's lines end, when the log knows its file's layout.
@@ -199,7 +203,7 @@ impl FilePass {
         let blob_dir = blobs::tree_blob_dir(&path);
         let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
         // It keeps what it notes of damage for one visit: the load reported it.
-        let mut lines = LineReader::new(&path);
+        let mut lines = LineReader::new(&path).in_log(self.range.session_id, self.range.lean);
         let mut bytes = 0_usize;
         while bytes < READ_AHEAD_BYTES && !self.done {
             if self.range.end == Some(self.position) {
@@ -239,7 +243,8 @@ impl FilePass {
             let noted = lines.diagnostics.len();
             #[cfg(test)]
             FILE_RECORDS_TOUCHED.with(|count| count.set(count.get() + 1));
-            let read = lines.read(1, line, &mut fetch)?;
+            let start = self.position - length as u64;
+            let read = lines.read(1, line, Some(start), &mut fetch)?;
             if self.range.undamaged
                 && lines.diagnostics[noted..]
                     .iter()

@@ -1,0 +1,64 @@
+{
+  "session_id": "01a276c5-680e-70b3-83ee-72f14991278b",
+  "origin": {
+    "type": "delegated",
+    "root_session_id": "01a276c4-c078-7b03-bec9-d0a2a2d58049",
+    "parent_session_id": "01a276c4-c078-7b03-bec9-d0a2a2d58049",
+    "parent_run_id": "01a276c5-634d-7381-a7bf-5f0f486efec8",
+    "parent_tool_call_id": "01a276c5-64cc-73b2-aa51-4738798c897d",
+    "invocation_id": "9c9e465a-2dd4-b19d-f01a-207ba0764dad",
+    "depth": 1
+  },
+  "short_id": "fixture_a5b3737e",
+  "cwd_identity": "/tmp/.tmpqk6EWy/workspace/project",
+  "creation_selection": {
+    "agent": "fixture",
+    "model": {
+      "model": "acp/fixture",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:a45a1ab0e7eec70fd0874a04048bd70647a3d93f5876bb449c94f8c1a6142d74",
+  "catalog_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:0f42e7b4a7a5a31440763fdd660622e9502471733f0177467f7172c68d2b12e6",
+  "agent_revision": "sha256:f32cba385375988cc342fe4cca58987e6f0df2710add150f78b2fe18fe8fc2be",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:cf183c6115820da983700a42c52cb81000954657657226b04daeb05151f7ccf8",
+  "title": "Golden child",
+  "title_updated_seq": 4,
+  "last_event_seq": 17,
+  "last_activity": "2026-12-14T22:56:20.173178578Z",
+  "last_agent_activity": "2026-12-14T22:56:19.893003934Z",
+  "last_incoming_message": "2026-12-14T22:56:19.888815991Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_project",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpqk6EWy/workspace/project"
+    }
+  ],
+  "browse": {
+    "fingerprint": {
+      "len": 20865,
+      "modified": {
+        "secs_since_epoch": 1797288980,
+        "nanos_since_epoch": 172576017
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {}
+    }
+  }
+}

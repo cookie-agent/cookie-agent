@@ -33,6 +33,9 @@ Client and plugin protocol 4.0.0 change the shared goal events and client
 `GoalState`. Runtime protocol 1.24.0 does not carry those events and is
 unchanged. Session logs have their own version: the converter to history
 format 7 preserves prior goal decisions without adding evidence to them.
+History format 8 ([lean session logs](../specs/lean-session-log.md)) changes
+only how records are stored, so no protocol changed; a format-7 log is read
+and appended to as it is, without converting.
 
 ## Handshakes
 

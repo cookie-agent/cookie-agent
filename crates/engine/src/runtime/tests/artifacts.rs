@@ -801,7 +801,8 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
         .find(|line| line["payload"]["type"] == "future_attachment_noted")
         .expect("the skipped event is copied");
     assert_eq!(copied["seq"], serde_json::json!(tip + 1));
-    assert_eq!(copied["session_id"], serde_json::json!(fork));
+    // The fork's log names its session on its first line alone.
+    assert_eq!(copied.get("session_id"), None);
     assert_eq!(
         copied["payload"]["file"]["sha256"],
         serde_json::json!(part_digest)
@@ -816,7 +817,7 @@ async fn a_fork_keeps_what_a_newer_build_wrote_and_the_artifacts_it_names() {
         known["payload"]["future_note"],
         serde_json::json!(format!("see artifact://sha256/{uri_digest}"))
     );
-    assert_eq!(known["session_id"], serde_json::json!(fork));
+    assert_eq!(known.get("session_id"), None);
     for digest in [&part_digest, &uri_digest] {
         reopened
             .read_artifact(fork, digest, None, page_window(1, 1))

@@ -16,9 +16,9 @@ cannot be made additively bumps the history format.
 
 | Member | Meaning |
 |---|---|
-| `engine_version` | The writing engine's binary semver: diagnostic metadata, not a compatibility gate |
+| `engine_version` | The writing engine's binary semver, on `session_created` and `run_started` only (every record since 2026-12-14; older logs have it on every line): diagnostic metadata, not a compatibility gate |
 | `origin` | Who authored this record (below) |
-| `session_id` | The session |
+| `session_id` | The session; in a history format 8 log only on the first line, since the file names its session |
 | `run_id` | Required and nullable: the run a run-scoped event belongs to, `null` for a runless one |
 | `seq` | A positive physical sequence, strictly increasing down the file |
 | `timestamp` | When the record was written |
@@ -39,7 +39,7 @@ turns, their origin is `engine:tool-result`: the engine authors the durable
 turn from a validated tool result, and the tool name remains payload context.
 
 The first record is always `session_created`. It carries `history_format`
-(currently `6`, the `HISTORY_FORMAT` constant of `cookie_agent_protocol`),
+(currently `8`, the `HISTORY_FORMAT` constant of `cookie_agent_protocol`),
 and the optional `short_id`, the tree-unique model-facing handle. Events on
 the wire carry whole values whatever the log's format, so a client reads a
 `session_created` of any format.
@@ -119,9 +119,11 @@ The first record decides whether the log opens at all. Without a readable
 unsupported-era or corrupt-log error. A `session_created` without
 `history_format` was written before history formats and is not read. A
 higher `history_format` than this build's fails with
-`session_requires_newer_engine`. A lower one is **converted** to this
-build's format by the chain of converters it ships, one per format step,
-each a function from the old log's JSON lines to the new one's:
+`session_requires_newer_engine`. Format 7 is read and appended to as it is
+(its records are format-8 records that spell everything out). A lower one is
+**converted** to this build's format by the chain of converters it ships,
+one per format step, each a function from the old log's JSON lines to the
+new one's:
 
 - A read-only open converts in memory and leaves the files alone.
 - Taking a tree for writing converts the whole tree under its lock first:
@@ -223,6 +225,19 @@ The formats:
   transitions, model conversations, and event timestamps stay unchanged.
   When an owned format-6 tree is converted, its artifact ownership byte
   positions are rebuilt under the tree's lock before resealing.
+- **8** stores [lean records](../specs/lean-session-log.md): a line leaves
+  out `session_id`, but on the first line, and a payload may list in
+  `same_as` the values it repeats, each restored from a JSON pointer into
+  itself or into an earlier record of the log that was still open when it
+  was written (`seq`, whose line starts `back` bytes before this one),
+  optionally a byte `range` of a string between literal `before` and
+  `after`. A tool call's title and primary argument copy its arguments, an
+  approval request copies its call's command, and an evaluated
+  `approval_step` copies the request's evaluations. Readers restore every
+  value before typing the record; a reference that does not resolve makes
+  its record unreadable, as a missing blob does. A format-7 log is not
+  converted: a format-8 build keeps appending format-7 records to it. The
+  converter from 7 changes only the creation stamp.
 
 `crates/engine/tests/fixtures/history/<format>/` holds session trees recorded
 from scripted runs against fake model providers, with snapshots of what the

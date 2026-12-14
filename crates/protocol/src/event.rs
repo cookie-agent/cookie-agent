@@ -3214,7 +3214,23 @@ impl ApprovalFinalization {
 /// The history format this build writes and reads: the major version of the
 /// session log layout, stamped on `session_created`. It bumps only for a
 /// change that cannot follow the additive rules of session history.
-pub const HISTORY_FORMAT: u32 = 7;
+pub const HISTORY_FORMAT: u32 = 8;
+
+/// The oldest history format this build reads and appends to as it is,
+/// without converting: a format-7 log holds only what format 8 reads, so it
+/// stays as it is and gets format-7 records (the full envelope, no
+/// references), which builds of format 7 still read. Older logs convert.
+pub const OLDEST_CURRENT_HISTORY_FORMAT: u32 = 7;
+
+/// The first history format whose records leave out what the log already
+/// holds (`docs/site/specs/lean-session-log.md`).
+pub const LEAN_HISTORY_FORMAT: u32 = 8;
+
+/// Whether this build reads and appends to a log of `format` as it is.
+#[must_use]
+pub const fn is_current_history_format(format: u32) -> bool {
+    format >= OLDEST_CURRENT_HISTORY_FORMAT && format <= HISTORY_FORMAT
+}
 
 /// The history format the protocols froze with, the only one a client
 /// before client protocol 1.63.0 reads.
@@ -5410,6 +5426,17 @@ impl StoredEvent {
     /// tolerant reader, which reports what it repaired or skipped.
     #[must_use]
     pub fn decode_strict(line: &[u8]) -> Option<Self> {
+        Self::decode_strict_with(line, None)
+    }
+
+    /// [`Self::decode_strict`] of a line of `session`'s log, which leaves out
+    /// the `session_id` the file already names (history format 8).
+    #[must_use]
+    pub fn decode_strict_in(line: &[u8], session: SessionId) -> Option<Self> {
+        Self::decode_strict_with(line, Some(session))
+    }
+
+    fn decode_strict_with(line: &[u8], session: Option<SessionId>) -> Option<Self> {
         #[derive(Deserialize)]
         struct Strict {
             #[serde(default)]
@@ -5418,7 +5445,8 @@ impl StoredEvent {
             origin: Option<EventOrigin>,
             #[serde(default)]
             skippable: bool,
-            session_id: SessionId,
+            #[serde(default)]
+            session_id: Option<SessionId>,
             #[serde(deserialize_with = "crate::deserialize_required_option")]
             run_id: Option<RunId>,
             seq: u64,
@@ -5432,7 +5460,7 @@ impl StoredEvent {
         let event = Self {
             engine_version: strict.engine_version,
             origin: strict.origin,
-            session_id: strict.session_id,
+            session_id: strict.session_id.or(session)?,
             run_id: strict.run_id,
             seq: strict.seq,
             timestamp: strict.timestamp,
@@ -5453,7 +5481,10 @@ pub struct StoredEventEnvelope {
     origin: Option<EventOrigin>,
     #[serde(default)]
     skippable: bool,
-    session_id: SessionId,
+    /// Absent from every line of a history format 8 log but its first: the
+    /// file names its session.
+    #[serde(default)]
+    session_id: Option<SessionId>,
     #[serde(deserialize_with = "crate::deserialize_required_option")]
     run_id: Option<RunId>,
     seq: u64,
@@ -5470,17 +5501,25 @@ impl StoredEventEnvelope {
     /// Pairs the envelope with its payload. The result still has to pass
     /// [`StoredEvent::validate`], and the payload's class has to agree with
     /// [`Self::skippable`] ([`EventPayload::skippable_matches`]).
-    #[must_use]
-    pub fn with_payload(self, payload: EventPayload) -> StoredEvent {
-        StoredEvent {
+    /// The payload comes back when neither the envelope nor `session` names
+    /// the record's session.
+    pub fn with_payload(
+        self,
+        payload: EventPayload,
+        session: Option<SessionId>,
+    ) -> Result<StoredEvent, Box<EventPayload>> {
+        let Some(session_id) = self.session_id.or(session) else {
+            return Err(Box::new(payload));
+        };
+        Ok(StoredEvent {
             engine_version: self.engine_version,
             origin: self.origin,
-            session_id: self.session_id,
+            session_id,
             run_id: self.run_id,
             seq: self.seq,
             timestamp: self.timestamp,
             payload,
-        }
+        })
     }
 }
 
