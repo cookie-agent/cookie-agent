@@ -1504,6 +1504,54 @@ async fn a_producer_row_opens_its_whole_message_and_a_user_row_takes_back() {
     assert_eq!(recorded_method_count(&recorded, "session.queue.read"), 2);
 }
 
+/// *Send now* on a message of the user's queued behind the run takes it
+/// back and sends it again as a steer.
+#[tokio::test]
+async fn send_now_steers_a_queued_message_in() {
+    let (mut app, session, recorded, incoming) = live_queue_app().await;
+    set_queue(
+        &mut app,
+        session,
+        vec![
+            queue_user(3, InputDelivery::Steer, "steered"),
+            queue_user(4, InputDelivery::Queue, "queued"),
+        ],
+    );
+    rendered_frame(&mut app, 100, 24);
+    // Only the queued row offers it.
+    let controls = app
+        .hit_map
+        .queue_controls
+        .iter()
+        .map(|hit| (hit.index, hit.control))
+        .collect::<Vec<_>>();
+    assert_eq!(controls, [(1, QueueControl::SendNow(4))]);
+    let send = app.hit_map.queue_controls[0].rect;
+    assert_eq!(
+        app.hover_target_at(send.x, send.y),
+        Some(PointerTarget::QueueControl(1))
+    );
+    app.handle_click(send.x, send.y).await;
+    let id = wait_for_recorded_request(&recorded, "session.recall_input", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "session.recall_input"),
+        serde_json::json!({ "session": session, "seq": 4 })
+    );
+    answer(
+        &mut app,
+        &incoming,
+        id,
+        serde_json::json!({ "outcome": "recalled", "content": [{ "type": "text", "text": "queued" }] }),
+    )
+    .await;
+    wait_for_recorded_request(&recorded, "session.submit_input", 1).await;
+    let params = last_request_params(&recorded, "session.submit_input");
+    assert_eq!(params["mode"], "steer", "{params}");
+    assert_eq!(params["session"], serde_json::json!(session), "{params}");
+    // The composer keeps what the user typed: the message went out.
+    assert_eq!(app.input.as_str(), "");
+}
+
 #[tokio::test]
 async fn only_the_restart_notice_offers_dismiss() {
     let (mut app, session, recorded, _incoming) = live_queue_app().await;
@@ -1519,23 +1567,27 @@ async fn only_the_restart_notice_offers_dismiss() {
         ],
     );
     rendered_frame(&mut app, 100, 24);
+    // The queued message of the user's offers *send now* instead.
     assert_eq!(
         app.hit_map
-            .queue_dismiss
+            .queue_controls
             .iter()
-            .map(|hit| (hit.index, hit.message))
+            .map(|hit| (hit.index, hit.control))
             .collect::<Vec<_>>(),
-        [(0, message)]
+        [
+            (0, QueueControl::Dismiss(message)),
+            (2, QueueControl::SendNow(3))
+        ]
     );
     // The notice opens like any producer's message, and dismisses.
     assert_eq!(
         app.hit_map.queue_entries[0].action,
         QueueRowAction::Open(message)
     );
-    let dismiss = app.hit_map.queue_dismiss[0].rect;
+    let dismiss = app.hit_map.queue_controls[0].rect;
     assert_eq!(
         app.hover_target_at(dismiss.x, dismiss.y),
-        Some(PointerTarget::QueueDismiss(0))
+        Some(PointerTarget::QueueControl(0))
     );
     app.handle_click(dismiss.x, dismiss.y).await;
     wait_for_recorded_request(&recorded, "session.queue.dismiss", 1).await;
@@ -1550,11 +1602,11 @@ async fn only_the_restart_notice_offers_dismiss() {
     rendered_frame(&mut app, 100, 24);
     assert_eq!(
         app.hit_map
-            .queue_panel_dismiss
+            .queue_panel_controls
             .iter()
             .map(|hit| hit.index)
             .collect::<Vec<_>>(),
-        [0]
+        [0, 2]
     );
     for _ in 0..2 {
         app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
@@ -1692,7 +1744,7 @@ async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
     assert!(rendered.contains(&held_banner(&restarted)), "{rendered}");
     assert!(app.hit_map.held_resume.is_some());
     // The notice waits in the strip below it, dismissable.
-    assert_eq!(app.hit_map.queue_dismiss.len(), 1);
+    assert_eq!(app.hit_map.queue_controls.len(), 1);
 
     // The session list: a normal session, a paused one, one a restart
     // interrupted, and the listing's guess before adoption.

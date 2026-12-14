@@ -168,11 +168,21 @@ impl App {
         if input.height < 2 || input.width < 8 {
             return;
         }
-        let mut parts: Vec<(String, Style)> = self
-            .lasting_status()
+        // Messages not sent lead, in the error colour, while any waits on
+        // the user.
+        let unsent = self.unsent_count();
+        let mut parts: Vec<(String, Style)> = (unsent > 0)
+            .then(|| {
+                let noun = if unsent == 1 { "message" } else { "messages" };
+                (format!("{unsent} {noun} not sent"), self.theme.error())
+            })
             .into_iter()
-            .map(|part| (part, self.theme.muted()))
             .collect();
+        parts.extend(
+            self.lasting_status()
+                .into_iter()
+                .map(|part| (part, self.theme.muted())),
+        );
         if !self.status.is_empty() {
             let style = if self.status_is_error() {
                 self.theme.error()

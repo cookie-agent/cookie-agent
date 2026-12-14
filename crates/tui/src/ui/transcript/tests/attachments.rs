@@ -181,6 +181,61 @@ async fn an_accepted_file_uploads_in_chunks_shows_a_chip_and_is_sent_as_a_file_p
     assert!(app.attachments.is_empty());
 }
 
+/// A file attached to a new session's draft does not wait in the key
+/// handler for the session: the chip shows at once, and the file goes up
+/// once the daemon created the session.
+#[tokio::test]
+async fn a_file_for_a_new_session_waits_for_it_in_the_background() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bytes = png(4, 3, 2_000);
+    let path = write_file(dir.path(), "shot.png", &bytes);
+    let created = SessionId::new_v7();
+    let (mut app, _session, recorded) = attach_app(
+        vec![media(
+            MediaKindLabel::IMAGE,
+            &["image/png"],
+            4 * 1024 * 1024,
+        )],
+        move |method, _| {
+            (method == "session.create").then(|| {
+                Ok(
+                    serde_json::to_value(cookie_agent_protocol::SessionCreateResult {
+                        session: titled_meta(created, "new", 1),
+                        runtimes: Vec::new(),
+                    })
+                    .expect("create result"),
+                )
+            })
+        },
+    )
+    .await;
+    app.new_session_draft = app.draft.clone();
+    assert!(app.new_session_draft.is_some());
+
+    tokio::time::timeout(std::time::Duration::from_secs(2), app.attach_file(&path))
+        .await
+        .expect("attaching waited on the daemon");
+    assert_eq!(app.uploads.len(), 1, "a chip shows the file at once");
+    assert!(requests(&recorded, "artifact.upload.begin").is_empty());
+    // The session is created, opens, and the file goes up to it.
+    apply_next_update(&mut app).await;
+    assert_eq!(app.selected, Some(created));
+    assert!(app.new_session_draft.is_none());
+    // Opening the session asks the daemon for more; the upload's answer
+    // comes among those.
+    for _ in 0..20 {
+        if !app.attachments.is_empty() {
+            break;
+        }
+        apply_next_update(&mut app).await;
+    }
+    let begin = requests(&recorded, "artifact.upload.begin");
+    assert_eq!(begin.len(), 1);
+    assert_eq!(begin[0]["session"], created.to_string());
+    assert_eq!(app.attachments.len(), 1);
+    assert_eq!(recorded_method_count(&recorded, "session.create"), 1);
+}
+
 #[tokio::test]
 async fn a_message_of_attachments_alone_is_sent() {
     let (mut app, _session, recorded) = attach_app(

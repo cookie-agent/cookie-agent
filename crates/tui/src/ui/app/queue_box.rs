@@ -21,8 +21,8 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    App, Modal, QueueDismissHit, QueueEntryHit, RpcUpdate, ellipsize_single_line, paint_panel,
-    truncate_with_ellipsis,
+    App, Modal, QueueControl, QueueControlHit, QueueEntryHit, RpcUpdate, ellipsize_single_line,
+    paint_panel, truncate_with_ellipsis,
 };
 
 /// What a message queued behind the running run says it waits for.
@@ -30,6 +30,26 @@ const QUEUED_NOTE: &str = "waits for the current turn";
 
 /// A row's control that dismisses the restart notice.
 const DISMISS: &str = " dismiss ";
+const SEND_NOW: &str = " send now ";
+
+/// A row's control and its label: the restart notice's *dismiss*, or
+/// *send now* on a message of the user's queued behind the run.
+fn row_control(row: &QueueRow) -> Option<(&'static str, QueueControl)> {
+    if row.dismiss {
+        return row
+            .item
+            .message
+            .map(|message| (DISMISS, QueueControl::Dismiss(message)));
+    }
+    match row.action {
+        QueueRowAction::TakeBack(seq)
+            if row.item.mode == cookie_agent_protocol::InputDelivery::Queue =>
+        {
+            Some((SEND_NOW, QueueControl::SendNow(seq)))
+        }
+        _ => None,
+    }
+}
 
 #[derive(Debug, Default)]
 pub(super) struct QueuePanelState {
@@ -154,7 +174,7 @@ impl App {
     /// Render the strip between the conversation pane and the status line.
     pub(in crate::ui) fn render_queue_strip(&mut self, frame: &mut ratatui::Frame, area: Rect) {
         self.hit_map.queue_entries.clear();
-        self.hit_map.queue_dismiss.clear();
+        self.hit_map.queue_controls.clear();
         self.hit_map.queue_more = None;
         if area.height == 0 || area.width < 3 {
             return;
@@ -200,35 +220,30 @@ impl App {
         let shown = fitted_rows(rows.len(), budget);
         let folded = rows.len() - shown;
         let width = usize::from(inner.width);
-        let dismiss_width = UnicodeWidthStr::width(DISMISS);
         let now = jiff::Timestamp::now();
         let mut lines = Vec::new();
         for (index, row) in rows.iter().enumerate().take(shown) {
             let y = inner
                 .y
                 .saturating_add(u16::try_from(index).unwrap_or(u16::MAX));
-            let control = row.dismiss && width > dismiss_width + 8;
-            let row_width = if control {
-                width - dismiss_width
-            } else {
-                width
-            };
+            let control =
+                row_control(row).filter(|(label, _)| width > UnicodeWidthStr::width(*label) + 8);
+            let control_width = control.map_or(0, |(label, _)| UnicodeWidthStr::width(label));
+            let row_width = width - control_width;
             let mut line = self.queue_row_line(row, row_width, now, self.theme.muted());
-            if control {
+            if let Some((label, control)) = control {
                 line.spans
-                    .push(Span::styled(DISMISS.to_owned(), self.theme.link()));
-                if let Some(message) = row.item.message {
-                    self.hit_map.queue_dismiss.push(QueueDismissHit {
-                        rect: Rect::new(
-                            inner.x.saturating_add(row_width as u16),
-                            y,
-                            dismiss_width as u16,
-                            1,
-                        ),
-                        index,
-                        message,
-                    });
-                }
+                    .push(Span::styled(label.to_owned(), self.theme.link()));
+                self.hit_map.queue_controls.push(QueueControlHit {
+                    rect: Rect::new(
+                        inner.x.saturating_add(row_width as u16),
+                        y,
+                        control_width as u16,
+                        1,
+                    ),
+                    index,
+                    control,
+                });
             }
             lines.push(line);
             if row.action != QueueRowAction::None {
@@ -297,6 +312,75 @@ impl App {
         });
     }
 
+    /// What a row's control does: dismisses the restart notice, or sends a
+    /// queued message now.
+    pub(super) fn activate_queue_control(&mut self, control: QueueControl) {
+        match control {
+            QueueControl::Dismiss(message) => self.dismiss_queue_item(message),
+            QueueControl::SendNow(seq) => self.send_queued_now(seq),
+        }
+    }
+
+    /// *Send now*: takes the user's queued message `seq` back
+    /// (`session.recall_input`) and sends it again as a steer, which goes
+    /// in at the running run's next step, as the web's does.
+    pub(super) fn send_queued_now(&mut self, seq: u64) {
+        let Some(session_id) = self.selected else {
+            return;
+        };
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let update = match client
+                .recall_input(cookie_agent_protocol::SessionRecallInputParams {
+                    session: session_id,
+                    seq,
+                })
+                .await
+            {
+                Ok(cookie_agent_protocol::SessionRecallInputResult::Recalled { content }) => {
+                    RpcUpdate::SendNowRecalled {
+                        session_id,
+                        content,
+                    }
+                }
+                Ok(cookie_agent_protocol::SessionRecallInputResult::Gone) => {
+                    RpcUpdate::Notice("that message is no longer waiting".to_owned())
+                }
+                Err(error) => RpcUpdate::failure(&error),
+            };
+            let _ = updates.send(update);
+        });
+    }
+
+    /// The queued message *send now* took back goes out again as a steer,
+    /// to its own session whichever one is on screen.
+    pub(super) fn send_recalled_now(
+        &mut self,
+        session_id: cookie_agent_protocol::SessionId,
+        content: cookie_agent_protocol::UserContent,
+    ) {
+        let input = crate::state::ComposerInput::of(&content);
+        // Should the run have ended meanwhile, the steer starts one with
+        // the composer's selection when it shows this session.
+        let selection = (self.selected == Some(session_id))
+            .then(|| self.validated_draft_selection())
+            .flatten();
+        self.send_through_outbox(
+            cookie_agent_client_state::outbox::Message {
+                key: super::client_run_id(),
+                session: Some(session_id),
+                content,
+                input,
+                mode: cookie_agent_protocol::InputDelivery::Steer,
+                selection,
+                reset_fallback: false,
+            },
+            None,
+        );
+        self.status = "sending the queued message now".into();
+    }
+
     /// Dismisses the restart notice `message` (`session.queue.dismiss`).
     /// The queue's next update takes its row away.
     pub(super) fn dismiss_queue_item(&mut self, message: ProducerMessageId) {
@@ -335,7 +419,7 @@ impl App {
 
     pub(super) fn render_queue_panel(&mut self, frame: &mut ratatui::Frame) {
         self.hit_map.queue_panel_rows.clear();
-        self.hit_map.queue_panel_dismiss.clear();
+        self.hit_map.queue_panel_controls.clear();
         let rows = self.selected_queue_rows();
         if rows.is_empty() {
             self.modal = Modal::None;
@@ -360,7 +444,6 @@ impl App {
         );
         paint_panel(frame, area, &self.theme);
         let inner_width = usize::from(area.width.saturating_sub(2));
-        let dismiss_width = UnicodeWidthStr::width(DISMISS);
         let visible = usize::from(area.height.saturating_sub(2));
         // The highlighted row stays in view.
         let start = (self.queue_panel.selected + 1).saturating_sub(visible);
@@ -374,29 +457,25 @@ impl App {
             .enumerate()
         {
             let y = area.y + 1 + u16::try_from(line).unwrap_or(u16::MAX);
-            let control = row.dismiss && inner_width > dismiss_width + 8;
-            let row_width = if control {
-                inner_width - dismiss_width
-            } else {
-                inner_width
-            };
+            let control = row_control(row)
+                .filter(|(label, _)| inner_width > UnicodeWidthStr::width(*label) + 8);
+            let control_width = control.map_or(0, |(label, _)| UnicodeWidthStr::width(label));
+            let row_width = inner_width - control_width;
             let style = if index == self.queue_panel.selected {
                 self.theme.selected()
             } else {
                 self.theme.body()
             };
             let mut rendered = self.queue_row_line(row, row_width, now, style);
-            if control {
+            if let Some((label, control)) = control {
                 rendered
                     .spans
-                    .push(Span::styled(DISMISS.to_owned(), self.theme.link()));
-                if let Some(message) = row.item.message {
-                    self.hit_map.queue_panel_dismiss.push(QueueDismissHit {
-                        rect: Rect::new(area.x + 1 + row_width as u16, y, dismiss_width as u16, 1),
-                        index,
-                        message,
-                    });
-                }
+                    .push(Span::styled(label.to_owned(), self.theme.link()));
+                self.hit_map.queue_panel_controls.push(QueueControlHit {
+                    rect: Rect::new(area.x + 1 + row_width as u16, y, control_width as u16, 1),
+                    index,
+                    control,
+                });
             }
             if row.action != QueueRowAction::None {
                 self.hit_map.queue_panel_rows.push(QueueEntryHit {
@@ -418,7 +497,7 @@ impl App {
                     .title_bottom(crate::ui::panel_title(
                         Line::from(Span::styled(
                             truncate_with_ellipsis(
-                                "Up/Down · Enter: open or take back · d: dismiss · Esc: close",
+                                "Up/Down · Enter: open or take back · s: send now · d: dismiss · Esc: close",
                                 inner_width,
                             ),
                             self.theme.internal(),
@@ -443,6 +522,12 @@ impl App {
             KeyCode::Enter => match rows.get(self.queue_panel.selected) {
                 Some(row) => self.activate_queue_panel_row(row.action),
                 None => self.modal = Modal::None,
+            },
+            KeyCode::Char('s') => match rows.get(self.queue_panel.selected).and_then(row_control) {
+                Some((_, control @ QueueControl::SendNow(_))) => {
+                    self.activate_queue_control(control);
+                }
+                _ => self.status = "only a message queued behind the run can be sent now".into(),
             },
             KeyCode::Char('d') | KeyCode::Delete => match rows.get(self.queue_panel.selected) {
                 Some(row) if row.dismiss => {

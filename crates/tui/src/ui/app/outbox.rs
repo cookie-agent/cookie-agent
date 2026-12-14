@@ -13,6 +13,13 @@ use cookie_agent_protocol::{
 
 use super::*;
 
+/// What the bar says of the viewed session's messages on their way.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::ui) enum OutboxBar {
+    Sending,
+    Slow,
+}
+
 /// What a not-sent message's state line offers to a click.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::ui) enum OutgoingAction {
@@ -69,12 +76,14 @@ impl App {
 
     /// Whether a new root session is being created for messages waiting
     /// on it.
-    fn creating_root_session(&self) -> bool {
-        self.store
-            .outbox
-            .entries()
-            .iter()
-            .any(|entry| entry.session.is_none() && entry.state == OutgoingState::Creating)
+    pub(super) fn creating_root_session(&self) -> bool {
+        self.uploads_wait_for_session()
+            || self
+                .store
+                .outbox
+                .entries()
+                .iter()
+                .any(|entry| entry.session.is_none() && entry.state == OutgoingState::Creating)
     }
 
     /// Sends, or sends again, the outbox's message `key`: the same key, so
@@ -156,9 +165,9 @@ impl App {
         self.store.outbox.due(now) && self.store.outbox.expire(now)
     }
 
-    /// Creates the new root session messages wait on, in the background:
-    /// the TUI takes keys meanwhile.
-    fn spawn_root_session(&mut self, selection: RunSelection) {
+    /// Creates the new root session messages and files wait on, in the
+    /// background: the TUI takes keys meanwhile.
+    pub(super) fn spawn_root_session(&mut self, selection: RunSelection) {
         let agent = selection.agent.clone();
         let params = self.root_session_params(selection);
         let client = self.client.clone();
@@ -194,6 +203,7 @@ impl App {
                 // meanwhile; the message goes to it either way.
                 let viewing = self.new_session_draft.is_some() || self.selected.is_none();
                 self.adopt_root_session(&agent, *result, viewing);
+                self.session_for_waiting_uploads(Some(session_id));
                 for (index, key) in waiting.iter().enumerate() {
                     self.store.outbox.created(key, session_id);
                     if index == 0 && viewing {
@@ -203,6 +213,7 @@ impl App {
                 }
             }
             Err(error) => {
+                self.session_for_waiting_uploads(None);
                 for key in &waiting {
                     self.store
                         .outbox
@@ -225,6 +236,40 @@ impl App {
             .rev()
             .find(|entry| entry.session == viewed && matches!(entry.phase(now), Phase::Slow { .. }))
             .map(|entry| entry.key.clone())
+    }
+
+    /// What the bar says of the viewed session's messages on their way:
+    /// *daemon slow* once one has waited past the slow mark, else *sending*
+    /// while one is on its way.
+    pub(in crate::ui) fn outbox_bar(&self) -> Option<OutboxBar> {
+        let viewed = self.viewed_session();
+        let now = jiff::Timestamp::now();
+        let mut bar = None;
+        for entry in self.store.outbox.entries() {
+            if entry.session != viewed {
+                continue;
+            }
+            match entry.phase(now) {
+                Phase::Slow { .. } => return Some(OutboxBar::Slow),
+                Phase::Creating { .. }
+                | Phase::Sending { .. }
+                | Phase::Waiting { .. }
+                | Phase::Preparing { .. } => bar = Some(OutboxBar::Sending),
+                Phase::Offline | Phase::Failed { .. } => {}
+            }
+        }
+        bar
+    }
+
+    /// How many of the viewed session's messages wait on the user.
+    pub(in crate::ui) fn unsent_count(&self) -> usize {
+        let viewed = self.viewed_session();
+        self.store
+            .outbox
+            .entries()
+            .iter()
+            .filter(|entry| entry.session == viewed && entry.phase(jiff::Timestamp::now()).unsent())
+            .count()
     }
 
     /// The viewed session's newest message that waits on the user.

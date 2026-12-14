@@ -185,3 +185,38 @@ async fn a_message_nothing_was_heard_of_in_time_reads_as_not_sent() {
         OutgoingState::Failed { .. }
     ));
 }
+
+#[tokio::test]
+async fn the_bar_says_a_message_is_on_its_way_and_the_border_counts_those_not_sent() {
+    let (mut app, _session, _run) = app_with_active_run().await;
+    let (client, _recorded, _incoming) = live_recording_client();
+    app.client = client;
+    assert_eq!(app.outbox_bar(), None);
+    type_text(&mut app, "on its way").await;
+    press(&mut app, KeyCode::Enter, KeyModifiers::NONE).await;
+    assert_eq!(app.outbox_bar(), Some(OutboxBar::Sending));
+    let bar = |app: &mut App| frame_rows(app, 100, 30).pop().expect("the bar");
+    let before = bar(&mut app);
+
+    // Past the slow mark the bar says so instead.
+    let mut entry = only_entry(&app);
+    let key = entry.key.clone();
+    entry.sent_at = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(15);
+    entry.heard_at = entry.sent_at;
+    app.store.outbox.remove(&key);
+    app.store.outbox.restore([entry]);
+    assert_eq!(app.outbox_bar(), Some(OutboxBar::Slow));
+    assert_ne!(bar(&mut app), before);
+    assert_eq!(app.unsent_count(), 0);
+
+    // Not sent: the bar lets go, and the composer's border counts it.
+    app.store.outbox.failed(&key, "refused");
+    assert_eq!(app.outbox_bar(), None);
+    assert_eq!(app.unsent_count(), 1);
+    let rows = frame_rows(&mut app, 100, 30);
+    let border = rows
+        .iter()
+        .find(|row| row.starts_with('╰') && row.contains('1'))
+        .unwrap_or_else(|| panic!("a count on the composer's border: {rows:#?}"));
+    assert!(border.contains("not sent"), "{border}");
+}

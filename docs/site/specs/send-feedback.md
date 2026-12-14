@@ -166,10 +166,16 @@ Choices made while implementing, within that approval:
   message that starts with either letter still works once text is there.
   Esc takes back only a message in its slow phase, the one whose line
   offers it.
-- Not done here: the TUI's status-line *sending*/*daemon slow* part and the
-  composer border's "N messages not sent" from the preview; a file attached
-  in a new-session draft still waits for `session.create`, as the upload
-  needs the session.
+- The TUI's bar says *⇡ sending* while a message of the viewed session is
+  on its way and *daemon slow* (in the warning colour) once one passes the
+  slow mark, after the daemon's address; the composer's bottom border
+  counts its messages not sent ("1 message not sent", in the error colour)
+  (2026-12-14).
+- A file attached in a TUI new-session draft no longer waits for
+  `session.create` in the key handler: its chip shows at once, the session
+  is created in the background (the same creation a message waiting for it
+  shares), and the file goes up once it exists. A failed creation drops
+  the waiting chips with the error.
 
 ## 4. Implementation notes
 

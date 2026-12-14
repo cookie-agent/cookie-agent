@@ -8,6 +8,10 @@ use super::*;
 
 /// What the bar says while the run waits for the user's approval.
 const WAITING_FOR_USER: &str = "✋ waiting for your approval";
+/// The bar while a message is on its way, and once the daemon is slow to
+/// take it.
+const SENDING: &str = "⇡ sending";
+const DAEMON_SLOW: &str = "daemon slow";
 
 /// What the bar's context part ends in once the context is past the window.
 const OVER_WINDOW: &str = "over window";
@@ -756,6 +760,14 @@ impl App {
             };
             format!("{glyph} {label}")
         });
+        // A message on its way says so, and a slow daemon in the warning
+        // colour (docs/site/specs/send-feedback.md).
+        let outbox_bar = self.outbox_bar();
+        let cwd = match outbox_bar {
+            Some(super::OutboxBar::Slow) => DAEMON_SLOW.to_owned(),
+            Some(super::OutboxBar::Sending) => SENDING.to_owned(),
+            None => cwd,
+        };
         // While the connection is down, that is what the bar says.
         let disconnected = self.reconnecting;
         let cwd = if disconnected {
@@ -1001,6 +1013,8 @@ impl App {
         let padding = " ".repeat(padding);
         let warned = if disconnected {
             Some(super::disconnect::DISCONNECTED)
+        } else if outbox_bar == Some(super::OutboxBar::Slow) {
+            Some(DAEMON_SLOW)
         } else {
             waits_for_user.then_some(WAITING_FOR_USER)
         };

@@ -36,7 +36,7 @@ mod machines;
 pub(in crate::ui) mod memory_panel;
 pub(in crate::ui) mod onboarding;
 mod outbox;
-pub(in crate::ui) use outbox::{OutgoingAction, OutgoingHit, OutgoingSpot};
+pub(in crate::ui) use outbox::{OutboxBar, OutgoingAction, OutgoingHit, OutgoingSpot};
 mod pickers;
 pub(in crate::ui) mod webhook_panel;
 pub(in crate::ui) use held::INTERRUPTED_MARK;
@@ -525,12 +525,22 @@ pub(super) struct QueueEntryHit {
     pub(super) action: cookie_agent_client_state::queue_box::QueueRowAction,
 }
 
-/// A queue row's *dismiss* control: the restart notice's only.
+/// A queue row's control: the restart notice's *dismiss*, or *send now*
+/// on a message of the user's queued behind the run.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct QueueDismissHit {
+pub(super) struct QueueControlHit {
     pub(super) rect: Rect,
     pub(super) index: usize,
-    pub(super) message: cookie_agent_protocol::ProducerMessageId,
+    pub(super) control: QueueControl,
+}
+
+/// What a queue row's control does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum QueueControl {
+    /// Dismisses the restart notice (`session.queue.dismiss`).
+    Dismiss(cookie_agent_protocol::ProducerMessageId),
+    /// Takes the queued message `seq` back and steers it in.
+    SendNow(u64),
 }
 
 /// The visible rows of one past user message: a click opens the
@@ -663,16 +673,16 @@ pub(super) enum PointerTarget {
     /// A queue-strip row, by its place in the queue: the user's message
     /// goes back into the composer, a producer's message opens whole.
     QueueEntry(usize),
-    /// A queue-strip row's *dismiss* control (the restart notice).
-    QueueDismiss(usize),
+    /// A queue-strip row's control: *dismiss* or *send now*.
+    QueueControl(usize),
     /// The strip's `+N more` row: opens the queue panel.
     QueueMore,
     /// The conversation's `↓ new output` marker: jumps to the tail.
     NewOutput,
     /// A row of the queue panel, by its place in the queue.
     QueuePanelRow(usize),
-    /// A queue panel row's *dismiss* control.
-    QueuePanelDismiss(usize),
+    /// A queue panel row's control: *dismiss* or *send now*.
+    QueuePanelControl(usize),
     /// A pane's scrollbar column: the thumb captures a drag, the track pages.
     Scrollbar(ScrollbarTarget),
     /// A past user message, by input seq: opens its copy/revert/fork menu.
@@ -773,7 +783,7 @@ pub(super) struct UiHitMap {
     /// The queue strip's rows that act on a click.
     pub(super) queue_entries: Vec<QueueEntryHit>,
     /// The strip's *dismiss* controls.
-    pub(super) queue_dismiss: Vec<QueueDismissHit>,
+    pub(super) queue_controls: Vec<QueueControlHit>,
     /// The strip's `+N more` row.
     pub(super) queue_more: Option<Rect>,
     /// The conversation's `↓ new output` marker: a click follows the tail.
@@ -781,7 +791,7 @@ pub(super) struct UiHitMap {
     /// The queue panel's rows that act on a click, and its *dismiss*
     /// controls.
     pub(super) queue_panel_rows: Vec<QueueEntryHit>,
-    pub(super) queue_panel_dismiss: Vec<QueueDismissHit>,
+    pub(super) queue_panel_controls: Vec<QueueControlHit>,
     /// Visible user-message rows that open the copy/revert/fork menu.
     pub(super) user_messages: Vec<UserMessageHit>,
     /// The URLs the visible conversation rows show, which open in the
@@ -848,11 +858,11 @@ impl UiHitMap {
         self.onboarding = onboarding::OnboardingHits::default();
         self.title_segments.clear();
         self.queue_entries.clear();
-        self.queue_dismiss.clear();
+        self.queue_controls.clear();
         self.queue_more = None;
         self.new_output = None;
         self.queue_panel_rows.clear();
-        self.queue_panel_dismiss.clear();
+        self.queue_panel_controls.clear();
         self.user_messages.clear();
         self.permission_mode = None;
         self.session_cost = None;
@@ -1409,6 +1419,11 @@ pub(in crate::ui) enum RpcUpdate {
         session_id: SessionId,
         message: cookie_agent_protocol::ProducerMessageId,
         result: Result<cookie_agent_protocol::SessionQueueReadResult, String>,
+    },
+    /// *Send now* took a queued message back: it goes in as a steer.
+    SendNowRecalled {
+        session_id: SessionId,
+        content: cookie_agent_protocol::UserContent,
     },
     /// A recall RPC returned the withdrawn pending input.
     SteerRecalled {
@@ -2342,26 +2357,6 @@ impl App {
                     self.show_error(error);
                     self.subscribe_session(session_id, SubscribeIntent::Follow);
                 }
-            }
-        }
-    }
-
-    /// Creates a new root session from the draft and opens it, waiting
-    /// for the daemon: only where what follows needs the session at once
-    /// (an upload). A message goes through the outbox instead.
-    async fn create_root_session(&mut self, selection: RunSelection) -> bool {
-        let agent = selection.agent.clone();
-        let params = self.root_session_params(selection);
-        match self.client.create_session(params).await {
-            Ok(result) => {
-                self.adopt_root_session(&agent, result, true);
-                true
-            }
-            Err(error) => {
-                // Preserve the draft so the user can retry after a transient
-                // create failure.
-                self.show_error(error.to_string());
-                false
             }
         }
     }

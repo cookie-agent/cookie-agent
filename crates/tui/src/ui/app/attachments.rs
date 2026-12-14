@@ -42,11 +42,22 @@ pub(in crate::ui) enum AttachError {
 /// sent until it joins the draft, or until Backspace cancels it.
 pub(in crate::ui) struct PendingUpload {
     id: u64,
-    session_id: SessionId,
+    /// `None` while the session the new-session draft starts is being
+    /// created: the file goes up once it exists.
+    session_id: Option<SessionId>,
     name: String,
     byte_length: u64,
     sent: u64,
     cancelled: Arc<AtomicBool>,
+    /// What goes up once the session exists.
+    waiting: Option<WaitingUpload>,
+}
+
+/// A file waiting for its session before it goes up.
+struct WaitingUpload {
+    path: PathBuf,
+    accepted: AcceptedMedia,
+    force_file: bool,
 }
 
 /// What an upload tells its chip, through the app's update channel.
@@ -347,20 +358,29 @@ impl App {
             return;
         }
         // Uploads land in the session tree's store: a new session is
-        // created first.
-        if let Some(selection) = self.new_session_draft.clone() {
-            self.create_root_session(selection).await;
-            if self.new_session_draft.is_some() {
+        // created first, in the background, and the file waits for it.
+        let session_id = if self.new_session_draft.is_some() {
+            None
+        } else {
+            let Some(session_id) = self.selected else {
+                self.status = "create or select a session first".into();
                 return;
-            }
-        }
-        let Some(session_id) = self.selected else {
-            self.status = "create or select a session first".into();
-            return;
+            };
+            Some(session_id)
         };
+        let creating = self.creating_root_session();
         self.next_upload += 1;
         let id = self.next_upload;
         let cancelled = Arc::new(AtomicBool::new(false));
+        let upload = WaitingUpload {
+            path,
+            accepted,
+            force_file,
+        };
+        let (waiting, now) = match session_id {
+            Some(session_id) => (None, Some((session_id, upload))),
+            None => (Some(upload), None),
+        };
         self.uploads.push(PendingUpload {
             id,
             session_id,
@@ -368,7 +388,30 @@ impl App {
             byte_length: metadata.len(),
             sent: 0,
             cancelled: cancelled.clone(),
+            waiting,
         });
+        match now {
+            Some((session_id, upload)) => {
+                self.start_upload(id, session_id, name, upload, cancelled)
+            }
+            None if creating => {}
+            None => {
+                if let Some(selection) = self.new_session_draft.clone() {
+                    self.spawn_root_session(selection);
+                }
+            }
+        }
+    }
+
+    /// Sends upload `id` of `upload` up to `session_id`'s store.
+    fn start_upload(
+        &self,
+        id: u64,
+        session_id: SessionId,
+        name: String,
+        upload: WaitingUpload,
+        cancelled: Arc<AtomicBool>,
+    ) {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         let watch = ChipWatch {
@@ -376,6 +419,11 @@ impl App {
             cancelled,
             updates: updates.clone(),
         };
+        let WaitingUpload {
+            path,
+            accepted,
+            force_file,
+        } = upload;
         self.spawn_rpc(async move {
             let result = upload_file(client, session_id, path, accepted, force_file, watch).await;
             let _ = updates.send(RpcUpdate::AttachmentUploaded {
@@ -387,6 +435,49 @@ impl App {
         });
     }
 
+    /// Whether a file waits for the new session being created.
+    pub(super) fn uploads_wait_for_session(&self) -> bool {
+        self.uploads
+            .iter()
+            .any(|upload| upload.session_id.is_none())
+    }
+
+    /// The new session the files waited for exists, as `session_id`, or
+    /// (`None`) could not be created: they go up to it, or are dropped.
+    pub(super) fn session_for_waiting_uploads(&mut self, session_id: Option<SessionId>) {
+        let Some(session_id) = session_id else {
+            self.uploads.retain(|upload| upload.session_id.is_some());
+            return;
+        };
+        let mut started = Vec::new();
+        for upload in &mut self.uploads {
+            if upload.session_id.is_some() {
+                continue;
+            }
+            upload.session_id = Some(session_id);
+            if let Some(waiting) = upload.waiting.take() {
+                started.push((
+                    upload.id,
+                    upload.name.clone(),
+                    waiting,
+                    upload.cancelled.clone(),
+                ));
+            }
+        }
+        for (id, name, waiting, cancelled) in started {
+            self.start_upload(id, session_id, name, waiting, cancelled);
+        }
+    }
+
+    /// Whether the composer shows the draft `upload` goes to: the
+    /// new-session draft's while its session is being created.
+    fn shows_upload(&self, upload: &PendingUpload) -> bool {
+        match upload.session_id {
+            Some(session_id) => self.shows_draft_of(session_id),
+            None => self.new_session_draft.is_some(),
+        }
+    }
+
     /// Whether the composer shows `session_id`'s draft.
     fn shows_draft_of(&self, session_id: SessionId) -> bool {
         self.new_session_draft.is_none() && self.selected == Some(session_id)
@@ -396,7 +487,7 @@ impl App {
     fn shown_uploads(&self) -> impl Iterator<Item = &PendingUpload> {
         self.uploads
             .iter()
-            .filter(|upload| self.shows_draft_of(upload.session_id))
+            .filter(|upload| self.shows_upload(upload))
     }
 
     /// How many files are still going up for the shown session's draft:
@@ -549,7 +640,7 @@ impl App {
         if let Some(index) = self
             .uploads
             .iter()
-            .rposition(|upload| self.shows_draft_of(upload.session_id))
+            .rposition(|upload| self.shows_upload(upload))
         {
             let upload = self.uploads.remove(index);
             upload.cancelled.store(true, Ordering::Relaxed);

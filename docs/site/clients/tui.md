@@ -466,7 +466,9 @@ item, each with a mark:
   another client sent is labelled with that client, such as
   `· tui-0192f3`. Click the row to take the message back into your
   composer for editing, another client's too, or press Up in an empty
-  composer to take back your newest one.
+  composer to take back your newest one. A queued message of yours has
+  **send now** at the end of its row: it is taken back and sent again as a
+  steer, so it joins the running turn at its next step.
 - The messages producers sent: `↻` the restart notice, `↩` a subagent's
   report, `⚙` a background call's result, `✉` another agent's mail, `⏰` a
   cron job's prompt, `⚡` a webhook's event, `◎` a goal reminder, and a
@@ -481,7 +483,8 @@ item, each with a mark:
 The strip shows up to three rows; with more it shows two and `+N more`.
 Click `+N more`, or type `/queue`, to open a panel listing every item: Up
 and Down choose one, Enter (or a click) takes your message back or opens a
-producer's message, and `d` (or the row's **dismiss**) dismisses the
+producer's message, `s` (or the row's **send now**) steers a queued
+message of yours in now, and `d` (or the row's **dismiss**) dismisses the
 restart notice.
 
 Queued messages run only after the current run completes normally. If the run
@@ -1442,7 +1445,8 @@ says so; `/permissions` decides it.
 ## Usage dashboard
 
 `/usage` opens a read-only view with the selected session first and its complete
-delegation tree second. The tree count includes the selected session. Each
+delegation tree second. The tree count includes the selected session, and
+the tree's heading says what its files take on disk. Each
 section shows request count, input, output, and reasoning tokens, cache reads
 and writes, cache hit percentage, estimated cost when configured, and a
 per-model breakdown. Models are sorted by descending estimated cost, with

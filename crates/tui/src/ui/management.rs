@@ -991,7 +991,20 @@ fn usage_panel_lines(panel: &UsagePanel, width: usize, theme: &Theme) -> Vec<Lin
     ));
     lines.push(Line::default());
     let tree_session_count = panel.tree.as_ref().and_then(|result| result.session_count);
-    let qualifier = tree_session_count.map(|count| format!("· {} sessions", format_count(count)));
+    // What the tree's files take on disk follows its count of sessions.
+    let storage = panel
+        .tree
+        .as_ref()
+        .and_then(|result| result.storage_bytes)
+        .map(|bytes| format!("{} on disk", cookie_agent_protocol::human_bytes(bytes)));
+    let qualifier = [
+        tree_session_count.map(|count| format!("{} sessions", format_count(count))),
+        storage,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|part| format!("· {part}"))
+    .reduce(|left, right| format!("{left} {right}"));
     lines.extend(usage_section_lines(
         "Session tree",
         qualifier.as_deref(),

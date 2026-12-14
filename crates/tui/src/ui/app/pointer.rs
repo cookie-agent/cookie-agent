@@ -99,8 +99,8 @@ impl App {
             }
             return Some(PointerTarget::ComposerText);
         }
-        if let Some(hit) = hits.queue_dismiss.iter().find(|hit| over(hit.rect)) {
-            return Some(PointerTarget::QueueDismiss(hit.index));
+        if let Some(hit) = hits.queue_controls.iter().find(|hit| over(hit.rect)) {
+            return Some(PointerTarget::QueueControl(hit.index));
         }
         if let Some(hit) = hits.queue_entries.iter().find(|hit| over(hit.rect)) {
             return Some(PointerTarget::QueueEntry(hit.index));
@@ -381,8 +381,8 @@ impl App {
                     .map(|(_, index)| PointerTarget::ForwardRow(*index));
             }
             Modal::Queue => {
-                if let Some(hit) = hits.queue_panel_dismiss.iter().find(|hit| over(hit.rect)) {
-                    return Some(PointerTarget::QueuePanelDismiss(hit.index));
+                if let Some(hit) = hits.queue_panel_controls.iter().find(|hit| over(hit.rect)) {
+                    return Some(PointerTarget::QueuePanelControl(hit.index));
                 }
                 return hits
                     .queue_panel_rows
@@ -671,15 +671,15 @@ impl App {
                     self.activate_queue_action(hit.action);
                 }
             }
-            PointerTarget::QueueDismiss(index) => {
+            PointerTarget::QueueControl(index) => {
                 if let Some(hit) = self
                     .hit_map
-                    .queue_dismiss
+                    .queue_controls
                     .iter()
                     .find(|hit| hit.index == index)
                     .copied()
                 {
-                    self.dismiss_queue_item(hit.message);
+                    self.activate_queue_control(hit.control);
                 }
             }
             PointerTarget::QueueMore => self.open_queue_panel(),
@@ -696,16 +696,16 @@ impl App {
                     self.activate_queue_panel_row(hit.action);
                 }
             }
-            PointerTarget::QueuePanelDismiss(index) => {
+            PointerTarget::QueuePanelControl(index) => {
                 self.queue_panel.selected = index;
                 if let Some(hit) = self
                     .hit_map
-                    .queue_panel_dismiss
+                    .queue_panel_controls
                     .iter()
                     .find(|hit| hit.index == index)
                     .copied()
                 {
-                    self.dismiss_queue_item(hit.message);
+                    self.activate_queue_control(hit.control);
                 }
             }
             // Both scrollbars behave alike: a press on the thumb captures a
@@ -1234,9 +1234,9 @@ impl App {
                     .map(|hit| hit.rect)),
                 text_style,
             ),
-            PointerTarget::QueueDismiss(index) => (
+            PointerTarget::QueueControl(index) => (
                 one(hits
-                    .queue_dismiss
+                    .queue_controls
                     .iter()
                     .find(|hit| hit.index == index)
                     .map(|hit| hit.rect)),
@@ -1252,9 +1252,9 @@ impl App {
                     .map(|hit| hit.rect)),
                 text_style,
             ),
-            PointerTarget::QueuePanelDismiss(index) => (
+            PointerTarget::QueuePanelControl(index) => (
                 one(hits
-                    .queue_panel_dismiss
+                    .queue_panel_controls
                     .iter()
                     .find(|hit| hit.index == index)
                     .map(|hit| hit.rect)),

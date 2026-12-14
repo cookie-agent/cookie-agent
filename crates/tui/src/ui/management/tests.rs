@@ -524,7 +524,7 @@ fn usage_panel_renders_both_sections_sorted_models_and_unpriced_values() {
             session: session_id,
             usage: tree_usage,
             session_count: Some(3),
-            storage_bytes: None,
+            storage_bytes: Some(4_200_000),
         }),
         loading: false,
         ..super::UsagePanel::default()
@@ -537,6 +537,14 @@ fn usage_panel_renders_both_sections_sorted_models_and_unpriced_values() {
         .join("\n");
     assert!(text.contains("This session"), "{text}");
     assert!(text.contains("Session tree · 3 sessions"), "{text}");
+    // What the tree takes on disk follows its count.
+    assert!(
+        text.contains(&format!(
+            "· {} on disk",
+            cookie_agent_protocol::human_bytes(4_200_000)
+        )),
+        "{text}"
+    );
     assert!(text.contains("1,000"), "{text}");
     assert!(text.contains("n/a"), "{text}");
     assert!(text.contains("unpriced"), "{text}");

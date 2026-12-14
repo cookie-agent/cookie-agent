@@ -684,6 +684,10 @@ impl App {
                 message,
                 result,
             } => self.finish_queue_item_read(session_id, message, result),
+            RpcUpdate::SendNowRecalled {
+                session_id,
+                content,
+            } => self.send_recalled_now(session_id, content),
             RpcUpdate::SteerRecalled { session_id, input } => {
                 if self.selected == Some(session_id) {
                     self.restore_composer(vec![input]);
