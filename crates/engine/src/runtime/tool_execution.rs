@@ -1439,7 +1439,7 @@ impl Engine {
 
     /// [`Self::compose_for_policy`], keeping the loader tools when
     /// `keep_loaders`.
-    fn compose_for_policy_with(
+    pub(super) fn compose_for_policy_with(
         &self,
         session: SessionId,
         policy: &FrozenRunPolicy,

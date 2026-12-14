@@ -109,6 +109,7 @@ pub(crate) mod tests;
 pub(crate) mod threads;
 mod titles;
 pub(crate) mod tool_execution;
+mod tool_hints;
 mod tool_prompts;
 pub(crate) mod webhook;
 

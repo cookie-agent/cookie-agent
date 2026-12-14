@@ -1542,7 +1542,24 @@ impl Engine {
                     prepared_call.prepared = Err(ToolFailure {
                         partial_output: None,
                         code: ToolCallFailureCode::ExecutionFailed,
-                        message: format!("`{tool}` is no longer available in this session"),
+                        message: self.departed_tool_message(
+                            active.session,
+                            tool.as_str(),
+                            &published_tools,
+                        ),
+                    });
+                } else if !published_tools.tools.contains_key(tool.as_str()) {
+                    // The request never declared it: say why, and what
+                    // would let a call through.
+                    prepared_call.prepared = Err(ToolFailure {
+                        partial_output: None,
+                        code: ToolCallFailureCode::ExecutionFailed,
+                        message: self.unpublished_tool_message(
+                            active.session,
+                            &active.policy,
+                            tool.as_str(),
+                            &published_tools,
+                        ),
                     });
                 } else if published_tools.unloaded.contains(tool.as_str()) {
                     // As the announcement says: a deferred tool is called

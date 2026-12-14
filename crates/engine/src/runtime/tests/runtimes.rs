@@ -1999,3 +1999,216 @@ async fn a_runtime_a_run_uses_cannot_disconnect() {
         .expect("disconnect once idle");
     fixture.engine.shutdown().await;
 }
+
+/// What a call to a tool its request does not declare tells the model:
+/// which cause, and the step that would let it through (AGENTS.md, tool
+/// result rule 19; the 2026-12-12 UX review, item 26).
+mod unpublished_tools {
+    use super::*;
+
+    fn message(
+        fixture: &Fixture,
+        session: SessionId,
+        policy: &FrozenRunPolicy,
+        tool: &str,
+    ) -> String {
+        let published = fixture
+            .engine
+            .published_tool_definitions(session, policy)
+            .expect("composed tools");
+        assert!(!published.tools.contains_key(tool), "{tool} is published");
+        fixture
+            .engine
+            .unpublished_tool_message(session, policy, tool, &published)
+    }
+
+    #[tokio::test]
+    async fn a_tool_only_an_unattached_machine_offers_names_that_machine() {
+        let (fixture, selection) = custom_fixture();
+        let full = frozen_root_policy(&fixture, &selection);
+        let quiet = without_memory(full.clone());
+        fixture
+            .engine
+            .register_runtime_template(FakeRuntimeTemplate::with_workspace(
+                "labpc",
+                probe_tools(ToolCollision::Prefix),
+            ))
+            .expect("register labpc");
+        let session = fixture
+            .engine
+            .create_session(selection.clone())
+            .unwrap()
+            .session_id;
+        let other = fixture.engine.create_session(selection).unwrap().session_id;
+        // Another session runs labpc, so the daemon knows what it offers.
+        fixture
+            .engine
+            .attach_runtime(
+                other,
+                "labpc",
+                None,
+                Some(workspace_dir(fixture._directory.path(), "api")),
+                origin(),
+            )
+            .await
+            .expect("attach labpc");
+        let published = fixture
+            .engine
+            .published_tool_definitions(session, &full)
+            .expect("composed tools");
+        assert!(published.tools.contains_key("attach_machine"));
+        // `attach_machine` is offered and labpc is up: the model may attach
+        // it itself.
+        let offered = message(&fixture, session, &full, "write");
+        assert!(offered.contains("`labpc/"), "{offered}");
+        assert!(offered.contains("attach_machine"), "{offered}");
+        // Without `attach_machine`, only the user can.
+        let asked = message(&fixture, session, &quiet, "write");
+        assert!(asked.contains("`labpc/"), "{asked}");
+        assert!(!asked.contains("attach_machine"), "{asked}");
+        // Nor when labpc is not up.
+        fixture
+            .engine
+            .disconnect_runtime("labpc", None)
+            .await
+            .expect("disconnect labpc");
+        let down = message(&fixture, session, &full, "write");
+        assert!(!down.contains("attach_machine"), "{down}");
+        fixture.engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_tool_of_an_attached_machine_that_is_down_names_the_machine() {
+        let (fixture, selection) = custom_fixture();
+        let policy = frozen_root_policy(&fixture, &selection);
+        fixture
+            .engine
+            .register_runtime_template(FakeRuntimeTemplate::with_workspace(
+                "labpc",
+                probe_tools(ToolCollision::Prefix),
+            ))
+            .expect("register labpc");
+        let session = fixture.engine.create_session(selection).unwrap().session_id;
+        fixture
+            .engine
+            .attach_runtime(
+                session,
+                "labpc",
+                None,
+                Some(workspace_dir(fixture._directory.path(), "api")),
+                origin(),
+            )
+            .await
+            .expect("attach labpc");
+        let before = fixture
+            .engine
+            .published_tool_definitions(session, &policy)
+            .expect("composed tools");
+        assert!(before.tools.contains_key("write"));
+        fixture
+            .engine
+            .disconnect_runtime("labpc", None)
+            .await
+            .expect("disconnect labpc");
+        // Declared in the round, but nothing serves it.
+        let departed = fixture
+            .engine
+            .departed_tool_message(session, "write", &before);
+        assert!(departed.contains("`labpc/"), "{departed}");
+        assert!(!departed.contains("attach_machine"), "{departed}");
+        // Not declared at all: the attached machine is still the one named.
+        let unpublished = message(&fixture, session, &policy, "write");
+        assert!(unpublished.contains("`labpc/"), "{unpublished}");
+        assert!(!unpublished.contains("attach_machine"), "{unpublished}");
+        fixture.engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_joined_after_the_request_is_called_again() {
+        let (fixture, selection) = custom_fixture();
+        let policy = without_memory(frozen_root_policy(&fixture, &selection));
+        fixture
+            .engine
+            .register_runtime_template(FakeRuntimeTemplate::with_workspace(
+                "labpc",
+                probe_tools(ToolCollision::Prefix),
+            ))
+            .expect("register labpc");
+        let session = fixture.engine.create_session(selection).unwrap().session_id;
+        let published = fixture
+            .engine
+            .published_tool_definitions(session, &policy)
+            .expect("composed tools");
+        fixture
+            .engine
+            .attach_runtime(
+                session,
+                "labpc",
+                None,
+                Some(workspace_dir(fixture._directory.path(), "api")),
+                origin(),
+            )
+            .await
+            .expect("attach labpc");
+        let text = fixture
+            .engine
+            .unpublished_tool_message(session, &policy, "write", &published);
+        // The session has it now: nothing to attach, no machine to name.
+        assert!(!text.contains("labpc"), "{text}");
+        assert!(!text.contains("attach"), "{text}");
+        fixture.engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_tool_the_session_turned_off_is_not_offered_to_attach() {
+        let (fixture, selection) = custom_fixture();
+        let policy = frozen_root_policy(&fixture, &selection);
+        let session = fixture.engine.create_session(selection).unwrap().session_id;
+        let before = fixture
+            .engine
+            .published_tool_definitions(session, &policy)
+            .expect("composed tools");
+        let tool = ["memory_read", "cron_list", "list_runtimes"]
+            .into_iter()
+            .find(|tool| before.tools.contains_key(*tool))
+            .expect("a global tool");
+        let group = if tool == "memory_read" {
+            "memory"
+        } else if tool == "cron_list" {
+            "cron"
+        } else {
+            "runtimes"
+        };
+        fixture
+            .engine
+            .set_session_tools(
+                session,
+                cookie_agent_protocol::ToolExposure {
+                    tool_groups: vec![cookie_agent_protocol::ToolGroupRule {
+                        selector: group.parse().unwrap(),
+                        state: cookie_agent_protocol::ToolGroupState::Off,
+                        from_project: false,
+                    }],
+                    skills: Vec::new(),
+                },
+                origin(),
+            )
+            .await
+            .expect("turn the group off");
+        let text = message(&fixture, session, &policy, tool);
+        assert!(text.contains("turn"), "{text}");
+        assert!(!text.contains("attach"), "{text}");
+        fixture.engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_tool_nothing_offers_says_so() {
+        let (fixture, selection) = custom_fixture();
+        let policy = frozen_root_policy(&fixture, &selection);
+        let session = fixture.engine.create_session(selection).unwrap().session_id;
+        let text = message(&fixture, session, &policy, "no_such_tool");
+        assert!(text.contains("`no_such_tool`"), "{text}");
+        assert!(!text.contains("attach_machine"), "{text}");
+        fixture.engine.shutdown().await;
+    }
+}

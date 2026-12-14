@@ -31,7 +31,7 @@ use cookie_agent_protocol::{
     CapabilityName, RuntimeAttachment, RuntimeCapabilityInfo, RuntimeKind, RuntimeLifetime,
     SessionId,
 };
-use cookie_agent_runtime_api::{RuntimeInfo, ToolOrigin, ToolProvider};
+use cookie_agent_runtime_api::{RuntimeInfo, SessionToolContext, ToolOrigin, ToolProvider};
 
 use tokio_util::sync::CancellationToken;
 
@@ -2220,6 +2220,64 @@ impl RuntimeRegistry {
                 && summary.capability == key.capability
                 && summary.workspace == workspace
         })
+    }
+
+    /// The capabilities, as `(runtime, capability)`, whose instances, up or
+    /// as they last ran, offer a tool its source names `tool`, each once,
+    /// with whether one of them is ready now. A capability no instance has
+    /// run of is not known here.
+    pub(crate) fn capabilities_offering(
+        &self,
+        session: SessionId,
+        tool: &str,
+    ) -> Vec<(String, String, bool)> {
+        let known = self
+            .slots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .filter_map(|(key, slot)| {
+                let (instance, ready) = match slot {
+                    InstanceSlot::Ready(instance) => (instance, true),
+                    InstanceSlot::Reconnecting(instance)
+                    | InstanceSlot::Stopped(instance)
+                    | InstanceSlot::Failed {
+                        instance: Some(instance),
+                        ..
+                    } => (instance, false),
+                    InstanceSlot::Starting | InstanceSlot::Failed { instance: None, .. } => {
+                        return None;
+                    }
+                };
+                Some((
+                    key.runtime_id.clone(),
+                    key.capability.clone(),
+                    Arc::clone(instance),
+                    ready,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let context = SessionToolContext::new(session);
+        let mut offering: Vec<(String, String, bool)> = Vec::new();
+        for (runtime_id, capability, instance, ready) in known {
+            if let Some(entry) = offering
+                .iter_mut()
+                .find(|(runtime, known, _)| *runtime == runtime_id && *known == capability)
+            {
+                entry.2 |= ready;
+                continue;
+            }
+            let offers = instance.sources().1.iter().any(|provider| {
+                provider
+                    .tools_for_session(&context)
+                    .is_ok_and(|tools| tools.iter().any(|spec| spec.name == tool))
+            });
+            if offers {
+                offering.push((runtime_id, capability, ready));
+            }
+        }
+        offering.sort();
+        offering
     }
 
     pub(crate) fn instances(&self) -> Vec<RuntimeInstanceSummary> {
