@@ -223,10 +223,19 @@ impl SheetDrag {
     fn settle(self, sheet: &web_sys::HtmlElement, outcome: GripRelease) {
         // The click after the release would land on what moved under it.
         crate::browser::swallow_next_click(400);
-        let animate = !still() && !sheet.style().get_property_value("transform").unwrap_or_default().is_empty();
+        let animate = !still()
+            && !sheet
+                .style()
+                .get_property_value("transform")
+                .unwrap_or_default()
+                .is_empty();
         match outcome {
             GripRelease::Close if animate => {
-                style(sheet, "transition", &format!("transform {SETTLE_MS}ms ease-in"));
+                style(
+                    sheet,
+                    "transition",
+                    &format!("transform {SETTLE_MS}ms ease-in"),
+                );
                 style(sheet, "transform", "translateY(100%)");
                 scrims(Some(0.0));
                 let close = self.close;
@@ -252,7 +261,11 @@ impl SheetDrag {
 
     fn spring(self, sheet: &web_sys::HtmlElement, animate: bool) {
         if animate {
-            style(sheet, "transition", &format!("transform {SETTLE_MS}ms ease-out"));
+            style(
+                sheet,
+                "transition",
+                &format!("transform {SETTLE_MS}ms ease-out"),
+            );
             style(sheet, "transform", "translateY(0)");
             release_styles(sheet.clone(), SETTLE_MS + 20);
         } else {

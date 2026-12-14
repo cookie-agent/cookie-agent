@@ -316,7 +316,12 @@ fn web_steps(paths: PathChoice) -> Vec<OnboardingStep> {
     paths
         .steps()
         .into_iter()
-        .filter(|step| !matches!(step, OnboardingStep::SmallModel | OnboardingStep::UtilityModel))
+        .filter(|step| {
+            !matches!(
+                step,
+                OnboardingStep::SmallModel | OnboardingStep::UtilityModel
+            )
+        })
         .collect()
 }
 
@@ -335,10 +340,12 @@ fn previous_step(step: OnboardingStep, paths: PathChoice) -> Option<OnboardingSt
 /// The step to open on: the first of the sheet's not done, else the first.
 fn first_web_step(status: &cookie_agent_protocol::OnboardingStatus) -> OnboardingStep {
     match first_step(status) {
-        OnboardingStep::SmallModel | OnboardingStep::UtilityModel => web_steps(PathChoice::of(status))
-            .into_iter()
-            .find(|step| !step.done(status))
-            .unwrap_or(OnboardingStep::Start),
+        OnboardingStep::SmallModel | OnboardingStep::UtilityModel => {
+            web_steps(PathChoice::of(status))
+                .into_iter()
+                .find(|step| !step.done(status))
+                .unwrap_or(OnboardingStep::Start)
+        }
         step => step,
     }
 }
@@ -1087,7 +1094,9 @@ fn display_label(workspace: Workspace, entry: &ModelChoice) -> String {
                 None => name,
             }
         }
-        ModelChoice::Field(OnboardingModelField::DefaultModel) => "same as the default model".into(),
+        ModelChoice::Field(OnboardingModelField::DefaultModel) => {
+            "same as the default model".into()
+        }
         ModelChoice::Field(OnboardingModelField::SmallModel) => "same as the small model".into(),
         ModelChoice::Field(_) => choice_label(entry),
     }
@@ -1137,7 +1146,10 @@ fn models_step(
             .providers()
             .into_iter()
             .find(|listed| listed.id == *provider)
-            .map_or_else(|| provider.to_string(), |listed| listed.display_name.to_string())
+            .map_or_else(
+                || provider.to_string(),
+                |listed| listed.display_name.to_string(),
+            )
     };
     // The chosen models, in fallback order.
     let chosen_rows = move || {
@@ -1213,7 +1225,10 @@ fn models_step(
             .collect_view()
     };
     // A helper model's picker: one model, or what the field falls back to.
-    let helper = move |slot: Slot, choice: RwSignal<Choice>, name: &'static str, what: &'static str| {
+    let helper = move |slot: Slot,
+                       choice: RwSignal<Choice>,
+                       name: &'static str,
+                       what: &'static str| {
         let empty = move || match configured(slot.field()) {
             Some(configured) => format!("Keep {configured}"),
             None if slot == Slot::Utility => "The session's own model".to_owned(),

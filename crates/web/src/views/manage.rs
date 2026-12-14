@@ -1110,11 +1110,19 @@ pub(super) fn refresh_models(workspace: Workspace, alongside: Option<AnyView>) -
 /// those the catalog has show.
 const FEATURED_PROVIDERS: [(&str, &str, &str); 6] = [
     ("anthropic", "Claude models · API key", "#c96442"),
-    ("chatgpt", "Sign in with your ChatGPT plan · no API key", "#0d0d0d"),
+    (
+        "chatgpt",
+        "Sign in with your ChatGPT plan · no API key",
+        "#0d0d0d",
+    ),
     ("openai", "GPT models · API key", "#10a37f"),
     ("google", "Gemini models · API key", "#4285f4"),
     ("openrouter", "One key, many providers", "#6467f2"),
-    ("lmstudio", "Models on this machine, through LM Studio", "#3f3f46"),
+    (
+        "lmstudio",
+        "Models on this machine, through LM Studio",
+        "#3f3f46",
+    ),
 ];
 
 /// The featured providers as rows: a tile with the provider's initial (a

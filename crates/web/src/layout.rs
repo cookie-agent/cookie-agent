@@ -434,7 +434,9 @@ pub fn grip_release(dy: f64, ms: f64, height: f64, full: Option<bool>) -> GripRe
         return GripRelease::Close;
     }
     match full {
-        Some(false) if dy < -GRIP_STEP || (speed < -GRIP_FLICK_SPEED && dy < -2.0 * GRIP_TAP_SLOP) => {
+        Some(false)
+            if dy < -GRIP_STEP || (speed < -GRIP_FLICK_SPEED && dy < -2.0 * GRIP_TAP_SLOP) =>
+        {
             GripRelease::Full(true)
         }
         Some(true) if dy > GRIP_STEP => GripRelease::Full(false),
@@ -707,26 +709,56 @@ mod tests {
         assert_eq!(grip_release(201.0, 2000.0, 600.0, None), GripRelease::Close);
         assert_eq!(grip_release(199.0, 2000.0, 600.0, None), GripRelease::Back);
         // A flick: 60 px in 50 ms.
-        assert_eq!(grip_release(60.0, 50.0, 600.0, Some(false)), GripRelease::Close);
+        assert_eq!(
+            grip_release(60.0, 50.0, 600.0, Some(false)),
+            GripRelease::Close
+        );
         // Too short to be a flick, however fast.
-        assert_eq!(grip_release(10.0, 5.0, 600.0, Some(false)), GripRelease::Back);
+        assert_eq!(
+            grip_release(10.0, 5.0, 600.0, Some(false)),
+            GripRelease::Back
+        );
     }
 
     #[test]
     fn a_grip_tap_or_a_drag_up_changes_the_height_of_a_sheet_that_has_two() {
-        assert_eq!(grip_release(2.0, 100.0, 600.0, Some(false)), GripRelease::Full(true));
-        assert_eq!(grip_release(-2.0, 100.0, 600.0, Some(true)), GripRelease::Full(false));
+        assert_eq!(
+            grip_release(2.0, 100.0, 600.0, Some(false)),
+            GripRelease::Full(true)
+        );
+        assert_eq!(
+            grip_release(-2.0, 100.0, 600.0, Some(true)),
+            GripRelease::Full(false)
+        );
         // A held press is no tap.
-        assert_eq!(grip_release(2.0, 900.0, 600.0, Some(false)), GripRelease::Back);
+        assert_eq!(
+            grip_release(2.0, 900.0, 600.0, Some(false)),
+            GripRelease::Back
+        );
         // A sheet of one height ignores a tap and a drag up.
         assert_eq!(grip_release(2.0, 100.0, 600.0, None), GripRelease::Back);
         assert_eq!(grip_release(-200.0, 2000.0, 600.0, None), GripRelease::Back);
         // Up a step, slowly, or a flick up.
-        assert_eq!(grip_release(-49.0, 2000.0, 600.0, Some(false)), GripRelease::Full(true));
-        assert_eq!(grip_release(-47.0, 2000.0, 600.0, Some(false)), GripRelease::Back);
-        assert_eq!(grip_release(-30.0, 20.0, 600.0, Some(false)), GripRelease::Full(true));
+        assert_eq!(
+            grip_release(-49.0, 2000.0, 600.0, Some(false)),
+            GripRelease::Full(true)
+        );
+        assert_eq!(
+            grip_release(-47.0, 2000.0, 600.0, Some(false)),
+            GripRelease::Back
+        );
+        assert_eq!(
+            grip_release(-30.0, 20.0, 600.0, Some(false)),
+            GripRelease::Full(true)
+        );
         // A full sheet steps down before it closes.
-        assert_eq!(grip_release(49.0, 2000.0, 600.0, Some(true)), GripRelease::Full(false));
-        assert_eq!(grip_release(-200.0, 2000.0, 600.0, Some(true)), GripRelease::Back);
+        assert_eq!(
+            grip_release(49.0, 2000.0, 600.0, Some(true)),
+            GripRelease::Full(false)
+        );
+        assert_eq!(
+            grip_release(-200.0, 2000.0, 600.0, Some(true)),
+            GripRelease::Back
+        );
     }
 }
