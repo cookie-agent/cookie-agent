@@ -49,6 +49,7 @@ pub mod places;
 pub mod push;
 pub mod queue_box;
 pub mod render;
+mod scroll_mark;
 pub mod session_list;
 pub mod skills;
 pub mod theme;

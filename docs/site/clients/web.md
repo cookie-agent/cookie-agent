@@ -591,7 +591,8 @@ buttons.
     keys, a finger, the scrollbar) stops that at once: the view stays where
     you left it until you scroll back to the end, press **Latest**,
     which shows at the bottom meanwhile, or send a message (steered or
-    queued too). A session opens at its end.
+    queued too). A session opens at its end; going back to a session
+    opened earlier in the tab returns to where you left it.
   - **Opening a session.** A session opens at its newest messages, in the
     display view (long tool results cut until you load them). Until they
     arrive, the transcript shows a skeleton of rows; a session that loads

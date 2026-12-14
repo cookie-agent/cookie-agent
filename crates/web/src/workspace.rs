@@ -264,6 +264,9 @@ pub struct Workspace {
     pub sent: Trigger,
     pub sessions: RwSignal<Vec<SessionMeta>>,
     pub selected: RwSignal<Option<SessionId>>,
+    /// Where each session's transcript was left while it did not follow
+    /// its end, for when it opens again.
+    pub scroll_marks: StoredValue<HashMap<SessionId, crate::scroll_mark::ScrollMark>>,
     /// The finished unread session opened in Chat, for list ordering only.
     pub held_unread: RwSignal<Option<SessionId>>,
     /// An open whose tree the page must locate by asking the daemon.
@@ -820,6 +823,7 @@ impl Workspace {
             sent: Trigger::new(),
             sessions: RwSignal::new(Vec::new()),
             selected,
+            scroll_marks: StoredValue::new(HashMap::new()),
             held_unread: RwSignal::new(None),
             opening_tree: StoredValue::new(None),
             new_session: RwSignal::new(true),

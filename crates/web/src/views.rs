@@ -381,6 +381,55 @@ fn search_query(workspace: Workspace) -> Option<String> {
     })
 }
 
+/// Scrolls the session list to the open session's row whenever another
+/// session opens (a new one included, whose row comes with the next list),
+/// once: the user scrolling the list afterwards is left alone. A row the
+/// list does not show (a folded project, a filter) is not waited for
+/// beyond the few lists after the opening.
+fn reveal_selected_row(
+    workspace: Workspace,
+    list: NodeRef<html::Nav>,
+    listed: Memo<Vec<SessionId>>,
+) {
+    // The session whose row is still to be shown, and how many lists
+    // have come without it.
+    let due = StoredValue::new(None::<(SessionId, u8)>);
+    Effect::new(move |_| {
+        if let Some(session_id) = workspace.selected.get() {
+            due.set_value(Some((session_id, 0)));
+        }
+    });
+    Effect::new(move |_| {
+        listed.track();
+        workspace.selected.track();
+        let Some((session_id, tries)) = due.get_value() else {
+            return;
+        };
+        if tries >= 8 {
+            due.set_value(None);
+            return;
+        }
+        due.set_value(Some((session_id, tries + 1)));
+        // Once the rows the list just drew are on the page.
+        request_animation_frame(move || {
+            if due.try_get_value().flatten().map(|(id, _)| id) != Some(session_id) {
+                return;
+            }
+            let Some(list) = list.try_get_untracked().flatten() else {
+                return;
+            };
+            let selector = format!("[data-session-row=\"{session_id}\"]");
+            let Ok(Some(row)) = list.query_selector(&selector) else {
+                return;
+            };
+            due.set_value(None);
+            let options = web_sys::ScrollIntoViewOptions::new();
+            options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+            row.scroll_into_view_with_scroll_into_view_options(&options);
+        });
+    });
+}
+
 #[component]
 fn SessionList(workspace: Workspace) -> impl IntoView {
     // Whether the search holds something, and the titles it looks in.
@@ -476,6 +525,7 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
             && projects::sections_hold_none(sections)
             && (workspace.filter_changes() > 0 || workspace.has_older_sessions.get())
     });
+    reveal_selected_row(workspace, list, listed);
     view! {
         // `relative`: a desktop's filter opens over the list, under its
         // button.
@@ -2691,6 +2741,11 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     let history = StoredValue::new(HistoryScroll::default());
     // Whether the view follows the end, for the jump-to-latest button.
     let following = RwSignal::new(true);
+    // The mark of the session that opened, to scroll back to once its row
+    // is on the page, until when to wait for it (`Date.now()`), and whether
+    // the view's mark is to be read at the next frame.
+    let restoring = StoredValue::new(None::<(SessionId, crate::scroll_mark::ScrollMark, f64)>);
+    let mark_due = StoredValue::new(false);
     // The column's width the work rows' machines were last fitted to.
     let fitted_width = StoredValue::new(0);
     let metrics = move || {
@@ -2849,6 +2904,24 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             }
         }
         history.update_value(|history| history.resized(at));
+        // A session opened where it was left: there once its row drew, and
+        // no longer following; at its end if the row never comes.
+        if let Some((session_id, mark, until)) = restoring.try_get_value().flatten() {
+            if workspace.selected.get_untracked() != Some(session_id) {
+                restoring.set_value(None);
+            } else if crate::scroll_mark::restore(&element, &mark) {
+                restoring.set_value(None);
+                follow.update_value(Follow::back);
+                if let Some((_, at)) = metrics() {
+                    follow.update_value(|follow| follow.scrolled(at));
+                }
+                draw_pin();
+                mirror();
+                return;
+            } else if js_sys::Date::now() > until {
+                restoring.set_value(None);
+            }
+        }
         if follow.try_update_value(|follow| follow.pin(at)) == Some(true) {
             element.set_scroll_top(if workspace.new_session.get_untracked() {
                 at.height
@@ -2859,16 +2932,60 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         draw_pin();
         mirror();
     };
+    // Keeps the open session's mark: where its view is while it does not
+    // follow the end, read once a frame after a scroll; none while it does.
+    let keep_mark = move || {
+        if mark_due.try_get_value() != Some(false) {
+            return;
+        }
+        mark_due.set_value(true);
+        request_animation_frame(move || {
+            if mark_due.try_set_value(false).is_some() {
+                return;
+            }
+            let Some(session_id) = workspace.selected.get_untracked() else {
+                return;
+            };
+            if workspace.new_session.get_untracked() || restoring.with_value(Option::is_some) {
+                return;
+            }
+            if follow.with_value(|follow| follow.following()) {
+                workspace.scroll_marks.update_value(|marks| {
+                    marks.remove(&session_id);
+                });
+                return;
+            }
+            let (Some(scroller), Some(column)) = (
+                container.try_get_untracked().flatten(),
+                content.try_get_untracked().flatten(),
+            ) else {
+                return;
+            };
+            if let Some(mark) = crate::scroll_mark::read(&scroller.into(), &column.into()) {
+                workspace.scroll_marks.update_value(|marks| {
+                    marks.insert(session_id, mark);
+                });
+            }
+        });
+    };
     // A session opens at its end (the new session's cards at their top),
     // put there before its rows draw. Left where the last session's view
     // was, the browser would clamp that position to the new rows, at their
     // top when they are shorter, and the scroll this reports would read as
     // the user scrolling away from the end, which stops following.
+    // A session left while it did not follow its end opens where it was
+    // left instead, once its row is on the page.
     Effect::new(move |_| {
-        workspace.selected.track();
-        workspace.new_session.track();
+        let selected = workspace.selected.get();
+        let new_session = workspace.new_session.get();
         follow.set_value(Follow::default());
         history.set_value(HistoryScroll::default());
+        restoring.set_value(selected.filter(|_| !new_session).and_then(|session_id| {
+            workspace
+                .scroll_marks
+                .with_value(|marks| marks.get(&session_id).cloned())
+                .map(|mark| (session_id, mark, js_sys::Date::now() + 5_000.0))
+        }));
         if let Some(element) = container.try_get_untracked().flatten() {
             element.set_scroll_top(0);
         }
@@ -3216,6 +3333,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     // wheel, a key, a finger, the scrollbar, a flick's momentum) and
     // resumes only when they come back to the end.
     let back = move || {
+        restoring.set_value(None);
         // Nothing to scroll back to: the view keeps following the end.
         if metrics().is_some_and(|(_, at)| at.height > at.view) {
             follow.update_value(Follow::back);
@@ -3228,6 +3346,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         }
     };
     let forward = move || {
+        restoring.set_value(None);
         if let Some((_, at)) = metrics() {
             follow.update_value(|follow| follow.forward(at));
             shown();
@@ -3250,6 +3369,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         touch_y.set_value(Some(y));
     };
     let jump = move |_| {
+        restoring.set_value(None);
         follow.update_value(Follow::jump);
         pin();
     };
@@ -3280,6 +3400,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                 if let Some((element, at)) = metrics() {
                     follow.update_value(|follow| follow.scrolled(at));
                     shown();
+                    keep_mark();
                     if history.try_update_value(|history| history.scrolled(at)) == Some(true) {
                         load_history_near(&element, workspace, history);
                     }
