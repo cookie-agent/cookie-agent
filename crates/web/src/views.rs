@@ -4458,6 +4458,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
             ctrl: event.ctrl_key(),
             meta: event.meta_key(),
             empty: workspace.composer.with_untracked(String::is_empty),
+            touch: crate::browser::matches(crate::browser::TOUCH_QUERY),
         });
         match action {
             ComposerAction::Type => return,
@@ -4591,6 +4592,13 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                     node_ref=textarea
                     id="composer"
                     aria-label="Message"
+                    // A touch screen's return key types a newline (the Send
+                    // button sends), so its keyboard labels it so.
+                    enterkeyhint=if crate::browser::matches(crate::browser::TOUCH_QUERY) {
+                        "enter"
+                    } else {
+                        "send"
+                    }
                     class:hidden=move || read_only_reason(workspace).is_some()
                     rows="1"
                     // Its sides keep clear of the buttons in the box's corners,

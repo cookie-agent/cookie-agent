@@ -1,7 +1,9 @@
 //! What a key does in the composer, as in the TUI: Enter steers, Alt+Enter
 //! queues, Shift+Enter, Ctrl+Enter, and Ctrl+J insert a newline, Escape
 //! cancels, and Up in an empty composer recalls this client's newest
-//! pending or queued message, and Ctrl+Shift+Space starts dictation. Also
+//! pending or queued message, and Ctrl+Shift+Space starts dictation. On a
+//! touch screen's keyboard Enter inserts a newline and the Send button
+//! sends. Also
 //! which buttons the composer shows, and how tall its text grows.
 
 /// One key press in the composer: the `KeyboardEvent.key` and modifiers.
@@ -14,6 +16,10 @@ pub struct KeyPress<'a> {
     pub meta: bool,
     /// The composer holds no text.
     pub empty: bool,
+    /// The press came from a touch screen's on-screen keyboard (the page's
+    /// pointer is coarse and cannot hover), whose return key types a
+    /// newline: sending is the Send button's.
+    pub touch: bool,
 }
 
 /// What the composer does with a key.
@@ -70,6 +76,7 @@ pub fn composer_action(press: KeyPress<'_>) -> ComposerAction {
     match press.key {
         "Enter" if press.alt => ComposerAction::Queue,
         "Enter" if press.shift || press.ctrl || press.meta => ComposerAction::Newline,
+        "Enter" if press.touch => ComposerAction::Type,
         "Enter" => ComposerAction::Steer,
         "j" | "J" if press.ctrl && !press.alt && !press.meta => ComposerAction::Newline,
         "Escape" => ComposerAction::Cancel,
@@ -248,6 +255,20 @@ mod tests {
             assert_eq!(composer_action(newline), ComposerAction::Newline);
         }
         assert_eq!(composer_action(press("Escape")), ComposerAction::Cancel);
+        // A touch screen's return key types its newline; Alt+Enter still
+        // queues from a keyboard attached to it.
+        let touch = |key| KeyPress {
+            touch: true,
+            ..press(key)
+        };
+        assert_eq!(composer_action(touch("Enter")), ComposerAction::Type);
+        assert_eq!(
+            composer_action(KeyPress {
+                alt: true,
+                ..touch("Enter")
+            }),
+            ComposerAction::Queue
+        );
         assert_eq!(
             composer_action(KeyPress {
                 empty: true,

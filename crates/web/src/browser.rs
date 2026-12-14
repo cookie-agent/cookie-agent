@@ -741,6 +741,10 @@ pub const PHONE_QUERY: &str = "(max-width: 39.99rem)";
 /// sessions sidebar is pinned beside the transcript.
 pub const DESKTOP_QUERY: &str = "(min-width: 64rem)";
 
+/// The media query a touch screen matches: its pointer is a finger, coarse
+/// and unable to hover, and its keyboard is the one on the screen.
+pub const TOUCH_QUERY: &str = "(pointer: coarse) and (hover: none)";
+
 fn media_query(query: &str) -> Option<web_sys::MediaQueryList> {
     window()?.match_media(query).ok().flatten()
 }

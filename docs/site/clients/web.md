@@ -802,6 +802,8 @@ buttons.
   - **Enter** sends, steering a running run.
   - **Alt+Enter** queues the message behind the run.
   - **Shift+Enter or Ctrl+J** inserts a newline.
+  - On a touch screen (a phone or tablet), the keyboard's return key
+    inserts a newline and the Send button sends.
   - **Escape** twice cancels the run, or a compaction in progress: the
     first one only says to press it again, so a stray Escape stops
     nothing. Cancelling stops the run's tool calls at once (see
