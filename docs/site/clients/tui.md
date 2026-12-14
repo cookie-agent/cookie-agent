@@ -147,8 +147,13 @@ rename, an answered approval) says nothing there. An error shows in red and
 stays until you press a key or click once it has been on screen for a
 second; hovering a control does not replace it. `/messages` (also `/errors`)
 lists the last hundred status messages with the time each showed, errors in
-red, so a long or vanished one can be read in full. While the daemon
-is unreachable, "daemon disconnected — reconnecting" stays until it is back.
+red, so a long or vanished one can be read in full.
+
+While the daemon is unreachable, a banner on the top row says so, with the
+try and how long the connection has been down, and a **Retry now** button
+that redials at once instead of waiting out the delay. The conversation under
+it is dimmed, since it may be out of date; the bar says *disconnected*, and
+why the last try failed stays in the composer's border until it is back.
 
 ## Keys
 

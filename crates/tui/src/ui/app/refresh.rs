@@ -528,6 +528,7 @@ impl App {
             RpcUpdate::ReconnectFailed(error) => {
                 if self.reconnecting {
                     self.reconnect_error = Some(error);
+                    self.note_reconnect_failed();
                 }
             }
             RpcUpdate::DaemonStarting(status) => {

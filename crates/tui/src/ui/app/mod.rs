@@ -17,6 +17,7 @@ mod composer;
 mod composer_drafts;
 pub(in crate::ui) mod config_panel;
 pub(in crate::ui) mod cron_panel;
+pub(in crate::ui) mod disconnect;
 mod draw;
 mod emoji_backend;
 pub(in crate::ui) mod files_manage_panel;
@@ -627,6 +628,8 @@ pub(super) enum PointerTarget {
     PermissionModeRow(usize),
     /// A session's row on the start screen.
     StartSession(SessionId),
+    /// The disconnect banner's *Retry now*.
+    ReconnectRetry,
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),

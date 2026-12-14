@@ -73,6 +73,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::SessionPickerEmptyScope => "session picker empty scope",
         PointerTarget::PermissionModeRow(_) => "permission mode row",
         PointerTarget::StartSession(_) => "start session",
+        PointerTarget::ReconnectRetry => "reconnect retry",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -558,6 +559,11 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(sweep(&mut app, "held banner"));
     app.store.sessions.get_mut(&session).expect("session").held = None;
 
+    // The connection is down: the disconnect banner's *Retry now*.
+    app.reconnecting = true;
+    seen.extend(sweep(&mut app, "disconnect banner"));
+    app.reconnecting = false;
+
     // The `/config` panel's action row: Reload from disk and Restart
     // daemon.
     app.modal = Modal::Config;
@@ -746,6 +752,7 @@ async fn every_clickable_element_hovers_visibly() {
         "session picker empty scope",
         "permission mode row",
         "start session",
+        "reconnect retry",
         "provider submit",
         "provider cancel",
         "provider field",

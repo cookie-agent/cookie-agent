@@ -205,27 +205,35 @@ impl App {
             input_text_rows,
         );
         self.render_tree(frame, layout.agent, &tree_entries);
-        // The restart banner takes the conversation's top row while there is
-        // room for both.
-        let (banner, conversation) =
-            if self.restart_banner_text().is_some() && layout.conversation.height > 3 {
-                let banner = Rect::new(
-                    layout.conversation.x,
-                    layout.conversation.y,
-                    layout.conversation.width,
-                    1,
-                );
-                let conversation = Rect::new(
-                    layout.conversation.x,
-                    layout.conversation.y + 1,
-                    layout.conversation.width,
-                    layout.conversation.height - 1,
-                );
-                (banner, conversation)
-            } else {
-                (Rect::default(), layout.conversation)
-            };
-        self.render_restart_banner(frame, banner);
+        // The restart banner, or while the connection is down the
+        // disconnect banner, takes the conversation's top row while there
+        // is room for both.
+        let (banner, conversation) = if (self.reconnecting || self.restart_banner_text().is_some())
+            && layout.conversation.height > 3
+        {
+            let banner = Rect::new(
+                layout.conversation.x,
+                layout.conversation.y,
+                layout.conversation.width,
+                1,
+            );
+            let conversation = Rect::new(
+                layout.conversation.x,
+                layout.conversation.y + 1,
+                layout.conversation.width,
+                layout.conversation.height - 1,
+            );
+            (banner, conversation)
+        } else {
+            (Rect::default(), layout.conversation)
+        };
+        if self.reconnecting {
+            self.render_restart_banner(frame, Rect::default());
+            self.render_reconnect_banner(frame, banner);
+        } else {
+            self.hit_map.ux.reconnect_retry = None;
+            self.render_restart_banner(frame, banner);
+        }
         // The held banner takes the conversation's last row, above the
         // composer, while there is room.
         let (held, conversation) = if self.held_banner_text().is_some() && conversation.height > 3 {
@@ -249,6 +257,7 @@ impl App {
         self.render_held_banner(frame, held);
         self.render_conversation(frame, conversation);
         self.render_start_screen(frame);
+        self.dim_while_disconnected(frame, conversation);
         self.render_queue_strip(frame, layout.queue);
         if self.background_bar_visible() {
             self.render_background_bar(frame, layout.background);
@@ -717,6 +726,13 @@ impl App {
             };
             format!("{glyph} {label}")
         });
+        // While the connection is down, that is what the bar says.
+        let disconnected = self.reconnecting;
+        let cwd = if disconnected {
+            super::disconnect::DISCONNECTED.to_owned()
+        } else {
+            cwd
+        };
         // Where the daemon runs leads: its address, or `standalone`.
         let cwd = match &self.connection_label {
             Some(connection) => format!("{connection} · {cwd}"),
@@ -942,9 +958,13 @@ impl App {
         used += UnicodeWidthStr::width(left.as_str());
         let padding = right_start.saturating_sub(used);
         let padding = " ".repeat(padding);
-        match left
-            .find(WAITING_FOR_USER)
-            .filter(|_| waits_for_user)
+        let warned = if disconnected {
+            Some(super::disconnect::DISCONNECTED)
+        } else {
+            waits_for_user.then_some(WAITING_FOR_USER)
+        };
+        match warned
+            .and_then(|label| left.rfind(label))
             .map(|at| left.split_at(at))
         {
             Some((before, label)) => {

@@ -69,16 +69,52 @@ async fn the_status_shows_in_the_composers_bottom_border_and_takes_no_row() {
 }
 
 #[tokio::test]
-async fn reconnecting_shows_until_the_connection_is_back() {
+async fn a_dropped_connection_shows_a_banner_that_retries_now() {
     let mut app = test_app().await;
     app.reconnecting = true;
-    app.reconnect_error = Some("connection refused".into());
+    app.note_reconnect_started();
+    let first = frame_rows(&mut app, 80, 16);
+    let retry = app.hit_map.ux.reconnect_retry.expect("retry button");
+    let row = usize::from(retry.y);
+    let banner = first[row].clone();
+    // The bar says the connection is down.
+    assert!(
+        first
+            .iter()
+            .any(|row| row.contains(crate::ui::app::disconnect::DISCONNECTED)),
+        "{first:#?}"
+    );
+
+    // A failed try counts on the banner; why it failed shows, and stays.
+    app.handle_rpc_update(crate::ui::app::RpcUpdate::ReconnectFailed(
+        "connection refused".into(),
+    ));
     let shown = Instant::now();
     assert!(!app.expire_status_at(shown + Duration::from_secs(60)));
     let rows = frame_rows(&mut app, 80, 16);
+    assert_ne!(rows[row], banner, "{rows:#?}");
     assert!(
-        rows.iter()
-            .any(|row| row.contains("daemon disconnected — reconnecting (connection refused)")),
+        rows.iter().any(|row| row.contains("connection refused")),
+        "{rows:#?}"
+    );
+
+    // *Retry now* wakes the redial loop from its wait.
+    app.handle_click(retry.x, retry.y).await;
+    tokio::time::timeout(
+        Duration::from_millis(500),
+        app.ux.reconnect.retry.notified(),
+    )
+    .await
+    .expect("the redial loop is woken");
+
+    // Back: no banner, no button.
+    app.reconnecting = false;
+    let rows = frame_rows(&mut app, 80, 16);
+    assert!(app.hit_map.ux.reconnect_retry.is_none());
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.contains(crate::ui::app::disconnect::DISCONNECTED)),
         "{rows:#?}"
     );
 }

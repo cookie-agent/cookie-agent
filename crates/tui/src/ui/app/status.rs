@@ -2,8 +2,8 @@
 //! [`STATUS_LIVE`], dims out over the last [`STATUS_FADE`] of it, and is
 //! cleared. An error ([`App::show_error`]) shows in the error style and
 //! stays until a key or click after it has been on screen for
-//! [`ERROR_MIN_SHOWN`]. What stays true for a while (the daemon is
-//! reconnecting, the model catalog did not refresh) shows there too,
+//! [`ERROR_MIN_SHOWN`]. What stays true for a while (why a redial of
+//! the daemon failed, the model catalog did not refresh) shows there too,
 //! without fading, for as long as it lasts. Every message is kept, the last
 //! [`STATUS_LOG_LEN`] of them, for `/messages`.
 
@@ -147,17 +147,12 @@ impl App {
     /// What lasts while it is true, before the status message.
     fn lasting_status(&self) -> Vec<String> {
         let mut lasting = Vec::new();
-        if self.reconnecting {
-            let starting = self
-                .restart
-                .status
-                .as_ref()
-                .is_some_and(cookie_agent_client_state::daemon_status::is_starting);
-            lasting.push(match &self.reconnect_error {
-                Some(error) => format!("daemon disconnected — reconnecting ({error})"),
-                None if starting => "daemon starting — waiting until it is ready…".to_owned(),
-                None => "daemon disconnected — reconnecting…".to_owned(),
-            });
+        // The disconnect banner says the connection is down; here, why the
+        // last try failed.
+        if self.reconnecting
+            && let Some(error) = &self.reconnect_error
+        {
+            lasting.push(format!("reconnect failed: {error}"));
         }
         if let Some(explanation) = self.runtime.durable_explanation()
             && !self.status.contains(explanation)

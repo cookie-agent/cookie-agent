@@ -1771,6 +1771,8 @@ impl App {
                     || crate::state::SessionState::has_running_tool(state)
                     || state.has_pending_producers()
             })
+            // The disconnect banner counts the seconds the connection is down.
+            || self.reconnecting
             // A session whose replay is under way spins until it shows; one
             // that never arrives does not keep the clock going.
             || (self.store.has_replays()

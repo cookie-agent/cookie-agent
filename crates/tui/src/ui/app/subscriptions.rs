@@ -240,16 +240,22 @@ impl App {
         };
         self.reconnecting = true;
         self.reconnect_error = None;
+        self.note_reconnect_started();
         self.reset_subscriptions();
         // A daemon that went down to restart listens again in moments.
         let for_restart =
             cookie_agent_client_state::subscriptions::restarting(self.restart.status.as_ref());
         let updates = self.rpc_updates_tx.clone();
+        let retry = std::sync::Arc::clone(&self.ux.reconnect.retry);
         self.spawn_rpc(async move {
             let mut delays =
                 cookie_agent_client_state::subscriptions::RedialDelays::new(for_restart);
             loop {
-                tokio::time::sleep(delays.next_delay()).await;
+                // *Retry now* cuts the delay short.
+                tokio::select! {
+                    () = tokio::time::sleep(delays.next_delay()) => {}
+                    () = retry.notified() => {}
+                }
                 if updates.is_closed() {
                     return;
                 }

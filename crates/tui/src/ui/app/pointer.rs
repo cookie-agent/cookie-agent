@@ -52,6 +52,9 @@ impl App {
         if hits.restart_banner.is_some_and(over) {
             return Some(PointerTarget::RestartBanner);
         }
+        if self.reconnecting && hits.ux.reconnect_retry.is_some_and(over) {
+            return Some(PointerTarget::ReconnectRetry);
+        }
         if hits.held_resume.is_some_and(over) {
             return Some(PointerTarget::HeldResume);
         }
@@ -616,6 +619,7 @@ impl App {
             PointerTarget::GoalDetailsShortcut => self.open_goal_detail(),
             PointerTarget::BackgroundBar => self.open_background_panel(),
             PointerTarget::RestartBanner => self.open_restart_confirm(),
+            PointerTarget::ReconnectRetry => self.retry_reconnect_now(),
             PointerTarget::HeldResume => self.resume_held(),
             PointerTarget::ConfigAction(action) => self.activate_config_action(action),
             PointerTarget::RestartChoice(choice) => self.answer_restart_confirm(choice),
@@ -1160,6 +1164,7 @@ impl App {
             ),
             PointerTarget::BackgroundBar => (one(hits.background_bar), text_style),
             PointerTarget::RestartBanner => (one(hits.restart_banner), fill_style),
+            PointerTarget::ReconnectRetry => (one(hits.ux.reconnect_retry), fill_style),
             PointerTarget::HeldResume => (one(hits.held_resume), fill_style),
             PointerTarget::ConfigAction(action) => (
                 one(hits

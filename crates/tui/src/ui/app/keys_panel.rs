@@ -21,6 +21,8 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) mode_picker: super::mode_picker::ModePicker,
     /// The start screen's highlighted row.
     pub(in crate::ui) start_selected: usize,
+    /// The redial's progress while the connection is down.
+    pub(in crate::ui) reconnect: super::disconnect::ReconnectView,
 }
 
 /// Per-frame targets of the UX review's additions.
@@ -32,6 +34,8 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) mode_rows: Vec<(Rect, usize)>,
     /// The start screen's session rows.
     pub(in crate::ui) start_rows: Vec<(Rect, SessionId)>,
+    /// The disconnect banner's *Retry now*.
+    pub(in crate::ui) reconnect_retry: Option<Rect>,
 }
 
 /// How many recently used commands an empty palette search lists first.

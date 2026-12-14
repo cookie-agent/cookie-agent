@@ -91,6 +91,9 @@ def main() -> None:
             foreground, background = colour(fg, default_fg), colour(bg, default_bg)
             if "REVERSED" in modifier:
                 foreground, background = background, foreground
+            if "DIM" in modifier:
+                # Faint, as terminals draw it: halfway to the background.
+                foreground = tuple((f + b) // 2 for f, b in zip(foreground, background))
             left, top = x * CELL_WIDTH, y * CELL_HEIGHT
             draw.rectangle(
                 [left, top, left + CELL_WIDTH - 1, top + CELL_HEIGHT - 1], fill=background
