@@ -1787,6 +1787,25 @@ impl App {
             return Some(WorkingState::Compacting);
         }
         if state.active_run.is_some() {
+            // Who the run waits on, when it waits: the user first.
+            if state
+                .approvals
+                .iter()
+                .any(cookie_agent_client_state::ApprovalState::is_visible_user_escalation)
+            {
+                return Some(WorkingState::WaitingForUser);
+            }
+            let reviewing = state
+                .approvals
+                .iter()
+                .filter(|approval| approval.is_under_review());
+            let calls = reviewing.clone().count();
+            if calls > 0 {
+                return Some(WorkingState::Reviewing {
+                    calls,
+                    since: reviewing.filter_map(|approval| approval.requested_at).min(),
+                });
+            }
             return Some(WorkingState::Working);
         }
         let count = state.pending_inputs.len() + state.waiting_producers();

@@ -502,11 +502,9 @@ Where the implementation differs from the text above, this section wins.
   `user_input_queued`, the recalls, and the producer events). Those events
   stay, because the transcript and the history need them. What the clients
   no longer use is their own fold of the pending lanes for the strip: the
-  TUI still reads it for the age of the oldest item in the strip's title
-  and for the status line's count. At the next major, the shared
-  `client_state` lane folds (`pending_inputs`, `queued_inputs`) are a
-  candidate for removal, with those two uses moved to the queue (a
-  timestamp on `QueueItem` would cover the age).
+  TUI still reads it for the status line's count. At the next major, the
+  shared `client_state` lane folds (`pending_inputs`, `queued_inputs`) are
+  a candidate for removal, with that use moved to the queue.
 - **The TUI** opens the full body in the goal-detail panel's read-only
   view and lists every item in a panel that `+N more` opens, also reachable
   as `/queue` (alias `/pending`). There, Enter opens or takes back an item

@@ -23,7 +23,7 @@ use files::*;
 use items::*;
 use output::*;
 use tool_rows::*;
-pub(super) use tool_rows::{header_argument, hint_icon};
+pub(super) use tool_rows::{header_argument, hint_icon, waited_for};
 pub(super) use wrap::extract_selection;
 pub(super) use wrap::leading_gutter_columns;
 pub(super) use wrap::wrapped_line;

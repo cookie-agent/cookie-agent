@@ -1182,9 +1182,9 @@ pub(super) fn reduce_event_from(
             state
                 .approvals
                 .retain(|approval| approval.approval_id != request.approval_id());
-            state
-                .approvals
-                .push(approval_state_from_request(session_id, request, false));
+            let mut approval = approval_state_from_request(session_id, request, false);
+            approval.requested_at = Some(timestamp);
+            state.approvals.push(approval);
         }
         EventPayload::ApprovalStep { approval_id, step } => match step.into_known() {
             Some(cookie_agent_protocol::ApprovalStep::Evaluated { decision }) => {
@@ -3824,6 +3824,7 @@ pub(super) fn approval_state_from_request(
         constraints,
         escalated,
         reviewer: None,
+        requested_at: None,
         agent_options: request.agent_options().to_vec(),
     }
 }

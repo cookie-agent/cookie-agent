@@ -311,6 +311,9 @@ pub struct ApprovalState {
     pub escalated: bool,
     /// What the approval reviewer made of the call, once it was evaluated.
     pub reviewer: Option<ReviewerNote>,
+    /// When the request was recorded: the durable timestamp of its
+    /// `approval_requested` event. `None` for an approval from a listing.
+    pub requested_at: Option<jiff::Timestamp>,
     /// For an ACP agent's permission request, its harness's options in
     /// its order: the buttons the user answers with.
     pub agent_options: Vec<cookie_agent_protocol::ApprovalAgentOption>,
@@ -356,6 +359,12 @@ impl ReviewerNote {
 }
 
 impl ApprovalState {
+    /// Whether the approval reviewer is still deciding: the request is
+    /// neither escalated to the user nor evaluated yet.
+    pub fn is_under_review(&self) -> bool {
+        !self.escalated && self.reviewer.is_none()
+    }
+
     /// User-visible/respondable approvals must have a durable escalation and
     /// must still be within their response lifetime.
     pub fn is_visible_user_escalation(&self) -> bool {

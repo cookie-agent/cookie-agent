@@ -6,6 +6,9 @@ use cookie_agent_client_state::activity::{
 
 use super::*;
 
+/// What the bar says while the run waits for the user's approval.
+const WAITING_FOR_USER: &str = "✋ waiting for your approval";
+
 /// What the bar's context part ends in once the context is past the window.
 const OVER_WINDOW: &str = "over window";
 
@@ -684,11 +687,30 @@ impl App {
         }
 
         let cwd = self.runtime_label();
-        let cwd = self.working_state().map_or(cwd, |working| {
+        let working = self.working_state();
+        // Waiting on the user is the one state that asks for them, in the
+        // warning colour.
+        let waits_for_user = matches!(working, Some(WorkingState::WaitingForUser));
+        let cwd = working.map_or(cwd, |working| {
             let glyph = ['◐', '◓', '◑', '◒'][usize::from(self.clock_bucket())];
             let label = match working {
                 WorkingState::Compacting => "compacting".to_owned(),
                 WorkingState::Working => "working".to_owned(),
+                WorkingState::WaitingForUser => return WAITING_FOR_USER.to_owned(),
+                WorkingState::Reviewing { calls, since } => {
+                    let calls = if calls == 1 {
+                        "1 call".to_owned()
+                    } else {
+                        format!("{calls} calls")
+                    };
+                    match since {
+                        Some(since) => format!(
+                            "reviewing {calls}… {}",
+                            crate::ui::transcript::waited_for(since, jiff::Timestamp::now())
+                        ),
+                        None => format!("reviewing {calls}…"),
+                    }
+                }
                 WorkingState::Queued(count) => format!("{count} queued"),
             };
             format!("{glyph} {label}")
@@ -905,10 +927,22 @@ impl App {
         };
         used += UnicodeWidthStr::width(left.as_str());
         let padding = right_start.saturating_sub(used);
-        spans.push(Span::styled(
-            format!("{left}{}", " ".repeat(padding)),
-            self.theme.muted(),
-        ));
+        let padding = " ".repeat(padding);
+        match left
+            .find(WAITING_FOR_USER)
+            .filter(|_| waits_for_user)
+            .map(|at| left.split_at(at))
+        {
+            Some((before, label)) => {
+                spans.push(Span::styled(before.to_owned(), self.theme.muted()));
+                spans.push(Span::styled(
+                    label.to_owned(),
+                    self.theme.warning().add_modifier(Modifier::BOLD),
+                ));
+                spans.push(Span::styled(padding, self.theme.muted()));
+            }
+            None => spans.push(Span::styled(format!("{left}{padding}"), self.theme.muted())),
+        }
         let mode_text = selected.map_or(right.as_str(), |_| mode);
         let mode_span = (!mode_text.is_empty()).then_some(spans.len());
         spans.push(Span::styled(mode_text.to_owned(), self.theme.accent()));

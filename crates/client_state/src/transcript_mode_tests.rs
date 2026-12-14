@@ -139,6 +139,7 @@ fn shown(text: Option<&str>, tool: Option<&str>) -> WorkLines {
     WorkLines {
         text: text.map(str::to_owned),
         tool: tool.map(str::to_owned),
+        wait: None,
         tool_runtime: None,
     }
 }

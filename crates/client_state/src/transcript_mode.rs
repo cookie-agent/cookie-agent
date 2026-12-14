@@ -112,6 +112,32 @@ pub fn needs_user(state: &SessionState, call_id: &ToolCallId) -> bool {
         .any(|approval| &approval.tool_call_id == call_id && approval.is_visible_user_escalation())
 }
 
+/// Who a running call waits on before it can go on.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum ToolWait {
+    /// The user's approval ([`needs_user`]).
+    User,
+    /// The approval reviewer, deciding since `since` (the request's
+    /// timestamp, when known).
+    Reviewer { since: Option<jiff::Timestamp> },
+}
+
+/// Who the call `call_id` waits on, if anyone: the user once its approval
+/// is escalated to them, the approval reviewer while it decides.
+#[must_use]
+pub fn tool_wait(state: &SessionState, call_id: &ToolCallId) -> Option<ToolWait> {
+    if needs_user(state, call_id) {
+        return Some(ToolWait::User);
+    }
+    state
+        .approvals
+        .iter()
+        .find(|approval| &approval.tool_call_id == call_id && approval.is_under_review())
+        .map(|approval| ToolWait::Reviewer {
+            since: approval.requested_at,
+        })
+}
+
 /// What a block's work row says.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct WorkSummary {
@@ -446,10 +472,11 @@ pub struct WorkLines {
     /// `Starting…` before the work says or does anything.
     pub text: Option<String>,
     /// The header of its newest tool call still running (not moved to the
-    /// background), `Waiting for approval: …` while the call waits on the
-    /// user; none while no call runs, when the line counts the calls
-    /// ([`WorkSummary::calls_label`]).
+    /// background), or waiting on the user's approval; none while no call
+    /// runs, when the line counts the calls ([`WorkSummary::calls_label`]).
     pub tool: Option<String>,
+    /// Who that call waits on, if anyone.
+    pub wait: Option<ToolWait>,
     /// The runtime of that call, for its machine's label.
     pub tool_runtime: Option<cookie_agent_protocol::RuntimeId>,
 }
@@ -485,24 +512,19 @@ pub fn work_lines<'a>(
             if !going && !needs_user(state, call_id) {
                 return None;
             }
-            let header = call.header_text();
             // Cut like the text: arguments streaming on past the row's
             // room leave the line as it is.
             Some((
-                cut_line(
-                    if needs_user(state, call_id) {
-                        format!("Waiting for approval: {header}")
-                    } else {
-                        header
-                    },
-                    room,
-                ),
+                cut_line(call.header_text(), room),
                 crate::call_machines::call_runtime(call).cloned(),
+                tool_wait(state, call_id),
             ))
         }
         _ => None,
     });
-    let (tool, tool_runtime) = tool.map_or((None, None), |(line, runtime)| (Some(line), runtime));
+    let (tool, tool_runtime, wait) = tool.map_or((None, None, None), |(line, runtime, wait)| {
+        (Some(line), runtime, wait)
+    });
     let called = work.clone().any(|(_, child)| {
         matches!(
             child,
@@ -522,6 +544,7 @@ pub fn work_lines<'a>(
     WorkLines {
         text,
         tool,
+        wait,
         tool_runtime,
     }
 }

@@ -1958,7 +1958,13 @@ fn work_row_html(
                 })
                 .unwrap_or_default();
             // The call running now, or while none runs the calls so far.
-            let tool = match lines.tool.as_deref() {
+            let waiting = lines.tool.as_deref().map(|tool| match lines.wait {
+                Some(cookie_agent_client_state::transcript_mode::ToolWait::User) => {
+                    format!("Waiting for approval: {tool}")
+                }
+                _ => tool.to_owned(),
+            });
+            let tool = match waiting.as_deref() {
                 Some(tool) => format!(
                     "<span class=\"work-line flex min-w-0 items-center gap-1.5 pl-5 font-mono {NOTE} opacity-75\" data-key=\"c{:x}\" data-work-tool><span aria-hidden=\"true\">↳</span>{}<span class=\"min-w-0 truncate\">{}</span></span>",
                     line_key(tool),

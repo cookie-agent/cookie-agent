@@ -22,8 +22,11 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     App, Modal, QueueDismissHit, QueueEntryHit, RpcUpdate, ellipsize_single_line, paint_panel,
-    queue_age_label, truncate_with_ellipsis,
+    truncate_with_ellipsis,
 };
+
+/// What a message queued behind the running run says it waits for.
+const QUEUED_NOTE: &str = "waits for the current turn";
 
 /// A row's control that dismisses the restart notice.
 const DISMISS: &str = " dismiss ";
@@ -79,35 +82,16 @@ impl App {
             .saturating_add(2)
     }
 
-    /// When the oldest waiting input came in, from the session's folded
-    /// events: the item names its event by seq or its message by ID.
-    fn oldest_queue_age(&self, rows: &[QueueRow]) -> Option<i64> {
-        let state = self.store.sessions.get(&self.selected?)?;
-        let oldest = rows
-            .iter()
-            .filter_map(|row| accepted_at(state, &row.item))
-            .min()?;
-        Some(
-            jiff::Timestamp::now()
-                .duration_since(oldest)
-                .as_secs()
-                .max(0),
-        )
-    }
-
-    /// The strip's labels that change with the clock alone: the oldest
-    /// input's age and each delayed run's countdown, so the strip redraws
-    /// when one of them changes.
+    /// The strip's labels that change with the clock alone: each delayed
+    /// run's countdown, so the strip redraws when one of them changes.
+    /// What waits says what for, never for how long.
     pub(in crate::ui) fn queue_clock_label(&self) -> Option<String> {
         let rows = self.selected_queue_rows();
         if rows.is_empty() {
             return None;
         }
         let now = jiff::Timestamp::now();
-        let mut label = self
-            .oldest_queue_age(&rows)
-            .map(queue_age_label)
-            .unwrap_or_default();
+        let mut label = String::new();
         for row in &rows {
             label.push_str(&delay_suffix(&row.item, now));
         }
@@ -150,8 +134,21 @@ impl App {
         };
         let mut line = format!("{prefix}{text}{suffix}");
         line = truncate_with_ellipsis(&line, width);
-        line.push_str(&" ".repeat(width.saturating_sub(UnicodeWidthStr::width(line.as_str()))));
-        Line::from(Span::styled(line, style))
+        let used = UnicodeWidthStr::width(line.as_str());
+        // A message queued behind the run says what it waits for, at the
+        // right end, where the row has room for it.
+        let note = (row.item.kind == QueueItemKind::User
+            && row.item.mode == cookie_agent_protocol::InputDelivery::Queue)
+            .then_some(QUEUED_NOTE)
+            .filter(|note| used + 2 + UnicodeWidthStr::width(*note) < width);
+        let note_width = note.map_or(0, |note| UnicodeWidthStr::width(note) + 1);
+        line.push_str(&" ".repeat(width.saturating_sub(used + note_width)));
+        let mut spans = vec![Span::styled(line, style)];
+        if let Some(note) = note {
+            spans.push(Span::styled(note, self.theme.faint()));
+            spans.push(Span::styled(" ", style));
+        }
+        Line::from(spans)
     }
 
     /// Render the strip between the conversation pane and the status line.
@@ -173,13 +170,9 @@ impl App {
             .and_then(|id| self.store.sessions.get(&id))
             .and_then(|state| state.acp.steers_into_turn(state.run_agent.as_ref()))
             == Some(false);
-        let age = self
-            .oldest_queue_age(&rows)
-            .map(|age| format!(" · oldest {}", queue_age_label(age)))
-            .unwrap_or_default();
         let title = truncate_with_ellipsis(
             &format!(
-                "Pending{age}{}",
+                "Pending{}",
                 if unsteerable {
                     " · queued: this agent can't be steered"
                 } else {
@@ -492,34 +485,6 @@ fn fitted_rows(count: usize, budget: usize) -> usize {
     } else {
         count
     }
-}
-
-/// When `item` came in, from `state`'s folded events.
-fn accepted_at(state: &crate::state::SessionState, item: &QueueItem) -> Option<jiff::Timestamp> {
-    if let Some(message) = item.message {
-        return state.transcript.iter().find_map(|entry| match entry {
-            crate::state::TranscriptItem::ProducerMessage {
-                message_id,
-                accepted_at,
-                ..
-            } if *message_id == message => Some(*accepted_at),
-            _ => None,
-        });
-    }
-    let seq = item.seq?;
-    state
-        .pending_inputs
-        .iter()
-        .find(|input| input.admission_seq == seq)
-        .map(|input| input.admitted_at)
-        .or_else(|| {
-            state
-                .queued_inputs
-                .entries()
-                .iter()
-                .find(|queued| queued.queued_seq == seq)
-                .map(|queued| queued.queued_at)
-        })
 }
 
 /// ` · starts in 2m` while a retry's backoff delays the run that takes

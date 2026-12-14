@@ -317,6 +317,33 @@ pub(in crate::ui) const BACKGROUND_BUTTON: &str = "[background]";
 /// Title columns a row must keep beside the button for the button to show.
 const MIN_TITLE_BESIDE_BUTTON: usize = 24;
 
+/// How long something has waited since `since`, as `4s` or `1m 5s`.
+pub(in crate::ui) fn waited_for(since: jiff::Timestamp, now: jiff::Timestamp) -> String {
+    cookie_agent_client_state::format::format_elapsed(
+        std::time::Duration::try_from(now.duration_since(since)).unwrap_or_default(),
+    )
+}
+
+/// What a call row says of who it waits on: `✋ waiting for your approval`,
+/// or `◐ reviewing… 4s` while the approval reviewer decides.
+pub(super) fn wait_label(
+    wait: cookie_agent_client_state::transcript_mode::ToolWait,
+    now: jiff::Timestamp,
+    clock_bucket: u8,
+) -> String {
+    use cookie_agent_client_state::transcript_mode::ToolWait;
+    match wait {
+        ToolWait::User => "✋ waiting for your approval".to_owned(),
+        ToolWait::Reviewer { since } => {
+            let glyph = ['◐', '◓', '◑', '◒'][usize::from(clock_bucket % 4)];
+            match since {
+                Some(since) => format!("{glyph} reviewing… {}", waited_for(since, now)),
+                None => format!("{glyph} reviewing…"),
+            }
+        }
+    }
+}
+
 /// A compact or expanded tool row inside its owning assistant item. Running
 /// pulses a suffix; terminal failures retain their exact concise markers.
 /// `pending_name` identifies a committed placeholder whose execution has not
@@ -375,7 +402,16 @@ pub(super) fn tool_child_layout(
             user_seq: None,
         };
     };
+    // A call that waits says on whom, in place of the running marker.
+    let wait = (tool.status == ToolStatus::Running)
+        .then(|| cookie_agent_client_state::transcript_mode::tool_wait(state, &tool.id))
+        .flatten();
     let (suffix, role) = match tool.status {
+        ToolStatus::Running if wait.is_some() => (
+            wait.map(|wait| format!("  {}", wait_label(wait, context.now, context.clock_bucket)))
+                .unwrap_or_default(),
+            Role::ToolRunning,
+        ),
         // The running marker breathes with the animation clock: a resting
         // ellipsis, then growing dots. Subtle liveness, never busy.
         ToolStatus::Running => (
@@ -564,10 +600,21 @@ pub(super) fn tool_child_layout(
     } else {
         // Collapsed rows are muted body text; only a failure's status suffix
         // keeps the error colour, so failed calls still stand out.
-        let mut spans = match header.strip_suffix(suffix.as_str()) {
-            Some(head) if matches!(role, Role::ToolFailure) && !suffix.is_empty() => vec![
+        // So does waiting on the user, which asks for them.
+        let suffix_style = match (role, wait) {
+            (Role::ToolFailure, _) => Some(context.theme.tool_failure()),
+            (_, Some(cookie_agent_client_state::transcript_mode::ToolWait::User)) => Some(
+                context
+                    .theme
+                    .warning()
+                    .add_modifier(ratatui::style::Modifier::BOLD),
+            ),
+            _ => None,
+        };
+        let mut spans = match (header.strip_suffix(suffix.as_str()), suffix_style) {
+            (Some(head), Some(style)) if !suffix.is_empty() => vec![
                 Span::raw(head.to_owned()),
-                Span::styled(suffix.clone(), context.theme.tool_failure()),
+                Span::styled(suffix.clone(), style),
             ],
             _ => vec![Span::raw(header)],
         };

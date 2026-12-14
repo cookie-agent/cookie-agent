@@ -1219,16 +1219,6 @@ fn ellipsize_single_line_flattens_and_truncates_grapheme_safely() {
     assert_eq!(ellipsize_single_line("abc", 0), "…");
 }
 
-#[test]
-fn queue_age_label_is_coarse_and_monotonic() {
-    assert_eq!(queue_age_label(0), "<1m");
-    assert_eq!(queue_age_label(59), "<1m");
-    assert_eq!(queue_age_label(60), "1m");
-    assert_eq!(queue_age_label(3599), "59m");
-    assert_eq!(queue_age_label(3600), "1h");
-    assert_eq!(queue_age_label(9000), "2h");
-}
-
 #[tokio::test]
 async fn goal_bar_opens_details_by_mouse_and_keyboard_without_touching_draft() {
     let (mut app, session, _) = app_with_active_run().await;

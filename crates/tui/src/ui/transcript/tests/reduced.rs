@@ -196,13 +196,42 @@ fn a_call_waiting_on_approval_stays_out_of_the_fold() {
 
     let waiting = rendered(&state, None, TranscriptMode::Reduced, 130);
     assert!(
-        waiting.contains("Waiting for approval: call-1"),
+        waiting
+            .lines()
+            .any(|line| line.contains("⎿ ✋") && line.contains("call-1")),
         "{waiting}"
     );
     // The call's own row shows too: one more line than the folded block.
     assert!(
         waiting.lines().count() > folded.lines().count(),
         "{folded}\n---\n{waiting}"
+    );
+}
+
+#[test]
+fn a_call_the_reviewer_decides_counts_the_time_since_its_request() {
+    let (session, run, call) = (SessionId::new_v7(), run_id(), ToolCallId::new_v7());
+    let mut state = state_of(worked_events(session, run, call, None));
+    let mut approval = approval(session);
+    approval.tool_call_id = call;
+    approval.escalated = false;
+    approval.requested_at = Some(time(126));
+    state.approvals.push(approval);
+
+    // Not the user's to answer: the call stays in its fold, its line on
+    // the work row counting the reviewer's time.
+    let reviewing = rendered(&state, None, TranscriptMode::Reduced, 130);
+    let line = reviewing
+        .lines()
+        .find(|line| line.contains("⎿ call-1"))
+        .unwrap_or_else(|| panic!("{reviewing}"));
+    assert!(line.contains("4s") && !line.contains('✋'), "{line}");
+    // The full transcript's row counts it too.
+    let full = rendered(&state, None, TranscriptMode::Full, 135);
+    assert!(
+        full.lines()
+            .any(|line| line.contains("call-1") && line.contains("9s")),
+        "{full}"
     );
 }
 

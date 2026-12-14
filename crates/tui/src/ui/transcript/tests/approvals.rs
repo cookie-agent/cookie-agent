@@ -555,3 +555,36 @@ async fn an_acp_agents_request_offers_its_own_options() {
         Some(2)
     );
 }
+
+#[tokio::test]
+async fn the_bar_names_who_the_run_waits_on() {
+    let (mut app, session, _run) = app_with_active_run().await;
+    let bar = |app: &mut App| {
+        let rows = frame_rows(app, 160, 30);
+        rows.last().cloned().unwrap_or_default()
+    };
+    let working = bar(&mut app);
+    // The approval reviewer decides: the bar says so, without asking the
+    // user for anything.
+    let mut reviewed = approval(session);
+    reviewed.escalated = false;
+    reviewed.requested_at = Some(jiff::Timestamp::now());
+    app.store
+        .sessions
+        .get_mut(&session)
+        .expect("session")
+        .approvals
+        .push(reviewed);
+    let reviewing = bar(&mut app);
+    assert_ne!(reviewing, working);
+    assert!(!reviewing.contains('✋'), "{reviewing}");
+    // Escalated to the user, it asks for them.
+    app.store
+        .sessions
+        .get_mut(&session)
+        .expect("session")
+        .approvals[0]
+        .escalated = true;
+    let waiting = bar(&mut app);
+    assert!(waiting.contains('✋'), "{waiting}");
+}

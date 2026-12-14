@@ -423,7 +423,8 @@ about to start a run
 the session's live queue, so every client shows the same rows. One row per
 item, each with a mark:
 
-- `⏳` your steered messages and `⏭` your queued ones. Several clients can
+- `⏳` your steered messages and `⏭` your queued ones, which say at the
+  end of their row that they wait for the current turn. Several clients can
   share one daemon (see [Architecture](../architecture.md)); a message
   another client sent is labelled with that client, such as
   `· tui-0192f3`. Click the row to take the message back into your
@@ -662,7 +663,13 @@ Click the row to open the work, and again to fold it. An open row keeps the
 hover's colour, and once you scroll past it while its work still fills the
 top of the pane, it stays pinned there; clicking it there folds the work
 and brings the row back to the top. A call waiting for your approval stays
-outside the fold. Ctrl-O, `/transcript full`, and
+outside the fold.
+
+A call that waits says on whom. Waiting for your approval, its row, the work
+row's call line, and the bottom bar say `✋ waiting for your approval` in the
+warning colour. While the [approval reviewer](../extend/agents.md#the-approval-reviewer) decides
+a call, its row says `◐ reviewing… 4s`, counting from the request, and the
+bar `reviewing 1 call… 4s`. Ctrl-O, `/transcript full`, and
 `/transcript reduced` switch between the reduced and the full transcript,
 which shows every thinking block and tool call, and save the choice; see
 [Transcript](../tui/transcript.md).

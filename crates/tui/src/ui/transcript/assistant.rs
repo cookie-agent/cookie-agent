@@ -86,6 +86,7 @@ pub(super) fn assistant_item_layout(
                 context.width,
                 context.theme,
                 context.machines,
+                (context.now, context.clock_bucket),
             ));
             // The media the work saw, on one line under the row while it is
             // folded; open, each call shows its own.
@@ -548,7 +549,9 @@ fn work_row_layout(
     width: u16,
     theme: &Theme,
     machines: &cookie_agent_client_state::call_machines::MachineLabels,
+    (now, clock_bucket): (jiff::Timestamp, u8),
 ) -> ItemLayout {
+    use cookie_agent_client_state::transcript_mode::ToolWait;
     use tool_rows::{MACHINE_SHORT_BELOW, machine_spans};
     let short = width < MACHINE_SHORT_BELOW;
     let summary = &row.summary;
@@ -596,9 +599,9 @@ fn work_row_layout(
             shown
                 .text
                 .as_deref()
-                .map(|text| ("  ", text, theme.muted_text(), fresh.text, None)),
+                .map(|text| ("  ", text, theme.muted_text(), fresh.text, None, None)),
             match shown.tool.as_deref() {
-                Some(tool) => Some(("  ⎿ ", tool, theme.muted(), fresh.tool, None)),
+                Some(tool) => Some(("  ⎿ ", tool, theme.muted(), fresh.tool, None, shown.wait)),
                 None => calls.as_deref().map(|calls| {
                     (
                         "  ⎿ ",
@@ -606,12 +609,13 @@ fn work_row_layout(
                         theme.muted(),
                         fresh.tool,
                         summary.failed_label(),
+                        None,
                     )
                 }),
             },
         ]
     });
-    for (prefix, text, style, fresh, failed) in shown.flatten() {
+    for (prefix, text, style, fresh, failed, wait) in shown.flatten() {
         let room = room.saturating_sub(UnicodeWidthStr::width(prefix) - 2);
         let text = text.to_owned();
         let dim = |style: Style| {
@@ -632,8 +636,34 @@ fn work_row_layout(
             spans.extend(labelled);
             spans.push(Span::styled(" · ", dim(style)));
         }
-        let text = crate::ui::app::truncate_with_ellipsis(&text, room_left);
+        // A call that waits says on whom: the user's wait leads the line in
+        // the warning colour, the reviewer's follows the call.
+        let after = match wait {
+            Some(ToolWait::User) => {
+                let label = format!("{}: ", tool_rows::wait_label(ToolWait::User, now, 0));
+                room_left = room_left.saturating_sub(UnicodeWidthStr::width(label.as_str()));
+                spans.push(Span::styled(
+                    label,
+                    theme.warning().add_modifier(ratatui::style::Modifier::BOLD),
+                ));
+                None
+            }
+            Some(wait) => Some(format!(
+                "  {}",
+                tool_rows::wait_label(wait, now, clock_bucket)
+            )),
+            None => None,
+        };
+        let after_width = after.as_deref().map_or(0, UnicodeWidthStr::width);
+        let text = crate::ui::app::truncate_with_ellipsis(
+            &text,
+            room_left.saturating_sub(after_width).max(room_left.min(12)),
+        );
+        let text_width = UnicodeWidthStr::width(text.as_str());
         spans.push(Span::styled(text, dim(style)));
+        if let Some(after) = after.filter(|_| text_width + after_width <= room_left) {
+            spans.push(Span::styled(after, theme.muted()));
+        }
         if let Some(failed) = failed {
             spans.push(Span::styled(format!(" {failed}"), dim(theme.warning())));
         }

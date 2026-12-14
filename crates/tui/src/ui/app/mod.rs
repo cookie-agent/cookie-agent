@@ -692,6 +692,14 @@ impl PointerTarget {
 enum WorkingState {
     Compacting,
     Working,
+    /// The run waits for the user to answer an approval.
+    WaitingForUser,
+    /// The approval reviewer decides `calls` calls, the oldest since
+    /// `since`.
+    Reviewing {
+        calls: usize,
+        since: Option<jiff::Timestamp>,
+    },
     Queued(usize),
 }
 
@@ -3193,18 +3201,6 @@ fn client_run_id() -> ClientRunId {
 /// implements the sequence.
 pub(super) fn osc52_sequence(text: &str) -> String {
     format!("\x1b]52;c;{}\x07", STANDARD.encode(text.as_bytes()))
-}
-
-/// Coarse age label for the strip title: precise enough to show a stuck
-/// queue, coarse enough to avoid false precision (and flicker).
-pub(super) fn queue_age_label(age_secs: i64) -> String {
-    if age_secs < 60 {
-        "<1m".to_owned()
-    } else if age_secs < 3600 {
-        format!("{}m", age_secs / 60)
-    } else {
-        format!("{}h", age_secs / 3600)
-    }
 }
 
 /// Collapse a queued message to one display line of at most `width` cells:
