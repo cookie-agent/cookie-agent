@@ -524,7 +524,8 @@ fn control(
                 <div class="flex flex-col items-start gap-1 lg:items-end">
                     <button
                         type="button"
-                        class=format!("{BUTTON} w-full max-w-[18rem] justify-between lg:w-[16rem]")
+                        // Left-aligned, as every other field (UX review W-V7).
+                        class=format!("{} w-full max-w-[18rem] lg:w-[16rem]", BUTTON.replace("justify-center", "justify-between"))
                         title=ids_of
                         data-model-change
                         on:click=move |_| {
@@ -546,7 +547,7 @@ fn control(
                             picker_open.set(true);
                         }
                     >
-                        <span class="flex min-w-0 items-center gap-1.5">
+                        <span class="flex min-w-0 flex-1 items-center gap-1.5 text-left">
                             <Glyph icon=icondata::LuSparkles class="shrink-0 text-muted" />
                             <span class="min-w-0 truncate" class:text-muted=move || !has_value() data-model-label>
                                 {move || label_of().unwrap_or_else(|| note.to_owned())}

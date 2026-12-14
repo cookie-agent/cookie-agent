@@ -7306,7 +7306,8 @@ fn cache_card(workspace: Workspace) -> Option<impl IntoView + use<>> {
 
 /// A rollup's figures by model, as the TUI's usage panel lists them: each
 /// model's name on a line of its own, its figures under it, so a long name
-/// does not squeeze them on a narrow sheet.
+/// does not squeeze them on a narrow sheet. The figures and their headings
+/// share one cell style, so each column lines up (UX review W-V7).
 fn usage_models(
     usage: &cookie_agent_protocol::UsageRollup,
     scope: &'static str,
@@ -7314,7 +7315,7 @@ fn usage_models(
     if usage.by_model.is_empty() {
         return None;
     }
-    const CELL: &str = "whitespace-nowrap pb-1 pl-3 text-right font-mono first:pl-0";
+    const CELL: &str = "whitespace-nowrap py-1 pl-4 text-right text-xs tabular-nums first:pl-0";
     let models = models_by_cost(usage)
         .into_iter()
         .map(|(model, usage)| {
@@ -7322,9 +7323,9 @@ fn usage_models(
             view! {
                 <tbody class="border-b border-line">
                     <tr>
-                        <td colspan="6" class="break-all pt-1 font-mono">{model.to_string()}</td>
+                        <th colspan="6" scope="rowgroup" class="break-all pt-2 text-left font-mono text-xs font-semibold">{model.to_string()}</th>
                     </tr>
-                    <tr data-model=model.to_string()>
+                    <tr data-model=model.to_string() class="font-mono">
                         <td class=CELL>{format_count(usage.request_count)}</td>
                         <td class=CELL>{format_count(usage.input_tokens)}</td>
                         <td class=CELL>{format_count(usage.output_tokens)}</td>
@@ -7342,7 +7343,7 @@ fn usage_models(
                 <thead class="text-xs text-muted">
                     <tr class="border-b border-line">
                         {["requests", "input", "output", "reasoning", "cache hit", "cost"]
-                            .map(|name| view! { <th class="whitespace-nowrap py-1 pl-3 text-right font-normal first:pl-0">{name}</th> })
+                            .map(|name| view! { <th scope="col" class=format!("{CELL} font-normal")>{name}</th> })
                             .collect_view()}
                     </tr>
                 </thead>
