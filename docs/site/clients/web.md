@@ -1689,7 +1689,8 @@ when it ends. The **Sharing** view lists forward links beside the others.
   **Pin**, **Move to project…**, which lists the projects, **Mark read**
   or **unread**, **Share conversation…**, and **Delete**, then the
   confirmation (each where the daemon offers it), and **Cancel**. A long
-  press on a project's header shows its pencil and trash.
+  press on a project's header shows its **⋯**, whose menu renames the
+  project, changes its emoji, starts a session in it, or deletes it.
 - **Back.** Back steps out of the innermost thing open: a sheet, then an
   item open in a view, then the sidebar shown as the page, then a view
   other than Chat, back to the conversation. Only Back from the

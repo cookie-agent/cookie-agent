@@ -6726,6 +6726,15 @@ def header(project):
     return 'aside [data-project-header="%s"]' % project
 
 
+def header_action(browser, project, item):
+    """Hovers `project`'s header and picks `item` from its ⋯ menu."""
+    hover(browser, header(project))
+    browser.wait("the header's ⋯", lambda: count(browser, header(project) + " [data-row-menu]") == 1)
+    browser.click(header(project) + " [data-row-menu]")
+    browser.wait("the header's menu", lambda: count(browser, "[data-row-menu-list] [data-menu-item=%s]" % item) == 1)
+    browser.click("[data-row-menu-list] [data-menu-item=%s]" % item)
+
+
 def move_by_menu(browser, session, project):
     """Moves `session` into `project` (`none` for No project) with its
     row's ⋮ menu."""
@@ -6799,7 +6808,7 @@ def projects(browser):
         "return [...document.querySelectorAll('aside#sidebar [data-project-section]')].map((s) => s.dataset.projectSection)"
     )
     assert keys[-1] == "none", keys
-    assert count(browser, header("none") + " [data-header-edit]") == 0
+    assert count(browser, header("none") + " [data-row-menu]") == 0
     print("the sidebar lists project sections, No project last:", keys)
 
     # A new project from the sidebar's button.
@@ -6962,17 +6971,24 @@ def projects(browser):
     browser.wait("the moved session", lambda: section_of(browser, second) == "none")
     print("the ⋮ menu's Move to project… moved a session out of its project; Escape and a click outside close it")
 
-    # The header's pencil and trash show on hover, left of its +.
+    # The header's ⋯ shows on hover, left of its + (UX review W-V6), and
+    # its menu has the rest, Delete last.
     hover(browser, "#transcript")
-    assert count(browser, header(project) + " [data-header-edit]") == 0
+    assert count(browser, header(project) + " [data-row-menu]") == 0
     hover(browser, header(project))
-    browser.wait("the header's buttons", lambda: count(browser, header(project) + " [data-header-edit]") == 1)
-    labels = browser.script(
-        "return [...document.querySelectorAll(arguments[0] + ' [data-header-actions] button')].map((b) => b.getAttribute('aria-label'))",
+    browser.wait("the header's ⋯", lambda: count(browser, header(project) + " [data-row-menu]") == 1)
+    assert browser.script(
+        "return [...document.querySelectorAll(arguments[0] + ' [data-header-actions] button')].map((b) => b.hasAttribute('data-row-menu'))",
         header(project),
-    )
-    assert labels == ["Edit the project", "Delete the project", "New session in this project"], labels
+    ) == [True, False]
+    browser.click(header(project) + " [data-row-menu]")
+    browser.wait("the header's menu", lambda: count(browser, "[data-row-menu-list] [data-menu-item]") == 4)
+    items = browser.script(
+        "return [...document.querySelectorAll('[data-row-menu-list] [data-menu-item]')].map((b) => b.dataset.menuItem)")
+    assert items == ["rename", "emoji", "new-session", "delete"], items
     browser.shot("project-header-hover")
+    browser.click("aside [data-row-menu-backdrop]")
+    browser.wait("the menu closed", lambda: count(browser, "[data-row-menu-list]") == 0)
 
     # Folding is remembered across a reload, and the open session keeps
     # its row in the folded section.
@@ -6993,8 +7009,7 @@ def projects(browser):
 
     # The editor: closing with unsaved edits asks first; a rename saves.
     hover(browser, header(project))
-    browser.wait("the pencil", lambda: count(browser, header(project) + " [data-header-edit]") == 1)
-    browser.click(header(project) + " [data-header-edit]")
+    header_action(browser, project, "rename")
     browser.wait("the editor", lambda: browser.script(
         "const e = document.querySelector('#project-agents-md'); return !!e && !e.disabled && e.value.includes('one line')"))
     assert browser.text("#sheet h2") == "Project"
@@ -7011,8 +7026,7 @@ def projects(browser):
 
     # A change made elsewhere meanwhile: the save is refused and reloads.
     hover(browser, header(project))
-    browser.wait("the pencil", lambda: count(browser, header(project) + " [data-header-edit]") == 1)
-    browser.click(header(project) + " [data-header-edit]")
+    header_action(browser, project, "rename")
     browser.wait("the editor", lambda: browser.script(
         "const e = document.querySelector('#project-agents-md'); return !!e && !e.disabled"))
     with open(os.path.join(HOME, ".cookie-agent", "projects", project, "AGENTS.md"), "w") as file:
@@ -7035,8 +7049,7 @@ def projects(browser):
     send(browser, "go slow")
     browser.wait("the slow run", lambda: "word3" in browser.text("#transcript"))
     hover(browser, header(project))
-    browser.wait("the trash", lambda: count(browser, header(project) + " [data-header-delete]") == 1)
-    browser.click(header(project) + " [data-header-delete]")
+    header_action(browser, project, "delete")
     browser.wait("the confirmation", lambda: count(browser, "aside [data-project-confirm-box]") == 1)
     question = browser.text("aside [data-project-confirm-box] p")
     assert "e2e-renamed" in question and "2 sessions" in question and "memor" in question, question
@@ -7047,8 +7060,7 @@ def projects(browser):
     browser.type("#composer", ESCAPE + ESCAPE)
     idle(browser, "the cancelled run")
     hover(browser, header(project))
-    browser.wait("the trash", lambda: count(browser, header(project) + " [data-header-delete]") == 1)
-    browser.click(header(project) + " [data-header-delete]")
+    header_action(browser, project, "delete")
     browser.wait("the confirmation", lambda: count(browser, "aside [data-project-confirm-box]") == 1)
     browser.click("aside [data-project-delete-confirm]")
     browser.wait("the deleted project", lambda: count(browser, section(project)) == 0)
@@ -7085,7 +7097,7 @@ def projects_phone():
         assert project, "no project section"
         target = '#sidebar [data-project-header="%s"]' % project
         long_press(phone, target + " [data-section-toggle]")
-        phone.wait("the header's buttons", lambda: count(phone, target + " [data-header-edit]") == 1)
+        phone.wait("the header's ⋯", lambda: count(phone, target + " [data-row-menu]") == 1)
         phone.shot("phone-project-header")
         row = phone.script(
             "const r = document.querySelector('#sidebar [data-project-section=none] [data-session-row]');"

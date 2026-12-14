@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use wasm_bindgen::JsCast as _;
+
 use crate::modal::popover;
 use cookie_agent_client_state::{
     badges::project_badges_tooltip,
@@ -378,12 +380,16 @@ fn project_header(
         press,
         ..
     } = headers;
+    // The header's ⋯ menu; the ⋯ stays while its menu is open, wherever
+    // the pointer went.
+    let menu = RwSignal::new(None::<String>);
     let shown = {
         let key = key.clone();
         move || {
             editable
                 && (hovered.get().as_deref() == Some(key.as_str())
-                    || revealed.get().as_deref() == Some(key.as_str()))
+                    || revealed.get().as_deref() == Some(key.as_str())
+                    || menu.with(Option::is_some))
         }
     };
     // In select mode, a checkbox for all of the section's sessions.
@@ -434,6 +440,8 @@ fn project_header(
     };
     let toggle_key = key.clone();
     let menu_key = key.clone();
+    let dots_key = key.clone();
+    let dots_title = label.clone();
     let enter_key = key.clone();
     let leave_key = key.clone();
     let error_key = key.clone();
@@ -443,6 +451,72 @@ fn project_header(
     let confirm_id = project_id.clone();
     let confirm_project = project.clone();
     let shown_buttons = shown.clone();
+    // Rename and Change emoji open the editor at their field.
+    let header_items = {
+        let edit_id = edit_id.clone();
+        let delete_id = delete_id.clone();
+        let new_in = new_in.clone();
+        move || {
+            use super::row_menu::MenuItem;
+            let editor = |field: &'static str, edit_id: Option<ProjectId>| {
+                Callback::new(move |()| {
+                    revealed.set(None);
+                    workspace.open_project_editor(edit_id.clone(), false);
+                    request_animation_frame(move || {
+                        if let Some(element) = document()
+                            .get_element_by_id(field)
+                            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+                        {
+                            if field == "project-emoji" {
+                                element.click();
+                            } else {
+                                let _ = element.focus();
+                            }
+                        }
+                    });
+                })
+            };
+            let new_in = new_in.clone();
+            let delete_id = delete_id.clone();
+            vec![
+                MenuItem {
+                    id: "rename",
+                    label: "Rename",
+                    icon: icondata::LuPencil,
+                    act: editor("project-name", edit_id.clone()),
+                    danger: false,
+                    note: None,
+                },
+                MenuItem {
+                    id: "emoji",
+                    label: "Change emoji",
+                    icon: icondata::LuSmile,
+                    act: editor("project-emoji", edit_id.clone()),
+                    danger: false,
+                    note: None,
+                },
+                MenuItem {
+                    id: "new-session",
+                    label: "New session",
+                    icon: icondata::LuSquarePen,
+                    act: Callback::new(move |()| workspace.new_session_in(new_in.clone())),
+                    danger: false,
+                    note: None,
+                },
+                MenuItem {
+                    id: "delete",
+                    label: "Delete project…",
+                    icon: icondata::LuTrash2,
+                    act: Callback::new(move |()| {
+                        revealed.set(None);
+                        confirming.set(delete_id.clone());
+                    }),
+                    danger: true,
+                    note: None,
+                },
+            ]
+        }
+    };
     view! {
         <div
             class="project-header group relative flex rounded-md"
@@ -539,39 +613,17 @@ fn project_header(
                 )
                 data-header-actions
             >
+                // One ⋯ over the fade, the name left whole (UX review
+                // W-V6): its menu has the rest, Delete last.
                 <Show when=shown.clone()>
-                    <button
-                        type="button"
-                        class=HEADER_ACTION
-                        aria-label="Edit the project"
-                        title="Edit the project"
-                        data-header-edit
-                        on:click={
-                            let edit_id = edit_id.clone();
-                            move |_| {
-                                revealed.set(None);
-                                workspace.open_project_editor(edit_id.clone(), false);
-                            }
-                        }
-                    >
-                        <Glyph icon=icondata::LuPencil />
-                    </button>
-                    <button
-                        type="button"
-                        class=HEADER_ACTION
-                        aria-label="Delete the project"
-                        title="Delete the project with its sessions and memories"
-                        data-header-delete
-                        on:click={
-                            let delete_id = delete_id.clone();
-                            move |_| {
-                                revealed.set(None);
-                                confirming.set(delete_id.clone());
-                            }
-                        }
-                    >
-                        <Glyph icon=icondata::LuTrash2 />
-                    </button>
+                    {super::row_menu::row_menu(
+                        menu,
+                        dots_key.clone(),
+                        dots_key.clone(),
+                        dots_title.clone(),
+                        HEADER_ACTION,
+                        header_items.clone(),
+                    )}
                 </Show>
                 <button
                     type="button"

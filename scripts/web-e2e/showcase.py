@@ -482,7 +482,8 @@ def edit_project(name, emoji, workspace=None, agent=None, agents_md=None):
     an AGENTS.md, in its editor."""
     header = '#sidebar [data-project-header="%s"]' % project_id(name)
     hover(header + " [data-section-toggle]", dx=-60)
-    click(header + " [data-header-edit]")
+    click(header + " [data-row-menu]")
+    click("[data-row-menu-list] [data-menu-item=rename]")
     browser.wait("the editor", lambda: browser.count("#project-editor") == 1)
     browser.wait("the AGENTS.md field", lambda: browser.script(
         "const e = document.querySelector('#project-agents-md'); return !!e && !e.disabled"))
@@ -562,7 +563,8 @@ def projects_showcase(size, width):
         long_press(header + " [data-section-toggle]")
     else:
         hover(header + " [data-section-toggle]", dx=-60)
-    click(header + " [data-header-edit]")
+    click(header + " [data-row-menu]")
+    click("[data-row-menu-list] [data-menu-item=rename]")
     browser.wait("the editor", lambda: browser.count("#project-editor") == 1)
     time.sleep(0.8)
     both_themes("%s-project-editor" % size)
@@ -585,7 +587,8 @@ def projects_showcase(size, width):
         long_press(header + " [data-section-toggle]")
     else:
         hover(header + " [data-section-toggle]", dx=-60)
-    click(header + " [data-header-delete]")
+    click(header + " [data-row-menu]")
+    click("[data-row-menu-list] [data-menu-item=delete]")
     both_themes("%s-project-delete" % size)
     click("%s [data-project-confirm-box] button:not([data-project-delete-confirm])" % scope)
     close_all()
