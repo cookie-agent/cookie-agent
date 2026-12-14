@@ -30,7 +30,9 @@ planned, `❄ cache expired` after; click it for the usage panel), and the
 context's size (`over window` once it is larger than the model's window,
 after a switch to a smaller model); on a narrow terminal the cost gives way
 first, then the cache. With no session open and no draft, the bar says
-`no workspace` where the workspace goes. Configure the
+`no workspace` where the workspace goes. While other sessions wait for you
+(an approval or a question), a `✋ 2` badge before the permission mode
+counts them; click it to open the one that waited last. Configure the
 [theme](../tui/theme.md) and [diagnostic filter](../tui/minimum_event_level.md)
 in the independent client configuration.
 When at least one model is available, select an agent and model if needed, type

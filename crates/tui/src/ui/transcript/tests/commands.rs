@@ -1049,3 +1049,36 @@ async fn the_start_screen_lists_who_waits_then_recent_and_opens_one() {
     assert_eq!(app.selected, Some(recent));
     assert!(app.input.as_str().is_empty());
 }
+
+#[tokio::test]
+async fn the_bar_counts_other_sessions_that_wait_and_opens_the_latest() {
+    let mut app = test_app().await;
+    let (viewed, first, second) = (
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+    );
+    let base = jiff::Timestamp::now();
+    for (session_id, minutes_ago) in [(viewed, 0), (first, 5), (second, 20)] {
+        let mut meta = session_meta(session_id);
+        meta.last_activity = base - jiff::SignedDuration::from_mins(minutes_ago);
+        meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+        app.sessions.push(meta);
+    }
+    app.selected = Some(viewed);
+    rendered_frame(&mut app, 120, 30);
+    // The viewed session says it waits on its own; the other two count.
+    assert_eq!(app.waiting_elsewhere(), [first, second]);
+    let badge = app.hit_map.ux.waiting_badge.expect("badge");
+    let bar = frame_rows(&mut app, 120, 30)[usize::from(badge.y)].clone();
+    assert!(bar.contains('✋') && bar.contains('2'), "{bar}");
+    app.handle_click(badge.x, badge.y).await;
+    assert_eq!(app.selected, Some(first));
+
+    // Nothing waits elsewhere: no badge.
+    for session in &mut app.sessions {
+        session.needs_you.clear();
+    }
+    rendered_frame(&mut app, 120, 30);
+    assert!(app.hit_map.ux.waiting_badge.is_none());
+}

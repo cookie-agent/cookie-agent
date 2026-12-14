@@ -28,6 +28,7 @@ mod keys;
 mod keys_panel;
 mod mode_picker;
 mod start_screen;
+mod waiting_badge;
 pub(in crate::ui) use keys_panel::UxState;
 mod machines;
 pub(in crate::ui) mod memory_panel;
@@ -631,6 +632,8 @@ pub(super) enum PointerTarget {
     StartSession(SessionId),
     /// The disconnect banner's *Retry now*.
     ReconnectRetry,
+    /// The bar's `✋ N` badge of other sessions waiting for the user.
+    WaitingBadge,
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),
@@ -867,6 +870,8 @@ struct BottomBarRender {
     cache_span: Option<usize>,
     project_span: Option<usize>,
     goal_span: Option<usize>,
+    /// The `✋ N` badge.
+    badge_span: Option<usize>,
 }
 
 #[derive(Default)]

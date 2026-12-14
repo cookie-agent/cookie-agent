@@ -359,6 +359,7 @@ impl App {
         self.hit_map.session_cache = bottom_bar.cache_span.and_then(span_rect);
         self.hit_map.project_label = bottom_bar.project_span.and_then(span_rect);
         self.hit_map.goal_shortcut = bottom_bar.goal_span.and_then(span_rect);
+        self.hit_map.ux.waiting_badge = bottom_bar.badge_span.and_then(span_rect);
         frame.render_widget(
             Paragraph::new(bottom_bar.line).style(self.theme.panel()),
             layout.bar,
@@ -702,6 +703,7 @@ impl App {
                 cache_span: None,
                 project_span: None,
                 goal_span: None,
+                badge_span: None,
             };
         }
 
@@ -942,7 +944,15 @@ impl App {
         let right = selected.map_or_else(|| truncate_with_ellipsis(mode, width), render_candidate);
         let right_width = UnicodeWidthStr::width(right.as_str()).min(width);
         let right_start = width.saturating_sub(right_width);
-        let left_width = right_start.saturating_sub(4);
+        // Other sessions waiting for the user: a badge before the mode,
+        // while the left keeps room of its own.
+        let badge = self
+            .waiting_badge()
+            .filter(|badge| right_start >= UnicodeWidthStr::width(badge.as_str()) + 3 + 12);
+        let badge_width = badge
+            .as_ref()
+            .map_or(0, |badge| UnicodeWidthStr::width(badge.as_str()) + 3);
+        let left_width = right_start.saturating_sub(4 + badge_width);
         // While no run is active the project leads, a link to its picker;
         // where the session works follows, giving way first.
         let mut spans = Vec::new();
@@ -967,7 +977,7 @@ impl App {
             truncate_with_ellipsis(&cwd, rest_width)
         };
         used += UnicodeWidthStr::width(left.as_str());
-        let padding = right_start.saturating_sub(used);
+        let padding = right_start.saturating_sub(used + badge_width);
         let padding = " ".repeat(padding);
         let warned = if disconnected {
             Some(super::disconnect::DISCONNECTED)
@@ -988,6 +998,14 @@ impl App {
             }
             None => spans.push(Span::styled(format!("{left}{padding}"), self.theme.muted())),
         }
+        let badge_span = badge.map(|badge| {
+            spans.push(Span::styled(
+                badge,
+                self.theme.warning().add_modifier(Modifier::BOLD),
+            ));
+            spans.push(Span::raw("   "));
+            spans.len() - 2
+        });
         let mode_text = selected.map_or(right.as_str(), |_| mode);
         let mode_span = (!mode_text.is_empty()).then_some(spans.len());
         spans.push(Span::styled(
@@ -1047,6 +1065,7 @@ impl App {
             cache_span,
             project_span,
             goal_span,
+            badge_span,
         }
     }
 

@@ -74,6 +74,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::PermissionModeRow(_) => "permission mode row",
         PointerTarget::StartSession(_) => "start session",
         PointerTarget::ReconnectRetry => "reconnect retry",
+        PointerTarget::WaitingBadge => "waiting badge",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -564,6 +565,14 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(sweep(&mut app, "disconnect banner"));
     app.reconnecting = false;
 
+    // Another session waits for the user: the bar's badge.
+    let waiting = cookie_agent_protocol::SessionId::new_v7();
+    let mut meta = titled_meta(waiting, "waiting elsewhere", 1);
+    meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+    app.sessions.push(meta);
+    seen.extend(sweep(&mut app, "waiting badge"));
+    app.sessions.retain(|session| session.session_id != waiting);
+
     // The `/config` panel's action row: Reload from disk and Restart
     // daemon.
     app.modal = Modal::Config;
@@ -753,6 +762,7 @@ async fn every_clickable_element_hovers_visibly() {
         "permission mode row",
         "start session",
         "reconnect retry",
+        "waiting badge",
         "provider submit",
         "provider cancel",
         "provider field",

@@ -39,6 +39,8 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) start_rows: Vec<(Rect, SessionId)>,
     /// The disconnect banner's *Retry now*.
     pub(in crate::ui) reconnect_retry: Option<Rect>,
+    /// The bar's `✋ N` badge.
+    pub(in crate::ui) waiting_badge: Option<Rect>,
 }
 
 /// How many recently used commands an empty palette search lists first.
