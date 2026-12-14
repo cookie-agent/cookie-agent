@@ -24,10 +24,21 @@ const WEBM: &[u8] = b"\x1a\x45\xdf\xa3 opus frames";
 /// A local service answering every request with `status` and `body`, after
 /// `delay`; its base URL.
 async fn service(status: u16, body: &'static str, delay: Duration) -> String {
+    service_capturing(status, body, delay, None).await
+}
+
+/// [`service`], keeping each request it gets in `requests`.
+async fn service_capturing(
+    status: u16,
+    body: &'static str,
+    delay: Duration,
+    requests: Option<Arc<std::sync::Mutex<Vec<Vec<u8>>>>>,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
+            let requests = requests.clone();
             tokio::spawn(async move {
                 let mut data = Vec::new();
                 let mut buffer = [0u8; 8192];
@@ -49,6 +60,9 @@ async fn service(status: u16, body: &'static str, delay: Duration) -> String {
                             break;
                         }
                     }
+                }
+                if let Some(requests) = &requests {
+                    requests.lock().unwrap().push(data.clone());
                 }
                 tokio::time::sleep(delay).await;
                 let answer = format!(
@@ -313,4 +327,26 @@ async fn recordings_are_refused_by_their_limits_and_content() {
             media_type: "audio/webm".into()
         }
     );
+}
+
+/// A browser's WebM recording reaches the backend as Ogg, the same Opus
+/// audio in a container that carries its length (some services refuse
+/// WebM for want of it: "webm duration parsing requires full EBML parser").
+#[tokio::test]
+async fn a_webm_recording_reaches_the_backend_as_ogg() {
+    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let working = service_capturing(
+        200,
+        r#"{"text":"a tone"}"#,
+        Duration::ZERO,
+        Some(Arc::clone(&requests)),
+    )
+    .await;
+    let (_directory, engine) = engine(Some(&backends(&[("working", &working)])));
+    let tone = include_bytes!("fixtures/tone.webm");
+    assert_eq!(dictate(&engine, 1, tone).await.unwrap().text, "a tone");
+    let request = requests.lock().unwrap()[0].clone();
+    let has = |needle: &[u8]| request.windows(needle.len()).any(|window| window == needle);
+    assert!(has(b"voice.ogg") && has(b"OggS") && has(b"OpusHead"));
+    assert!(!has(&[0x1a, 0x45, 0xdf, 0xa3]), "the WebM went as it was");
 }

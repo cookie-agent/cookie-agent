@@ -293,11 +293,23 @@ impl Engine {
         session: Option<SessionId>,
         cancel: &CancellationToken,
     ) -> Result<SpeechTranscribeFinishResult, EngineError> {
-        let Some((media_type, extension)) = recording_media_type(bytes) else {
+        let Some((mut media_type, mut extension)) = recording_media_type(bytes) else {
             return Err(SpeechError::UnsupportedMedia {
                 media_type: declared.to_owned(),
             }
             .into());
+        };
+        // A browser's WebM has no length, which some services must read
+        // first: the same Opus audio goes as Ogg, which carries it.
+        let remuxed = (media_type == "audio/webm")
+            .then(|| webm_ogg::webm_to_ogg(bytes))
+            .flatten();
+        let bytes = match &remuxed {
+            Some(ogg) => {
+                (media_type, extension) = ("audio/ogg", "ogg");
+                ogg.as_slice()
+            }
+            None => bytes,
         };
         let config = self.inner.config.load_full();
         let speech = config
@@ -422,6 +434,8 @@ fn log_attempt(
         started.elapsed().as_millis()
     );
 }
+
+mod webm_ogg;
 
 #[cfg(test)]
 mod tests;
