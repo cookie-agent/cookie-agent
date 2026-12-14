@@ -603,15 +603,16 @@ async fn first_user_message_flushes_complete_ordered_buffer_and_replays_exactly(
         disk_events[3].payload,
         EventPayload::RunStarted { .. }
     ));
-    // The agent names no memory rule, so its root run takes the default
-    // and records a memory snapshot ahead of the input.
+    // The input is recorded right after the run starts; the agent names no
+    // memory rule, so its root run takes the default and records a memory
+    // snapshot after it.
     assert!(matches!(
         disk_events[4].payload,
-        EventPayload::MemoryLoaded { .. }
+        EventPayload::UserInputSubmitted { .. }
     ));
     assert!(matches!(
         disk_events[5].payload,
-        EventPayload::UserInputSubmitted { .. }
+        EventPayload::MemoryLoaded { .. }
     ));
     assert!(
         disk_events

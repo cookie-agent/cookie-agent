@@ -143,15 +143,21 @@ web #1, #5 and TUI #1/#4, #36.
 Choices made while implementing, within that approval:
 
 - The key is the existing `client_run_id`; no second id on the wire.
-- The answer to `session.submit_input` still comes when the start is set up,
-  not when it is admitted, and the user's message is still recorded after
-  the run's context (AGENTS.md, memory, refresh notices, hook messages,
-  input a restart carried over). Answering early would hide setup errors
-  from clients older than 4.2.0, which read them from the answer; moving the
-  record would reorder what the model reads against the frozen-context and
-  restart-recovery rules. The outbox, `run_preparing`, and idempotent
-  resends cover what both were for: the message is on screen at once, says
-  what it waits on, and a resend is safe.
+- The daemon records the user's message right after `run_started`, before
+  the run's context (AGENTS.md, memory, refresh notices, hook messages), and
+  answers `session.submit_input` as soon as it is recorded: the start is
+  admitted then (2026-12-14, the deferred part of the UX review's send path,
+  approved by the user 2026-12-13). Earlier the message came last in setup
+  and the answer after it. What the model reads keeps its order: it reads
+  the message where the loop applies it (`user_input_applied`), after that
+  context, as before; input a restart carried over is still submitted
+  before the user's. A setup step after the record that fails ends the run
+  as failed; the client hears it from the run, not the answer, and a daemon
+  stopped meanwhile carries the input over as any interrupted run's.
+  Waiting for a compaction or another start to release the session comes
+  before the start is admitted, so the answer still waits for it, with its
+  `run_preparing` stage. A delegate admission still answers after the whole
+  setup, as its parent records the child's run from it.
 - A promoted steer's `user_input_submitted` and input a restart carried
   over carry no key: the admission already did.
 - The time limit counts from the last sign of the daemon (the send or a
@@ -172,7 +178,9 @@ Choices made while implementing, within that approval:
   plugin protocol 4.1.0.
 - Engine: `Engine::submitted_input`, `steer_input`, `recent_steers`,
   `Engine::preparing` around each setup step of `start_run_direct`, and
-  `prepare_session_runtimes` (one stage per runtime).
+  `prepare_session_runtimes` (one stage per runtime). `start_run_direct`
+  takes an `admitted` sender it signals once the input is recorded; the
+  session actor's `Start` answers from it for a client's start.
 - Clients: `cookie_agent_client_state::outbox`; the web's
   `workspace/outbox.rs` and `views/outbox.rs`; the TUI's `app/outbox.rs`
   and `transcript/outgoing.rs`.

@@ -1619,9 +1619,29 @@ impl Engine {
                     let engine = self.clone();
                     tokio::spawn(async move {
                         let child_session_id = params.session;
-                        let mut result = engine
-                            .start_run_direct(params, origin, admission, false)
-                            .await;
+                        // A client's start is answered once its input is
+                        // recorded; the rest of the setup reports through
+                        // the run. A delegate admission waits for the whole
+                        // setup, as its parent records the child's run.
+                        let (admitted, mut admitted_run) = tokio::sync::oneshot::channel();
+                        let start = engine.start_run_direct(
+                            params,
+                            origin,
+                            admission,
+                            false,
+                            admission.is_none().then_some(admitted),
+                        );
+                        tokio::pin!(start);
+                        let mut reply = Some(reply);
+                        let mut result = tokio::select! {
+                            result = &mut start => result,
+                            Ok(run_id) = &mut admitted_run => {
+                                if let Some(reply) = reply.take() {
+                                    let _ = reply.send(Ok(cookie_agent_protocol::RunStartResult { run_id }));
+                                }
+                                start.await
+                            }
+                        };
                         if let (Some((invocation_id, generation)), Ok(started)) =
                             (admission, result.as_ref())
                             && let Err(error) = engine.publish_admission_run(
@@ -1642,6 +1662,14 @@ impl Engine {
                         {
                             result = Err(error);
                         }
+                        let Some(reply) = reply else {
+                            if let Err(error) = result {
+                                eprintln!(
+                                    "session {session}: a run's setup failed after its input was recorded: {error}"
+                                );
+                            }
+                            return;
+                        };
                         let started = result.as_ref().ok().map(|result| result.run_id);
                         if reply.send(result).is_err()
                             && admission.is_some()

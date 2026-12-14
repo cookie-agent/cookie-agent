@@ -893,5 +893,20 @@ async fn root_run_persists_and_replays_agent_md_as_a_user_turn() {
     assert!(content.contains("cwd replay context"));
     assert!(content.contains("</system-reminder>"));
     assert!(!messages[0].to_string().contains("preset replay context"));
+    // The input is recorded before the run's context, so clients show it at
+    // once, and the model still reads it after that context
+    // (`docs/site/specs/send-feedback.md`).
+    let submitted = events
+        .iter()
+        .find(|event| matches!(event.payload, EventPayload::UserInputSubmitted { .. }))
+        .expect("the user's input");
+    assert!(submitted.seq < loaded.seq);
+    let position = |text: &str| {
+        messages
+            .iter()
+            .position(|message| message["content"].to_string().contains(text))
+            .expect(text)
+    };
+    assert!(position("preset replay context") < position("run with AGENTS.md context"));
     fixture.engine.shutdown().await;
 }

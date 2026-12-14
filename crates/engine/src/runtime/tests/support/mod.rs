@@ -1699,6 +1699,26 @@ pub(crate) async fn wait_for_session_not_running(engine: &Engine, session_id: Se
     .await;
 }
 
+/// Waits until `session`'s loop applied a user's input: a start is answered
+/// once its input is recorded, before the run's setup (memory turn, AGENTS.md)
+/// and its first model request, so a test that needs the run past them waits
+/// here.
+pub(crate) async fn wait_for_input_applied(engine: &Engine, session_id: SessionId) {
+    await_projection(
+        engine,
+        session_id,
+        "the run's input applied",
+        |projection| {
+            projection
+                .log
+                .events()
+                .iter()
+                .any(|event| matches!(event.payload, EventPayload::UserInputApplied { .. }))
+        },
+    )
+    .await;
+}
+
 /// Start a run, waiting out a start latch the previous run has not yet dropped.
 ///
 /// A session projection reports a terminal status as soon as the terminal

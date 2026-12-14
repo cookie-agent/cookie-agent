@@ -696,7 +696,7 @@ impl Engine {
                 content: cookie_agent_protocol::UserContent::text(""),
             };
             let result = engine
-                .start_run_direct(params, event_origin("engine:producer"), None, true)
+                .start_run_direct(params, event_origin("engine:producer"), None, true, None)
                 .await;
             let _ = engine.finish_compaction(session).await;
             let successful = result.is_ok();

@@ -698,3 +698,61 @@ async fn a_slow_preparing_step_tells_the_clients_what_the_input_waits_on() {
     );
     fixture.engine.shutdown().await;
 }
+
+/// A start is answered once its input is recorded, before the rest of the
+/// run's setup, which then goes on (`docs/site/specs/send-feedback.md`).
+#[tokio::test]
+async fn a_start_is_answered_once_its_input_is_recorded() {
+    // Only a second request would wait; the run makes one.
+    let (endpoint, _captured, _reached, _release) =
+        scripted_server_with_delayed_response(vec![text_response("done")], 1).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let session = fixture.engine.create_session(selection).unwrap();
+    let (admitted, go_on) = fixture.engine.install_run_admitted_hook_for_test();
+    let started = tokio::time::timeout(
+        Duration::from_secs(10),
+        fixture.engine.submit_input(
+            submit(session.session_id, "hello", InputDelivery::Steer, "early"),
+            origin("client:web-a"),
+        ),
+    )
+    .await
+    .expect("answered while the setup waits")
+    .expect("start");
+    assert!(
+        matches!(started, SessionSubmitInputResult::Started { .. }),
+        "{started:?}"
+    );
+    tokio::time::timeout(Duration::from_secs(5), admitted)
+        .await
+        .expect("the setup is held")
+        .expect("reached");
+    let events = fixture
+        .engine
+        .inner
+        .store
+        .get(session.session_id)
+        .unwrap()
+        .log
+        .events();
+    assert!(matches!(
+        events.last().map(|event| &event.payload),
+        Some(EventPayload::UserInputSubmitted { .. })
+    ));
+    go_on.notify_one();
+    wait_for_session_not_running(&fixture.engine, session.session_id).await;
+    let events = fixture
+        .engine
+        .inner
+        .store
+        .get(session.session_id)
+        .unwrap()
+        .log
+        .events();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event.payload, EventPayload::UserInputApplied { .. }))
+    );
+    fixture.engine.shutdown().await;
+}

@@ -115,6 +115,8 @@ async fn run(
     wait_for_session_not_running(&fixture.engine, session).await;
 }
 
+/// Waits for `session`'s run to be past its setup, so the run's context
+/// (memory turn, machines block) is taken.
 async fn wait_running(fixture: &Fixture, session: SessionId) {
     await_projection(
         &fixture.engine,
@@ -123,6 +125,7 @@ async fn wait_running(fixture: &Fixture, session: SessionId) {
         |projection| projection.status == SessionStatus::Running,
     )
     .await;
+    wait_for_input_applied(&fixture.engine, session).await;
 }
 
 fn events(fixture: &Fixture, session: SessionId) -> Vec<cookie_agent_protocol::StoredEvent> {

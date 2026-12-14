@@ -1670,7 +1670,7 @@ async fn start(
     id: &str,
     content: &str,
 ) -> cookie_agent_protocol::RunId {
-    engine
+    let run = engine
         .start_run(
             cookie_agent_protocol::RunStartParams {
                 reset_fallback: false,
@@ -1683,7 +1683,10 @@ async fn start(
         )
         .await
         .expect("run started")
-        .run_id
+        .run_id;
+    // Past its setup, so what a fire steers in joins a turn under way.
+    wait_for_input_applied(engine, session).await;
+    run
 }
 
 #[tokio::test]

@@ -312,10 +312,11 @@ impl Engine {
         origin: cookie_agent_protocol::EventOrigin,
         admission: Option<(InvocationId, u64)>,
         producer_start: bool,
+        admitted: Option<tokio::sync::oneshot::Sender<RunId>>,
     ) -> Result<RunStartResult, EngineError> {
         // A restart that is due refuses new runs; one still waiting counts
-        // this start.
-        let _starting = self.begin_run_start()?;
+        // this start until the run is active, where it counts the run.
+        let starting = self.begin_run_start()?;
         // Before anything is read from the session: waiting for a runtime
         // change in progress suspends the start.
         self.reconcile_provider_store_off_worker().await?;
@@ -793,6 +794,7 @@ impl Engine {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(run_id, active.clone());
+        drop(starting);
         // RunStarted is durable before this entry becomes visible. A shutdown
         // that already swept the active map still owns the end of this run.
         if let Err(error) = self.ensure_not_shutting_down() {
@@ -800,6 +802,57 @@ impl Engine {
             self.append_run_cancelled_once(&active, run_id, None)?;
             return Err(error);
         }
+        // The user's input is recorded at once, before the run's context
+        // (AGENTS.md, memory, refresh notices, hook messages): the client
+        // shows it from here, and the start is admitted. The model still
+        // reads it after that context, where the loop applies it
+        // (`docs/site/specs/send-feedback.md`).
+        let setup_result = async {
+            if producer_start {
+                return Ok(());
+            }
+            if restart_admission {
+                let session = params.session;
+                self.on_actor_unreconciled(session, move |engine| {
+                    engine.promote_producer_inputs_direct(session, run_id, true)?;
+                    engine.submit_carried_inputs_direct(session, run_id, carried)
+                })
+                .await?;
+            }
+            if let Some(original_content) = original_input {
+                self.append(
+                    params.session,
+                    Some(run_id),
+                    origin.clone(),
+                    Event::UserInputTransformed {
+                        original_content,
+                        content: params.content.clone(),
+                    },
+                )
+                .await?;
+            }
+            self.append(
+                params.session,
+                Some(run_id),
+                origin,
+                Event::UserInputSubmitted {
+                    content: params.content,
+                    client_input_id: Some(params.client_run_id),
+                },
+            )
+            .await
+        }
+        .await;
+        if let Err(error) = setup_result {
+            return Err(self
+                .terminalize_run_setup_failure(&active, run_id, error)
+                .await);
+        }
+        if let Some(admitted) = admitted {
+            let _ = admitted.send(run_id);
+        }
+        #[cfg(test)]
+        self.pause_after_run_admitted().await;
         let agent_md_changed = match &composition {
             super::frozen_context::ContextComposition::Refresh { previous, .. } => {
                 let turn = |loaded: &[super::agent_md::AttachmentAgentMd]| {
@@ -926,47 +979,6 @@ impl Engine {
                     .terminalize_run_setup_failure(&active, run_id, error)
                     .await);
             }
-        }
-        let setup_result = async {
-            if producer_start {
-                return Ok(());
-            }
-            if restart_admission {
-                let session = params.session;
-                self.on_actor_unreconciled(session, move |engine| {
-                    engine.promote_producer_inputs_direct(session, run_id, true)?;
-                    engine.submit_carried_inputs_direct(session, run_id, carried)
-                })
-                .await?;
-            }
-            if let Some(original_content) = original_input {
-                self.append(
-                    params.session,
-                    Some(run_id),
-                    origin.clone(),
-                    Event::UserInputTransformed {
-                        original_content,
-                        content: params.content.clone(),
-                    },
-                )
-                .await?;
-            }
-            self.append(
-                params.session,
-                Some(run_id),
-                origin,
-                Event::UserInputSubmitted {
-                    content: params.content,
-                    client_input_id: Some(params.client_run_id),
-                },
-            )
-            .await
-        }
-        .await;
-        if let Err(error) = setup_result {
-            return Err(self
-                .terminalize_run_setup_failure(&active, run_id, error)
-                .await);
         }
         self.clear_skill_turn_state(params.session);
         if staged_skill.is_some()
