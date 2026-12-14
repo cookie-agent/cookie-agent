@@ -153,7 +153,7 @@ the `/runtime` panel (press `m`, or click its tab) lists each machine with
 its runtimes; select a machine to rename (`n`), merge (`g`), or forget
 (`f`) it, or a runtime to move it to another machine (`v`) or unpin it
 (`u`). In the web client's **Machines & runtimes** view, drag a runtime
-onto another machine's card, or use its **Move to…** (see
+onto another machine's card, or use **Move to…** in its **⋯** menu (see
 [Web](../clients/web.md#managing-the-daemon)); the view also adds an ssh
 template or shows the dial-in command. From a terminal, `cookie machine`
 does the same and works against a

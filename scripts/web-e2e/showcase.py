@@ -703,7 +703,8 @@ if ALL:
         click("#machines-add")
         both_themes("%s-machines-add" % size)
         click("#add-runtime button[aria-label=Close]")
-        click("[data-runtime=labpc] [data-machine-action=\"move to machine\"]")
+        click("[data-row-menu=\"runtime:labpc\"]")
+        click("[data-row-menu-list] [data-menu-item=move]")
         both_themes("%s-machines-move" % size)
         if width >= 1024:
             close_all()

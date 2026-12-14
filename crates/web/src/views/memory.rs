@@ -38,6 +38,19 @@ fn layer_icon(layer: MemoryLayer) -> crate::icons::Icon {
     }
 }
 
+/// What an empty layer says under its heading.
+const fn layer_empty(layer: MemoryLayer) -> &'static str {
+    match layer {
+        MemoryLayer::User => {
+            "Nothing remembered about you yet. Agents add notes when you tell them a preference."
+        }
+        MemoryLayer::Agent => "No agent notes yet.",
+        MemoryLayer::Machine => "No machine notes yet.",
+        MemoryLayer::Project => "No project notes yet.",
+        MemoryLayer::Unknown => "Nothing here yet.",
+    }
+}
+
 pub fn memory_sheet(workspace: Workspace) -> impl IntoView {
     let confirm_delete = RwSignal::new(None::<(String, String)>);
     let confirm_project = RwSignal::new(None::<String>);
@@ -100,7 +113,8 @@ pub fn memory_sheet(workspace: Workspace) -> impl IntoView {
             .memory_focus
             .get()
             .filter(|url| !listing.memories.iter().any(|memory| memory.url == *url));
-        let narrowed = !query.with(|query| query.trim().is_empty()) || layer.get().is_some();
+        let searched = !query.with(|query| query.trim().is_empty());
+        let narrowed = searched || layer.get().is_some();
         let listing = crate::memory::filter_listing(&listing, layer.get(), &query.get());
         // While narrowed, every folder shows what it keeps.
         let lines = memory_lines(&listing, move |project| narrowed || is_open(project))
@@ -125,7 +139,24 @@ pub fn memory_sheet(workspace: Workspace) -> impl IntoView {
                     .into_any()
                 }
                 MemoryLine::Row(row) => {
-                    memory_row(workspace, *row, confirm_delete, new_url, now).into_any()
+                    // An empty layer says so (UX review #32), unless a
+                    // search left it empty.
+                    let empty = match *row {
+                        MemoryRow::Layer(layer)
+                            if !searched
+                                && !listing.memories.iter().any(|memory| memory.layer == layer) =>
+                        {
+                            Some(layer_empty(layer))
+                        }
+                        _ => None,
+                    };
+                    view! {
+                        {memory_row(workspace, *row, confirm_delete, new_url, now)}
+                        {empty.map(|note| view! {
+                            <p class=format!("{NOTE} pl-6") data-memory-empty>{note}</p>
+                        })}
+                    }
+                    .into_any()
                 }
             })
             .collect_view();

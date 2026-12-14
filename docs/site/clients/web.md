@@ -1255,10 +1255,13 @@ setup disabled.
     row for about half a second until it lifts, then drag (moving sooner
     scrolls the page). The card under it is outlined, and dropping it
     there pins the runtime to that machine. A row held and let go without
-    moving opens **Move to…**, which each row also has as a button (the
+    moving opens **Move to…**, which each row's **⋯** menu also has (the
     keyboard reaches it): pick another machine, or type a new name to
-    create one. **Unpin** (the crossed-out pin) lets a pinned runtime
-    follow the machine it reports again.
+    create one. **Unpin**, in the same menu, lets a pinned runtime follow
+    the machine it reports again. A row's one button is **Connect** while
+    its runtime can be started, else **Browse**; its **⋯** menu adds an MCP
+    server or an ACP agent, disconnects, moves, unpins, and forgets. A
+    machine's own **⋯** renames, merges, or forgets it.
   - **Add a runtime** opens three ways to add one:
     - **Start one over ssh:** a runtime ID, the ssh host, and optionally
       the one directory its workspaces must be under. The page shows the

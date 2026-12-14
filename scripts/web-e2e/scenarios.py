@@ -3384,7 +3384,8 @@ def management(browser):
     browser.wait("the machines", lambda: count(browser, "#page .machine-row") > 0)
     assert count(browser, "#sheet") == 0, "the sheet stayed over the view"
     browser.wait("the runtime registry", lambda: count(browser, '#page [data-runtime="local"]') == 1)
-    browser.click('#page .machine-row [data-machine-action="rename"]')
+    browser.click('#page .machine-row [data-row-menu^="machine:"]')
+    browser.click("[data-row-menu-list] [data-menu-item=rename]")
     browser.type("#machine-name", "renamed")
     browser.click("#machine-apply")
     browser.wait("its row", lambda: count(browser, '#page [data-machine-entry^="renamed"]') == 1)
@@ -3657,7 +3658,7 @@ def views_2026(browser):
     drag(browser, '#page [data-runtime="box"]', '#page [data-machine-drop="%s"]' % machine)
     browser.wait("box dropped on %s" % machine, lambda: under(browser, machine, "box"))
     print("machines: a mouse dragged a runtime onto a machine")
-    browser.click('#page [data-runtime="box"] [data-machine-action="move to machine"]')
+    pick(browser, "runtime:box", "move")
     browser.wait("Move to…", lambda: count(browser, '#page [data-move-picker="box"]') == 1)
     browser.shot("machines-move")
     browser.type("#machine-name", "e2e-lab")
@@ -3681,9 +3682,9 @@ def views_2026(browser):
     browser.wait("Move to… after a long press", lambda: count(browser, '#page [data-move-picker="box"]') == 1)
     click_row_button(browser, '#page [data-move-picker="box"] div', "Cancel", "button:last-child")
     browser.wait("Move to… closed", lambda: count(browser, '#page [data-move-picker="box"]') == 0)
-    browser.click('#page [data-runtime="box"] [data-machine-action="unpin"]')
+    pick(browser, "runtime:box", "unpin")
     browser.wait("box unpinned", lambda: count(browser, '#page [data-unplaced] [data-runtime="box"]') == 1)
-    browser.click('#page [data-machine-drop="e2e-lab"] [data-machine-action="forget"]')
+    pick(browser, "machine:e2e-lab", "forget")
     browser.wait("e2e-lab forgotten", lambda: count(browser, '#page [data-machine-drop="e2e-lab"]') == 0)
     # `roamer` dialed in once and left: its machine remembers it, with when
     # it was last seen, until Forget. Its settings are as
@@ -3698,7 +3699,7 @@ def views_2026(browser):
     browser.script("document.querySelector(arguments[0]).scrollIntoView({block: 'center'})", roamer)
     browser.shot("machines-remembered")
     print("machines: an offline runtime stays on its machine, editable:", detail.replace("\n", " / "))
-    browser.click(roamer + ' [data-machine-action="forget-runtime"]')
+    pick(browser, "runtime:roamer", "forget-runtime")
     browser.wait("roamer forgotten", lambda: count(browser, roamer) == 0)
     assert count(browser, '#page [data-unplaced] [data-runtime="roamer"]') == 1
     print("machines: Forget leaves an offline runtime on no machine")
@@ -5981,7 +5982,10 @@ SCRIPTED = [
         "#page [data-sidebar-toggle]",
     ]),
     ("machines-add", ["#sidebar [data-view=machines]", "#machines-add"]),
-    ("machines-move", ["#sidebar [data-view=machines]", '#page [data-machine-action="move to machine"]']),
+    ("machines-move", [
+        "#sidebar [data-view=machines]", '#page [data-row-menu^="runtime:"]',
+        "[data-row-menu-list] [data-menu-item=move]",
+    ]),
     ("memory-agent", ["#sidebar [data-view=memory]", '[data-memory="agent://helper"] button']),
 ]
 
@@ -8582,7 +8586,7 @@ def runtime_mcp(browser):
     # An ACP agent is declared on the runtime, listed, and removed.
     # Its form opens over the page, in view however far the page scrolled,
     # and its close button (Escape, the backdrop) closes it as Cancel does.
-    browser.click(machine_runtime + " [data-runtime-add-acp]")
+    pick(browser, "runtime:local", "add-acp")
     browser.wait("the ACP agent form", lambda: count(browser, "[data-acp-form]") == 1)
     in_view = (
         "const r = document.querySelector('#machines-acp-form').getBoundingClientRect();"
@@ -8595,7 +8599,9 @@ def runtime_mcp(browser):
     browser.wait("the form closed", lambda: count(browser, "[data-acp-form]") == 0)
     # A phone's is a page of its own, whose arrow goes back.
     browser.phone(390, 844)
-    browser.script("document.querySelector(arguments[0]).click()", machine_runtime + " [data-runtime-add-acp]")
+    browser.script("document.querySelector('[data-row-menu=\"runtime:local\"]').click()")
+    browser.wait("the phone's menu", lambda: count(browser, "[data-row-menu-list] [data-menu-item=add-acp]") == 1)
+    browser.script("document.querySelector('[data-row-menu-list] [data-menu-item=add-acp]').click()")
     browser.wait("the phone's ACP agent form", lambda: count(browser, "[data-acp-form]") == 1)
     whole = browser.script(
         "const r = document.querySelector('#machines-acp-form').getBoundingClientRect();"
@@ -8607,7 +8613,7 @@ def runtime_mcp(browser):
     browser.click("#machines-acp-form [data-edit-dialog-close]")
     browser.wait("the phone's form closed", lambda: count(browser, "[data-acp-form]") == 0)
     browser.resize(1280, 900)
-    browser.click(machine_runtime + " [data-runtime-add-acp]")
+    pick(browser, "runtime:local", "add-acp")
     browser.wait("the ACP agent form", lambda: count(browser, "[data-acp-form]") == 1)
     browser.type("#acp-agent", "helper")
     browser.script("document.querySelector('#acp-command').value = '';")

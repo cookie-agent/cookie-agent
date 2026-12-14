@@ -281,7 +281,7 @@ pub fn machines_page(workspace: Workspace) -> impl IntoView {
     view! {
         {super::view_header(
             "Machines",
-            "Where sessions can work. Drag a runtime onto another machine to move it there (on a touch screen, hold it first), or use its Move to… button.",
+            "Where sessions can work. Drag a runtime onto another machine to move it (on a touch screen, hold it first).",
             view! {
                 <button
                     type="button"
@@ -715,30 +715,33 @@ fn machine_card(
         Ok(None) => form.set(Some(Form::Machine(action, entry))),
         Err(error) => workspace.status.set(error),
     };
-    let actions = entry
-        .actions()
-        .into_iter()
-        .map(|action| {
-            let entry = entry.clone();
-            let (icon, label) = match action {
-                MachineAction::Rename => (icondata::LuPencil, "Rename the machine"),
-                MachineAction::Merge => (icondata::LuGitMerge, "Merge into another machine"),
-                _ => (icondata::LuTrash2, "Forget the machine"),
-            };
-            view! {
-                <button
-                    type="button"
-                    class=ICON_BUTTON
-                    aria-label=label
-                    title=label
-                    data-machine-action=action.label()
-                    on:click=move |_| act(entry.clone(), action)
-                >
-                    <Glyph icon=icon />
-                </button>
-            }
-        })
-        .collect_view();
+    // The machine's rarer actions in one ⋯ menu (UX review #32).
+    let actions = {
+        let entry = entry.clone();
+        move || {
+            entry
+                .actions()
+                .into_iter()
+                .map(|action| {
+                    let entry = entry.clone();
+                    let (icon, label, danger) = match action {
+                        MachineAction::Rename => (icondata::LuPencil, "Rename…", false),
+                        MachineAction::Merge => (icondata::LuGitMerge, "Merge into…", false),
+                        _ => (icondata::LuTrash2, "Forget", true),
+                    };
+                    super::row_menu::MenuItem {
+                        id: action.label(),
+                        label,
+                        icon,
+                        act: Callback::new(move |()| act(entry.clone(), action)),
+                        danger,
+                        note: None,
+                    }
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let menu = RwSignal::new(None::<String>);
     let key = name.to_string();
     let over = {
         let key = key.clone();
@@ -799,7 +802,7 @@ fn machine_card(
                     <p class=NOTE>{detail}</p>
                 </div>
                 {browse}
-                {actions}
+                {super::row_menu::row_menu(menu, key.clone(), format!("machine:{key}"), key.clone(), ICON_BUTTON, actions)}
             </div>
             {move || match form.get() {
                 Some(Form::Machine(action, entry)) if entry == form_entry => machine_form(workspace, action, entry, form).into_any(),
@@ -853,46 +856,6 @@ fn machine_form(
                     "Cancel"
                 </button>
             </div>
-        </div>
-    }
-}
-
-/// The buttons that add an MCP server or an ACP agent to a runtime.
-fn runtime_manage_buttons(manage: Manage, runtime: RuntimeId) -> impl IntoView {
-    let agents = runtime.as_str() != RuntimeId::GLOBAL;
-    let for_server = runtime.clone();
-    view! {
-        <div class="flex flex-wrap gap-2" data-runtime-manage>
-            <button
-                type="button"
-                class=BUTTON
-                data-runtime-add-mcp
-                on:click=move |_| {
-                    manage.mcp_error.set(None);
-                    manage.mcp.set(Some(McpEdit::add(Some(for_server.clone()))));
-                }
-            >
-                <Glyph icon=icondata::LuPlus />
-                "MCP server"
-            </button>
-            {agents.then(|| view! {
-                <button
-                    type="button"
-                    class=BUTTON
-                    data-runtime-add-acp
-                    on:click=move |_| {
-                        manage.acp_error.set(None);
-                        manage.acp.set(Some(AcpEdit {
-                            runtime: runtime.clone(),
-                            fields: AcpAgentFields::add(),
-                            editing: None,
-                        }));
-                    }
-                >
-                    <Glyph icon=icondata::LuPlus />
-                    "ACP agent"
-                </button>
-            })}
         </div>
     }
 }
@@ -1311,18 +1274,19 @@ fn runtime_row(
                 .with(|dragged| dragged.as_ref() == Some(&id))
         }
     };
-    let moving = card.clone();
-    let unpinned = card.id.clone();
-    let forgotten = card.id.clone();
     let offline = remembered.is_some();
     let picker_card = card.clone();
     // Offline is not read-only: the daemon keeps every runtime's settings,
     // and they reach the runtime when it connects.
-    let connection = card
+    // One action on the row (UX review #32): Connect while it can be
+    // started, else Browse; the rest is in its ⋯ menu.
+    let connects = card
         .listing
         .as_ref()
         .and_then(connection_control)
-        .map(|control| connection_button(workspace, card.id.clone(), control));
+        .is_some_and(|control| control == ConnectionControl::Connect);
+    let connection =
+        connects.then(|| connection_button(workspace, card.id.clone(), ConnectionControl::Connect));
     // A right-click offers the row's actions where the pointer is.
     let context = RwSignal::new(None);
     let context_items = {
@@ -1331,9 +1295,43 @@ fn runtime_row(
         move || {
             use super::row_menu::MenuItem;
             let mut items = Vec::new();
+            items.push(MenuItem {
+                id: "add-mcp",
+                label: "MCP server",
+                icon: icondata::LuPlus,
+                act: Callback::new({
+                    let runtime = card.id.clone();
+                    move |()| {
+                        manage.mcp_error.set(None);
+                        manage.mcp.set(Some(McpEdit::add(Some(runtime.clone()))));
+                    }
+                }),
+                danger: false,
+                note: None,
+            });
+            // `global` hosts no ACP agents of its own.
+            if card.id.as_str() != RuntimeId::GLOBAL {
+                let runtime = card.id.clone();
+                items.push(MenuItem {
+                    id: "add-acp",
+                    label: "ACP agent",
+                    icon: icondata::LuPlus,
+                    act: Callback::new(move |()| {
+                        manage.acp_error.set(None);
+                        manage.acp.set(Some(AcpEdit {
+                            runtime: runtime.clone(),
+                            fields: AcpAgentFields::add(),
+                            editing: None,
+                        }));
+                    }),
+                    danger: false,
+                    note: None,
+                });
+            }
             if let Some(control) = control.clone() {
                 let connect = control == ConnectionControl::Connect;
-                if !matches!(control, ConnectionControl::Busy(_)) {
+                // Connect is the row's own button.
+                if control == ConnectionControl::Disconnect {
                     let id = card.id.clone();
                     items.push(MenuItem {
                         id: if connect { "connect" } else { "disconnect" },
@@ -1380,7 +1378,7 @@ fn runtime_row(
             if offline {
                 let runtime = card.id.clone();
                 items.push(MenuItem {
-                    id: "forget",
+                    id: "forget-runtime",
                     label: "Forget",
                     icon: icondata::LuTrash2,
                     act: Callback::new(move |()| {
@@ -1397,10 +1395,12 @@ fn runtime_row(
             items
         }
     };
+    let menu_items = context_items.clone();
+    let menu = RwSignal::new(None::<String>);
     let offline_note = (!card.connected && card.listing.is_some()).then(|| {
         view! {
             <span class=NOTE data-runtime-offline-note>
-                "Not connected. Its MCP servers and ACP agents can still be changed; the changes apply when it connects."
+                "Not connected; changes apply when it connects."
             </span>
         }
     });
@@ -1489,14 +1489,13 @@ fn runtime_row(
                 {(card.id.as_str() != RuntimeId::GLOBAL).then(|| {
                     runtime_acp_agent_list(workspace, manage, card.id.clone(), card.agents.clone())
                 })}
-                {runtime_manage_buttons(manage, card.id.clone())}
                 {offline_note}
                 {message.map(|message| view! { <span class="text-xs break-words text-bad">{message}</span> })}
             </div>
             {
                 let runtime = card.id.clone();
                 move || {
-                    if !workspace.has_files.get() {
+                    if connects || !workspace.has_files.get() {
                         return None;
                     }
                     let place = workspace
@@ -1507,46 +1506,14 @@ fn runtime_row(
                 }
             }
             {connection}
-            <button
-                type="button"
-                class=format!("{BUTTON} px-2")
-                aria-label="Move to…"
-                title="Move to another machine"
-                data-machine-action=MachineAction::Move.label()
-                on:click=move |_| form.set(Some(Form::Move(Box::new(moving.clone()))))
-            >
-                <Glyph icon=icondata::LuArrowRightLeft />
-                <span class="hidden sm:inline">"Move to…"</span>
-            </button>
-            {card.pinned.then(|| view! {
-                <button
-                    type="button"
-                    class=ICON_BUTTON
-                    aria-label="Unpin"
-                    title="Unpin: follow the machine it reports again"
-                    data-machine-action=MachineAction::Unpin.label()
-                    on:click=move |_| workspace.change_machines(
-                        cookie_agent_client_state::runtimes::MachineRequest::Unassign { runtime: unpinned.clone() },
-                    )
-                >
-                    <Glyph icon=icondata::LuPinOff />
-                </button>
-            })}
-            {offline.then(|| view! {
-                <button
-                    type="button"
-                    class=format!("{BUTTON} px-2")
-                    aria-label="Forget"
-                    title="Forget where this offline runtime ran: it leaves this machine until it connects again"
-                    data-machine-action="forget-runtime"
-                    on:click=move |_| workspace.change_machines(
-                        cookie_agent_client_state::runtimes::MachineRequest::ForgetRuntime { runtime: forgotten.clone() },
-                    )
-                >
-                    <Glyph icon=icondata::LuTrash2 />
-                    <span class="hidden sm:inline">"Forget"</span>
-                </button>
-            })}
+            {super::row_menu::row_menu(
+                menu,
+                id.to_string(),
+                format!("runtime:{id}"),
+                id.to_string(),
+                ICON_BUTTON,
+                menu_items,
+            )}
         </li>
         {move || match form.get() {
             Some(Form::Move(open)) if open.id == picker_card.id => move_picker(workspace, *open, names.clone(), form).into_any(),
