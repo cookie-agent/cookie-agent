@@ -3590,8 +3590,9 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                         </div>
                     </Show>
                 </div>
-                // Over the end of the transcript while it does not follow it;
-                // the row it sits in takes no room.
+                // Over the end of the transcript while it does not follow it,
+                // centred, solid, and above the fade, in a gap of its own
+                // over the composer; the row it sits in takes no room.
                 <div class="pointer-events-none sticky bottom-0 mx-auto h-0 max-w-[45rem]">
                     <Show when=move || {
                         !following.get() && overflows.get() && workspace.selected.get().is_some()
@@ -3599,7 +3600,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     }>
                         <button
                             type="button"
-                            class="pointer-events-auto absolute right-0 bottom-1 inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm shadow-md hover:bg-sunken active:bg-press bg-raised shadow-[0_0_0_1px_var(--color-line-2)]"
+                            class="pointer-events-auto absolute bottom-2.5 left-1/2 z-10 inline-flex min-h-11 -translate-x-1/2 items-center gap-1.5 rounded-full bg-raised px-3 text-sm font-medium text-fg shadow-menu ring-1 ring-line-2 hover:bg-sunken active:bg-press lg:min-h-8"
                             title="Jump to the latest and follow it"
                             data-jump-latest
                             on:click=jump

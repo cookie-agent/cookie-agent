@@ -66,8 +66,15 @@ pub fn files_page(workspace: Workspace) -> impl IntoView {
                     {listing_area(workspace, workspace.files, "min-h-0 flex-1 overflow-y-auto px-1 py-1")}
                     {files_manage::clipboard_bar(workspace, workspace.files)}
                     {files_manage::delete_dialog(workspace, workspace.files)}
+                    // The listing has the width until a file is chosen;
+                    // then the preview opens beside it.
+                    <Show when=move || !previewing() && !workspace.narrow.get()>
+                        <p class=format!("shrink-0 border-t border-line px-3 py-2 {NOTE}") data-files-preview-hint>
+                            "Choose a file to preview it here, beside the list."
+                        </p>
+                    </Show>
                 </section>
-                <Show when=move || previewing() || !workspace.narrow.get()>
+                <Show when=previewing>
                     <FilePreview workspace state=workspace.files />
                 </Show>
             </div>
