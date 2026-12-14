@@ -77,6 +77,16 @@ impl SessionStore {
     /// Called at a write open with the exclusive mutation guard held, after
     /// ownership is committed. A mismatched stamp is discarded, never repaired
     /// by reading the log solely to populate the cache.
+    /// Whether `root`'s tree has recovery caches waiting for
+    /// [`Self::backfill_child_recovery`], which runs under the exclusive lock.
+    pub(super) fn child_recovery_backfill_pending(&self, root: SessionId) -> bool {
+        self.trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&root)
+            .is_some_and(|tree| !tree.pending_child_recovery.is_empty())
+    }
+
     pub(super) fn backfill_child_recovery(&self, root: SessionId) {
         if !self.owns_child_recovery_tree(root) {
             return;

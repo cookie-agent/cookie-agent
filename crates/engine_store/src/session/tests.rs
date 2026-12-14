@@ -5440,6 +5440,78 @@ fn a_cold_reopen_parses_before_it_takes_a_store_lock() {
     assert!(store.is_resident(cold));
 }
 
+/// A command to a session this process owns and holds in memory opens it
+/// for writing without the exclusive lock (store locks and durability,
+/// section 4.4), so a structural change that holds the lock, or waits for a
+/// slow write, does not hold every command in the daemon back with it.
+#[test]
+fn an_owned_resident_session_opens_for_writing_without_the_exclusive_lock() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temporary.path().join("data"), &cwd).expect("store");
+    let resident = persist_test_session(&store);
+    let (held, held_receiver) = mpsc::channel();
+    let (release, release_receiver) = mpsc::channel::<()>();
+    let holder_store = Arc::clone(&store);
+    let holding = thread::spawn(move || {
+        holder_store.with_mutation_held_for_test(|| {
+            held.send(()).expect("report the hold");
+            release_receiver.recv().expect("released");
+        });
+    });
+    held_receiver.recv().expect("the lock is held");
+    let (opened, opened_receiver) = mpsc::channel();
+    let open_store = Arc::clone(&store);
+    let opening = thread::spawn(move || {
+        opened
+            .send(open_store.begin_write(resident))
+            .expect("report the open");
+    });
+    let open = opened_receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the open did not wait for the exclusive lock");
+    assert_eq!(open.expect("begin write"), super::WriteOpen::AlreadyOwned);
+    release.send(()).expect("release the lock");
+    holding.join().expect("holder thread");
+    opening.join().expect("open thread");
+}
+
+/// Evicting a session closes its log, which syncs what no commit point
+/// covered; that sync runs after the exclusive lock, so other sessions
+/// append, and commands open sessions, while it takes its time.
+#[test]
+fn an_evictions_closing_sync_holds_no_store_lock() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temporary.path().join("data"), &cwd).expect("store");
+    let evicted = persist_test_session(&store);
+    let other = persist_test_session(&store);
+    let attempt = start_test_attempt(&store, evicted);
+    let other_attempt = start_test_attempt(&store, other);
+    // A record that rides along, so closing the log has a sync to run.
+    append_test_in_run_record(&store, evicted, &attempt);
+    let (closing, release_close) = {
+        let log = store.get(evicted).expect("projection").log.clone();
+        log.install_sync_hook_for_test()
+    };
+    let evict_store = Arc::clone(&store);
+    let evicting = thread::spawn(move || evict_store.evict(evicted));
+    closing
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the closing sync started");
+    assert!(
+        store.mutation_lock_is_free_for_test(),
+        "no store lock is held while the closing log syncs"
+    );
+    let appended = append_test_in_run_record(&store, other, &other_attempt);
+    assert_eq!(store.get(other).unwrap().meta.last_event_seq, appended.seq);
+    release_close.send(()).expect("release the closing sync");
+    assert!(evicting.join().expect("evict thread").expect("evict"));
+    assert!(!store.is_resident(evicted));
+}
+
 /// History format 2's conversion of a whole tree: the artifacts move from
 /// `artifacts/` to `blobs/`, the large values of every log (here the ACP
 /// command lists of the root and its child, the same list stored once) move

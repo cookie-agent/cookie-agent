@@ -1261,6 +1261,20 @@ impl SessionStore {
             .unwrap_or(id))
     }
 
+    /// The root of `id`'s tree: from the caches when they know it, which
+    /// they do for every session resident or prepared for writing, and
+    /// otherwise by locating it on disk. A session nobody can locate is its
+    /// own root.
+    pub fn tree_root(&self, id: SessionId) -> SessionId {
+        if let Some(root) = self.parent_root_of(id) {
+            return root;
+        }
+        if let Some(SessionLocation::Root) = self.cached_location(id) {
+            return id;
+        }
+        self.root_of(id).unwrap_or(id)
+    }
+
     /// Directory whose `owner.lock` guards the tree rooted at `root`.
     fn tree_root_dir(&self, root: SessionId) -> PathBuf {
         self.path_for(SessionLocation::Root, root)
@@ -1939,6 +1953,14 @@ impl SessionStore {
         *self.state_write_hook.0.lock().expect("hook lock poisoned") = Some(Arc::new(hook));
     }
 
+    /// Test-only: runs `hold` with the store's mutation lock held
+    /// exclusively, as a structural change does.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_mutation_held_for_test<R>(&self, hold: impl FnOnce() -> R) -> R {
+        let _mutation = self.lock_mutation();
+        hold()
+    }
+
     /// Test-only: whether nobody holds the store's mutation lock in either
     /// mode.
     #[cfg(any(test, feature = "test-support"))]
@@ -2129,6 +2151,18 @@ impl SessionStore {
     }
 
     pub fn begin_write(&self, id: SessionId) -> Result<WriteOpen, SessionError> {
+        // Fast path (store locks and durability, section 4.4): a session this
+        // process owns, resident with its tree loaded, needs nothing from the
+        // exclusive lock. Taking it anyway made every command wait for every
+        // write in flight in every session, and, while it waited, every new
+        // write wait behind it: one slow sync stalled the whole daemon.
+        if self.write_is_prepared(id)
+            && self.is_owned(id)
+            && !self.child_recovery_backfill_pending(self.parent_root_of(id).unwrap_or(id))
+        {
+            self.ensure_open()?;
+            return Ok(WriteOpen::AlreadyOwned);
+        }
         loop {
             // The tree has to be complete before a session in it starts
             // writing, and the load cannot run under `mutation` (it installs
@@ -2442,29 +2476,38 @@ impl SessionStore {
         self.refresh_state(id, |log| {
             log.state_behind().is_some_and(|behind| behind > 0)
         });
-        let _mutation = self.lock_mutation();
-        // The evicted summary is served from memory, but other processes and
-        // the next tree load read `metadata`: bring a deferred tip up to date,
-        // and the listing's entry with it.
-        self.flush_stale_meta_cache(id)?;
-        self.journal_if_behind(id);
         let parent_root = self.parent_root_of(id);
-        // Catch trailing records after settlement without writing the recovery
-        // cache on each of those appends.
-        if parent_root.is_some()
-            && let Some(projection) = self.get_resident(id)
-        {
-            self.refresh_child_recovery(&projection);
-        }
-        let evicted = self.evict_locked(id)?;
-        // The session's reviewer log leaves memory with it, and only then.
-        if evicted {
-            self.release_reviewer(id);
-        }
-        if evicted && let Some(root) = parent_root {
+        let removed = {
+            let _mutation = self.lock_mutation();
+            // The evicted summary is served from memory, but other processes and
+            // the next tree load read `metadata`: bring a deferred tip up to date,
+            // and the listing's entry with it.
+            self.flush_stale_meta_cache(id)?;
+            self.journal_if_behind(id);
+            // Catch trailing records after settlement without writing the recovery
+            // cache on each of those appends.
+            if parent_root.is_some()
+                && let Some(projection) = self.get_resident(id)
+            {
+                self.refresh_child_recovery(&projection);
+            }
+            // The session's reviewer log leaves memory with it, and only then.
+            self.evict_locked(id)?
+                .map(|projection| (projection, self.release_reviewer(id)))
+        };
+        // What syncs happens after the exclusive lock, which every other
+        // session's writes wait behind (section 4.4 of the store locks spec):
+        // closing the log syncs what no commit point covered, and the
+        // subagent index is a durable write.
+        let Some((projection, reviewer)) = removed else {
+            return Ok(false);
+        };
+        drop(projection);
+        drop(reviewer);
+        if let Some(root) = parent_root {
             self.persist_subagent_index(root)?;
         }
-        Ok(evicted)
+        Ok(true)
     }
 
     /// The root a session is filed under, from the location cache only (never
@@ -2481,16 +2524,19 @@ impl SessionStore {
         }
     }
 
-    fn evict_locked(&self, id: SessionId) -> Result<bool, SessionError> {
+    /// Takes `id` out of memory, returning its projection for the caller to
+    /// drop once it holds no lock (dropping the last handle closes the log,
+    /// which syncs); `None` when it was not resident or never persisted.
+    fn evict_locked(&self, id: SessionId) -> Result<Option<Arc<SessionProjection>>, SessionError> {
         let mut residency = self
             .residency
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(session) = residency.resident.get(&id) else {
-            return Ok(false);
+            return Ok(None);
         };
         if !session.log.is_persisted() {
-            return Ok(false);
+            return Ok(None);
         }
         let summary = SessionSummary {
             meta: session.meta.clone(),
@@ -2519,9 +2565,9 @@ impl SessionStore {
                 .expect("eviction transition release lock poisoned")
                 .recv();
         }
-        residency.resident.remove(&id);
+        let removed = residency.resident.remove(&id);
         residency.stale_meta_caches.remove(&id);
-        Ok(true)
+        Ok(removed)
     }
 
     /// Rewrites `id`'s `metadata` cache from `meta` (atomic rename, no fsync:

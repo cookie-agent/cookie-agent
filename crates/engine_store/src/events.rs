@@ -4300,7 +4300,8 @@ impl EventLog {
     }
 
     /// Blocks the next sync of a commit point, after its record is written,
-    /// until the returned sender releases it.
+    /// or the sync of closing the writer, until the returned sender releases
+    /// it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn install_sync_hook_for_test(
         &self,

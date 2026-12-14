@@ -408,8 +408,11 @@ impl SessionStore {
     /// a lookup does not open a second on the same file. Its `state.json` was
     /// written just before ([`Self::write_reviewer_state`]); a turn recorded
     /// since leaves the file behind, which an open reads as its tail.
-    pub(super) fn release_reviewer(&self, parent: SessionId) {
-        self.reviewers.remove(parent);
+    /// Takes `parent`'s reviewer log out of memory. Dropping the returned
+    /// handle closes the log, which may sync: do it holding no store lock.
+    #[must_use]
+    pub(super) fn release_reviewer(&self, parent: SessionId) -> Option<Arc<ReviewerLog>> {
+        self.reviewers.remove(parent)
     }
 
     /// Lets go of every reviewer log, as the store releases its trees.

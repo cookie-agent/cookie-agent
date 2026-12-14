@@ -18,9 +18,13 @@ use crate::runtime::{
 };
 use crate::timing::{Meter, record};
 
-/// The residency lock, held; its hold is recorded when it drops.
+/// A tree's residency lock, held; its hold is recorded when it drops, and
+/// the tree's entry leaves the map once nobody holds or waits for it.
 pub(in crate::runtime) struct HeldResidency<'a> {
-    _guard: tokio::sync::MutexGuard<'a, ()>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    lock: Arc<tokio::sync::Mutex<()>>,
+    locks: &'a ResidencyLocks,
+    root: SessionId,
     since: std::time::Instant,
     purpose: &'static str,
     session: SessionId,
@@ -31,8 +35,63 @@ impl Drop for HeldResidency<'_> {
         record(Meter::ResidencyHold, self.since.elapsed(), || {
             format!("{} session {}", self.purpose, self.session)
         });
+        self.guard.take();
+        self.locks.release(self.root, &self.lock);
     }
 }
+
+/// One residency lock per session tree, keyed by the tree's root
+/// (`docs/site/specs/store-locks-and-durability.md` section 4.4): what
+/// opens, adopts, or evicts a session serializes with the commands to its
+/// tree only, so one tree's slow open or eviction never stalls another.
+#[derive(Default)]
+pub(crate) struct ResidencyLocks {
+    trees: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl ResidencyLocks {
+    fn lock_for(&self, root: SessionId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(
+            self.trees
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(root)
+                .or_default(),
+        )
+    }
+
+    /// Drops `root`'s entry when `lock` is the last handle besides the
+    /// map's: nobody else holds it or waits for it.
+    fn release(&self, root: SessionId, lock: &Arc<tokio::sync::Mutex<()>>) {
+        let mut trees = self
+            .trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if trees
+            .get(&root)
+            .is_some_and(|held| Arc::ptr_eq(held, lock) && Arc::strong_count(held) == 2)
+        {
+            trees.remove(&root);
+        }
+    }
+
+    /// Whether `root`'s tree lock is free (tests only).
+    #[cfg(test)]
+    pub(crate) fn is_free_for_test(&self, root: SessionId) -> bool {
+        self.trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&root)
+            .is_none_or(|lock| lock.try_lock().is_ok())
+    }
+
+    /// Holds `root`'s tree lock until the returned guard drops (tests only).
+    #[cfg(test)]
+    pub(crate) async fn hold_for_test(&self, root: SessionId) -> tokio::sync::OwnedMutexGuard<()> {
+        self.lock_for(root).lock_owned().await
+    }
+}
+
 use crate::{actor::SessionActor, blocking::off_worker, events, session::SessionError};
 
 use super::producers;
@@ -56,7 +115,8 @@ pub(crate) struct SessionRuntimeState {
     /// still up. A task drops its own entry when it finishes, and a new
     /// registration sweeps whatever finished without being noticed.
     pub(in crate::runtime) run_tasks: Mutex<HashMap<RunId, tokio::task::JoinHandle<()>>>,
-    pub(crate) residency_mutation: tokio::sync::Mutex<()>,
+    /// The residency lock of each session tree; see [`ResidencyLocks`].
+    pub(crate) residency: ResidencyLocks,
     /// Forks made with a client fork id, so a retry returns the same fork:
     /// (source, key) -> (through seq, fork).
     pub(in crate::runtime) forks:
@@ -985,30 +1045,36 @@ impl Engine {
         }
     }
 
-    /// Queues `command` on `session`'s actor, adopting the session and
-    /// starting its actor first. Holds the residency lock only while queueing,
-    /// never while the command runs.
-    /// Takes the residency lock for `purpose` on `session`, timing the wait
-    /// and, until the returned guard drops, the hold.
+    /// Takes the residency lock of `session`'s tree for `purpose`, timing
+    /// the wait and, until the returned guard drops, the hold.
     pub(in crate::runtime) async fn lock_residency(
         &self,
         purpose: &'static str,
         session: SessionId,
     ) -> HeldResidency<'_> {
+        let root = self.inner.store.tree_root(session);
+        let locks = &self.inner.sessions.residency;
+        let lock = locks.lock_for(root);
         let waited = std::time::Instant::now();
-        let guard = self.inner.sessions.residency_mutation.lock().await;
+        let guard = Arc::clone(&lock).lock_owned().await;
         let since = std::time::Instant::now();
         record(Meter::ResidencyWait, since - waited, || {
             format!("{purpose} session {session}")
         });
         HeldResidency {
-            _guard: guard,
+            guard: Some(guard),
+            lock,
+            locks,
+            root,
             since,
             purpose,
             session,
         }
     }
 
+    /// Queues `command` on `session`'s actor, adopting the session and
+    /// starting its actor first. Holds the residency lock of the session's
+    /// tree only while queueing, never while the command runs.
     async fn send_command(
         &self,
         session: SessionId,

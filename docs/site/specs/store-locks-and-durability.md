@@ -5,8 +5,11 @@ in [section 8](#8-decisions). The measurement step shipped and its findings
 are in [section 5.1](#51-what-the-measurement-found-2026-10-31). 4.1,
 4.2, 4.4's heavy work before locks, and 4.5 are implemented (2026-10-31;
 notes in [section 9](#9-implementation-notes)), and so is 4.3 (client
-protocol 1.60.0, plugin protocol 1.32.0; notes at the end of 4.3); the
-rest of 4.4 is shelved. Follows
+protocol 1.60.0, plugin protocol 1.32.0; notes at the end of 4.3). 4.4's
+fast path and per-tree residency locks followed on 2026-12-13, after the
+journal showed the waits they remove ([section 5.2](#52-what-the-journal-showed-2026-12)),
+with eviction's syncs moved out of the exclusive lock; retired actors stay
+shelved. Follows
 [responsive session loading](session-storage-v3.md), whose phase 1 removed
 the tree load from a replay's history pages but left the locks below in
 every session command's path.
@@ -19,7 +22,7 @@ a replay's final page, but also a running agent's every append, tool
 result, and steer. It:
 
 1. takes `residency_mutation`, one `tokio::sync::Mutex` for the whole
-   engine;
+   engine (one per tree since 2026-12-13, section 4.4);
 2. under it, calls `ensure_session_owned` → `SessionStore::begin_write`,
    which completes the session's tree (`ensure_tree_for`) and then takes
    the store's mutation lock **exclusively** (`lock_mutation`) *before*
@@ -226,24 +229,41 @@ and two commands) stores 65 records instead of 69.
 
 ### 4.4 Commands without engine-wide locks
 
-The measurement (section 5.1) found no contention on these locks, so only
-the last item, heavy work before locks, is built now. The other three are
-shelved until the timing shows waits for them to remove.
+The measurement (section 5.1) found no contention on these locks, so at
+first only the last item, heavy work before locks, was built. The journal
+of December (section 5.2) showed the waits, and the fast path and the
+per-tree residency locks were built on 2026-12-13; retired actors stay
+shelved.
 
-- **Shelved: fast path.** If the session is owned, resident, and has an actor,
-  `send_command` sends to it directly. `begin_write` checks owned and
-  resident before it takes the mutation lock, and returns `AlreadyOwned`
-  without it.
+- **Built (2026-12-13): fast path.** `begin_write` checks that the session
+  is owned, resident, and its tree loaded before it takes the mutation lock,
+  and returns `AlreadyOwned` without it (unless the tree still has child
+  recovery caches to backfill, which the locked path writes). A command to
+  a session in memory, nearly every command, no longer waits for every
+  write in flight in every session, nor makes new writes wait behind it.
+  `send_command` still takes its tree's residency lock (next item) to find
+  or start the actor and queue the command, so it never races an eviction.
 - **Shelved: retired actors.** Eviction marks an actor retired, under its tree's
   residency lock, before draining it. A retired actor answers every
   command it receives with `Retired`, and the sender retries through the
   locked path, which reopens the session. So a command can never run on an
-  evicted session.
-- **Shelved: one residency lock per tree.** `residency_mutation` becomes a lock per
-  root, taken by the four places that take it today (`send_command`'s slow
-  path, delegate recovery, and the two janitor passes), each of which knows
-  the session's root. Eviction is already per tree: a tree goes whole or
-  not at all, and one tree never evicts another's subagents.
+  evicted session. With per-tree locks a busy actor holds back only its
+  own tree's commands, so this stays shelved.
+- **Built (2026-12-13): one residency lock per tree.** `residency_mutation`
+  became `ResidencyLocks`, a lock per root (`SessionStore::tree_root`
+  resolves it from the caches), taken by every place that took it
+  (`send_command`, delegate recovery, the two janitor passes, and the
+  compaction check before a cache expires). A tree's lock leaves the map
+  once nobody holds or waits for it. Eviction is already per tree: a tree
+  goes whole or not at all, and one tree never evicts another's subagents.
+- **Built (2026-12-13): eviction syncs outside the exclusive lock.**
+  `SessionStore::evict` takes the session out of memory under the
+  exclusive lock, then drops its projection and reviewer log (closing a
+  log syncs what no commit point covered) and rewrites the tree's
+  subagent index (a durable write) after the lock. Running or recently
+  active subagents are never evicted: the janitor leaves a subagent alone
+  for `idle_eviction_after` (an hour by default) after its last run ends,
+  and while it has any pending work.
 - **Heavy work first, locks after.** The slow path completes the tree
   (off the async workers) before it takes any lock. A cold reopen parses
   the log without the mutation lock and takes it only to install the
@@ -263,7 +283,7 @@ shelved until the timing shows waits for them to remove.
 ## 5. Measurement first
 
 Before 4.1 and 4.4, the daemon records how long commands wait for
-`residency_mutation` and the mutation lock, and how long each log sync
+the residency lock and the mutation lock, and how long each log sync
 takes, and logs any wait or sync over 250 ms with the session and the
 lock. A run of the user's daemon on a busy machine then shows how much of
 the stall each lock causes, and the same counters prove the change after.
@@ -289,6 +309,19 @@ each holding that agent's next record back. Hence the order of work in
 section 7: fewer syncs and syncs outside the locks first; of 4.4 only the
 heavy work before locks, for the two slow holds.
 
+### 5.2 What the journal showed (2026-12)
+
+From 2026-12-06 to 12-12 the user's daemon ran fleets of subagents doing
+builds on a 96 %-full disk (UX review, `session-logs.md` finding 1):
+27,495 slow log syncs (p99 8.9 s, max 33 s), 1,894 slow exclusive-lock
+waits (13 over 30 s), and 1,953 slow residency waits. On 12-12 at 23:11
+UTC no session wrote anything for 46 s: a command to a running subagent
+held the engine-wide residency lock for 43.9 s while `begin_write` waited
+for the exclusive lock behind slow syncs, and seven commands to other
+sessions waited about 30 s for the residency lock. A user's sent message
+showed up 48.9 s late. That command needed neither lock: the subagent was
+resident and owned.
+
 ## 6. Tests
 
 - Sync counts (`EVENT_LOG_SYNCS`): a turn's syncs are its commit points; a
@@ -306,9 +339,16 @@ heavy work before locks, for the two slow holds.
   for presentations or for context mid-run.
 - Locks: a cold reopen parses its log and completes its tree before it
   takes the residency lock and the mutation lock, and does not delay
-  another session's appends. (The shelved items of 4.4 bring their own
-  tests: a command to tree B completing while tree A's lock is held, and
-  a command racing an eviction answered `Retired` and retried.)
+  another session's appends. A command to tree B completes while tree A's
+  residency lock is held, and a command to a resident session completes
+  while another thread holds the store's exclusive lock
+  (`one_held_tree_never_holds_back_another_trees_commands`);
+  `begin_write` of an owned resident session returns while the exclusive
+  lock is held; an eviction's closing sync runs with no store lock held,
+  while another session appends
+  (`an_evictions_closing_sync_holds_no_store_lock`). (Retired actors,
+  shelved, would bring a command racing an eviction answered `Retired`
+  and retried.)
 
 ## 7. Order of work
 
@@ -343,6 +383,10 @@ User decisions of 2026-10-31:
 8. (2026-10-31, after the measurement in 5.1) Build 4.1, 4.2, 4.3, the
    heavy work before locks of 4.4, and 4.5; shelve 4.4's fast path,
    retired actors, and per-tree residency locks.
+9. (Approved by the user 2026-12-13 via the UX review, after the journal
+   in 5.2) Build 4.4's fast path and one residency lock per tree; never
+   await a busy actor or IO under a daemon-wide lock; don't evict running
+   or recently active subagents.
 
 ## 9. Implementation notes
 

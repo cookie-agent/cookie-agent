@@ -1474,9 +1474,8 @@ async fn a_command_to_a_cold_session_parses_it_before_taking_any_lock() {
             .engine
             .inner
             .sessions
-            .residency_mutation
-            .try_lock()
-            .is_ok(),
+            .residency
+            .is_free_for_test(session),
         "the residency lock is free while the log is parsed"
     );
     assert!(fixture.engine.inner.store.mutation_lock_is_free_for_test());
@@ -1486,5 +1485,80 @@ async fn a_command_to_a_cold_session_parses_it_before_taking_any_lock() {
         .expect("resume task")
         .expect("resume the session");
     assert!(fixture.engine.inner.store.is_resident(session));
+    fixture.engine.shutdown().await;
+}
+
+/// Commands serialize with what opens or evicts sessions per tree, not
+/// daemon-wide (store locks and durability, section 4.4): a tree whose
+/// residency lock is held, as by a slow open or an eviction draining a busy
+/// actor, never holds back a command to another tree, and a command to a
+/// session already in memory does not wait for the store's exclusive lock.
+#[tokio::test]
+async fn one_held_tree_never_holds_back_another_trees_commands() {
+    let (fixture, selection) = custom_fixture_with_endpoint("http://127.0.0.1:9/v1");
+    let held_tree = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("held tree")
+        .session_id;
+    let free_tree = fixture
+        .engine
+        .create_session(selection)
+        .expect("free tree")
+        .session_id;
+    for session in [held_tree, free_tree] {
+        fixture
+            .engine
+            .on_actor_unreconciled(session, |_| Ok(()))
+            .await
+            .expect("open the session");
+    }
+    let quick = std::time::Duration::from_secs(5);
+
+    let held = fixture
+        .engine
+        .inner
+        .sessions
+        .residency
+        .hold_for_test(held_tree)
+        .await;
+    tokio::time::timeout(
+        quick,
+        fixture.engine.on_actor_unreconciled(free_tree, |_| Ok(())),
+    )
+    .await
+    .expect("a command to another tree does not wait")
+    .expect("the command ran");
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            fixture.engine.on_actor_unreconciled(held_tree, |_| Ok(()))
+        )
+        .await
+        .is_err(),
+        "a command to the held tree waits for its lock"
+    );
+    drop(held);
+
+    let (held, held_receiver) = std::sync::mpsc::channel();
+    let (release, release_receiver) = std::sync::mpsc::channel::<()>();
+    let store = Arc::clone(&fixture.engine.inner.store);
+    let holding = std::thread::spawn(move || {
+        store.with_mutation_held_for_test(|| {
+            held.send(()).expect("report the hold");
+            release_receiver.recv().expect("released");
+        });
+    });
+    held_receiver.recv().expect("the store lock is held");
+    let command = tokio::time::timeout(
+        quick,
+        fixture.engine.on_actor_unreconciled(free_tree, |_| Ok(())),
+    )
+    .await;
+    release.send(()).expect("release the store lock");
+    holding.join().expect("holder thread");
+    command
+        .expect("a command to a resident session does not wait for the exclusive lock")
+        .expect("the command ran");
     fixture.engine.shutdown().await;
 }

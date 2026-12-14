@@ -252,7 +252,14 @@ impl Durability {
         let target = state.written;
         let directory = state.directory.take();
         let blobs = Blobs::take(&mut state);
+        #[cfg(any(test, feature = "test-support"))]
+        let hook = state.hook.take();
         drop(state);
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(hook) = hook {
+            let _ = hook.reached.send(());
+            let _ = hook.release.recv();
+        }
         let result = self.sync(Some(file), directory.as_deref(), &blobs);
         let mut state = self.state();
         #[cfg(any(test, feature = "test-support"))]
