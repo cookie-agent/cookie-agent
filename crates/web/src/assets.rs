@@ -527,6 +527,12 @@ fn start_fill(element: web_sys::Element, workspace: Workspace) {
 pub fn reveal(handle: String, workspace: Workspace) {
     spawn_local(async move {
         let handle = handle.replace(['"', '\\'], "");
+        // A row far from the view may not be on the page.
+        workspace
+            .reveal_row
+            .set(Some(crate::transcript_window::RowTarget::Asset(
+                handle.clone(),
+            )));
         for _ in 0..120 {
             gloo_timers::future::sleep(std::time::Duration::from_millis(250)).await;
             if let Some(card) = card_of(&handle) {
@@ -934,6 +940,11 @@ pub fn show_call(workspace: Workspace, block_key: String, call_id: String) {
     if !open {
         workspace.toggle_expanded(block_key);
     }
+    workspace
+        .reveal_row
+        .set(Some(crate::transcript_window::RowTarget::Call(
+            call_id.clone(),
+        )));
     spawn_local(async move {
         let call_id = call_id.replace(['"', '\\'], "");
         let Some(document) = web_sys::window().and_then(|window| window.document()) else {

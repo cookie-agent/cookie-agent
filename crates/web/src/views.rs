@@ -38,9 +38,10 @@ use crate::{
         blocks::{BlockPlace, display_html},
         transcript::{
             Delegate, Expanded, PartHtml, RowCache, RowHtml, Rows, TranscriptView, fills_in,
-            part_element_id, row_element_id, to_fill_in, transcript_rows,
+            part_element_id, row_element_id, to_fill_in, window_rows,
         },
     },
+    transcript_window::{Heights, Placed, Step, Window},
     workspace::{Panel, Workspace},
 };
 
@@ -2526,6 +2527,11 @@ fn delegate(
 #[component]
 fn Transcript(workspace: Workspace) -> impl IntoView {
     let cache = StoredValue::new(RowCache::default());
+    // The rows mounted, and the heights of rows mounted before, for the
+    // spacers that stand in for the rest
+    // (docs/site/specs/web-transcript-virtualization.md).
+    let window = RwSignal::new(Window::default());
+    let heights = StoredValue::new(Heights::default());
     // Store changes reach the transcript at most once an animation frame: a
     // reply streaming dozens of deltas a second draws once a frame, and a
     // click between frames finds the page free. What the user changes (a
@@ -2642,6 +2648,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         store_frame.track();
         let level = workspace.level.get();
         let transcript = workspace.transcript.get();
+        let mounted = window.get();
         // Each tick draws again; the time is read as the rows draw.
         now.track();
         let now = crate::clock::now();
@@ -2712,7 +2719,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                                         )
                                         .map(|(_, html)| html);
                                         cache.try_update_value(|cache| {
-                                            transcript_rows(&view, pinned, cache)
+                                            window_rows(&view, pinned, cache, Some(&mounted))
                                         })
                                     })
                                 })
@@ -2724,35 +2731,28 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             .unwrap_or_default()
     });
     let row_slots = Slots::new();
-    // Opening a long session draws its last rows first and its older ones
-    // a few at a time after, so the page answers at once: the session, and
-    // how many of its first rows still wait.
-    let held = RwSignal::new((None::<SessionId>, 0usize));
-    Effect::new(move |_| {
-        let selected = workspace.selected.get();
-        let count = rows.with(|rows| rows.order.len());
-        // No rows: whatever shows next opens anew, the same session too
-        // (the new session's page shows none).
-        if count == 0 {
-            if held.with_untracked(|held| held.0.is_some()) {
-                held.set((None, 0));
-            }
-            return;
-        }
-        // Its rows came: once per opening.
-        if held.with_untracked(|held| held.0) == selected {
-            return;
-        }
-        let waiting = count.saturating_sub(FIRST_ROWS);
-        held.set((selected, waiting));
-        if waiting > 0 {
-            draw_held_rows(held, rows, workspace);
-        }
+    // The spacers' heights: the rows above and below the mounted ones.
+    let spacers = Memo::new(move |_| {
+        rows.with(|rows| {
+            heights.with_value(|heights| {
+                let spacer = |ids: &[u64]| {
+                    if ids.is_empty() {
+                        0.0
+                    } else {
+                        (heights.sum(ids) - ROW_GAP).max(1.0)
+                    }
+                };
+                (
+                    spacer(&rows.order[..rows.mounted.start]),
+                    spacer(&rows.order[rows.mounted.end..]),
+                )
+            })
+        })
     });
     Effect::new(move |_| {
         rows.with(|rows| {
             row_slots.update(
-                rows.order
+                rows.mounted_ids()
                     .iter()
                     .filter_map(|id| Some((*id, rows.html.get(id)?))),
             );
@@ -2789,6 +2789,105 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             };
             (element, at)
         })
+    };
+    // Where a jump past the mounted rows landed: a row, its top's distance
+    // from the view's top, and when, to put it there once it is mounted.
+    let landing = StoredValue::new(None::<(u64, f64, f64)>);
+    // Rows the window mounted above the view, which may bring the row of
+    // older history near it with no scroll to read it.
+    let mounted_above = StoredValue::new(false);
+    // Moves the window of mounted rows with the view (`transcript_window`):
+    // run once a frame, after the rows drew or the view moved.
+    let plan = move || {
+        let (Some(scroller), Some(column)) = (
+            container.try_get_untracked().flatten(),
+            content.try_get_untracked().flatten(),
+        ) else {
+            return;
+        };
+        if workspace.new_session.get_untracked() {
+            return;
+        }
+        let following = follow
+            .try_with_value(|follow| follow.following())
+            .unwrap_or(true);
+        let Some(current) = window.try_get_untracked() else {
+            return;
+        };
+        // A session opening where it was left (`scroll_mark`): the rows
+        // around its mark's row mounted, for the mark to be restored once
+        // it drew; nothing else moves meanwhile.
+        if let Some((_, mark, _)) = restoring.try_get_value().flatten()
+            && let Some(at) = rows.with_untracked(|rows| {
+                rows.order
+                    .iter()
+                    .position(|id| row_element_id(*id) == mark.row)
+            })
+        {
+            if !rows.with_untracked(|rows| rows.mounted.contains(&at)) {
+                window.set(rows.with_untracked(|rows| {
+                    Window::over(
+                        &rows.order,
+                        crate::transcript_window::near(at, rows.order.len()),
+                        false,
+                    )
+                }));
+            }
+            return;
+        }
+        // Where a jump past the mounted rows landed, once mounted.
+        if let Some((row, offset, since)) = landing.try_get_value().flatten() {
+            match rows.with_untracked(|rows| restore_spot(&scroller, rows, row, offset)) {
+                Restore::Wait if js_sys::Date::now() - since < RESTORE_WAIT_MS => return,
+                Restore::Mount(next) => {
+                    window.set(next);
+                    return;
+                }
+                Restore::Wait | Restore::Done => landing.set_value(None),
+            }
+        }
+        let (next, landed, jumped) = rows.with_untracked(|rows| {
+            plan_window(&scroller, &column, rows, current, heights, following)
+        });
+        // A jump where no row is mounted: the rows there mount at once, and
+        // the row it landed on goes where the jump put it.
+        if jumped && let (Some(next), Some((row, offset))) = (next, landed) {
+            landing.set_value(Some((row, offset, js_sys::Date::now())));
+            window.set(next);
+            return;
+        }
+        // After this frame paints, as the rows drawn before it did: a
+        // session's first paint holds its last rows only.
+        if let Some(next) = next {
+            let session = workspace.selected.get_untracked();
+            set_timeout(
+                move || {
+                    if window.try_get_untracked() != Some(current)
+                        || workspace.selected.get_untracked() != session
+                    {
+                        return;
+                    }
+                    let above = rows
+                        .with_untracked(|rows| next.range(&rows.order).start < rows.mounted.start);
+                    mounted_above.set_value(above);
+                    window.set(next);
+                },
+                Duration::ZERO,
+            );
+        }
+    };
+    let plan_due = StoredValue::new(false);
+    let plan_soon = move || {
+        if plan_due.try_get_value() != Some(false) {
+            return;
+        }
+        plan_due.set_value(true);
+        request_animation_frame(move || {
+            if plan_due.try_set_value(false).is_some() {
+                return;
+            }
+            plan();
+        });
     };
     // Whether the rows overflow the box: without, there is no older row to
     // jump back from.
@@ -3003,6 +3102,8 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         let new_session = workspace.new_session.get();
         follow.set_value(Follow::default());
         history.set_value(HistoryScroll::default());
+        window.set(Window::default());
+        landing.set_value(None);
         restoring.set_value(selected.filter(|_| !new_session).and_then(|session_id| {
             workspace
                 .scroll_marks
@@ -3019,9 +3120,46 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     Effect::new(move |first: Option<()>| {
         workspace.sent.track();
         if first.is_some() {
+            to_end(window, rows);
             follow.update_value(Follow::jump);
             pin();
         }
+    });
+    // A row a link or a control asks for, mounted first: the code that
+    // asked finds it on the page once it draws.
+    Effect::new(move |_| {
+        let Some(target) = workspace.reveal_row.get() else {
+            return;
+        };
+        workspace.reveal_row.set(None);
+        let Some(session) = workspace.selected.get_untracked() else {
+            return;
+        };
+        let row = untrack(|| {
+            workspace.with_store(|store| {
+                store
+                    .sessions
+                    .get(&session)
+                    .and_then(|state| target_row(session, state, &target))
+            })
+        });
+        let Some(row) = row else {
+            return;
+        };
+        rows.with_untracked(|rows| {
+            let Some(at) = rows.order.iter().position(|id| *id == row) else {
+                return;
+            };
+            if rows.mounted.contains(&at) {
+                return;
+            }
+            follow.update_value(Follow::back);
+            window.set(Window::over(
+                &rows.order,
+                crate::transcript_window::near(at, rows.order.len()),
+                false,
+            ));
+        });
     });
     // The content growing or the box shrinking moves the end: pinned before
     // the frame paints, and only then.
@@ -3102,6 +3240,12 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     history.update_value(|history| history.started(at.height));
                 }
             }
+            if mounted_above.try_update_value(std::mem::take) == Some(true)
+                && let Some((element, _)) = metrics()
+            {
+                load_history_near(&element, workspace, history);
+            }
+            plan();
             if let Some(key) = reveal.try_update_value(Option::take).flatten() {
                 reveal_work_row(container, content, pinned_work, &key);
                 shown();
@@ -3393,6 +3537,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     };
     let jump = move |_| {
         restoring.set_value(None);
+        to_end(window, rows);
         follow.update_value(Follow::jump);
         pin();
     };
@@ -3424,6 +3569,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     follow.update_value(|follow| follow.scrolled(at));
                     shown();
                     keep_mark();
+                    plan_soon();
                     if history.try_update_value(|history| history.scrolled(at)) == Some(true) {
                         load_history_near(&element, workspace, history);
                     }
@@ -3524,16 +3670,16 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     ></div>
                 </div>
                 <div node_ref=content class="mx-auto flex max-w-[45rem] flex-col gap-3">
+                    // The rows above the mounted ones, as tall as they were.
+                    <div
+                        class="shrink-0"
+                        aria-hidden="true"
+                        data-rows-above
+                        hidden=move || spacers.get().0 <= 0.0
+                        style:height=move || format!("{}px", spacers.get().0.round())
+                    ></div>
                     <For
-                        each=move || {
-                            let selected = workspace.selected.get();
-                            let (session, waiting) = held.get();
-                            rows.with(|rows| {
-                                let most = rows.order.len().saturating_sub(FIRST_ROWS);
-                                let skipped = if session == selected { waiting.min(most) } else { most };
-                                rows.order[skipped..].to_vec()
-                            })
-                        }
+                        each=move || rows.with(|rows| rows.mounted_ids().to_vec())
                         key=|id| *id
                         children=move |id| {
                             let row = row_slots.slot(id, || {
@@ -3543,6 +3689,14 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                             view! { <TranscriptRow row=row id=id /> }
                         }
                     />
+                    // The rows below the mounted ones.
+                    <div
+                        class="shrink-0"
+                        aria-hidden="true"
+                        data-rows-below
+                        hidden=move || spacers.get().1 <= 0.0
+                        style:height=move || format!("{}px", spacers.get().1.round())
+                    ></div>
                     // What the user sent that the session has not recorded
                     // yet, after the last row.
                     <outbox::PendingMessages workspace=workspace />
@@ -3710,7 +3864,7 @@ struct OpenHead {
 /// folds they belong to: what [`open_work_heads`] finds changes with it.
 fn work_parts_key(rows: &Rows) -> u64 {
     let mut hasher = foldhash::fast::FixedState::default().build_hasher();
-    for id in rows.order.iter() {
+    for id in rows.mounted_ids() {
         if let Some(RowHtml::Reply { work, .. }) = rows.html.get(id)
             && !work.is_empty()
         {
@@ -3834,62 +3988,207 @@ fn hold_toggle(container: NodeRef<html::Div>, key: &str, top: f64) {
     }
 }
 
-/// How many of a session's last rows draw at once as it opens: a screen or
-/// two of them.
-const FIRST_ROWS: usize = 30;
+/// The gap between the transcript's rows (`gap-3`), in pixels.
+const ROW_GAP: f64 = 12.0;
 
-/// How many more of its older rows draw at a time after.
-const MORE_ROWS: usize = 25;
+/// Mounts the transcript's last rows and keeps the end mounted, for a jump
+/// to the end, unless the window reaches it already.
+fn to_end(window: RwSignal<Window>, rows: Memo<Rows>) {
+    if window.get_untracked().to_end() {
+        return;
+    }
+    rows.with_untracked(|rows| window.set(Window::at_end(&rows.order)));
+}
 
-/// Draws [`MORE_ROWS`] more of the rows `held` keeps back, then fills in
-/// what they hold, as rows that changed are, and goes on in a later task
-/// until all are drawn, unless another session opened meanwhile.
-fn draw_held_rows(
-    held: RwSignal<(Option<SessionId>, usize)>,
-    rows: Memo<Rows>,
-    workspace: Workspace,
-) {
-    // From a frame, so what is on the page paints before each batch: a
-    // timeout alone can run before the next frame, drawing every row in
-    // the first one on a slow machine.
-    request_animation_frame(move || {
-        set_timeout(
-            move || {
-                let Some((session, waiting)) = held.try_get_untracked() else {
-                    return;
-                };
-                if waiting == 0 || session != workspace.selected.get_untracked() {
-                    return;
+/// The rows of `rows` where the selection and the focus are, which stay
+/// mounted: letting go of them would lose the selection being made, or
+/// the focus.
+fn kept_rows(rows: &Rows) -> Option<std::ops::Range<usize>> {
+    let window = web_sys::window()?;
+    let document = window.document()?;
+    let mut nodes = Vec::new();
+    if let Ok(Some(selection)) = window.get_selection()
+        && selection.range_count() > 0
+        && !selection.is_collapsed()
+    {
+        nodes.extend(selection.anchor_node());
+        nodes.extend(selection.focus_node());
+    }
+    nodes.extend(document.active_element().map(web_sys::Node::from));
+    let mounted = rows.mounted_ids();
+    let mut kept: Option<std::ops::Range<usize>> = None;
+    for node in nodes {
+        let element = match node.dyn_into::<web_sys::Element>() {
+            Ok(element) => Some(element),
+            Err(node) => node.parent_element(),
+        };
+        let Some(row) =
+            element.and_then(|element| element.closest(".transcript-item").ok().flatten())
+        else {
+            continue;
+        };
+        let id = row.id();
+        let Some(at) = mounted.iter().position(|row| row_element_id(*row) == id) else {
+            continue;
+        };
+        let at = rows.mounted.start + at;
+        kept = Some(match kept {
+            Some(kept) => kept.start.min(at)..kept.end.max(at + 1),
+            None => at..at + 1,
+        });
+    }
+    kept
+}
+
+/// Where the window of mounted rows goes next, measuring the rows on the
+/// page as it does: `None` when it stays. After a jump past the mounted
+/// rows (the last member), also the row the jump landed on and its top's
+/// distance from the view's top.
+fn plan_window(
+    scroller: &web_sys::Element,
+    column: &web_sys::Element,
+    rows: &Rows,
+    current: Window,
+    heights: StoredValue<Heights>,
+    following: bool,
+) -> (Option<Window>, Option<(u64, f64)>, bool) {
+    let order = &rows.order;
+    if order.is_empty() {
+        return (None, None, false);
+    }
+    // The window holds on to its first row once there are rows, so rows
+    // arriving at the end do not push it along. Pinning it draws nothing
+    // new, so it moves on in the same step: no drawing would plan again.
+    let pin = current.first.is_none().then(|| Window::at_end(order));
+    let range = rows.mounted.clone();
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return (None, None, false);
+    };
+    let view = scroller.get_bounding_client_rect();
+    // A mounted row's top and bottom against the view's top, measured when
+    // asked for, its height noted for the spacers.
+    let row = |index: usize| -> Option<(f64, f64)> {
+        let id = *order.get(index)?;
+        let rect = document
+            .get_element_by_id(&row_element_id(id))?
+            .get_bounding_client_rect();
+        heights.update_value(|heights| heights.note(id, rect.height() + ROW_GAP));
+        Some((rect.top() - view.top(), rect.bottom() - view.top()))
+    };
+    let edges = if range.is_empty() {
+        None
+    } else {
+        row(range.start).zip(row(range.end - 1))
+    };
+    let mut measure = |index: usize| row(index).unwrap_or((0.0, 0.0));
+    let to_end = |next: std::ops::Range<usize>| Window::over(order, next, following);
+    // The view went where no row is mounted (the scrollbar dragged, Home,
+    // End): the rows there.
+    if let Some(((first, _), (_, last))) = edges
+        && (first > view.height() || last < 0.0)
+        && !following
+    {
+        let from_top = view.top() - column.get_bounding_client_rect().top();
+        let (next, (at, offset)) = heights.with_value(|heights| {
+            (
+                crate::transcript_window::around(order, heights, from_top, view.height()),
+                crate::transcript_window::landed(order, heights, from_top),
+            )
+        });
+        if next == range {
+            return (None, None, true);
+        }
+        return (Some(to_end(next)), Some((order[at], offset)), true);
+    }
+    let mut placed = Placed {
+        view: view.height(),
+        edges,
+        row: &mut measure,
+    };
+    match crate::transcript_window::step(
+        order.len(),
+        range.clone(),
+        &mut placed,
+        following,
+        kept_rows(rows),
+        true,
+    ) {
+        Step::Stay => (pin, None, false),
+        Step::Move(next) => {
+            // Rows mounted above the view move nothing in the reversed
+            // scroller, unless the browser anchors them.
+            if next.start < range.start && !following {
+                crate::browser::rows_arriving();
+            }
+            (Some(to_end(next)), None, false)
+        }
+    }
+}
+
+/// How long a jump's landing row may take to draw.
+const RESTORE_WAIT_MS: f64 = 3000.0;
+
+/// What putting a jump's landing row where it landed does next.
+enum Restore {
+    /// Its row is not in the transcript yet.
+    Wait,
+    /// Mount these rows, its row among them.
+    Mount(Window),
+    /// The row is where it stood.
+    Done,
+}
+
+/// Puts row `row` of `rows` `offset` pixels below the view's top, mounting
+/// it first.
+fn restore_spot(scroller: &web_sys::Element, rows: &Rows, row: u64, offset: f64) -> Restore {
+    let Some(at) = rows.order.iter().position(|id| *id == row) else {
+        return Restore::Wait;
+    };
+    if !rows.mounted.contains(&at) {
+        return Restore::Mount(Window::over(
+            &rows.order,
+            crate::transcript_window::near(at, rows.order.len()),
+            false,
+        ));
+    }
+    let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(&row_element_id(row)))
+    else {
+        return Restore::Wait;
+    };
+    let top = element.get_bounding_client_rect().top() - scroller.get_bounding_client_rect().top();
+    scroller.set_scroll_top(scroller.scroll_top() + (top - offset).round() as i32);
+    Restore::Done
+}
+
+/// The row of `state` that `target` asks for: the newest that holds it.
+fn target_row(
+    session: SessionId,
+    state: &cookie_agent_client_state::SessionState,
+    target: &crate::transcript_window::RowTarget,
+) -> Option<u64> {
+    use crate::transcript_window::RowTarget;
+    use cookie_agent_client_state::{AssistantChild, TranscriptItem};
+    state
+        .transcript
+        .iter()
+        .rev()
+        .find(|item| {
+            let TranscriptItem::Assistant { children, .. } = item else {
+                return false;
+            };
+            children.iter().any(|child| match (child, target) {
+                (AssistantChild::Tool { call_id }, RowTarget::Call(call)) => {
+                    call_id.to_string() == *call
                 }
-                let next = waiting.saturating_sub(MORE_ROWS);
-                held.set((session, next));
-                let fill_in = rows.with_untracked(|rows| {
-                    let first = rows.order.len().saturating_sub(FIRST_ROWS);
-                    let drawn = Rows {
-                        order: rows.order[next.min(first)..waiting.min(first)].into(),
-                        html: Arc::clone(&rows.html),
-                    };
-                    to_fill_in(&Rows::default(), &drawn)
-                });
-                // Once they are on the page.
-                request_animation_frame(move || {
-                    let Some(document) = web_sys::window().and_then(|window| window.document())
-                    else {
-                        return;
-                    };
-                    for id in fill_in {
-                        if let Some(row) = document.get_element_by_id(&id)
-                            && !crate::near_view::watch(&row)
-                        {
-                            fill_row(&row, workspace);
-                        }
-                    }
-                });
-                draw_held_rows(held, rows, workspace);
-            },
-            Duration::ZERO,
-        );
-    });
+                (AssistantChild::Text { markdown, .. }, RowTarget::Asset(handle)) => {
+                    markdown.as_str().contains(handle.as_str())
+                }
+                _ => false,
+            })
+        })
+        .map(|item| crate::render::transcript::item_row_id(session, item))
 }
 
 /// Values by ID, each in a signal of its own, for the transcript's rows and

@@ -262,6 +262,9 @@ pub struct Workspace {
     /// Notified whenever the user sends a message (or steers or queues one):
     /// the transcript jumps to its end and follows it again.
     pub sent: Trigger,
+    /// A row a link or a control brings into view: the transcript mounts it
+    /// first (`docs/site/specs/web-transcript-virtualization.md`).
+    pub reveal_row: RwSignal<Option<crate::transcript_window::RowTarget>>,
     pub sessions: RwSignal<Vec<SessionMeta>>,
     pub selected: RwSignal<Option<SessionId>>,
     /// The open session after a reconnect, until its replay caught up: the
@@ -824,6 +827,7 @@ impl Workspace {
             runtime: StoredValue::new(RuntimeState::default()),
             runtime_revision: RwSignal::new(0),
             sent: Trigger::new(),
+            reveal_row: RwSignal::new(None),
             sessions: RwSignal::new(Vec::new()),
             selected,
             syncing: RwSignal::new(None),

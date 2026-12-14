@@ -496,6 +496,12 @@ pub fn page_arriving(before: u64) {
     });
 }
 
+/// Turns the transcript's scroll anchoring off while rows the window
+/// mounts above the view draw, as [`page_arriving`] does for a page.
+pub fn rows_arriving() {
+    page_arriving(u64::MAX);
+}
+
 /// Runs `then` after `frames` animation frames.
 fn after_frames(frames: u32, then: impl FnOnce() + 'static) {
     if frames == 0 {

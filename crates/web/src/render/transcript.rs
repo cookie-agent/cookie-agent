@@ -554,6 +554,10 @@ fn fast_map<K, V>(capacity: usize) -> FastMap<K, V> {
     HashMap::with_capacity_and_hasher(capacity, foldhash::fast::FixedState::default())
 }
 
+fn fast_set<T>(capacity: usize) -> FastSet<T> {
+    HashSet::with_capacity_and_hasher(capacity, foldhash::fast::FixedState::default())
+}
+
 /// A key that changes whenever the item's HTML would: its version, the
 /// revisions of the tool calls it shows, and their expansion.
 pub fn item_key(view: &TranscriptView<'_>, item: &TranscriptItem) -> u64 {
@@ -1464,8 +1468,21 @@ pub enum RowHtml {
 /// ID stays the same while its content changes.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Rows {
+    /// Every row the view shows, mounted or not.
     pub order: Arc<[u64]>,
+    /// The HTML of the mounted rows.
     pub html: Arc<FastMap<u64, RowHtml>>,
+    /// The rows of `order` the page mounts
+    /// (`docs/site/specs/web-transcript-virtualization.md`).
+    pub mounted: std::ops::Range<usize>,
+}
+
+impl Rows {
+    /// The IDs of the mounted rows.
+    #[must_use]
+    pub fn mounted_ids(&self) -> &[u64] {
+        &self.order[self.mounted.clone()]
+    }
 }
 
 /// The DOM ID of the transcript row whose ID is `id`.
@@ -1502,7 +1519,7 @@ pub fn fills_in(html: &str) -> bool {
 /// markdown blocks as it adds it.
 pub fn to_fill_in(old: &Rows, new: &Rows) -> Vec<String> {
     let mut found = Vec::new();
-    for id in new.order.iter().copied() {
+    for id in new.mounted_ids().iter().copied() {
         match (old.html.get(&id), new.html.get(&id)) {
             (Some(old), Some(new)) if old == new => {}
             (_, Some(RowHtml::Html(html))) => {
@@ -1568,8 +1585,13 @@ fn pinned_row_id(session_id: cookie_agent_protocol::SessionId) -> u64 {
 
 /// A row's ID: its item's, which item kinds share, in its session.
 fn row_id(view: &TranscriptView<'_>, item: &TranscriptItem) -> u64 {
+    item_row_id(view.session_id, item)
+}
+
+/// The ID of the row that shows `item` of session `session_id`.
+pub fn item_row_id(session_id: cookie_agent_protocol::SessionId, item: &TranscriptItem) -> u64 {
     foldhash::fast::FixedState::default().hash_one((
-        view.session_id,
+        session_id,
         std::mem::discriminant(item),
         item.id(),
     ))
@@ -1659,25 +1681,69 @@ pub fn transcript_rows(
     pinned: Option<String>,
     cache: &mut RowCache,
 ) -> Rows {
+    window_rows(view, pinned, cache, None)
+}
+
+/// Whether `item` draws no row at all: a diagnostic row the level filter
+/// hides, or another agent's message not shown yet.
+fn draws_nothing(view: &TranscriptView<'_>, item: &TranscriptItem) -> bool {
+    match item {
+        TranscriptItem::Event { level, .. } => *level < view.minimum_level,
+        TranscriptItem::ProducerMessage { status, .. } => matches!(
+            status,
+            ProducerMessageStatus::Pending | ProducerMessageStatus::Admitted
+        ),
+        _ => false,
+    }
+}
+
+/// [`transcript_rows`], drawing only the rows `window` mounts (every row
+/// without one): the rest are only placed in the order, so a change costs
+/// the rows on the page, not the session's length.
+pub fn window_rows(
+    view: &TranscriptView<'_>,
+    pinned: Option<String>,
+    cache: &mut RowCache,
+    window: Option<&crate::transcript_window::Window>,
+) -> Rows {
     let pass = Pass::new(view);
     // The context line holds the first run's memory.
     let opening = pinned
         .is_some()
         .then(|| opening_memory(view.state).map(TranscriptItem::id))
         .flatten();
-    let mut rows = fast_map(cache.rows.len());
-    let mut parts = fast_map(cache.parts.len());
+    // Every row shown, in order, its item with it (none for the pinned row).
     let mut order = Vec::with_capacity(view.state.transcript.len() + 1);
-    let mut html = fast_map(view.state.transcript.len() + 1);
-    if let Some(pinned) = pinned {
+    let mut items = Vec::with_capacity(view.state.transcript.len() + 1);
+    let mut seen = fast_set(view.state.transcript.len() + 1);
+    if pinned.is_some() {
         let id = pinned_row_id(view.session_id);
         order.push(id);
-        html.insert(id, RowHtml::Html(Arc::from(pinned)));
+        items.push(None);
+        seen.insert(id);
     }
     for item in &view.state.transcript {
-        if pass.hidden(item) || Some(item.id()) == opening {
+        if pass.hidden(item) || Some(item.id()) == opening || draws_nothing(view, item) {
             continue;
         }
+        let id = row_id(view, item);
+        if seen.insert(id) {
+            order.push(id);
+            items.push(Some(item));
+        }
+    }
+    let mounted = window.map_or(0..order.len(), |window| window.range(&order));
+    let mut rows = fast_map(cache.rows.len());
+    let mut parts = fast_map(cache.parts.len());
+    let mut html = fast_map(mounted.len());
+    for index in mounted.clone() {
+        let id = order[index];
+        let Some(item) = items[index] else {
+            if let Some(pinned) = &pinned {
+                html.insert(id, RowHtml::Html(Arc::from(pinned.as_str())));
+            }
+            continue;
+        };
         let key = item_key_in(&pass, item);
         let row = match cache.rows.remove(&key) {
             Some(row) => {
@@ -1754,10 +1820,7 @@ pub fn transcript_rows(
                 row
             }
         };
-        let id = row_id(view, item);
-        if html.insert(id, row.html.clone()).is_none() {
-            order.push(id);
-        }
+        html.insert(id, row.html.clone());
         rows.insert(key, row);
     }
     cache.rows = rows;
@@ -1765,6 +1828,7 @@ pub fn transcript_rows(
     Rows {
         order: order.into(),
         html: Arc::new(html),
+        mounted,
     }
 }
 
@@ -3399,6 +3463,10 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
             "<span class=\"mr-1 inline-flex min-h-7 shrink-0 items-center gap-1.5 self-center rounded-md bg-accent-soft px-2 text-xs font-medium text-accent tabular-nums\" title=\"The approval reviewer is deciding whether this call may run\" data-reviewing>{}reviewing…{elapsed}</span>",
             svg(icondata::LuLoaderCircle, "animate-spin")
         )
+    } else if let Some(review) = view.state.tool_reviews.get(&tool.id) {
+        // Once the reviewer decided, a quiet mark says how long it took, and
+        // its verdict on hover (UX review #14).
+        review_html(review)
     } else {
         String::new()
     };
@@ -3413,10 +3481,6 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
             escape(&id),
             svg(icondata::LuLayers, "")
         )
-    } else if let Some(review) = view.state.tool_reviews.get(&tool.id) {
-        // Once the reviewer decided, a quiet mark says how long it took, and
-        // its verdict on hover (UX review #14).
-        review_html(review)
     } else {
         String::new()
     };
