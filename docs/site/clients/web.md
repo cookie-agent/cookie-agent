@@ -135,10 +135,13 @@ provider that is missing; no connected machine offering an ACP agent; a
 document whose inherited one is not there yet); they cannot be picked. An
 agent you turned off is not listed.
 
-The Agents view lists, above your agent documents, the **official
-agents**, the **ACP agents**, and the **templates**, each with where its
-document comes from (`official 1.2.0`, `customized`, `replaced`, `follows
-_acp`), why it cannot run when the daemon says so, and its actions:
+The Agents view lists, above your agent documents, **Your agents** (the
+official agents you run), the **ACP agents**, the **templates**, and,
+folded under **Built-in helpers**, the internal agents cookie runs for
+itself, each with where its
+document comes from (`customized`, `replaced`, `follows _acp`; an official
+document as shipped shows its version in its name's tooltip), why it
+cannot run when the daemon says so, and its actions:
 **Customize** (a document of yours that inherits the official one, or the
 `_acp` template, with the inherited keys as comments, opened in the
 editor), **Open** (yours), **Turn off** and **Turn on**, **Reset** (deletes
@@ -1027,16 +1030,17 @@ buttons.
   an icon and says more on hover:
   - the agent, the model, and the permission mode, as three chips of one
     shape, each opening its picker. The mode chip has a shield of its own
-    for each mode; its picker lists every mode with its shield and what it
+    for each mode and a short name (the mode's ID in its tooltip); its
+    picker lists every mode with its shield, its name, its ID, and what it
     does, checks the current one, and sets the one you click:
-    - **auto-approve** (the default): the approval agent decides; what it
-      won't approve comes to you;
-    - **auto-approve-n**: the approval agent decides; what it would pass
-      to you is rejected;
-    - **auto-approve-y**: the approval agent decides; what it would pass
-      to you is approved once;
-    - **ask**: every ask comes to you;
-    - **yolo**: every ask is approved at once.
+    - **Reviewer decides, ask me** (`auto-approve`, the default): the
+      approval agent decides; what it won't approve comes to you;
+    - **Reviewer decides, else reject** (`auto-approve-n`): the approval
+      agent decides; what it would pass to you is rejected;
+    - **Reviewer decides, else allow** (`auto-approve-y`): the approval
+      agent decides; what it would pass to you is approved once;
+    - **Always ask** (`ask`): every ask comes to you;
+    - **Allow everything** (`yolo`): every ask is approved at once.
 
     Deny rules and the loop guard hold in every mode.
 

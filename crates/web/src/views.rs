@@ -111,7 +111,7 @@ use sidebar::Sidebar;
 use crate::{
     app::Connection,
     layout::{Press, View},
-    modes::{FOOTNOTE, MODES, mode_name},
+    modes::{FOOTNOTE, MODES, mode_chip, mode_name},
     theme::ThemePreference,
     tree::{Activity, delegates_of, path, subagent_label},
 };
@@ -5130,12 +5130,20 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
         cookie_agent_client_state::effort::chip_label(&name, level.as_deref())
     };
     let mode = move || workspace.permission_mode();
-    // An ACP agent's own mode is its session's permission mode.
+    // An ACP agent's own mode is its session's permission mode. Cookie's
+    // own modes in plain words; their identifiers in the tooltip.
     let mode_label = move || {
         cookie_agent_client_state::acp::mode_option(&workspace.acp_options()).map_or_else(
-            || mode_name(mode()).to_owned(),
+            || mode_chip(mode()).to_owned(),
             cookie_agent_client_state::acp::current_name,
         )
+    };
+    let mode_id = move || {
+        if cookie_agent_client_state::acp::mode_option(&workspace.acp_options()).is_none() {
+            format!(" ({})", mode_name(mode()))
+        } else {
+            String::new()
+        }
     };
     view! {
         // A scroller across, so also down: its padding holds the chips' taller
@@ -5198,12 +5206,13 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                 id="permission-mode"
                 class=format!("{CHIP} max-sm:hidden")
                 disabled=move || workspace.is_guest()
-                aria-label=move || format!("Permission mode: {}", mode_label())
+                aria-label=move || format!("Permission mode: {}{}", mode_label(), mode_id())
+                data-mode=move || mode_name(mode())
                 aria-haspopup="dialog"
                 title=move || if workspace.is_guest() {
-                    format!("Permission mode: {}. Only the owner can change this.", mode_label())
+                    format!("Permission mode: {}{}. Only the owner can change this.", mode_label(), mode_id())
                 } else {
-                    format!("Permission mode: {} (click to change)", mode_label())
+                    format!("Permission mode: {}{} (click to change)", mode_label(), mode_id())
                 }
                 on:click=move |_| workspace.panel.set(Some(Panel::Modes))
             >
@@ -7557,7 +7566,18 @@ fn modes_sheet_rows(workspace: Workspace) -> impl IntoView {
                         <span class="flex w-full items-center gap-3">
                             <Glyph icon=icons::permission_mode(choice.mode).0 class="w-5 justify-center text-accent" />
                             <span class="flex min-w-0 flex-1 flex-col">
-                                {move || choice_line(choice.name.to_owned(), chosen(), "text-sm font-semibold")}
+                                // The name whole, its ID beside it, or under it when
+                                // the sheet is narrow.
+                                <span class="flex w-full min-w-0 items-start gap-2">
+                                    <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+                                        <span class="text-sm font-semibold">{choice.label}</span>
+                                        <span class="rounded bg-sunken px-1.5 font-mono text-[0.6875rem] text-muted" data-mode-id>{choice.name}</span>
+                                    </span>
+                                    <Show when=chosen>
+                                        <Glyph icon=icondata::LuCheck class="mt-0.5 shrink-0 text-accent" />
+                                        <span class="sr-only">"(current)"</span>
+                                    </Show>
+                                </span>
                                 <span class=NOTE>{choice.description}</span>
                             </span>
                         </span>

@@ -5563,8 +5563,7 @@ def desktop_layout(browser):
         browser.wait("the %s mode" % mode, lambda: count(browser, "#sheet") == 0)
         browser.wait(
             "the chip's %s" % mode,
-            lambda: browser.script("return document.querySelector('#permission-mode').getAttribute('aria-label')")
-            == "Permission mode: %s" % mode,
+            lambda: browser.script("return document.querySelector('#permission-mode').dataset.mode") == mode,
         )
         browser.click("#permission-mode")
         browser.wait("the picker again", lambda: count(browser, "#sheet [data-mode]") == 5)
@@ -8312,7 +8311,8 @@ def acp_agents(browser):
     browser.wait("the selected native mode", lambda: count(browser, selected_mode) == 1)
     assert count(browser, "#sheet [data-agent-mode]") == 0, "the ACP modes are still offered"
     native_mode = browser.script("return document.querySelector(arguments[0]).dataset.mode", selected_mode)
-    assert browser.script(mode_label).endswith(native_mode), "the chip disagrees with the selected native mode"
+    assert browser.script("return document.querySelector('#permission-mode').dataset.mode") == native_mode, \
+        "the chip disagrees with the selected native mode"
     close_sheet(browser)
     browser.script("document.querySelector('main button[aria-label=Commands]').click()")
     browser.wait("the native Compact command", lambda: count(browser, "#sheet [data-command=compact]") == 1)

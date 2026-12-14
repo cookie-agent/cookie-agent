@@ -542,7 +542,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
                                 let value = choice.mode;
                                 view! {
                                     <option value=permission_mode_label(value) selected=move || mode.get() == Some(value)>
-                                        {format!("{} — {}", permission_mode_label(value), choice.description)}
+                                        {format!("{} ({}) — {}", choice.label, permission_mode_label(value), choice.description)}
                                     </option>
                                 }
                             }).collect_view()}

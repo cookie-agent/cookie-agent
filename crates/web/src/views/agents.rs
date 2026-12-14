@@ -232,19 +232,35 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                 .map(|snapshot| snapshot.agents.clone())
                 .unwrap_or_default()
         });
+        // The daemon's own helpers (the approval reviewer, compaction,
+        // titles) run on their own: listed last, folded.
+        let helper = |info: &cookie_agent_protocol::AgentDocumentInfo| {
+            agents.iter().any(|agent| {
+                agent.id.as_str() == info.id.as_str()
+                    && agent.preset.is_none()
+                    && agent.mode == cookie_agent_protocol::AgentMode::Internal
+            })
+        };
+        let listed = |each: AgentDocumentGroup, helpers: bool| {
+            documents
+                .iter()
+                .filter(|info| {
+                    info.preset.is_none() && group(info) == each && helper(info) == helpers
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        };
         let sections = [
-            AgentDocumentGroup::Official,
-            AgentDocumentGroup::Acp,
-            AgentDocumentGroup::Templates,
+            (AgentDocumentGroup::Official, false, "Your agents"),
+            (AgentDocumentGroup::Acp, false, AgentDocumentGroup::Acp.label()),
+            (AgentDocumentGroup::Templates, false, AgentDocumentGroup::Templates.label()),
+            (AgentDocumentGroup::Official, true, "Built-in helpers"),
         ]
         .into_iter()
-        .filter_map(|each| {
-            let rows = documents
-                .iter()
-                .filter(|info| info.preset.is_none() && group(info) == each)
-                .cloned()
-                .collect::<Vec<_>>();
+        .filter_map(|(each, helpers, heading)| {
+            let rows = listed(each, helpers);
             (!rows.is_empty()).then(|| {
+                let names = rows.iter().map(|info| info.id.clone()).collect::<Vec<_>>().join(", ");
                 let rows = rows
                     .into_iter()
                     .map(|info| {
@@ -367,28 +383,49 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                                     on:click=open
                                 ></button>
                                 <span class="pointer-events-none relative flex w-full items-center gap-2">
-                                    <span class="min-w-0 truncate text-sm font-semibold decoration-line-2 underline-offset-[3px] group-hover:underline">
-                                        {info.id.clone()}
+                                    <span
+                                        class="min-w-0 truncate text-sm font-semibold decoration-line-2 underline-offset-[3px] group-hover:underline"
+                                        title=format!("{} · {}", info.id, origin_label(&info))
+                                    >
+                                        {template_name(&info.id).unwrap_or(&info.id).to_owned()}
                                     </span>
-                                    <span class=STATE>{origin_label(&info)}</span>
+                                    // An official document as shipped says
+                                    // nothing; its version is in the tooltip.
+                                    {(info.origin != cookie_agent_protocol::AgentDocumentOrigin::Official || info.disabled)
+                                        .then(|| view! { <span class=STATE>{origin_label(&info)}</span> })}
                                     <span class="flex-1"></span>
                                     <span class="pointer-events-auto">
                                         {super::row_menu::row_menu(menu, info.id.clone(), info.id.clone(), info.id.clone(), ROW_MENU_BUTTON, menu_items)}
                                     </span>
                                 </span>
-                                {description.map(|description| view! { <span class=format!("{NOTE} pointer-events-none relative line-clamp-2") data-agent-description>{description}</span> })}
+                                {description.or_else(|| template_description(&info.id).map(str::to_owned)).map(|description| view! { <span class=format!("{NOTE} pointer-events-none relative line-clamp-2") data-agent-description>{description}</span> })}
                                 {reason.map(|reason| view! { <span class=format!("{NOTE} pointer-events-none relative") data-agent-unavailable>{reason}</span> })}
                                 <span class="relative">{confirm}</span>
                             </div>
                         }
                     })
                     .collect_view();
+                if helpers {
+                    // Folded, with their names beside the heading.
+                    return view! {
+                        <details class="group/helpers mt-2" data-agent-helpers>
+                            <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-1 text-xs hover:bg-hover [&::-webkit-details-marker]:hidden">
+                                <Glyph icon=icondata::LuChevronRight class="shrink-0 text-muted transition-transform group-open/helpers:rotate-90" />
+                                <span class="shrink-0 font-bold tracking-wide text-muted uppercase">{heading}</span>
+                                <span class="min-w-0 truncate text-muted">{format!("· {names}")}</span>
+                            </summary>
+                            <div class="flex flex-col gap-1">{rows}</div>
+                        </details>
+                    }
+                    .into_any();
+                }
                 view! {
                     <h3 class="mt-2 flex items-center gap-2 px-3 text-xs font-bold tracking-wide text-muted uppercase">
-                        {each.label()}
+                        {heading}
                     </h3>
                     {rows}
                 }
+                .into_any()
             })
         })
         .collect_view();
@@ -396,6 +433,22 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
             view! { <section id="agent-panel" class="flex flex-col gap-1">{sections}</section> }
                 .into_any(),
         )
+    }
+}
+
+/// A template's name in plain words, by its ID.
+fn template_name(id: &str) -> Option<&'static str> {
+    match id {
+        "_acp" => Some("External agent (ACP)"),
+        _ => None,
+    }
+}
+
+/// What a template is for, when its document says nothing.
+fn template_description(id: &str) -> Option<&'static str> {
+    match id {
+        "_acp" => Some("Claude Code, Codex or another ACP agent"),
+        _ => None,
     }
 }
 
