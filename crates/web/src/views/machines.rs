@@ -210,8 +210,9 @@ type RuntimeAgentsSignal =
     RwSignal<std::collections::BTreeMap<RuntimeId, Result<Vec<RuntimeAgentDeclaration>, String>>>;
 
 /// What the view manages of each runtime: the MCP server or ACP agent form
-/// open, and the runtimes' ACP agent declarations read so far. The forms
-/// show above the cards, which render again as the lists change.
+/// open, the runtimes' ACP agent declarations read so far, and the row ⋯
+/// menu open. The forms show above the cards, which render again as the
+/// lists change; the open menu, keyed by its `data-row-menu`, outlives that.
 #[derive(Clone, Copy)]
 pub(super) struct Manage {
     mcp: RwSignal<Option<McpEdit>>,
@@ -220,6 +221,7 @@ pub(super) struct Manage {
     agents: RuntimeAgentsSignal,
     acp: RwSignal<Option<AcpEdit>>,
     acp_error: RwSignal<Option<String>>,
+    menu: RwSignal<Option<String>>,
 }
 
 /// An ACP agent declaration form open: the runtime, the fields, and the
@@ -240,6 +242,7 @@ impl Manage {
             agents: RwSignal::new(std::collections::BTreeMap::new()),
             acp: RwSignal::new(None),
             acp_error: RwSignal::new(None),
+            menu: RwSignal::new(None),
         }
     }
 
@@ -741,7 +744,6 @@ fn machine_card(
                 .collect::<Vec<_>>()
         }
     };
-    let menu = RwSignal::new(None::<String>);
     let key = name.to_string();
     let over = {
         let key = key.clone();
@@ -802,7 +804,7 @@ fn machine_card(
                     <p class=NOTE>{detail}</p>
                 </div>
                 {browse}
-                {super::row_menu::row_menu(menu, key.clone(), format!("machine:{key}"), key.clone(), ICON_BUTTON, actions)}
+                {super::row_menu::row_menu(manage.menu, format!("machine:{key}"), format!("machine:{key}"), key.clone(), ICON_BUTTON, actions)}
             </div>
             {move || match form.get() {
                 Some(Form::Machine(action, entry)) if entry == form_entry => machine_form(workspace, action, entry, form).into_any(),
@@ -1404,7 +1406,6 @@ fn runtime_row(
         }
     };
     let menu_items = context_items.clone();
-    let menu = RwSignal::new(None::<String>);
     let offline_note = (!card.connected && card.listing.is_some()).then(|| {
         view! {
             <span class=NOTE data-runtime-offline-note>
@@ -1521,8 +1522,8 @@ fn runtime_row(
             }
             {connection}
             {super::row_menu::row_menu(
-                menu,
-                id.to_string(),
+                manage.menu,
+                format!("runtime:{id}"),
                 format!("runtime:{id}"),
                 id.to_string(),
                 ICON_BUTTON,

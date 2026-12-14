@@ -191,48 +191,62 @@ where
     let items = StoredValue::new(items);
     let listed = move || items.with_value(|items| items());
     let title = StoredValue::new(title);
+    // Places the menu by the ⋮; false while the ⋮ is not on the page.
+    let measure = move || {
+        let Some(button) = trigger.get_untracked() else {
+            return false;
+        };
+        let frame = button.get_bounding_client_rect();
+        let window = window();
+        let size = |value: Result<wasm_bindgen::JsValue, _>| {
+            value.ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
+        };
+        let viewport = (size(window.inner_width()), size(window.inner_height()));
+        #[allow(clippy::cast_precision_loss)]
+        let height = listed().len() as f64 * ITEM_HEIGHT + MENU_PADDING;
+        // Right-aligned to the ⋮, but never past the window's left
+        // edge: the sidebar stands against it.
+        let at = menu_place(
+            (
+                frame.top(),
+                frame.bottom(),
+                frame.right().max(MENU_WIDTH + 8.0),
+            ),
+            viewport,
+            height,
+        );
+        let px = |value: Option<f64>| {
+            value.map_or_else(|| "auto".to_owned(), |value| format!("{value}px"))
+        };
+        place.set(format!(
+            "--menu-top: {}; --menu-bottom: {}; --menu-right: {}px",
+            px(at.top),
+            px(at.bottom),
+            at.right,
+        ));
+        true
+    };
     let toggle = {
         let key = key.clone();
         let is_open = is_open.clone();
         move |_| {
             if is_open() {
                 open.set(None);
-                return;
+            } else if measure() {
+                open.set(Some(key.clone()));
             }
-            let Some(button) = trigger.get_untracked() else {
-                return;
-            };
-            let frame = button.get_bounding_client_rect();
-            let window = window();
-            let size = |value: Result<wasm_bindgen::JsValue, _>| {
-                value.ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
-            };
-            let viewport = (size(window.inner_width()), size(window.inner_height()));
-            #[allow(clippy::cast_precision_loss)]
-            let height = listed().len() as f64 * ITEM_HEIGHT + MENU_PADDING;
-            // Right-aligned to the ⋮, but never past the window's left
-            // edge: the sidebar stands against it.
-            let at = menu_place(
-                (
-                    frame.top(),
-                    frame.bottom(),
-                    frame.right().max(MENU_WIDTH + 8.0),
-                ),
-                viewport,
-                height,
-            );
-            let px = |value: Option<f64>| {
-                value.map_or_else(|| "auto".to_owned(), |value| format!("{value}px"))
-            };
-            place.set(format!(
-                "--menu-top: {}; --menu-bottom: {}; --menu-right: {}px",
-                px(at.top),
-                px(at.bottom),
-                at.right,
-            ));
-            open.set(Some(key.clone()));
         }
     };
+    // A row drawn again while its menu is open (its list changed under it)
+    // places the menu by its new ⋮.
+    Effect::new({
+        let is_open = is_open.clone();
+        move |_| {
+            if trigger.get().is_some() && is_open() && place.with_untracked(String::is_empty) {
+                measure();
+            }
+        }
+    });
     let close = move |refocus: bool| {
         open.set(None);
         if refocus && let Some(button) = trigger.get_untracked() {
