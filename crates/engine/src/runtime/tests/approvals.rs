@@ -3348,9 +3348,9 @@ async fn switching_to_auto_approve_y_approves_an_escalation_already_waiting() {
 }
 
 /// An approval no reviewer looked at (`ask` mode) stays with the user when
-/// the tree switches to `auto_approve_y`, and `yolo` approves it.
+/// the tree switches to `auto_approve_y`.
 #[tokio::test]
-async fn an_unreviewed_approval_waits_through_auto_approve_y_and_yolo_approves_it() {
+async fn an_unreviewed_approval_waits_through_auto_approve_y() {
     let (endpoint, captured) = scripted_approval_server(r#"{"decision":"allow"}"#).await;
     let (fixture, selection) = approval_fixture_with_endpoint(&endpoint);
     let executed = Arc::new(TestFlag::default());
@@ -3399,19 +3399,8 @@ async fn an_unreviewed_approval_waits_through_auto_approve_y_and_yolo_approves_i
         !executed.is_set(),
         "an unreviewed call ran without the user"
     );
-    fixture
-        .engine
-        .set_permission_mode(session.session_id, PermissionMode::Yolo, origin())
-        .await
-        .expect("yolo");
+    approve_once(&fixture.engine, &approval, "unreviewed-approve").await;
     wait_for_tool_execution(&fixture.engine, session.session_id, &executed).await;
-    assert_eq!(
-        mode_decision(&fixture.engine, session.session_id, approval_id),
-        Some((
-            cookie_agent_protocol::ApprovalFinalOutcome::Approved,
-            ApprovalReasonCode::YoloApproved
-        ))
-    );
     wait_for_session_not_running(&fixture.engine, session.session_id).await;
     captured.abort();
     fixture.engine.shutdown().await;

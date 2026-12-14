@@ -785,11 +785,10 @@ impl Engine {
 
     /// Decides `approval_id`, waiting on the user in `session`, as the
     /// tree's new permission `mode` decides an escalation (approval
-    /// reviewer spec section 10a): `yolo` approves it, `auto_approve_y`
-    /// approves one the reviewer left to the user, and `auto_approve_n`
-    /// rejects one the reviewer looked at. One no reviewer looked at
-    /// stays with the user under the review modes, and an ACP agent's
-    /// always does. Returns whether it was decided. Called on the session
+    /// reviewer spec section 10g): `auto_approve_y` approves one the
+    /// reviewer left to the user, and `auto_approve_n` rejects one the
+    /// reviewer looked at. One no reviewer looked at stays with the user,
+    /// as does every one under `ask` and `yolo`, and an ACP agent's. Returns whether it was decided. Called on the session
     /// actor.
     pub(in crate::runtime) fn approval_mode_changed_direct(
         &self,
@@ -808,12 +807,9 @@ impl Engine {
         else {
             return Ok(false);
         };
+        // `yolo` applies to the next call only: what waits on the user was
+        // put to them, and stays theirs.
         let resolution = match (mode, review) {
-            (PermissionMode::Yolo, _) => (
-                ApprovalFinalOutcome::Approved,
-                ApprovalReasonCode::YoloApproved,
-                None,
-            ),
             (PermissionMode::AutoApproveY, PendingReview::Escalated) => (
                 ApprovalFinalOutcome::Approved,
                 ApprovalReasonCode::AutoApproveYApproved,
@@ -847,12 +843,7 @@ impl Engine {
                 cookie_agent_protocol::ApprovalFinalization::Decided {
                     decision: ApprovalFinalDecision {
                         outcome,
-                        // As a call under `yolo` records it from the start.
-                        source: if reason_code == ApprovalReasonCode::YoloApproved {
-                            ApprovalDecisionSource::Policy
-                        } else {
-                            ApprovalDecisionSource::PermissionMode
-                        },
+                        source: ApprovalDecisionSource::PermissionMode,
                         reason_code,
                         feedback: feedback.map(|message| ApprovalFeedback {
                             message: SafeErrorMessage::new(message)
