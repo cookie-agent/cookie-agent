@@ -115,6 +115,7 @@ fn queue_row(workspace: Workspace, row: QueueRow, now: RwSignal<jiff::Timestamp>
         take_back,
         open,
         dismiss,
+        send_now,
     } = controls(&row);
     let (icon, tag) = mark(&row);
     let (icon_class, tag_class) = if steered(&row) {
@@ -204,6 +205,27 @@ fn queue_row(workspace: Workspace, row: QueueRow, now: RwSignal<jiff::Timestamp>
             </button>
         }
     });
+    // A queued message of the user's can go in now, as a steer
+    // (UX review #8), which the user did by hand: take it back, send it.
+    let send_now_button = send_now.map(|seq| {
+        view! {
+            <button
+                type="button"
+                class="hit-area inline-flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium text-accent transition-colors hover:bg-accent-soft"
+                title="Send it now: it goes in at the agent's next step, interrupting what it does"
+                data-send-now=seq
+                on:click=move |_| workspace.send_now(seq)
+            >
+                "Send now"
+            </button>
+        }
+    });
+    // What a message of the user's waits behind, when it is not the run.
+    let behind = (row.item.kind == cookie_agent_protocol::QueueItemKind::User).then_some(move || {
+        workspace.selected_compacting().then(|| {
+            view! { <span class="shrink-0 text-xs text-muted" data-queue-behind>"behind compaction"</span> }
+        })
+    });
     let dismiss_button = dismiss.map(|message| {
         view! {
             <button
@@ -227,9 +249,11 @@ fn queue_row(workspace: Workspace, row: QueueRow, now: RwSignal<jiff::Timestamp>
             <Glyph icon=icon class=icon_class />
             <span class=format!("shrink-0 rounded-full px-1.5 text-[0.6875rem] leading-[1.125rem] font-semibold {tag_class}")>{tag}</span>
             {text_view}
+            {behind}
             {delay_view}
             {edit}
             {view_button}
+            {send_now_button}
             {dismiss_button}
         </div>
     }

@@ -177,7 +177,19 @@ fn UploadChips(workspace: Workspace) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
+    // A file the page still reads, before its upload starts.
+    let reading = move || workspace.draft_reading();
     view! {
+        <For each=reading key=|file| file.id let:file>
+            <span
+                class="attachment-chip relative flex min-h-11 items-center gap-1.5 overflow-hidden rounded-full bg-sunken px-3 font-mono text-xs"
+                data-attach-state="reading"
+            >
+                <Glyph icon=icondata::LuLoaderCircle class="animate-spin opacity-70" />
+                <span class="min-w-0 truncate">{file.name.clone()}</span>
+                <span class="shrink-0 text-muted">"reading…"</span>
+            </span>
+        </For>
         <For each=shown key=|id| *id let:id>
             {
                 let upload = Memo::new(move |_| {

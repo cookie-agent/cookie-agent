@@ -83,6 +83,7 @@ mod shares;
 mod shell;
 mod sidebar;
 mod skills;
+mod slash;
 mod star;
 mod tool_groups;
 mod usage;
@@ -2396,12 +2397,36 @@ fn delegate(
         }
         _ => activity,
     };
+    // What it does now, and how many calls it made (UX review W-I6).
+    let (step, calls) = store
+        .sessions
+        .get(&child.session_id)
+        .map(|state| {
+            let step = state.transcript.iter().rev().find_map(|item| {
+                let cookie_agent_client_state::TranscriptItem::Assistant { children, .. } = item
+                else {
+                    return None;
+                };
+                children.iter().rev().find_map(|part| match part {
+                    cookie_agent_client_state::AssistantChild::Tool { call_id } => state
+                        .tools
+                        .get(call_id)
+                        .filter(|tool| tool.status == ToolStatus::Running && !tool.backgrounded)
+                        .map(|tool| tool.header_text()),
+                    _ => None,
+                })
+            });
+            (step, state.tools.len())
+        })
+        .unwrap_or_default();
     Delegate {
         session_id: child.session_id,
         agent: child.creation_selection.agent.to_string(),
         handle: child.short_id.clone(),
         activity,
         machines: if elsewhere { machines } else { Vec::new() },
+        step,
+        calls,
     }
 }
 
@@ -2449,9 +2474,23 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             });
             let settled = settling.get_value() && !settles;
             settling.set_value(settles);
+            // A call the approval reviewer decides counts its time too.
+            let reviewing = workspace.selected.get_untracked().is_some_and(|session| {
+                untrack(|| {
+                    workspace.with_store(|store| {
+                        store.sessions.get(&session).is_some_and(|state| {
+                            state
+                                .approvals
+                                .iter()
+                                .any(|approval| approval.is_under_review())
+                        })
+                    })
+                })
+            });
             if (reduced && workspace.viewed.with_untracked(|viewed| viewed.running))
                 || settles
                 || settled
+                || reviewing
             {
                 now.set(jiff::Timestamp::now());
             }
@@ -2663,6 +2702,10 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     // to the top once it drew folded.
     let pinned_work = NodeRef::<html::Div>::new();
     let reveal = StoredValue::new(None::<String>);
+    // A fold toggled in place, and where on screen its toggle was, to keep
+    // it there once the rows redraw: the reversed transcript otherwise
+    // moves the rows above a fold that closes.
+    let hold = StoredValue::new(None::<(String, f64, f64)>);
     // Only a reduced transcript with a work row open has one to pin.
     let pins_work = Memo::new(move |_| {
         let Some(session_id) = workspace.selected.get() else {
@@ -2904,6 +2947,12 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             if let Some(key) = reveal.try_update_value(Option::take).flatten() {
                 reveal_work_row(container, content, pinned_work, &key);
                 shown();
+            } else if let Some((key, top, at)) = hold.try_update_value(Option::take).flatten()
+                // Rows a toggle changed draw within a frame or two; a
+                // later drawing is someone else's.
+                && js_sys::Date::now() - at < 500.0
+            {
+                hold_toggle(container, &key, top);
             }
             // Code and media in the rows and parts that changed, not the
             // whole page.
@@ -2978,6 +3027,9 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                         .is_some()
                     {
                         reveal.set_value(Some(key.clone()));
+                    } else {
+                        let top = target.get_bounding_client_rect().top();
+                        hold.set_value(Some((key.clone(), top, js_sys::Date::now())));
                     }
                     workspace.toggle_expanded(key);
                 }
@@ -3575,6 +3627,36 @@ fn reveal_work_row(
     let above = row.get_bounding_client_rect().top() - top;
     if above < 0.0 {
         scroller.set_scroll_top(scroller.scroll_top() + above.floor() as i32);
+    }
+}
+
+/// Scrolls the transcript so the toggle of the fold `key` sits again at
+/// `top`, where it was when it was pressed.
+fn hold_toggle(container: NodeRef<html::Div>, key: &str, top: f64) {
+    let Some(scroller) = container.try_get_untracked().flatten() else {
+        return;
+    };
+    let Ok(toggles) = scroller.query_selector_all(&format!(
+        "[data-action=\"toggle-block\"][data-block-key=\"{key}\"]"
+    )) else {
+        return;
+    };
+    let toggle = (0..toggles.length())
+        .filter_map(|index| toggles.item(index))
+        .filter_map(|node| node.dyn_into::<web_sys::Element>().ok())
+        .find(|toggle| {
+            toggle
+                .closest("[data-work-pinned]")
+                .ok()
+                .flatten()
+                .is_none()
+        });
+    let Some(toggle) = toggle else {
+        return;
+    };
+    let moved = toggle.get_bounding_client_rect().top() - top;
+    if moved.abs() >= 1.0 {
+        scroller.set_scroll_top(scroller.scroll_top() + moved.round() as i32);
     }
 }
 
@@ -4231,6 +4313,17 @@ fn fit_composer(textarea: &web_sys::HtmlTextAreaElement) {
     let _ = style.set_property("overflow-y", if scrolls { "auto" } else { "hidden" });
 }
 
+/// Why the viewed session takes no input, when another cookie process owns
+/// it (UX review W-R9): the composer says so in place of its text.
+fn read_only_reason(workspace: Workspace) -> Option<&'static str> {
+    let session = workspace.selected.get()?;
+    (!workspace.new_session.get()
+        && workspace
+            .read_only
+            .with(|read_only| read_only.contains(&session)))
+    .then_some("Read-only: another cookie process owns this session.")
+}
+
 #[component]
 fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
     let textarea = NodeRef::<html::Textarea>::new();
@@ -4287,6 +4380,33 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
         let _ = textarea.set_range_text_with_start_and_end_and_mode("\n", start, end, "end");
         workspace.composer.set(textarea.value());
     };
+    let slash = slash::SlashState::new(workspace);
+    // When Escape last asked to stop the run, by the event clock: a second
+    // one soon after stops it (UX review #25), and the hint says so.
+    let escaped = StoredValue::new(None::<f64>);
+    let escape_hint = RwSignal::new(false);
+    // What a screen reader hears of the viewed run: that it started and
+    // that it finished, never its ticking time (UX review A4).
+    let run_news = RwSignal::new("");
+    Effect::new(move |was: Option<(Option<SessionId>, bool)>| {
+        let now = (
+            workspace.selected.get(),
+            workspace.viewed.with(|viewed| viewed.running),
+        );
+        if let Some(was) = was
+            && was.0 == now.0
+            && was.1 != now.1
+        {
+            run_news.set(if now.1 {
+                "The agent started working."
+            } else {
+                "The agent finished."
+            });
+        } else if was.is_some_and(|was| was.0 != now.0) {
+            run_news.set("");
+        }
+        now
+    });
     let on_keydown = move |event: ev::KeyboardEvent| {
         let key = event.key();
         // An input method composing text takes Enter and Escape: they
@@ -4305,6 +4425,11 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
         if workspace.dictation.phase.get_untracked() != crate::dictation::Phase::Idle
             && matches!(key.as_str(), "Enter" | "Escape")
         {
+            return;
+        }
+        // The `/` list takes its keys while it shows.
+        if slash.key(workspace, &event) {
+            event.prevent_default();
             return;
         }
         let action = composer_action(KeyPress {
@@ -4335,6 +4460,30 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                     || event.default_prevented() =>
             {
                 return;
+            }
+            // A run stops at the second Escape, so a stray one, meant
+            // for a menu, say, does not stop it.
+            ComposerAction::Cancel if workspace.stoppable() => {
+                let now = event.time_stamp();
+                if escaped
+                    .get_value()
+                    .is_some_and(|at| (0.0..crate::keys::ESCAPE_AGAIN_MS).contains(&(now - at)))
+                {
+                    escaped.set_value(None);
+                    escape_hint.set(false);
+                    workspace.cancel();
+                } else {
+                    escaped.set_value(Some(now));
+                    escape_hint.set(true);
+                    set_timeout(
+                        move || {
+                            if escaped.try_get_value().flatten() == Some(now) {
+                                escape_hint.set(false);
+                            }
+                        },
+                        std::time::Duration::from_millis(crate::keys::ESCAPE_AGAIN_MS as u64),
+                    );
+                }
             }
             ComposerAction::Cancel => workspace.cancel(),
             ComposerAction::Recall => workspace.recall_newest(),
@@ -4386,12 +4535,44 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
             <div
                 id="composer-box"
                 class="relative mx-auto flex max-w-[45rem] flex-col rounded-[1.125rem] bg-raised shadow-[0_0_0_1px_var(--color-line-2),0_10px_32px_-12px_rgb(0_0_0/0.16)] transition-shadow duration-200 focus-within:shadow-[0_0_0_1px_var(--color-accent),0_0_0_4px_var(--color-accent-soft),0_10px_32px_-12px_rgb(0_0_0/0.16)]"
-                class:opacity-60=disabled
+                class:opacity-60=move || disabled() && read_only_reason(workspace).is_none()
+                class=("!bg-surface-2", move || read_only_reason(workspace).is_some())
             >
+                <slash::SlashPopover workspace=workspace state=slash />
+                <div class="sr-only" aria-live="polite" data-run-news>{move || run_news.get()}</div>
+                <Show when=move || escape_hint.get()>
+                    <div class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 rounded-lg bg-fg px-3 py-1.5 text-[0.8125rem] whitespace-nowrap text-surface shadow-lg" role="status" data-escape-hint>
+                        "Press "
+                        <kbd class="mx-0.5 rounded border border-surface/40 px-1 font-mono text-xs">"Esc"</kbd>
+                        " again to stop the run"
+                    </div>
+                </Show>
                 <queue_box::QueueBox workspace=workspace />
+                {move || read_only_reason(workspace).map(|reason| {
+                    let session = workspace.selected.get_untracked();
+                    view! {
+                        <div class="flex min-w-0 items-center gap-2.5 px-4 pt-3 pb-1 text-sm text-fg-2" data-read-only-reason>
+                            <span class="shrink-0 text-muted"><Glyph icon=icondata::LuLock /></span>
+                            <span class="min-w-0 flex-1">{reason}</span>
+                            {session.map(|session| view! {
+                                <button
+                                    type="button"
+                                    class=format!("{BUTTON} shrink-0")
+                                    data-fork-to-continue
+                                    on:click=move |_| workspace.fork_to_continue(session)
+                                >
+                                    <Glyph icon=icondata::LuGitBranch />
+                                    "Fork to continue"
+                                </button>
+                            })}
+                        </div>
+                    }
+                })}
                 <textarea
                     node_ref=textarea
                     id="composer"
+                    aria-label="Message"
+                    class:hidden=move || read_only_reason(workspace).is_some()
                     rows="1"
                     // Its sides keep clear of the buttons in the box's corners,
                     // from the first render: padding by which buttons show,
@@ -4456,6 +4637,7 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                 <div
                     class="flex min-w-0 items-center gap-1 px-1.5 pb-1.5"
                     class:hidden=move || workspace.dictation.active()
+                    class:opacity-50=move || read_only_reason(workspace).is_some()
                 >
                 <div class="flex shrink-0 items-center gap-0.5" data-composer-left>
                     <AttachButtons workspace=workspace />
@@ -6292,19 +6474,7 @@ fn presets_sheet_rows(workspace: Workspace) -> impl IntoView {
 /// Which approval a card shows: a card is built again only for another
 /// one, not with each event of the store it reads, so a note being typed
 /// into it stays.
-type ApprovalKey = (
-    cookie_agent_protocol::SessionId,
-    cookie_agent_protocol::ApprovalId,
-    u64,
-);
-
-fn approval_key(approval: &cookie_agent_client_state::ApprovalState) -> ApprovalKey {
-    (
-        approval.session_id,
-        approval.approval_id,
-        approval.request_revision,
-    )
-}
+use crate::workspace::approval_key;
 
 fn approvals_sheet(workspace: Workspace) -> impl IntoView {
     let none = Memo::new(move |_| workspace.approvals().is_empty());
@@ -6323,7 +6493,10 @@ fn approvals_sheet(workspace: Workspace) -> impl IntoView {
 }
 
 /// One approval: what the call wants, where, the reviewer's reason, a note
-/// for the agent, and the answers.
+/// for the agent, and the answers in one row, the suggested session rule
+/// among them. Once an answer is sent, every button waits, the chosen one
+/// saying so, until the approval resolves; an answer that did not reach
+/// the daemon says why, with Retry.
 fn approval_card(
     workspace: Workspace,
     approval: cookie_agent_client_state::ApprovalState,
@@ -6336,12 +6509,18 @@ fn approval_card(
             .and_then(|state| state.tools.get(&approval.tool_call_id))
             .map(|tool| {
                 (
-                    cookie_agent_client_state::acp::approval_title(&tool.header_text()).to_owned(),
+                    approval_title(tool),
                     display_html(&tool.presentation.preview, BlockPlace::plain),
                     icons::hint_icon(tool.presentation.hint.as_ref().map(|hint| hint.rendered())),
                 )
             })
-            .unwrap_or_else(|| ("a tool call".into(), String::new(), icons::hint_icon(None)))
+            .unwrap_or_else(|| {
+                (
+                    ("a tool call".into(), String::new()),
+                    String::new(),
+                    icons::hint_icon(None),
+                )
+            })
     });
     let reviewer = approval
         .reviewer
@@ -6350,9 +6529,16 @@ fn approval_card(
         .map(|line| view! { <p class=NOTE data-reviewer>{line}</p> });
     // The note goes with a rejection, to the agent.
     let note = RwSignal::new(String::new());
+    let key = approval_key(&approval);
+    let answer = Memo::new(move |_| {
+        workspace
+            .answering
+            .with(|answering| answering.get(&key).cloned())
+    });
+    let busy = move || answer.with(|answer| answer.as_ref().is_some_and(|a| a.failed.is_none()));
     let decide = {
         let approval = approval.clone();
-        move |decision: ApprovalUserDecision, option: Option<String>| {
+        move |decision: ApprovalUserDecision, option: Option<String>, button: String| {
             let approval = approval.clone();
             move |_| {
                 workspace.respond(
@@ -6361,31 +6547,65 @@ fn approval_card(
                     option.clone(),
                     Some(note.get_untracked()),
                     None,
+                    &button,
                 );
             }
         }
     };
+    // A button whose answer is on its way spins and says so.
+    let answer_label = move |button: String, label: String, sending: &'static str| {
+        move || {
+            if answer.with(|answer| {
+                answer
+                    .as_ref()
+                    .is_some_and(|a| a.failed.is_none() && a.button == button)
+            }) {
+                sending.to_owned()
+            } else {
+                label.clone()
+            }
+        }
+    };
+    let answer_icon = move |button: String, icon: icondata::Icon| {
+        move || {
+            if answer.with(|answer| {
+                answer
+                    .as_ref()
+                    .is_some_and(|a| a.failed.is_none() && a.button == button)
+            }) {
+                view! { <span class="inline-flex animate-spin"><Glyph icon=icondata::LuLoaderCircle /></span> }.into_any()
+            } else {
+                view! { <Glyph icon=icon /> }.into_any()
+            }
+        }
+    };
+    let suggestion = permission_suggestions::approval_rule(workspace, &approval, place, answer);
+    let (rule_button, rule_editor) = match suggestion {
+        Some((button, editor)) => (Some(button), Some(editor)),
+        None => (None, None),
+    };
     let buttons = if approval.agent_options.is_empty() {
         let tree = approval.constraints.allow_tree_grant.then(|| {
-                view! {
-                    <button type="button" class=BUTTON data-decision="approve_tree" on:click=decide(ApprovalUserDecision::ApproveTree, None)>
-                        <Glyph icon=icondata::LuCheckCheck />
-                        "Approve for this session tree"
-                    </button>
-                }
-            });
-        view! {
-                <button type="button" class=PRIMARY data-decision="approve_once" on:click=decide(ApprovalUserDecision::ApproveOnce, None)>
-                    <Glyph icon=icondata::LuCheck />
-                    "Approve once"
-                </button>
-                {tree}
-                <button type="button" class=BUTTON data-decision="reject" on:click=decide(ApprovalUserDecision::Reject, None)>
-                    <Glyph icon=icondata::LuX />
-                    "Reject"
+            view! {
+                <button type="button" class=BUTTON data-decision="approve_tree" disabled=busy on:click=decide(ApprovalUserDecision::ApproveTree, None, "approve_tree".into())>
+                    {answer_icon("approve_tree".into(), icondata::LuCheckCheck)}
+                    {answer_label("approve_tree".into(), "Approve for this session tree".into(), "Approving…")}
                 </button>
             }
-            .into_any()
+        });
+        view! {
+            <button type="button" class=PRIMARY data-decision="approve_once" disabled=busy on:click=decide(ApprovalUserDecision::ApproveOnce, None, "approve_once".into())>
+                {answer_icon("approve_once".into(), icondata::LuCheck)}
+                {answer_label("approve_once".into(), "Approve once".into(), "Approving…")}
+            </button>
+            {rule_button}
+            {tree}
+            <button type="button" class=BUTTON data-decision="reject" disabled=busy on:click=decide(ApprovalUserDecision::Reject, None, "reject".into())>
+                {answer_icon("reject".into(), icondata::LuX)}
+                {answer_label("reject".into(), "Reject".into(), "Rejecting…")}
+            </button>
+        }
+        .into_any()
     } else {
         // An ACP agent's own options, in its order.
         approval
@@ -6410,21 +6630,38 @@ fn approval_card(
                     } else {
                         BUTTON
                     };
+                let button = format!("agent:{}", option.option_id);
+                let (click, spin, label) = (button.clone(), button.clone(), button);
                 view! {
                     <button
                         type="button"
                         class=class
                         data-decision=if allows { "approve_once" } else { "reject" }
                         data-agent-answer=option.option_id.clone()
-                        on:click=decide(decision, Some(option.option_id.clone()))
+                        disabled=busy
+                        on:click=decide(decision, Some(option.option_id.clone()), click)
                     >
-                        <Glyph icon=icon />
-                        {option.name.clone()}
+                        {answer_icon(spin, icon)}
+                        {answer_label(label, option.name.clone(), if allows { "Approving…" } else { "Rejecting…" })}
                     </button>
                 }
             })
             .collect_view()
             .into_any()
+    };
+    let failed = move || {
+        answer.get().and_then(|answer| answer.failed).map(|error| {
+            view! {
+                <div class="flex items-start gap-2 rounded-lg border-l-2 border-bad bg-bad-soft py-1.5 pr-1.5 pl-3 text-[0.8125rem] text-bad" role="alert" data-approval-failed>
+                    <span class="inline-flex h-8 shrink-0 items-center"><Glyph icon=icondata::LuTriangleAlert /></span>
+                    <span class="min-w-0 flex-1 self-center wrap-anywhere">{format!("Your answer wasn’t delivered: {error}.")}</span>
+                    <button type="button" class=format!("{BUTTON} shrink-0") data-approval-retry on:click=move |_| workspace.retry_answer(key)>
+                        <Glyph icon=icondata::LuRotateCcw />
+                        "Retry"
+                    </button>
+                </div>
+            }
+        })
     };
     // The card is built once for its approval; its machine follows the
     // runtimes' listing, which may come after it.
@@ -6449,14 +6686,17 @@ fn approval_card(
                 </span>
             }
         });
-    let suggestion = permission_suggestions::approval_rule(workspace, &approval, place);
+    let (verb, argument) = title;
+    let argument = (!argument.is_empty())
+        .then(|| view! { <code class=format!("{INLINE_CODE} min-w-0 font-normal text-fg break-all")>{argument}</code> });
     view! {
-        <div class="approval rise-in flex flex-col gap-2.5 rounded-[1.125rem] bg-raised p-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-warn)_45%,transparent),0_0_0_4px_var(--color-warn-soft),0_14px_40px_-12px_rgb(0_0_0/0.2)]">
-            <p class="flex items-center gap-2.5 text-sm font-semibold">
+        <div class="approval rise-in flex flex-col gap-2.5 rounded-[1.125rem] bg-raised p-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-warn)_45%,transparent),0_0_0_4px_var(--color-warn-soft),0_14px_40px_-12px_rgb(0_0_0/0.2)]" aria-busy=move || busy().to_string()>
+            <p class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-semibold">
                 <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn-soft text-warn">
                     <Glyph icon=icon />
                 </span>
-                <span class="min-w-0 font-mono text-[0.8125rem] break-words">{title}</span>
+                <span class="min-w-0 break-words" data-approval-title>{with_code(&verb)}</span>
+                {argument}
                 {machine}
                 {source}
                 {asked_by_subagent(workspace, approval.session_id)}
@@ -6465,15 +6705,37 @@ fn approval_card(
             {reviewer}
             <input
                 type="text"
-                class="h-9 w-full min-w-0 rounded-lg bg-surface px-3 text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none"
+                class="h-9 w-full min-w-0 rounded-lg bg-surface px-3 text-[0.8125rem] shadow-[inset_0_0_0_1px_var(--color-line-2)] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none disabled:opacity-50"
                 data-approval-note
+                aria-label="Note for the agent"
                 placeholder="Note for the agent, sent with a rejection"
+                disabled=busy
                 prop:value=move || note.get()
                 on:input=move |event| note.set(event_target_value(&event))
             />
+            {failed}
             <div class="flex flex-wrap gap-2">{buttons}</div>
-            {suggestion}
+            {rule_editor}
         </div>
+    }
+}
+
+/// An approval card's title: the call's verb, its code spans as code, and
+/// the argument it works on, which the card shows as inline code; an MCP
+/// tool's title without its server.
+fn approval_title(tool: &cookie_agent_client_state::ToolCallState) -> (String, String) {
+    let header = tool.header_text();
+    let shown = cookie_agent_client_state::acp::approval_title(&header);
+    if shown.len() != header.len() {
+        return (shown.to_owned(), String::new());
+    }
+    let title = tool.header_title();
+    match header
+        .strip_prefix(title.as_str())
+        .and_then(|rest| rest.strip_prefix(' '))
+    {
+        Some(argument) if !title.is_empty() => (title, argument.trim().to_owned()),
+        _ => (header, String::new()),
     }
 }
 

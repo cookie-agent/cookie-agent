@@ -12,7 +12,9 @@ use std::{
 
 use cookie_agent_client_state::{
     ComposerInput, DeliveryOutcome, EventLevel, FullContentState, RuntimeState, StateStore,
-    model_draft::{DRAFT_PUBLISH_DELAY, DraftPublish, is_foreign_model_pick},
+    model_draft::{
+        DRAFT_PUBLISH_DELAY, DraftPublish, draft_to_show, is_foreign_model_pick, is_own_model_pick,
+    },
     ownership::{SessionOwnershipOutcome, classify_session},
     queue_box::{QueueRow, QueueRowAction, queue_rows},
     subscriptions::{
@@ -72,8 +74,35 @@ mod webhook;
 
 use drafts::ComposerSlot;
 
+/// An approval as the page answers it: its session, ID, and the revision
+/// it was shown at.
+pub type ApprovalKey = (SessionId, cookie_agent_protocol::ApprovalId, u64);
+
+pub fn approval_key(approval: &cookie_agent_client_state::ApprovalState) -> ApprovalKey {
+    (
+        approval.session_id,
+        approval.approval_id,
+        approval.request_revision,
+    )
+}
+
+/// How long an approval's answer may go without the daemon's reply before
+/// its card says so and offers Retry.
+const APPROVAL_ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// An answer sent for an approval: the button it came from, why it failed
+/// when it did, and the request, which Retry sends again as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApprovalAnswer {
+    pub button: String,
+    pub failed: Option<String>,
+    request: ApprovalRespondParams,
+}
+
 pub use agent_documents::{AgentOpen, AgentTab};
-pub use attachments::{AttachOffer, PendingUpload, draft_thumbnail, waiting_for_uploads};
+pub use attachments::{
+    AttachOffer, PendingUpload, ReadingFile, draft_thumbnail, waiting_for_uploads,
+};
 pub use cards::CardSet;
 pub use cron::CronForm;
 pub use files::{FilesSort, FilesState, names as files_names, recent_folders};
@@ -296,6 +325,10 @@ pub struct Workspace {
     /// The composer's dictation.
     pub dictation: crate::dictation::Dictation,
     pub status: RwSignal<String>,
+    /// The answers sent for approvals the page still shows, by approval:
+    /// the card disables its buttons while one is on its way and shows
+    /// why one failed, with Retry.
+    pub answering: RwSignal<HashMap<ApprovalKey, ApprovalAnswer>>,
     /// Whether the page shows `status` now (`views::follow_status`).
     pub status_live: RwSignal<bool>,
     pub panel: RwSignal<Option<Panel>>,
@@ -453,6 +486,8 @@ pub struct Workspace {
     pub attachments: RwSignal<Vec<cookie_agent_protocol::ArtifactRef>>,
     /// Files going up, each a chip in its session's composer.
     pub uploads: RwSignal<Vec<PendingUpload>>,
+    /// Files the page reads before it attaches them, each a chip too.
+    pub reading: RwSignal<Vec<ReadingFile>>,
     next_upload: StoredValue<u64>,
     /// The bytes of a new session's files, uploaded once its first message
     /// created it.
@@ -819,6 +854,7 @@ impl Workspace {
             speech: RwSignal::new(None),
             dictation: crate::dictation::Dictation::new(),
             status: RwSignal::new(String::new()),
+            answering: RwSignal::new(HashMap::new()),
             status_live: RwSignal::new(false),
             panel: RwSignal::new(None),
             agent_command: RwSignal::new(None),
@@ -894,6 +930,7 @@ impl Workspace {
             permission_request: StoredValue::new(0),
             attachments: RwSignal::new(Vec::new()),
             uploads: RwSignal::new(Vec::new()),
+            reading: RwSignal::new(Vec::new()),
             next_upload: StoredValue::new(0),
             draft_files: StoredValue::new(Vec::new()),
             composer_drafts: StoredValue::new(drafts::ComposerDrafts::default()),
@@ -1392,6 +1429,7 @@ impl Workspace {
         let own_origin = self.client().and_then(|client| client.origin());
         let selected = self.selected.get_untracked();
         let foreign_pick = is_foreign_model_pick(&delivery, selected, own_origin.as_ref());
+        let own_pick = is_own_model_pick(&delivery, selected, own_origin.as_ref());
         // What the rest needs to know of the event, read before the store
         // takes it: the store reduces the event it is handed without a copy.
         let event = match &delivery {
@@ -1459,6 +1497,11 @@ impl Workspace {
             self.opening.update(|opening| {
                 opening.remove(&session_id);
             });
+        }
+        // The daemon took this client's pick: the draft follows the
+        // session's selection again, as the daemon recorded it.
+        if own_pick {
+            self.draft_publish.update_value(DraftPublish::release);
         }
         if foreign_pick {
             self.draft_publish
@@ -1840,10 +1883,18 @@ impl Workspace {
                 .get(&session_id)
                 .and_then(|state| state.model_selection.selection.clone())
         });
-        if let Some(selection) = selection
-            && self.draft.get_untracked().as_ref() != Some(&selection)
+        // A pick still on its way stays (UX review #7).
+        let draft = self.draft.get_untracked();
+        let shown = self
+            .draft_publish
+            .try_update_value(|publish| {
+                draft_to_show(publish, draft.as_ref(), selection.as_ref()).cloned()
+            })
+            .flatten();
+        if let Some(shown) = shown
+            && draft.as_ref() != Some(&shown)
         {
-            self.draft.set(Some(selection));
+            self.draft.set(Some(shown));
         }
     }
 
@@ -1937,12 +1988,19 @@ impl Workspace {
                 if !self
                     .draft_publish
                     .with_value(|publish| publish.is_current(generation))
-                    || self.selected.get_untracked() != Some(session_id)
                 {
+                    return;
+                }
+                // Another session is in view: the pick is dropped.
+                if self.selected.get_untracked() != Some(session_id) {
+                    self.draft_publish
+                        .update_value(|publish| publish.failed(generation));
                     return;
                 }
                 let (Some(client), Some(selection)) = (self.client(), self.draft.get_untracked())
                 else {
+                    self.draft_publish
+                        .update_value(|publish| publish.failed(generation));
                     return;
                 };
                 spawn_local(async move {
@@ -1957,6 +2015,9 @@ impl Workspace {
                             "model selection not shared with other clients: {}",
                             crate::errors::describe(&error)
                         ));
+                        self.draft_publish
+                            .update_value(|publish| publish.failed(generation));
+                        self.sync_draft();
                     }
                 });
             },
@@ -2021,6 +2082,8 @@ impl Workspace {
     /// its approvals and permission mode.
     pub fn open_session(self, session_id: SessionId) {
         let capture_unread = self.hold_opened_unread(session_id);
+        // A pick held for the session left behind is not this one's.
+        self.draft_publish.update_value(DraftPublish::release);
         self.new_session.set(false);
         self.selected.set(Some(session_id));
         self.follow_composer_slot();
@@ -2962,6 +3025,52 @@ impl Workspace {
         });
     }
 
+    /// Sends the user's queued message `seq` now: takes it back, and sends
+    /// it again as a steer, which goes in at the running run's next step.
+    pub fn send_now(self, seq: u64) {
+        let (Some(client), Some(session_id)) = (self.client(), self.selected.get_untracked())
+        else {
+            return;
+        };
+        spawn_local(async move {
+            match client
+                .recall_input(SessionRecallInputParams {
+                    session: session_id,
+                    seq,
+                })
+                .await
+            {
+                Ok(SessionRecallInputResult::Recalled { content }) => {
+                    if self.selected.get_untracked() != Some(session_id) {
+                        // Another session is in view: the message goes back
+                        // to this one's draft rather than to the wrong one.
+                        let ComposerInput { text, files } = ComposerInput::of(&content);
+                        self.return_to_draft(ComposerSlot::Session(session_id), text, files);
+                        return;
+                    }
+                    let ComposerInput { text, files } = ComposerInput::of(&content);
+                    self.send_content(content, InputDelivery::Steer, text, files);
+                }
+                Ok(SessionRecallInputResult::Gone) => {
+                    self.status.set("that message is no longer waiting".into());
+                }
+                Err(error) => self.status.set(crate::errors::describe(&error)),
+            }
+        });
+    }
+
+    /// Whether the viewed session compacts its context now.
+    pub fn selected_compacting(self) -> bool {
+        self.selected.get().is_some_and(|session_id| {
+            self.with_store(|store| {
+                store
+                    .sessions
+                    .get(&session_id)
+                    .is_some_and(cookie_agent_client_state::SessionState::is_compacting)
+            })
+        })
+    }
+
     /// The viewed session's running run.
     pub fn active_run(self) -> Option<cookie_agent_protocol::RunId> {
         let session_id = self.selected.get()?;
@@ -3181,7 +3290,9 @@ impl Workspace {
     /// Answers an approval at the revision and fingerprint it was shown at:
     /// with an ACP agent's option, `agent_option`, when it offers its own,
     /// with a note for the agent when it rejects, or with a session rule
-    /// saved atomically with an approve-once decision.
+    /// saved atomically with an approve-once decision. `button` names the
+    /// answer the card shows as on its way until the approval resolves.
+    #[allow(clippy::too_many_arguments)]
     pub fn respond(
         self,
         approval: cookie_agent_client_state::ApprovalState,
@@ -3189,6 +3300,7 @@ impl Workspace {
         agent_option: Option<String>,
         note: Option<String>,
         session_rule: Option<PermissionRuleKey>,
+        button: &str,
     ) {
         let feedback = note
             .filter(|_| decision == ApprovalUserDecision::Reject)
@@ -3197,29 +3309,78 @@ impl Workspace {
             .map(|note| cookie_agent_protocol::ApprovalFeedback {
                 message: cookie_agent_protocol::diagnostics::headline(&note),
             });
+        let key = approval_key(&approval);
+        let request = ApprovalRespondParams {
+            session: approval.session_id,
+            approval_id: approval.approval_id,
+            request_revision: approval.request_revision,
+            operation_fingerprint: approval.operation_fingerprint,
+            client_response_id: ClientResponseId::new(uuid::Uuid::now_v7().to_string())
+                .expect("a uuid is a client response id"),
+            decision,
+            feedback,
+            agent_option,
+            session_rule,
+        };
+        self.send_answer(
+            key,
+            ApprovalAnswer {
+                button: button.to_owned(),
+                failed: None,
+                request,
+            },
+        );
+    }
+
+    /// Sends a failed answer again, with its response ID, so the daemon
+    /// takes it once even if the first one reached it after all.
+    pub fn retry_answer(self, key: ApprovalKey) {
+        if let Some(answer) = self
+            .answering
+            .with_untracked(|answering| answering.get(&key).cloned())
+        {
+            self.send_answer(
+                key,
+                ApprovalAnswer {
+                    failed: None,
+                    ..answer
+                },
+            );
+        }
+    }
+
+    fn send_answer(self, key: ApprovalKey, answer: ApprovalAnswer) {
+        let request = answer.request.clone();
+        // Answers to approvals that left the page are done with.
+        let shown: HashSet<ApprovalKey> = self.approvals().iter().map(approval_key).collect();
+        self.answering.update(|answering| {
+            answering.retain(|key, _| shown.contains(key));
+            answering.insert(key, answer);
+        });
+        let failed = move |error: String| {
+            self.answering.update(|answering| {
+                if let Some(answer) = answering.get_mut(&key) {
+                    answer.failed = Some(error);
+                }
+            });
+        };
         let Some(client) = self.client() else {
+            failed("not connected to the daemon".into());
             return;
         };
         spawn_local(async move {
-            let result = client
-                .respond_approval(ApprovalRespondParams {
-                    session: approval.session_id,
-                    approval_id: approval.approval_id,
-                    request_revision: approval.request_revision,
-                    operation_fingerprint: approval.operation_fingerprint,
-                    client_response_id: ClientResponseId::new(uuid::Uuid::now_v7().to_string())
-                        .expect("a uuid is a client response id"),
-                    decision,
-                    feedback,
-                    agent_option,
-                    session_rule,
-                })
-                .await;
-            match result {
-                Ok(_) => {}
-                Err(error) => self.status.set(format!(
-                    "approval not answered: {}",
-                    crate::errors::describe(&error)
+            let answer = std::pin::pin!(client.respond_approval(request));
+            let timeout = gloo_timers::future::sleep(APPROVAL_ANSWER_TIMEOUT);
+            match futures_util::future::select(answer, timeout).await {
+                // The approval leaves the page once the daemon resolved
+                // it; the card stays busy until then.
+                futures_util::future::Either::Left((Ok(_), _)) => {}
+                futures_util::future::Either::Left((Err(error), _)) => {
+                    failed(crate::errors::ErrorText::of(&error).line());
+                }
+                futures_util::future::Either::Right(_) => failed(format!(
+                    "the daemon didn’t answer in {} s",
+                    APPROVAL_ANSWER_TIMEOUT.as_secs()
                 )),
             }
             if let Some(session_id) = self.selected.get_untracked() {

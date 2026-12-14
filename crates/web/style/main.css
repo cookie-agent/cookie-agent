@@ -257,6 +257,30 @@ html.dark {
   overflow-clip-margin: 0.5rem;
 }
 
+/* An open fold's calls read as one list (UX review #16): folded calls one
+   after another share one box, a hairline between them (each ring covers
+   the one above it), and an expanded call keeps a card of its own. With a
+   mouse, the rows are 34 px high; a finger keeps its 44 px targets. */
+:is(#transcript, [data-reply-block]) [data-part][data-work-in]:has(> [data-tool][data-expanded="false"]) + [data-part][data-work-in]:has(> [data-tool][data-expanded="false"]) {
+  margin-top: -0.25rem;
+}
+:is(#transcript, [data-reply-block]) [data-part][data-work-in]:has(> [data-tool][data-expanded="false"]) + [data-part][data-work-in] > [data-tool][data-expanded="false"] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+:is(#transcript, [data-reply-block]) [data-part][data-work-in]:has(+ [data-part][data-work-in] > [data-tool][data-expanded="false"]) > [data-tool][data-expanded="false"] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+[data-part][data-work-in] > [data-tool][data-expanded="false"][data-failed] {
+  background-color: color-mix(in srgb, var(--color-bad-soft) 70%, var(--color-raised));
+}
+@media (pointer: fine) {
+  [data-part][data-work-in] > [data-tool][data-expanded="false"] :is(button, [data-header-row]) {
+    min-height: 2.125rem;
+  }
+}
+
 /* A session row's long press offers to delete it, not the browser's
    callout. */
 .no-callout {

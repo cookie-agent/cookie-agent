@@ -76,6 +76,15 @@ pub(super) struct DraftFile {
     kind: UploadKind,
 }
 
+/// A file the page reads before it attaches it: its chip's ID, the draft
+/// it goes to (`None` for a new session's), and its name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadingFile {
+    pub id: u64,
+    pub slot: Option<SessionId>,
+    pub name: String,
+}
+
 /// A file going up for a session's draft, or with a new session's first
 /// message: a chip showing how much of it is sent, whose × cancels it.
 #[derive(Clone, Debug, PartialEq)]
@@ -171,14 +180,46 @@ impl Workspace {
     /// Reads and attaches each of `files`.
     pub fn attach_files(self, files: Vec<web_sys::File>) {
         for file in files {
+            let name = upload_name(&file.name());
+            // Its chip shows while the page reads it, and the draft waits
+            // for it as for an upload (UX review R8): a quick send cannot
+            // leave it out.
+            self.next_upload.update_value(|next| *next += 1);
+            let id = self.next_upload.get_value();
+            let slot = (!self.new_session.get_untracked())
+                .then(|| self.selected.get_untracked())
+                .flatten();
+            self.reading.update(|reading| {
+                reading.push(ReadingFile {
+                    id,
+                    slot,
+                    name: name.clone(),
+                });
+            });
             spawn_local(async move {
-                let name = upload_name(&file.name());
-                match crate::files::read_file(&file).await {
+                let read = crate::files::read_file(&file).await;
+                self.reading
+                    .update(|reading| reading.retain(|file| file.id != id));
+                match read {
                     Ok(bytes) => self.attach_bytes(name, bytes),
                     Err(error) => self.status.set(format!("could not read {name}: {error}")),
                 }
             });
         }
+    }
+
+    /// The files the page still reads for the draft the composer shows.
+    pub fn draft_reading(self) -> Vec<ReadingFile> {
+        let slot = (!self.new_session.get())
+            .then(|| self.selected.get())
+            .flatten();
+        self.reading.with(|reading| {
+            reading
+                .iter()
+                .filter(|file| file.slot == slot)
+                .cloned()
+                .collect()
+        })
     }
 
     /// Attaches `bytes` as `name`: uploads them when they fit, offers a
@@ -521,10 +562,11 @@ impl Workspace {
 
     /// The files going up for the draft the composer shows.
     pub fn draft_uploads(self) -> usize {
+        let reading = self.draft_reading().len();
         if self.new_session.get() {
-            return 0;
+            return reading;
         }
-        self.uploads_for(self.selected.get())
+        self.uploads_for(self.selected.get()) + reading
     }
 
     fn add_attachment(self, artifact: ArtifactRef) {

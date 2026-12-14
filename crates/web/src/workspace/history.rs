@@ -551,6 +551,22 @@ impl Workspace {
         self.fork_point(menu.session_id, menu.point);
     }
 
+    /// Forks `session_id` whole, as far as the page has read it, and opens
+    /// the fork: how to go on with a session another process owns.
+    pub fn fork_to_continue(self, session_id: SessionId) {
+        let through_seq = self.with_store(|store| {
+            store
+                .sessions
+                .get(&session_id)
+                .map_or(0, |state| state.last_seq)
+        });
+        if through_seq == 0 {
+            self.status.set("nothing to fork yet".into());
+            return;
+        }
+        self.fork_point(session_id, CutPoint::Text { through_seq });
+    }
+
     /// Forks `session_id` at `point`, then opens the fork, with a user
     /// message's text in its composer.
     fn fork_point(self, session_id: SessionId, point: CutPoint) {

@@ -186,6 +186,9 @@ struct Pass<'a, 'v> {
     homes: u64,
     /// The calls waiting for the user's approval.
     waiting: FastSet<ToolCallId>,
+    /// The calls the approval reviewer decides, and for how many whole
+    /// seconds it has (`None` when the page does not know since when).
+    reviewing: FastMap<ToolCallId, Option<i64>>,
     /// The reduced mode's folds; none in the full mode.
     folds: Arc<FoldPlan>,
     /// Every asset a reply showed, by handle, which the replies' chips
@@ -228,6 +231,20 @@ impl<'a, 'v> Pass<'a, 'v> {
                 .iter()
                 .filter(|approval| approval.is_visible_user_escalation())
                 .map(|approval| approval.tool_call_id)
+                .collect(),
+            reviewing: view
+                .state
+                .approvals
+                .iter()
+                .filter_map(|approval| {
+                    let since = approval
+                        .is_under_review()
+                        .then_some(approval.requested_at)?;
+                    Some((
+                        approval.tool_call_id,
+                        since.map(|at| reviewing_seconds(at, view.now)),
+                    ))
+                })
                 .collect(),
             folds: match view.transcript {
                 TranscriptMode::Reduced => view.state.fold_plan(),
@@ -451,11 +468,29 @@ impl<'a, 'v> Pass<'a, 'v> {
             .map(|tool| tool.revision)
             .hash(hasher);
         self.waiting.contains(call_id).hash(hasher);
+        self.reviewing.get(call_id).hash(hasher);
         view.delegates.get(call_id).hash(hasher);
     }
 }
 
+/// How many whole seconds the reviewer has decided a call requested at
+/// `at`, as of `now`; never less than zero when the clocks disagree.
+fn reviewing_seconds(at: jiff::Timestamp, now: jiff::Timestamp) -> i64 {
+    now.duration_since(at).as_secs().max(0)
+}
+
 impl TranscriptView<'_> {
+    /// Whether the approval reviewer decides `tool` now, and for how many
+    /// whole seconds it has, when known.
+    fn reviewing(&self, tool: &ToolCallState) -> Option<Option<i64>> {
+        self.state.approvals.iter().find_map(|approval| {
+            (approval.tool_call_id == tool.id)
+                .then(|| approval.is_under_review().then_some(approval.requested_at))
+                .flatten()
+                .map(|since| since.map(|at| reviewing_seconds(at, self.now)))
+        })
+    }
+
     /// Whether `tool` waits for the user's approval.
     fn waiting_approval(&self, tool: &ToolCallState) -> bool {
         self.state.approvals.iter().any(|approval| {
@@ -474,6 +509,10 @@ pub struct Delegate {
     pub activity: Option<crate::tree::Activity>,
     /// Where it works, when that says more than the parent's own machine.
     pub machines: Vec<String>,
+    /// The header of the call it runs now, while it runs one.
+    pub step: Option<String>,
+    /// How many calls it made so far.
+    pub calls: usize,
 }
 
 const NOTE: &str = "text-xs text-muted";
@@ -1593,6 +1632,11 @@ pub fn transcript_rows(
     cache: &mut RowCache,
 ) -> Rows {
     let pass = Pass::new(view);
+    // The context line holds the first run's memory.
+    let opening = pinned
+        .is_some()
+        .then(|| opening_memory(view.state).map(TranscriptItem::id))
+        .flatten();
     let mut rows = fast_map(cache.rows.len());
     let mut parts = fast_map(cache.parts.len());
     let mut order = Vec::with_capacity(view.state.transcript.len() + 1);
@@ -1603,7 +1647,7 @@ pub fn transcript_rows(
         html.insert(id, RowHtml::Html(Arc::from(pinned)));
     }
     for item in &view.state.transcript {
-        if pass.hidden(item) {
+        if pass.hidden(item) || Some(item.id()) == opening {
             continue;
         }
         let key = item_key_in(&pass, item);
@@ -1958,13 +2002,19 @@ fn work_row_html(
                 })
                 .unwrap_or_default();
             // The call running now, or while none runs the calls so far.
-            let waiting = lines.tool.as_deref().map(|tool| match lines.wait {
-                Some(cookie_agent_client_state::transcript_mode::ToolWait::User) => {
-                    format!("Waiting for approval: {tool}")
-                }
-                _ => tool.to_owned(),
-            });
-            let tool = match waiting.as_deref() {
+            // One waiting for the user's approval says so in words, its
+            // command as inline code (UX review #8, #20).
+            let waiting = matches!(
+                lines.wait,
+                Some(cookie_agent_client_state::transcript_mode::ToolWait::User)
+            );
+            let tool = match lines.tool.as_deref() {
+                Some(tool) if waiting => format!(
+                    "<span class=\"work-line flex min-w-0 items-center gap-1.5 pl-5 {NOTE}\" data-key=\"c{:x}\" data-work-tool data-work-waiting=\"approval\"><span class=\"opacity-75\" aria-hidden=\"true\">↳</span>{}<span class=\"shrink-0\">waiting for your approval</span><span class=\"opacity-50\" aria-hidden=\"true\">·</span><span class=\"min-w-0 truncate\">{}</span></span>",
+                    line_key(tool),
+                    svg(icondata::LuShield, "shrink-0 text-warn"),
+                    command_html(tool)
+                ),
                 Some(tool) => format!(
                     "<span class=\"work-line flex min-w-0 items-center gap-1.5 pl-5 font-mono {NOTE} opacity-75\" data-key=\"c{:x}\" data-work-tool><span aria-hidden=\"true\">↳</span>{}<span class=\"min-w-0 truncate\">{}</span></span>",
                     line_key(tool),
@@ -1990,7 +2040,7 @@ fn work_row_html(
                     )
                 }
             };
-            format!("<span class=\"flex min-w-0 flex-col gap-0.5\" aria-live=\"polite\" data-work-now>{text}{tool}</span>")
+            format!("<span class=\"flex min-w-0 flex-col gap-0.5\" data-work-now>{text}{tool}</span>")
         })
         .unwrap_or_default();
     // A live row spins in place of the trailing working row, which the page
@@ -2367,13 +2417,35 @@ fn block_key(item: &TranscriptItem) -> Option<String> {
 /// The block keys of the rows pinned at the transcript's top.
 pub const SYSTEM_PROMPT_KEY: &str = "system-prompt";
 pub const MODEL_TOOLS_KEY: &str = "model-tools";
+/// The block key of the line that holds them.
+pub const CONTEXT_KEY: &str = "context";
+
+/// The memory the session's first run read, before any message of the
+/// user's: the context line holds it, so the transcript leaves it out.
+pub fn opening_memory(state: &SessionState) -> Option<&TranscriptItem> {
+    use cookie_agent_client_state::model_input::ModelInputKind;
+    state
+        .transcript
+        .iter()
+        .take_while(|item| !matches!(item, TranscriptItem::User { .. }))
+        .find(|item| {
+            matches!(
+                item,
+                TranscriptItem::ModelInput {
+                    kind: ModelInputKind::Memory,
+                    ..
+                }
+            )
+        })
+}
 
 /// The rows pinned at the top of the transcript, as the TUI pins them:
 /// the system prompt the latest run used (else the one the session was
-/// created with), and the tools the latest model request offered. Both
-/// start folded, side by side on one compact line; an opened one takes a
-/// line of its own with its body under it. They are one item, keyed by
-/// its HTML, which changes with what it shows.
+/// created with), the tools the latest model request offered, and the
+/// memory the first run read. They fold into one quiet line, `Context:
+/// prompt, 12 tools, memory` (UX review #18), which opens to a row each,
+/// each opening to its body. They are one item, keyed by its HTML, which
+/// changes with what it shows.
 pub fn pinned_rows(
     state: &SessionState,
     expanded: &Expanded,
@@ -2472,18 +2544,61 @@ pub fn pinned_rows(
             },
         ));
     }
+    let mut parts = Vec::new();
+    if cookie_agent_client_state::rows::shows_system_prompt(state) {
+        parts.push("prompt".to_owned());
+    }
+    if let Some(tools) = state.model_tools.as_deref() {
+        let (provided, _) = cookie_agent_client_state::rows::model_tool_groups(state, tools);
+        parts.push(match provided.len() {
+            1 => "1 tool".to_owned(),
+            count => format!("{count} tools"),
+        });
+    }
+    if let Some(TranscriptItem::ModelInput { header, text, .. }) = opening_memory(state) {
+        let item = opening_memory(state).expect("found above");
+        let key = block_key(item).unwrap_or_default();
+        rows.push(pinned_row(&key, icondata::LuBrain, header, expanded, || {
+            format!(
+                "<div class=\"{NOTE} whitespace-pre-wrap break-words\" data-opening-memory>{}</div>",
+                escape(text)
+            )
+        }));
+        parts.push("memory".to_owned());
+    }
     if rows.is_empty() {
         return None;
     }
-    let html = format!(
-        "<div class=\"flex flex-wrap items-start gap-x-3 gap-y-1\" data-pinned-rows>{}</div>",
-        rows.concat()
+    let open = expanded.block(CONTEXT_KEY);
+    let label = format!("Context: {}", parts.join(", "));
+    let mut html = format!(
+        "<div class=\"collapsible-row flex flex-col items-start\" data-pinned-rows><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{CONTEXT_KEY}\" aria-expanded=\"{open}\" aria-label=\"{} ({})\" class=\"hit-area flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left {NOTE} transition-colors hover:bg-hover hover:text-fg active:bg-press\" data-context-line>{}<span class=\"min-w-0 truncate\">{}</span>{}</button>",
+        escape(&label),
+        if open { "open" } else { "folded" },
+        svg(icondata::LuScrollText, ""),
+        escape(&label),
+        svg(
+            if open {
+                icondata::LuChevronDown
+            } else {
+                icondata::LuChevronRight
+            },
+            "text-[0.625rem] opacity-70"
+        ),
     );
+    if open {
+        html.push_str(&format!(
+            "<div class=\"ml-2.5 flex w-full min-w-0 flex-col border-l border-line pl-2\">{}</div>",
+            rows.concat()
+        ));
+    }
+    html.push_str("</div>");
     Some((foldhash::fast::FixedState::default().hash_one(&html), html))
 }
 
-/// A pinned row: its folded title, a compact line that a finger still
-/// reaches at 44 px (`hit-area`), and once opened, `body`'s HTML.
+/// A pinned row under the context line: its folded title, a compact line
+/// that a finger still reaches at 44 px (`hit-area`), and once opened,
+/// `body`'s HTML.
 fn pinned_row(
     key: &str,
     icon: Icon,
@@ -2497,9 +2612,8 @@ fn pinned_row(
     } else {
         icondata::LuChevronRight
     };
-    let width = if open { "w-full" } else { "min-w-0 max-w-full" };
     let mut html = format!(
-        "<div class=\"collapsible-row {width}\" data-pinned=\"{key}\"><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{key}\" aria-expanded=\"{open}\" class=\"hit-area flex h-7 max-w-full items-center gap-1.5 rounded-full bg-sunken px-2.5 text-left {NOTE} transition-colors hover:bg-press hover:text-fg active:bg-press\">{}{}<span class=\"min-w-0 truncate\">{}</span></button>",
+        "<div class=\"collapsible-row w-full min-w-0\" data-pinned=\"{key}\"><button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{key}\" aria-expanded=\"{open}\" class=\"hit-area flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left {NOTE} transition-colors hover:bg-hover hover:text-fg active:bg-press\">{}{}<span class=\"min-w-0 truncate\">{}</span></button>",
         svg(chevron, "text-[0.625rem] opacity-70"),
         svg(icon, ""),
         escape(header)
@@ -3011,6 +3125,30 @@ fn header_text(header: &str, title_len: usize) -> String {
     html
 }
 
+/// A call's header in a line of prose: its code spans as inline code, or
+/// else its first word, the verb, as text and the rest as inline code.
+fn command_html(header: &str) -> String {
+    use cookie_agent_client_state::format::{Span, code_spans};
+    const CODE: &str =
+        "rounded-[0.3rem] bg-sunken px-[0.3em] py-[0.1em] font-mono text-[0.92em] text-fg-2";
+    let code = |text: &str| format!("<code class=\"{CODE}\">{}</code>", escape(text));
+    if header.contains('`') {
+        return code_spans(header)
+            .into_iter()
+            .map(|span| match span {
+                Span::Text(text) => escape(text).to_string(),
+                Span::Code(text) => code(text),
+            })
+            .collect();
+    }
+    match header.split_once(' ') {
+        Some((verb, argument)) if !argument.trim().is_empty() => {
+            format!("{} {}", escape(verb), code(argument.trim()))
+        }
+        _ => escape(header).to_string(),
+    }
+}
+
 impl ToolHeader<'_> {
     /// The header's text, with the file a file tool works on as a link
     /// inside it: a click on it opens the file, anywhere else toggles the
@@ -3216,6 +3354,23 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
             "<button type=\"button\" data-action=\"approvals\" class=\"pointer-events-auto mr-1 inline-flex min-h-9 shrink-0 items-center gap-1.5 self-center rounded-md bg-warn-soft px-2.5 text-xs font-medium text-warn hover:brightness-95\">{}waiting for you</button>",
             svg(icondata::LuShield, "")
         )
+    } else if let Some(seconds) = view.reviewing(tool) {
+        // While the approval reviewer decides, the row says so and for how
+        // long (UX review #14), apart from a call waiting for the user.
+        let elapsed = seconds
+            .map(|seconds| {
+                format!(
+                    " {}",
+                    cookie_agent_client_state::format::format_elapsed(
+                        std::time::Duration::from_secs(seconds.unsigned_abs())
+                    )
+                )
+            })
+            .unwrap_or_default();
+        format!(
+            "<span class=\"mr-1 inline-flex min-h-7 shrink-0 items-center gap-1.5 self-center rounded-md bg-accent-soft px-2 text-xs font-medium text-accent tabular-nums\" title=\"The approval reviewer is deciding whether this call may run\" data-reviewing>{}reviewing…{elapsed}</span>",
+            svg(icondata::LuLoaderCircle, "animate-spin")
+        )
     } else {
         String::new()
     };
@@ -3294,18 +3449,29 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
     } else {
         parts.folded()
     };
+    let failed = summary.failed() || tool.status == ToolStatus::Failed;
     let mut html = format!(
-        "<div class=\"rounded-[0.625rem] bg-raised ring-1 transition-shadow {}\" data-tool=\"{}\" data-expanded=\"{expanded}\">{header_row}",
+        "<div class=\"rounded-[0.625rem] bg-raised ring-1 transition-shadow {}\" data-tool=\"{}\" data-expanded=\"{expanded}\"{}>{header_row}",
         // A call that failed shows it in a closed fold too.
-        if summary.failed() || tool.status == ToolStatus::Failed {
+        if failed {
             "ring-bad/35 hover:ring-bad/50"
         } else {
             "ring-line hover:ring-line-2"
         },
         escape(&id),
+        if failed { " data-failed" } else { "" },
     );
     if let Some(delegate) = view.delegates.get(&tool.id) {
-        html.push_str(&delegate_html(delegate, tool.status == ToolStatus::Running));
+        // A subagent started in the background goes on after its call
+        // ended, and the call's result only says it started.
+        let background = tool.backgrounded || launched_in_background(&tool.arguments);
+        let running =
+            tool.status == ToolStatus::Running || (background && delegate.activity.is_some());
+        // Done, the first lines of its report, unless the row shows it all.
+        let report = (!running && !background && !expanded)
+            .then(|| report_preview(&tool.display))
+            .flatten();
+        html.push_str(&delegate_html(delegate, running, report.as_deref()));
     }
     if expanded {
         html.push_str("<div class=\"flex flex-col gap-1 border-t border-line px-2 pt-1 pb-2\" data-tool-body>");
@@ -3454,9 +3620,47 @@ fn history_html(before: u64, skipped: Option<u64>, loading: bool, failed: Option
     )
 }
 
-/// A delegate call's subagent: its agent and handle, its activity, and the
-/// way to open it.
-fn delegate_html(delegate: &Delegate, running: bool) -> String {
+/// The first lines of a finished call's text result, for its folded row:
+/// up to two lines, cut at 240 characters.
+fn report_preview(
+    display: &[cookie_agent_protocol::Open<cookie_agent_protocol::DisplayBlock>],
+) -> Option<String> {
+    use cookie_agent_protocol::DisplayBlock;
+    let text = display.iter().find_map(|block| match block {
+        cookie_agent_protocol::Open::Known(
+            DisplayBlock::Text { text, .. } | DisplayBlock::Markdown { text, .. },
+        ) => Some(text.as_str()),
+        _ => None,
+    })?;
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .take(2)
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let joined = lines.join(" ");
+    Some(match joined.char_indices().nth(240) {
+        Some((at, _)) => format!("{}…", joined[..at].trim_end()),
+        None => joined,
+    })
+}
+
+/// Whether a call's `arguments` ask for the background, as a subagent
+/// started there does.
+fn launched_in_background(arguments: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(arguments)
+        .ok()
+        .and_then(|arguments| arguments.get("background")?.as_bool())
+        .unwrap_or(false)
+}
+
+/// A delegate call's subagent: its agent and handle, what it does now, or
+/// once done the first lines of its report, and the way to open it
+/// (UX review W-I6).
+fn delegate_html(delegate: &Delegate, running: bool, report: Option<&str>) -> String {
     let machines = delegate
         .machines
         .iter()
@@ -3483,8 +3687,39 @@ fn delegate_html(delegate: &Delegate, running: bool) -> String {
             )
         })
         .unwrap_or_default();
+    // While it runs, the call it makes now and how many it made.
+    let step = running
+        .then(|| {
+            let calls = match delegate.calls {
+                0 => String::new(),
+                1 => " · 1 tool call so far".to_owned(),
+                calls => format!(" · {calls} tool calls so far"),
+            };
+            match &delegate.step {
+                Some(step) => Some(format!(
+                    "<span class=\"min-w-0 truncate\" data-delegate-step>{}{}</span>",
+                    command_html(step),
+                    escape(&calls)
+                )),
+                None if !calls.is_empty() => Some(format!(
+                    "<span class=\"min-w-0 truncate\" data-delegate-step>{}</span>",
+                    escape(calls.trim_start_matches(" · "))
+                )),
+                None => None,
+            }
+        })
+        .flatten()
+        .unwrap_or_default();
+    let report = report
+        .map(|report| {
+            format!(
+                "<p class=\"mx-2 mb-1.5 border-l-2 border-line-2 pl-2.5 text-[0.8125rem] text-fg-2 line-clamp-3\" data-delegate-report>{}</p>",
+                escape(report)
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "<div class=\"flex flex-wrap items-center gap-2 px-2 pb-1 {NOTE}\" data-delegate=\"{}\"><span class=\"font-mono\">{}{}</span>{machines}{activity}<button type=\"button\" data-action=\"open-session\" data-session=\"{}\" class=\"inline-flex min-h-11 items-center gap-1 rounded-md px-2 hover:bg-hover active:bg-press\">{}open</button></div>",
+        "{report}<div class=\"flex min-w-0 flex-wrap items-center gap-2 px-2 pb-1 {NOTE}\" data-delegate=\"{}\"><span class=\"font-mono\">{}{}</span>{machines}{activity}{step}<span class=\"flex-1\"></span><button type=\"button\" data-action=\"open-session\" data-session=\"{}\" class=\"inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-accent hover:bg-hover active:bg-press lg:min-h-8\">Open{}</button></div>",
         delegate.session_id,
         escape(&delegate.agent),
         delegate
@@ -3493,7 +3728,7 @@ fn delegate_html(delegate: &Delegate, running: bool) -> String {
             .map(|handle| format!(" {}", escape(handle)))
             .unwrap_or_default(),
         delegate.session_id,
-        svg(icondata::LuExternalLink, ""),
+        svg(icondata::LuArrowUpRight, ""),
     )
 }
 
@@ -3515,14 +3750,52 @@ mod tests {
             handle: None,
             activity: Some(Activity::WaitingOnBackgroundWork),
             machines: Vec::new(),
+            step: None,
+            calls: 0,
         };
-        let html = super::delegate_html(&delegate, false);
+        let html = super::delegate_html(&delegate, false, None);
         assert!(html.contains("data-delegate-activity"));
         delegate.activity = Some(Activity::Thinking);
-        assert!(!super::delegate_html(&delegate, false).contains("data-delegate-activity"));
-        assert!(super::delegate_html(&delegate, true).contains("data-delegate-activity"));
+        assert!(!super::delegate_html(&delegate, false, None).contains("data-delegate-activity"));
+        assert!(super::delegate_html(&delegate, true, None).contains("data-delegate-activity"));
         delegate.activity = None;
-        assert!(!super::delegate_html(&delegate, false).contains("data-delegate-activity"));
+        assert!(!super::delegate_html(&delegate, false, None).contains("data-delegate-activity"));
+    }
+
+    #[test]
+    fn a_running_subagent_shows_its_step_and_a_finished_one_its_report() {
+        let delegate = super::Delegate {
+            session_id: cookie_agent_protocol::SessionId::new_v7(),
+            agent: "helper".to_owned(),
+            handle: Some("helper_1".to_owned()),
+            activity: None,
+            machines: Vec::new(),
+            step: Some("Run cargo test".to_owned()),
+            calls: 3,
+        };
+        let running = super::delegate_html(&delegate, true, None);
+        assert!(running.contains("data-delegate-step"), "{running}");
+        assert!(running.contains("cargo test"), "{running}");
+        assert!(!super::delegate_html(&delegate, false, None).contains("data-delegate-step"));
+        let done = super::delegate_html(&delegate, false, Some("All passed."));
+        assert!(done.contains("data-delegate-report"), "{done}");
+        let report = |text: &str| {
+            super::report_preview(&[cookie_agent_protocol::Open::Known(
+                cookie_agent_protocol::DisplayBlock::Text {
+                    text: text.into(),
+                    omitted_lines: None,
+                },
+            )])
+        };
+        assert_eq!(
+            report("\nFirst.\n\nSecond.\nThird.").as_deref(),
+            Some("First. Second.")
+        );
+        assert_eq!(report("  "), None);
+        assert_eq!(
+            report(&"x".repeat(300)).map(|text| text.chars().count()),
+            Some(241)
+        );
     }
 
     #[test]
@@ -4502,7 +4775,7 @@ mod tests {
 
     #[test]
     fn the_system_prompt_and_tools_rows_fold_and_open() {
-        use super::{MODEL_TOOLS_KEY, SYSTEM_PROMPT_KEY, pinned_rows};
+        use super::{CONTEXT_KEY, MODEL_TOOLS_KEY, SYSTEM_PROMPT_KEY, pinned_rows};
         let mut state = SessionState::default();
         let mut expanded = Expanded::default();
         // Nothing to pin before the session's agent is known.
@@ -4528,12 +4801,17 @@ mod tests {
             "bash".to_owned(),
         ]));
         let fast = cookie_agent_protocol::AgentId::new("fast").unwrap();
+        // Folded, they are one line, which names them.
+        let (line_key, line) = pinned_rows(&state, &expanded, Some(&fast)).unwrap();
+        assert!(line.contains("data-context-line"), "{line}");
+        assert!(!line.contains("data-pinned="), "{line}");
+        expanded.toggle(CONTEXT_KEY);
         let (folded_key, folded) = pinned_rows(&state, &expanded, Some(&fast)).unwrap();
+        assert_ne!(line_key, folded_key, "opening the line changes its key");
         assert!(folded.contains("system prompt · primary (last run) · next: fast (2 lines)"));
         assert!(folded.contains("tools · 2 available (last request)"));
         assert!(!folded.contains("data-system-prompt") && !folded.contains("data-model-tools"));
-        // Folded, both share one line.
-        assert_eq!(folded.matches("min-w-0 max-w-full").count(), 2);
+        assert_eq!(folded.matches("data-pinned=").count(), 2);
         let (_, same) = pinned_rows(&state, &expanded, Some(&primary)).unwrap();
         assert!(!same.contains("next:"));
         expanded.toggle(SYSTEM_PROMPT_KEY);
@@ -4576,6 +4854,35 @@ mod tests {
         );
         assert!(linked.contains(">[see full prompt]</button>"), "{linked}");
         assert!(linked.contains("data-tool-group=\"shell\""), "{linked}");
+        // The first run's memory, before the user's first message, joins
+        // them; a later one stays in the transcript.
+        let memory = |id, seq| TranscriptItem::ModelInput {
+            id,
+            version: 0,
+            seq,
+            kind: cookie_agent_client_state::model_input::ModelInputKind::Memory,
+            header: "memory · 2 lines".into(),
+            text: "# Memory".into(),
+        };
+        state.transcript.push(memory(1, 3));
+        assert_eq!(
+            super::opening_memory(&state).map(TranscriptItem::id),
+            Some(1)
+        );
+        let (_, with_memory) = pinned_rows(&state, &expanded, None).unwrap();
+        assert!(
+            with_memory.contains("data-pinned=\"model-input:3\""),
+            "{with_memory}"
+        );
+        let mut later = SessionState::default();
+        later.transcript.push(TranscriptItem::User {
+            id: 2,
+            version: 0,
+            markdown: Default::default(),
+            seq: 4,
+        });
+        later.transcript.push(memory(3, 5));
+        assert!(super::opening_memory(&later).is_none());
     }
 
     /// A session whose one reply has a folded thinking block, a finished

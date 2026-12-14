@@ -19,6 +19,9 @@ pub struct Controls {
     pub open: Option<ProducerMessageId>,
     /// Dismisses it (`session.queue.dismiss`): the restart notice only.
     pub dismiss: Option<ProducerMessageId>,
+    /// Send now: takes a queued message of the user's back and sends it
+    /// again as a steer, which goes in at the running run's next step.
+    pub send_now: Option<u64>,
 }
 
 /// What `row` offers: the user's messages are taken back, every other
@@ -34,6 +37,7 @@ pub fn controls(row: &QueueRow) -> Controls {
         take_back,
         open,
         dismiss: row.dismiss.then_some(row.item.message).flatten(),
+        send_now: take_back.filter(|_| row.item.mode == InputDelivery::Queue),
     }
 }
 
@@ -178,6 +182,7 @@ mod tests {
                     take_back: None,
                     open: notice.message,
                     dismiss: notice.message,
+                    send_now: None,
                 },
                 Controls {
                     take_back: Some(3),
@@ -193,6 +198,7 @@ mod tests {
                 },
                 Controls {
                     take_back: Some(8),
+                    send_now: Some(8),
                     ..Controls::default()
                 },
             ]

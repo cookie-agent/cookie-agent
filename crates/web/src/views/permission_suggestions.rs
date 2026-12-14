@@ -1,5 +1,7 @@
-//! Permission presets only offer a rule. The approval card sends an edited
-//! rule with its approve-once answer; the permissions sheet edits the offers.
+//! Permission presets only offer a rule. The approval card offers it as one
+//! of its answers, "Always allow `<pattern>` in this session", which sends
+//! the rule (edited behind its pencil) with an approve-once answer; the
+//! permissions sheet edits the offers.
 
 use cookie_agent_client_state::{
     ApprovalState,
@@ -11,8 +13,11 @@ use cookie_agent_protocol::{
 };
 use leptos::prelude::*;
 
-use super::{BUTTON, ICON_BUTTON, NOTE, PRIMARY, depth::FIELD, empty_state, loading};
-use crate::{icons::Glyph, workspace::Workspace};
+use super::{BUTTON, ICON_BUTTON, INLINE_CODE, NOTE, PRIMARY, depth::FIELD, empty_state, loading};
+use crate::{
+    icons::Glyph,
+    workspace::{ApprovalAnswer, Workspace},
+};
 
 fn resource_pattern(pattern: &str) -> Result<WildcardPattern, String> {
     if pattern.trim().is_empty() {
@@ -46,11 +51,15 @@ fn action_fits_approval_scope(action: &PermissionAction, runtime: Option<&Runtim
     action.takes_runtime_selector() == runtime.is_some()
 }
 
+/// The approval card's suggested session rule: its answer button, which
+/// approves the call and saves the rule, and the rule's editor behind the
+/// button's pencil. `answer` is the card's answer on its way, if any.
 pub(super) fn approval_rule(
     workspace: Workspace,
     approval: &ApprovalState,
     place: &'static str,
-) -> Option<impl IntoView + use<>> {
+    answer: Memo<Option<ApprovalAnswer>>,
+) -> Option<(AnyView, AnyView)> {
     // ACP replies must use the agent's own options. Guests cannot save rules.
     if !approval.agent_options.is_empty() || workspace.is_guest() {
         return None;
@@ -59,6 +68,7 @@ pub(super) fn approval_rule(
     let action = RwSignal::new(first.action.to_string());
     let pattern = RwSignal::new(first.resource.to_string());
     let runtime = StoredValue::new(first.runtime.clone());
+    let editing = RwSignal::new(false);
     let alternatives = approval
         .constraints
         .suggested_session_rules
@@ -91,6 +101,7 @@ pub(super) fn approval_rule(
     let action_list = format!("{place}-{}-suggested-actions", approval.approval_id);
     let resource_list = format!("{place}-{}-suggested-resources", approval.approval_id);
     let help = format!("{place}-{}-session-rule-help", approval.approval_id);
+    let editor_id = format!("{place}-{}-session-rule", approval.approval_id);
     let session_id = approval.session_id;
     let can_save = move || {
         workspace.configurable()
@@ -98,7 +109,6 @@ pub(super) fn approval_rule(
                 .read_only
                 .with(|sessions| sessions.contains(&session_id))
     };
-    let session = session_id.to_string();
     let approval = StoredValue::new(approval.clone());
     let read_rule = move || {
         let runtime = runtime.get_value();
@@ -125,67 +135,136 @@ pub(super) fn approval_rule(
             approval.with_value(|approval| String::from(approval_rule_hint(approval, &rule)))
         }
     });
-    Some(view! {
-        <section class="flex flex-col gap-2 rounded-xl border border-line bg-sunken p-3" class:hidden=move || !can_save() data-suggested-session-rules>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="flex items-center gap-2 text-sm font-semibold">
-                    <span class="text-accent"><Glyph icon=icondata::LuSparkles /></span>
-                    "Suggested session rules"
-                </h3>
-                <span class="rounded-full bg-raised px-2 py-0.5 text-xs text-muted">"This session only"</span>
-            </div>
-            <p class=format!("{NOTE} wrap-anywhere")>
-                "Use the suggestion or edit the rule. "
-                <strong>"Machine: "</strong>
-                <span data-suggested-rule-machine>
-                    {move || runtime.with_value(|runtime| runtime.as_ref().map_or_else(
-                        || "None (daemon)".into(),
-                        |runtime| machine_scope(workspace, runtime),
-                    ))}
-                </span>
-                " · " <strong>"Session: "</strong> <span class="font-mono" data-suggested-rule-session>{session}</span>
-            </p>
-            <form class="flex flex-col gap-2" on:submit=move |event| {
+    let busy = move || answer.with(|answer| answer.as_ref().is_some_and(|a| a.failed.is_none()));
+    let sending = move || {
+        answer.with(|answer| {
+            answer
+                .as_ref()
+                .is_some_and(|a| a.failed.is_none() && a.button == "approve_rule")
+        })
+    };
+    let submit = move || {
+        if can_save()
+            && let Ok(rule) = rule.get_untracked()
+        {
+            workspace.respond(
+                approval.get_value(),
+                ApprovalUserDecision::ApproveOnce,
+                None,
+                None,
+                Some(rule),
+                "approve_rule",
+            );
+        }
+    };
+    let title = move || {
+        format!(
+            "Approve this call and allow {} {} for the rest of this session",
+            action.get(),
+            pattern.get()
+        )
+    };
+    let button = view! {
+        <span class="inline-flex min-w-0 max-w-full rounded-lg bg-raised shadow-[0_0_0_1px_var(--color-line-2),0_1px_2px_rgb(0_0_0/0.04)]" class:hidden=move || !can_save() data-suggested-session-rules>
+            <button
+                type="button"
+                class="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-l-lg px-3 text-left text-[0.8125rem] font-medium text-fg transition-colors hover:bg-sunken active:bg-press disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent lg:min-h-9"
+                data-decision="approve_rule"
+                title=title
+                disabled=move || busy() || !can_save() || rule.with(Result::is_err)
+                on:click=move |_| submit()
+            >
+                {move || if sending() {
+                    view! { <span class="inline-flex shrink-0 animate-spin"><Glyph icon=icondata::LuLoaderCircle /></span> }.into_any()
+                } else {
+                    view! { <span class="inline-flex shrink-0"><Glyph icon=icondata::LuShieldCheck /></span> }.into_any()
+                }}
+                {move || if sending() {
+                    view! { <span>"Approving…"</span> }.into_any()
+                } else {
+                    view! {
+                        <span class="min-w-0">
+                            "Always allow "
+                            <code class=format!("{INLINE_CODE} break-all") data-rule-pattern>{move || pattern.get()}</code>
+                            " in this session"
+                        </span>
+                    }.into_any()
+                }}
+            </button>
+            <button
+                type="button"
+                class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-r-lg border-l border-line-2 text-muted transition-colors hover:bg-sunken hover:text-fg active:bg-press aria-expanded:bg-accent-soft aria-expanded:text-accent disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-9 lg:min-w-9"
+                aria-label="Edit the rule"
+                title="Edit the rule"
+                aria-expanded=move || editing.get().to_string()
+                aria-controls=editor_id.clone()
+                data-edit-rule
+                disabled=busy
+                on:click=move |_| editing.update(|open| *open = !*open)
+            >
+                <Glyph icon=icondata::LuPencil />
+            </button>
+        </span>
+    }
+    .into_any();
+    let machine = move || {
+        runtime.with_value(|runtime| {
+            runtime
+                .as_ref()
+                .map(|runtime| format!(" on {}", machine_scope(workspace, runtime)))
+        })
+    };
+    let editor = view! {
+        <form
+            id=editor_id
+            class="flex flex-col gap-2 border-t border-line pt-3"
+            class:hidden=move || !editing.get() || !can_save()
+            data-rule-editor
+            on:submit=move |event| {
                 event.prevent_default();
-                if can_save() && let Ok(rule) = rule.get_untracked() {
-                    workspace.respond(approval.get_value(), ApprovalUserDecision::ApproveOnce, None, None, Some(rule));
-                }
-            }>
-                <div class="flex flex-wrap items-end gap-2">
-                    <label class="flex min-w-0 flex-1 basis-28 flex-col gap-1 text-xs font-semibold">
-                        "Action"
-                        <input
-                            class=format!("{FIELD} w-full min-w-0 font-normal") type="text"
-                            list=action_list.clone() required autocomplete="off" autocapitalize="off" spellcheck="false"
-                            prop:value=move || action.get() on:input=move |event| action.set(event_target_value(&event))
-                        />
-                    </label>
-                    <datalist id=action_list>
-                        {actions.into_iter().map(|action| view! { <option value=action.to_string()></option> }).collect_view()}
-                    </datalist>
-                    <label class="flex min-w-0 flex-[2] basis-44 flex-col gap-1 text-xs font-semibold">
-                        "Resource pattern"
-                        <input
-                            class=format!("{FIELD} w-full min-w-0 font-normal") type="text"
-                            list=resource_list.clone() required autocomplete="off" autocapitalize="off" spellcheck="false"
-                            aria-describedby=help.clone()
-                            prop:value=move || pattern.get() on:input=move |event| pattern.set(event_target_value(&event))
-                        />
-                    </label>
-                    <datalist id=resource_list>
-                        {patterns.into_iter().map(|pattern| view! { <option value=pattern></option> }).collect_view()}
-                    </datalist>
-                    <button type="submit" class=PRIMARY disabled=move || !can_save() || rule.with(Result::is_err)>
-                        "Approve & save rule"
-                    </button>
-                </div>
-                <p id=help class=format!("flex items-start gap-1.5 {NOTE}") aria-live="polite">
-                    <Glyph icon=icondata::LuInfo />
+                submit();
+            }
+        >
+            <div class="flex flex-wrap items-end gap-2">
+                <label class="flex min-w-0 flex-1 basis-28 flex-col gap-1 text-xs font-semibold">
+                    "Action"
+                    <input
+                        class=format!("{FIELD} w-full min-w-0 font-normal") type="text"
+                        list=action_list.clone() required autocomplete="off" autocapitalize="off" spellcheck="false"
+                        disabled=busy
+                        prop:value=move || action.get() on:input=move |event| action.set(event_target_value(&event))
+                    />
+                </label>
+                <datalist id=action_list>
+                    {actions.into_iter().map(|action| view! { <option value=action.to_string()></option> }).collect_view()}
+                </datalist>
+                <label class="flex min-w-0 flex-[2] basis-44 flex-col gap-1 text-xs font-semibold">
+                    "Pattern"
+                    <input
+                        class=format!("{FIELD} w-full min-w-0 font-mono font-normal") type="text"
+                        list=resource_list.clone() required autocomplete="off" autocapitalize="off" spellcheck="false"
+                        aria-describedby=help.clone()
+                        disabled=busy
+                        prop:value=move || pattern.get() on:input=move |event| pattern.set(event_target_value(&event))
+                    />
+                </label>
+                <datalist id=resource_list>
+                    {patterns.into_iter().map(|pattern| view! { <option value=pattern></option> }).collect_view()}
+                </datalist>
+            </div>
+            <p id=help class=format!("flex items-start gap-1.5 {NOTE}") aria-live="polite">
+                <span class="inline-flex h-4 shrink-0 items-center"><Glyph icon=icondata::LuInfo /></span>
+                <span>
                     {move || hint.get()}
-                </p>
-            </form>
-        </section>
-    })
+                    " Saved for this session"
+                    <span data-suggested-rule-machine>{machine}</span>
+                    "; the button above approves and saves it."
+                </span>
+            </p>
+        </form>
+    }
+    .into_any();
+    Some((button, editor))
 }
 
 fn approval_rule_hint(approval: &ApprovalState, rule: &PermissionRuleKey) -> &'static str {
@@ -201,13 +280,13 @@ fn approval_rule_hint(approval: &ApprovalState, rule: &PermissionRuleKey) -> &'s
             .clone()
             .any(|resource| matches_resource(pattern, resource))
     {
-        "Approves this call and saves the rule for future matching requests."
+        "Matches this call."
     } else if pattern.contains(WildcardPattern::WORKSPACE_DIR_EXPRESSION) && resources.count() > 0 {
         // The approval carries resource labels, not the runtime's path
         // context for expanding workspace expressions at preparation.
-        "The current call is approved once. The rule shown is saved for future matching requests."
+        "The rule may match this call once its workspace is known; this call is approved once."
     } else {
-        "This rule doesn’t match the pending call. The current call is approved once; only the rule shown is saved."
+        "This rule doesn’t match the pending call: it is approved once, and only the rule shown is saved."
     }
 }
 
@@ -294,7 +373,7 @@ pub(super) fn sheet(workspace: Workspace) -> impl IntoView {
             </Show>
             <p class=format!("flex items-start gap-2 rounded-lg border border-line bg-sunken p-3 {NOTE}")>
                 <Glyph icon=icondata::LuInfo />
-                <span>"Suggestions don’t grant access. On a matching approval, a rule takes effect only if you choose Approve & save rule."</span>
+                <span>"Suggestions don’t grant access. On a matching approval, a rule takes effect only if you choose its Always allow answer."</span>
             </p>
         </div>
     }

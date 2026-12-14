@@ -35,6 +35,9 @@ pub enum ComposerAction {
     Type,
 }
 
+/// How soon after a first Escape a second one stops the run, in ms.
+pub const ESCAPE_AGAIN_MS: f64 = 2000.0;
+
 /// The `keyCode` browsers give a key press an input method (IME) takes.
 const IME_KEY_CODE: u32 = 229;
 

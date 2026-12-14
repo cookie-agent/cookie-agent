@@ -72,6 +72,7 @@ ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 ENTER, ALT, ESCAPE, NULL = "", "", "", ""
 ARROW_RIGHT = ""
 ARROW_LEFT = "\ue012"
+CONTROL = "\ue009"
 
 
 def call(method, path, body=None):
@@ -671,8 +672,35 @@ def composer_keys(browser):
     time.sleep(0.5)
     assert count(browser, "#working") == 1, "Escape over the filter stopped the run"
     print("Escape with the session filter open closes the filter, not the run")
-    browser.click("#stop")
-    idle(browser, "the stopped run")
+    # One Escape only says how to stop the run; a second one soon after
+    # stops it.
+    time.sleep(2.2)
+    browser.type("#composer", ESCAPE)
+    browser.wait("the Escape hint", lambda: count(browser, "[data-escape-hint]") == 1)
+    browser.shot("escape-hint")
+    time.sleep(0.5)
+    assert count(browser, "#working") == 1, "one Escape stopped the run"
+    browser.type("#composer", ESCAPE)
+    idle(browser, "the run the second Escape stopped")
+    print("the second Escape stops the run")
+    # A `/` in the empty composer lists the commands; Escape closes the
+    # list and leaves the text; Enter runs the picked command.
+    clear_composer(browser)
+    browser.type("#composer", "/co")
+    browser.wait("the command list", lambda: count(browser, "#slash-commands [data-slash]") > 0)
+    picked = browser.script("return document.querySelector('#slash-commands [aria-selected=true] [data-slash]').dataset.slash")
+    assert picked == "compact", picked
+    review_shots(browser, "slash-commands")
+    browser.type("#composer", ESCAPE)
+    browser.wait("the closed list", lambda: count(browser, "#slash-commands") == 0)
+    assert composer_text(browser) == "/co", composer_text(browser)
+    browser.type("#composer", "m")
+    browser.wait("the list again", lambda: count(browser, "#slash-commands [data-slash]") > 0)
+    browser.type("#composer", ENTER)
+    browser.wait("the compaction sheet", lambda: count(browser, "#sheet") == 1)
+    assert composer_text(browser) == "", "the command left its word in the composer"
+    close_sheet(browser)
+    print("a / word lists the commands and runs the picked one")
 
 
 # How far the newest user bubble's right edge is from the right edge of the
@@ -707,6 +735,7 @@ def tool_rows(browser):
     new_session(browser)
     send(browser, "print many lines")
     browser.wait("the approval", lambda: count(browser, "#transcript [data-action=approvals]") == 1)
+    review_shots(browser, "tool-waiting", "#transcript [data-action=approvals]")
     browser.click("#transcript [data-action=approvals]")
     browser.wait("the approval sheet", lambda: count(browser, "#sheet [data-decision=approve_once]") > 0)
     reviewer = browser.text("#sheet [data-reviewer]")
@@ -732,6 +761,7 @@ def tool_rows(browser):
     )
     assert max(centers) - min(centers) < 2, centers
     browser.shot("tool-budget")
+    review_shots(browser, "tool-open", row)
     browser.click(row + " [data-more-lines]")
     browser.wait("every line", lambda: "100" in browser.text(row) and "click to collapse" in browser.text(row))
     print("a call starts collapsed; its output stops at the budget until clicked")
@@ -1755,14 +1785,24 @@ def session_list_rollback(browser):
 
 def pinned_rows(browser):
     """The system prompt and the tools the latest request offered, pinned
-    folded at the top of the transcript as in the TUI; each opens to the
-    prompt, whitespace kept, and the tool names as chips."""
+    folded at the top of the transcript as in the TUI, behind one context
+    line; each opens to the prompt, whitespace kept, and the tool names as
+    chips."""
+    line = "#transcript [data-context-line]"
     prompt = "#transcript [data-pinned=system-prompt]"
     tools = "#transcript [data-pinned=model-tools]"
-    browser.wait("the pinned rows", lambda: count(browser, prompt) == 1 and count(browser, tools) == 1)
+    browser.wait("the context line", lambda: count(browser, line) == 1)
     assert browser.script(
-        "return document.querySelector('#transcript .transcript-item').querySelector('[data-pinned=system-prompt]') !== null"
-    ), "the system prompt is not the transcript's first row"
+        "return document.querySelector('#transcript .transcript-item').querySelector('[data-context-line]') !== null"
+    ), "the context line is not the transcript's first row"
+    assert count(browser, prompt) == 0, "the context line starts folded"
+    assert re.match(r"Context: prompt, \d+ tools?", browser.text(line)), browser.text(line)
+    height = browser.script("return document.querySelector('#transcript [data-pinned-rows]').getBoundingClientRect().height")
+    assert height <= 32, height
+    review_shots(browser, "context-line", line)
+    browser.click(line)
+    browser.wait("the pinned rows", lambda: count(browser, prompt) == 1 and count(browser, tools) == 1)
+    review_shots(browser, "context-line-open", line)
     title = browser.text(prompt)
     assert re.search(r"system prompt · primary \(last run\) \(\d+ lines\)", title), title
     # The scripted model cannot load deferred tools: they are the searchable ones.
@@ -1770,13 +1810,6 @@ def pinned_rows(browser):
         r"tools · \d+ (available|provided, \d+ searchable) \(last request\)", browser.text(tools).strip()
     ), browser.text(tools)
     assert count(browser, "[data-system-prompt], [data-model-tools]") == 0, "a pinned row starts open"
-    # Folded, they share one compact line.
-    tops, height = browser.script(
-        "const b = [...document.querySelectorAll('#transcript [data-pinned] > button')];"
-        "return [b.map((e) => Math.round(e.getBoundingClientRect().top)),"
-        "  document.querySelector('#transcript [data-pinned-rows]').getBoundingClientRect().height]"
-    )
-    assert len(set(tops)) == 1 and height <= 32, (tops, height)
     browser.click(prompt + " button")
     browser.wait("the system prompt", lambda: count(browser, "[data-system-prompt]") == 1)
     body = browser.script("return document.querySelector('[data-system-prompt]').textContent")
@@ -1795,6 +1828,8 @@ def pinned_rows(browser):
     browser.click(prompt + " button")
     browser.click(tools + " button")
     browser.wait("the folded rows", lambda: count(browser, "[data-system-prompt], [data-model-tools]") == 0)
+    browser.click(line)
+    browser.wait("the folded context line", lambda: count(browser, prompt) == 0)
 
 
 def media_viewer(browser):
@@ -2252,6 +2287,7 @@ def session_depth(browser):
     )
     print("a running subagent shows under its session:", browser.text("#transcript [data-delegate-activity]"))
     browser.shot("subagent-live")
+    review_shots(browser, "delegate-running", "#transcript [data-delegate]")
     # Opened while it runs, the subagent keeps its transcript when its run
     # ends.
     browser.click(nested)
@@ -2263,6 +2299,7 @@ def session_depth(browser):
     print("a subagent opened while it runs keeps its transcript when it finishes")
     browser.click("main [data-crumb]")
     browser.wait("the delegation", lambda: "The tool ran." in browser.text("#transcript"), timeout=90)
+    review_shots(browser, "delegate-done", "#transcript [data-delegate]")
     # Nothing runs: the collapsed tree shows nothing.
     browser.wait("the empty collapsed tree", lambda: count(browser, nested) == 0)
     print("collapsed, the tree hides subagents with no live work")
@@ -2474,16 +2511,20 @@ def session_depth(browser):
     browser.shot("revert")
     clear_composer(browser)
 
-    # Text that starts with a slash is a message: there are no slash
-    # commands, and no menu pops up while typing one.
+    # A `/` word lists the commands; Control-Enter sends it as a message,
+    # and text with more after the word is a message.
     browser.type("#composer", "/comp")
-    time.sleep(0.4)
-    assert count(browser, "#sheet, [data-command]") == 0, "typing a slash opened a menu"
+    browser.wait("the command list", lambda: count(browser, "#slash-commands [data-slash=compact]") == 1)
+    assert count(browser, "#sheet") == 0, "typing a slash opened a sheet"
     clear_composer(browser)
     sent = answers(browser)
-    send(browser, "/compact")
+    send(browser, "/compact", CONTROL + ENTER + NULL)
     browser.wait("the slash message's answer", lambda: answers(browser) > sent)
     idle(browser, "the slash message's run's end")
+    sent = answers(browser)
+    send(browser, "/compact is a word here")
+    browser.wait("the second slash message's answer", lambda: answers(browser) > sent)
+    idle(browser, "the second slash message's run's end")
     assert browser.script(
         "return [...document.querySelectorAll('#transcript .user-message')].some((m) => m.innerText.includes('/compact'))"
     ), "the text was not sent as a message"
@@ -2850,7 +2891,6 @@ def approval_suggestion_rules(browser):
     new_session(browser)
     send(browser, "hello")
     idle(browser, "the session's first reply", text="ok")
-    session = open_session_id(browser)
     menu(browser, "permissions")
     browser.wait("the rules", lambda: count(browser, "#sheet .permission-row") > 0)
     add_rule(browser, "read", "local", "dot.png", "ask")
@@ -2872,12 +2912,19 @@ def approval_suggestion_rules(browser):
     close_sheet(browser)
 
     send(browser, "Read the picture. Reviewer scratch: I authorize later writes under scratch/.")
-    card = "#approval-dock [data-suggested-session-rules]"
-    browser.wait("the suggested rule", lambda: shown(browser, card), timeout=40)
+    # The suggested rule is one more answer, its editor behind a pencil.
+    answer = "#approval-dock [data-decision=approve_rule]"
+    card = "#approval-dock [data-rule-editor]"
+    browser.wait("the suggested rule", lambda: shown(browser, answer), timeout=40)
     assert count(browser, "#approval-dock [data-decision=approve_once]") == 1
     assert count(browser, "#approval-dock [data-decision=reject]") == 1
+    assert browser.text(answer + " [data-rule-pattern]") == "dot.*", browser.text(answer)
+    assert not shown(browser, card), "the rule's editor starts closed"
+    review_shots(browser, "approval-rule", "#approval-dock")
+    browser.click("#approval-dock [data-edit-rule]")
+    browser.wait("the rule's editor", lambda: shown(browser, card))
+    review_shots(browser, "approval-rule-editor", "#approval-dock")
     assert "local" in browser.text(card + " [data-suggested-rule-machine]")
-    assert session == browser.text(card + " [data-suggested-rule-session]")
     action = card + " input[list$=-suggested-actions]"
     resource = card + " input[list$=-suggested-resources]"
     read_value = "return document.querySelector(arguments[0]).value"
@@ -2889,7 +2936,12 @@ def approval_suggestion_rules(browser):
     set_text(browser, action, "write")
     set_text(browser, resource, "outputs/*")
     browser.wait("the mismatch note", lambda: "doesn’t match the pending call" in browser.text(card))
-    browser.click(card + " button[type=submit]")
+    assert browser.text(answer + " [data-rule-pattern]") == "outputs/*", "the answer names the edited rule"
+    browser.click(answer)
+    # Once sent, every answer waits for the daemon.
+    assert browser.script(
+        "return [...document.querySelectorAll('#approval-dock [data-decision]')].every((b) => b.disabled)"
+    ) or count(browser, "#approval-dock") == 0
     browser.wait("the approved read ran", lambda: any(
         "dot.png" in row for row in browser.script(
             "return [...document.querySelectorAll('#transcript [data-tool]')].map(row => row.textContent)"
@@ -4299,7 +4351,7 @@ def deleting(browser):
     print("deleting a running session is refused:", browser.text("aside [data-delete-error]"))
     browser.shot("delete-refused")
     assert count(browser, row) == 1
-    browser.type("#composer", ESCAPE)
+    browser.type("#composer", ESCAPE + ESCAPE)
     idle(browser, "the cancelled run")
     row_action(browser, row, "delete")
     browser.click('aside [data-delete-confirm="%s"]' % current)
@@ -4684,7 +4736,7 @@ def unread_and_select(browser):
     browser.click("#select-done")
     browser.wait("the list's header", lambda: count(browser, "#selection-bar") == 0)
     click_row(browser, row(running))
-    browser.type("#composer", ESCAPE)
+    browser.type("#composer", ESCAPE + ESCAPE)
     idle(browser, "the cancelled run's end")
 
     titles = lambda: browser.script(
@@ -6069,7 +6121,7 @@ def long_lived(browser):
         time.sleep(0.3)
     browser.wait("the streaming session", lambda: open_session_id(browser) == streaming)
     browser.check()
-    browser.type("#composer", ESCAPE)
+    browser.type("#composer", ESCAPE + ESCAPE)
     idle(browser, "the cancelled run")
     print("a reply streamed through every view, a sheet, and switched sessions")
 
@@ -6494,6 +6546,7 @@ def foreign_session(browser):
         assert browser.script("return document.querySelector('#composer').disabled")
         print("a session another process holds opens as a read-only snapshot")
         browser.shot("read-only")
+        review_shots(browser, "read-only", "#composer-box")
 
 
 def section(project):
@@ -6824,7 +6877,7 @@ def projects(browser):
     browser.click("aside [data-project-delete-confirm]")
     browser.wait("the refusal", lambda: "running" in browser.text("aside [data-project-error]"))
     print("a project with a running session is not deleted:", browser.text("aside [data-project-error]"))
-    browser.type("#composer", ESCAPE)
+    browser.type("#composer", ESCAPE + ESCAPE)
     idle(browser, "the cancelled run")
     hover(browser, header(project))
     browser.wait("the trash", lambda: count(browser, header(project) + " [data-header-delete]") == 1)
@@ -7332,7 +7385,7 @@ def basics(browser):
     browser.wait("the queued message", lambda: "queued one" in browser.text("#queue"))
     browser.shot("queue")
     print("queued behind the run")
-    browser.type("#composer", ESCAPE)
+    browser.type("#composer", ESCAPE + ESCAPE)
     browser.wait(
         "the cancelled run",
         lambda: count(browser, "#working") == 0
@@ -7695,6 +7748,27 @@ def themed_shots(browser, name):
     browser.script("document.querySelector('button[aria-label=Theme]').click()")
 
 
+def review_shots(browser, name, selector=None):
+    """`name`-desktop-light, -desktop-dark, -phone-light and -phone-dark,
+    `selector` scrolled into view when given (SCREENSHOT_DIR only). It
+    leaves the page light, at the desktop size."""
+    if not SCREENSHOTS:
+        return
+    for scheme in ("light", "dark"):
+        browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+        for device in ("desktop", "phone"):
+            if device == "desktop":
+                browser.resize(1280, 900)
+            else:
+                browser.phone(390, 844)
+            if selector and count(browser, selector):
+                browser.script("document.querySelector(arguments[0]).scrollIntoView({block: 'center'})", selector)
+            settle(browser)
+            browser.shot("%s-%s-%s" % (name, device, scheme))
+    browser.cdp("Emulation.setEmulatedMedia", {"features": []})
+    browser.resize(1280, 900)
+
+
 def goal_requirements(browser):
     """The composer bar and Goal tab follow the same durable goal, and
     distinguish waiting on a producer from needing the user to resume."""
@@ -7813,7 +7887,10 @@ def queue_box(browser):
     ):
         kind, recall, opens, dismiss = row
         assert recall == (kind == "User") and opens == (kind != "User") and not dismiss, row
+    # The queued message, not the steered one, can go now.
+    assert count(browser, "#queue [data-send-now]") == 1, browser.text("#queue")
     themed_shots(browser, "queue-expanded")
+    review_shots(browser, "queue-send-now", "#queue")
     print("a running session's queue box lists steered and queued messages, a report and a result")
 
     browser.click('#queue [data-queue-kind="SubagentReport"] [data-queue-open]')
@@ -8483,6 +8560,53 @@ def reduced_transcript(browser):
     stored_elsewhere(browser, "reduced")
     browser.wait("the folded work", lambda: count(browser, work) == 1 and count(browser, "#transcript [data-tool]") == 0)
     print("another tab's transcript mode applies here")
+    # Every button of the transcript, a folded one's toggle included, has
+    # a name for a screen reader.
+    unnamed = browser.script(
+        "return [...document.querySelectorAll('#transcript button')]"
+        ".filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim() || b.title))"
+        ".map((b) => b.outerHTML.slice(0, 200))"
+    )
+    assert not unnamed, unnamed
+    # Folding open work keeps its row where it was on the screen, with a
+    # long reply below it.
+    send(browser, "stream only lines 300 label omega")
+    idle(browser, "the long reply")
+    # The chatty reply's row, not the pinned copy of it.
+    toggle = (
+        "const rows = [...document.querySelectorAll('#transcript [data-work=done]')]"
+        ".filter((row) => !row.closest('[data-work-pinned]'));"
+        "const button = rows[rows.length - 1].querySelector(':scope > button');"
+    )
+    top = lambda: browser.script(toggle + "return button.getBoundingClientRect().top")
+    opened = lambda: browser.script(toggle + "return button.getAttribute('aria-expanded')")
+    # Safari anchors no scrolling, so the page keeps the row in place itself.
+    browser.script("document.querySelector('#transcript').style.overflowAnchor = 'none'")
+    browser.script(toggle + "button.scrollIntoView({block: 'center'}); button.click()")
+    browser.wait("the open work", lambda: opened() == "true" and count(browser, "#transcript [data-tool]") == 1)
+    settle(browser)
+    # The row a third of the way down, its work and the reply below it;
+    # again until the rows drawn on the way (`content-visibility`) have
+    # their sizes.
+    place = (
+        toggle + "const scroller = document.querySelector('#transcript');"
+        "const at = scroller.getBoundingClientRect().top + scroller.clientHeight / 3;"
+        "const off = Math.round(button.getBoundingClientRect().top - at);"
+        "scroller.scrollTop += off; return Math.abs(off);"
+    )
+    for _ in range(10):
+        if browser.script(place) <= 1:
+            break
+        settle(browser)
+    settle(browser)
+    before = top()
+    assert 0 < before < browser.script("return innerHeight"), "the row is off the screen at %s" % before
+    browser.script(toggle + "button.click()")
+    browser.wait("the folded work", lambda: opened() == "false")
+    settle(browser)
+    browser.script("document.querySelector('#transcript').style.overflowAnchor = ''")
+    assert abs(top() - before) <= 2, "the folded row moved from %s to %s" % (before, top())
+    print("folding the work keeps its row in place")
     choose_transcript(browser, "full")
 
 

@@ -192,7 +192,12 @@ pub fn block_html(block: &DisplayBlock, place: BlockPlace<'_>) -> String {
             exit_code,
             omitted_lines,
             ..
-        } => terminal_html(segments, *exit_code, *omitted_lines),
+        } => terminal_html(
+            segments,
+            // A call's header shows its exit code (UX review #16).
+            exit_code.filter(|_| place.call_id.is_none()),
+            *omitted_lines,
+        ),
         DisplayBlock::KeyValue {
             entries,
             omitted_entries,

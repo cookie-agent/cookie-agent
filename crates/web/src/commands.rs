@@ -1,7 +1,8 @@
-//! The session's commands, as the title bar's ⋮ menu lists them. The web
-//! composer has no slash commands: text that starts with `/` is a message
-//! like any other, and every command is a menu entry with a readable name,
-//! an icon, and a line saying what it does. Commands with somewhere else to
+//! The session's commands, as the title bar's ⋮ menu lists them, each a
+//! menu entry with a readable name, an icon, and a line saying what it
+//! does. A `/` typed into an empty composer lists them too (UX review #25),
+//! by their ids, with the model picker; Ctrl+Enter still sends the text as
+//! a message. Commands with somewhere else to
 //! live are not here: the bottom bar picks the agent, the model, and the
 //! permission mode, the composer attaches and stops, the sessions list
 //! starts and opens sessions, and the rail opens the daemon-wide views.
@@ -240,9 +241,115 @@ pub fn entry(command: Command) -> &'static MenuEntry {
         .expect("every command is in the menu")
 }
 
+/// What a `/` command of the composer does: a command of the ⋮ menu, or
+/// opening the model picker.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Slash {
+    Command(Command),
+    Model,
+}
+
+/// A `/` command as the composer's popover lists it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SlashEntry {
+    pub slash: Slash,
+    /// What follows the `/`.
+    pub name: &'static str,
+    pub label: &'static str,
+    pub icon: Icon,
+}
+
+/// The `/` commands the popover leads with, in this order; the menu's
+/// others follow in its order.
+const SLASH_FIRST: [&str; 4] = ["compact", "goal", "model", "rename"];
+
+/// What the composer's text asks the popover for: the text after a leading
+/// `/`, while it is one word; `None` for any other text.
+#[must_use]
+pub fn slash_query(text: &str) -> Option<&str> {
+    let query = text.strip_prefix('/')?;
+    (!query.contains(char::is_whitespace)).then_some(query)
+}
+
+/// The `/` commands for `query`, those whose name starts with it first,
+/// then those whose name or label holds it. `offered` says which of the
+/// menu's commands the session offers.
+#[must_use]
+pub fn slash_entries(query: &str, offered: impl Fn(&MenuEntry) -> bool) -> Vec<SlashEntry> {
+    let model = SlashEntry {
+        slash: Slash::Model,
+        name: "model",
+        label: "Pick the model",
+        icon: icondata::LuSparkles,
+    };
+    let mut all: Vec<SlashEntry> = MENU
+        .iter()
+        .filter(|entry| offered(entry))
+        .map(|entry| SlashEntry {
+            slash: Slash::Command(entry.command),
+            name: entry.id,
+            label: entry.label,
+            icon: entry.icon,
+        })
+        .chain([model])
+        .collect();
+    all.sort_by_key(|entry| {
+        SLASH_FIRST
+            .iter()
+            .position(|first| *first == entry.name)
+            .unwrap_or(SLASH_FIRST.len())
+    });
+    let query = query.to_lowercase();
+    let (mut starts, holds): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .filter(|entry| {
+            entry.name.contains(query.as_str()) || entry.label.to_lowercase().contains(&query)
+        })
+        .partition(|entry| entry.name.starts_with(query.as_str()));
+    starts.extend(holds);
+    starts
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Command, Keeps, MENU, entry, offered, offered_to_guest};
+    use super::{
+        Command, Keeps, MENU, Slash, entry, offered, offered_to_guest, slash_entries, slash_query,
+    };
+
+    #[test]
+    fn a_slash_word_asks_for_commands_and_anything_else_is_a_message() {
+        assert_eq!(slash_query("/"), Some(""));
+        assert_eq!(slash_query("/co"), Some("co"));
+        assert_eq!(slash_query("/compact now"), None);
+        assert_eq!(slash_query("/co\n"), None);
+        assert_eq!(slash_query("hello /co"), None);
+        assert_eq!(slash_query(""), None);
+    }
+
+    #[test]
+    fn slash_commands_match_by_name_first_and_skip_what_is_not_offered() {
+        let names = |query: &str, offered: &dyn Fn(&super::MenuEntry) -> bool| {
+            slash_entries(query, offered)
+                .into_iter()
+                .map(|entry| entry.name)
+                .collect::<Vec<_>>()
+        };
+        let all = |_: &super::MenuEntry| true;
+        assert_eq!(names("", &all)[..4], ["compact", "goal", "model", "rename"]);
+        assert_eq!(names("", &all).len(), MENU.len() + 1);
+        // `co` starts `compact` and `copy-id`, and is in `Share
+        // conversation`; `prompt` is in `Schedule a prompt`.
+        assert_eq!(names("co", &all), ["compact", "copy-id", "share"]);
+        assert_eq!(names("prompt", &all), ["schedule"]);
+        assert_eq!(
+            slash_entries("mod", all)[0].slash,
+            Slash::Model,
+            "the model picker is a command too"
+        );
+        assert!(names("zzz", &all).is_empty());
+        let no_rename = |entry: &super::MenuEntry| entry.command != Command::Rename;
+        assert!(!names("", &no_rename).contains(&"rename"));
+    }
 
     #[test]
     fn a_guest_acts_and_reads_but_does_not_set_the_session_up() {

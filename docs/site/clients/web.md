@@ -375,7 +375,9 @@ buttons.
     date; the agents and machines narrow them too. A dot on the button
     says the filter differs from its default; **Reset** goes back to it.
   - **Owned elsewhere.** A session another cookie process owns opens as a
-    read-only snapshot.
+    read-only snapshot. Its composer says why it can't take a message and
+    offers **Fork to continue**, which forks the whole conversation into a
+    session of your own.
   - **Renaming.** Click the title in the title bar, or choose ⋮ ›
     **Rename**, and the title becomes a field holding it: **Enter** saves
     and **Escape** (or clicking elsewhere) keeps the old title. In the
@@ -585,8 +587,8 @@ buttons.
     block while a page reads, and also reads a page on a click. Find in page
     only reaches what has loaded, so scroll further up to search older
     messages.
-  - **Pinned at the top**, folded side by side on one line, as in the
-    TUI: the system prompt of the session's last run (`system prompt ·
+  - **Pinned at the top**, behind one muted line, **Context: prompt, N
+    tools, memory**, which opens to them: the system prompt of the session's last run (`system prompt ·
     primary (last run) (42 lines)`; before its first run, the one it was
     created with; for an ACP agent, what cookie gave its session, as
     `appended system prompt · claude` or `system prompt (sent as user
@@ -594,7 +596,8 @@ buttons.
     `· next: <agent>` when the bottom bar's agent differs, and the tools
     the last model request offered (`tools · 12 available (last
     request)`, or `tools · 12 provided, 40 searchable (last request)` when
-    it [deferred](../reference/tools.md#deferred-tools) some). Click one to
+    it [deferred](../reference/tools.md#deferred-tools) some), and the
+    memory snapshot the first run read. Click one to
     open it: the prompt in monospace with its line breaks and indentation,
     up to 256 lines or 32 KiB, and the tool names as chips, up to 8 KiB of
     names, the provided and searchable ones under their own headings. The
@@ -702,13 +705,15 @@ buttons.
     the title quotes), then its output. Output past 64 lines is followed,
     right after its last line, by "… N more lines (click to expand)",
     which shows up to 1024; then come the block's own notes, such as the
-    lines its tool left out and the exit code. The page remembers which
+    lines its tool left out (a command's exit code is on its header). The page remembers which
     calls you opened in each session until you reload it.
   - **A delegate call** names the subagent it started with its handle and
     an **open** link; while the subagent runs, the row says whether it is
-    thinking, running a tool, or waiting for an approval. It also shows
-    when the subagent is between turns waiting on background work, even
-    after the delegate call returns.
+    thinking, running a tool, or waiting for an approval, with the call it
+    runs now and how many it made. It also shows when the subagent is
+    between turns waiting on background work, even after the delegate call
+    returns. Done and folded, the row quotes the first lines of its
+    report.
   - **Output blocks** each have their own view: code highlighted by the
     bundled highlight.js, diffs with the file's line numbers, terminal
     output with its colours, tables, JSON, links, session links, and media
@@ -784,19 +789,23 @@ buttons.
   |---|---|---|
   | idle | empty | **Send**, disabled |
   | idle | has text or files | **Send** starts a run |
-  | running or compacting | empty | **Stop** cancels it, as Escape does |
+  | running or compacting | empty | **Stop** cancels it, as Escape twice does |
   | running | has text or files | **Queue** and **Steer** |
   | [held](../sessions/held.md) | either | **Resume**, which sends the text too |
 
-  Text that starts with `/` is sent like any other message: the page has
-  no slash commands (the ⋮ menu has them). Each button's tooltip names
-  its key. The keys work like the TUI's:
+  A `/` word in the composer lists the commands that start with it or
+  hold it (the ⋮ menu's, and `/model`): **Up** and **Down** pick one,
+  **Enter** or **Tab** runs it, **Escape** closes the list, and
+  **Ctrl+Enter** sends the text as a message after all. Text with more
+  after the word is a message. Each button's tooltip names its key. The
+  keys work like the TUI's:
   - **Enter** sends, steering a running run.
   - **Alt+Enter** queues the message behind the run.
   - **Shift+Enter or Ctrl+J** inserts a newline.
-  - **Escape** cancels the run, or a compaction in progress. Cancelling
-    stops the run's tool calls at once (see [Cancelling a
-    run](../reference/tools.md#cancelling-a-run)).
+  - **Escape** twice cancels the run, or a compaction in progress: the
+    first one only says to press it again, so a stray Escape stops
+    nothing. Cancelling stops the run's tool calls at once (see
+    [Cancelling a run](../reference/tools.md#cancelling-a-run)).
   - **Up** in an empty composer takes back your newest pending or queued
     message.
 
@@ -830,7 +839,8 @@ buttons.
   run's next step), and its text.
   - A message of yours, or another client's, has **Edit**, which takes it
     back into your composer (a daemon before client protocol 1.31.0 lets
-    only the client that sent it).
+    only the client that sent it). A queued one also has **Send now**,
+    which takes it back and steers it in at the run's next step.
   - Anything else opens whole in a sheet (click its text, or its
     **View**); it cannot be taken back.
   - Only the restart notice has a **×**, which dismisses it: the next run
@@ -905,10 +915,13 @@ buttons.
   off the list without stopping it.
 - **Permission suggestions.** Open **Permissions › Suggestions** to set
   which broader rules to offer on matching approvals. Suggestions do not grant
-  access. The approval card prefills **Action** and **Resource pattern**. Pick
-  a suggested value or type your own, then **Approve & save rule** to approve
-  that call and add the shown rule for the session and machine. **Approve
-  once** does not save a rule. In **Permissions › Rules**, one you accepted is
+  access. A suggestion is one more answer on the approval card, **Always
+  allow `<pattern>` in this session**, which approves the call and adds the
+  rule for the session and machine. Its pencil opens **Action** and
+  **Pattern** to pick a suggested value or type your own; the button follows
+  the edit. **Approve once** does not save a rule. Once you answer, the
+  card's buttons wait for the daemon to confirm; an answer that doesn't
+  arrive says so, with **Retry**. In **Permissions › Rules**, one you accepted is
   marked **You**; one the reviewer created directly is marked **Approval
   agent**, with its reason. Either can be removed there.
 - **Dictation.** When the daemon has [voice input](../engine/speech.md)
