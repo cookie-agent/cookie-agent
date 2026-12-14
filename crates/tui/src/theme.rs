@@ -149,7 +149,7 @@ const LIGHT: Palette = Palette {
     line_strong: swatch((0xA1, 0xA1, 0xAA), 248, Color::DarkGray),
     fg: swatch((0x18, 0x18, 0x1B), 234, Color::Black),
     fg2: swatch((0x52, 0x52, 0x5B), 240, Color::DarkGray),
-    muted: swatch((0x71, 0x71, 0x7A), 243, Color::DarkGray),
+    muted: swatch((0x6B, 0x6B, 0x74), 243, Color::DarkGray),
     quiet: swatch((0x52, 0x52, 0x5B), 240, Color::DarkGray),
     faint: swatch((0xA1, 0xA1, 0xAA), 248, Color::DarkGray),
     accent: swatch((0x5B, 0x5B, 0xD6), 62, Color::Blue),
