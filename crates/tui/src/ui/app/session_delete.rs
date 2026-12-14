@@ -302,7 +302,21 @@ impl App {
             SessionPickerAction::ShowOlder => self.session_window.has_older(),
             _ => true,
         });
-        let compact = self.ux.compact;
+        let shown = shown.collect::<Vec<_>>();
+        // The key labels when the compact profile draws, or when the full
+        // ones would not fit the row.
+        let full_width = shown
+            .iter()
+            .map(|action| {
+                UnicodeWidthStr::width(
+                    action
+                        .label(self.session_scope_all, &project, marks)
+                        .as_str(),
+                ) + 1
+            })
+            .sum::<usize>()
+            + UnicodeWidthStr::width("enter open · esc close");
+        let compact = self.ux.compact || full_width > usize::from(row.width);
         for action in shown {
             let label = if compact {
                 action.compact_label(self.session_scope_all, marks)

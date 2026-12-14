@@ -190,7 +190,7 @@ async fn ctrl_a_lists_every_directory_and_back() {
     let (mut app, _, _, recorded) = picker_app().await;
     app.cwd = Some("/workspace".into());
     assert!(
-        frame_rows(&mut app, 160, 30)
+        frame_rows(&mut app, 220, 30)
             .join("\n")
             .contains("Sessions — this directory")
     );
@@ -203,7 +203,7 @@ async fn ctrl_a_lists_every_directory_and_back() {
         Some(None),
         "no directory filter"
     );
-    let frame = frame_rows(&mut app, 160, 30).join("\n");
+    let frame = frame_rows(&mut app, 220, 30).join("\n");
     assert!(frame.contains("Sessions — all directories"), "{frame}");
     assert!(frame.contains("This directory (ctrl+a)"), "{frame}");
 
@@ -292,7 +292,8 @@ async fn an_unread_session_shows_a_dot_and_ctrl_k_marks_it_read() {
         .unread = true;
     app.note_sessions_changed();
     highlight(&mut app, other);
-    let frame = frame_rows(&mut app, 120, 30).join("\n");
+    // Wide enough for the full labels.
+    let frame = frame_rows(&mut app, 220, 30).join("\n");
     assert!(frame.contains("● other session"), "{frame}");
     assert!(!frame.contains("● viewed session"), "{frame}");
     assert!(frame.contains("Mark read (ctrl+k)"), "{frame}");
@@ -458,6 +459,9 @@ async fn a_narrow_picker_is_compact() {
     let wide_actions = app.hit_map.session_picker_actions.len();
     assert_eq!(headers(&mut app), 2, "{wide:#?}");
     assert!(wide_picker.width < 120);
+    // A row too narrow for the full labels takes the key labels, so every
+    // action keeps its button.
+    assert!(wide_actions >= 6, "{wide:#?}");
 
     let narrow = frame_rows(&mut app, 80, 24);
     let picker = app.hit_map.picker.expect("picker");
