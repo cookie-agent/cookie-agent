@@ -2552,24 +2552,39 @@ def session_depth(browser):
     assert count(browser, "#sheet") == 0, "a sheet opened for a slash text"
     print("typing /compact sends it as a message")
 
-    # Compact the context from the ⋮ menu, with a focus, then without.
-    for focus in ("keep the greetings", ""):
-        menu(browser, "compact")
-        browser.wait("the compact sheet", lambda: count(browser, "#compact-run") == 1)
-        if focus:
-            browser.type("#compact-focus", focus)
-            browser.shot("compact-sheet")
-        browser.click("#compact-run")
-        browser.wait(
-            "the compaction",
-            lambda: any(
-                word in browser.text("#compact-outcome")
-                for word in ("context compacted", "checkpoint", "compaction failed")
-            ),
-            timeout=60,
-        )
-        print("compact (focus %r): %s" % (focus, browser.text("#compact-outcome")))
-        close_sheet(browser)
+    # Compact the context from the ⋮ menu, with a focus. A message sent
+    # during the compaction waits behind it, and the work row says so.
+    menu(browser, "compact")
+    browser.wait("the compact sheet", lambda: count(browser, "#compact-run") == 1)
+    browser.type("#compact-focus", "keep the greetings, compact slowly")
+    browser.shot("compact-sheet")
+    browser.click("#compact-run")
+    close_sheet(browser)
+    send(browser, "after the compaction")
+    browser.wait("the work row of the compaction", lambda: "1 message" in browser.text("#working"))
+    review_shots(browser, "compacting", "#working")
+    browser.wait(
+        "the queued message's answer",
+        lambda: re.search(r"\bok\b", browser.text("#transcript").split("after the compaction")[-1]),
+        timeout=60,
+    )
+    idle(browser, "the queued message's run's end")
+    assert "context compacted" in browser.text("#transcript"), "the compaction left no row"
+    print("a message sent during a compaction waits behind it, and the work row says so")
+    # Then without a focus.
+    menu(browser, "compact")
+    browser.wait("the compact sheet", lambda: count(browser, "#compact-run") == 1)
+    browser.click("#compact-run")
+    browser.wait(
+        "the compaction",
+        lambda: any(
+            word in browser.text("#compact-outcome")
+            for word in ("context compacted", "checkpoint", "compaction failed")
+        ),
+        timeout=60,
+    )
+    print("compact: %s" % browser.text("#compact-outcome"))
+    close_sheet(browser)
     browser.shot("compact")
     assert count(browser, "#transcript [data-action=compaction-revert]") >= 1, "a compaction's revert"
     browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})

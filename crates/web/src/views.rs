@@ -3549,10 +3549,13 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     // The run going on, after the last row: the content grows
                     // with it, so a view following the end keeps it in sight.
                     // A message starting a run counts from when it is sent.
+                    // A compaction outside a run shows here too, with what
+                    // waits behind it.
                     <Show when=move || {
-                        (running(workspace) || workspace.starting())
+                        let compacting = workspace.selected_compacting();
+                        (running(workspace) || workspace.starting() || compacting)
                             && !workspace.new_session.get()
-                            && !(work_spins.get() && workspace.questions().is_empty())
+                            && !(work_spins.get() && workspace.questions().is_empty() && !compacting)
                     }>
                         <div
                             id="working"
@@ -5064,11 +5067,30 @@ fn running(workspace: Workspace) -> bool {
 
 /// What a running session's spinner says: it waits on the user while an
 /// agent's question does.
-fn working_label(workspace: Workspace) -> &'static str {
-    if workspace.questions().is_empty() {
-        "working…"
-    } else {
-        "waiting for your answer"
+fn working_label(workspace: Workspace) -> String {
+    if !workspace.questions().is_empty() {
+        return "waiting for your answer".into();
+    }
+    if !workspace.selected_compacting() {
+        return "working…".into();
+    }
+    // A compaction holds what the user queued, and a message sent during
+    // it: the row says so, not only the queue box (UX review #8).
+    let now = jiff::Timestamp::now();
+    let queued = workspace
+        .queue()
+        .iter()
+        .filter(|row| row.item.kind == cookie_agent_protocol::QueueItemKind::User)
+        .count()
+        + workspace
+            .outgoing()
+            .iter()
+            .filter(|entry| !entry.phase(now).unsent())
+            .count();
+    match queued {
+        0 => "compacting the context…".into(),
+        1 => "compacting the context · 1 message waits".into(),
+        queued => format!("compacting the context · {queued} messages wait"),
     }
 }
 

@@ -290,6 +290,9 @@ def goal_review(request, messages, text):
 
 def reply(request):
     messages = request.get("messages", [])
+    # A compaction whose focus asks for it is slow, for what waits behind it.
+    if "compact slowly" in json.dumps(request).lower():
+        time.sleep(8)
     text = last_text(messages).lower()
     if request.get("tools"):
         review = goal_review(request, messages, text)
