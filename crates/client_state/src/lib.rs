@@ -224,6 +224,42 @@ pub(crate) fn next_tool_revision() -> u64 {
 }
 
 impl ToolCallState {
+    /// Whether `other` shows what this call shows: every field but the
+    /// revision. A fold of held history keeps a call's revision when it
+    /// does, so its row is not drawn again.
+    #[must_use]
+    pub fn shows_as(&self, other: &Self) -> bool {
+        let Self {
+            id,
+            owner,
+            presentation,
+            arguments,
+            status,
+            display,
+            failure,
+            progress,
+            live_display,
+            full,
+            cut,
+            backgroundable,
+            backgrounded,
+            revision: _,
+        } = self;
+        *id == other.id
+            && *owner == other.owner
+            && *presentation == other.presentation
+            && *arguments == other.arguments
+            && *status == other.status
+            && *display == other.display
+            && *failure == other.failure
+            && *progress == other.progress
+            && *live_display == other.live_display
+            && *full == other.full
+            && *cut == other.cut
+            && *backgroundable == other.backgroundable
+            && *backgrounded == other.backgrounded
+    }
+
     /// A call that just started, with nothing shown yet.
     pub fn started(
         id: ToolCallId,

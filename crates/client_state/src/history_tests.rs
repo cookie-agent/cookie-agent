@@ -251,6 +251,37 @@ fn rows_already_shown_keep_their_ids_when_older_history_arrives() {
     }
 }
 
+/// A page of older history leaves the revision of every call it did not
+/// change, so the page draws none of their rows again
+/// (`docs/site/specs/web-transcript-virtualization.md`).
+#[test]
+fn calls_already_shown_keep_their_revisions_when_older_history_arrives() {
+    let events = log(CODING);
+    let budget = 8 * 1024;
+    let mut store = StateStore::default();
+    let window = display_view::tail_window(&events, EventsView::Display, budget);
+    let session_id = open(&mut store, &events, window);
+    let mut pages = 0;
+    let mut kept = 0;
+    while let Some(older) = store.next_history(session_id) {
+        let before = store.sessions[&session_id].tools.clone();
+        load(&mut store, &events, session_id, older, budget);
+        let after = &store.sessions[&session_id].tools;
+        for (call, tool) in &before {
+            let now = &after[call];
+            // Only a call the page changed (its run's start arrived) is new.
+            assert_eq!(
+                now.revision == tool.revision,
+                now.shows_as(tool),
+                "page {pages}: {call}"
+            );
+            kept += usize::from(now.revision == tool.revision);
+        }
+        pages += 1;
+    }
+    assert!(pages > 0 && kept > 0, "{pages} pages, {kept} kept");
+}
+
 #[test]
 fn a_gap_shows_a_row_and_closes_when_its_events_arrive() {
     let events = log(CODING);

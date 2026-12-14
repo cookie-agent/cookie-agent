@@ -921,6 +921,15 @@ impl StateStore {
             return;
         };
         let mut state = held.fold(session_id, previous.generation);
+        // A call the fold left as it was keeps its revision, so the page
+        // draws its row again only when it changed.
+        for (call_id, tool) in &mut state.tools {
+            if let Some(before) = previous.tools.get(call_id)
+                && tool.shows_as(before)
+            {
+                tool.revision = before.revision;
+            }
+        }
         state.last_seq = state.last_seq.max(previous.last_seq);
         state.background_calls = std::mem::take(&mut previous.background_calls);
         state.voided_inputs = std::mem::take(&mut previous.voided_inputs);
