@@ -77,23 +77,28 @@ A daemon that is not set up yet, with neither a provider connected and a
 that can run, or without its default agent (see
 [onboarding](../quickstart.md)), offers a first-run sheet when the page
 connects. Its steps start from what is already configured, with **Back** and
-**Next** and a check on each step done:
+**Next**, a check on each step done, and a dashed number on each step passed
+without being done (skipped); a new step opens at its top:
 
 1. **How agents run**: **Model providers**, **An ACP agent**, or both. The
    steps below follow the choice.
-2. **Provider**: the connected providers with their count of available
-   models, then the same provider list and connect forms as Settings ›
-   Providers; errors show in the form, which can be sent again. Several may
-   be connected.
-3. **Default model**: a searchable list of the connected providers' models,
-   grouped by provider, with their context size. Choosing one shows its
-   variants as chips, the model's own default variant chosen.
-4. **Small model** (optional): the same list, for the subagents that carry
-   out work; its chips start on the model's default variant.
-5. **Utility model** (optional): the same list, for approvals and session
-   titles; its chips start on the model's first listed variant, the
-   cheapest.
-6. **ACP agent** (the ACP path): the daemon's presets (Claude Code, Codex, Antigravity CLI)
+2. **Provider**: the common providers first, each with what it needs:
+   Anthropic, **ChatGPT** (sign in with a ChatGPT plan, no API key) and
+   **OpenAI** (an API key) as two separate choices, Google, OpenRouter, and
+   LM Studio for local models; a press opens its connect form, the same as
+   Settings › Providers, where errors show and the form can be sent again.
+   **All providers…** lists and searches every provider of the catalog.
+   Several may be connected.
+3. **Models**: the default model and its fallbacks. The models chosen sit on
+   top in fallback order, by display name, each with its effort (the
+   model's recommended level, else medium) and a × to take it out; below,
+   the connected providers' models, a line each with their context size,
+   searchable, a few per provider until **N more**. **Next** waits for a
+   default model. **Customize helper models** (folded) picks the **small
+   model**, for the subagents that carry out work, and the **utility
+   model**, for approvals and session titles; each keeps what is
+   configured, or the default model, unless one is picked.
+4. **ACP agent** (the ACP path): the daemon's presets (Claude Code, Codex, Antigravity CLI)
    with what each machine needs, or **Another ACP agent**; where it runs,
    **on every machine** or **on this daemon's machine only**; and its ID,
    command, environment, and description, filled in from the preset, and
@@ -101,7 +106,7 @@ connects. Its steps start from what is already configured, with **Back** and
    **Add ACP agent** declares it at once, and each runtime that offers it
    has a **Check**, which starts the agent there and says whether it works
    (`acp.check`). With an ACP agent, the model steps are optional.
-7. **Tools** (optional): MCP servers that need no login, such as web
+5. **Tools** (optional): MCP servers that need no login, such as web
    search, documentation, and a browser, from the daemon's presets; one
    that runs a program runs on the runtime chosen there. **New sessions
    start with** sets `[agents] default`.

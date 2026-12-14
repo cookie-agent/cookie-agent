@@ -1102,13 +1102,121 @@ pub(super) fn refresh_models(workspace: Workspace, alongside: Option<AnyView>) -
     }
 }
 
-pub fn connect_sheet(workspace: Workspace, refresh: bool) -> impl IntoView {
+/// The providers a first run offers before the rest, by id, with what each
+/// is: ChatGPT's sign-in and OpenAI's API key are separate providers. Only
+/// those the catalog has show.
+const FEATURED_PROVIDERS: [(&str, &str, &str); 6] = [
+    ("anthropic", "Claude models · API key", "#c96442"),
+    ("chatgpt", "Sign in with your ChatGPT plan · no API key", "#0d0d0d"),
+    ("openai", "GPT models · API key", "#10a37f"),
+    ("google", "Gemini models · API key", "#4285f4"),
+    ("openrouter", "One key, many providers", "#6467f2"),
+    ("lmstudio", "Models on this machine, through LM Studio", "#3f3f46"),
+];
+
+/// The featured providers as rows: a tile with the provider's initial (a
+/// chip for a local one), its name and what it is, and what a press does
+/// (Connect, Sign in, Set up, or Manage once connected).
+fn featured_rows(
+    workspace: Workspace,
+    open: RwSignal<Option<ProviderDescriptor>>,
+    confirm_disconnect: RwSignal<bool>,
+) -> impl IntoView {
+    move || {
+        let providers = workspace.providers();
+        FEATURED_PROVIDERS
+            .iter()
+            .filter_map(|(id, what, colour)| {
+                let provider = providers.iter().find(|provider| provider.id.as_str() == *id)?.clone();
+                let state = row_state(&provider, &[], None);
+                let connected = matches!(state, ProviderRowState::ConnectedReconnect | ProviderRowState::Configured);
+                let action = if connected {
+                    "Manage"
+                } else if cookie_agent_client_state::providers::sign_in_method(&provider).is_some() {
+                    "Sign in"
+                } else if *id == "lmstudio" {
+                    "Set up"
+                } else {
+                    "Connect"
+                };
+                let name = provider.display_name.to_string();
+                let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+                let local = *id == "lmstudio";
+                let picked = provider.clone();
+                Some(view! {
+                    <button
+                        type="button"
+                        class="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-raised px-3 py-2.5 text-left transition-colors hover:bg-hover active:bg-press"
+                        data-provider=provider.id.to_string()
+                        data-featured-provider
+                        on:click=move |_| {
+                            confirm_disconnect.set(false);
+                            open.set(Some(picked.clone()));
+                        }
+                    >
+                        <span
+                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white"
+                            style=format!("background: {colour}")
+                            aria-hidden="true"
+                        >
+                            {if local {
+                                view! { <Glyph icon=icondata::LuCpu /> }.into_any()
+                            } else {
+                                initial.into_any()
+                            }}
+                        </span>
+                        <span class="flex min-w-0 flex-1 flex-col">
+                            <span class="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+                                <span class="truncate">{name}</span>
+                                {connected.then(|| view! { <Glyph icon=icondata::LuCircleCheck class="text-ok" /> })}
+                            </span>
+                            <span class="truncate text-xs text-muted">
+                                {if connected { "Connected".to_owned() } else { (*what).to_owned() }}
+                            </span>
+                        </span>
+                        <span
+                            class=if action == "Sign in" && !connected {
+                                "shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent"
+                            } else {
+                                "shrink-0 rounded-lg border border-line-2 px-3 py-1.5 text-xs font-medium"
+                            }
+                            aria-hidden="true"
+                        >
+                            {action}
+                        </span>
+                    </button>
+                })
+            })
+            .collect_view()
+    }
+}
+
+/// The provider list: every provider of the catalog, searchable, each
+/// opening its connect form. `featured` (the first run's) shows the common
+/// providers first and the rest behind **All providers…**.
+pub fn connect_sheet(workspace: Workspace, refresh: bool, featured: bool) -> impl IntoView {
     let search = RwSignal::new(String::new());
     let open = RwSignal::new(None::<ProviderDescriptor>);
     let confirm_disconnect = RwSignal::new(false);
+    let all = RwSignal::new(!featured);
     view! {
         {move || match open.get() {
             Some(provider) => provider_view(workspace, provider, open, confirm_disconnect).into_any(),
+            None if !all.get() => view! {
+                <div class="flex flex-col gap-2" data-featured-providers>
+                    {featured_rows(workspace, open, confirm_disconnect)}
+                    <button
+                        type="button"
+                        class="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-lg px-3 text-sm text-fg-2 hover:bg-hover active:bg-press"
+                        data-all-providers
+                        on:click=move |_| all.set(true)
+                    >
+                        <Glyph icon=icondata::LuSearch />
+                        "All providers…"
+                    </button>
+                </div>
+            }
+            .into_any(),
             None => view! {
                 {refresh.then(|| refresh_models(workspace, None))}
                 <input

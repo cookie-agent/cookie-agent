@@ -1,9 +1,11 @@
 //! The first-run sheet (`docs/site/specs/default-models-and-onboarding.md`
 //! section 9): a four-step stepper over the daemon's onboarding API. The
-//! provider step is Settings' connect form; the three model steps are
-//! searchable lists with variant chips that build each field's fallback list
-//! (`docs/site/specs/model-fallback-lists.md` section 6), the small and
-//! utility models optional. There is no starter kit: the daemon keeps the official agents
+//! provider step is Settings' connect form, the common providers first
+//! (ChatGPT's sign-in and OpenAI's API key apart); the one Models step builds
+//! the default model's fallback list (`docs/site/specs/model-fallback-lists.md`
+//! section 6), each model with its effort, and folds the optional small and
+//! utility models under **Customize helper models** (the UX review of
+//! 2026-12-12, #31). There is no starter kit: the daemon keeps the official agents
 //! itself. Full screen on a phone. Its first step chooses how agents run, on
 //! model providers, an ACP agent, or both, and its last optional one adds
 //! MCP servers (`docs/site/specs/acp-onboarding.md` section 9).
@@ -77,7 +79,7 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
     let step = RwSignal::new(
         onboarding
             .status
-            .with_untracked(|status| status.as_ref().map(first_step))
+            .with_untracked(|status| status.as_ref().map(first_web_step))
             .unwrap_or(OnboardingStep::Provider),
     );
     let default_choice = RwSignal::new(Choice::new());
@@ -92,10 +94,24 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                 acp: false,
             }),
     );
+    // A new step starts at its top.
+    let body = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        step.track();
+        if let Some(body) = body.get_untracked() {
+            body.set_scroll_top(0);
+        }
+        // A phone's row of steps scrolls to the step.
+        crate::browser::reveal("#onboarding [data-step][aria-current=step]");
+    });
     let tools = RwSignal::new(BTreeSet::<String>::new());
     let tools_runtime = RwSignal::new("local".to_owned());
     let default_agent = RwSignal::new(String::new());
     let status = move || onboarding.status.get();
+    let default_chosen = move || {
+        default_choice.with(|choice| !choice.is_empty())
+            || status().is_some_and(|status| OnboardingStep::DefaultModel.done(&status))
+    };
     let refusal = move || {
         status().and_then(|status| {
             finish_refusal_for(
@@ -161,49 +177,64 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                 {move || match onboarding.result.get() {
                     Some(result) => summary(workspace, &result).into_any(),
                     None => view! {
-                        <nav aria-label="Onboarding steps" class="grid grid-cols-2 gap-1 border-b border-line px-4 py-2 sm:flex sm:flex-wrap">
-                            {move || paths.get().steps()
+                        // One row that scrolls sideways on a phone; each step's
+                        // mark keeps one size, so a check mark moves nothing.
+                        <nav aria-label="Onboarding steps" class="scroll-fade flex gap-1 overflow-x-auto border-b border-line px-4 py-2 [scrollbar-width:none]">
+                            {move || web_steps(paths.get())
                                 .into_iter()
                                 .enumerate()
                                 .map(|(index, each)| {
                                     let current = move || step.get() == each;
                                     let done = move || {
-                                        status().is_some_and(|status| each.done(&status))
+                                        (each == OnboardingStep::Start && step.get() != OnboardingStep::Start)
+                                            || status().is_some_and(|status| each.done(&status))
                                             || (each == OnboardingStep::DefaultModel && default_choice.with(|choice| !choice.is_empty()))
-                                            || (each == OnboardingStep::SmallModel && small_choice.with(|choice| !choice.is_empty()))
-                                            || (each == OnboardingStep::UtilityModel && utility_choice.with(|choice| !choice.is_empty()))
+                                    };
+                                    // Passed without being done.
+                                    let skipped = move || {
+                                        !done() && web_steps(paths.get()).iter().position(|other| *other == step.get()).is_some_and(|at| index < at)
                                     };
                                     view! {
                                         <button
                                             type="button"
-                                            class="inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm hover:bg-hover active:bg-press"
+                                            class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-left text-sm whitespace-nowrap hover:bg-hover active:bg-press"
                                             class:font-bold=current
-                                            class:bg-sel=current
+                                            class:text-ok=move || done() && !current()
+                                            class:text-muted=move || skipped() && !current()
                                             aria-current=move || current().then_some("step")
                                             data-step=step_id(each)
                                             data-done=move || done().to_string()
+                                            data-skipped=move || skipped().to_string()
+                                            title=move || if skipped() { "Skipped" } else { "" }
                                             on:click=move |_| step.set(each)
                                         >
-                                            {move || if done() {
-                                                view! { <Glyph icon=icondata::LuCircleCheck class="text-ok" /> }.into_any()
-                                            } else {
-                                                view! { <span class="inline-flex size-5 items-center justify-center rounded-full border border-current text-xs">{index + 1}</span> }.into_any()
-                                            }}
-                                            {each.label()}
+                                            <span class="inline-flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
+                                                {move || if done() {
+                                                    view! { <Glyph icon=icondata::LuCircleCheck class="text-[1.125rem] text-ok" /> }.into_any()
+                                                } else if skipped() {
+                                                    view! { <span class="inline-flex size-5 items-center justify-center rounded-full border border-dashed border-current text-xs">{index + 1}</span> }.into_any()
+                                                } else {
+                                                    view! { <span class="inline-flex size-5 items-center justify-center rounded-full text-xs" class:bg-accent=current class:text-on-accent=current class:border=move || !current() class:border-current=move || !current()>{index + 1}</span> }.into_any()
+                                                }}
+                                            </span>
+                                            {step_label(each)}
+                                            <Show when=skipped>
+                                                <span class="sr-only">" (skipped)"</span>
+                                            </Show>
                                         </button>
                                     }
                                 })
                                 .collect_view()}
                         </nav>
-                        <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-3" data-onboarding-body>
+                        <div node_ref=body class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-3" data-onboarding-body>
                             {move || match step.get() {
                                 OnboardingStep::Start => start_step(paths).into_any(),
                                 OnboardingStep::AcpAgent => acp_step(workspace).into_any(),
                                 OnboardingStep::Tools => tools_step(workspace, tools, tools_runtime, default_agent).into_any(),
                                 OnboardingStep::Provider => provider_step(workspace).into_any(),
-                                OnboardingStep::DefaultModel => model_step(workspace, Slot::Default, default_choice, true).into_any(),
-                                OnboardingStep::SmallModel => model_step(workspace, Slot::Small, small_choice, true).into_any(),
-                                OnboardingStep::UtilityModel => model_step(workspace, Slot::Utility, utility_choice, true).into_any(),
+                                OnboardingStep::DefaultModel | OnboardingStep::SmallModel | OnboardingStep::UtilityModel => {
+                                    models_step(workspace, default_choice, small_choice, utility_choice).into_any()
+                                }
                             }}
                         </div>
                         <footer class="flex flex-col gap-2 border-t border-line px-4 py-2">
@@ -213,9 +244,9 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                                     type="button"
                                     id="onboarding-back"
                                     class=BUTTON
-                                    disabled=move || step.get().previous(paths.get()).is_none()
+                                    disabled=move || previous_step(step.get(), paths.get()).is_none()
                                     on:click=move |_| {
-                                        if let Some(previous) = step.get_untracked().previous(paths.get_untracked()) {
+                                        if let Some(previous) = previous_step(step.get_untracked(), paths.get_untracked()) {
                                             step.set(previous);
                                         }
                                     }
@@ -224,11 +255,19 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                                     "Back"
                                 </button>
                                 <span class=format!("min-w-0 flex-1 {NOTE}") id="onboarding-refusal">
-                                    {move || step.get().next(paths.get()).is_none().then(refusal).flatten()}
+                                    {move || next_step(step.get(), paths.get()).is_none().then(refusal).flatten()}
                                 </span>
-                                {move || match step.get().next(paths.get()) {
+                                {move || match next_step(step.get(), paths.get()) {
                                     Some(next) => view! {
-                                        <button type="button" id="onboarding-next" class=PRIMARY on:click=move |_| step.set(next)>
+                                        <button
+                                            type="button"
+                                            id="onboarding-next"
+                                            class=PRIMARY
+                                            // The models step waits for a default model.
+                                            disabled=move || step.get() == OnboardingStep::DefaultModel && !default_chosen()
+                                            title=move || (step.get() == OnboardingStep::DefaultModel && !default_chosen()).then_some("Choose a default model first.")
+                                            on:click=move |_| step.set(next)
+                                        >
                                             "Next"
                                             <Glyph icon=icondata::LuChevronRight />
                                         </button>
@@ -267,6 +306,47 @@ const fn step_id(step: OnboardingStep) -> &'static str {
         OnboardingStep::DefaultModel => "default-model",
         OnboardingStep::SmallModel => "small-model",
         OnboardingStep::UtilityModel => "utility-model",
+    }
+}
+
+/// The steps the sheet shows for `paths`: the default, small, and utility
+/// models are one Models step (the default model's), the helper models
+/// under its **Customize helper models**.
+fn web_steps(paths: PathChoice) -> Vec<OnboardingStep> {
+    paths
+        .steps()
+        .into_iter()
+        .filter(|step| !matches!(step, OnboardingStep::SmallModel | OnboardingStep::UtilityModel))
+        .collect()
+}
+
+fn next_step(step: OnboardingStep, paths: PathChoice) -> Option<OnboardingStep> {
+    let steps = web_steps(paths);
+    let at = steps.iter().position(|each| *each == step)?;
+    steps.get(at + 1).copied()
+}
+
+fn previous_step(step: OnboardingStep, paths: PathChoice) -> Option<OnboardingStep> {
+    let steps = web_steps(paths);
+    let at = steps.iter().position(|each| *each == step)?;
+    at.checked_sub(1).map(|at| steps[at])
+}
+
+/// The step to open on: the first of the sheet's not done, else the first.
+fn first_web_step(status: &cookie_agent_protocol::OnboardingStatus) -> OnboardingStep {
+    match first_step(status) {
+        OnboardingStep::SmallModel | OnboardingStep::UtilityModel => web_steps(PathChoice::of(status))
+            .into_iter()
+            .find(|step| !step.done(status))
+            .unwrap_or(OnboardingStep::Start),
+        step => step,
+    }
+}
+
+const fn step_label(step: OnboardingStep) -> &'static str {
+    match step {
+        OnboardingStep::DefaultModel => "Models",
+        step => step.label(),
     }
 }
 
@@ -755,11 +835,11 @@ fn provider_step(workspace: Workspace) -> impl IntoView {
             .collect::<Vec<_>>()
     };
     view! {
-        <p class="text-sm">"Connect at least one model provider. You can connect several."</p>
+        <p class="text-sm">"Connect a model provider. You can add more later."</p>
         {move || {
             let connected = connected();
             if connected.is_empty() {
-                view! { <p class=NOTE id="onboarding-connected">"No provider is connected yet."</p> }.into_any()
+                view! { <p class="sr-only" id="onboarding-connected">"No provider is connected yet."</p> }.into_any()
             } else {
                 view! {
                     <ul class="flex flex-col gap-1" id="onboarding-connected">
@@ -777,7 +857,7 @@ fn provider_step(workspace: Workspace) -> impl IntoView {
                 .into_any()
             }
         }}
-        {super::manage::connect_sheet(workspace, false)}
+        {super::manage::connect_sheet(workspace, false, true)}
     }
 }
 
@@ -883,7 +963,7 @@ pub(super) fn model_step(
                 <p class="text-sm" data-chosen-list>
                     {format!(
                         "In fallback order: {}",
-                        chosen.iter().map(choice_label).collect::<Vec<_>>().join(", then ")
+                        chosen.iter().map(|entry| display_label(workspace, entry)).collect::<Vec<_>>().join(", then ")
                     )}
                 </p>
             })
@@ -988,6 +1068,324 @@ pub(super) fn model_step(
                 .collect_view()
                 .into_any()
         }}
+    }
+}
+
+/// A chosen entry by the model's display name (`Claude Opus 5.5 (high)`),
+/// or the field it names (`same as the default model`); the ID only for a
+/// model no longer listed.
+fn display_label(workspace: Workspace, entry: &ModelChoice) -> String {
+    match entry {
+        ModelChoice::Model { model, variant } => {
+            let name = workspace
+                .models()
+                .into_iter()
+                .find(|listed| listed.key == *model)
+                .map_or_else(|| model.to_string(), |listed| listed.display_name);
+            match variant {
+                Some(variant) => format!("{name} ({variant})"),
+                None => name,
+            }
+        }
+        ModelChoice::Field(OnboardingModelField::DefaultModel) => "same as the default model".into(),
+        ModelChoice::Field(OnboardingModelField::SmallModel) => "same as the small model".into(),
+        ModelChoice::Field(_) => choice_label(entry),
+    }
+}
+
+/// How many models of a provider the Models step lists before **N more**.
+const MODELS_SHOWN: usize = 4;
+
+/// The Models step: the default model's fallback list on top, in order, each
+/// with its effort; below, the connected providers' models to add, a line
+/// each; and the small and utility models folded under **Customize helper
+/// models**, each a choice of one model or the default.
+fn models_step(
+    workspace: Workspace,
+    default_choice: RwSignal<Choice>,
+    small_choice: RwSignal<Choice>,
+    utility_choice: RwSignal<Choice>,
+) -> impl IntoView {
+    let search = RwSignal::new(String::new());
+    let expanded = RwSignal::new(BTreeSet::<String>::new());
+    let configured = move |field| {
+        workspace
+            .onboarding
+            .status
+            .get()
+            .and_then(|status| configured_label(&status, field))
+    };
+    let position = |chosen: &Choice, key: &cookie_agent_protocol::ModelKey| {
+        chosen
+            .iter()
+            .position(|entry| matches!(entry, ModelChoice::Model { model, .. } if model == key))
+    };
+    let toggle = move |model: &AvailableModelDescriptor| {
+        default_choice.update(|chosen| {
+            if let Some(index) = position(chosen, &model.key) {
+                chosen.remove(index);
+            } else if chosen.len() < cookie_agent_protocol::MAX_ONBOARDING_MODEL_ENTRIES {
+                chosen.push(ModelChoice::Model {
+                    model: model.key.clone(),
+                    variant: default_model_variant(model),
+                });
+            }
+        });
+    };
+    let provider_name = move |provider: &cookie_agent_protocol::ProviderId| {
+        workspace
+            .providers()
+            .into_iter()
+            .find(|listed| listed.id == *provider)
+            .map_or_else(|| provider.to_string(), |listed| listed.display_name.to_string())
+    };
+    // The chosen models, in fallback order.
+    let chosen_rows = move || {
+        let models = workspace.models();
+        default_choice
+            .get()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let ModelChoice::Model { model: key, variant } = entry else {
+                    return None;
+                };
+                let listed = models.iter().find(|model| model.key == key).cloned();
+                let name = listed.as_ref().map_or_else(|| key.to_string(), |model| model.display_name.clone());
+                let listed_variants = listed.as_ref().map(variants).unwrap_or_default();
+                let provider = provider_name(&key.provider_id());
+                let remove_key = key.clone();
+                let effort_key = key.clone();
+                let label = name.clone();
+                Some(view! {
+                    <div class="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-raised py-1.5 pr-1 pl-2.5" data-chosen-model=key.to_string() data-position=(index + 1).to_string()>
+                        <span class="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-accent-soft text-xs font-semibold text-accent" title="Place in the fallback list">{index + 1}</span>
+                        <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                            <span class="truncate text-sm font-semibold">{name}</span>
+                            <span class="truncate text-xs text-muted">
+                                {if index == 0 { provider } else { format!("{provider} · fallback") }}
+                            </span>
+                        </span>
+                        {(!listed_variants.is_empty()).then(|| view! {
+                            <select
+                                class="h-8 shrink-0 rounded-lg border border-line-2 bg-surface px-2 text-xs"
+                                aria-label=format!("Effort of {label}")
+                                data-effort
+                                on:change=move |event| {
+                                    let picked = event_target_value(&event);
+                                    let Ok(variant) = picked.parse() else { return };
+                                    default_choice.update(|chosen| {
+                                        if let Some(index) = position(chosen, &effort_key) {
+                                            chosen[index] = ModelChoice::Model {
+                                                model: effort_key.clone(),
+                                                variant: Some(variant),
+                                            };
+                                        }
+                                    });
+                                }
+                            >
+                                {listed_variants
+                                    .into_iter()
+                                    .map(|each| {
+                                        let selected = variant.as_ref() == Some(&each);
+                                        view! { <option value=each.to_string() selected=selected>{format!("effort {each}")}</option> }
+                                    })
+                                    .collect_view()}
+                            </select>
+                        })}
+                        <button
+                            type="button"
+                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg active:bg-press"
+                            aria-label=format!("Remove {}", remove_key)
+                            title="Remove"
+                            data-remove-model
+                            on:click=move |_| default_choice.update(|chosen| {
+                                if let Some(index) = position(chosen, &remove_key) {
+                                    chosen.remove(index);
+                                }
+                            })
+                        >
+                            <Glyph icon=icondata::LuX />
+                        </button>
+                    </div>
+                })
+            })
+            .collect_view()
+    };
+    // A helper model's picker: one model, or what the field falls back to.
+    let helper = move |slot: Slot, choice: RwSignal<Choice>, name: &'static str, what: &'static str| {
+        let empty = move || match configured(slot.field()) {
+            Some(configured) => format!("Keep {configured}"),
+            None if slot == Slot::Utility => "The session's own model".to_owned(),
+            None => "Same as default".to_owned(),
+        };
+        let value = move || match choice.get().first() {
+            None => String::new(),
+            Some(ModelChoice::Field(field)) => format!("field:{}", field_name(*field)),
+            Some(ModelChoice::Model { model, .. }) => format!("model:{model}"),
+        };
+        view! {
+            <label class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-helper-model=field_name(slot.field())>
+                <span class="min-w-0 flex-1">
+                    <span class="font-semibold">{name}</span>
+                    <span class="text-muted">{format!(" · {what}")}</span>
+                </span>
+                <select
+                    class="h-9 w-full rounded-lg border border-line-2 bg-surface px-2 text-sm sm:w-56"
+                    prop:value=value
+                    on:change=move |event| {
+                        let picked = event_target_value(&event);
+                        let models = workspace.models();
+                        let next = if let Some(field) = picked.strip_prefix("field:") {
+                            [OnboardingModelField::DefaultModel, OnboardingModelField::SmallModel]
+                                .into_iter()
+                                .find(|each| field_name(*each) == field)
+                                .map(ModelChoice::Field)
+                        } else if let Some(key) = picked.strip_prefix("model:") {
+                            models.iter().find(|model| model.key.to_string() == key).map(|model| ModelChoice::Model {
+                                model: model.key.clone(),
+                                variant: match slot {
+                                    Slot::Utility => utility_model_variant(model),
+                                    _ => small_model_variant(model),
+                                },
+                            })
+                        } else {
+                            None
+                        };
+                        choice.set(next.into_iter().collect());
+                    }
+                >
+                    <option value="">{empty}</option>
+                    {(slot == Slot::Utility).then(|| view! {
+                        <option value="field:default_model">"Same as default"</option>
+                        <option value="field:small_model">"Same as small"</option>
+                    })}
+                    {move || workspace
+                        .models()
+                        .into_iter()
+                        .map(|model| view! { <option value=format!("model:{}", model.key)>{model.display_name.clone()}</option> })
+                        .collect_view()}
+                </select>
+            </label>
+        }
+    };
+    view! {
+        <p class="text-sm">
+            "The default model runs your agents. Add more as fallbacks: the first available one runs, and the next take over when it fails."
+        </p>
+        {move || configured(OnboardingModelField::DefaultModel).map(|current| view! {
+            <p class=NOTE data-current-model>{format!("The default model is {current}; choosing models replaces it.")}</p>
+        })}
+        <div class="flex flex-col gap-2" data-chosen-list>{chosen_rows}</div>
+        <label class="relative block">
+            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted" aria-hidden="true">
+                <Glyph icon=icondata::LuSearch />
+            </span>
+            <input
+                type="search"
+                class=format!("{} pl-9", FIELD.replace("font-mono", "font-sans"))
+                data-model-search
+                aria-label="Search models"
+                placeholder="Search models"
+                prop:value=move || search.get()
+                on:input=move |event| search.set(event_target_value(&event))
+            />
+        </label>
+        {move || {
+            let models = workspace.models();
+            let query = search.get();
+            let groups = model_groups(&models, &query);
+            if groups.is_empty() {
+                return view! {
+                    <p class=NOTE>
+                        {if models.is_empty() { "No model is available yet: connect a provider first." } else { "No model matches." }}
+                    </p>
+                }
+                .into_any();
+            }
+            let chosen = default_choice.get();
+            let open = expanded.get();
+            groups
+                .into_iter()
+                .map(|group| {
+                    let provider = group.provider.to_string();
+                    let all = !query.trim().is_empty() || open.contains(&provider);
+                    let hidden = if all { 0 } else { group.models.len().saturating_sub(MODELS_SHOWN) };
+                    let rows = group
+                        .models
+                        .iter()
+                        .take(if all { usize::MAX } else { MODELS_SHOWN })
+                        .map(|model| {
+                            let index = position(&chosen, &model.key);
+                            let added = index.is_some();
+                            let picked = (*model).clone();
+                            let id = model.key.model_id().to_string();
+                            view! {
+                                <button
+                                    type="button"
+                                    class="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-hover active:bg-press"
+                                    class:bg-sel=added
+                                    aria-pressed=added.to_string()
+                                    data-model=model.key.to_string()
+                                    data-position=index.map(|index| (index + 1).to_string())
+                                    on:click=move |_| toggle(&picked)
+                                >
+                                    <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                                        <span class="shrink-0 text-sm font-semibold">{model.display_name.clone()}</span>
+                                        {(model.display_name != id).then(|| view! {
+                                            <span class="min-w-0 truncate font-mono text-xs text-muted" data-doc-id>{id.clone()}</span>
+                                        })}
+                                    </span>
+                                    <span class="shrink-0 text-xs text-muted" title="Tokens of context">
+                                        {cookie_agent_client_state::format::compact_count(model.capabilities.context_tokens)}
+                                    </span>
+                                    {if added {
+                                        view! { <span class="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-xs text-accent">"added"</span> }.into_any()
+                                    } else {
+                                        view! {
+                                            <span class="inline-flex shrink-0 items-center gap-1 text-xs text-fg-2">
+                                                <Glyph icon=icondata::LuPlus />
+                                                "Add"
+                                            </span>
+                                        }
+                                        .into_any()
+                                    }}
+                                </button>
+                            }
+                        })
+                        .collect_view();
+                    let more = provider.clone();
+                    view! {
+                        <section class="flex flex-col gap-0.5" data-provider-group=provider.clone()>
+                            <h3 class="pt-2 pb-1 text-xs font-bold uppercase tracking-wide text-muted">{provider_name(&group.provider)}</h3>
+                            {rows}
+                            {(hidden > 0).then(|| view! {
+                                <button
+                                    type="button"
+                                    class="inline-flex min-h-9 items-center self-center rounded-lg px-3 text-xs text-muted hover:bg-hover hover:text-fg"
+                                    data-more-models
+                                    on:click=move |_| expanded.update(|open| { open.insert(more.clone()); })
+                                >
+                                    {format!("{hidden} more")}
+                                </button>
+                            })}
+                        </section>
+                    }
+                })
+                .collect_view()
+                .into_any()
+        }}
+        <details class="group mt-1 border-t border-line pt-2" data-helper-models>
+            <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
+                <Glyph icon=icondata::LuChevronRight class="text-muted transition-transform group-open:rotate-90" />
+                <span class="font-semibold">"Customize helper models"</span>
+                <span class="text-xs text-muted">"optional"</span>
+            </summary>
+            <div class="flex flex-col gap-2 py-1 pl-6">
+                {helper(Slot::Small, small_choice, "Small model", "worker and explorer subagents")}
+                {helper(Slot::Utility, utility_choice, "Utility model", "approvals and session titles")}
+            </div>
+        </details>
     }
 }
 

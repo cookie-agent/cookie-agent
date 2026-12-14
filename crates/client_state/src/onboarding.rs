@@ -304,13 +304,20 @@ pub fn variants(model: &AvailableModelDescriptor) -> Vec<VariantId> {
     }
 }
 
-/// The variant the default-model picker preselects: the model's own default.
+/// The variant the default-model picker preselects: the model's own
+/// default (the level it recommends), else `medium` when it lists one, else
+/// the first it lists. Models list variants in increasing effort, so the
+/// first is the cheapest and seldom what runs agents well.
 #[must_use]
 pub fn default_model_variant(model: &AvailableModelDescriptor) -> Option<VariantId> {
-    model
-        .default_variant
-        .clone()
-        .or_else(|| variants(model).into_iter().next())
+    model.default_variant.clone().or_else(|| {
+        let listed = variants(model);
+        listed
+            .iter()
+            .find(|variant| variant.as_str() == "medium")
+            .cloned()
+            .or_else(|| listed.into_iter().next())
+    })
 }
 
 /// The variant the small-model picker preselects: the model's own default,
@@ -1014,6 +1021,20 @@ mod tests {
             Some("medium".into())
         );
         assert_eq!(utility_model_variant(&model("a/plain", &[], None)), None);
+    }
+
+    #[test]
+    fn without_a_recommended_variant_the_default_model_takes_medium_then_the_first() {
+        let unmarked = model("a/m", &["low", "medium", "high"], None);
+        assert_eq!(
+            super::default_model_variant(&unmarked).map(|variant| variant.to_string()),
+            Some("medium".into())
+        );
+        let no_medium = model("a/n", &["minimal", "high"], None);
+        assert_eq!(
+            super::default_model_variant(&no_medium).map(|variant| variant.to_string()),
+            Some("minimal".into())
+        );
     }
 
     #[test]

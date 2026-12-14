@@ -267,7 +267,8 @@ The models path's steps, as numbered questions:
    when none is connected; otherwise offers to connect another.
 2. **Default model** (`default_model`): a numbered list of the connected
    providers' available models, grouped by provider; `/text` searches it.
-   Its variant question preselects the model's default variant.
+   Its variant question preselects the model's default variant, else
+   `medium` when the model lists one.
 3. **Small model** (`small_model`, optional): the model of subagents that
    carry out work; Enter skips it. Its variant question preselects the
    model's default variant.

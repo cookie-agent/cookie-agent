@@ -7569,12 +7569,12 @@ def foreign_origin(browser):
 
 def onboarding(browser):
     """A daemon that is not set up offers the first-run sheet on connecting:
-    how agents run, then the models path's steps (a provider and the
-    default, small, and utility models; there is no starter kit) and the
-    optional Tools, the connected providers, and the model lists; "Not now"
-    closes it for good in this browser, and Settings reopens it. A daemon
-    that is set up offers nothing; its sheet's model steps build fallback
-    lists. The ACP path links an agent instead of the models, and checks it
+    how agents run, then the models path's steps (a provider, the common
+    ones first, and one Models step; there is no starter kit) and the
+    optional Tools; "Not now" closes it for good in this browser, and
+    Settings reopens it. A daemon that is set up offers nothing; its
+    sheet's Models step builds the default model's fallback list, and the
+    helper models fold under Customize. The ACP path links an agent instead of the models, and checks it
     (docs/site/specs/acp-onboarding.md section 9)."""
     browser.resize(1280, 900)
     view(browser, "settings")
@@ -7586,7 +7586,7 @@ def onboarding(browser):
     steps = browser.script(
         "return [...document.querySelectorAll('#onboarding [data-step]')].map(s => s.dataset.step)"
     )
-    assert steps == ["start", "provider", "default-model", "small-model", "utility-model", "tools"], steps
+    assert steps == ["start", "provider", "default-model", "tools"], steps
     assert browser.script(
         "return document.querySelector('#onboarding [data-step=start]').getAttribute('aria-current')"
     ) == "step", "the sheet opens on how agents run"
@@ -7596,12 +7596,20 @@ def onboarding(browser):
     browser.shot("onboarding-start-desktop")
     browser.click("#onboarding-next")
     browser.wait("the provider step", lambda: count(browser, "#onboarding-connected") == 1)
-    assert "No provider is connected yet" in browser.text("#onboarding-connected")
-    assert count(browser, "#onboarding [data-provider]") > 0, "the provider step lists the connect forms"
     browser.shot("onboarding-provider-desktop")
+    # The common providers first; every other behind All providers.
+    browser.click("#onboarding [data-all-providers]")
+    browser.wait("every provider", lambda: count(browser, "#onboarding #provider-search") == 1)
+    assert count(browser, "#onboarding [data-provider]") > 0, "the provider step lists the connect forms"
     browser.click("#onboarding-next")
-    browser.wait("the default model step", lambda: count(browser, "#onboarding [data-model-search]") == 1)
+    browser.wait("the models step", lambda: count(browser, "#onboarding [data-model-search]") == 1)
     assert "No model is available yet" in browser.text("#onboarding [data-onboarding-body]")
+    # Next waits for a default model; the steps passed show they were
+    # skipped.
+    assert browser.script("return document.querySelector('#onboarding-next').disabled"), "Next without a default model"
+    assert browser.script(
+        "return document.querySelector('#onboarding [data-step=provider]').dataset.skipped"
+    ) == "true", "the provider step passed without a provider is not marked skipped"
     browser.click("#onboarding-back")
     browser.wait("the provider step again", lambda: count(browser, "#onboarding-connected") == 1)
     browser.phone(390, 844)
@@ -7629,30 +7637,34 @@ def onboarding(browser):
     print("Settings' Set up Cookie reopens the sheet")
     connect(browser)
 
-    # A model step builds a fallback list: the same models as the default
-    # model, then a model, each in its place.
+    # The Models step builds the default model's fallback list, each model
+    # in its place by its display name; the helper models fold under
+    # Customize.
     view(browser, "settings")
     browser.wait("Settings' Set up Cookie", lambda: count(browser, "#settings-onboard") == 1)
     browser.click("#settings-onboard")
     browser.wait("the sheet on the set-up daemon", lambda: count(browser, "#onboarding") == 1)
-    browser.click("#onboarding [data-step=small-model]")
-    browser.wait("the small model step", lambda: count(browser, "#onboarding [data-model]") > 0)
-    assert "small_model is custom.local/test" in browser.text("#onboarding [data-current-model]")
-    browser.click("#onboarding [data-same-as=default_model]")
-    browser.click("#onboarding [data-model]")
-    browser.wait("the list", lambda: count(browser, "#onboarding [data-chosen-list]") == 1)
-    assert browser.text("#onboarding [data-chosen-list]") == (
-        "In fallback order: same as default_model, then custom.local/test"
-    ), browser.text("#onboarding [data-chosen-list]")
-    assert browser.script(
-        "return document.querySelector('#onboarding [data-model]').dataset.position"
-    ) == "2", "the model is second in the list"
+    browser.click("#onboarding [data-step=default-model]")
+    browser.wait("the models step", lambda: count(browser, "#onboarding [data-model]") > 0)
+    assert "custom.local/test" in browser.text("#onboarding [data-current-model]")
+    chosen = '#onboarding [data-chosen-model="custom.local/test"]'
+    browser.click('#onboarding [data-model="custom.local/test"]')
+    browser.wait("the list", lambda: count(browser, chosen) == 1)
+    assert browser.script("return document.querySelector(arguments[0]).dataset.position", chosen) == "1"
+    assert "Scripted Model" in browser.text(chosen), browser.text(chosen)
+    folded = "return document.querySelector('#onboarding [data-helper-models]').open"
+    assert not browser.script(folded), "the helper models are not folded"
+    browser.click("#onboarding [data-helper-models] summary")
+    browser.wait("the helper models", lambda: browser.script(folded) and shown(browser, "#onboarding [data-helper-model=small_model] select"))
     browser.shot("onboarding-fallback-list-desktop")
-    browser.click("#onboarding [data-model]")
-    browser.wait("the model taken out", lambda: "custom.local/test" not in browser.text("#onboarding [data-chosen-list]"))
+    browser.click(chosen + " [data-remove-model]")
+    browser.wait("the model taken out", lambda: count(browser, chosen) == 0)
+    assert browser.script(
+        "return document.querySelector('#onboarding [data-model=\"custom.local/test\"]').getAttribute('aria-pressed')"
+    ) == "false", "the removed model is still marked added"
     browser.click("#onboarding-not-now")
     browser.wait("the closed sheet", lambda: count(browser, "#onboarding") == 0)
-    print("a model step builds a fallback list")
+    print("the Models step builds a fallback list; the helper models fold under Customize")
 
     # The ACP path: an agent instead of the models, declared at once, so it
     # can be checked; the models' steps make way for its own.

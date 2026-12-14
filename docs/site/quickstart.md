@@ -36,7 +36,10 @@ steps of what you chose:
    may be connected.
 2. **Default model.** A searchable list of the connected providers' models,
    with their context size; choosing one offers its variants, the model's
-   own default preselected. The root agents run on it.
+   own default preselected, else `medium` when it has one. The root agents
+   run on it. The web page's sheet makes the default, small, and utility
+   models one **Models** step, the latter two under **Customize helper
+   models**.
 3. **Small model** (optional). The model of the subagents that carry out
    work, such as `worker` and `explore`; without it they use the default
    model.
