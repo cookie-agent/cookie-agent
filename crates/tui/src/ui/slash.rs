@@ -71,6 +71,8 @@ pub(crate) enum SlashCommand {
     /// The session's ACP agent options.
     Options,
     Cancel,
+    /// `/keys`: the key reference.
+    Keys,
 }
 
 /// What choosing a palette entry does: run immediately, or open the step
@@ -120,13 +122,6 @@ impl CommandSpec {
 }
 
 pub(crate) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec {
-        name: "quit",
-        aliases: &["q", "exit"],
-        description: "exit the TUI",
-        action: PaletteAction::Run(SlashCommand::Quit),
-        writes_session: false,
-    },
     CommandSpec {
         name: "agent-panel show",
         aliases: &[],
@@ -421,6 +416,22 @@ pub(crate) const COMMANDS: &[CommandSpec] = &[
         action: PaletteAction::Events,
         writes_session: false,
     },
+    CommandSpec {
+        name: "keys",
+        aliases: &["help", "?"],
+        description: "every key, by where it works",
+        action: PaletteAction::Run(SlashCommand::Keys),
+        writes_session: false,
+    },
+    // Last, so an empty search never highlights it: Ctrl-P then Enter must
+    // not quit.
+    CommandSpec {
+        name: "quit",
+        aliases: &["q", "exit"],
+        description: "exit the TUI",
+        action: PaletteAction::Run(SlashCommand::Quit),
+        writes_session: false,
+    },
 ];
 
 pub(crate) const EVENT_LEVELS: [EventLevel; 4] = [
@@ -453,6 +464,45 @@ pub(crate) fn match_rank<'a>(
             }
         })
         .min()
+}
+
+/// The commands an empty search lists first, after the recently used ones:
+/// the ones people reach for most.
+pub(crate) const COMMON_COMMANDS: &[&str] = &[
+    "sessions",
+    "new",
+    "model",
+    "agent",
+    "compact",
+    "cancel",
+    "transcript full",
+    "goal",
+    "attach",
+    "keys",
+];
+
+/// Commands matching `query`, best match first and registry order within a
+/// rank. An empty search lists `recent` (newest first) and then
+/// [`COMMON_COMMANDS`] ahead of the rest, which end with `/quit`.
+pub(crate) fn entries_with_recent(query: &str, recent: &[&str]) -> Vec<&'static CommandSpec> {
+    let mut ranked = entries(query);
+    if normalized_query(query).is_empty() {
+        let lead = |spec: &CommandSpec| {
+            recent
+                .iter()
+                .position(|name| *name == spec.name)
+                .or_else(|| {
+                    COMMON_COMMANDS
+                        .iter()
+                        .position(|name| *name == spec.name)
+                        .map(|index| recent.len() + index)
+                })
+                .unwrap_or(usize::MAX)
+        };
+        // Stable: the rest keep registry order, `/quit` last.
+        ranked.sort_by_key(|spec| lead(spec));
+    }
+    ranked
 }
 
 /// Commands matching `query`, best match first and registry order within a
@@ -611,18 +661,33 @@ pub(crate) fn render_list(
     state: &mut ListState,
     theme: &crate::theme::Theme,
 ) -> Vec<(Rect, usize)> {
-    let entries = entries.into_iter().map(|label| (label, None)).collect();
+    let entries = entries
+        .into_iter()
+        .map(|label| PaletteRow {
+            label,
+            badge: None,
+            keys: None,
+        })
+        .collect();
     render_badged_list(frame, area, chrome, search, entries, state, theme)
 }
 
-/// [`render_list`] whose rows may start with a badge, such as the agent's
-/// commands' `agent`.
+/// One row of a list step: its label, an optional leading badge (the
+/// agent's commands' `agent`), and the keys that do the same, shown at the
+/// right.
+pub(crate) struct PaletteRow {
+    pub(crate) label: String,
+    pub(crate) badge: Option<&'static str>,
+    pub(crate) keys: Option<&'static str>,
+}
+
+/// [`render_list`] whose rows may start with a badge and end with keys.
 pub(crate) fn render_badged_list(
     frame: &mut Frame,
     area: Rect,
     chrome: ListChrome<'_>,
     search: Option<(&mut InputState, &str)>,
-    entries: Vec<(String, Option<&'static str>)>,
+    entries: Vec<PaletteRow>,
     state: &mut ListState,
     theme: &crate::theme::Theme,
 ) -> Vec<(Rect, usize)> {
@@ -674,22 +739,32 @@ pub(crate) fn render_badged_list(
     let available = usize::from(list_area.width.saturating_sub(4));
     let lines = entries
         .into_iter()
-        .map(|(label, badge)| match badge {
-            Some(badge) => {
+        .map(|PaletteRow { label, badge, keys }| {
+            use unicode_width::UnicodeWidthStr;
+            // Keys take the right edge only while the label keeps room.
+            let keys = keys.filter(|keys| UnicodeWidthStr::width(*keys) + 12 < available);
+            let keys_width = keys.map_or(0, |keys| UnicodeWidthStr::width(keys) + 1);
+            let mut spans = Vec::new();
+            let mut room = available.saturating_sub(keys_width);
+            if let Some(badge) = badge {
                 let badge = format!(" {badge} ");
-                let room = available.saturating_sub(badge.chars().count() + 1);
-                Line::from(vec![
-                    Span::styled(
-                        badge,
-                        theme
-                            .internal()
-                            .add_modifier(ratatui::style::Modifier::REVERSED),
-                    ),
-                    Span::raw(" "),
-                    Span::raw(super::app::truncate_with_ellipsis(&label, room)),
-                ])
+                room = room.saturating_sub(badge.chars().count() + 1);
+                spans.push(Span::styled(
+                    badge,
+                    theme
+                        .internal()
+                        .add_modifier(ratatui::style::Modifier::REVERSED),
+                ));
+                spans.push(Span::raw(" "));
             }
-            None => Line::from(super::app::truncate_with_ellipsis(&label, available)),
+            let label = super::app::truncate_with_ellipsis(&label, room);
+            let label_width = UnicodeWidthStr::width(label.as_str());
+            spans.push(Span::raw(label));
+            if let Some(keys) = keys {
+                spans.push(Span::raw(" ".repeat(room.saturating_sub(label_width) + 1)));
+                spans.push(Span::styled(keys, theme.internal()));
+            }
+            Line::from(spans)
         })
         .collect();
     super::pickers::render_lines(
@@ -808,9 +883,38 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_search_leads_with_recent_then_common_commands_and_ends_with_quit() {
+        let names = |recent: &[&str]| {
+            super::entries_with_recent("", recent)
+                .into_iter()
+                .map(|spec| spec.name)
+                .collect::<Vec<_>>()
+        };
+        let plain = names(&[]);
+        assert_eq!(plain.len(), COMMANDS.len());
+        assert_eq!(
+            &plain[..super::COMMON_COMMANDS.len()],
+            super::COMMON_COMMANDS
+        );
+        assert_eq!(plain.last(), Some(&"quit"));
+        // Recent ones first, newest first, without repeating.
+        let recent = names(&["usage", "model"]);
+        assert_eq!(&recent[..3], ["usage", "model", "sessions"]);
+        assert_eq!(recent.iter().filter(|name| **name == "model").count(), 1);
+        assert_eq!(recent.last(), Some(&"quit"));
+        // A typed search still ranks by match.
+        assert_eq!(
+            super::entries_with_recent("q", &["usage"])
+                .first()
+                .map(|spec| spec.name),
+            Some("quit")
+        );
+    }
+
+    #[test]
     fn retired_commands_are_not_in_the_registry() {
         for retired in [
-            "approve", "block", "scroll", "stdin", "eof", "tree", "watch", "message", "help",
+            "approve", "block", "scroll", "stdin", "eof", "tree", "watch", "message",
         ] {
             assert!(
                 COMMANDS

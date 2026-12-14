@@ -70,6 +70,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::PickerInput => "picker input",
         PointerTarget::PickerRow(_) => "picker row",
         PointerTarget::SessionPickerAction(_) => "session picker action",
+        PointerTarget::SessionPickerEmptyScope => "session picker empty scope",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -527,6 +528,11 @@ async fn every_clickable_element_hovers_visibly() {
     });
     seen.extend(sweep(&mut app, "session delete confirmation"));
     app.session_delete = None;
+    // This directory has none: the empty state offers all directories.
+    app.sessions = Vec::new();
+    app.cwd = Some("/work/empty".into());
+    seen.extend(sweep(&mut app, "empty session picker"));
+    app.cwd = None;
     app.sessions = listed;
     app.modal = Modal::None;
 
@@ -719,6 +725,7 @@ async fn every_clickable_element_hovers_visibly() {
         "picker input",
         "picker row",
         "session picker action",
+        "session picker empty scope",
         "provider submit",
         "provider cancel",
         "provider field",

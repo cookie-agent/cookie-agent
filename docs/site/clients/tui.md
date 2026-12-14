@@ -140,13 +140,78 @@ lists the last hundred status messages with the time each showed, errors in
 red, so a long or vanished one can be read in full. While the daemon
 is unreachable, "daemon disconnected — reconnecting" stays until it is back.
 
+## Keys
+
+`/keys` (also `help`), or `?` in an empty composer, opens the key reference:
+every binding below, by where it applies. Typing filters it, and Esc closes it.
+`?` in its empty filter closes it and types a literal `?` into the composer.
+The palette shows the same keys beside the commands that have them.
+
+<!-- keys:begin (generated from crates/tui/src/ui/keymap.rs) -->
+**Composer**
+
+| Key | Action |
+|---|---|
+| `enter` | send |
+| `alt+enter` | queue after this turn |
+| `ctrl+j` | newline |
+| `tab ⇧tab` | next / previous agent |
+| `ctrl+t` | model variant |
+| `↑` | take back the last message |
+| `ctrl+z` | undo |
+| `f6` | goal |
+| `esc esc` | stop the run |
+| `ctrl+c` | copy, stop, or quit |
+| `ctrl+p /` | commands |
+| `?` | keys (empty composer) |
+
+**Transcript**
+
+| Key | Action |
+|---|---|
+| `ctrl+o` | full / reduced transcript |
+| `pgup pgdn` | scroll |
+| `ctrl+end` | back to the bottom |
+| `click` | open or fold a row |
+
+**Pickers**
+
+| Key | Action |
+|---|---|
+| `enter` | open the highlighted row |
+| `↓ tab` | move to the results |
+| `ctrl+r` | rename |
+| `ctrl+d` | delete |
+| `ctrl+k` | mark read / unread |
+| `ctrl+t` | pin |
+| `ctrl+a` | all directories |
+| `ctrl+p` | project filter |
+| `ctrl+o` | older sessions |
+
+**Approvals**
+
+| Key | Action |
+|---|---|
+| `y` | allow once |
+| `n` | reject |
+| `←→ enter` | choose, confirm |
+| `e` | add a note |
+| `d` | details |
+| `esc` | cancel |
+
+<!-- keys:end -->
+
 ## Command palette
 
 Press `/` in an empty composer, or Ctrl-P at any time, to open the command
 palette. The palette has its own search field: what you type there filters the
 commands and never touches the composer, so a half-written message survives
 opening, searching, and closing the palette. Up and Down move, Enter chooses,
-and Esc closes. Matches rank exact names first, then prefixes, then substrings.
+and Esc closes. With an empty search the list starts with the commands you
+used recently, then the common ones (`/sessions`, `/new`, `/model`, `/agent`,
+`/compact`, `/cancel`, …); `/quit` is always last, so Ctrl-P then Enter never
+quits. Rows whose command also has a key show it at the right. Matches rank
+exact names first, then prefixes, then substrings.
 Some commands have aliases, listed below, that match the search the same way
 but are never shown in the list.
 

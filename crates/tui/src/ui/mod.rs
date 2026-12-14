@@ -4,6 +4,7 @@ mod app;
 mod events;
 mod goal;
 mod input;
+mod keymap;
 mod management;
 mod open_link;
 mod pickers;

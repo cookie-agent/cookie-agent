@@ -17,6 +17,8 @@
 //! and `PREVIEW_FILTER` (a search query in that picker). For a replay with a
 //! goal, `PREVIEW_GOAL_DETAIL` opens details and `PREVIEW_GOAL_WAITING` supplies
 //! the listing's background activity when previewing an idle session.
+//! `PREVIEW_KEYS` presses keys first (see below), and `PREVIEW_POINTER=x,y`
+//! hovers a cell.
 
 use std::{collections::HashSet, path::Path};
 
@@ -170,6 +172,40 @@ async fn render_preview() {
 
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
+    // `PREVIEW_KEYS` presses keys before the frame is dumped, `|`-separated:
+    // `ctrl+p`, `esc`, `enter`, `up`, `down`, `tab`, `?`, a single
+    // character, or `text:…` to type text.
+    if let Ok(keys) = std::env::var("PREVIEW_KEYS") {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        for token in keys.split('|') {
+            if let Some(text) = token.strip_prefix("text:") {
+                type_input(&mut app, text).await;
+                continue;
+            }
+            let key = match token {
+                "esc" => KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                "enter" => KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                "up" => KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+                "down" => KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                "tab" => KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+                ctrl if ctrl.starts_with("ctrl+") => KeyEvent::new(
+                    KeyCode::Char(ctrl["ctrl+".len()..].chars().next().unwrap()),
+                    KeyModifiers::CONTROL,
+                ),
+                other => KeyEvent::new(
+                    KeyCode::Char(other.chars().next().unwrap()),
+                    KeyModifiers::NONE,
+                ),
+            };
+            app.handle_key(key).await;
+            terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
+        }
+    }
+    // `PREVIEW_POINTER=x,y` hovers that cell.
+    if let Ok(pointer) = std::env::var("PREVIEW_POINTER") {
+        let (x, y) = pointer.split_once(',').expect("x,y");
+        app.pointer = Some((x.parse().unwrap(), y.parse().unwrap()));
+    }
     if let Some(offset) = offset {
         app.conversation_scroll.following = false;
         app.conversation_scroll.offset = offset;

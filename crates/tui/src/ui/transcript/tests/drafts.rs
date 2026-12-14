@@ -11,7 +11,6 @@ use crate::state::{FrozenAssistantAttribution, StateStore};
 
 use crate::ui::app::*;
 
-use crate::ui::pickers::SearchPickerFocus;
 
 use crate::ui::slash::{GoalCommand, SlashCommand};
 
@@ -485,6 +484,10 @@ async fn new_from_delegated_session_renders_and_submits_root_agent_candidates() 
     app.client_runtime = Some("client_laptop".into());
 
     app.run_command(SlashCommand::New).await;
+    // `/new` goes straight to the composer; the title's agent segment opens
+    // the picker.
+    assert_eq!(app.modal, Modal::None);
+    app.open_selection_modal(Modal::Agents);
     assert_eq!(app.modal, Modal::Agents);
     let rendered = rendered_frame(&mut app, 140, 30);
     assert!(
@@ -503,9 +506,6 @@ async fn new_from_delegated_session_renders_and_submits_root_agent_candidates() 
 
     type_input(&mut app, "REVIEWER").await;
     assert_eq!(app.filtered_agent_picker_candidates().len(), 1);
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.agent_search.focus(), SearchPickerFocus::List);
     let recorded_for_response = recorded.clone();
     let response = tokio::spawn(async move {
         let id = wait_for_recorded_request(&recorded_for_response, "session.create", 1).await;

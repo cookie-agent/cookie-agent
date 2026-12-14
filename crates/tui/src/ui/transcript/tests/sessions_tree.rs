@@ -546,9 +546,7 @@ async fn session_search_enter_selects_and_live_title_patch_updates_open_overlay(
     assert!(after.contains("after rename"));
     assert!(!after.contains("before rename"));
 
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.session_search.focus(), SearchPickerFocus::List);
+    // One Enter in the search opens the highlighted session.
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
     assert_eq!(app.modal, Modal::None);

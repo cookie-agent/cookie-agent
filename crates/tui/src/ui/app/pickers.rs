@@ -287,7 +287,7 @@ impl App {
         let Some(palette) = &self.palette else {
             return Vec::new();
         };
-        crate::ui::slash::entries(palette.search.as_str())
+        crate::ui::slash::entries_with_recent(palette.search.as_str(), &self.ux.recent_commands)
             .into_iter()
             .filter(|spec| self.command_is_available(spec))
             .collect()
@@ -576,6 +576,7 @@ impl App {
                     self.status = "no matching command".into();
                     return;
                 };
+                self.ux.note_recent_command(spec.name);
                 self.choose_palette_command(spec).await;
             }
             PaletteSubmit::EventLevel => {
@@ -796,7 +797,14 @@ impl App {
                     self.session_search.reset();
                     self.modal = Modal::None;
                 }
-                KeyCode::Down | KeyCode::Tab | KeyCode::Enter if count > 0 => {
+                // One Enter opens the highlighted row; Down and Tab move
+                // to the results.
+                KeyCode::Enter if count > 0 => {
+                    self.clamp_picker_selection();
+                    self.choose_picker_entry(self.picker_state.selected().unwrap_or(0))
+                        .await;
+                }
+                KeyCode::Down | KeyCode::Tab if count > 0 => {
                     self.session_search.focus_list();
                     self.clamp_picker_selection();
                 }
@@ -985,7 +993,17 @@ impl App {
         if self.agent_search.focus() == SearchPickerFocus::Input {
             match key.code {
                 KeyCode::Esc => self.close_agent_picker(),
-                KeyCode::Down | KeyCode::Tab | KeyCode::Enter if count > 0 => {
+                KeyCode::Enter if count > 0 => {
+                    self.clamp_picker_selection();
+                    self.choose_picker_entry(self.picker_state.selected().unwrap_or(0))
+                        .await;
+                }
+                // A new session's prompt typed into the filter by mistake:
+                // start the default agent with it as the first message.
+                KeyCode::Enter if self.agent_filter_is_a_prompt() => {
+                    self.start_new_session_with_agent_filter().await;
+                }
+                KeyCode::Down | KeyCode::Tab if count > 0 => {
                     self.agent_search.focus_list();
                     self.clamp_picker_selection();
                 }
@@ -1052,7 +1070,12 @@ impl App {
         if self.model_search.focus() == SearchPickerFocus::Input {
             match key.code {
                 KeyCode::Esc => self.close_model_picker(),
-                KeyCode::Down | KeyCode::Tab | KeyCode::Enter if count > 0 => {
+                KeyCode::Enter if count > 0 => {
+                    self.clamp_picker_selection();
+                    self.choose_picker_entry(self.picker_state.selected().unwrap_or(0))
+                        .await;
+                }
+                KeyCode::Down | KeyCode::Tab if count > 0 => {
                     self.model_search.focus_list();
                     if self.picker_state.selected().is_none() {
                         self.picker_state.select(Some(0));
@@ -1121,6 +1144,30 @@ impl App {
         }
     }
 
+    /// Whether the agent picker's filter, matching no agent, reads as the
+    /// new session's first message instead: `/new`'s picker took the
+    /// prompt typed after it.
+    pub(in crate::ui) fn agent_filter_is_a_prompt(&self) -> bool {
+        self.new_session_draft.is_some()
+            && !self.agent_search.query().trim().is_empty()
+            && self.filtered_agent_choices().is_empty()
+            && !self.agent_picker_candidates().is_empty()
+    }
+
+    /// Starts the new session with the draft's agent (the default) and the
+    /// agent filter's text as its first message.
+    pub(super) async fn start_new_session_with_agent_filter(&mut self) {
+        let prompt = self.agent_search.query().to_owned();
+        self.agent_search.reset();
+        self.modal = Modal::None;
+        if !self.input.as_str().is_empty() {
+            self.status = "the composer already holds a draft: the filter was not sent".into();
+            return;
+        }
+        self.mutate_input(|input| input.insert_text(&prompt));
+        self.submit_input(InputDelivery::Steer).await;
+    }
+
     pub(in crate::ui) async fn choose_picker_entry(&mut self, index: usize) {
         match self.modal {
             Modal::Sessions => {
@@ -1129,6 +1176,9 @@ impl App {
                     self.session_search.reset();
                     self.open_session(session_id);
                 }
+            }
+            Modal::Agents if self.agent_filter_is_a_prompt() => {
+                self.start_new_session_with_agent_filter().await;
             }
             Modal::Agents => {
                 if self.new_session_draft.is_none() && !self.agent_switching_allowed() {
@@ -1316,7 +1366,8 @@ impl App {
             | Modal::Cron
             | Modal::Webhooks
             | Modal::Forwards
-            | Modal::Files => {}
+            | Modal::Files
+            | Modal::Keys => {}
             Modal::Projects => self.choose_project_entry(index),
             Modal::AgentOptions => self.choose_agent_option(index),
             Modal::None => {}

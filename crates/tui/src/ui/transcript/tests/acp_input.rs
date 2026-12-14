@@ -49,6 +49,9 @@ async fn a_new_session_draft_picks_the_agents_model_and_effort_and_sends_them() 
     let (client, recorded, incoming) = live_recording_client();
     app.client = client;
     app.run_command(SlashCommand::New).await;
+    // `/new` goes straight to the composer; the agent comes from the
+    // title's agent segment.
+    app.open_selection_modal(Modal::Agents);
     let index = app
         .filtered_agent_picker_candidates()
         .iter()
@@ -111,6 +114,9 @@ async fn a_new_session_draft_picks_the_agents_model_and_effort_and_sends_them() 
 async fn a_draft_of_an_agent_that_never_started_says_where_its_options_come_from() {
     let (mut app, _) = acp_session_app().await;
     app.run_command(SlashCommand::New).await;
+    // `/new` goes straight to the composer; the agent comes from the
+    // title's agent segment.
+    app.open_selection_modal(Modal::Agents);
     let index = app
         .filtered_agent_picker_candidates()
         .iter()
@@ -172,6 +178,9 @@ async fn an_acp_draft_attaches_what_its_agent_takes() {
     claude.runtime = claude.runtimes.first().cloned();
     app.agents[1] = claude;
     app.run_command(SlashCommand::New).await;
+    // `/new` goes straight to the composer; the agent comes from the
+    // title's agent segment.
+    app.open_selection_modal(Modal::Agents);
     let index = app
         .filtered_agent_picker_candidates()
         .iter()
@@ -230,6 +239,9 @@ async fn the_agents_model_and_effort_pickers_show_each_values_id() {
     claude.runtime = claude.runtimes.first().cloned();
     app.agents[1] = claude;
     app.run_command(SlashCommand::New).await;
+    // `/new` goes straight to the composer; the agent comes from the
+    // title's agent segment.
+    app.open_selection_modal(Modal::Agents);
     let index = app
         .filtered_agent_picker_candidates()
         .iter()

@@ -460,9 +460,7 @@ async fn agent_search_filters_resets_transitions_focus_and_selects_filtered_indi
     app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
         .await;
     assert_eq!(app.agent_search.focus(), SearchPickerFocus::Input);
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.agent_search.focus(), SearchPickerFocus::List);
+    // One Enter in the search opens the highlighted row.
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
     assert_eq!(app.modal, Modal::None);
@@ -558,9 +556,7 @@ async fn model_search_filters_resets_transitions_focus_and_selects_filtered_indi
     app.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
         .await;
     assert_eq!(app.model_search.focus(), SearchPickerFocus::Input);
-    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.model_search.focus(), SearchPickerFocus::List);
+    // One Enter in the search opens the highlighted row.
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
     assert_eq!(app.modal, Modal::None);

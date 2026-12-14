@@ -78,6 +78,13 @@ impl App {
             self.open_command_palette();
             return;
         }
+        // `?` in an empty composer opens the key reference; `?` in its
+        // empty filter types a literal one.
+        if key.code == KeyCode::Char('?') && is_printable_key(key) && self.input.as_str().is_empty()
+        {
+            self.open_keys_panel();
+            return;
+        }
         if !self.session_writable() {
             self.status = "Session is owned by another cookie process; input is disabled.".into();
             return;
@@ -1098,6 +1105,13 @@ impl App {
                 if matches!(self.selection, Some(TextSelection::Conversation { .. })) {
                     self.selection = None;
                 }
+                // With one agent, or the configured default among them,
+                // there is nothing to choose: the composer takes the first
+                // message, and Tab still cycles the agent.
+                if self.new_session_draft.is_some() && self.new_session_agent_is_settled() {
+                    self.status = "tab: next agent · enter starts the session · esc: back".into();
+                    return;
+                }
                 self.open_selection_modal(Modal::Agents);
                 if self.modal == Modal::Agents {
                     self.status = "Select the agent for the new root session.".into();
@@ -1206,6 +1220,7 @@ impl App {
                 self.picker_state.select(Some(0));
             }
             SlashCommand::Cancel => self.cancel_active_run(),
+            SlashCommand::Keys => self.open_keys_panel(),
         }
     }
 

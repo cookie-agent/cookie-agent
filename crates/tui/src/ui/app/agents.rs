@@ -24,6 +24,17 @@ impl App {
 
     /// The agent picker's rows: the root-runnable agents, then the root
     /// agents that cannot run now, shown dimmed with why and not pickable.
+    /// Whether `/new` can skip the agent picker: one agent can start the
+    /// session, or the daemon's default agent is among those that can.
+    pub(super) fn new_session_agent_is_settled(&self) -> bool {
+        let candidates = self.agent_picker_candidates();
+        let runnable = candidates
+            .iter()
+            .filter(|agent| agent.runnable_as_root)
+            .collect::<Vec<_>>();
+        runnable.len() == 1 || runnable.iter().any(|agent| agent.id == self.default_agent)
+    }
+
     pub(super) fn agent_picker_candidates(&self) -> Vec<&AgentDescriptor> {
         let preset = if self.new_session_draft.is_some() {
             self.selected_preset.as_deref()

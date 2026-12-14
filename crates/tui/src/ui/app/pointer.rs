@@ -334,6 +334,9 @@ impl App {
                 {
                     return Some(PointerTarget::SessionPickerAction(*action));
                 }
+                if hits.ux.session_empty_scope.is_some_and(&over) {
+                    return Some(PointerTarget::SessionPickerEmptyScope);
+                }
             }
             Modal::Files => {
                 if let Some((_, index)) = hits.files.places.iter().find(|(rect, _)| over(*rect)) {
@@ -570,6 +573,7 @@ impl App {
             PointerTarget::SessionPickerAction(action) => {
                 self.activate_session_picker_action(action).await;
             }
+            PointerTarget::SessionPickerEmptyScope => self.toggle_session_scope().await,
             PointerTarget::ProviderSubmit => self.dispatch_provider_connect(),
             PointerTarget::ProviderCancel => self.cancel_connect_form(),
             PointerTarget::ProviderField(focus) => {
@@ -1048,6 +1052,9 @@ impl App {
                     .map(|(rect, _)| *rect)),
                 fill_style,
             ),
+            PointerTarget::SessionPickerEmptyScope => {
+                (one(hits.ux.session_empty_scope), fill_style)
+            }
             PointerTarget::ProviderField(focus) => (
                 one(hits
                     .provider_fields

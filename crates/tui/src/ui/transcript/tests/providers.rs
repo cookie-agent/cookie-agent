@@ -48,7 +48,7 @@ async fn connect_submission_renders_the_provider_panel_with_an_empty_catalog() {
     assert!(app.input.as_str().is_empty());
     assert_eq!(app.provider_search.focus(), SearchPickerFocus::Input);
     let rendered = rendered_frame(&mut app, 100, 30);
-    assert!(rendered.contains("Search · Down/Tab/Enter: results"));
+    assert!(rendered.contains("Search · Down/Tab: results"));
     assert!(rendered.contains("Connect provider (0/0) · Enter: details"));
     assert!(rendered.contains("No providers are available in the runtime snapshot."));
     assert!(rendered_cursor_visible(&mut app, 100, 30));

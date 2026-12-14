@@ -1018,22 +1018,36 @@ pub(super) fn empty_conversation_lines(
     let (headline, hint) = if has_session {
         (
             "🍪 Fresh session, warm out of the oven.",
-            "Type a message below to start · `/` or `ctrl+p` lists commands",
+            "Type a message below to start · `/` or `ctrl+p` lists commands · `?` keys",
         )
     } else {
         (
             "No session selected.",
-            "`/sessions` chooses one · `/new` starts one · `ctrl+p` lists commands",
+            "`/sessions` chooses one · `/new` starts one · `ctrl+p` lists commands · `?` keys",
         )
     };
-    let wrap = |text: &str, style: Style| {
-        wrapped_line(
-            Line::from(Span::styled(text.to_owned(), style)),
-            width.max(1),
-        )
-    };
-    let mut lines = wrap(headline, theme.muted());
-    lines.extend(wrap(hint, theme.internal()));
+    let mut lines = wrapped_line(
+        Line::from(Span::styled(headline.to_owned(), theme.muted())),
+        width.max(1),
+    );
+    // The commands and keys stand out in the accent colour; the backticks
+    // only mark them here.
+    let hint = hint
+        .split('`')
+        .enumerate()
+        .filter(|(_, part)| !part.is_empty())
+        .map(|(index, part)| {
+            if index % 2 == 1 {
+                Span::styled(
+                    part.to_owned(),
+                    theme.accent().add_modifier(ratatui::style::Modifier::BOLD),
+                )
+            } else {
+                Span::styled(part.to_owned(), theme.internal())
+            }
+        })
+        .collect::<Vec<_>>();
+    lines.extend(wrapped_line(Line::from(hint), width.max(1)));
     lines
 }
 

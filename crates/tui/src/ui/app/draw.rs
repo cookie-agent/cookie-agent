@@ -95,6 +95,18 @@ impl App {
     /// separator, model, and variant subtract the bold the focused border
     /// would otherwise lend them, so they stay regular.
     pub(super) fn message_title_spans(&self) -> Vec<Span<'static>> {
+        let mut spans = self.selection_title_spans();
+        // A new session's draft says so: the first message creates it.
+        if self.new_session_draft.is_some() {
+            spans.push(Span::styled(
+                " · new session",
+                Style::default().remove_modifier(Modifier::BOLD),
+            ));
+        }
+        spans
+    }
+
+    fn selection_title_spans(&self) -> Vec<Span<'static>> {
         let regular = Style::default().remove_modifier(Modifier::BOLD);
         match self.new_session_draft.as_ref().or(self.draft.as_ref()) {
             // An ACP agent's model and effort options read as the model and
@@ -629,6 +641,7 @@ impl App {
                     &self.theme,
                 );
             }
+            Modal::Keys => self.render_keys_panel(frame),
             Modal::None => {}
         }
         if self.command_palette_visible() {
@@ -1328,20 +1341,52 @@ impl App {
         let match_count = self.filtered_agent_picker_candidates().len();
         let row_width = usize::from(inner_rect(picker).width.saturating_sub(2));
         let attached = self.agent_runtimes();
-        let entries = choices
-            .iter()
-            .enumerate()
-            .map(|(index, choice)| {
-                agent_picker_row(
-                    choice.agent,
-                    &attached,
-                    choice.runtime.as_ref(),
-                    row_width,
-                    selected == Some(index),
-                    &self.theme,
-                )
-            })
-            .collect();
+        let prompt = self.agent_filter_is_a_prompt();
+        let entries = if prompt {
+            // The filter is the new session's first message: one Enter
+            // starts the draft's agent with it.
+            self.picker_state.select(Some(0));
+            let agent = self
+                .new_session_draft
+                .as_ref()
+                .map(|draft| draft.agent.to_string())
+                .unwrap_or_default();
+            vec![
+                Line::from(vec![
+                    Span::styled(
+                        "Start with ",
+                        self.theme.body().add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(agent, self.theme.accent().add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        ", send this message",
+                        self.theme.body().add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+                Line::from(Span::styled(
+                    truncate_with_ellipsis(
+                        &format!("No agent matches “{}”.", self.agent_search.query().trim()),
+                        row_width,
+                    ),
+                    self.theme.muted(),
+                )),
+            ]
+        } else {
+            choices
+                .iter()
+                .enumerate()
+                .map(|(index, choice)| {
+                    agent_picker_row(
+                        choice.agent,
+                        &attached,
+                        choice.runtime.as_ref(),
+                        row_width,
+                        selected == Some(index),
+                        &self.theme,
+                    )
+                })
+                .collect()
+        };
         // The preset a new session takes; the catalog revision the
         // descriptors came from is the daemon's bookkeeping, not the user's.
         let title = if self.new_session_draft.is_some() {
@@ -1354,7 +1399,7 @@ impl App {
         };
         let empty_message = if total == 0 {
             Some("No root-runnable agents are available.")
-        } else if match_count == 0 {
+        } else if match_count == 0 && !prompt {
             Some("No agents match the filter.")
         } else {
             None
@@ -1366,7 +1411,11 @@ impl App {
             crate::ui::pickers::PickerChrome {
                 title: &title,
                 empty_message,
-                hint: Some("↑↓ move · enter: select · esc: search"),
+                hint: Some(if prompt {
+                    "enter: start · esc: search"
+                } else {
+                    "↑↓ move · enter: select · esc: search"
+                }),
             },
             entries,
             picker,
@@ -1556,10 +1605,7 @@ impl App {
         };
         self.hit_map.picker_rows.clear();
         if session_count == 0 {
-            frame.render_widget(
-                Paragraph::new("No sessions match the filter.").style(self.theme.muted()),
-                inner,
-            );
+            self.render_session_picker_empty(frame, inner);
             self.render_session_picker_actions(frame, actions_row, frame.area());
             return;
         }
@@ -1647,6 +1693,55 @@ impl App {
             }
         }
         self.render_session_picker_actions(frame, actions_row, frame.area());
+    }
+
+    /// The session picker with nothing to list: a filter that matches
+    /// nothing says so; an empty directory says there are none here and
+    /// offers all directories.
+    fn render_session_picker_empty(&mut self, frame: &mut ratatui::Frame, inner: Rect) {
+        if !self.session_search.query().trim().is_empty() || self.session_scope_all {
+            frame.render_widget(
+                Paragraph::new("No sessions match the filter.").style(self.theme.muted()),
+                inner,
+            );
+            return;
+        }
+        let place = self
+            .cwd
+            .as_deref()
+            .map(|cwd| {
+                let home = std::env::var("HOME").ok();
+                format!(
+                    " ({})",
+                    cookie_agent_client_state::paths::display_path(cwd, home.as_deref())
+                )
+            })
+            .unwrap_or_default();
+        let lead = format!("No sessions in this directory{place} · ");
+        let link = "ctrl+a shows all directories";
+        let lead_width = u16::try_from(UnicodeWidthStr::width(lead.as_str())).unwrap_or(u16::MAX);
+        let link_width = u16::try_from(UnicodeWidthStr::width(link)).unwrap_or(u16::MAX);
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(vec![
+                    Span::styled(lead, self.theme.body()),
+                    Span::styled(link, self.theme.link()),
+                ]),
+                Line::from(Span::styled(
+                    "or type a message in the composer to start one",
+                    self.theme.muted(),
+                )),
+            ]),
+            inner,
+        );
+        if inner.height > 0 && lead_width.saturating_add(link_width) <= inner.width {
+            self.hit_map.ux.session_empty_scope = Some(Rect::new(
+                inner.x.saturating_add(lead_width),
+                inner.y,
+                link_width,
+                1,
+            ));
+        }
     }
 
     pub(super) fn render_connect_details(&mut self, frame: &mut ratatui::Frame, area: Rect) {
@@ -2091,10 +2186,17 @@ impl App {
         let labels = self.palette_list_labels();
         // The agent's commands follow cookie's, each with its badge.
         let own = self.palette_commands().len();
+        let commands = self.palette_commands();
         let badged = labels
             .iter()
             .enumerate()
-            .map(|(index, label)| (label.clone(), (index >= own).then_some("agent")))
+            .map(|(index, label)| crate::ui::slash::PaletteRow {
+                label: label.clone(),
+                badge: (index >= own).then_some("agent"),
+                keys: commands
+                    .get(index)
+                    .and_then(|spec| crate::ui::keymap::command_keys(spec.name)),
+            })
             .collect::<Vec<_>>();
         let detail = self.palette_skill_detail();
         let Some(mut palette) = self.palette.take() else {
@@ -2107,7 +2209,11 @@ impl App {
                     frame,
                     area,
                     crate::ui::slash::ListChrome {
-                        title: "Commands",
+                        title: if palette.search.as_str().trim().is_empty() {
+                            "Commands · recent first"
+                        } else {
+                            "Commands"
+                        },
                         hint: "↑↓ move · enter: choose · esc: close",
                         empty_message: "No matching commands",
                         detail: None,

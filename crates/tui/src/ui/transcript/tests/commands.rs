@@ -41,8 +41,8 @@ async fn palette_owns_its_search_and_never_touches_the_draft() {
     assert_eq!(app.input.as_str(), "half-written");
     assert!(
         app.palette_labels_for_test()
-            .first()
-            .is_some_and(|label| label.starts_with("/quit"))
+            .iter()
+            .any(|label| label.starts_with("/quit"))
     );
     let rendered = rendered_frame(&mut app, 100, 30);
     assert!(rendered.contains("Commands"), "{rendered}");
@@ -552,7 +552,8 @@ async fn preset_picker_updates_root_drafts_and_future_new_sessions() {
 
     app.run_command(SlashCommand::New).await;
     assert!(app.new_session_draft.is_some());
-    assert_eq!(app.modal, Modal::Agents);
+    // The preset's default agent is settled: straight to the composer.
+    assert_eq!(app.modal, Modal::None);
     assert_eq!(
         app.new_session_draft
             .as_ref()
@@ -643,14 +644,15 @@ async fn read_only_session_allows_starting_new_session_with_new_command() {
         app.status
     );
     assert!(app.new_session_draft.is_some());
-    assert_eq!(app.modal, Modal::Agents);
+    // One agent, or the default among several: straight to the composer.
+    assert_eq!(app.modal, Modal::None);
 }
 
 #[tokio::test]
 async fn every_immediate_command_dispatches_from_key_events_without_starting_a_run() {
     let cases = [
         ("quit", None),
-        ("new", Some("Agent")),
+        ("new", Some("new session")),
         ("preset", Some("Agent preset")),
         ("connect", Some("Connect provider")),
         ("sessions", Some("Sessions")),
@@ -872,16 +874,15 @@ async fn new_session_draft_empties_the_conversation_until_cancelled() {
     assert!(before.contains("second question"), "{before}");
     assert!(!app.hit_map.user_messages.is_empty());
 
-    // The agent picker opens on a fresh session, not the one selected
-    // behind the draft: no old messages, and none of their click targets.
+    // The new session's composer shows a fresh session, not the one
+    // selected behind the draft: no old messages, and none of their click
+    // targets.
     app.run_command(SlashCommand::New).await;
-    assert_eq!(app.modal, Modal::Agents);
+    assert_eq!(app.modal, Modal::None);
     let drafting = rendered_frame(&mut app, 80, 24);
     assert!(!drafting.contains("question"), "{drafting}");
     assert!(app.hit_map.user_messages.is_empty());
-    // With the picker closed on a chosen agent, the draft stays and so does
-    // the fresh session.
-    app.modal = Modal::None;
+    // The draft stays, and so does the fresh session.
     assert!(app.new_session_draft.is_some());
     let picked = rendered_frame(&mut app, 80, 24);
     assert!(picked.contains("Fresh session"), "{picked}");
@@ -923,4 +924,97 @@ async fn pastes_into_picker_searches_keep_a_space_between_lines() {
         };
         assert_eq!(query, "foo bar", "{modal:?}");
     }
+}
+
+#[tokio::test]
+async fn ctrl_p_then_enter_never_quits_and_chosen_commands_lead_next_time() {
+    let mut app = test_app().await;
+    app.handle_key(ctrl_p()).await;
+    let labels = app.palette_labels_for_test();
+    assert!(
+        labels
+            .last()
+            .is_some_and(|label| label.starts_with("/quit")),
+        "{labels:?}"
+    );
+    app.handle_key(key(KeyCode::Enter)).await;
+    assert!(!app.should_quit);
+
+    // The command just chosen leads the next empty search.
+    app.modal = Modal::None;
+    app.palette = None;
+    app.handle_key(ctrl_p()).await;
+    type_input(&mut app, "usage").await;
+    app.handle_key(key(KeyCode::Enter)).await;
+    app.modal = Modal::None;
+    app.palette = None;
+    app.handle_key(ctrl_p()).await;
+    assert!(
+        app.palette_labels_for_test()
+            .first()
+            .is_some_and(|label| label.starts_with("/usage")),
+        "{:?}",
+        app.palette_labels_for_test()
+    );
+}
+
+#[tokio::test]
+async fn question_mark_in_an_empty_composer_opens_the_keys_and_types_one_there() {
+    let mut app = test_app().await;
+    app.handle_key(key(KeyCode::Char('?'))).await;
+    assert_eq!(app.modal, Modal::Keys);
+    assert_eq!(app.input.as_str(), "");
+    let rendered = rendered_frame(&mut app, 100, 30);
+    for section in crate::ui::keymap::KeySection::ALL {
+        assert!(rendered.contains(section.title()), "{rendered}");
+    }
+    // Typing filters; a filter that matches nothing leaves the sections out.
+    type_input(&mut app, "zzzz").await;
+    let rendered = rendered_frame(&mut app, 100, 30);
+    assert!(!rendered.contains("Approvals"), "{rendered}");
+    app.handle_key(key(KeyCode::Esc)).await;
+    assert_eq!(app.modal, Modal::None);
+
+    // `?` in the empty filter closes it and starts a message with `?`.
+    app.handle_key(key(KeyCode::Char('?'))).await;
+    app.handle_key(key(KeyCode::Char('?'))).await;
+    assert_eq!(app.modal, Modal::None);
+    assert_eq!(app.input.as_str(), "?");
+    // Mid-draft it is just text.
+    app.handle_key(key(KeyCode::Char('?'))).await;
+    assert_eq!(app.input.as_str(), "??");
+    assert_eq!(app.modal, Modal::None);
+}
+
+#[tokio::test]
+async fn new_goes_straight_to_the_composer_and_esc_returns_with_the_draft_kept() {
+    let (mut app, session, _) = app_with_user_messages().await;
+    app.run_command(SlashCommand::New).await;
+    assert!(app.new_session_draft.is_some());
+    assert_eq!(app.modal, Modal::None);
+    type_input(&mut app, "first words").await;
+    assert_eq!(app.input.as_str(), "first words");
+
+    app.handle_key(key(KeyCode::Esc)).await;
+    assert!(app.new_session_draft.is_none());
+    assert_eq!(app.selected, Some(session));
+    assert_eq!(app.input.as_str(), "");
+    // `/new` brings the draft back.
+    app.run_command(SlashCommand::New).await;
+    assert_eq!(app.input.as_str(), "first words");
+}
+
+#[tokio::test]
+async fn a_prompt_typed_into_the_new_sessions_agent_filter_can_start_it() {
+    let mut app = test_app().await;
+    app.run_command(SlashCommand::New).await;
+    app.open_selection_modal(Modal::Agents);
+    type_input(&mut app, "Fix the greeting in greet.py").await;
+    assert!(app.filtered_agent_choices().is_empty());
+    assert!(app.agent_filter_is_a_prompt());
+    let rendered = rendered_frame(&mut app, 100, 30);
+    assert!(rendered.contains("Fix the greeting"), "{rendered}");
+    // Outside a new session's picker it is just a filter.
+    app.new_session_draft = None;
+    assert!(!app.agent_filter_is_a_prompt());
 }

@@ -23,6 +23,8 @@ pub(in crate::ui) mod files_manage_panel;
 pub(in crate::ui) mod files_panel;
 pub(in crate::ui) mod forward_panel;
 mod keys;
+mod keys_panel;
+pub(in crate::ui) use keys_panel::UxState;
 mod machines;
 pub(in crate::ui) mod memory_panel;
 pub(in crate::ui) mod onboarding;
@@ -221,6 +223,8 @@ pub(super) enum Modal {
     AgentOptions,
     /// `/onboard` or the notice's "Set up": the onboarding panel.
     Onboarding,
+    /// `/keys`, or `?` in an empty composer: the key reference.
+    Keys,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -613,6 +617,8 @@ pub(super) enum PointerTarget {
     PickerRow(usize),
     /// A button on the session picker's action row.
     SessionPickerAction(session_delete::SessionPickerAction),
+    /// The empty session picker's *ctrl+a shows all directories*.
+    SessionPickerEmptyScope,
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),
@@ -775,10 +781,13 @@ pub(super) struct UiHitMap {
     pub(super) background_rows: Vec<(Rect, usize)>,
     pub(super) forward_rows: Vec<(Rect, usize)>,
     pub(super) background_stops: Vec<(Rect, usize)>,
+    /// The UX review's additions' targets; boxed to keep `App` small.
+    pub(super) ux: Box<keys_panel::UxHits>,
 }
 
 impl UiHitMap {
     fn clear(&mut self) {
+        *self.ux = keys_panel::UxHits::default();
         self.input = None;
         self.conversation = None;
         self.scrollbar = None;
@@ -1061,7 +1070,7 @@ pub struct App {
     pub(super) hover: Option<PointerTarget>,
     /// Where the last mouse move put the pointer, so each frame hovers what
     /// is under it now: content that streams moves under a still pointer.
-    pub(super) pointer: Option<(u16, u16)>,
+    pub(in crate::ui) pointer: Option<(u16, u16)>,
     /// Monotonic frame counter driving the streaming "thinking…" ellipsis;
     /// advanced by the frame tick only while animation is active.
     pub(super) animation_ticks: u64,
@@ -1189,6 +1198,9 @@ pub struct App {
     /// strictly newer sequence, so stale tree/list responses cannot
     /// overwrite a newer title event.
     pub(super) title_sequences: HashMap<SessionId, u64>,
+    /// The UX review's additions (recent commands, the key reference, …);
+    /// boxed to keep `App` small on the test stack.
+    pub(in crate::ui) ux: Box<UxState>,
 }
 
 const MAX_REPORTED_SESSION_ERROR_LINES: usize = 20;
@@ -2095,6 +2107,7 @@ impl App {
             user_menu: None,
             clipboard_sink: ClipboardSink::default(),
             title_sequences: HashMap::new(),
+            ux: Box::default(),
         };
         app.refresh_lists().await;
         if create_new_session || app.draft_project.is_some() {
@@ -3137,6 +3150,15 @@ pub(super) fn paint_panel(frame: &mut ratatui::Frame, area: Rect, theme: &Theme)
             cell.set_style(theme.panel());
         }
     }
+}
+
+/// Below this many columns the TUI lays out compactly: overlays take the
+/// full width.
+pub(super) const COMPACT_WIDTH: u16 = 100;
+
+/// Whether `area` is narrow enough for the compact layout.
+pub(super) fn compact_width(area: Rect) -> bool {
+    area.width < COMPACT_WIDTH
 }
 
 fn centered(area: Rect, width: u16, height: u16) -> Rect {

@@ -60,6 +60,10 @@ impl App {
                         self.picker_state.select(Some(0));
                     }
                     self.clamp_picker_selection();
+                    // One Enter opens the highlighted provider.
+                    if key.code == KeyCode::Enter {
+                        self.handle_connect_provider_key(key);
+                    }
                 }
                 KeyCode::Backspace => {
                     self.provider_search.input_mut().backspace();
