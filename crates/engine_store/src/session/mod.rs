@@ -5146,6 +5146,7 @@ mod windows_tests {
                 cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
                 EventPayload::UserInputSubmitted {
                     content: "persist me".into(),
+                    client_input_id: None,
                 },
             )
             .expect("persist first input");
