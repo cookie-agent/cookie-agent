@@ -238,6 +238,81 @@ fn a_cut_terminal_block_counts_its_omitted_lines_and_offers_its_full_output() {
     );
 }
 
+/// The compact profile cuts a long output line at the right edge rather
+/// than wrapping it mid-word; a click on the cut line (or the note under
+/// the lines) wraps the call's lines whole, and the note cuts them again.
+#[test]
+fn the_compact_profile_cuts_long_output_lines_until_they_are_opened() {
+    let long = "word ".repeat(40);
+    let state = shown(vec![terminal(
+        &[(TerminalStream::Stdout, &format!("short\n{long}\n"))],
+        Some(0),
+    )]);
+    let call_id = read_tool_id(&state);
+    let layout = |opened: bool| {
+        let mut expanded = HashSet::from([BlockId::Tool(call_id)]);
+        if opened {
+            expanded.insert(BlockId::ToolWrap(call_id));
+        }
+        transcript_layout_viewed(
+            &state,
+            Some(&expanded),
+            80,
+            &Theme::default(),
+            &PlainHighlighter,
+            TranscriptView {
+                compact: true,
+                ..TranscriptView::full(crate::state::EventLevel::Info)
+            },
+            0,
+        )
+    };
+    let rows = |layout: &TranscriptLayout| {
+        layout
+            .lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    let wraps = |layout: &TranscriptLayout| {
+        layout
+            .regions
+            .iter()
+            .filter(|region| region.id == BlockId::ToolWrap(call_id))
+            .count()
+    };
+    let cut = layout(false);
+    let cut_rows = rows(&cut);
+    let long_rows = cut_rows
+        .iter()
+        .filter(|row| row.contains("word word"))
+        .collect::<Vec<_>>();
+    assert_eq!(long_rows.len(), 1, "{cut_rows:#?}");
+    assert!(long_rows[0].trim_end().ends_with('…'), "{long_rows:?}");
+    assert!(cut_rows.iter().any(|row| row.contains("short")));
+    assert_eq!(wraps(&cut), 2, "the cut line and the note: {cut_rows:#?}");
+
+    let opened = layout(true);
+    let opened_rows = rows(&opened);
+    assert!(
+        opened_rows
+            .iter()
+            .filter(|row| row.contains("word word"))
+            .count()
+            > 1,
+        "{opened_rows:#?}"
+    );
+    assert_eq!(wraps(&opened), 1, "the note: {opened_rows:#?}");
+
+    // Outside the compact profile the lines wrap, with no note.
+    assert!(
+        !expanded_layout(&state, 80)
+            .regions
+            .iter()
+            .any(|region| region.id == BlockId::ToolWrap(call_id))
+    );
+}
+
 #[test]
 fn structured_blocks_render_by_kind() {
     let session = cookie_agent_protocol::SessionId::new_v7();

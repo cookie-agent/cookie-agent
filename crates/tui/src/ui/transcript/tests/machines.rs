@@ -89,6 +89,7 @@ fn draw(
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
             machines,
+            compact: false,
         },
         0,
         &crate::state::ModelDisplayNames::default(),

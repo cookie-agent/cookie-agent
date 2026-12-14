@@ -184,6 +184,9 @@ pub(super) fn for_each_item_block_id(
                             return false;
                         }
                     }
+                    if !visit(BlockId::ToolWrap(call_id)) {
+                        return false;
+                    }
                 }
             }
             true

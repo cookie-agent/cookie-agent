@@ -917,6 +917,7 @@ fn cached_tool_row(
             output_expanded(ToolOutputSection::Stdout),
             output_expanded(ToolOutputSection::Stderr),
         ],
+        long_lines: long_lines(context, call_id),
         clock: if tool.is_some_and(|tool| tool.status == ToolStatus::Running) {
             context.clock_bucket
         } else {

@@ -433,6 +433,9 @@ pub(super) enum BlockId {
     History(u64),
     /// The row that reads a call's result the display view cut, whole.
     ToolCut(cookie_agent_protocol::ToolCallId),
+    /// A call whose long output lines the compact profile cuts at the
+    /// right edge, opened: its lines wrap whole.
+    ToolWrap(cookie_agent_protocol::ToolCallId),
     /// The row that loads, or puts away, the complete content of a call's
     /// cut display block.
     ToolFull {
@@ -910,6 +913,7 @@ impl LayoutCache {
                             BlockId::ToolOutput { .. }
                                 | BlockId::ToolFull { .. }
                                 | BlockId::ToolCut(_)
+                                | BlockId::ToolWrap(_)
                                 | BlockId::History(_)
                                 | BlockId::ToolSession { .. }
                                 | BlockId::SenderSession { .. }
@@ -1183,6 +1187,8 @@ struct ToolLayoutKey {
     revision: Option<u64>,
     /// Expansion of the row, then of its detail, stdout and stderr output.
     expanded: [bool; 4],
+    /// How its long code and output lines show.
+    long_lines: LongLines,
     /// Animation bucket while the call runs (0 otherwise).
     clock: u8,
     /// The machines' labels' fingerprint.
@@ -1202,6 +1208,9 @@ struct TranscriptRenderContext<'a> {
     now: jiff::Timestamp,
     expanded: Option<&'a HashSet<BlockId>>,
     width: u16,
+    /// The compact profile: tool output lines are cut at the right edge
+    /// rather than wrapped mid-word, until the call is opened.
+    compact: bool,
     theme: &'a Theme,
     highlighter: &'a dyn Highlighter,
     minimum_event_level: crate::state::EventLevel,
@@ -1351,6 +1360,9 @@ pub(super) struct TranscriptView<'a> {
     pub(super) now: jiff::Timestamp,
     /// Each runtime's machine, once a listing answered.
     pub(super) machines: Option<&'a cookie_agent_client_state::call_machines::RuntimeMachines>,
+    /// The compact profile: long tool output lines are cut at the right
+    /// edge until the call is opened.
+    pub(super) compact: bool,
 }
 
 impl TranscriptView<'_> {
@@ -1371,6 +1383,7 @@ impl TranscriptView<'_> {
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
             machines: None,
+            compact: false,
         }
     }
 }
@@ -1395,6 +1408,7 @@ pub(super) fn ensure_cached_transcript_layout_in(
         transcript,
         now,
         machines,
+        compact,
     } = view;
     let machines =
         cookie_agent_client_state::call_machines::MachineLabels::of_session(state, machines);
@@ -1571,6 +1585,7 @@ pub(super) fn ensure_cached_transcript_layout_in(
                 now,
                 expanded,
                 width,
+                compact,
                 theme,
                 highlighter,
                 minimum_event_level,
@@ -2741,6 +2756,7 @@ impl App {
             transcript: self.tui_config.transcript,
             now: self.transcript_now(),
             machines: self.runtime_machines.as_ref(),
+            compact: self.ux.compact,
         };
         let changed = !ensure_cached_transcript_layout_in(
             &mut self.layout_cache,
@@ -3482,6 +3498,7 @@ pub(super) fn transcript_layout_viewed(
                 now: view.now,
                 expanded,
                 width,
+                compact: view.compact,
                 theme,
                 highlighter,
                 minimum_event_level,
@@ -3989,6 +4006,7 @@ pub(super) fn block_hit_at<'a>(
             BlockId::ToolOutput { .. }
                 | BlockId::ToolFull { .. }
                 | BlockId::ToolCut(_)
+                | BlockId::ToolWrap(_)
                 | BlockId::History(_)
                 | BlockId::ToolSession { .. }
                 | BlockId::SenderSession { .. }

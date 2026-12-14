@@ -173,7 +173,10 @@ keys (`^R rename`, `^D delete`, `^K read`, `^T pin`, `^A this dir`,
 `^P project`), as they do on any screen too narrow for their full labels.
 The bar leaves out the daemon's address and says
 `^P commands`; the pane's header keeps the session's title while scrolled
-up, with `↑ ^End` beside it. Below 30 rows the approval panel drops its
+up, with `↑ ^End` beside it. A tool's long code and output lines are cut at
+the right edge with `…` instead of wrapping mid-word; a click on a cut line,
+or on the note under them, shows the call's lines whole and wrapped, and
+the note then cuts them again. Below 30 rows the approval panel drops its
 blank rows, so the request's context stays in view.
 
 ## Keys

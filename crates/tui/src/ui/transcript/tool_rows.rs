@@ -344,6 +344,41 @@ pub(super) fn wait_label(
     }
 }
 
+/// How a call's long code and output lines show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LongLines {
+    /// Wrapped, mid-word where they must be.
+    Wrap,
+    /// Cut at the right edge with `…` (the compact profile); a click on a
+    /// cut line wraps them all.
+    Cut,
+    /// Wrapped after the user opened them in the compact profile; a click
+    /// on the note cuts them again.
+    Opened,
+}
+
+/// How `call_id`'s long lines show in `context`.
+pub(super) fn long_lines(
+    context: &TranscriptRenderContext<'_>,
+    call_id: Option<cookie_agent_protocol::ToolCallId>,
+) -> LongLines {
+    let Some(call_id) = call_id.filter(|_| context.compact) else {
+        return LongLines::Wrap;
+    };
+    if context
+        .expanded
+        .is_some_and(|blocks| blocks.contains(&BlockId::ToolWrap(call_id)))
+    {
+        LongLines::Opened
+    } else {
+        LongLines::Cut
+    }
+}
+
+/// The note under a call's lines in the compact profile, by how they show.
+const CUT_LINES_NOTE: &str = "click a cut line for the full, wrapped output";
+const OPENED_LINES_NOTE: &str = "click here to cut long lines again";
+
 /// A compact or expanded tool row inside its owning assistant item. Running
 /// pulses a suffix; terminal failures retain their exact concise markers.
 /// `pending_name` identifies a committed placeholder whose execution has not
@@ -629,7 +664,14 @@ pub(super) fn tool_child_layout(
     } else {
         context.theme.muted_text()
     };
-    let rendered = tool_block_lines_with(text_style, role, body, context.width, context.theme);
+    let rendered = tool_block_lines_with(
+        text_style,
+        role,
+        body,
+        context.width,
+        long_lines(context, call_id),
+        context.theme,
+    );
     let mut regions = vec![BlockRegion {
         id: block_id,
         start_line: 0,
@@ -934,6 +976,9 @@ pub(super) enum ToolRowAction {
     OpenMedia(usize),
     /// Reads the result the display view cut, whole.
     LoadCut,
+    /// Wraps the call's long lines whole, or cuts them again (the compact
+    /// profile).
+    Wrap,
 }
 
 impl ToolRowAction {
@@ -955,6 +1000,7 @@ impl ToolRowAction {
                 block: u32::try_from(block).unwrap_or(u32::MAX),
             },
             Self::LoadCut => BlockId::ToolCut(call_id),
+            Self::Wrap => BlockId::ToolWrap(call_id),
         }
     }
 }
@@ -1205,7 +1251,14 @@ pub(super) fn tool_block_lines(
     width: u16,
     theme: &Theme,
 ) -> ToolBlockLayout {
-    tool_block_lines_with(theme.muted_text(), role, body, width, theme)
+    tool_block_lines_with(
+        theme.muted_text(),
+        role,
+        body,
+        width,
+        LongLines::Wrap,
+        theme,
+    )
 }
 
 /// [`tool_block_lines`] with an explicit base text style: an expanded block
@@ -1215,8 +1268,11 @@ pub(super) fn tool_block_lines_with(
     role: Role,
     body: Vec<ToolBodyLine>,
     width: u16,
+    long_lines: LongLines,
     theme: &Theme,
 ) -> ToolBlockLayout {
+    // Whether a long code or output line was cut, or would have been.
+    let mut long = false;
     let mut lines = Vec::new();
     let mut actions = Vec::new();
     let mut banded_rows = Vec::new();
@@ -1228,7 +1284,31 @@ pub(super) fn tool_block_lines_with(
     // that reads like a gutter (`│ `) is still content.
     let mut gutters = Vec::new();
     let mut header_lines = 0;
+    // The note on cut or opened lines closes the box: it follows the last
+    // banded row with text, above the box's blank padding, or the last row
+    // when nothing is banded.
+    let last_band = body.iter().rposition(|line| {
+        line.band.is_some()
+            && line
+                .line
+                .spans
+                .iter()
+                .any(|span| !span.content.trim().is_empty())
+    });
+    let mut noted = false;
+    let note = |long_lines: LongLines| {
+        Line::from(Span::styled(
+            if long_lines == LongLines::Cut {
+                CUT_LINES_NOTE
+            } else {
+                OPENED_LINES_NOTE
+            },
+            theme.muted(),
+        ))
+    };
     for (index, body_line) in body.into_iter().enumerate() {
+        // Whether this row is a long line cut at the right edge.
+        let mut row_cut = false;
         let band = body_line.band;
         let tint = body_line.tint;
         let header = body_line.header;
@@ -1327,14 +1407,31 @@ pub(super) fn tool_block_lines_with(
                     first_gutter_width = 0;
                     continuation_gutter_width = 0;
                 }
-                for (wrapped_index, content) in crate::markdown::wrap_code_spans(
+                let first_width = available.saturating_sub(first_gutter_width).max(1);
+                // Kept for a cut only: every code row passes here.
+                let uncut = (long_lines == LongLines::Cut).then(|| line.spans.clone());
+                let mut wrapped = crate::markdown::wrap_code_spans(
                     line.spans,
-                    available.saturating_sub(first_gutter_width).max(1),
+                    first_width,
                     available.saturating_sub(continuation_gutter_width).max(1),
-                )
-                .into_iter()
-                .enumerate()
-                {
+                );
+                long |= wrapped.len() > 1;
+                if let Some(spans) = uncut.filter(|_| wrapped.len() > 1) {
+                    row_cut = true;
+                    // The compact profile cuts it at the right edge, its
+                    // `…` in the last column; a click wraps it whole.
+                    let mut first = crate::markdown::wrap_code_spans(
+                        spans,
+                        first_width.saturating_sub(1).max(1),
+                        first_width,
+                    )
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
+                    first.push(Span::styled("…", theme.muted()));
+                    wrapped = vec![first];
+                }
+                for (wrapped_index, content) in wrapped.into_iter().enumerate() {
                     let mut spans = prefix.clone();
                     if wrapped_index == 0 {
                         spans.extend(first_gutter.clone());
@@ -1361,12 +1458,39 @@ pub(super) fn tool_block_lines_with(
         }
         if let Some(action) = action {
             actions.push((action, start, lines.len()));
+        } else if row_cut {
+            actions.push((ToolRowAction::Wrap, start, lines.len()));
         }
         if band.is_some() {
             banded_rows.extend(
                 (start..lines.len()).map(|row| (row, gutters[row], background, tint, margin)),
             );
         }
+        // Under lines the compact profile cut, or the user opened, a note
+        // inside the box that says what a click does.
+        if Some(index) == last_band && long && long_lines != LongLines::Wrap {
+            let start = lines.len();
+            lines.extend(repeated_prefixed_wrapped_line(
+                gutter(),
+                note(long_lines),
+                wrap_width,
+            ));
+            gutters.resize(lines.len(), 1);
+            banded_rows.extend((start..lines.len()).map(|row| (row, 1, background, None, margin)));
+            actions.push((ToolRowAction::Wrap, start, lines.len()));
+            noted = true;
+        }
+    }
+    if !noted && long && long_lines != LongLines::Wrap {
+        let start = lines.len();
+        let gutter = vec![Span::styled("│ ", theme.assistant())];
+        lines.extend(repeated_prefixed_wrapped_line(
+            gutter,
+            note(long_lines),
+            width,
+        ));
+        gutters.resize(lines.len(), 1);
+        actions.push((ToolRowAction::Wrap, start, lines.len()));
     }
     for (index, chrome, background, tint, padded) in banded_rows {
         // The band stops at the block's own `│ ` gutter, its first chrome

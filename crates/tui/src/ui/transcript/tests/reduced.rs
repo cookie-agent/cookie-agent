@@ -120,6 +120,7 @@ fn rendered(
             transcript,
             now: time(now),
             machines: None,
+            compact: false,
         },
         0,
     );
@@ -270,6 +271,7 @@ fn a_cached_live_row_counts_the_calls_once_its_call_ends() {
                 transcript: TranscriptMode::Reduced,
                 now: time(130),
                 machines: None,
+                compact: false,
             },
             0,
             &crate::state::ModelDisplayNames::default(),
