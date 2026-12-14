@@ -1495,6 +1495,12 @@ pub struct SessionUsageResult {
     /// included. Absent without `tree`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_count: Option<u64>,
+    /// With `tree`: the bytes the files of the sessions `usage` adds up
+    /// take on disk (event logs, caches, artifacts, and the tree's blobs
+    /// when the tree is a root's), as file sizes read when asked. Absent
+    /// without `tree`, and from daemons before client protocol 4.1.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]

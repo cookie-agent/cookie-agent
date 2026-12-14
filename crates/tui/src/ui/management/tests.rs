@@ -518,11 +518,13 @@ fn usage_panel_renders_both_sections_sorted_models_and_unpriced_values() {
             session: session_id,
             usage: session_usage,
             session_count: None,
+            storage_bytes: None,
         }),
         tree: Some(SessionUsageResult {
             session: session_id,
             usage: tree_usage,
             session_count: Some(3),
+            storage_bytes: None,
         }),
         loading: false,
         ..super::UsagePanel::default()
@@ -563,11 +565,13 @@ fn usage_counts_are_grouped_before_widths_are_computed() {
             session: session_id,
             usage: usage.clone(),
             session_count: None,
+            storage_bytes: None,
         }),
         tree: Some(SessionUsageResult {
             session: session_id,
             usage: usage.clone(),
             session_count: Some(12_345),
+            storage_bytes: None,
         }),
         ..super::UsagePanel::default()
     };
@@ -624,11 +628,13 @@ fn usage_panel_degenerate_tree_replaces_totals_with_note() {
             session: session_id,
             usage: usage.clone(),
             session_count: None,
+            storage_bytes: None,
         }),
         tree: Some(SessionUsageResult {
             session: session_id,
             usage,
             session_count: Some(1),
+            storage_bytes: None,
         }),
         ..super::UsagePanel::default()
     };
@@ -709,11 +715,13 @@ fn usage_panel_footer_switches_when_content_scrolls() {
             session: session_id,
             usage: usage.clone(),
             session_count: Some(1),
+            storage_bytes: None,
         }),
         session: Some(SessionUsageResult {
             session: session_id,
             usage,
             session_count: None,
+            storage_bytes: None,
         }),
         ..super::UsagePanel::default()
     };

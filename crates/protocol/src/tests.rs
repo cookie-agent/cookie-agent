@@ -407,6 +407,7 @@ fn usage_rpc_shapes_are_additive_and_nullable_when_unpriced() {
             ..UsageRollup::default()
         },
         session_count: None,
+        storage_bytes: None,
     };
     let value = serde_json::to_value(result).unwrap();
     assert_eq!(value["usage"]["estimated_cost_usd"], json!(null));
@@ -424,9 +425,11 @@ fn session_tree_usage_result_round_trips() {
             ..UsageRollup::default()
         },
         session_count: Some(3),
+        storage_bytes: Some(4096),
     };
     let value = serde_json::to_value(&result).unwrap();
     assert_eq!(value["session_count"], 3);
+    assert_eq!(value["storage_bytes"], 4096);
     assert_eq!(
         serde_json::from_value::<SessionUsageResult>(value).unwrap(),
         result

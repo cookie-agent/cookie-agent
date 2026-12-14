@@ -593,6 +593,7 @@ async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost()
                     ..cookie_agent_protocol::UsageRollup::default()
                 },
                 session_count: None,
+                storage_bytes: None,
             }
         })))
         .expect("session usage response");
@@ -608,6 +609,7 @@ async fn usage_panel_loads_session_and_tree_without_refreshing_bottom_bar_cost()
                     ..cookie_agent_protocol::UsageRollup::default()
                 },
                 session_count: Some(3),
+                storage_bytes: None,
             }
         })))
         .expect("tree usage response");
@@ -660,11 +662,13 @@ async fn usage_modal_owns_keyboard_and_wheel_scrolling() {
         session,
         usage: usage.clone(),
         session_count: None,
+        storage_bytes: None,
     });
     app.usage_panel.tree = Some(cookie_agent_protocol::SessionUsageResult {
         session,
         usage,
         session_count: Some(2),
+        storage_bytes: None,
     });
     app.modal = Modal::Usage;
     rendered_frame(&mut app, 80, 16);
@@ -734,6 +738,7 @@ async fn usage_events_refresh_session_cost_single_flight() {
                     ..cookie_agent_protocol::UsageRollup::default()
                 },
                 session_count: None,
+                storage_bytes: None,
             }
         })))
         .expect("script usage response");
@@ -758,6 +763,7 @@ async fn usage_events_refresh_session_cost_single_flight() {
                 ..cookie_agent_protocol::UsageRollup::default()
             },
             session_count: None,
+            storage_bytes: None,
         }),
     });
     assert_eq!(app.store.sessions[&session].estimated_cost_usd, Some(0.10));
@@ -772,6 +778,7 @@ async fn usage_events_refresh_session_cost_single_flight() {
                     ..cookie_agent_protocol::UsageRollup::default()
                 },
                 session_count: None,
+                storage_bytes: None,
             }
         })))
         .expect("script trailing usage response");

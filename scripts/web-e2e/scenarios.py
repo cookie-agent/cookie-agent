@@ -3030,6 +3030,8 @@ def cache_hit_rate(browser):
             models = browser.script(USAGE_MODELS, scope)
             assert models, "no models in the %s's usage" % scope
             assert all(model[1] != "0" for model in models), (scope, models)
+        # The tree's size on disk (docs/site/specs/large-sessions.md).
+        assert count(browser, "#sheet [data-tree-storage]") == 1, "no size on disk for the tree"
     else:
         assert detail == "No input tokens yet.", detail
     return figures

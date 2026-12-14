@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `4.0.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `4.1.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.0.0",
+    "protocol_version": "4.1.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.0.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.1.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" } }
 ```
@@ -263,7 +263,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.goal.get` | `session` | Required nullable `goal: GoalState` |
 | `session.goal.set` | `session`, objective, optional `selection: RunSelection` | Activated `goal: GoalState` |
 | `session.goal.lifecycle` | `session`, goal ID, expected revision, pause/resume/cancel action, optional `selection` for resume only | Updated `goal: GoalState` |
-| `session.usage` | `session`, `tree?` (default false) | The `session`, its token/request rollup, cache hit rate, optional estimated cost, and per-model breakdown. With `tree`, the rollup of the whole tree the session belongs to and `session_count`; a session or delegation record of the tree that is gone or damaged is `tree_usage_session_missing` or `tree_usage_delegation_corrupt` |
+| `session.usage` | `session`, `tree?` (default false) | The `session`, its token/request rollup, cache hit rate, optional estimated cost, and per-model breakdown. With `tree`, the rollup of the whole tree the session belongs to, `session_count`, and `storage_bytes` (since 4.1.0: the bytes those sessions' files take on disk, read when asked; see [very large sessions](../specs/large-sessions.md)); a session or delegation record of the tree that is gone or damaged is `tree_usage_session_missing` or `tree_usage_delegation_corrupt` |
 | `session.tree` | `session` | Recursive display snapshot; does not adopt or recover the tree |
 | `session.resume` | `session` | Resumed session metadata with skipped-event diagnostics, and the session's `runtimes` |
 | `session.rename` | `session`, client rename ID, set/clear/reset change | Session metadata and client ID |

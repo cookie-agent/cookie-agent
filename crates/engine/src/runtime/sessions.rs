@@ -522,11 +522,18 @@ impl Engine {
         }
 
         let mut usage = UsageRollup::default();
-        let session_count = merge_session_tree_usage(id, &children, &rollups, &mut usage)?;
+        let sessions = merge_session_tree_usage(id, &children, &rollups, &mut usage)?;
+        // A display figure: a session whose folder cannot be read counts
+        // for nothing rather than failing the rollup.
+        let storage_bytes = sessions
+            .iter()
+            .map(|session| self.inner.store.storage_bytes(*session).unwrap_or(0))
+            .fold(0_u64, u64::saturating_add);
         Ok(SessionUsageResult {
             session: id,
             usage: crate::usage::with_pricing(usage),
-            session_count: Some(session_count),
+            session_count: Some(sessions.len() as u64),
+            storage_bytes: Some(storage_bytes),
         })
     }
     pub fn delegate_targets(&self, id: SessionId) -> Result<Vec<AgentId>, EngineError> {
@@ -1458,10 +1465,10 @@ fn merge_session_tree_usage(
     children: &HashMap<SessionId, Vec<(SessionId, InvocationId)>>,
     rollups: &HashMap<SessionId, UsageRollup>,
     usage: &mut UsageRollup,
-) -> Result<u64, EngineError> {
+) -> Result<Vec<SessionId>, EngineError> {
     let mut visited = HashSet::new();
     let mut pending = vec![(session_id, None)];
-    let mut session_count = 0_u64;
+    let mut counted = Vec::new();
     while let Some((current_id, incoming_invocation)) = pending.pop() {
         if !visited.insert(current_id) {
             let invocation_id = incoming_invocation.expect("only descendants can repeat");
@@ -1471,7 +1478,7 @@ fn merge_session_tree_usage(
         }
         if let Some(rollup) = rollups.get(&current_id) {
             crate::usage::merge(usage, rollup);
-            session_count = session_count.saturating_add(1);
+            counted.push(current_id);
         }
         if let Some(descendants) = children.get(&current_id) {
             pending.extend(
@@ -1481,7 +1488,7 @@ fn merge_session_tree_usage(
             );
         }
     }
-    Ok(session_count)
+    Ok(counted)
 }
 
 #[cfg(test)]

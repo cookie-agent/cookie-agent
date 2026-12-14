@@ -1709,6 +1709,7 @@ pub(crate) fn usage_loaded_update(
                 ..cookie_agent_protocol::UsageRollup::default()
             },
             session_count: None,
+            storage_bytes: None,
         })),
         tree: Ok(Some(cookie_agent_protocol::SessionUsageResult {
             session: session_id,
@@ -1717,6 +1718,7 @@ pub(crate) fn usage_loaded_update(
                 ..cookie_agent_protocol::UsageRollup::default()
             },
             session_count: Some(1),
+            storage_bytes: None,
         })),
     }
 }

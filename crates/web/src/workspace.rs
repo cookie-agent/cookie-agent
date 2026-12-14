@@ -188,7 +188,9 @@ struct DraftRefusal {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageView {
     pub session: Result<UsageRollup, String>,
-    pub tree: Result<(UsageRollup, u64), String>,
+    /// The tree's rollup, how many sessions it adds up, and the bytes
+    /// their files take on disk (absent from older daemons).
+    pub tree: Result<(UsageRollup, u64, Option<u64>), String>,
 }
 
 /// The result of a manual refresh on this page. The catalog itself continues
@@ -3545,7 +3547,13 @@ impl Workspace {
                     tree: true,
                 })
                 .await
-                .map(|result| (result.usage, result.session_count.unwrap_or(1)))
+                .map(|result| {
+                    (
+                        result.usage,
+                        result.session_count.unwrap_or(1),
+                        result.storage_bytes,
+                    )
+                })
                 .map_err(|error| crate::errors::describe_full(&error));
             if self.read_is_current(|reads| &mut reads.usage, read) {
                 self.usage.set(Some(UsageView { session, tree }));

@@ -177,3 +177,24 @@ fn kept_logs_nothing_read_for_a_while_go() {
     logs.prune(later, Duration::from_secs(30));
     assert_eq!(kept_ids(&logs), ids[..1]);
 }
+
+/// A session's size on disk is its folder's files, without a root's
+/// `subagents/` folder, which its children count as their own.
+#[test]
+fn a_roots_size_on_disk_leaves_its_children_to_them() {
+    let temporary = private_tempdir();
+    let data = temporary.path().join("data");
+    let store = open_store(&data);
+    let id = persist_test_session(&store);
+    let dir = session_dir(&store, id);
+    let before = store.storage_bytes(id).expect("size");
+    assert!(before > 0, "a persisted session has a log");
+
+    fs::create_dir_all(dir.join("nested")).expect("nested folder");
+    fs::write(dir.join("nested").join("blob"), [0_u8; 1000]).expect("nested file");
+    let child = dir.join(SUBAGENTS_DIR).join("child");
+    fs::create_dir_all(&child).expect("child folder");
+    fs::write(child.join("events.jsonl"), [0_u8; 5000]).expect("child log");
+
+    assert_eq!(store.storage_bytes(id).expect("size"), before + 1000);
+}

@@ -144,6 +144,15 @@
         "null"
       ]
     },
+    "storage_bytes": {
+      "description": "With `tree`: the bytes the files of the sessions `usage` adds up\ntake on disk (event logs, caches, artifacts, and the tree's blobs\nwhen the tree is a root's), as file sizes read when asked. Absent\nwithout `tree`, and from daemons before client protocol 4.1.0.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "usage": {
       "$ref": "#/$defs/UsageRollup"
     }

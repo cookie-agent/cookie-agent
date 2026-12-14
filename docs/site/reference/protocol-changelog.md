@@ -5,6 +5,12 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.1.0
+
+- `session.usage` with `tree` adds `storage_bytes`: the bytes the files of
+  the sessions its rollup adds up take on disk
+  ([very large sessions](../specs/large-sessions.md)).
+
 ## 4.0.0
 
 - [Goal requirements](../specs/goal-requirements.md) replace `GoalState.items`

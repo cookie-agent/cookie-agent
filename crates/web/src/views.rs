@@ -6827,6 +6827,26 @@ fn approval_machine(
     })
 }
 
+/// A size as people read it, in powers of 1000.
+fn size_text(size: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if size < 1000 {
+        return format!("{size} B");
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let mut value = size as f64 / 1000.0;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < UNITS.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if value < 10.0 {
+        format!("{value:.1} {}", UNITS[unit])
+    } else {
+        format!("{value:.0} {}", UNITS[unit])
+    }
+}
+
 fn usage_sheet(workspace: Workspace) -> impl IntoView {
     move || match workspace.usage.get() {
         None => loading("Reading usage…").into_any(),
@@ -6874,10 +6894,13 @@ fn usage_sheet(workspace: Workspace) -> impl IntoView {
                 Err(error) => view! { <p class="text-sm">{error.clone()}</p> }.into_any(),
             };
             let tree = match &usage.tree {
-                Ok((rollup, count)) => view! {
+                Ok((rollup, count, storage)) => view! {
                     <h3 class="mt-4 text-sm font-bold">
                         {if *count == 1 { "Session tree (1 session)".to_owned() } else { format!("Session tree ({count} sessions)") }}
                     </h3>
+                    {storage.map(|bytes| view! {
+                        <p class=NOTE data-tree-storage>{format!("{} on disk", size_text(bytes))}</p>
+                    })}
                     {rows(rollup, "tree")}
                 }
                     .into_any(),

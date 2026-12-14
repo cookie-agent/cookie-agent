@@ -4466,7 +4466,40 @@ impl SessionStore {
             session: id,
             usage: crate::usage::with_pricing(usage),
             session_count: None,
+            storage_bytes: None,
         })
+    }
+
+    /// The bytes `id`'s own files take on disk, as file sizes: its folder,
+    /// without a root's `subagents/` folder, so a tree's sessions add up
+    /// without counting a child twice. A root's figure includes the tree's
+    /// blobs. Read each time it is asked; entries that vanish during the
+    /// walk, and symbolic links, count for nothing.
+    pub fn storage_bytes(&self, id: SessionId) -> Result<u64, SessionError> {
+        let dir = self.resolve_dir(id)?;
+        let mut total = 0_u64;
+        let mut pending = vec![(dir, true)];
+        while let Some((dir, top)) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if top && entry.file_name() == SUBAGENTS_DIR {
+                    continue;
+                }
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    pending.push((entry.path(), false));
+                } else if kind.is_file()
+                    && let Ok(metadata) = entry.metadata()
+                {
+                    total = total.saturating_add(metadata.len());
+                }
+            }
+        }
+        Ok(total)
     }
 
     /// Counts one `events.jsonl` open+fold of `id` (§8.2 #5 counts reads, not
