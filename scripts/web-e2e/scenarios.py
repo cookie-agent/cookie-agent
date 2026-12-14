@@ -5587,9 +5587,12 @@ def desktop_layout(browser):
             browser.wait("the sections back", lambda: shown(browser, "[data-settings-sections]"))
         else:
             assert shown(browser, "#sidebar"), "the sidebar left beside %s" % name
-        assert not shown(browser, "#composer"), "the composer outside Chat"
+        assert not shown(browser, "#composer-box"), "the composer outside Chat"
+    # The composer's box, not its text box: the session open from the
+    # scenario before may be a read-only snapshot, whose box shows why in
+    # place of the text box.
     browser.script("history.back()")
-    browser.wait("Back to the conversation", lambda: page_view(browser) == "chat" and shown(browser, "#composer"))
+    browser.wait("Back to the conversation", lambda: page_view(browser) == "chat" and shown(browser, "#composer-box"))
     print("the sidebar switches views and marks the current one; Back returns to the conversation")
     browser.shot("sidebar-views")
 
