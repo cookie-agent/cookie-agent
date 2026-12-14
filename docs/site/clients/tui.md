@@ -36,7 +36,11 @@ counts them; click it to open the one that waited last. On a terminal at
 least 140 columns wide, a session sidebar at the left lists the pinned
 sessions, those waiting for you, then the recent ones, marked `✋` (waits for
 you), `⏳` (runs), or `●` (unread); click a row or press Alt+↑/↓ to switch,
-and Ctrl+B to hide it or show it again. Configure the
+and Ctrl+B to hide it or show it again. Ctrl+F opens a find bar in the
+composer's place: it counts where your text shows in the conversation as it
+is drawn (ignoring case; folded rows are not searched), Enter or ↓ scrolls to
+the next hit and Shift+Enter or ↑ to the previous, and every hit in view is
+tinted, the current one solid. Esc closes it. Configure the
 [theme](../tui/theme.md) and [diagnostic filter](../tui/minimum_event_level.md)
 in the independent client configuration.
 When at least one model is available, select an agent and model if needed, type
@@ -204,6 +208,7 @@ The palette shows the same keys beside the commands that have them.
 | `pgup pgdn` | scroll |
 | `ctrl+end` | back to the bottom |
 | `click` | open or fold a row |
+| `ctrl+f` | find in the conversation |
 | `alt+↑↓` | previous / next session (sidebar) |
 | `ctrl+b` | hide / show the session sidebar |
 

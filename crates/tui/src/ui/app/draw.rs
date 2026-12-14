@@ -272,6 +272,7 @@ impl App {
         self.render_conversation(frame, conversation);
         self.render_start_screen(frame);
         self.dim_while_disconnected(frame, conversation);
+        self.tint_find_hits(frame);
         self.render_queue_strip(frame, layout.queue);
         if self.background_bar_visible() {
             self.render_background_bar(frame, layout.background);
@@ -348,6 +349,12 @@ impl App {
             text_rect: rendered_input.text_rect,
             scrollbar: rendered_input.scrollbar,
         });
+        // The find bar takes the composer's place while it is open.
+        if self.ux.find.is_some() {
+            self.render_find_bar(frame, layout.input);
+            self.hit_map.input = None;
+            self.hit_map.title_segments.clear();
+        }
         let bottom_bar = self.bottom_bar_line(layout.bar.width);
         let span_rect = |target_span| {
             let mut column = layout.bar.x;

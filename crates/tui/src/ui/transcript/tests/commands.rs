@@ -1138,3 +1138,59 @@ async fn a_wide_screen_lists_sessions_in_a_sidebar_that_switches_and_hides() {
     rendered_frame(&mut app, 160, 30);
     assert_eq!(app.hit_map.ux.sidebar_rows.len(), 3);
 }
+
+#[tokio::test]
+async fn ctrl_f_finds_text_in_the_conversation_and_steps_through_it() {
+    let mut app = test_app().await;
+    let session = SessionId::new_v7();
+    assert!(app.store.apply_event(session_created(session, 1)));
+    app.selected = Some(session);
+    app.store
+        .sessions
+        .get_mut(&session)
+        .expect("session")
+        .transcript = (0..40)
+        .map(|index| {
+            TranscriptItem::user(if index % 10 == 3 {
+                format!("message {index} mentions the Needle")
+            } else {
+                format!("message {index}")
+            })
+        })
+        .collect();
+    rendered_frame(&mut app, 100, 30);
+    app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+        .await;
+    for character in "needle".chars() {
+        app.handle_key(key(KeyCode::Char(character))).await;
+    }
+    // Typing went to the find bar, not the composer.
+    assert!(app.input.as_str().is_empty());
+    rendered_frame(&mut app, 100, 30);
+    let find = app.ux.find.as_ref().expect("find bar");
+    assert_eq!(find.hits.len(), 4);
+    let first = find.hits[find.current];
+    // The current hit is in view.
+    let viewport = app.hit_map.conversation.expect("conversation");
+    assert!(
+        (app.conversation_scroll.offset
+            ..app.conversation_scroll.offset + usize::from(viewport.height))
+            .contains(&first.line)
+    );
+
+    // Enter moves to the next hit, Shift+Enter back.
+    app.handle_key(key(KeyCode::Enter)).await;
+    let find = app.ux.find.as_ref().expect("find bar");
+    let second = find.hits[find.current];
+    assert_ne!(second, first);
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT))
+        .await;
+    let find = app.ux.find.as_ref().expect("find bar");
+    assert_eq!(find.hits[find.current], first);
+
+    // Esc closes it; keys reach the composer again.
+    app.handle_key(key(KeyCode::Esc)).await;
+    assert!(app.ux.find.is_none());
+    app.handle_key(key(KeyCode::Char('x'))).await;
+    assert_eq!(app.input.as_str(), "x");
+}

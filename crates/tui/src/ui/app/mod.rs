@@ -23,6 +23,7 @@ mod draw;
 mod emoji_backend;
 pub(in crate::ui) mod files_manage_panel;
 pub(in crate::ui) mod files_panel;
+mod find;
 pub(in crate::ui) mod forward_panel;
 mod keys;
 mod keys_panel;

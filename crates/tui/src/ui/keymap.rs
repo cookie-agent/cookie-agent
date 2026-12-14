@@ -98,6 +98,7 @@ pub(crate) const KEY_BINDINGS: &[KeyBinding] = &[
     bind(Transcript, "pgup pgdn", "scroll"),
     bind(Transcript, "ctrl+end", "back to the bottom"),
     bind(Transcript, "click", "open or fold a row"),
+    bind(Transcript, "ctrl+f", "find in the conversation"),
     bind(Transcript, "alt+↑↓", "previous / next session (sidebar)"),
     bind(Transcript, "ctrl+b", "hide / show the session sidebar"),
     bind(Pickers, "enter", "open the highlighted row"),

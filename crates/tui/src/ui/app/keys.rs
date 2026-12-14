@@ -1306,6 +1306,17 @@ impl App {
                 }
             }
         }
+        // Ctrl+F opens or closes the find bar; while it is open, it takes
+        // the keys the composer would.
+        if self.modal == Modal::None && !self.command_palette_visible() {
+            if key.code == KeyCode::Char('f') && key.modifiers == KeyModifiers::CONTROL {
+                self.toggle_find();
+                return;
+            }
+            if self.handle_find_key(key) {
+                return;
+            }
+        }
         match self.modal {
             Modal::GoalDetail => self.handle_goal_detail_key(key),
             Modal::Background => self.handle_background_key(key),

@@ -32,6 +32,8 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) sidebar_shown: bool,
     /// The sidebar's sessions in their rows' order, for Alt+↑/↓.
     pub(in crate::ui) sidebar_order: Vec<SessionId>,
+    /// The find bar, while Ctrl+F has it open.
+    pub(in crate::ui) find: Option<Box<super::find::FindState>>,
 }
 
 /// Per-frame targets of the UX review's additions.
