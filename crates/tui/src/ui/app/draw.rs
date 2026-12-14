@@ -6,6 +6,9 @@ use cookie_agent_client_state::activity::{
 
 use super::*;
 
+/// What the bar's context part ends in once the context is past the window.
+const OVER_WINDOW: &str = "over window";
+
 impl App {
     /// The viewed session's prompt cache badge, when it has a clock.
     pub(in crate::ui) fn cache_badge(
@@ -82,7 +85,9 @@ impl App {
                 heat: CacheHeat::Warm,
                 ..
             } => (format!("🔥 {text}"), self.theme.muted()),
-            _ if text.is_empty() => ("🔥".to_owned(), self.theme.hot()),
+            // Hot with no time to show yet: the cache's lifetime is not
+            // known until the turn's usage arrives.
+            _ if text.is_empty() => ("🔥 …".to_owned(), self.theme.hot()),
             _ => (format!("🔥 {text}"), self.theme.hot()),
         }
     }
@@ -718,6 +723,11 @@ impl App {
             })
             .filter(|limit| *limit > 0);
         let context_with_percentage = match (context_tokens, context_limit) {
+            // Past the window (a switch to a smaller model) the percentage
+            // would read 1703%: say so instead, in the warning colour.
+            (Some(tokens), Some(limit)) if tokens > limit => context
+                .as_ref()
+                .map(|context| format!("{context} {OVER_WINDOW}")),
             (Some(tokens), Some(limit)) => {
                 let percentage = tokens.saturating_mul(100).saturating_add(limit / 2) / limit;
                 context
@@ -924,7 +934,13 @@ impl App {
             }
             if let Some(context) = candidate.context {
                 spans.push(Span::styled("    ", self.theme.muted()));
-                spans.push(Span::styled(context.to_owned(), self.theme.muted()));
+                match context.strip_suffix(OVER_WINDOW) {
+                    Some(context) => {
+                        spans.push(Span::styled(context.to_owned(), self.theme.muted()));
+                        spans.push(Span::styled(OVER_WINDOW, self.theme.warning()));
+                    }
+                    None => spans.push(Span::styled(context.to_owned(), self.theme.muted())),
+                }
             }
             if !goal_hint.is_empty() {
                 spans.push(Span::raw("    "));
@@ -2390,7 +2406,7 @@ impl App {
     /// The bottom bar's runtime label: the runtimes the selected session, or
     /// the new-session draft, attaches besides `global`. With exactly one,
     /// its runtime ID and workspace (`labpc · ~/repo`); with several, their
-    /// attachment names. `global` alone, `no runtimes`, or `—` with neither
+    /// attachment names. `global` alone, `no runtimes`, or `no workspace` with neither
     /// a session nor a draft.
     fn runtime_label(&self) -> String {
         let project_defaults = self
@@ -2454,7 +2470,7 @@ impl App {
                 .selected
                 .and_then(|session_id| self.store.sessions.get(&session_id))
             else {
-                return "—".into();
+                return "no workspace".into();
             };
             state
                 .runtime_attachments

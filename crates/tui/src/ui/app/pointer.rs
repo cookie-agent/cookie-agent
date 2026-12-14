@@ -746,6 +746,44 @@ impl App {
         }
     }
 
+    /// A hovered reply footer shows the reply's speed, which it otherwise
+    /// leaves out, written over its one row; the whole row is the footer's
+    /// hit, so nothing moves under the pointer. A footer that wraps, or that
+    /// the speed would not fit, stays as it is.
+    fn write_reply_speed(&self, frame: &mut ratatui::Frame, item_id: u64) {
+        let Some(text) = self
+            .viewed_session()
+            .and_then(|session| self.store.sessions.get(&session))
+            .and_then(|state| crate::ui::transcript::reply_footer_with_speed(state, item_id))
+        else {
+            return;
+        };
+        let Some(row) = self
+            .hit_map
+            .blocks
+            .iter()
+            .find(|hit| hit.id == BlockId::ReplyEnd(item_id))
+            .and_then(|hit| {
+                hit.hover_cells(self.hit_map.conversation)
+                    .into_iter()
+                    .next()
+            })
+            .filter(|row| row.height == 1)
+        else {
+            return;
+        };
+        if unicode_width::UnicodeWidthStr::width(text.as_str()) >= usize::from(row.width) {
+            return;
+        }
+        let area = row.intersection(frame.area());
+        let buffer = frame.buffer_mut();
+        buffer.set_style(area, Style::reset());
+        for x in area.left()..area.right() {
+            buffer[(x, area.y)].set_symbol(" ");
+        }
+        buffer.set_string(area.x, area.y, text, self.theme.muted());
+    }
+
     /// Patch the hover affordance onto the resolved target's cells. Text
     /// targets get the glaze text style; buttons get the fill-only variant
     /// so their glyphs stay put; transcript blocks and messages get the
@@ -766,6 +804,9 @@ impl App {
                 }
             }
         };
+        if let PointerTarget::TranscriptBlock(BlockId::ReplyEnd(item_id)) = hover {
+            self.write_reply_speed(frame, item_id);
+        }
         let hits = &self.hit_map;
         let one = |rect: Option<Rect>| rect.into_iter().collect::<Vec<_>>();
         let (rects, style) = match hover {

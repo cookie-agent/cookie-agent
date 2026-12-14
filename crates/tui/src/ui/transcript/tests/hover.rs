@@ -53,6 +53,8 @@ async fn hover_follows_mouse_moves_and_resolves_the_target() {
 #[tokio::test]
 async fn hover_only_targets_elements_with_a_click_action() {
     let mut app = test_app().await;
+    // The events filter shows only once it is not the default.
+    app.tui_config.minimum_event_level = crate::state::EventLevel::Debug;
     let session = SessionId::new_v7();
     let child = SessionId::new_v7();
     app.selected = Some(session);

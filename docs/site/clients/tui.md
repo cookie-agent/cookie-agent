@@ -22,12 +22,15 @@ otherwise it starts the engine and the terminal client together in one
 process. The bottom bar starts with where the engine runs: the daemon's
 address, or `standalone` (after the session's [project](#projects), while
 no run is active). Its right end shows the permission mode, the session's
-cost, its prompt cache (`🔥 41m` while warm, `~` before an assumed TTL and a
+cost, its prompt cache (`🔥 41m` while warm, `🔥 …` until its lifetime is
+known, `~` before an assumed TTL and a
 `•` after the minutes when a compaction
 [before it expires](../sessions/compaction.md#before-the-cache-expires) is
 planned, `❄ cache expired` after; click it for the usage panel), and the
-context's size; on a narrow terminal the cost gives way first, then the
-cache. Configure the
+context's size (`over window` once it is larger than the model's window,
+after a switch to a smaller model); on a narrow terminal the cost gives way
+first, then the cache. With no session open and no draft, the bar says
+`no workspace` where the workspace goes. Configure the
 [theme](../tui/theme.md) and [diagnostic filter](../tui/minimum_event_level.md)
 in the independent client configuration.
 When at least one model is available, select an agent and model if needed, type
@@ -623,6 +626,8 @@ to close, or the `c`, `r`, and `f` accelerators.
   independent session that ends just before the message, with the message's
   text in its composer.
 
+A reply's footer shows the context it left behind and its cost; hover a
+finished reply's footer to see its generation speed (`⚡ 42.1 tps`) as well.
 A finished reply's footer ends in `⋯`; click it for the reply's menu:
 **Copy** writes the reply's markdown source to the clipboard, **Revert**
 removes everything after the reply (the last reply has nothing after it, so

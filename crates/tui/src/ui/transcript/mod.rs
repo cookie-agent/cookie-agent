@@ -13,6 +13,7 @@ mod tool_rows;
 mod wrap;
 
 pub(super) use approval_preview::{ApprovalPreviewRow, approval_presentation_rows};
+pub(super) use assistant::reply_footer_with_speed;
 use assistant::*;
 use blocks::*;
 use diff::*;
@@ -2518,11 +2519,21 @@ impl App {
             ));
             right.push(Span::raw("   "));
         }
-        let filter_span = right.len();
-        right.push(Span::styled(
-            format!("events ≥ {filter}"),
-            self.theme.muted().add_modifier(Modifier::UNDERLINED),
-        ));
+        // The diagnostic filter shows only once it is not the default, in
+        // the warning colour: events are hidden or shown that otherwise
+        // would not be. `/events` changes it either way.
+        let filter_span = (self.tui_config.minimum_event_level
+            != crate::state::EventLevel::DEFAULT_MINIMUM)
+            .then(|| {
+                right.push(Span::styled(
+                    format!("events ≥ {filter}"),
+                    self.theme.warning().add_modifier(Modifier::UNDERLINED),
+                ));
+                right.len() - 1
+            });
+        if filter_span.is_none() && right.last().is_some_and(|span| span.content == "   ") {
+            right.pop();
+        }
         let header = Rect::new(
             area.x.saturating_add(1),
             area.y,
@@ -2543,7 +2554,7 @@ impl App {
             right.iter().enumerate().find_map(|(index, span)| {
                 let width =
                     UnicodeWidthStr::width(span.content.as_ref()).min(usize::from(u16::MAX)) as u16;
-                let hit = (index == filter_span).then(|| {
+                let hit = (Some(index) == filter_span).then(|| {
                     let visible = header
                         .x
                         .saturating_add(header.width)

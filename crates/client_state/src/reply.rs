@@ -25,24 +25,41 @@ pub fn assistant_footer(state: &SessionState, item_id: u64) -> Option<String> {
     Some(footer)
 }
 
+/// [`assistant_footer`] without its speed, `12.5K ctx · $0.0040`, for a
+/// client that shows the speed only on demand ([`assistant_speed`]).
+pub fn assistant_quiet_footer(state: &SessionState, item_id: u64) -> Option<String> {
+    let (_, mut footer) = metrics_parts(state, item_id)?;
+    if state.interrupted_assistant_items.contains(&item_id) {
+        footer.push_str(" · interrupted");
+    }
+    Some(footer)
+}
+
+/// The speed part of [`assistant_footer`], `⚡ 42.1 tps`.
+pub fn assistant_speed(state: &SessionState, item_id: u64) -> Option<String> {
+    metrics_parts(state, item_id).map(|(speed, _)| speed)
+}
+
 /// What [`assistant_footer`] says of the block's speed, context, and cost,
 /// without whether it was interrupted.
 pub fn assistant_metrics(state: &SessionState, item_id: u64) -> Option<String> {
+    metrics_parts(state, item_id).map(|(speed, rest)| format!("{speed} · {rest}"))
+}
+
+/// The speed, and the context and cost, of [`assistant_metrics`].
+fn metrics_parts(state: &SessionState, item_id: u64) -> Option<(String, String)> {
     let metrics = state.assistant_metrics.get(&item_id)?;
     let context_tokens = metrics.context_tokens?;
     if metrics.timed_output_tokens == 0 || metrics.generation.is_zero() {
         return None;
     }
     let tps = metrics.timed_output_tokens as f64 / metrics.generation.as_secs_f64();
-    let mut footer = format!(
-        "⚡ {tps:.1} tps · {} ctx",
-        format_token_count(context_tokens)
-    );
+    let mut rest = format!("{} ctx", format_token_count(context_tokens));
     if let Some(cost) = metrics.estimated_cost_pico_usd {
-        footer.push_str(" · ");
-        footer.push_str(&format_cost_usd(cost as f64 / 1_000_000_000_000.0));
+        rest.push_str(" · ");
+        rest.push_str(&format_cost_usd(cost as f64 / 1_000_000_000_000.0));
     }
-    Some(footer)
+    Some((format!("⚡ {tps:.1} tps"), rest))
 }
 
 /// What a sealed thinking block's header says: `thought for 1m 5s` with the
@@ -59,7 +76,7 @@ pub fn thought_label(duration: Option<Duration>) -> String {
 mod tests {
     use std::time::Duration;
 
-    use super::{assistant_footer, thought_label};
+    use super::{assistant_footer, assistant_quiet_footer, assistant_speed, thought_label};
     use crate::{AssistantTurnMetrics, SessionState};
 
     fn state_with(metrics: AssistantTurnMetrics) -> SessionState {
@@ -108,6 +125,18 @@ mod tests {
             assistant_footer(&state, 7).as_deref(),
             Some("⚡ 25.0 tps · 1.0K ctx · interrupted")
         );
+    }
+
+    #[test]
+    fn the_quiet_footer_leaves_the_speed_apart() {
+        let mut state = state_with(timed(50, 2_000, Some(1_000)));
+        state.interrupted_assistant_items.insert(7);
+        let full = assistant_footer(&state, 7).expect("footer");
+        let speed = assistant_speed(&state, 7).expect("speed");
+        let quiet = assistant_quiet_footer(&state, 7).expect("quiet");
+        assert_eq!(full, format!("{speed} · {quiet}"));
+        assert!(!quiet.contains(&speed));
+        assert_eq!(assistant_quiet_footer(&state, 8), None);
     }
 
     #[test]

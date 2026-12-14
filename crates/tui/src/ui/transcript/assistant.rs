@@ -1227,7 +1227,8 @@ pub(super) fn assistant_footer_line(
     width: u16,
     theme: &Theme,
 ) -> Option<Vec<Line<'static>>> {
-    let footer = cookie_agent_client_state::reply::assistant_footer(state, item_id);
+    // The speed shows on hover only ([`reply_footer_with_speed`]).
+    let footer = cookie_agent_client_state::reply::assistant_quiet_footer(state, item_id);
     let footer = match (footer, menu) {
         (Some(footer), true) => format!("{footer} · {REPLY_MENU_MARKER}"),
         (Some(footer), false) => footer,
@@ -1240,6 +1241,19 @@ pub(super) fn assistant_footer_line(
         Line::from(Span::styled(footer, theme.muted())),
         width,
     ))
+}
+
+/// The text of the footer of the menu-ending reply `item_id` while it is
+/// hovered: its speed leads, `⚡ 42.1 tps · 12.5K ctx · ⋯`. `None` without a
+/// speed.
+pub(in crate::ui) fn reply_footer_with_speed(state: &SessionState, item_id: u64) -> Option<String> {
+    let speed = cookie_agent_client_state::reply::assistant_speed(state, item_id)?;
+    Some(
+        match cookie_agent_client_state::reply::assistant_quiet_footer(state, item_id) {
+            Some(rest) => format!("{speed} · {rest} · {REPLY_MENU_MARKER}"),
+            None => format!("{speed} · {REPLY_MENU_MARKER}"),
+        },
+    )
 }
 
 /// What ends the footer of a reply that has a revert/fork menu.

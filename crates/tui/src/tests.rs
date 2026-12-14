@@ -639,9 +639,6 @@ async fn app_draws_conversation_approval_tree_and_input() {
             .collect::<String>();
         assert!(rendered.contains("Permission needed"));
         assert!(!rendered.contains("Agents"));
-        if width >= 80 {
-            assert!(rendered.contains("events ≥"));
-        }
         if (width, height) == (80, 24) {
             // The approval docks over the composer, which has nothing to
             // take while the approval owns the keyboard.

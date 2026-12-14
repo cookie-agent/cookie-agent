@@ -375,17 +375,23 @@ async fn conversation_event_filter_hit_cycles_all_levels_wraps_and_applies_immed
     ] {
         assert_eq!(app.tui_config.minimum_event_level, current);
         let rows = frame_rows(&mut app, 100, 30);
-        let hit = app.hit_map.event_level_filter.expect("event filter hit");
-        let label = format!("events ≥ {}", current.name());
-        assert_eq!(rect_text(&rows, hit), label);
-        assert_eq!(
-            usize::from(hit.width),
-            UnicodeWidthStr::width(label.as_str())
-        );
+        if current == crate::state::EventLevel::DEFAULT_MINIMUM {
+            // The default filter has no label to click; `/events` sets it.
+            assert_eq!(app.hit_map.event_level_filter, None);
+            app.tui_config.minimum_event_level = next;
+        } else {
+            let hit = app.hit_map.event_level_filter.expect("event filter hit");
+            let label = format!("events ≥ {}", current.name());
+            assert_eq!(rect_text(&rows, hit), label);
+            assert_eq!(
+                usize::from(hit.width),
+                UnicodeWidthStr::width(label.as_str())
+            );
 
-        app.handle_click(hit.x, hit.y).await;
-        assert_eq!(app.tui_config.minimum_event_level, next);
-        assert_eq!(app.status, format!("Event level: {}", next.name()));
+            app.handle_click(hit.x, hit.y).await;
+            assert_eq!(app.tui_config.minimum_event_level, next);
+            assert_eq!(app.status, format!("Event level: {}", next.name()));
+        }
 
         let rendered = frame_rows(&mut app, 100, 30).join("\n");
         for text in visible_after_click {

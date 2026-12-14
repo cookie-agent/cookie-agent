@@ -185,19 +185,39 @@ async fn assistant_footer_shows_speed_and_context_from_durable_timestamps() {
     )
     .await;
     let rendered = frame_rows(&mut app, 100, 30).join("\n");
-    // ⚡ is a two-cell glyph; assert the gutter and the values around it.
-    assert!(rendered.contains("╰─ ⚡"), "gutter: {rendered}");
-    assert!(
-        rendered.contains("42.0 tps · 12.5K ctx"),
-        "footer: {rendered}"
-    );
-    // The footer is passive: it registers no hover target.
+    // The speed waits for a hover; the context shows at once.
+    assert!(rendered.contains("╰─ 12.5K ctx"), "footer: {rendered}");
+    assert!(!rendered.contains("tps"), "footer: {rendered}");
     let footer_row = rendered
         .lines()
-        .position(|line| line.contains("tps"))
+        .position(|line| line.contains("12.5K ctx"))
         .map(|row| row as u16)
         .expect("footer row");
+    // Its gutter is passive: it registers no hover target.
     assert_eq!(app.hover_target_at(2, footer_row), None);
+    // Once the run finishes, the footer ends in the reply's menu, and a
+    // hovered footer shows the speed: 84 tokens over 2s.
+    assert!(app.store.apply_event(event(
+        session,
+        5,
+        run,
+        EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
+    )));
+    frame_rows(&mut app, 100, 30);
+    app.pointer = Some((5, footer_row));
+    let rendered = frame_rows(&mut app, 100, 30).join("\n");
+    assert!(
+        matches!(
+            app.hover,
+            Some(PointerTarget::TranscriptBlock(BlockId::ReplyEnd(_)))
+        ),
+        "{:?}",
+        app.hover
+    );
+    assert!(
+        rendered.contains("42.0 tps · 12.5K ctx"),
+        "hovered footer: {rendered}"
+    );
 }
 
 #[tokio::test]
@@ -479,7 +499,7 @@ async fn interrupted_run_footer_marks_interrupted_block() {
     let mut app = app_with_footer_log(events, session).await;
     let rendered = frame_rows(&mut app, 100, 30).join("\n");
     assert!(
-        rendered.contains("42.0 tps · 12.5K ctx · interrupted"),
+        rendered.contains("12.5K ctx · interrupted"),
         "interrupted footer: {rendered}"
     );
 
@@ -502,7 +522,7 @@ async fn assistant_footer_is_replay_stable_for_the_same_event_log() {
     let footer_of = |app: &mut App| {
         frame_rows(app, 100, 30)
             .into_iter()
-            .find(|row| row.contains("tps"))
+            .find(|row| row.contains("ctx"))
             .expect("footer row")
     };
     let mut first = app_with_footer_log(
@@ -543,7 +563,7 @@ async fn assistant_footer_wraps_within_narrow_widths() {
     for width in [16, 24] {
         let rendered = frame_rows(&mut app, width, 40).join("\n");
         assert!(
-            rendered.contains("tps"),
+            rendered.contains("ctx"),
             "width {width} keeps the footer: {rendered}"
         );
     }

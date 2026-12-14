@@ -418,6 +418,8 @@ async fn every_clickable_element_hovers_visibly() {
 
     let (mut app, session, _) = content_app().await;
     app.page_url = Some("http://127.0.0.1:7419/".into());
+    // The events filter shows only once it is not the default.
+    app.tui_config.minimum_event_level = crate::state::EventLevel::Debug;
     seen.extend(sweep(&mut app, "content"));
     // The reduced transcript's work rows open and fold their blocks.
     app.tui_config.transcript = cookie_agent_client_state::transcript_mode::TranscriptMode::Reduced;
