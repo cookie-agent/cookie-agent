@@ -70,6 +70,7 @@ mod memory;
 mod model_menu;
 mod notifications;
 mod onboarding;
+mod outbox;
 mod permission_suggestions;
 mod projects;
 mod questions;
@@ -1647,6 +1648,20 @@ fn session_row(
                     >
                         {label.clone()}
                     </span>
+                    // Messages the user sent here that were not sent wait
+                    // on them (docs/site/specs/send-feedback.md).
+                    {move || {
+                        let unsent = workspace.unsent(session_id);
+                        (unsent > 0).then(|| view! {
+                            <span
+                                class="shrink-0 rounded bg-bad-soft px-1.5 text-[0.6875rem] font-medium text-bad tabular-nums"
+                                data-session-unsent=unsent.to_string()
+                                title="Messages that were not sent: open the session to retry, edit, or discard them"
+                            >
+                                {format!("{unsent} unsent")}
+                            </span>
+                        })
+                    }}
                     // The time sits beside the title; the row's buttons
                     // take its place on hover.
                     <time
@@ -3377,10 +3392,14 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                             view! { <TranscriptRow row=row id=id /> }
                         }
                     />
+                    // What the user sent that the session has not recorded
+                    // yet, after the last row.
+                    <outbox::PendingMessages workspace=workspace />
                     // The run going on, after the last row: the content grows
                     // with it, so a view following the end keeps it in sight.
+                    // A message starting a run counts from when it is sent.
                     <Show when=move || {
-                        running(workspace)
+                        (running(workspace) || workspace.starting())
                             && !workspace.new_session.get()
                             && !(work_spins.get() && workspace.questions().is_empty())
                     }>

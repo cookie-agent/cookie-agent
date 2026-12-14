@@ -227,9 +227,23 @@ class Browser:
         self.on_element(selector, "value", {"text": text})
 
     def text(self, selector="body"):
+        """What `selector` shows, less the messages on their way: a sent
+        message's pending bubble repeats its text before the session
+        records it, so a scenario waiting for a message in the transcript
+        waits for its record."""
         return self.script(
-            "const e = document.querySelector(arguments[0]); return e ? e.innerText : ''",
+            "const e = document.querySelector(arguments[0]); if (!e) return '';"
+            "let text = e.innerText;"
+            "for (const p of e.querySelectorAll('[data-outgoing]')) text = text.replace(p.innerText, '');"
+            "return text",
             selector,
+        )
+
+    def outgoing(self):
+        """The pending bubbles on the page: [state, text] each."""
+        return self.script(
+            "return [...document.querySelectorAll('[data-outgoing]')]"
+            ".map(p => [p.getAttribute('data-outgoing-state'), p.innerText])"
         )
 
     def wait(self, what, check, timeout=30):
@@ -7635,14 +7649,15 @@ def acp_reconnect(browser):
         browser.script(visibility, "hidden")
         browser.script(visibility, "visible")
         browser.wait("the reconnect", lambda: "stopped answering" in browser.text("#reconnecting"), timeout=20)
-        # A message sent with no connection is not lost: it stays in the
-        # composer, and the status line says it was not sent.
+        # A message sent with no connection is not lost: it waits as a
+        # pending bubble that says it goes out once the page reconnects.
         send(browser, "say meanwhile")
         browser.wait(
             "the message kept while reconnecting",
-            lambda: composer_text(browser) == "say meanwhile"
-            and browser.script("return document.querySelector('#status').textContent").strip() != "",
+            lambda: composer_text(browser) == ""
+            and any(state == "offline" and "say meanwhile" in text for state, text in browser.outgoing()),
         )
+        browser.shot("send-offline")
     finally:
         os.kill(daemon, signal.SIGCONT)
     browser.wait("the reconnection", lambda: browser.text("#connected") != "" and count(browser, "#reconnecting") == 0, timeout=60)
@@ -7652,13 +7667,34 @@ def acp_reconnect(browser):
     composer_kept_focus(browser, "while the page reconnected")
     status = browser.script("return document.querySelector('#status').textContent").strip()
     assert status == "", "the status line kept what it said before the reconnect: %r" % status
-    browser.type("#composer", ENTER)
+    # It goes out by itself, once, with the key it was given.
     browser.wait("the kept message after the reconnect", lambda: "say meanwhile" in browser.text("#transcript"), timeout=30)
+    browser.wait("its bubble replaced by its record", lambda: browser.outgoing() == [])
     # The session took input before the connection dropped, and keeps
     # taking it while the page asks the daemon again who owns it.
     composer_stayed_enabled(browser, "while the page reconnected")
     browser.wait("the agent's reply to it", lambda: "meanwhile" in browser.text("#transcript").replace("say meanwhile", ""), timeout=60)
     idle(browser, "the agent's turn on the kept message")
+    assert browser.text("#transcript").count("say meanwhile") == 1, "the kept message ran twice"
+    # A daemon that stops answering a connection that is still up: the
+    # message shows at once, says it waits, and its record replaces it
+    # once the daemon answers again.
+    os.kill(daemon, signal.SIGSTOP)
+    try:
+        send(browser, "say stalled")
+        browser.wait("the pending message", lambda: any("say stalled" in text for _, text in browser.outgoing()), timeout=5)
+        browser.wait("the pending message waiting", lambda: any("Waiting" in text for _, text in browser.outgoing()), timeout=10)
+        browser.shot("send-waiting")
+        dark = "document.documentElement.classList.toggle('dark', arguments[0])"
+        browser.script(dark, True)
+        browser.shot("send-waiting-dark")
+        browser.script(dark, False)
+    finally:
+        os.kill(daemon, signal.SIGCONT)
+    browser.wait("the stalled message recorded", lambda: "say stalled" in browser.text("#transcript"), timeout=30)
+    browser.wait("its bubble gone", lambda: browser.outgoing() == [])
+    idle(browser, "the agent's turn on the stalled message")
+    assert browser.text("#transcript").count("say stalled") == 1, "the stalled message ran twice"
     send(browser, "say afterwards")
     browser.wait("the message after the reconnect", lambda: "say afterwards" in browser.text("#transcript"), timeout=30)
     browser.wait("the agent's reply after the reconnect", lambda: "afterwards" in browser.text("#transcript").replace("say afterwards", ""), timeout=60)

@@ -15,6 +15,7 @@ use cookie_agent_client_state::{
     model_draft::{
         DRAFT_PUBLISH_DELAY, DraftPublish, draft_to_show, is_foreign_model_pick, is_own_model_pick,
     },
+    outbox::Message,
     ownership::{SessionOwnershipOutcome, classify_session},
     queue_box::{QueueRow, QueueRowAction, queue_rows},
     subscriptions::{
@@ -28,8 +29,8 @@ use cookie_agent_protocol::{
     PermissionRuleSuggestion, RunCancelParams, RunSelection, SessionCreateParams, SessionId,
     SessionListParams, SessionMeta, SessionOrigin, SessionPermissionGetParams,
     SessionRecallInputParams, SessionRecallInputResult, SessionSelectModelParams,
-    SessionSetPermissionModeParams, SessionSubmitInputParams, SessionSubmitInputResult,
-    SessionUsageParams, SessionsChangedNotification, ToolCallId, UsageRollup,
+    SessionSetPermissionModeParams, SessionUsageParams, SessionsChangedNotification, ToolCallId,
+    UsageRollup,
 };
 use cookie_agent_protocol_transport::{Client, ClientDelivery, ClientError};
 use leptos::{prelude::*, task::spawn_local};
@@ -56,6 +57,7 @@ mod nav;
 mod notifications;
 mod oauth;
 mod onboarding;
+mod outbox;
 mod permissions;
 mod pins;
 mod projects;
@@ -1154,6 +1156,7 @@ impl Workspace {
         self.subscriptions
             .update_value(|subscriptions| subscriptions.reset());
         self.finish_waiting_sign_in();
+        self.resend_outbox(!reconnected);
         let selected = self.selected.get_untracked();
         self.refresh_onboarding(!reconnected);
         // Below desktop widths the page opens on its sessions, over a new
@@ -2546,18 +2549,42 @@ impl Workspace {
         } else {
             self.selected.get_untracked().map(ComposerSlot::Session)
         };
-        // With no connection (the daemon restarting, say) the message stays:
-        // back in its draft, with why, never dropped.
-        let Some(client) = self.client() else {
-            self.return_to_draft(slot.unwrap_or(ComposerSlot::NewSession), text, files);
-            self.status.set(
-                cookie_agent_client_state::send::Unsent::NotConnected.describe(|_| String::new()),
-            );
-            return;
-        };
         let Some(slot) = slot else {
             self.return_to_draft(ComposerSlot::NewSession, text, files);
             self.status.set("no session to send the message to".into());
+            return;
+        };
+        // A guest's run uses the session's selection: it is the owner's to
+        // change.
+        let selection = self.draft.get_untracked();
+        let run_selection = selection.clone().filter(|_| !self.is_guest());
+        // A message to a session shows at once as a pending bubble and goes
+        // out from the outbox, which keeps it, with its key, until the
+        // session records it: offline, it waits for the connection.
+        if let ComposerSlot::Session(session_id) = slot {
+            let key = client_run_id();
+            self.update_store(|store| {
+                store.outbox.push(Message {
+                    key: key.clone(),
+                    session: Some(session_id),
+                    content,
+                    input: ComposerInput { text, files },
+                    mode: delivery,
+                    selection: run_selection,
+                    reset_fallback: false,
+                });
+            });
+            self.sent.notify();
+            self.deliver(key);
+            return;
+        }
+        // With no connection (the daemon restarting, say) a new session's
+        // message stays: back in its draft, with why, never dropped.
+        let Some(client) = self.client() else {
+            self.return_to_draft(slot, text, files);
+            self.status.set(
+                cookie_agent_client_state::send::Unsent::NotConnected.describe(|_| String::new()),
+            );
             return;
         };
         if new_session && !self.may_create() {
@@ -2565,7 +2592,6 @@ impl Workspace {
             return;
         }
         self.sent.notify();
-        let selection = self.draft.get_untracked();
         spawn_local(async move {
             let mut content = content;
             let mut files = files;
@@ -2615,30 +2641,19 @@ impl Workspace {
                 };
                 session_id
             };
-            let result = cookie_agent_client_state::send::submit_input(
-                Some(&client),
-                SessionSubmitInputParams {
-                    session: session_id,
+            let key = client_run_id();
+            self.update_store(|store| {
+                store.outbox.push(Message {
+                    key: key.clone(),
+                    session: Some(session_id),
                     content,
+                    input: ComposerInput { text, files },
                     mode: delivery,
-                    // A guest's run uses the session's selection: it is the
-                    // owner's to change.
-                    selection: selection.filter(|_| !self.is_guest()),
-                    client_run_id: client_run_id(),
+                    selection: run_selection,
                     reset_fallback: false,
-                },
-            )
-            .await;
-            match result {
-                Ok(SessionSubmitInputResult::Handled { reason }) => self.status.set(reason),
-                Ok(_) => {}
-                Err(unsent) => {
-                    // The text goes back to the session's draft, as in the
-                    // TUI: refused, or its answer lost with the connection.
-                    self.return_to_draft(ComposerSlot::Session(session_id), text, files);
-                    self.status.set(unsent.describe(crate::errors::describe));
-                }
-            }
+                });
+            });
+            self.deliver(key);
         });
     }
 

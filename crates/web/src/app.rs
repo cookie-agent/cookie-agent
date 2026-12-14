@@ -31,6 +31,11 @@ use crate::{
 /// before the page redials.
 const VISIBLE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How much longer the check waits while a message sent on the connection
+/// waits for its answer: a busy daemon is not a dead one, and redialing
+/// would leave the answer to a resend.
+const VISIBLE_CHECK_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
 /// How often a redial's wait looks whether to end early: the network came
 /// back, the tab came back, or the user asked to retry.
 const REDIAL_WAKE_CHECK: std::time::Duration = std::time::Duration::from_millis(200);
@@ -491,12 +496,19 @@ impl Connection {
         };
         let generation = self.generation.get_value();
         spawn_local(async move {
+            use futures_util::future::{Either, select};
             let answer = std::pin::pin!(client.daemon_status());
             let timeout = gloo_timers::future::sleep(VISIBLE_CHECK_TIMEOUT);
-            let answered = matches!(
-                futures_util::future::select(answer, timeout).await,
-                futures_util::future::Either::Left((Ok(_), _))
-            );
+            let answered = match select(answer, timeout).await {
+                Either::Left((answer, _)) => answer.is_ok(),
+                // A message waits for its answer: give the daemon longer
+                // before the connection goes.
+                Either::Right((_, answer)) if self.workspace.sending() => {
+                    let timeout = gloo_timers::future::sleep(VISIBLE_CHECK_BUSY_TIMEOUT);
+                    matches!(select(answer, timeout).await, Either::Left((Ok(_), _)))
+                }
+                Either::Right(_) => false,
+            };
             if !answered && self.is_current(generation) {
                 let generation = self.next_generation();
                 self.reconnect(generation, "the daemon stopped answering".into());
