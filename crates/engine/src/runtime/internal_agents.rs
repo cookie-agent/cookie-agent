@@ -988,7 +988,7 @@ fn internal_retry_delay(
     (delay < remaining).then_some(delay)
 }
 
-fn internal_timeout_ms(configured: u64) -> u64 {
+pub(super) fn internal_timeout_ms(configured: u64) -> u64 {
     if configured == 0 {
         DEFAULT_INTERNAL_TIMEOUT_MS
     } else {

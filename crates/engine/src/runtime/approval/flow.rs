@@ -158,6 +158,25 @@ pub(crate) struct PendingReviewTurn {
     permission_rule: Option<reviewer_rule::Proposal>,
 }
 
+/// Room for the records a review appends around its model calls.
+const REVIEW_BOOKKEEPING_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long a review may take, from its start to its verdict in hand: the
+/// reviewer's `limits.timeout_ms` for each of its models, which bounds that
+/// model's attempts, plus a little for the records it appends.
+fn review_budget(policy: &FrozenInternalAgentPolicy) -> std::time::Duration {
+    review_budget_for(policy.limits.timeout_ms, policy.models.len())
+}
+
+/// [`review_budget`] for a reviewer with `timeout_ms` and `models` models.
+fn review_budget_for(timeout_ms: u64, models: usize) -> std::time::Duration {
+    let per_model = std::time::Duration::from_millis(
+        crate::runtime::internal_agents::internal_timeout_ms(timeout_ms),
+    );
+    per_model.saturating_mul(u32::try_from(models.max(1)).unwrap_or(u32::MAX))
+        + REVIEW_BOOKKEEPING_GRACE
+}
+
 impl Engine {
     pub(in crate::runtime) async fn request_model_approval(
         &self,
@@ -603,6 +622,7 @@ impl Engine {
                 .or_default(),
         );
         let guard = gate.lock_owned().await;
+        let review_started = std::time::Instant::now();
         // A delta the provider refuses as over its context starts an epoch
         // and goes to the same model again, as a model turn compacts and
         // retries (approval reviewer spec section 6).
@@ -617,30 +637,62 @@ impl Engine {
             let retry_on_context = !prepared.starts_epoch();
             let history = prepared.conversation.history(system);
             let summary_source = prepared.conversation.request.clone();
-            let result = self
-                .run_internal_history_agent(
-                    active.session,
-                    Some(run),
-                    InternalAgentKind::Approval,
-                    policy,
-                    InternalAgentHistoryInput {
-                        history,
-                        summary_source,
-                        tools: allow_reviewer_rule
-                            .then(reviewer_rule::definition)
-                            .into_iter()
-                            .collect(),
-                        accept_permission_rule: allow_reviewer_rule,
-                        reject_non_text: true,
-                        accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
-                        stop_on_context_length: retry_on_context,
-                    },
-                    InternalAgentExecution {
-                        cancellation: &active.cancellation,
-                        actor_direct: false,
-                    },
-                )
-                .await;
+            // The reviewer's whole turn, the records it appends included, is
+            // bounded (`review_budget`): on a stalled store those appends once
+            // held tool calls for minutes past the reviewer's timeout. Past
+            // its budget the review is abandoned as failed, so the mode's
+            // fallback decides; the reviewer's model call is cancelled, and
+            // its records finish on their own.
+            let review_cancellation = active.cancellation.child_token();
+            let reviewer = {
+                let engine = self.clone();
+                let session = active.session;
+                let policy = policy.clone();
+                let cancellation = review_cancellation.clone();
+                let input = InternalAgentHistoryInput {
+                    history,
+                    summary_source,
+                    tools: allow_reviewer_rule
+                        .then(reviewer_rule::definition)
+                        .into_iter()
+                        .collect(),
+                    accept_permission_rule: allow_reviewer_rule,
+                    reject_non_text: true,
+                    accept: Some(|reply| approval_context::parse_verdict(reply).is_some()),
+                    stop_on_context_length: retry_on_context,
+                };
+                tokio::spawn(async move {
+                    engine
+                        .run_internal_history_agent(
+                            session,
+                            Some(run),
+                            InternalAgentKind::Approval,
+                            &policy,
+                            input,
+                            InternalAgentExecution {
+                                cancellation: &cancellation,
+                                actor_direct: false,
+                            },
+                        )
+                        .await
+                })
+            };
+            let budget = review_budget(policy).saturating_sub(review_started.elapsed());
+            let result = match tokio::time::timeout(budget, reviewer).await {
+                Ok(joined) => joined.unwrap_or(Err(EngineError::ActorStopped)),
+                Err(_) => {
+                    review_cancellation.cancel();
+                    eprintln!(
+                        "session {}: the approval reviewer took longer than its {:.0?} budget; \
+                         its mode's fallback decides",
+                        active.session,
+                        review_budget(policy)
+                    );
+                    Err(EngineError::Model(Box::new(oven_sdk::ModelError::timeout(
+                        "the approval review took longer than its budget",
+                    ))))
+                }
+            };
             if retry_on_context
                 && matches!(&result, Err(EngineError::Model(error))
                     if error.kind == oven_sdk::ModelErrorKind::ContextLength)
@@ -1090,3 +1142,25 @@ pub(in crate::runtime) fn approval_expiry_wait(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod review_budget_tests {
+    use super::*;
+
+    /// The budget is the reviewer's timeout for each of its models plus the
+    /// room for its records.
+    #[test]
+    fn a_review_budget_counts_every_model_and_its_records() {
+        let grace = REVIEW_BOOKKEEPING_GRACE;
+        assert_eq!(
+            review_budget_for(1_500, 2),
+            std::time::Duration::from_millis(3_000) + grace
+        );
+        assert_eq!(
+            review_budget_for(1_500, 1),
+            std::time::Duration::from_millis(1_500) + grace
+        );
+        // A reviewer without models still gets one model's time.
+        assert_eq!(review_budget_for(1_500, 0), review_budget_for(1_500, 1));
+    }
+}
