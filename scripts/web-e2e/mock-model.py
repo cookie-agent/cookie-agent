@@ -199,6 +199,41 @@ def long_session_step(messages, text):
     return parts()
 
 
+def history_turn_step(messages, text):
+    """The next step of a "history turn <i>" reply: two `read` calls, each
+    after a sentence, then a markdown answer with a heading, a list, a code
+    block, and math, for a session of thousands of such runs."""
+    turn = int(re.search(r"history turn (\d+)", text).group(1))
+    done = 0
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            break
+        done += message.get("role") == "tool"
+    if done >= 2:
+        return text_reply(
+            [
+                "## Turn %d\n\n" % turn,
+                "Read both files. The **first** holds `config` and the second:\n\n",
+                "- item one of turn %d\n- item two, with \\(x^%d + 1\\)\n\n" % (turn, turn % 9),
+                "$$\n\\sum_{k=1}^{%d} k\n$$\n\n" % turn,
+                "```rust\nfn turn_%d() -> u32 {\n    %d\n}\n```\n" % (turn, turn),
+            ]
+        )
+    call = {
+        "index": 0,
+        "id": "call-" + str(time.time_ns()),
+        "type": "function",
+        "function": {"name": "read", "arguments": json.dumps({"path": "turn-%d-%d.txt" % (turn, done)})},
+    }
+
+    def parts():
+        yield chunk({"content": "Turn %d reads file %d.\n\n" % (turn, done)})
+        yield chunk({"tool_calls": [call]})
+        yield chunk({}, "tool_calls", USAGE)
+
+    return parts()
+
+
 def last_text(messages):
     for message in reversed(messages):
         if message.get("role") == "user":
@@ -301,6 +336,8 @@ def reply(request):
     if messages and messages[-1].get("role") == "tool":
         if "long session" in last_text(messages).lower():
             return long_session_step(messages, last_text(messages).lower())
+        if "history turn" in last_text(messages).lower():
+            return history_turn_step(messages, last_text(messages).lower())
         if "stream long" in last_text(messages).lower():
             return long_reply(last_text(messages).lower())
         if "show two images" in last_text(messages).lower():
@@ -403,6 +440,8 @@ def reply(request):
             "delegate_subagent",
             {"description": "child task", "prompt": prompt, "agent_type": "helper"},
         )
+    if "history turn" in text:
+        return history_turn_step(messages, text)
     if "long session" in text:
         return long_session_step(messages, text)
     if "stream code" in text:

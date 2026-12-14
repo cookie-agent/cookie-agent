@@ -1282,6 +1282,17 @@ requestAnimationFrame(tick);
 """
 
 
+# The most transcript rows the page mounts (transcript_window.rs).
+MOUNTED_ROWS = 240
+
+
+def holds_text(browser, text):
+    """Whether the transcript's mounted rows hold `text`."""
+    return browser.script(
+        "return document.querySelector('#transcript').textContent.includes(arguments[0])", text
+    )
+
+
 # Finds text from the transcript's end as find in page does: selects the
 # match (window.find, which does not scroll) and brings it into view.
 FIND_IN_PAGE = """
@@ -1332,10 +1343,41 @@ def long_session(browser):
         )
     idle(browser, "the long answer's end", text="omega 1499 ", timeout=180)
     print("the long session's page: %d elements" % browser.script("return document.getElementsByTagName('*').length"))
-    # Find in page reaches a row far above the screen.
+    # Only the rows near the view are mounted
+    # (docs/site/specs/web-transcript-virtualization.md): find in page
+    # reaches them, and an early row once scrolled to.
+    mounted = count(browser, "#transcript .transcript-item")
+    assert mounted <= MOUNTED_ROWS + 1, "%d rows mounted" % mounted
+    for _ in range(200):
+        browser.script("document.querySelector('#transcript').scrollTop = -1e9")
+        time.sleep(0.1)
+        if holds_text(browser, "Step 7 looks at"):
+            break
+    assert holds_text(browser, "Step 7 looks at"), "scrolling up did not mount the early rows"
+    mounted = count(browser, "#transcript .transcript-item")
+    assert mounted <= MOUNTED_ROWS + 1, "%d rows mounted at the top" % mounted
     found = browser.script_async(FIND_IN_PAGE, "Step 7 looks at")
     assert found and found["inside"] and found["shown"], "find in page missed an early row: %s" % found
-    print("find in page finds and shows a row far above the end")
+    print("%d rows mounted; scrolled up, find in page finds and shows an early row" % mounted)
+    # Left scrolled up, the session opens there again.
+    shown = (
+        "const t = document.querySelector('#transcript').getBoundingClientRect();"
+        "return [...document.querySelectorAll('#transcript .transcript-item')]"
+        ".filter((r) => { const b = r.getBoundingClientRect(); return b.bottom > t.top && b.top < t.bottom; })"
+        ".map((r) => r.id)"
+    )
+    time.sleep(0.5)
+    before = browser.script(shown)
+    session = open_session_id(browser)
+    browser.click("aside [data-new-session]")
+    browser.wait("the new session's page", lambda: count(browser, "#transcript .transcript-item") == 0)
+    click_row(browser, 'aside [data-session="%s"]' % session)
+    browser.wait("the rows it was left at", lambda: set(before) & set(browser.script(shown)), timeout=10)
+    print("a session left scrolled up opened where it was left")
+    # Latest goes back to the end and mounts it again.
+    browser.click("[data-jump-latest]")
+    browser.wait("the end", lambda: holds_text(browser, "omega 1499 "))
+    browser.wait("the view at the end", lambda: browser.script(SCROLL_STATE)["gap"] <= 2)
 
 
 # Holds back the page's event.page requests by arguments[0] ms.
