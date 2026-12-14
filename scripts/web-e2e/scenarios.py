@@ -3176,7 +3176,28 @@ def touch_message_menu():
         )
         long_press(phone, "#pressed-reply")
         phone.wait("the reply menu", lambda: "Reply" in phone.text("#sheet") and "Fork" in phone.text("#sheet"))
-        print("phone: no icons on a touch screen; a long press on the bubble or a reply's text opens its menu")
+        phone.click("#sheet h2 ~ button")
+        phone.wait("the closed menu", lambda: count(phone, "#sheet") == 0)
+        # A phone's own long press: Android cancels the pointer and fires
+        # its `contextmenu` before the page's timer runs out. The message's
+        # menu opens all the same.
+        x, y = phone.script(
+            "const box = document.querySelector('#pressed-row [data-bubble]').getBoundingClientRect();"
+            "return [box.left + box.width / 2, box.top + box.height / 2]"
+        )
+        phone.cdp("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        phone.script(
+            "const bubble = document.querySelector('#pressed-row [data-bubble]');"
+            "const at = {bubbles: true, cancelable: true, pointerType: 'touch', clientX: arguments[0], clientY: arguments[1]};"
+            "bubble.dispatchEvent(new PointerEvent('pointercancel', at));"
+            "bubble.dispatchEvent(new PointerEvent('contextmenu', at));",
+            x, y,
+        )
+        # Cancelled, as after a long press: a lift would be Chrome's tap,
+        # whose click lands on the menu's backdrop.
+        phone.cdp("Input.dispatchTouchEvent", {"type": "touchCancel", "touchPoints": []})
+        phone.wait("the message menu from the phone's long press", lambda: "Fork" in phone.text("#sheet"))
+        print("phone: no icons on a touch screen; a long press on the bubble or a reply's text opens its menu, the browser's own too")
     finally:
         phone.close()
 

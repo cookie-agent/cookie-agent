@@ -309,6 +309,19 @@ impl Press {
         false
     }
 
+    /// The browser's own long press (its `contextmenu`) came first: the
+    /// press fires now, unless it already did; `true` when it fires.
+    pub fn fire(&mut self) -> bool {
+        if self.fired {
+            return false;
+        }
+        *self = Self {
+            start: None,
+            fired: true,
+        };
+        true
+    }
+
     /// Whether the press fired as a long press, until the next one starts.
     pub fn fired(&self) -> bool {
         self.fired
@@ -589,6 +602,22 @@ mod tests {
         assert!(press.fired(), "the lift ends a long press");
         press.start(10.0, 10.0);
         assert!(!press.fired(), "a new press starts unfired");
+    }
+
+    #[test]
+    fn the_browser_s_long_press_fires_a_press_once_even_after_it_was_cancelled() {
+        let mut press = Press::default();
+        press.start(0.0, 0.0);
+        // Android's own long press may come after the browser cancelled
+        // the pointer, before the page's timer ran out.
+        press.cancel();
+        assert!(press.fire());
+        assert!(press.fired());
+        assert!(!press.fire(), "it fired twice");
+        assert!(!press.elapse(), "the timer fired it again");
+        press.start(0.0, 0.0);
+        assert!(press.elapse());
+        assert!(!press.fire(), "the timer fired it already");
     }
 
     #[test]

@@ -3328,9 +3328,13 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
             on:pointerleave=move |_| unmark_message_row(marked_row)
             on:contextmenu=move |event: ev::MouseEvent| {
                 // A long press on a message or a reply is its menu, not the
-                // browser's.
+                // browser's: the browser's own opens it, if the page's timer
+                // has not.
                 if message_press.held() {
                     event.prevent_default();
+                    if crate::browser::from_touch(&event) {
+                        message_press.browser_long_press();
+                    }
                     return;
                 }
                 // A mouse's right-click on one of your messages opens its
@@ -4191,20 +4195,39 @@ impl MessagePress {
         let timer = set_timeout_with_handle(
             move || {
                 if self.press.try_update_value(Press::elapse).unwrap_or(false) {
-                    match on {
-                        Pressed::Message(seq) => self.workspace.open_user_menu(seq),
-                        Pressed::Reply(block) => self.workspace.open_reply_menu(block),
-                        Pressed::Text(block, text) => self.workspace.open_text_menu(block, text),
-                        Pressed::AgentMessage(item) => {
-                            self.workspace.open_agent_message_menu(item);
-                        }
-                    }
+                    self.open(on);
                 }
             },
             LONG_PRESS,
         )
         .ok();
         self.timer.set_value(timer);
+    }
+
+    fn open(self, on: Pressed) {
+        match on {
+            Pressed::Message(seq) => self.workspace.open_user_menu(seq),
+            Pressed::Reply(block) => self.workspace.open_reply_menu(block),
+            Pressed::Text(block, text) => self.workspace.open_text_menu(block, text),
+            Pressed::AgentMessage(item) => {
+                self.workspace.open_agent_message_menu(item);
+            }
+        }
+    }
+
+    /// The browser's own long press (a finger's `contextmenu`) on what the
+    /// press is on: the menu opens now, if the press has not opened it. A
+    /// phone's comes when it pleases (Android's after 400 ms, before the
+    /// page's [`LONG_PRESS`]) and may cancel the pointer first, which would
+    /// otherwise leave the press with no menu at all.
+    fn browser_long_press(self) {
+        let Some(on) = self.on.get_value() else {
+            return;
+        };
+        if self.press.try_update_value(Press::fire).unwrap_or(false) {
+            self.stop_timer();
+            self.open(on);
+        }
     }
 
     /// What a press starting at `target` is on: a user message's bubble or
