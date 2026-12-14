@@ -412,7 +412,7 @@ impl App {
         }) else {
             return;
         };
-        let (Some(session_id), Some(tools)) = (self.selected, self.session_tools.as_ref()) else {
+        let (Some(_), Some(tools)) = (self.selected, self.session_tools.as_ref()) else {
             self.status = "this daemon does not switch skills".into();
             return;
         };
@@ -430,27 +430,17 @@ impl App {
             Some(next),
             state.below,
         );
-        match self
-            .client
-            .set_session_tools(cookie_agent_protocol::SessionToolsSetParams {
-                session: session_id,
-                exposure,
-            })
-            .await
-        {
-            Ok(result) => {
-                self.session_tools = Some(result);
-                self.status = format!(
-                    "skill {name} {} for the agent",
-                    if next == cookie_agent_protocol::SkillState::On {
-                        "on"
-                    } else {
-                        "off: you can still run it"
-                    }
-                );
+        // The answer replaces the session's tools; the TUI takes keys
+        // meanwhile.
+        self.write_session_tools(exposure);
+        self.status = format!(
+            "skill {name} {} for the agent",
+            if next == cookie_agent_protocol::SkillState::On {
+                "on"
+            } else {
+                "off: you can still run it"
             }
-            Err(error) => self.show_error(format!("skill not switched: {error}")),
-        }
+        );
     }
 
     pub(in crate::ui) fn clamp_palette_selection(&mut self) {
@@ -610,16 +600,15 @@ impl App {
             }
             PaletteSubmit::Text(TextTarget::CompactFocus, focus) => {
                 self.close_command_palette();
-                self.compact_selected_session((!focus.is_empty()).then_some(focus))
-                    .await;
+                self.compact_selected_session((!focus.is_empty()).then_some(focus));
             }
             PaletteSubmit::Text(TextTarget::AgentCommand { name, .. }, input) => {
                 self.close_command_palette();
-                self.run_agent_command(&name, &input).await;
+                self.run_agent_command(&name, &input);
             }
             PaletteSubmit::Text(TextTarget::SkillArguments { name, .. }, args) => {
                 self.close_command_palette();
-                self.invoke_skill(name, args).await;
+                self.invoke_skill(name, args);
             }
             PaletteSubmit::Text(TextTarget::SessionTitle { session_id }, title) => {
                 if self.submit_session_title(session_id, &title) {
@@ -723,55 +712,40 @@ impl App {
                 });
             }
             PaletteAction::Skills => {
-                if self.load_palette_skills().await {
-                    self.push_palette_step(PaletteStep::Skills {
-                        search: InputState::default(),
-                        list: ListState::default().with_selected(Some(0)),
-                    });
-                    self.clamp_palette_selection();
-                }
+                // The step opens at once on the skills known so far; the
+                // fresh list replaces them as it arrives.
+                self.load_palette_skills();
+                self.push_palette_step(PaletteStep::Skills {
+                    search: InputState::default(),
+                    list: ListState::default().with_selected(Some(0)),
+                });
+                self.clamp_palette_selection();
             }
         }
     }
 
-    /// Refresh the selected session's skills before the skills step opens.
-    /// A pending new-session draft with nothing selected has no session to
-    /// ask, so its root session is created first.
-    async fn load_palette_skills(&mut self) -> bool {
-        if self.selected.is_none()
-            && let Some(selection) = self.new_session_draft.clone()
-            && !self.create_root_session(selection).await
-        {
-            return false;
+    /// Reads the skills for the skills step in the background: the
+    /// viewed session's, with its switches, or, for a session still to be
+    /// created, the ones its agent would have.
+    fn load_palette_skills(&mut self) {
+        if let Some(session_id) = self.viewed_session() {
+            // The list shown stays until the fresh one replaces it.
+            let shown = std::mem::take(&mut self.skills);
+            self.load_skills_for_session(session_id);
+            self.skills = shown;
+            self.load_session_tools();
+            return;
         }
-        let Some(session_id) = self.selected else {
-            self.status = "select a session before listing skills".into();
-            return false;
-        };
-        match self
-            .client
-            .list_skills(cookie_agent_protocol::SkillsListParams {
-                session: Some(session_id),
-            })
-            .await
-        {
-            Ok(result) => {
-                self.skills = result.skills;
-                // A daemon without tool groups has no switches.
-                self.session_tools = self
-                    .client
-                    .get_session_tools(cookie_agent_protocol::SessionToolsGetParams {
-                        session: session_id,
-                    })
-                    .await
-                    .ok();
-                true
-            }
-            Err(error) => {
-                self.show_error(format!("list skills failed: {error}"));
-                false
-            }
-        }
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let result = client
+                .list_skills(cookie_agent_protocol::SkillsListParams { session: None })
+                .await
+                .map(|result| result.skills)
+                .map_err(|error| error.to_string());
+            let _ = updates.send(RpcUpdate::DraftSkillsLoaded(result));
+        });
     }
 
     pub(in crate::ui) async fn handle_session_picker(&mut self, key: KeyEvent) {
@@ -780,13 +754,13 @@ impl App {
         }
         if key.modifiers == KeyModifiers::CONTROL {
             match key.code {
-                KeyCode::Char('a') => return self.toggle_session_scope().await,
+                KeyCode::Char('a') => return self.toggle_session_scope(),
                 KeyCode::Char('p') => return self.cycle_session_project_filter(),
                 KeyCode::Char('d') => return self.begin_session_delete(),
                 KeyCode::Char('r') => return self.begin_session_rename(),
                 KeyCode::Char('k') => return self.toggle_session_read(),
                 KeyCode::Char('t') => return self.toggle_session_pin(),
-                KeyCode::Char('o') => return self.show_older_sessions().await,
+                KeyCode::Char('o') => return self.show_older_sessions(),
                 _ => {}
             }
         }

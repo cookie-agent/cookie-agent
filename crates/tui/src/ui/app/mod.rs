@@ -35,6 +35,8 @@ pub(in crate::ui) use keys_panel::UxState;
 mod machines;
 pub(in crate::ui) mod memory_panel;
 pub(in crate::ui) mod onboarding;
+mod outbox;
+pub(in crate::ui) use outbox::{OutgoingAction, OutgoingHit, OutgoingSpot};
 mod pickers;
 pub(in crate::ui) mod webhook_panel;
 pub(in crate::ui) use held::INTERRUPTED_MARK;
@@ -107,9 +109,8 @@ use cookie_agent_protocol::{
     SessionMeta, SessionPermissionClearParams, SessionPermissionGetParams,
     SessionPermissionGetResult, SessionPermissionPreviewParams, SessionPermissionSetParams,
     SessionRecallInputParams, SessionRecallInputResult, SessionRevertParams,
-    SessionSetPermissionModeParams, SessionStatus, SessionSubmitInputParams,
-    SessionSubmitInputResult, SessionTitle, SessionTitleChange, SessionTree, SessionTreeParams,
-    SessionUsageParams, SessionUsageResult, StoredEvent, VariantId,
+    SessionSetPermissionModeParams, SessionStatus, SessionTitle, SessionTitleChange, SessionTree,
+    SessionTreeParams, SessionUsageParams, SessionUsageResult, StoredEvent, VariantId,
 };
 use crossterm::{
     event::{
@@ -509,6 +510,8 @@ pub(in crate::ui) struct WallClockView {
     status_fade: u8,
     /// The status line's prompt cache part, so its countdown ticks.
     cache: Option<String>,
+    /// The pending messages' states and clocks, so they tick.
+    outbox: Option<String>,
 }
 
 /// A queue row that acts on a click: the strip's or the queue panel's.
@@ -674,6 +677,9 @@ pub(super) enum PointerTarget {
     Scrollbar(ScrollbarTarget),
     /// A past user message, by input seq: opens its copy/revert/fork menu.
     UserMessage(u64),
+    /// A pending message's *retry* or *edit*, by its place in the outbox
+    /// (`docs/site/specs/send-feedback.md`).
+    Outgoing(usize, outbox::OutgoingAction),
     /// A running call's background button on its title row.
     BackgroundButton(cookie_agent_protocol::ToolCallId),
     /// A compaction's revert button on its header row, by the compaction's
@@ -737,6 +743,8 @@ pub(super) struct UiHitMap {
     pub(super) picker_input: Option<InputHit>,
     pub(super) palette: Option<Rect>,
     pub(super) blocks: Vec<BlockHit>,
+    /// The pending messages' actions at the transcript's end.
+    pub(super) outgoing: Vec<outbox::OutgoingHit>,
     pub(super) tree_rows: Vec<TreeRowHit>,
     pub(super) picker_rows: Vec<PickerRowHit>,
     pub(super) palette_rows: Vec<PaletteRowHit>,
@@ -823,6 +831,7 @@ impl UiHitMap {
         self.picker_input = None;
         self.palette = None;
         self.blocks.clear();
+        self.outgoing.clear();
         self.tree_rows.clear();
         self.picker_rows.clear();
         self.palette_rows.clear();
@@ -991,6 +1000,9 @@ pub struct App {
     pub(super) session_tools: Option<cookie_agent_protocol::SessionToolsGetResult>,
     /// The `skill.list` reads: only the newest one's answer is installed.
     pub(super) skills_reads: cookie_agent_client_state::refresh::Latest,
+    /// The picker's session list reads: only the latest one's answer
+    /// counts.
+    pub(super) session_list_reads: Box<cookie_agent_client_state::refresh::Latest>,
     /// The session permission reads and changes on their way, each of which
     /// answers with the whole list.
     pub(super) permission_reads: cookie_agent_client_state::refresh::Latest,
@@ -1341,14 +1353,37 @@ pub(in crate::ui) enum RpcUpdate {
         block: usize,
         state: crate::state::FullContentState,
     },
-    RunStartFinished {
+    /// `session.submit_input` answered a message of the outbox, or the
+    /// send failed.
+    SendFinished {
         session_id: SessionId,
-        client_run_id: ClientRunId,
+        key: ClientRunId,
         draft_generation: u64,
-        reset_fallback: bool,
-        input: crate::state::ComposerInput,
-        result: Result<(), String>,
+        result: Result<
+            cookie_agent_protocol::SessionSubmitInputResult,
+            cookie_agent_client_state::send::Unsent,
+        >,
     },
+    /// The root session messages waited on was created, or not.
+    RootSessionCreated {
+        agent: cookie_agent_protocol::AgentId,
+        result: Result<Box<cookie_agent_protocol::SessionCreateResult>, String>,
+    },
+    /// `session.list` answered the picker's read: its window, or with
+    /// `older` the next older month.
+    SessionsListed {
+        read: cookie_agent_client_state::refresh::Ticket,
+        older: bool,
+        result: Result<cookie_agent_protocol::SessionListResult, String>,
+    },
+    /// `skills.get` said whether the skill `name` may be run by the user.
+    SkillChecked {
+        name: String,
+        args: String,
+        result: Result<bool, String>,
+    },
+    /// The skills a new session would have, listed before it exists.
+    DraftSkillsLoaded(Result<Vec<cookie_agent_protocol::SkillDescriptor>, String>),
     GoalFinished {
         session_id: SessionId,
         result: Box<Result<Option<cookie_agent_protocol::GoalState>, String>>,
@@ -1363,25 +1398,12 @@ pub(in crate::ui) enum RpcUpdate {
         attempt: u64,
         outcome: SubscriptionOutcome,
     },
-    /// A steer RPC failed at the transport level (admission itself never
-    /// rejects anymore): the submitted text is owed back to the composer.
-    SteerFailed {
-        session_id: SessionId,
-        input: crate::state::ComposerInput,
-        error: String,
-    },
     /// The current runtime snapshot, fetched after a `catalog.changed`
     /// notification fell outside the revision chain.
     RuntimeResynced {
         result: Result<Box<cookie_agent_protocol::ModelCatalogView>, String>,
     },
     CatalogRefreshFinished(Result<cookie_agent_protocol::CatalogRefreshResult, String>),
-    /// A submission steered, queued, or was handled by a plugin instead of
-    /// starting the run it was tracked as.
-    InputNotStarted {
-        client_run_id: ClientRunId,
-        notice: Option<String>,
-    },
     /// `session.queue.read` answered for the waiting message `message`.
     QueueItemRead {
         session_id: SessionId,
@@ -1847,6 +1869,19 @@ impl App {
         }
     }
 
+    /// Handles RPC updates until a message has gone out from the outbox:
+    /// a skill is checked, then sent, in the background.
+    #[cfg(test)]
+    pub(crate) async fn wait_for_send_for_test(&mut self) {
+        while let Some(update) = self.rpc_updates_rx.recv().await {
+            let sent = matches!(update, RpcUpdate::SendFinished { .. });
+            self.handle_rpc_update(update);
+            if sent {
+                break;
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn skill_names_for_test(&self) -> Vec<&str> {
         self.skills
@@ -1999,6 +2034,7 @@ impl App {
             skills: Vec::new(),
             session_tools: None,
             skills_reads: Default::default(),
+            session_list_reads: Box::default(),
             permission_reads: Default::default(),
             #[cfg(test)]
             skill_refresh_requests: Vec::new(),
@@ -2310,7 +2346,29 @@ impl App {
         }
     }
 
+    /// Creates a new root session from the draft and opens it, waiting
+    /// for the daemon: only where what follows needs the session at once
+    /// (an upload). A message goes through the outbox instead.
     async fn create_root_session(&mut self, selection: RunSelection) -> bool {
+        let agent = selection.agent.clone();
+        let params = self.root_session_params(selection);
+        match self.client.create_session(params).await {
+            Ok(result) => {
+                self.adopt_root_session(&agent, result, true);
+                true
+            }
+            Err(error) => {
+                // Preserve the draft so the user can retry after a transient
+                // create failure.
+                self.show_error(error.to_string());
+                false
+            }
+        }
+    }
+
+    /// What `session.create` asks for a new root session with the draft's
+    /// project, permissions, runtimes, and agent options.
+    fn root_session_params(&self, selection: RunSelection) -> SessionCreateParams {
         let agent = selection.agent.clone();
         let project = self
             .draft_project
@@ -2345,51 +2403,52 @@ impl App {
                     .map(|request| vec![request]),
             ),
         };
-        match self
-            .client
-            .create_session(SessionCreateParams {
-                permission_mode: self.draft_permissions.mode,
-                permission_rules: self.draft_permissions.rules.clone(),
-                cwd: self.cwd.clone(),
-                runtimes,
-                global,
-                project,
-                agent_options: self.draft_agent_options.for_agent(&agent).to_vec(),
-                ..SessionCreateParams::new(selection)
-            })
-            .await
-        {
-            Ok(result) => {
-                let session_id = result.session.session_id;
-                self.draft_project = None;
-                let mode = self
-                    .draft_permissions
-                    .mode
-                    .unwrap_or_else(|| self.client.default_permission_mode());
-                self.permission_modes.insert(session_id, mode);
-                self.draft_permissions = DraftPermissions::default();
-                self.draft_agent_options.clear();
-                self.draft_runtimes = None;
-                self.note_title_sequence(&result.session);
-                self.sessions.push(result.session);
-                self.note_sessions_changed();
-                // The daemon that created it owns it: it opens live at once.
-                self.owned_sessions.insert(session_id);
-                self.read_only_sessions.remove(&session_id);
-                self.open_session(session_id);
-                self.new_session_draft = None;
-                self.status = format!(
-                    "New root session opened with agent {agent}. Press / or Ctrl-P for commands."
-                );
-                true
-            }
-            Err(error) => {
-                // Preserve the draft so the user can retry after a transient
-                // create failure.
-                self.show_error(error.to_string());
-                false
-            }
+        SessionCreateParams {
+            permission_mode: self.draft_permissions.mode,
+            permission_rules: self.draft_permissions.rules.clone(),
+            cwd: self.cwd.clone(),
+            runtimes,
+            global,
+            project,
+            agent_options: self.draft_agent_options.for_agent(&agent).to_vec(),
+            ..SessionCreateParams::new(selection)
         }
+    }
+
+    /// Takes in a root session the daemon created from the draft. `open`
+    /// shows it, with the new-session draft's composer text, unless the
+    /// user went on to another session while it was being created.
+    fn adopt_root_session(
+        &mut self,
+        agent: &cookie_agent_protocol::AgentId,
+        result: cookie_agent_protocol::SessionCreateResult,
+        open: bool,
+    ) {
+        let session_id = result.session.session_id;
+        self.draft_project = None;
+        let mode = self
+            .draft_permissions
+            .mode
+            .unwrap_or_else(|| self.client.default_permission_mode());
+        self.permission_modes.insert(session_id, mode);
+        self.draft_permissions = DraftPermissions::default();
+        self.draft_agent_options.clear();
+        self.draft_runtimes = None;
+        self.note_title_sequence(&result.session);
+        self.sessions.push(result.session);
+        self.note_sessions_changed();
+        // The daemon that created it owns it: it opens live at once.
+        self.owned_sessions.insert(session_id);
+        self.read_only_sessions.remove(&session_id);
+        if !open {
+            return;
+        }
+        // What the user typed while it was created is now its draft.
+        self.new_session_draft_created(session_id);
+        self.open_session(session_id);
+        self.new_session_draft = None;
+        self.status =
+            format!("New root session opened with agent {agent}. Press / or Ctrl-P for commands.");
     }
 
     pub(super) fn take_deliveries(
@@ -2888,8 +2947,10 @@ async fn event_loop(
                 // state or wall-clock time alone changed the drawn view.
                 let recovered = app.recover_timed_out_replays();
                 let expired = app.expire_status();
+                let unsent = app.expire_outbox();
                 if recovered
                     || expired
+                    || unsent
                     || app.wall_clock_view() != drawn_wall_clock_view
                 {
                     render.mark_stream();

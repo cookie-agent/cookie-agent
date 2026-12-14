@@ -1429,6 +1429,14 @@ impl App {
                 self.selection = None;
                 self.last_escape = None;
             }
+            // Esc in an empty composer takes back a message the daemon is
+            // slow to answer.
+            Modal::None if key.code == KeyCode::Esc && self.take_back_target().is_some() => {
+                self.last_escape = None;
+                if let Some(outgoing) = self.take_back_target() {
+                    self.edit_outgoing(&outgoing);
+                }
+            }
             // `/new` goes straight to the composer; Esc there leaves the
             // new session for the one behind it, keeping its draft.
             Modal::None if key.code == KeyCode::Esc && self.new_session_draft.is_some() => {
@@ -1489,6 +1497,12 @@ impl App {
                     self.copy_to_clipboard(text);
                     self.input.checkpoint();
                     self.input.delete_byte_range(start, end);
+                }
+            }
+            // `r` and `e` in an empty composer act on a message not sent.
+            Modal::None if self.unsent_key_target(&key).is_some() => {
+                if let Some((outgoing, action)) = self.unsent_key_target(&key) {
+                    self.act_on_outgoing_key(&outgoing, action);
                 }
             }
             Modal::None => self.handle_input_key(key).await,

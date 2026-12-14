@@ -107,6 +107,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::Scrollbar(ScrollbarTarget::Conversation) => "conversation scrollbar",
         PointerTarget::Scrollbar(ScrollbarTarget::Input) => "composer scrollbar",
         PointerTarget::UserMessage(_) => "user message",
+        PointerTarget::Outgoing(..) => "pending message action",
         PointerTarget::BackgroundButton(_) => "background button",
         PointerTarget::CompactionRevert(_) => "compaction revert",
         PointerTarget::ToolLink(_) => "tool link",
@@ -132,6 +133,7 @@ fn is_transcript(target: PointerTarget) -> bool {
             | PointerTarget::FileOpen(_)
             | PointerTarget::SeenMedia(_)
             | PointerTarget::UserMessage(_)
+            | PointerTarget::Outgoing(..)
             | PointerTarget::TranscriptLink(_)
     )
 }
@@ -434,6 +436,23 @@ async fn every_clickable_element_hovers_visibly() {
     // The events filter shows only once it is not the default.
     app.tui_config.minimum_event_level = crate::state::EventLevel::Debug;
     seen.extend(sweep(&mut app, "content"));
+    // A message not sent offers retry and edit at the conversation's end.
+    let unsent = cookie_agent_protocol::ClientRunId::new("unsent").expect("key");
+    app.store
+        .outbox
+        .push(cookie_agent_client_state::outbox::Message {
+            key: unsent.clone(),
+            session: Some(session),
+            content: "try again".into(),
+            input: crate::state::ComposerInput::text("try again"),
+            mode: cookie_agent_protocol::InputDelivery::Steer,
+            selection: None,
+            reset_fallback: false,
+        });
+    app.store.outbox.failed(&unsent, "the daemon refused it");
+    app.conversation_scroll.bottom();
+    seen.extend(sweep(&mut app, "pending message"));
+    app.store.outbox.remove(&unsent);
     // The reduced transcript's work rows open and fold their blocks.
     app.tui_config.transcript = cookie_agent_client_state::transcript_mode::TranscriptMode::Reduced;
     let reduced = sweep(&mut app, "reduced transcript");
@@ -802,6 +821,7 @@ async fn every_clickable_element_hovers_visibly() {
         "conversation scrollbar",
         "composer scrollbar",
         "user message",
+        "pending message action",
         "background button",
         "compaction revert",
         "tool link",

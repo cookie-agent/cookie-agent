@@ -119,7 +119,7 @@ impl App {
 
     /// The list's filter: this directory's root sessions, or every
     /// directory's when the picker shows all of them.
-    fn session_list_filter(&self) -> SessionListParams {
+    pub(super) fn session_list_filter(&self) -> SessionListParams {
         let cwd_identity = if self.session_scope_all {
             None
         } else {
@@ -139,40 +139,75 @@ impl App {
         let params = self
             .session_window
             .read_params(self.session_list_filter(), jiff::Timestamp::now());
-        match self.client.list_sessions(params).await {
-            Ok(result) => {
-                self.session_window.read(result.older);
-                self.sessions = result
-                    .sessions
-                    .into_iter()
-                    .map(|session| self.merge_session_meta(session))
-                    .collect();
-                self.note_sessions_changed();
-            }
-            Err(error) => self.show_error(error.to_string()),
-        }
+        let read = self.session_list_reads.begin();
+        let result = self
+            .client
+            .list_sessions(params)
+            .await
+            .map_err(|error| error.to_string());
+        self.finish_session_list(read, false, result);
     }
 
-    /// Ctrl+O in the picker: adds the next older month of sessions.
-    pub(in crate::ui) async fn show_older_sessions(&mut self) {
+    /// Ctrl+O in the picker: adds the next older month of sessions, read
+    /// in the background.
+    pub(in crate::ui) fn show_older_sessions(&mut self) {
         let Some(params) = self.session_window.older_params(self.session_list_filter()) else {
             self.status = "There are no older sessions.".into();
             return;
         };
-        match self.client.list_sessions(params).await {
-            Ok(result) => {
-                self.session_window.paged(result.older);
-                let page = result
-                    .sessions
-                    .into_iter()
-                    .map(|session| self.merge_session_meta(session))
-                    .collect();
-                cookie_agent_client_state::session_window::merge_older(&mut self.sessions, page);
-                self.note_sessions_changed();
-                self.session_search_changed();
-            }
-            Err(error) => self.show_error(error.to_string()),
+        self.spawn_session_list(params, true);
+    }
+
+    /// Reads the picker's session list in the background; only the latest
+    /// read's answer counts.
+    pub(in crate::ui) fn spawn_session_list(&mut self, params: SessionListParams, older: bool) {
+        let read = self.session_list_reads.begin();
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let result = client
+                .list_sessions(params)
+                .await
+                .map_err(|error| error.to_string());
+            let _ = updates.send(RpcUpdate::SessionsListed {
+                read,
+                older,
+                result,
+            });
+        });
+    }
+
+    fn finish_session_list(
+        &mut self,
+        read: cookie_agent_client_state::refresh::Ticket,
+        older: bool,
+        result: Result<cookie_agent_protocol::SessionListResult, String>,
+    ) {
+        if !self.session_list_reads.is_current(read) {
+            return;
         }
+        let result = match result {
+            Ok(result) => result,
+            Err(error) => return self.show_error(error),
+        };
+        if older {
+            self.session_window.paged(result.older);
+            let page = result
+                .sessions
+                .into_iter()
+                .map(|session| self.merge_session_meta(session))
+                .collect();
+            cookie_agent_client_state::session_window::merge_older(&mut self.sessions, page);
+        } else {
+            self.session_window.read(result.older);
+            self.sessions = result
+                .sessions
+                .into_iter()
+                .map(|session| self.merge_session_meta(session))
+                .collect();
+        }
+        self.note_sessions_changed();
+        self.session_search_changed();
     }
 
     /// Fetch and install the sole protocol-10 discovery object.
@@ -585,48 +620,31 @@ impl App {
                     session.finish_full_content(call_id, block, state);
                 }
             }
-            RpcUpdate::InputNotStarted {
-                client_run_id,
-                notice,
-            } => {
-                self.pending_fallback_resets.remove(&client_run_id);
-                if let Some(notice) = notice {
-                    self.status = notice;
-                }
-            }
-            RpcUpdate::RunStartFinished {
+            RpcUpdate::SendFinished {
                 session_id,
-                client_run_id,
+                key,
                 draft_generation,
-                reset_fallback,
-                input,
                 result,
-            } => {
-                match result {
-                    Ok(()) => self.acknowledge_fallback_reset(
-                        session_id,
-                        &client_run_id,
-                        Some(draft_generation),
-                        false,
-                        None,
-                    ),
-                    Err(error) => {
-                        // A failed response is not admission proof. Restore the
-                        // submitted prompt while retaining the draft selection.
-                        if self.selected == Some(session_id)
-                            && self.draft_generation == draft_generation
-                            && (!reset_fallback
-                                || self.pending_fallback_resets.contains_key(&client_run_id))
-                        {
-                            self.restore_composer(vec![input]);
-                            self.session_errors.record(&error);
-                            self.status =
-                                format!("run failed to start ({error}); restored to the composer");
-                        } else {
-                            self.store.park_voided_input(session_id, input);
-                            self.status =
-                                format!("a message failed to send ({error}); kept for its session");
+            } => self.finish_send(session_id, key, draft_generation, result),
+            RpcUpdate::RootSessionCreated { agent, result } => {
+                self.finish_root_session(agent, result);
+            }
+            RpcUpdate::SessionsListed {
+                read,
+                older,
+                result,
+            } => self.finish_session_list(read, older, result),
+            RpcUpdate::SkillChecked { name, args, result } => {
+                self.finish_skill_check(&name, &args, result);
+            }
+            RpcUpdate::DraftSkillsLoaded(result) => {
+                if self.viewed_session().is_none() {
+                    match result {
+                        Ok(skills) => {
+                            self.skills = skills;
+                            self.clamp_palette_selection();
                         }
+                        Err(error) => self.show_error(format!("list skills failed: {error}")),
                     }
                 }
             }
@@ -650,22 +668,6 @@ impl App {
             } => {
                 self.store
                     .install_background_listing(session_id, mark, calls);
-            }
-            RpcUpdate::SteerFailed {
-                session_id,
-                input,
-                error,
-            } => {
-                if self.selected == Some(session_id) {
-                    self.restore_composer(vec![input]);
-                    self.show_error(format!(
-                        "message not sent ({error}); restored to the composer"
-                    ));
-                } else {
-                    self.store.park_voided_input(session_id, input);
-                    self.status =
-                        format!("a message failed to send ({error}); kept for its session");
-                }
             }
             RpcUpdate::AttachmentUploaded {
                 id,
@@ -1823,6 +1825,7 @@ impl App {
     /// that changes with time.
     pub(in crate::ui) fn wall_clock_watched(&self, drawn: &WallClockView) -> bool {
         self.store.has_replays()
+            || !self.store.outbox.is_empty()
             || self.pending_approval.is_some()
             || ((!self.status.is_empty() || self.status_shown.is_some()) && !self.status_is_error())
             || drawn.approval.is_some()
@@ -1848,6 +1851,7 @@ impl App {
             goal_elapsed: self.goal_clock_label(),
             status_fade: self.status_fade(),
             cache: self.cache_status_text(),
+            outbox: self.outbox_clock_label(),
         }
     }
 

@@ -1269,6 +1269,7 @@ async fn successful_new_after_delivery_handoff_uses_event_loop_receiver() {
     type_input(&mut app, "first message").await;
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
+    until_session_created(&mut app).await;
 
     let session_id = app.selected.expect("new session selected");
     assert!(app.owned_sessions.contains(&session_id));

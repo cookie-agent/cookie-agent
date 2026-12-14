@@ -310,6 +310,9 @@ impl App {
             self.refresh_permission_mode_for_session(selected);
         }
         self.refresh_tree_background();
+        // What the old connection left unsent or unanswered goes out
+        // again, with its key.
+        self.resend_outbox();
     }
 
     #[cfg(test)]

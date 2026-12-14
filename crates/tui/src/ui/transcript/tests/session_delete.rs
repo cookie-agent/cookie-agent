@@ -195,8 +195,10 @@ async fn ctrl_a_lists_every_directory_and_back() {
             .contains("Sessions — this directory")
     );
 
+    let before = requests(&recorded, "session.list").len();
     app.handle_key(ctrl('a')).await;
     assert!(app.session_scope_all);
+    drive_until_recorded_request(&mut app, &recorded, "session.list", before + 1).await;
     let listed = requests(&recorded, "session.list");
     assert_eq!(
         listed.last().map(|params| params.get("cwd_identity")),
@@ -214,8 +216,10 @@ async fn ctrl_a_lists_every_directory_and_back() {
         .copied()
         .find(|(_, action)| *action == SessionPickerAction::ToggleScope)
         .expect("the scope button");
+    let before = requests(&recorded, "session.list").len();
     app.handle_click(toggle.x, toggle.y).await;
     assert!(!app.session_scope_all);
+    drive_until_recorded_request(&mut app, &recorded, "session.list", before + 1).await;
     assert_eq!(
         requests(&recorded, "session.list")
             .last()
@@ -409,7 +413,16 @@ async fn ctrl_o_adds_older_sessions_while_the_daemon_has_any() {
             .any(|(_, action)| *action == SessionPickerAction::ShowOlder)
     );
 
+    let before = requests(&recorded, "session.list").len();
     app.handle_key(ctrl('o')).await;
+    drive_until_recorded_request(&mut app, &recorded, "session.list", before + 1).await;
+    let older_id = older.session_id;
+    updates_until(&mut app, |app| {
+        app.sessions
+            .iter()
+            .any(|session| session.session_id == older_id)
+    })
+    .await;
     let page = requests(&recorded, "session.list");
     assert_eq!(
         page.last(),

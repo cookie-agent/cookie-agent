@@ -7,6 +7,7 @@ mod diff;
 mod events;
 mod files;
 mod items;
+mod outgoing;
 mod output;
 mod sgr;
 mod tool_rows;
@@ -1894,7 +1895,20 @@ impl App {
     /// Selection extraction consumes the same chain so copied text matches
     /// what is on screen.
     pub(super) fn notice_lines(&self, width: u16) -> Vec<Line<'static>> {
+        self.notice_lines_with_spots(width).0
+    }
+
+    /// The rows after the transcript: the viewed conversation's pending
+    /// messages, then the notices; and where the pending messages'
+    /// actions sit among them.
+    fn notice_lines_with_spots(
+        &self,
+        width: u16,
+    ) -> (Vec<Line<'static>>, Vec<crate::ui::app::OutgoingSpot>) {
         let mut notice_lines = Vec::new();
+        let mut spots = Vec::new();
+        self.outgoing_lines(width, &mut notice_lines, &mut spots);
+        let mut first_notice = true;
         let goal_notices = self
             .viewed_session()
             .and_then(|session_id| self.goal_notices.get(&session_id));
@@ -1916,9 +1930,13 @@ impl App {
                     }
                 })
                 .collect::<Vec<_>>();
+            if first_notice && !notice_lines.is_empty() {
+                notice_lines.push(Line::default());
+            }
+            first_notice = false;
             notice_lines.extend(role_block(Role::Internal, lines, width, &self.theme));
         }
-        notice_lines
+        (notice_lines, spots)
     }
 
     /// Descendant warning and error rows for the viewed session, at or
@@ -2370,10 +2388,11 @@ impl App {
         // the splice itself is rebuilt only when its inputs change.
         let mut splice = std::mem::take(&mut self.splice_cache);
         self.refresh_splice(&mut splice, layout, cached_layout, width);
-        let mut notice_lines = self.notice_lines(pane_width);
+        let (mut notice_lines, outgoing_spots) = self.notice_lines_with_spots(pane_width);
         // Notices follow the same rhythm as transcript items: one blank row
         // between real content and the first notice block.
-        if !layout.lines.is_empty() && !notice_lines.is_empty() {
+        let notice_gap = usize::from(!layout.lines.is_empty() && !notice_lines.is_empty());
+        if notice_gap == 1 {
             notice_lines.insert(0, Line::default());
         }
         let spliced = &splice.rows;
@@ -2454,6 +2473,7 @@ impl App {
         self.hit_map.conversation = Some(viewport);
         self.hit_map.scrollbar = (scrollbar_track.width > 0).then_some(scrollbar_track);
         self.hit_map.blocks.clear();
+        self.hit_map.outgoing.clear();
         let (block_regions, user_regions) = if spliced.is_empty() {
             (&layout.regions, &layout.user_regions)
         } else {
@@ -2628,6 +2648,26 @@ impl App {
                 line,
                 Rect::new(viewport.x, viewport.y + row, viewport.width, 1),
             );
+        }
+        // The pending messages' actions, where this frame drew them.
+        for spot in &outgoing_spots {
+            let content_row = layout_len + notice_gap + spot.line;
+            let Some(row) = content_row
+                .checked_sub(self.conversation_scroll.offset)
+                .filter(|row| *row < usize::from(viewport.height))
+                .and_then(|row| u16::try_from(row).ok())
+            else {
+                continue;
+            };
+            let width = spot.width.min(viewport.width.saturating_sub(spot.x));
+            if width == 0 {
+                continue;
+            }
+            self.hit_map.outgoing.push(crate::ui::app::OutgoingHit {
+                rect: Rect::new(viewport.x + spot.x, viewport.y + row, width, 1),
+                index: spot.index,
+                action: spot.action,
+            });
         }
         self.pinned_work = None;
         for band in &open_work {

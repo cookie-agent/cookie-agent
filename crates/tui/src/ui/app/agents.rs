@@ -443,7 +443,7 @@ impl App {
         self.new_session_draft = Some(draft);
     }
 
-    pub(super) fn validated_draft_selection(&mut self) -> Option<RunSelection> {
+    pub(in crate::ui) fn validated_draft_selection(&mut self) -> Option<RunSelection> {
         self.draft.as_ref()?;
         self.revalidate_draft();
         self.draft.clone()

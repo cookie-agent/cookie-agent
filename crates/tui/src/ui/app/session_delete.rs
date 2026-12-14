@@ -74,10 +74,13 @@ impl App {
 
     /// Ctrl+A in the picker: lists every directory's sessions, or this
     /// directory's again.
-    pub(in crate::ui) async fn toggle_session_scope(&mut self) {
+    pub(in crate::ui) fn toggle_session_scope(&mut self) {
         self.session_scope_all = !self.session_scope_all;
         self.note_sessions_changed();
-        self.refresh_session_list().await;
+        let params = self
+            .session_window
+            .read_params(self.session_list_filter(), jiff::Timestamp::now());
+        self.spawn_session_list(params, false);
         self.session_search_changed();
     }
 
@@ -407,9 +410,9 @@ impl App {
             SessionPickerAction::Delete => self.begin_session_delete(),
             SessionPickerAction::ToggleRead => self.toggle_session_read(),
             SessionPickerAction::TogglePin => self.toggle_session_pin(),
-            SessionPickerAction::ToggleScope => self.toggle_session_scope().await,
+            SessionPickerAction::ToggleScope => self.toggle_session_scope(),
             SessionPickerAction::CycleProject => self.cycle_session_project_filter(),
-            SessionPickerAction::ShowOlder => self.show_older_sessions().await,
+            SessionPickerAction::ShowOlder => self.show_older_sessions(),
         }
     }
 }

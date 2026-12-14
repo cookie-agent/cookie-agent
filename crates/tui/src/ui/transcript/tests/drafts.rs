@@ -1180,6 +1180,7 @@ async fn a_new_sessions_draft_is_spent_by_the_session_it_creates() {
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
     response.await.expect("create response");
+    until_session_created(&mut app).await;
     assert_eq!(app.selected, Some(created));
     assert_eq!(app.input.as_str(), "");
     // The next new session starts empty; the existing one kept its draft.

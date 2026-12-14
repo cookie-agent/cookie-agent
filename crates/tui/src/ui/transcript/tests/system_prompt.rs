@@ -734,6 +734,18 @@ async fn failed_then_repeated_new_never_replaces_selected_session_draft() {
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .await;
     response.await.expect("create failure response");
+    // The message waits as not sent, and edit puts it back.
+    updates_until(&mut app, |app| {
+        app.store.outbox.entries().iter().any(|entry| {
+            matches!(
+                entry.state,
+                cookie_agent_client_state::outbox::OutgoingState::Failed { .. }
+            )
+        })
+    })
+    .await;
+    app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE))
+        .await;
 
     assert_eq!(app.modal, Modal::None);
     assert_eq!(recorded_method_count(&recorded, "session.create"), 1);

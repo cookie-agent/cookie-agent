@@ -593,7 +593,7 @@ async fn duplicate_texts_resolve_by_position_not_identity() {
 #[tokio::test]
 async fn submit_sends_steer_and_the_strip_waits_for_admission() {
     let (mut app, session, _run) = app_with_active_run().await;
-    app.submit_prompt("hold on".into()).await;
+    app.submit_prompt("hold on".into());
     // No optimistic entry: the strip derives from engine events only.
     assert!(pending_texts(&app, session).is_empty());
     assert_eq!(app.queue_strip_height(), 0);
@@ -724,19 +724,6 @@ async fn run_end_in_a_background_session_restores_on_select() {
     app.set_selected_session(session_b);
     assert_eq!(app.input.as_str(), "for b");
     let _ = session_a;
-}
-
-#[tokio::test]
-async fn steer_transport_failure_restores_the_submitted_text() {
-    let (mut app, session, _run) = app_with_active_run().await;
-    app.input.set_buffer("next draft".into());
-    app.handle_rpc_update(RpcUpdate::SteerFailed {
-        session_id: session,
-        input: crate::state::ComposerInput::text("keep me"),
-        error: "transport closed".into(),
-    });
-    assert_eq!(app.input.as_str(), "keep me\nnext draft");
-    assert!(app.status.contains("restored to the composer"));
 }
 
 #[tokio::test]

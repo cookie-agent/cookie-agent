@@ -406,22 +406,17 @@ impl App {
             text: self.input.as_str().to_owned(),
             files: self.attachments.clone(),
         };
-        self.submit_prompt_as(input, delivery).await;
+        self.submit_prompt_as(input, delivery);
     }
 
-    pub(in crate::ui) async fn submit_prompt(&mut self, input: String) {
+    pub(in crate::ui) fn submit_prompt(&mut self, input: String) {
         self.submit_prompt_as(
             crate::state::ComposerInput::text(input),
             InputDelivery::Steer,
-        )
-        .await;
+        );
     }
 
-    async fn submit_prompt_as(
-        &mut self,
-        input: crate::state::ComposerInput,
-        delivery: InputDelivery,
-    ) {
+    fn submit_prompt_as(&mut self, input: crate::state::ComposerInput, delivery: InputDelivery) {
         let Some(content) = input.content() else {
             return;
         };
@@ -441,36 +436,29 @@ impl App {
             self.status = EMPTY_RUNTIME_GUIDANCE.into();
             return;
         }
-        if let Some(selection) = self.new_session_draft.clone() {
-            // `/new` may be opened while an existing session remains
-            // selected. The draft is the authoritative signal that this
-            // first message belongs to a new root.
-            self.create_root_session(selection).await;
-            if self.new_session_draft.is_some() {
-                return;
-            }
-            // The new session's draft is what this sends.
-            self.drop_new_session_draft();
-        }
-        // With no session on screen, a message starts a new one with the
-        // agent and model the composer shows, as `/new` and a first
-        // message would.
-        if self.selected.is_none()
-            && let Some(selection) = self.validated_draft_selection()
-            && !self.create_root_session(selection).await
-        {
-            return;
-        }
-        let Some(session_id) = self.selected else {
-            self.status = "create or select a session first".into();
-            return;
+        // `/new` may be opened while an existing session remains selected:
+        // the draft says this first message belongs to a new root. With
+        // no session on screen, a message starts a new one with the agent
+        // and model the composer shows, as `/new` would. Either way the
+        // session is created in the background while the message shows.
+        let create = match self.new_session_draft.clone() {
+            Some(selection) => Some(selection),
+            None if self.selected.is_none() => match self.validated_draft_selection() {
+                Some(selection) => Some(selection),
+                None => {
+                    self.status = "create or select a session first".into();
+                    return;
+                }
+            },
+            None => None,
         };
-        let client = self.client.clone();
-        let updates = self.rpc_updates_tx.clone();
-        let active_run = self
-            .store
-            .sessions
-            .get(&session_id)
+        let session_id = if create.is_some() {
+            None
+        } else {
+            self.selected
+        };
+        let active_run = session_id
+            .and_then(|session_id| self.store.sessions.get(&session_id))
             .and_then(|state| state.active_run);
         // A running session uses the draft only for a run this input ends up
         // starting; without one the daemon keeps the session's selection.
@@ -487,59 +475,21 @@ impl App {
         // What the user sends shows at the end, followed again however far
         // up they had scrolled.
         self.conversation_scroll.bottom();
-        let submitted_id = client_run_id();
-        let draft_generation = self.draft_generation;
-        if active_run.is_none() {
-            self.track_fallback_reset(session_id, &submitted_id);
-        }
-        self.spawn_rpc(async move {
-            // The daemon decides start, steer, or queue atomically; the strip
-            // and transcript follow from events, so only the outcome's
-            // bookkeeping and a failure's owed text come back here.
-            let result = client
-                .submit_input(SessionSubmitInputParams {
-                    session: session_id,
-                    content,
-                    mode: delivery,
-                    selection,
-                    client_run_id: submitted_id.clone(),
-                    reset_fallback,
-                })
-                .await;
-            let update = match result {
-                Ok(SessionSubmitInputResult::Started { .. }) => RpcUpdate::RunStartFinished {
-                    session_id,
-                    client_run_id: submitted_id,
-                    draft_generation,
-                    reset_fallback,
-                    input,
-                    result: Ok(()),
-                },
-                Ok(SessionSubmitInputResult::Steered { .. })
-                | Ok(SessionSubmitInputResult::Queued { .. }) => RpcUpdate::InputNotStarted {
-                    client_run_id: submitted_id,
-                    notice: None,
-                },
-                Ok(SessionSubmitInputResult::Handled { reason }) => RpcUpdate::InputNotStarted {
-                    client_run_id: submitted_id,
-                    notice: Some(reason),
-                },
-                Err(error) if active_run.is_none() => RpcUpdate::RunStartFinished {
-                    session_id,
-                    client_run_id: submitted_id,
-                    draft_generation,
-                    reset_fallback,
-                    input,
-                    result: Err(error.to_string()),
-                },
-                Err(error) => RpcUpdate::SteerFailed {
-                    session_id,
-                    input,
-                    error: error.to_string(),
-                },
-            };
-            let _ = updates.send(update);
-        });
+        // The daemon decides start, steer, or queue atomically; the
+        // transcript follows from events, and the message shows from the
+        // outbox until its record replaces it.
+        self.send_through_outbox(
+            cookie_agent_client_state::outbox::Message {
+                key: client_run_id(),
+                session: session_id,
+                content,
+                input,
+                mode: delivery,
+                selection,
+                reset_fallback,
+            },
+            create,
+        );
     }
 
     /// `None` for this client's own input, else a short label for the
@@ -1273,30 +1223,45 @@ impl App {
     /// Run a user-invocable skill with free-form arguments. A pending
     /// new-session draft is honored by `submit_prompt`, which creates the
     /// root session before sending.
-    pub(in crate::ui) async fn invoke_skill(&mut self, name: String, args: String) {
+    pub(in crate::ui) fn invoke_skill(&mut self, name: String, args: String) {
         let Some(session_id) = self.selected else {
             self.status = "select a session before invoking a skill".into();
             return;
         };
-        match self
-            .client
-            .get_skill(cookie_agent_protocol::SkillsGetParams {
-                session: session_id,
-                name: name.clone(),
-                args: args.clone(),
-            })
-            .await
-        {
-            Ok(result) if result.skill.user_invocable => {
-                self.submit_prompt(cookie_agent_protocol::encode_skill_submission(&name, &args))
-                    .await;
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let result = client
+                .get_skill(cookie_agent_protocol::SkillsGetParams {
+                    session: session_id,
+                    name: name.clone(),
+                    args: args.clone(),
+                })
+                .await
+                .map(|result| result.skill.user_invocable)
+                .map_err(|error| error.to_string());
+            let _ = updates.send(RpcUpdate::SkillChecked { name, args, result });
+        });
+    }
+
+    /// `skills.get` answered: a skill the user may run is sent as a
+    /// message.
+    pub(super) fn finish_skill_check(
+        &mut self,
+        name: &str,
+        args: &str,
+        result: Result<bool, String>,
+    ) {
+        match result {
+            Ok(true) => {
+                self.submit_prompt(cookie_agent_protocol::encode_skill_submission(name, args));
             }
-            Ok(_) => self.status = "skill is not user-invocable".into(),
+            Ok(false) => self.status = "skill is not user-invocable".into(),
             Err(error) => self.show_error(format!("load skill failed: {error}")),
         }
     }
 
-    pub(super) async fn compact_selected_session(&mut self, focus: Option<String>) {
+    pub(in crate::ui) fn compact_selected_session(&mut self, focus: Option<String>) {
         let Some(session_id) = self.selected else {
             self.status = "select a session before compacting context".into();
             return;
@@ -1308,21 +1273,26 @@ impl App {
                 return;
             }
         };
-        self.status = match self
-            .client
-            .compact_session(SessionCompactParams {
-                session: session_id,
-                focus,
-            })
-            .await
-        {
-            Ok(result) if result.compacted => "context compacted".into(),
-            Ok(result) if result.cancellation_reason.is_some() => {
-                result.cancellation_reason.expect("reason is present")
-            }
-            Ok(_) => "context did not require or could not produce a smaller checkpoint".into(),
-            Err(error) => format!("context compaction failed: {error}"),
-        };
+        self.status = "compacting the context…".into();
+        let client = self.client.clone();
+        let updates = self.rpc_updates_tx.clone();
+        self.spawn_rpc(async move {
+            let status = match client
+                .compact_session(SessionCompactParams {
+                    session: session_id,
+                    focus,
+                })
+                .await
+            {
+                Ok(result) if result.compacted => "context compacted".into(),
+                Ok(result) if result.cancellation_reason.is_some() => {
+                    result.cancellation_reason.expect("reason is present")
+                }
+                Ok(_) => "context did not require or could not produce a smaller checkpoint".into(),
+                Err(error) => format!("context compaction failed: {error}"),
+            };
+            let _ = updates.send(RpcUpdate::Notice(status));
+        });
     }
 }
 

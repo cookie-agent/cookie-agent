@@ -29,6 +29,7 @@ mod markdown;
 mod memory_panel;
 mod model_names;
 mod onboarding;
+mod outbox;
 mod perf;
 mod permissions;
 mod pickers;

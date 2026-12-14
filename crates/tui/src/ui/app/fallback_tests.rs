@@ -187,8 +187,8 @@ impl Harness {
             .await;
     }
 
-    async fn submit(&mut self) -> (Value, SessionSubmitInputParams) {
-        self.app.submit_prompt("continue".into()).await;
+    async fn submit(&mut self) -> (Value, cookie_agent_protocol::SessionSubmitInputParams) {
+        self.app.submit_prompt("continue".into());
         let request = tokio::time::timeout(Duration::from_secs(3), self.requests.recv())
             .await
             .unwrap()
@@ -207,7 +207,7 @@ impl Harness {
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
                 let update = self.app.rpc_updates_rx.recv().await.unwrap();
-                let finished = matches!(update, RpcUpdate::RunStartFinished { .. });
+                let finished = matches!(update, RpcUpdate::SendFinished { .. });
                 self.app.handle_rpc_update(update);
                 if finished {
                     break;
@@ -326,13 +326,13 @@ async fn old_acknowledgements_cannot_consume_newer_choices_or_another_sessions_i
     h.app.set_draft_model(h.a.selection.model.clone());
     let (other_request, other_params) = h.submit().await;
     let generation = h.app.draft_generation;
-    h.app.handle_rpc_update(RpcUpdate::RunStartFinished {
+    h.app.handle_rpc_update(RpcUpdate::SendFinished {
         session_id: h.template.session_id,
-        client_run_id: other_params.client_run_id.clone(),
+        key: other_params.client_run_id.clone(),
         draft_generation: generation,
-        reset_fallback: true,
-        input: crate::state::ComposerInput::text("prompt"),
-        result: Ok(()),
+        result: Ok(cookie_agent_protocol::SessionSubmitInputResult::Started {
+            run_id: cookie_agent_protocol::RunId::new_v7(),
+        }),
     });
     assert!(
         h.app.draft_reset_fallback,

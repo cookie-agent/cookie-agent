@@ -309,6 +309,7 @@ async fn a_new_session_draft_holds_its_mode_and_rules_until_creation() {
     // The first prompt creates the session with both settings.
     type_input(&mut app, "hello").await;
     app.handle_key(key(KeyCode::Enter)).await;
+    until_session_created(&mut app).await;
     let created = app.selected.expect("created session");
     assert_ne!(created, existing);
     assert!(app.new_session_draft.is_none());

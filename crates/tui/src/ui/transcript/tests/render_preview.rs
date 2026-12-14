@@ -170,6 +170,12 @@ async fn render_preview() {
         assert_eq!(app.modal, Modal::GoalDetail);
     }
 
+    // `PREVIEW_OUTBOX` shows a message on its way at the end, in one of
+    // `sending`, `slow`, `preparing`, `offline`, `failed`, or `creating`.
+    if let Ok(state) = std::env::var("PREVIEW_OUTBOX") {
+        preview_outbox(&mut app, session, &state);
+    }
+
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
     // `PREVIEW_KEYS` presses keys before the frame is dumped, `|`-separated:
@@ -290,5 +296,59 @@ fn open_newest_first(app: &mut crate::ui::app::App, events: Vec<StoredEvent>, bu
     });
     for delivery in deliveries {
         let _ = app.store.apply_delivery(delivery);
+    }
+}
+
+/// Puts one message in the outbox, in `state`, for the preview.
+fn preview_outbox(
+    app: &mut crate::ui::app::App,
+    session: cookie_agent_protocol::SessionId,
+    state: &str,
+) {
+    use cookie_agent_client_state::outbox::Message;
+    let key = cookie_agent_protocol::ClientRunId::new("preview").unwrap();
+    let creating = state == "creating";
+    if creating {
+        app.new_session_draft = app.validated_draft_selection();
+    }
+    app.store.outbox.push(Message {
+        key: key.clone(),
+        session: (!creating).then_some(session),
+        content: "Note: Second message.".into(),
+        input: crate::state::ComposerInput::text("Note: Second message."),
+        mode: cookie_agent_protocol::InputDelivery::Steer,
+        selection: None,
+        reset_fallback: false,
+    });
+    let ago = |seconds: i64| jiff::Timestamp::now() - jiff::SignedDuration::from_secs(seconds);
+    let mut entry = app.store.outbox.remove(&key).unwrap();
+    match state {
+        "sending" | "creating" => {
+            entry.sent_at = ago(2);
+            entry.heard_at = ago(2);
+        }
+        "slow" => {
+            entry.sent_at = ago(14);
+            entry.heard_at = ago(14);
+        }
+        "preparing" => entry.sent_at = ago(9),
+        _ => {}
+    }
+    app.store.outbox.restore([entry]);
+    match state {
+        "preparing" => app.store.outbox.preparing(
+            &key,
+            cookie_agent_protocol::Open::Known(
+                cookie_agent_protocol::RunPreparingStage::StartingRuntime {
+                    runtime: "box".into(),
+                },
+            ),
+        ),
+        "offline" => app.store.outbox.offline(&key),
+        "failed" => app
+            .store
+            .outbox
+            .failed(&key, "the daemon closed the connection"),
+        _ => {}
     }
 }

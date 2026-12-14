@@ -98,18 +98,17 @@ impl App {
     }
 
     /// Runs agent command `name` with `input`: the agent's `compact` as
-    /// cookie's compaction, which waits for it, any other as a prompt.
-    pub(super) async fn run_agent_command(&mut self, name: &str, input: &str) {
+    /// cookie's compaction, any other as a prompt.
+    pub(super) fn run_agent_command(&mut self, name: &str, input: &str) {
         if !self.viewed_acp().is_some_and(|acp| acp.has_command(name)) {
             self.status = "The selected agent does not offer this command.".into();
             return;
         }
         let input = input.trim();
         if name == "compact" {
-            self.compact_selected_session((!input.is_empty()).then(|| input.to_owned()))
-                .await;
+            self.compact_selected_session((!input.is_empty()).then(|| input.to_owned()));
         } else {
-            self.submit_prompt(agent_command_prompt(name, input)).await;
+            self.submit_prompt(agent_command_prompt(name, input));
         }
     }
 

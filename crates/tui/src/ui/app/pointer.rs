@@ -160,6 +160,10 @@ impl App {
         }) {
             return Some(PointerTarget::TranscriptBlock(hit.id));
         }
+        // A pending message's retry and edit.
+        if let Some(hit) = hits.outgoing.iter().find(|hit| over(hit.rect)) {
+            return Some(PointerTarget::Outgoing(hit.index, hit.action));
+        }
         // Past user-message rows open the copy/revert/fork menu — never
         // assistant/tool rows, which keep their expand/collapse toggle.
         if let Some(hit) = hits.user_messages.iter().find(|hit| over(hit.rect)) {
@@ -599,7 +603,7 @@ impl App {
             PointerTarget::SessionPickerAction(action) => {
                 self.activate_session_picker_action(action).await;
             }
-            PointerTarget::SessionPickerEmptyScope => self.toggle_session_scope().await,
+            PointerTarget::SessionPickerEmptyScope => self.toggle_session_scope(),
             PointerTarget::ProviderSubmit => self.dispatch_provider_connect(),
             PointerTarget::ProviderCancel => self.cancel_connect_form(),
             PointerTarget::ProviderField(focus) => {
@@ -728,6 +732,7 @@ impl App {
                     }
                 }
             }
+            PointerTarget::Outgoing(index, action) => self.act_on_outgoing(index, action),
             PointerTarget::UserMessage(seq) => {
                 if let Some(hit) = self
                     .hit_map
@@ -937,6 +942,14 @@ impl App {
                         None => rect,
                     })),
                 text_style,
+            ),
+            PointerTarget::Outgoing(index, action) => (
+                one(hits
+                    .outgoing
+                    .iter()
+                    .find(|hit| hit.index == index && hit.action == action)
+                    .map(|hit| hit.rect)),
+                fill_style,
             ),
             PointerTarget::UserMessage(seq) => (
                 one(hits

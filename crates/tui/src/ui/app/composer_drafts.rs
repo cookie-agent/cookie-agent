@@ -73,12 +73,20 @@ impl App {
         }
     }
 
-    /// Forgets the new-session draft put aside as the session it started
-    /// was created and shown: it is sent as that session's first message.
-    pub(super) fn drop_new_session_draft(&mut self) {
-        self.composer_drafts
+    /// The session the new-session draft started exists: what the
+    /// composer held for it since its first message, in the composer or
+    /// put aside, becomes that session's draft.
+    pub(super) fn new_session_draft_created(&mut self, session_id: SessionId) {
+        let created = ComposerSlot::Session(session_id);
+        if self.composer_drafts.holder == Some(ComposerSlot::NewSession) {
+            self.composer_drafts.holder = Some(created);
+        } else if let Some(draft) = self
+            .composer_drafts
             .parked
-            .remove(&ComposerSlot::NewSession);
+            .remove(&ComposerSlot::NewSession)
+        {
+            self.composer_drafts.parked.insert(created, draft);
+        }
     }
 
     /// Adds `file` to the end of `session_id`'s draft put aside.

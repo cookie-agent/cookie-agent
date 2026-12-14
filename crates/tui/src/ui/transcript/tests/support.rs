@@ -2484,6 +2484,19 @@ pub(crate) fn pending_texts(app: &App, session: SessionId) -> Vec<&str> {
         .unwrap_or_default()
 }
 
+/// Handles RPC updates until no message waits for its new session to be
+/// created: the first message of a new session creates it in the
+/// background.
+pub(crate) async fn until_session_created(app: &mut App) {
+    updates_until(app, |app| {
+        !app.store.outbox.entries().iter().any(|entry| {
+            entry.session.is_none()
+                && entry.state == cookie_agent_client_state::outbox::OutgoingState::Creating
+        })
+    })
+    .await;
+}
+
 /// Handles RPC updates until `done` holds.
 pub(crate) async fn updates_until(app: &mut App, done: impl Fn(&App) -> bool) {
     for _ in 0..50 {

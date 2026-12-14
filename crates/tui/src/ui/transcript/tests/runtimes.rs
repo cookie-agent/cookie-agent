@@ -195,6 +195,7 @@ async fn a_new_session_draft_chooses_its_runtimes_before_the_session_exists() {
     // without `global`.
     type_input(&mut app, "hello").await;
     app.handle_key(key(KeyCode::Enter)).await;
+    until_session_created(&mut app).await;
     let created = app.selected.expect("created session");
     assert!(app.draft_runtimes.is_none());
     pump_until(&mut app, &mut deliveries, |app| {

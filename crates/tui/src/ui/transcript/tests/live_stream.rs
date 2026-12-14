@@ -377,6 +377,7 @@ async fn first_prompt_streams_each_delta_once() {
         crossterm::event::KeyModifiers::NONE,
     ))
     .await;
+    until_session_created(&mut app).await;
     let session = app.selected.expect("new session selected");
     model.wait_for_call(1).await;
     settle(&mut app, &mut deliveries).await;

@@ -358,18 +358,7 @@ async fn a_recalled_input_restores_its_files_as_chips() {
         },
     });
     assert_eq!(app.input.as_str(), "look at this");
-    assert_eq!(app.attachments, vec![file.clone()]);
-    // The same input voided by a failed send restores once, not twice.
-    app.handle_rpc_update(RpcUpdate::SteerFailed {
-        session_id: session,
-        input: ComposerInput {
-            text: String::new(),
-            files: vec![file.clone()],
-        },
-        error: "transport closed".into(),
-    });
     assert_eq!(app.attachments, vec![file]);
-    assert_eq!(app.input.as_str(), "look at this");
 }
 
 #[tokio::test]

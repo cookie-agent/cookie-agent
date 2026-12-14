@@ -1,6 +1,6 @@
 # Send feedback: a sent message stays visible until the daemon records it
 
-Status: **implementing** (2026-12-13; client protocol 4.2.0, plugin protocol
+Status: **implemented** (2026-12-14; client protocol 4.2.0, plugin protocol
 4.1.0). The design is the UX review of 2026-12-12 (send path, findings 1–5
 and 36), approved by the user on 2026-12-13 with its previews.
 
@@ -103,28 +103,37 @@ while the session is being created), input, mode, and state:
   shows the entries again and resends them with their keys.
 - A message sent without a connection waits in the outbox and goes out when
   the page reconnects, as do messages whose answer a closed connection lost.
-- The visibility check after a tab returns (5 s probe) no longer drops a
-  connection that has requests in flight; a send can no longer be turned
-  into "not sent" by the page itself.
+- The visibility check after a tab returns (5 s probe) waits up to 30 s
+  more before it drops the connection while a message waits for its answer:
+  a busy daemon is not a dead one. A redial would no longer lose the message
+  anyway: it goes out again with its key.
 
 ### 2.5 TUI
 
-- The same pending block as a dimmed *You* block at the transcript's end,
-  with a state line: `⇡ sending… 2s`, `⇡ daemon slow — still waiting 14s ·
-  esc to take back`, the daemon's stage, or `✗ not sent — why · r retry ·
-  e edit`; retry and edit are click targets with hover. Esc in an empty
-  composer takes a waiting message back into the composer; `r` and `e` act
-  on a failed one while the composer is empty.
+- The same pending message as a dimmed *You* block after the transcript's
+  last row, whose last line says where it is: `⇡ sending… 2s`, `⇡ creating
+  session… 1s`, the daemon's stage, `⇡ daemon slow — still waiting 14s · esc
+  to take back`, `⇡ not connected — sends when the daemon is back · e edit`,
+  or `✗ not sent — why · r retry · e edit`. *r retry* and *e edit* are click
+  targets with hover. Esc in an empty composer takes a slow message back
+  into the composer; `r` and `e` in an empty composer retry or edit the
+  newest message not sent (with text in the composer they are typed).
 - The first message of a new session no longer awaits `session.create`
   inside the key handler: the block shows `creating session…` at once and
-  the composer keeps taking input; the message is sent when the session
-  exists, and a failed creation leaves the same not-sent block.
-- Every request the TUI awaited inside key handling runs in the background:
-  `session.create`, the session list, compaction, skills, and the session's
-  tool exposure. A test drives the TUI against a transport that never
-  answers.
+  the composer keeps taking input, which becomes the new session's draft.
+  More messages sent meanwhile wait for the same session. A failed creation
+  leaves the not-sent block, whose retry asks for the session again.
+- Requests the TUI awaited inside key handling run in the background:
+  `session.create` for a message, the session picker's scope (Ctrl+A) and
+  older sessions (Ctrl+O), compaction, a skill's `skills.get`, the skills
+  step's list and switches. The skills step opens at once and fills as the
+  list arrives; with no session yet it lists the skills the daemon offers
+  without one instead of creating a session to ask.
+- A reconnect sends again what the old connection left unsent or
+  unanswered, with its keys.
 - Unsent text parked for a session the user is not viewing lives in the
-  app, not in the session's projection.
+  store beside the projections (`StateStore::park_voided_input`), not in
+  the session's projection, so evicting the session keeps it.
 
 ## 3. Decisions
 
@@ -147,6 +156,14 @@ Choices made while implementing, within that approval:
   over carry no key: the admission already did.
 - The time limit counts from the last sign of the daemon (the send or a
   stage), so a long but visible setup does not read as lost.
+- In the TUI, `r` and `e` act only while the composer is empty, so typing a
+  message that starts with either letter still works once text is there.
+  Esc takes back only a message in its slow phase, the one whose line
+  offers it.
+- Not done here: the TUI's status-line *sending*/*daemon slow* part and the
+  composer border's "N messages not sent" from the preview; a file attached
+  in a new-session draft still waits for `session.create`, as the upload
+  needs the session.
 
 ## 4. Implementation notes
 
@@ -156,4 +173,6 @@ Choices made while implementing, within that approval:
 - Engine: `Engine::submitted_input`, `steer_input`, `recent_steers`,
   `Engine::preparing` around each setup step of `start_run_direct`, and
   `prepare_session_runtimes` (one stage per runtime).
-- Clients: `cookie_agent_client_state::outbox`.
+- Clients: `cookie_agent_client_state::outbox`; the web's
+  `workspace/outbox.rs` and `views/outbox.rs`; the TUI's `app/outbox.rs`
+  and `transcript/outgoing.rs`.
