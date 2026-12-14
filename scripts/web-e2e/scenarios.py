@@ -5213,6 +5213,64 @@ def sheet_stays_put(browser):
     idle(browser, "the reply's end", text="gamma 599 ")
 
 
+# What runs into what in the title bar: a shown ID chip cut by its slot, the
+# title over the slot, or the slot under the badges and buttons after it.
+TITLE_BAR_OVERLAPS = """
+const ids = document.querySelector('main [data-session-ids]');
+if (!ids) return [];
+const slot = ids.parentElement;
+const s = slot.getBoundingClientRect();
+const shown = [...ids.querySelectorAll('[data-copy-id]')]
+    .filter((chip) => getComputedStyle(chip).display !== 'none');
+if (shown.length === 0) return [];
+const problems = [];
+for (const chip of shown) {
+  const r = chip.getBoundingClientRect();
+  if (r.left < s.left - 0.5 || r.right > s.right + 0.5) problems.push('the ' + chip.dataset.copyId + ' chip is cut');
+}
+const left = shown.map((chip) => chip.getBoundingClientRect().left).reduce((a, b) => Math.min(a, b));
+const right = shown.map((chip) => chip.getBoundingClientRect().right).reduce((a, b) => Math.max(a, b));
+const title = document.querySelector('#session-title').getBoundingClientRect();
+if (title.right > left + 0.5) problems.push('the title runs over the ID');
+for (let next = slot.parentElement.nextElementSibling; next; next = next.nextElementSibling) {
+  for (const part of [next, ...next.querySelectorAll('*')]) {
+    const r = part.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.left < right - 0.5 && r.right > left + 0.5) {
+      problems.push('the ID runs under ' + (part.id || part.getAttribute('aria-label') || part.tagName));
+      break;
+    }
+  }
+}
+return problems;
+"""
+
+
+def title_bar_ids_fit(browser):
+    """The title bar's session ID shows only where it fits whole and never
+    runs under the badges after it, at any column width and title length:
+    it overlapped them once more after its first fix (2026-11-25), so this
+    pins it."""
+    # A longer title is the title's own text and more of it after, in a
+    # span of the title's that the page does not draw, taken out again.
+    lengthen = (
+        "let extra = document.querySelector('#session-title [data-e2e-title]');"
+        "if (!extra) { extra = document.createElement('span'); extra.className = 'truncate';"
+        "  extra.dataset.e2eTitle = ''; document.querySelector('#session-title').appendChild(extra); }"
+        "extra.textContent = ' title words'.repeat(12).slice(0, arguments[0]);"
+    )
+    try:
+        for width in (760, 900, 1040, 1180, 1320, 1600):
+            browser.resize(width, 900)
+            for length in (0, 40, 120):
+                browser.script(lengthen, length)
+                problems = browser.script(TITLE_BAR_OVERLAPS)
+                assert not problems, "at %s px with %s more title characters: %s" % (width, length, problems)
+    finally:
+        browser.script("const extra = document.querySelector('#session-title [data-e2e-title]'); if (extra) extra.remove();")
+        browser.resize(1280, 900)
+    print("the title bar's session ID fits whole or steps aside at every width and title length")
+
+
 def open_session_id(browser):
     return browser.script(
         "return document.querySelector('aside [data-session-row] [aria-current=true]').dataset.session"
@@ -5578,6 +5636,7 @@ def desktop_layout(browser):
     menu(browser, "usage")
     browser.wait("the panel's ID", lambda: count(browser, "#sheet [data-session-ids] [data-copy-id=session]") == 1)
     close_sheet(browser)
+    title_bar_ids_fit(browser)
     # The model menu's search takes the keys at once on a desktop, filters
     # the list, and Enter chooses the first match.
     browser.click("#model-chip")
