@@ -759,7 +759,7 @@ async fn runtime_upgrade(
     let claim = match server.engine.claim_dial_in_runtime(&query.id) {
         Ok(claim) => claim,
         Err(refusal) => {
-            eprintln!("cookie-agent: refused a runtime dialing in: {refusal}");
+            log_dial_in_refusal(&refusal.to_string(), std::time::Instant::now());
             return (dial_in_status(&refusal), refusal.to_string()).into_response();
         }
     };
@@ -785,6 +785,63 @@ async fn runtime_upgrade(
         let _ = choice.send(Some(frame));
     });
     response.into_response()
+}
+
+/// How often one refusal of runtimes dialing in is logged again while it
+/// repeats; the runtime list counts every one.
+const REFUSAL_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Per refusal: when it was last logged, and how many came since.
+static REFUSALS_LOGGED: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Logs a refusal of a runtime dialing in at `now`: the first at once, then
+/// at most one a minute while it repeats, with how many there were since.
+fn log_dial_in_refusal(refusal: &str, now: std::time::Instant) {
+    if let Some(line) = refusal_log_line(
+        &mut REFUSALS_LOGGED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        refusal,
+        now,
+    ) {
+        eprintln!("{line}");
+    }
+}
+
+/// The line to log for `refusal` at `now`, if any, given what was logged.
+fn refusal_log_line(
+    logged: &mut std::collections::HashMap<String, (std::time::Instant, u32)>,
+    refusal: &str,
+    now: std::time::Instant,
+) -> Option<String> {
+    match logged.get_mut(refusal) {
+        Some((at, quiet)) if now.duration_since(*at) < REFUSAL_LOG_INTERVAL => {
+            *quiet += 1;
+            None
+        }
+        Some((at, quiet)) => {
+            let since = std::mem::take(quiet);
+            *at = now;
+            Some(if since == 0 {
+                format!("cookie-agent: refused a runtime dialing in: {refusal}")
+            } else {
+                format!(
+                    "cookie-agent: refused a runtime dialing in: {refusal} ({} more since it was last logged)",
+                    since
+                )
+            })
+        }
+        None => {
+            // Forget refusals that stopped, so the map stays small.
+            logged.retain(|_, (at, _)| now.duration_since(*at) < REFUSAL_LOG_INTERVAL * 60);
+            logged.insert(refusal.to_owned(), (now, 0));
+            Some(format!(
+                "cookie-agent: refused a runtime dialing in: {refusal}"
+            ))
+        }
+    }
 }
 
 /// `reason` cut to fit a close frame, whose reason holds at most 123 bytes.
@@ -831,6 +888,29 @@ mod tests {
     /// A test's pong wait in milliseconds; zero keeps the daemon's.
     pub(super) static PONG_WAIT_MS: std::sync::atomic::AtomicU64 =
         std::sync::atomic::AtomicU64::new(0);
+
+    /// A refusal that repeats is logged once, then once a minute with how
+    /// many came between (a dial-in runtime was refused 321 times).
+    #[test]
+    fn a_repeated_refusal_is_logged_once_a_minute_with_its_count() {
+        let mut logged = std::collections::HashMap::new();
+        let start = std::time::Instant::now();
+        let at = |seconds| start + std::time::Duration::from_secs(seconds);
+        let line = |logged: &mut _, seconds| {
+            super::refusal_log_line(logged, "runtime `box` is already connected", at(seconds))
+        };
+        assert!(line(&mut logged, 0).is_some());
+        assert!(line(&mut logged, 1).is_none());
+        assert!(line(&mut logged, 30).is_none());
+        let again = line(&mut logged, 61).expect("logged after a minute");
+        assert!(again.contains("(2 more "), "{again}");
+        assert!(line(&mut logged, 62).is_none());
+        assert!(
+            super::refusal_log_line(&mut logged, "runtime `other` is already connected", at(62))
+                .is_some(),
+            "another refusal is its own"
+        );
+    }
 
     fn bearer(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();

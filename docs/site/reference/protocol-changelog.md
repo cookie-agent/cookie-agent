@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.4.0
+
+- `runtime.list`'s `RuntimeListing` adds `connection_history` for a dial-in
+  runtime: how often it connected and was refused since the daemon started,
+  and its latest refusal or dropped connection with when
+  ([runtime connection history](../specs/runtime-connection-history.md)).
+  Clients show it once the runtime reconnected or was refused.
+
 ## 4.3.0
 
 - The `handshake` reply adds `server_time`, the daemon's clock when it

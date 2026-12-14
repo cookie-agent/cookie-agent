@@ -810,6 +810,15 @@ impl RuntimeRegistry {
     /// The template of dial-in runtime `runtime_id`, created on its first
     /// connection. An ID a configured or built-in runtime uses cannot dial
     /// in.
+    /// The dial-in template of `runtime_id`, if a runtime dialed in under it.
+    pub(crate) fn known_dial_in(&self, runtime_id: &str) -> Option<Arc<super::DialInTemplate>> {
+        self.dial_ins
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(runtime_id)
+            .cloned()
+    }
+
     pub(crate) fn dial_in_template(
         &self,
         runtime_id: &str,

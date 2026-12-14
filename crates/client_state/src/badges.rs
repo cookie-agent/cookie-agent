@@ -446,6 +446,7 @@ mod tests {
             RuntimeListing {
                 runtime_id: RuntimeId::new(id).unwrap(),
                 per_session: false,
+                connection_history: None,
                 lifetime: RuntimeLifetime::Builtin,
                 connected: true,
                 capabilities: caps

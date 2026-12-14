@@ -30,6 +30,7 @@ pub(crate) fn session_runtimes_list(
                 message: None,
                 active_runs: 0,
                 background_calls: 0,
+                connection_history: None,
                 ..runtime
             })
             .collect(),
@@ -69,6 +70,7 @@ pub(crate) fn runtimes_list(engine: &Engine) -> RuntimesListResult {
                     active_runs: busy.active_runs,
                     background_calls: busy.background_calls,
                     per_session: template.per_session,
+                    connection_history: engine.runtime_connection_history(&template.runtime_id),
                 })
             })
             .collect(),
@@ -150,6 +152,7 @@ mod session_runtimes_tests {
             home: Some("/home/someone".into()),
             message: Some("ssh someone@host: refused".into()),
             per_session: false,
+            connection_history: None,
             active_runs: 2,
             background_calls: 1,
         }

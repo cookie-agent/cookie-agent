@@ -1195,6 +1195,14 @@ fn runtime_row(
             "not connected",
         )
     };
+    // A dial-in runtime that reconnected or was refused: how often, and
+    // its latest problem.
+    let history = card.listing.as_ref().and_then(|listing| {
+        cookie_agent_client_state::runtimes::connection_history_note(
+            listing,
+            jiff::Timestamp::now(),
+        )
+    });
     // An offline runtime the machine remembers: when it was last seen.
     let remembered = card.remembered.clone().filter(|_| !card.connected);
     let detail = [
@@ -1462,6 +1470,12 @@ fn runtime_row(
                     <Glyph icon=status_icon class=format!("text-[0.6rem] {status_class}") />
                     <span class="min-w-0 truncate">{detail}</span>
                 </span>
+                {history.map(|history| view! {
+                    <span class=format!("flex min-w-0 items-start gap-1.5 {NOTE}") data-runtime-connections>
+                        <Glyph icon=icondata::LuRefreshCw class="mt-0.5 shrink-0 text-[0.6rem] text-warn" />
+                        <span class="min-w-0 break-words">{history}</span>
+                    </span>
+                })}
                 {(!capabilities.is_empty()).then(|| view! {
                     <span class="flex flex-wrap gap-1">
                         {capabilities.into_iter().map(|capability| view! {

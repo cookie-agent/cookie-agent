@@ -940,6 +940,36 @@ pub struct RuntimeListing {
     /// root session as `owner`. False from a 1.101.0 daemon.
     #[serde(default, skip_serializing_if = "is_false")]
     pub per_session: bool,
+    /// How a dial-in runtime's connections went since the daemon started
+    /// (client protocol 4.4.0): absent for other runtimes, and for one that
+    /// has neither connected nor been refused. Clients show it once the
+    /// runtime reconnected or was refused, so a connection that keeps
+    /// dropping is seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_history: Option<ConnectionHistory>,
+}
+
+/// A dial-in runtime's connections since the daemon started.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ConnectionHistory {
+    /// Times the runtime connected, the first included.
+    pub connections: u32,
+    /// Times a runtime dialing in under the ID was refused, as when the
+    /// daemon still held the old connection.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refused: u32,
+    /// The latest refusal or dropped connection, and when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_problem: Option<ConnectionProblem>,
+}
+
+/// One refusal or dropped connection of a dial-in runtime.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct ConnectionProblem {
+    pub at: jiff::Timestamp,
+    /// What happened, in words: the refusal's reason or why the connection
+    /// ended.
+    pub reason: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

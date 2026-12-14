@@ -24,6 +24,7 @@ fn listing(pairs: &[(&str, &str)]) -> RuntimeMachines {
             .map(|(id, machine)| RuntimeListing {
                 runtime_id: RuntimeId::new(*id).unwrap(),
                 per_session: false,
+                connection_history: None,
                 lifetime: RuntimeLifetime::Spawned,
                 connected: true,
                 capabilities: Vec::new(),

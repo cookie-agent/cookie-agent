@@ -715,6 +715,21 @@ fn machine_entry_line(
             if let Some(badge) = servers_badge(&panel.runtime_mcp_servers(runtime)) {
                 spans.push(Span::styled(format!("  {badge}"), theme.muted()));
             }
+            // A dial-in runtime whose connection keeps dropping says so.
+            if let Some(history) = panel
+                .runtimes()
+                .iter()
+                .find(|listing| listing.runtime_id == *runtime)
+                .and_then(|listing| listing.connection_history.as_ref())
+            {
+                let reconnects = history.connections.saturating_sub(1);
+                if reconnects > 0 || history.refused > 0 {
+                    spans.push(Span::styled(
+                        format!("  ↻ {}", reconnects.saturating_add(history.refused)),
+                        theme.warning(),
+                    ));
+                }
+            }
             Line::from(spans)
         }
     }
@@ -736,6 +751,13 @@ fn connection_line(listing: &RuntimeListing) -> String {
     }
     if let Some(message) = listing.message.as_deref().filter(|_| !listing.connected) {
         line.push_str(&format!("\nlast attempt failed: {message}"));
+    }
+    if let Some(note) = cookie_agent_client_state::runtimes::connection_history_note(
+        listing,
+        jiff::Timestamp::now(),
+    ) {
+        line.push('\n');
+        line.push_str(&note);
     }
     if listing.per_session {
         line.push_str(

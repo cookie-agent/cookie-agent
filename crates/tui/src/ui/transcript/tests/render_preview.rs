@@ -110,6 +110,7 @@ async fn render_preview() {
                     cookie_agent_protocol::RuntimeListing {
                         runtime_id: cookie_agent_protocol::RuntimeId::new(runtime).unwrap(),
                         per_session: false,
+                        connection_history: None,
                         lifetime: cookie_agent_protocol::RuntimeLifetime::Spawned,
                         connected: true,
                         capabilities: Vec::new(),

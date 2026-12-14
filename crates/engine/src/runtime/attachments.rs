@@ -62,7 +62,11 @@ impl DialInClaim {
                 transfer_relay,
             )
             .await
-            .map_err(|reason| DialInRefusal::Initialize(runtime_id.to_owned(), reason))?;
+            .map_err(|reason| {
+                let refusal = DialInRefusal::Initialize(runtime_id.to_owned(), reason);
+                self.template.refused(&refusal);
+                refusal
+            })?;
         inner.runtimes.watch_connection(&self.template, &client);
         inner.runtimes.revive(runtime_id);
         Ok(())
@@ -837,6 +841,20 @@ impl Engine {
             engine: self.clone(),
             template,
         })
+    }
+
+    /// How dial-in runtime `runtime_id`'s connections went since the daemon
+    /// started; `None` for another runtime, or one with no connection or
+    /// refusal yet.
+    #[must_use]
+    pub fn runtime_connection_history(
+        &self,
+        runtime_id: &str,
+    ) -> Option<cookie_agent_protocol::ConnectionHistory> {
+        self.inner
+            .runtimes
+            .known_dial_in(runtime_id)?
+            .connection_history()
     }
 
     /// Claims `runtime_id` ([`Self::claim_dial_in_runtime`]) and accepts

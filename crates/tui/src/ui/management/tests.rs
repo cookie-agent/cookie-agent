@@ -832,6 +832,7 @@ fn runtime_listing() -> cookie_agent_protocol::RuntimesListResult {
     let listing = |id: &str, lifetime, connected, capabilities| RuntimeListing {
         runtime_id: RuntimeId::new(id).unwrap(),
         per_session: false,
+        connection_history: None,
         lifetime,
         connected,
         capabilities,
@@ -1349,6 +1350,39 @@ fn the_machines_view_counts_a_runtimes_mcp_servers() {
         "{text}"
     );
     assert!(text.contains("lsp  failed  0 tools  at /srv/api"), "{text}");
+}
+
+/// A runtime whose connection dropped or was refused counts it on its row,
+/// and its details say how often and the latest problem.
+#[test]
+fn the_machines_view_counts_a_runtimes_reconnects_and_refusals() {
+    let mut listing = runtime_listing();
+    let labpc = listing
+        .runtimes
+        .iter_mut()
+        .find(|runtime| runtime.runtime_id.as_str() == "labpc")
+        .expect("labpc");
+    labpc.connection_history = Some(cookie_agent_protocol::ConnectionHistory {
+        connections: 5,
+        refused: 317,
+        last_problem: Some(cookie_agent_protocol::ConnectionProblem {
+            at: jiff::Timestamp::now(),
+            reason: "runtime `labpc` is already connected".to_owned(),
+        }),
+    });
+    let mut panel = super::RuntimePanel::default();
+    panel.install(listing);
+    panel.install_machines(Ok(super::sample_machines()));
+    panel.view = super::RuntimeView::Machines;
+    panel.machine_selection.select(Some(1));
+    let text = render_runtime_panel(&mut panel, &[], 110, 30);
+    let row = text
+        .lines()
+        .find(|line| line.contains("labpc") && line.contains("pinned"))
+        .unwrap_or_else(|| panic!("labpc's row: {text}"));
+    assert!(row.contains("321"), "{row}");
+    assert!(text.contains("317"), "{text}");
+    assert!(text.contains("is already connected"), "{text}");
 }
 
 #[test]

@@ -194,6 +194,7 @@ mod tests {
         let runtime = |id: &str, home: Option<&str>| RuntimeListing {
             runtime_id: RuntimeId::new(id).unwrap(),
             per_session: false,
+            connection_history: None,
             lifetime: RuntimeLifetime::Builtin,
             connected: true,
             capabilities: Vec::new(),

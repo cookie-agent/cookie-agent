@@ -1,5 +1,55 @@
 {
   "$defs": {
+    "ConnectionHistory": {
+      "description": "A dial-in runtime's connections since the daemon started.",
+      "properties": {
+        "connections": {
+          "description": "Times the runtime connected, the first included.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectionProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The latest refusal or dropped connection, and when it was."
+        },
+        "refused": {
+          "description": "Times a runtime dialing in under the ID was refused, as when the\ndaemon still held the old connection.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connections"
+      ],
+      "type": "object"
+    },
+    "ConnectionProblem": {
+      "description": "One refusal or dropped connection of a dial-in runtime.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "description": "What happened, in words: the refusal's reason or why the connection\nended.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
     "RuntimeCapabilityInfo": {
       "description": "One capability a runtime offers.",
       "properties": {
@@ -159,6 +209,17 @@
         "connected": {
           "description": "Whether the daemon holds a connection to the runtime now.",
           "type": "boolean"
+        },
+        "connection_history": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectionHistory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a dial-in runtime's connections went since the daemon started\n(client protocol 4.4.0): absent for other runtimes, and for one that\nhas neither connected nor been refused. Clients show it once the\nruntime reconnected or was refused, so a connection that keeps\ndropping is seen."
         },
         "home": {
           "description": "The home directory the runtime reported when it last connected, as a\ncanonical absolute path on its machine (client protocol 1.7.0).\nClients show the paths of the runtime's attachments under it as `~/…`;\nwithout one they show them absolute.",

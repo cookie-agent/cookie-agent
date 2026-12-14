@@ -269,6 +269,7 @@ mod tests {
                     active_runs: 0,
                     background_calls: 0,
                     per_session: false,
+                    connection_history: None,
                 })
                 .collect(),
             instances: Vec::new(),

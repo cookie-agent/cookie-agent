@@ -93,6 +93,8 @@ pub(crate) struct DialInTemplate {
     /// The runtime's settings as the daemon's configuration last had them,
     /// once a connection or a configuration change set them.
     settings: Mutex<Option<RuntimeSettings>>,
+    /// Its connections and refusals since the daemon started.
+    history: Mutex<cookie_agent_protocol::ConnectionHistory>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -112,7 +114,27 @@ impl DialInTemplate {
             liveness: super::Liveness::DEFAULT,
             acp_agents: Mutex::default(),
             settings: Mutex::default(),
+            history: Mutex::default(),
         }
+    }
+
+    /// Its connections and refusals since the daemon started; `None` while
+    /// it has had neither.
+    pub(crate) fn connection_history(&self) -> Option<cookie_agent_protocol::ConnectionHistory> {
+        let history = lock(&self.history).clone();
+        (history.connections > 0 || history.refused > 0).then_some(history)
+    }
+
+    /// Counts a refusal of a runtime dialing in under the ID. Returns how
+    /// many there were, this one included.
+    pub(crate) fn refused(&self, refusal: &DialInRefusal) -> u32 {
+        let mut history = lock(&self.history);
+        history.refused = history.refused.saturating_add(1);
+        history.last_problem = Some(cookie_agent_protocol::ConnectionProblem {
+            at: jiff::Timestamp::now(),
+            reason: refusal.to_string(),
+        });
+        history.refused
     }
 
     /// Reserves the ID for one runtime dialing in, until
@@ -128,10 +150,14 @@ impl DialInTemplate {
         let connected = connection.as_ref().filter(|client| !client.is_closed());
         if let Some(client) = connected {
             client.suspect();
-            return Err(DialInRefusal::Connected(self.runtime_id.clone()));
+            let refusal = DialInRefusal::Connected(self.runtime_id.clone());
+            self.refused(&refusal);
+            return Err(refusal);
         }
         if self.claimed.swap(true, Ordering::AcqRel) {
-            return Err(DialInRefusal::Connected(self.runtime_id.clone()));
+            let refusal = DialInRefusal::Connected(self.runtime_id.clone());
+            self.refused(&refusal);
+            return Err(refusal);
         }
         Ok(())
     }
@@ -206,6 +232,10 @@ impl DialInTemplate {
             message: None,
         };
         *lock(&self.connection) = Some(client.clone());
+        {
+            let mut history = lock(&self.history);
+            history.connections = history.connections.saturating_add(1);
+        }
         // Settings that changed while the runtime initialized reach it now.
         let latest = lock(&self.settings)
             .get_or_insert_with(|| settings.clone())
@@ -230,10 +260,12 @@ impl DialInTemplate {
         if let Some(client) = connection.as_ref() {
             *lock(&self.acp_agents) = client.acp_agents();
         }
-        lock(&self.offered).message = Some(format!(
-            "runtime `{}` disconnected: {reason}",
-            self.runtime_id
-        ));
+        let message = format!("runtime `{}` disconnected: {reason}", self.runtime_id);
+        lock(&self.history).last_problem = Some(cookie_agent_protocol::ConnectionProblem {
+            at: last_seen,
+            reason: message.clone(),
+        });
+        lock(&self.offered).message = Some(message);
     }
 
     fn not_connected(&self) -> String {

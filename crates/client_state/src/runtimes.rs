@@ -765,6 +765,42 @@ pub fn connection_status(listing: &RuntimeListing) -> String {
     }
 }
 
+/// What a dial-in runtime's connection history says once it is worth
+/// showing: how often it reconnected and was refused since the daemon
+/// started, and its latest problem with when, at `now`. `None` while it
+/// connected once and was never refused (client protocol 4.4.0).
+#[must_use]
+pub fn connection_history_note(listing: &RuntimeListing, now: jiff::Timestamp) -> Option<String> {
+    let history = listing.connection_history.as_ref()?;
+    let reconnects = history.connections.saturating_sub(1);
+    if reconnects == 0 && history.refused == 0 {
+        return None;
+    }
+    let times = |count: u32| {
+        if count == 1 {
+            "once".to_owned()
+        } else {
+            format!("{count} times")
+        }
+    };
+    let mut parts = Vec::new();
+    if reconnects > 0 {
+        parts.push(format!("reconnected {}", times(reconnects)));
+    }
+    if history.refused > 0 {
+        parts.push(format!("refused {}", times(history.refused)));
+    }
+    let mut note = format!("{} since the daemon started", parts.join(", "));
+    if let Some(problem) = &history.last_problem {
+        note.push_str(&format!(
+            "; last: {} ({})",
+            problem.reason,
+            crate::format::relative_time(now, problem.at)
+        ));
+    }
+    Some(note)
+}
+
 /// The machines view's rows: each machine, then its connected runtimes, the
 /// runtimes pinned to it that are not connected, and the offline runtimes
 /// it remembers (client protocol 1.10.0), placed by `last_seen`.
@@ -913,9 +949,43 @@ mod tests {
     };
 
     use super::{
-        MachineAction, MachineEntry, MachineRequest, attach_parameters, machine_action_request,
-        machine_entries, machine_name_request, runtime_choices,
+        MachineAction, MachineEntry, MachineRequest, attach_parameters, connection_history_note,
+        machine_action_request, machine_entries, machine_name_request, runtime_choices,
     };
+
+    /// A runtime that connected once and was never refused shows nothing;
+    /// one that reconnected or was refused shows its counts and its latest
+    /// problem.
+    #[test]
+    fn a_connection_history_shows_once_the_runtime_reconnected_or_was_refused() {
+        use cookie_agent_protocol::{ConnectionHistory, ConnectionProblem, RuntimeLifetime};
+        let now = jiff::Timestamp::now();
+        let listing = |connections, refused, problem: Option<&str>| RuntimeListing {
+            runtime_id: RuntimeId::new("box").unwrap(),
+            lifetime: RuntimeLifetime::DialIn,
+            connected: true,
+            capabilities: Vec::new(),
+            platform: None,
+            machine: None,
+            home: None,
+            message: None,
+            active_runs: 0,
+            background_calls: 0,
+            per_session: false,
+            connection_history: Some(ConnectionHistory {
+                connections,
+                refused,
+                last_problem: problem.map(|reason| ConnectionProblem {
+                    at: now,
+                    reason: reason.to_owned(),
+                }),
+            }),
+        };
+        assert_eq!(connection_history_note(&listing(1, 0, None), now), None);
+        let note = connection_history_note(&listing(38, 3, Some("ping timed out")), now).unwrap();
+        assert!(note.contains("37") && note.contains('3') && note.contains("ping timed out"));
+        assert!(connection_history_note(&listing(1, 2, None), now).is_some());
+    }
 
     fn machines() -> MachinesListResult {
         let runtime = |id: &str, assigned_by| MachineRuntime {
@@ -1214,6 +1284,7 @@ mod tests {
             active_runs,
             background_calls,
             per_session: false,
+            connection_history: None,
         }
     }
 

@@ -178,6 +178,7 @@ nav:
           - "Server clock: times by the daemon's clock": specs/server-clock.md
           - The web transcript mounts only the rows near the view: specs/web-transcript-virtualization.md
           - "Send feedback: a sent message stays visible until the daemon records it": specs/send-feedback.md
+          - "Runtime connection history: a dial-in runtime that keeps reconnecting is seen": specs/runtime-connection-history.md
           - Agent jobs in their own systemd scopes: specs/job-scopes.md
           - Streaming large files between machines: specs/streaming-file-transfers.md
           - "Reading a background call's output while it runs": specs/live-tool-output.md
