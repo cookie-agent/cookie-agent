@@ -718,6 +718,12 @@ def composer_keys(browser):
     browser.wait("the compaction sheet", lambda: count(browser, "#sheet") == 1)
     assert composer_text(browser) == "", "the command left its word in the composer"
     close_sheet(browser)
+    # `/model` opens the model chip's picker.
+    browser.type("#composer", "/model")
+    browser.wait("the model command", lambda: count(browser, "#slash-commands [data-slash=model]") == 1)
+    browser.type("#composer", ENTER)
+    browser.wait("the model picker", lambda: count(browser, "#sheet [data-model-list]") == 1)
+    close_sheet(browser)
     print("a / word lists the commands and runs the picked one")
 
 

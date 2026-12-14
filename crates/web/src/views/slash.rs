@@ -95,14 +95,15 @@ fn run(workspace: Workspace, entry: SlashEntry) {
     workspace.composer.set(String::new());
     match entry.slash {
         Slash::Command(command) => workspace.run_command(command),
-        Slash::Model => {
-            if let Some(chip) = document()
-                .get_element_by_id("model-chip")
-                .and_then(|chip| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(chip).ok())
-            {
-                chip.click();
-            }
-        }
+        // The model chip's own menu: on a phone, the one sheet for all
+        // three chips.
+        Slash::Model => workspace
+            .panel
+            .set(Some(if workspace.narrow.get_untracked() {
+                crate::workspace::Panel::Composer
+            } else {
+                crate::workspace::Panel::Models
+            })),
     }
 }
 
