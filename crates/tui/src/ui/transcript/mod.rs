@@ -19,6 +19,7 @@ use blocks::*;
 use diff::*;
 pub(super) use events::producer_summary;
 use events::*;
+pub(in crate::ui) use events::{EmptyConversation, empty_conversation_lines};
 use files::*;
 use items::*;
 use output::*;
@@ -2226,6 +2227,26 @@ impl App {
         spliced
     }
 
+    /// What the pane shows while it has no transcript: a new session's
+    /// draft or an empty session is fresh, a session whose history is on
+    /// its way is loading, and nothing open is the start screen.
+    pub(in crate::ui) fn empty_conversation(&self) -> EmptyConversation {
+        if self.new_session_draft.is_some() {
+            return EmptyConversation::Fresh;
+        }
+        let Some(viewed) = self.viewed_session() else {
+            return EmptyConversation::NoSession;
+        };
+        let state = self.store.sessions.get(&viewed);
+        let shown =
+            state.is_some_and(|state| !state.transcript.is_empty() || state.run_snapshot.is_some());
+        match self.store.session_loading(viewed) {
+            Some(loading) if !shown => EmptyConversation::Loading(loading, self.clock_bucket()),
+            _ if state.is_some() => EmptyConversation::Fresh,
+            _ => EmptyConversation::NoSession,
+        }
+    }
+
     /// The full rendered conversation chain — transcript lines plus the
     /// notice block — for selection extraction. The cached layout is exactly
     /// what the last frame rendered at this width, so logical-line
@@ -2244,7 +2265,7 @@ impl App {
         let base = if session_present && !transcript_empty {
             self.layout_cache.layout.lines.to_vec()
         } else {
-            empty_conversation_lines(session_present, width, &self.theme)
+            empty_conversation_lines(self.empty_conversation(), width, &self.theme)
         };
         let mut lines = match self.spliced_conversation_rows(
             width,
@@ -2309,10 +2330,8 @@ impl App {
                 .map(|key| key.width),
             std::time::Instant::now(),
         );
-        let session_present = self.new_session_draft.is_some()
-            || viewed.is_some_and(|session_id| self.store.sessions.contains_key(&session_id));
         let empty_layout = ChunkedLayout::from(TranscriptLayout {
-            lines: empty_conversation_lines(session_present, pane_width, &self.theme),
+            lines: empty_conversation_lines(self.empty_conversation(), pane_width, &self.theme),
             regions: Vec::new(),
             user_regions: Vec::new(),
         });

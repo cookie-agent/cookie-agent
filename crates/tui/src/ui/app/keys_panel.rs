@@ -19,6 +19,8 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) keys_scroll: u16,
     /// The permission-mode picker.
     pub(in crate::ui) mode_picker: super::mode_picker::ModePicker,
+    /// The start screen's highlighted row.
+    pub(in crate::ui) start_selected: usize,
 }
 
 /// Per-frame targets of the UX review's additions.
@@ -28,6 +30,8 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) session_empty_scope: Option<Rect>,
     /// The permission-mode picker's rows, by their place in the list.
     pub(in crate::ui) mode_rows: Vec<(Rect, usize)>,
+    /// The start screen's session rows.
+    pub(in crate::ui) start_rows: Vec<(Rect, SessionId)>,
 }
 
 /// How many recently used commands an empty palette search lists first.

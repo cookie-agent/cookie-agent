@@ -1771,6 +1771,13 @@ impl App {
                     || crate::state::SessionState::has_running_tool(state)
                     || state.has_pending_producers()
             })
+            // A session whose replay is under way spins until it shows; one
+            // that never arrives does not keep the clock going.
+            || (self.store.has_replays()
+                && self.selected.is_some_and(|session_id| {
+                    !self.store.sessions.contains_key(&session_id)
+                        && self.store.session_loading(session_id).is_some()
+                }))
     }
 
     /// How long the selected session's ended background command settles

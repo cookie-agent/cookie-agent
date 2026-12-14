@@ -25,6 +25,7 @@ pub(in crate::ui) mod forward_panel;
 mod keys;
 mod keys_panel;
 mod mode_picker;
+mod start_screen;
 pub(in crate::ui) use keys_panel::UxState;
 mod machines;
 pub(in crate::ui) mod memory_panel;
@@ -624,6 +625,8 @@ pub(super) enum PointerTarget {
     SessionPickerEmptyScope,
     /// A row of the permission-mode picker, by its place in the list.
     PermissionModeRow(usize),
+    /// A session's row on the start screen.
+    StartSession(SessionId),
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),

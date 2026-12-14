@@ -248,6 +248,7 @@ impl App {
         };
         self.render_held_banner(frame, held);
         self.render_conversation(frame, conversation);
+        self.render_start_screen(frame);
         self.render_queue_strip(frame, layout.queue);
         if self.background_bar_visible() {
             self.render_background_bar(frame, layout.background);

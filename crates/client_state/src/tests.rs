@@ -6930,3 +6930,49 @@ fn goal_combined_updates_preserve_blocker_on_resume_and_freeze_elapsed_on_comple
         })
     ));
 }
+
+#[test]
+fn a_session_loads_until_its_rebuild_ends() {
+    let session_id = SessionId::new_v7();
+    let mut store = StateStore::default();
+    // Not in the store yet: loading, how far unknown.
+    let waiting = store.session_loading(session_id).expect("loading");
+    assert_eq!((waiting.read, waiting.total), (0, None));
+    for delivery in [
+        ClientDelivery::ReplayStart {
+            session_id,
+            generation: 0,
+            final_seq: 2,
+            rebuild: true,
+            history: None,
+        },
+        ClientDelivery::ReplayEvent {
+            session_id,
+            generation: 0,
+            final_seq: 2,
+            event: Box::new(submitted(session_id, 1, "first")),
+        },
+    ] {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let partway = store.session_loading(session_id).expect("loading");
+    assert_eq!((partway.read, partway.total), (1, Some(2)));
+    assert_eq!(
+        store.apply_delivery(ClientDelivery::ReplayEvent {
+            session_id,
+            generation: 0,
+            final_seq: 2,
+            event: Box::new(submitted(session_id, 2, "second")),
+        }),
+        DeliveryOutcome::Applied
+    );
+    assert_eq!(
+        store.apply_delivery(ClientDelivery::ReplayEnd {
+            session_id,
+            generation: 0,
+            final_seq: 2,
+        }),
+        DeliveryOutcome::Applied
+    );
+    assert_eq!(store.session_loading(session_id), None);
+}

@@ -1015,3 +1015,37 @@ async fn a_prompt_typed_into_the_new_sessions_agent_filter_can_start_it() {
     app.new_session_draft = None;
     assert!(!app.agent_filter_is_a_prompt());
 }
+
+#[tokio::test]
+async fn the_start_screen_lists_who_waits_then_recent_and_opens_one() {
+    let mut app = test_app().await;
+    let (waiting, recent, older) = (
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+    );
+    let base = jiff::Timestamp::now();
+    for (session_id, minutes_ago) in [(older, 30), (waiting, 20), (recent, 1)] {
+        let mut meta = session_meta(session_id);
+        meta.last_activity = base - jiff::SignedDuration::from_mins(minutes_ago);
+        if session_id == waiting {
+            meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+        }
+        app.sessions.push(meta);
+    }
+    rendered_frame(&mut app, 120, 30);
+    // Who waits for the user leads, then the rest, newest first.
+    let rows = app
+        .hit_map
+        .ux
+        .start_rows
+        .iter()
+        .map(|(_, session_id)| *session_id)
+        .collect::<Vec<_>>();
+    assert_eq!(rows, [waiting, recent, older]);
+    // Down then Enter in the empty composer opens the second row.
+    app.handle_key(key(KeyCode::Down)).await;
+    app.handle_key(key(KeyCode::Enter)).await;
+    assert_eq!(app.selected, Some(recent));
+    assert!(app.input.as_str().is_empty());
+}

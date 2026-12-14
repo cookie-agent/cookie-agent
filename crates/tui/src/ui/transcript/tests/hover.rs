@@ -195,9 +195,22 @@ fn transcript_items_get_exactly_one_breathing_row_between_them() {
 
 #[test]
 fn empty_conversation_guidance_wraps_inside_the_pane() {
+    let loading = cookie_agent_client_state::SessionLoading {
+        read: 3_904,
+        total: Some(9_120),
+    };
     for (has_session, headline, hint) in [
-        (false, "No session selected.", "/sessions"),
-        (true, "Fresh session", "ctrl+p"),
+        (
+            EmptyConversation::NoSession,
+            "No session selected.",
+            "/sessions",
+        ),
+        (EmptyConversation::Fresh, "Fresh session", "ctrl+p"),
+        (
+            EmptyConversation::Loading(loading, 0),
+            "Loading",
+            "3,904 of 9,120",
+        ),
     ] {
         let lines = empty_conversation_lines(has_session, 60, &Theme::default());
         let rendered = snapshot_lines(&lines);

@@ -72,6 +72,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::SessionPickerAction(_) => "session picker action",
         PointerTarget::SessionPickerEmptyScope => "session picker empty scope",
         PointerTarget::PermissionModeRow(_) => "permission mode row",
+        PointerTarget::StartSession(_) => "start session",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -606,6 +607,15 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(sweep(&mut app, "permission mode picker"));
     app.modal = Modal::None;
 
+    // With no session open, the start screen lists the sessions.
+    let selected = app.selected.take();
+    app.sessions.push(session_meta(SessionId::new_v7()));
+    rendered_frame(&mut app, 120, 40);
+    assert!(!app.hit_map.ux.start_rows.is_empty(), "start screen rows");
+    seen.extend(sweep(&mut app, "start screen"));
+    app.sessions.pop();
+    app.selected = selected;
+
     // The panel opens on a daemon that keeps cron jobs; set it up as one.
     app.modal = Modal::Cron;
     app.cron_panel.listing = Some(Ok(sample_crons()));
@@ -735,6 +745,7 @@ async fn every_clickable_element_hovers_visibly() {
         "session picker action",
         "session picker empty scope",
         "permission mode row",
+        "start session",
         "provider submit",
         "provider cancel",
         "provider field",

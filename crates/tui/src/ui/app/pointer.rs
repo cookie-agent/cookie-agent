@@ -61,8 +61,11 @@ impl App {
         if let Some((_, action)) = hits.onboarding.notice.iter().find(|(rect, _)| over(*rect)) {
             return Some(PointerTarget::OnboardingNotice(*action));
         }
-        if hits.permission_mode.is_some_and(over) {
+        if hits.permission_mode.is_some_and(&over) {
             return Some(PointerTarget::PermissionMode);
+        }
+        if let Some((_, session_id)) = hits.ux.start_rows.iter().find(|(rect, _)| over(*rect)) {
+            return Some(PointerTarget::StartSession(*session_id));
         }
         if hits.session_cost.is_some_and(over) {
             return Some(PointerTarget::SessionCost);
@@ -514,6 +517,7 @@ impl App {
                 self.open_mode_picker();
             }
             PointerTarget::PermissionModeRow(index) => self.choose_mode_row(index),
+            PointerTarget::StartSession(session_id) => self.open_session(session_id),
             PointerTarget::PermissionEffect(effect) => {
                 if let Some(form) = &mut self.permission_panel.form {
                     form.effect = effect;
@@ -1109,6 +1113,15 @@ impl App {
             PointerTarget::SessionPickerEmptyScope => {
                 (one(hits.ux.session_empty_scope), fill_style)
             }
+            PointerTarget::StartSession(session_id) => (
+                hits.ux
+                    .start_rows
+                    .iter()
+                    .filter(|(_, row)| *row == session_id)
+                    .map(|(rect, _)| *rect)
+                    .collect(),
+                fill_style,
+            ),
             PointerTarget::PermissionModeRow(index) => (
                 hits.ux
                     .mode_rows

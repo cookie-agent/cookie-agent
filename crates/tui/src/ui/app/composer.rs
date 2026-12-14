@@ -85,6 +85,11 @@ impl App {
             self.open_keys_panel();
             return;
         }
+        // With no session open, Up/Down and Enter in the empty composer
+        // choose and open a start-screen row.
+        if self.handle_start_screen_key(key) {
+            return;
+        }
         if !self.session_writable() {
             self.status = "Session is owned by another cookie process; input is disabled.".into();
             return;

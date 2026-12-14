@@ -2003,6 +2003,15 @@ struct ReplayProgress {
     deadline: Instant,
 }
 
+/// How far showing a session has got ([`StateStore::session_loading`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionLoading {
+    /// Events read so far.
+    pub read: u64,
+    /// The events there are to read, when the replay knows.
+    pub total: Option<u64>,
+}
+
 /// What a replay holds until its `ReplayEnd`.
 #[derive(Clone, Debug)]
 enum Staged {
@@ -2480,6 +2489,35 @@ impl StateStore {
     #[must_use]
     pub fn has_replays(&self) -> bool {
         !self.replays.is_empty()
+    }
+
+    /// How far a client has got with showing `session_id`, while it has
+    /// nothing of it to show yet: no projection, or a replay that holds its
+    /// events until it ends. `None` once it shows, or after its replay
+    /// failed.
+    #[must_use]
+    pub fn session_loading(&self, session_id: SessionId) -> Option<SessionLoading> {
+        if self.quarantined_sessions.contains(&session_id) {
+            return None;
+        }
+        match self.replays.get(&session_id) {
+            Some(replay) => match &replay.staged {
+                Staged::Rebuild(_) => Some(SessionLoading {
+                    read: replay.last_seq,
+                    total: Some(replay.final_seq),
+                }),
+                // Newest first: the count read says how far it got.
+                Staged::Held(events) => Some(SessionLoading {
+                    read: u64::try_from(events.len()).unwrap_or(u64::MAX),
+                    total: None,
+                }),
+                Staged::CatchUp(_) => None,
+            },
+            None => (!self.sessions.contains_key(&session_id)).then_some(SessionLoading {
+                read: 0,
+                total: None,
+            }),
+        }
     }
 
     pub fn abandon_timed_out_replays(&mut self) -> Vec<SessionId> {

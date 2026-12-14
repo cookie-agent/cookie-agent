@@ -1006,15 +1006,35 @@ pub(super) fn media_file_layout(
     }
 }
 
+/// What the conversation pane shows while it has no transcript to show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::ui) enum EmptyConversation {
+    /// No session is open: the start screen.
+    NoSession,
+    /// A session with nothing in it yet, or a new session's draft.
+    Fresh,
+    /// The session is open but its history is still on its way, with the
+    /// spinner's step.
+    Loading(cookie_agent_client_state::SessionLoading, u8),
+}
+
 /// Warm, actionable empty states: what the pane says before there is
 /// anything to show. The no-session variant points at session commands; the
-/// fresh-session variant invites the first message. Both stay muted so the
-/// guidance never competes with real content, and both wrap to the pane.
-pub(super) fn empty_conversation_lines(
-    has_session: bool,
+/// fresh-session variant invites the first message; a session still loading
+/// says how far it got. All stay muted so the guidance never competes with
+/// real content, and all wrap to the pane.
+pub(in crate::ui) fn empty_conversation_lines(
+    state: EmptyConversation,
     width: u16,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
+    let has_session = match state {
+        EmptyConversation::Loading(loading, step) => {
+            return loading_lines(loading, step, width, theme);
+        }
+        EmptyConversation::Fresh => true,
+        EmptyConversation::NoSession => false,
+    };
     let (headline, hint) = if has_session {
         (
             "🍪 Fresh session, warm out of the oven.",
@@ -1048,6 +1068,52 @@ pub(super) fn empty_conversation_lines(
         })
         .collect::<Vec<_>>();
     lines.extend(wrapped_line(Line::from(hint), width.max(1)));
+    lines
+}
+
+/// `◐ Loading conversation… 3,904 of 9,120 events`, and under it a bar of
+/// how far, once the replay knows how many there are.
+fn loading_lines(
+    loading: cookie_agent_client_state::SessionLoading,
+    step: u8,
+    width: u16,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    use cookie_agent_client_state::format::format_count;
+    let glyph = ['◐', '◓', '◑', '◒'][usize::from(step % 4)];
+    let count = match loading.total.filter(|total| *total > 0) {
+        Some(total) => format!(
+            " {} of {} events",
+            format_count(loading.read.min(total)),
+            format_count(total)
+        ),
+        None if loading.read > 0 => format!(" {} events", format_count(loading.read)),
+        None => String::new(),
+    };
+    let mut lines = wrapped_line(
+        Line::from(vec![
+            Span::styled(format!("{glyph} "), theme.accent()),
+            Span::styled(
+                "Loading conversation…",
+                theme.body().add_modifier(ratatui::style::Modifier::BOLD),
+            ),
+            Span::styled(count, theme.muted()),
+        ]),
+        width.max(1),
+    );
+    if let Some(total) = loading.total.filter(|total| *total > 0) {
+        let share = loading.read.min(total) as f64 / total as f64;
+        let percent = format!(" {:.0}%", share * 100.0);
+        let bar = usize::from(width).saturating_sub(percent.len() + 2).min(60);
+        if bar >= 4 {
+            let done = ((bar as f64) * share).round() as usize;
+            lines.push(Line::from(vec![
+                Span::styled("━".repeat(done), theme.accent()),
+                Span::styled("─".repeat(bar - done), theme.faint()),
+                Span::styled(percent, theme.muted()),
+            ]));
+        }
+    }
     lines
 }
 

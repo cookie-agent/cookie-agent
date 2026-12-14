@@ -39,6 +39,13 @@ daemon's [default agent](../extend/agents.md#the-default-agent).
 Every clickable element highlights under the mouse pointer; text fields, such
 as the composer and picker searches, show their caret instead.
 
+With no session open, the conversation pane lists the sessions that wait for
+you (`✋`, with what they wait for), then the ones used last, each with its
+agent, directory, and when it was last active. Click one, or use Up/Down and
+Enter in the empty composer, to open it. While a session's history is on its
+way, the pane says `Loading conversation…` with how many of its events have
+arrived, and a bar once the replay knows how many there are.
+
 Useful first commands, from the [command palette](#command-palette), are
 `/sessions`, `/new`, `/model`, `/compact`, and `/cancel`. [Agent](../extend/agents.md) covers authored prompts and permissions.
 
