@@ -3051,6 +3051,15 @@ def cache_hit_rate(browser):
     return figures
 
 
+def more_tab(browser, name):
+    """On a phone, where the sidebar keeps the views under its More tab,
+    opens that tab unless the view `name` already shows."""
+    browser.wait("the sidebar", lambda: shown(browser, "#sidebar"))
+    if not shown(browser, "#sidebar [data-view=%s]" % name) and shown(browser, "#sidebar [data-phone-tab=more]"):
+        browser.click("#sidebar [data-phone-tab=more]")
+        browser.wait("the More tab", lambda: shown(browser, "#sidebar [data-view=%s]" % name))
+
+
 def view(browser, name):
     """Opens a view from the sidebar, shown as the page first where it is
     hidden; "chat" goes back to the conversation, its session's row (or New
@@ -3068,6 +3077,7 @@ def view(browser, name):
             browser.wait("the sidebar", lambda: shown(browser, "#sidebar"))
         if not shown(browser, "#sidebar [data-view=%s]" % name):
             browser.click("[data-sidebar-toggle]")
+        more_tab(browser, name)
         browser.click("#sidebar [data-view=%s]" % name)
     browser.wait("the %s view" % name, lambda: browser.script(
         "const p = document.querySelector('#page'); return p ? p.dataset.view : 'chat'") == name)
@@ -5643,8 +5653,16 @@ def phone_layout():
         print("phone: a pinch zoom keeps the frame's height")
         # The sidebar button shows the sidebar as the page; Back closes it.
         phone.click("main [data-sidebar-toggle]")
-        phone.wait("the sidebar", lambda: count(phone, SESSIONS_PAGE) == 1 and shown(phone, "#sidebar [data-view=agents]"))
+        # Its tab bar: Chats (the sessions) first, the views under More.
+        phone.wait("the sidebar", lambda: count(phone, SESSIONS_PAGE) == 1 and shown(phone, "#sidebar [data-phone-tabs]"))
+        assert shown(phone, "#sidebar nav[aria-label=Sessions]"), "the Chats tab shows no sessions"
+        assert not shown(phone, "#sidebar [data-view=agents]"), "the Chats tab shows the views"
         phone.shot("phone-sidebar")
+        phone.click("#sidebar [data-phone-tab=more]")
+        phone.wait("the More tab", lambda: shown(phone, "#sidebar [data-view=agents]") and not shown(phone, "#sidebar nav[aria-label=Sessions]"))
+        phone.shot("phone-sidebar-more")
+        phone.click("#sidebar [data-phone-tab=chats]")
+        phone.wait("the Chats tab", lambda: shown(phone, "#sidebar nav[aria-label=Sessions]"))
         phone.script("history.back()")
         phone.wait("Back closing the sidebar", lambda: count(phone, SESSIONS_PAGE) == 0)
 
@@ -6084,6 +6102,7 @@ def reconnects():
         assert listeners == 0, "%s popstate listeners were added and not removed" % listeners
         agent = '#agents-sidebar [data-config-path="agents/helper.md"]'
         phone.click("main [data-sidebar-toggle]")
+        more_tab(phone, "agents")
         phone.click("#sidebar [data-view=agents]")
         phone.wait("the agents", lambda: page_view(phone) == "agents" and shown(phone, agent))
         phone.click(agent + " button")

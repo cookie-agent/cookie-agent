@@ -368,7 +368,7 @@ fn forward_page(
             </div>
             {error_line(workspace)}
             {confirmation(workspace, &forward)}
-            <div class="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Forward">
+            <div class="scroll-fade flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Forward">
                 {tab_button(ForwardTab::Overview, "Overview", None)}
                 {tab_button(ForwardTab::Connections, "Connections", Some(connections))}
             </div>

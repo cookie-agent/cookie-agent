@@ -5009,7 +5009,8 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
         >
             <span class="mx-1 h-4 w-px shrink-0 bg-line-2" aria-hidden="true"></span>
             // A phone has one chip for the three (docs/site/specs/web-polish.md,
-            // P7): the model's, which names them all.
+            // P7): the model's, which opens the sheet of all three but names
+            // only the model, the one changed most, so it fits.
             <button
                 type="button"
                 id="agent-chip"
@@ -5050,14 +5051,7 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                 on:click=move |_| workspace.panel.set(Some(if workspace.narrow.get_untracked() { Panel::Composer } else { Panel::Models }))
             >
                 <Glyph icon=icondata::LuSparkles class="text-sm text-muted" />
-                <span class="min-w-0 flex-1 truncate text-left">
-                    {move || if workspace.narrow.get() {
-                        let agent = workspace.draft.get().map(|draft| draft.agent.to_string()).unwrap_or_default();
-                        format!("{agent} · {} · {}", model(), mode_label())
-                    } else {
-                        model()
-                    }}
-                </span>
+                <span class="min-w-0 flex-1 truncate text-left">{model}</span>
                 <Glyph icon=icondata::LuChevronDown class="text-[0.625rem] opacity-50 compact:hidden" />
             </button>
             <button
@@ -5452,7 +5446,7 @@ fn session_tabs(workspace: Workspace) -> impl IntoView {
         })
         .collect_view();
     view! {
-        <div role="tablist" aria-label="Session" class="flex overflow-x-auto px-2 [scrollbar-width:none] max-sm:justify-between max-sm:px-1" data-session-tabs>
+        <div role="tablist" aria-label="Session" class="scroll-fade flex overflow-x-auto px-2 [scrollbar-width:none] max-sm:justify-between max-sm:px-1" data-session-tabs>
             {tabs}
         </div>
     }

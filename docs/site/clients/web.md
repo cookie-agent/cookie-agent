@@ -1638,10 +1638,9 @@ when it ends. The **Sharing** view lists forward links beside the others.
     A subagent's session has **‹** before its title, which goes to its
     parent.
   - **Bottom bar:** one row, above the composer and on its background.
-    The model chip takes the room left and
-    shortens its name first; the agent chip shows only its icon below
-    about 380 px; the permission mode chip shows only its shield. Every picker, and every sheet of the ⋮ menu, opens from
-    the bottom.
+    One chip names the model and opens one sheet with the agent, the
+    model, and the permission mode. Every picker, and every sheet of the ⋮
+    menu, opens from the bottom.
   - **Status line:** a thin line above the bottom bar, only while
     approvals wait (tap the badge to answer).
 - **Two levels.** Each view has a first level, its list, and a second
@@ -1649,7 +1648,10 @@ when it ends. The **Sharing** view lists forward links beside the others.
   the left of the title bar opens the sidebar from the first level and goes
   back up to the list from the second.
 - **The sidebar.** The page opens on it, over a new session (a
-  notification's session opens instead). The sidebar button shows it again
+  notification's session opens instead). A tab bar at its foot has
+  **Chats**, the sessions; **Files**, the Files view (when the daemon has
+  files); and **More**, the other views as tiles, Settings, the connection,
+  and the theme. The sidebar button shows it again
   as the page, the open session's subagents nested under its row; browser
   Back (Android's Back gesture and button too), the sidebar button in its
   title bar, or choosing a session or a view hides it, and a tap on the

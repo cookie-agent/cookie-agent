@@ -5,6 +5,8 @@
 //! A desktop pins it beside every view, or hides it (the sidebar button,
 //! remembered in the browser). A narrower window shows it as the page,
 //! over the view, while the sidebar button or Back has it open.
+//! A phone's has a tab bar at its foot (the UX review of 2026-12-12, #34):
+//! Chats, the sessions; Files; and More, the views' tiles and the foot.
 
 use leptos::prelude::*;
 
@@ -93,6 +95,20 @@ pub fn Sidebar(
 ) -> impl IntoView {
     // Below desktop widths the sidebar is the page, over the view.
     let paged = move || workspace.sidebar_open.get();
+    // A phone's sidebar has a tab bar at its foot: Chats, the sessions, its
+    // home; Files, the view; More, the views' tiles, Settings, the
+    // connection, and the theme. A wider window shows them all at once.
+    let more = RwSignal::new(false);
+    // Shown again, it opens on the tab of what shows behind it: Chats over
+    // a conversation, More over another view.
+    Effect::new(move |_| {
+        if workspace.sidebar_open.get() {
+            more.set(workspace.view.get_untracked() != View::Chat);
+        }
+    });
+    let phone = move || workspace.narrow.get();
+    let sessions_shown = move || !(phone() && more.get());
+    let views_shown = move || !phone() || more.get();
     let nav = WORKSPACE_VIEWS
         .into_iter()
         .map(|view| nav_entry(workspace, view))
@@ -133,16 +149,23 @@ pub fn Sidebar(
                     <span class="truncate">"New session"</span>
                 </button>
                 // Two columns on a desktop, so the sessions keep the room
-                // (docs/site/specs/web-polish.md, P1); a phone's tiles.
-                <div class=move || if workspace.narrow.get() { "mt-2 grid grid-cols-4 gap-1" } else { "mt-1.5 grid grid-cols-2 gap-x-1 gap-y-px" }>
+                // (docs/site/specs/web-polish.md, P1); a phone's tiles, under
+                // its More tab.
+                <div
+                    class=move || if workspace.narrow.get() { "mt-2 grid grid-cols-4 gap-1" } else { "mt-1.5 grid grid-cols-2 gap-x-1 gap-y-px" }
+                    class:hidden=move || !views_shown()
+                >
                     {nav}
                     <Show when=move || connection.offers_workspace_usage()>
                         {nav_entry(workspace, View::Usage)}
                     </Show>
                 </div>
             </nav>
-            <SessionList workspace=workspace />
-            <div class="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1.5">
+            <div class="flex min-h-0 flex-1 flex-col" class:hidden=move || !sessions_shown()>
+                <SessionList workspace=workspace />
+            </div>
+            <div class="min-h-0 flex-1" class:hidden=move || sessions_shown()></div>
+            <div class="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1.5" class:hidden=move || !views_shown()>
                 <button
                     type="button"
                     class=format!("{NAV_ROW} min-w-0 flex-1")
@@ -156,6 +179,58 @@ pub fn Sidebar(
                 <ConnectionStatus connection=connection compact=true primary=true />
                 <ThemeToggle theme=theme class=FOOT_BUTTON />
             </div>
+            <Show when=phone>
+                {phone_tabs(workspace, more)}
+            </Show>
         </aside>
+    }
+}
+
+/// One tab of a phone sidebar's tab bar: an icon over its name, 56 px
+/// tall, tinted while it is the one shown.
+const PHONE_TAB: &str = "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[0.6875rem] text-muted transition-colors active:bg-press aria-[current=page]:font-semibold aria-[current=page]:text-accent";
+
+/// A phone sidebar's tab bar: Chats (the sessions), Files (the view, when
+/// the daemon has files), and More (`more`: the other views, Settings,
+/// the connection, and the theme).
+fn phone_tabs(workspace: Workspace, more: RwSignal<bool>) -> impl IntoView {
+    view! {
+        <nav
+            aria-label="Sidebar tabs"
+            class="flex shrink-0 border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)]"
+            data-phone-tabs
+        >
+            <button
+                type="button"
+                class=PHONE_TAB
+                data-phone-tab="chats"
+                aria-current=move || (!more.get()).then_some("page")
+                on:click=move |_| more.set(false)
+            >
+                <Glyph icon=icondata::LuMessagesSquare class="text-lg" />
+                <span>"Chats"</span>
+            </button>
+            <Show when=move || workspace.has_files.get()>
+                <button
+                    type="button"
+                    class=PHONE_TAB
+                    data-phone-tab="files"
+                    on:click=move |_| workspace.open_from_sidebar(View::Files)
+                >
+                    <Glyph icon=view_icon(View::Files) class="text-lg" />
+                    <span>"Files"</span>
+                </button>
+            </Show>
+            <button
+                type="button"
+                class=PHONE_TAB
+                data-phone-tab="more"
+                aria-current=move || more.get().then_some("page")
+                on:click=move |_| more.set(true)
+            >
+                <Glyph icon=icondata::LuEllipsis class="text-lg" />
+                <span>"More"</span>
+            </button>
+        </nav>
     }
 }

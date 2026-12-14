@@ -1693,3 +1693,49 @@ body {
   .usage-table td:last-of-type { padding-inline-end: .55rem; }
   .usage-row-button { padding-inline: .65rem .25rem; }
 }
+
+/* A strip of tabs that scrolls sideways fades at the edge it scrolls
+   toward, so a cut tab reads as more to scroll to (a phone's session
+   panel). The fades follow the scroll position (a scroll-driven
+   animation); a strip that fits, or a browser without them, has none. */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+.scroll-fade {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-fade {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@keyframes scroll-fade {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 28px;
+  }
+  6% {
+    --fade-start: 28px;
+  }
+  94% {
+    --fade-end: 28px;
+  }
+  100% {
+    --fade-start: 28px;
+    --fade-end: 0px;
+  }
+}

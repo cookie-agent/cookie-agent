@@ -237,6 +237,10 @@ touch (noted).
 - **One composer chip** (Q10), "claude · Opus 5.5 · Auto", opening **one
   bottom sheet** with agent, model, the effort pill (at 44 px), permission
   mode, and folder. Nothing sits under the send button (B4).
+  Since the UX review approved by the user 2026-12-13 (#34), the chip names
+  only the model, which did not fit beside the other two; the sheet is
+  unchanged. The same review gave the phone's sidebar a tab bar (Chats,
+  Files, More, the view tiles under More) and made the sheets' grip drag.
 - **Drawer**: New session as a full-width button; the views as one
   horizontally scrolling row of pills (Q11); the sessions take the rest,
   44 px a row.

@@ -515,7 +515,7 @@ fn webhook_page(
             {notices(workspace, receiving)}
             {confirmation(workspace, &webhook, confirm)}
             {ready}
-            <div class="flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Webhook">
+            <div class="scroll-fade flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Webhook">
                 {tab_button(WebhookTab::Setup, "Setup", None)}
                 {tab_button(WebhookTab::Events, "Events", Some(events))}
                 {tab_button(WebhookTab::Rules, "Rules & limits", None)}
