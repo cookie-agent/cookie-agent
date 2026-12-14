@@ -180,12 +180,10 @@ browser.wait("the new session", lambda: "New session" in browser.text("#session-
 # The runtime cards are in the "Runs on" panel, under the New session's chips.
 browser.wait("the chips", lambda: browser.count('[data-new-session-chip="where"]') == 1)
 browser.script("document.querySelector('[data-new-session-chip=\"where\"]').click()")
-browser.wait("the cards", lambda: browser.count('#new-session [data-card="local/coding"]') > 0)
-if browser.count('#new-session [data-card="local/coding"][data-selected=true]') == 0:
-    browser.click('#new-session [data-card="local/coding"] [data-card-toggle]')
-browser.wait("the field", lambda: browser.count('#new-session [data-card="local/coding"] [data-workspace-field]') > 0)
+# Folder first: the folder field selects `local`'s coding card at it.
+browser.wait("the folder field", lambda: browser.count("#draft-folder") == 1)
 browser.script(
-    "const f = document.querySelector('#new-session [data-card=\"local/coding\"] [data-workspace-field]');"
+    "const f = document.querySelector('#draft-folder');"
     "f.value = '~/greeter'; f.dispatchEvent(new Event('input'))"
 )
 browser.type("#composer", PROMPT)
@@ -281,6 +279,9 @@ def open_where():
     if browser.count('[data-new-session-chip="where"][aria-expanded="false"]') == 1:
         browser.script("document.querySelector('[data-new-session-chip=\"where\"]').click()")
         time.sleep(0.4)
+    if browser.count('[data-draft-advanced][aria-expanded="false"]') == 1:
+        browser.script("document.querySelector('[data-draft-advanced]').click()")
+        time.sleep(0.3)
 
 
 def view(name):

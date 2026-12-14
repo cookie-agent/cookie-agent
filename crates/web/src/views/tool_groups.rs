@@ -27,7 +27,9 @@ fn chip_class(state: ToolGroupState, hidden: bool, cached: bool) -> String {
     }
     let look = match state {
         ToolGroupState::On => "border-line-2 bg-surface text-fg-2",
-        ToolGroupState::Deferred => "border-transparent bg-accent-soft text-accent",
+        // One frame for the groups the agent gets, up front or searchable;
+        // a searchable one carries [`searchable_mark`] (UX review #26).
+        ToolGroupState::Deferred => "border-line-2 bg-surface text-fg-2",
         ToolGroupState::Off => "border-line-2 text-muted line-through decoration-warn",
     };
     let style = if cached {
@@ -40,6 +42,37 @@ fn chip_class(state: ToolGroupState, hidden: bool, cached: bool) -> String {
     format!(
         "group-chip hit-area relative inline-flex min-h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-hover {look} {style}"
     )
+}
+
+/// The mark of a deferred group's chip: the agent finds its tools with
+/// `tool_search`.
+fn searchable_mark(state: ToolGroupState) -> Option<impl IntoView + use<>> {
+    (state == ToolGroupState::Deferred).then(|| {
+        view! { <Glyph icon=icondata::LuSearch class="text-[0.625rem] text-accent" /> }
+    })
+}
+
+/// What the chips' looks mean, once above them.
+pub(super) fn chip_legend() -> impl IntoView {
+    view! {
+        <p class=format!("flex flex-wrap items-center gap-x-3 gap-y-1 {NOTE}") data-chip-legend>
+            <span class="inline-flex items-center gap-1.5">
+                <span class=chip_class(ToolGroupState::On, false, false)>"tools"</span>
+                "up front"
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+                <span class=chip_class(ToolGroupState::Deferred, false, false)>
+                    "tools"
+                    {searchable_mark(ToolGroupState::Deferred)}
+                </span>
+                "searchable, found when needed"
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+                <span class=chip_class(ToolGroupState::Off, false, false)>"tools"</span>
+                "off"
+            </span>
+        </p>
+    }
 }
 
 fn kind_glyph(kind: ToolGroupKind) -> impl IntoView {
@@ -259,6 +292,7 @@ pub fn group_chips(workspace: Workspace, attachment: String, open: ChipsOpen) ->
                     >
                         {kind_glyph(group.kind)}
                         {group.name.clone()}
+                        {searchable_mark(group.state)}
                         {layer_dot(group.layer).map(|class| view! { <span class=class></span> })}
                     </button>
                 }
@@ -541,6 +575,7 @@ pub fn card_tools(
                         <span class=class data-tool-group=rule.selector.to_string() data-tool-state=state_word(rule.state)>
                             {kind_glyph(rule.selector.kind())}
                             {rule.selector.name().to_owned()}
+                            {searchable_mark(rule.state)}
                             <span class=dot></span>
                         </span>
                     }
@@ -590,6 +625,7 @@ pub fn card_tools(
                     >
                         {kind_glyph(group.kind)}
                         {group.name.clone()}
+                        {searchable_mark(state)}
                         {choice.map(|(_, from_project)| view! { <span class=choice_dot(set, from_project)></span> })}
                     </button>
                 }

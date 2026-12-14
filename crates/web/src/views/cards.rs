@@ -83,6 +83,8 @@ pub fn NewSessionCards(workspace: Workspace) -> impl IntoView {
     };
     let skills_off = move || super::tool_groups::cards_skills_off(workspace, workspace.new_cards());
     let panel = move || workspace.draft_panel.get();
+    // Advanced stays as this browser left it.
+    let advanced = RwSignal::new(crate::browser::load(ADVANCED_KEY).as_deref() == Some("true"));
     let toggle = move |which: DraftPanel| {
         workspace.draft_panel.update(|open| {
             *open = if *open == Some(which) {
@@ -158,27 +160,77 @@ pub fn NewSessionCards(workspace: Workspace) -> impl IntoView {
                 <p id="start-blocker" class=format!("text-center {NOTE}")>{blocker}</p>
             })}
             <Show when=move || panel() == Some(DraftPanel::Where)>
+                // Folder first (UX review #26): the folder, the recent
+                // ones, or none; the runtimes and their tool groups under
+                // Advanced.
                 <div id="draft-where" class=PANEL>
-                    <p class=NOTE>
-                        "Pick the runtimes this session uses; a coding runtime needs a folder. With only global, the session hands work on files to subagents."
-                    </p>
                     {move || {
                         if workspace.runtimes.with(Option::is_none) {
                             return super::loading("Reading the runtimes…").into_any();
                         }
-                        groups
-                            .get()
-                            .into_iter()
-                            .map(|group| group_view(workspace, group, workspace.new_cards()))
-                            .collect_view()
-                            .into_any()
+                        folder_section(workspace, cards).into_any()
                     }}
-                    <p class="flex items-start gap-2 text-sm" id="draft-places">
-                        <Glyph icon=icondata::LuFolderOpen class="mt-0.5 text-accent" />
-                        <span class="min-w-0 break-words font-mono" data-draft-places>
-                            {move || workspace.places_label().unwrap_or_default()}
-                        </span>
-                    </p>
+                    <div class=format!("flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 {NOTE}")>
+                        {move || folder_machine(workspace, cards).map(|machine| view! {
+                            <span class="inline-flex min-w-0 items-center gap-1.5" data-draft-machine>
+                                <Glyph icon=icondata::LuServer />
+                                "on"
+                                <span class="truncate font-medium text-fg-2">{machine}</span>
+                                "·"
+                                // The machine is the runtime's: Advanced picks
+                                // another.
+                                <button
+                                    type="button"
+                                    class="rounded px-0.5 text-accent hover:underline"
+                                    data-draft-change
+                                    on:click=move |_| {
+                                        advanced.set(true);
+                                        crate::browser::store(ADVANCED_KEY, "true");
+                                    }
+                                >
+                                    "change"
+                                </button>
+                            </span>
+                        })}
+                        <button
+                            type="button"
+                            class="ml-auto inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 text-fg-2 hover:bg-hover hover:text-fg lg:min-h-8"
+                            aria-expanded=move || advanced.get().to_string()
+                            aria-controls="draft-advanced"
+                            data-draft-advanced
+                            on:click=move |_| {
+                                let open = !advanced.get_untracked();
+                                advanced.set(open);
+                                crate::browser::store(ADVANCED_KEY, if open { "true" } else { "false" });
+                            }
+                        >
+                            <span class="inline-flex transition-transform" class:rotate-90=move || advanced.get()>
+                                <Glyph icon=icondata::LuChevronRight class="text-xs" />
+                            </span>
+                            "Advanced: runtimes, tool groups"
+                        </button>
+                    </div>
+                    <Show when=move || advanced.get()>
+                        <div id="draft-advanced" class="flex flex-col gap-3">
+                            <p class=NOTE>
+                                "Pick the runtimes this session uses; a coding runtime needs a folder. With only global, the session hands work on files to subagents."
+                            </p>
+                            {super::tool_groups::chip_legend()}
+                            {move || {
+                                groups
+                                    .get()
+                                    .into_iter()
+                                    .map(|group| group_view(workspace, group, workspace.new_cards()))
+                                    .collect_view()
+                            }}
+                            <p class="flex items-start gap-2 text-sm" id="draft-places">
+                                <Glyph icon=icondata::LuFolderOpen class="mt-0.5 text-accent" />
+                                <span class="min-w-0 break-words font-mono" data-draft-places>
+                                    {move || workspace.places_label().unwrap_or_default()}
+                                </span>
+                            </p>
+                        </div>
+                    </Show>
                 </div>
             </Show>
             <Show when=move || panel() == Some(DraftPanel::Tools)>
@@ -188,6 +240,182 @@ pub fn NewSessionCards(workspace: Workspace) -> impl IntoView {
                 </div>
             </Show>
         </section>
+    }
+}
+
+/// The `localStorage` key of whether "Runs on" shows its Advanced part.
+const ADVANCED_KEY: &str = "cookie.runs_on_advanced";
+
+/// The machine the folder is on, for the panel's footer.
+fn folder_machine(workspace: Workspace, cards: Memo<Vec<Card>>) -> Option<String> {
+    cards.with(|cards| {
+        workspace.selection.with(|selection| {
+            crate::cards::folder_card(cards, selection).map(|card| {
+                card.machine
+                    .as_ref()
+                    .map_or_else(|| card.runtime_id.to_string(), ToString::to_string)
+            })
+        })
+    })
+}
+
+/// The folder the session works in (UX review #26): a field with Browse…,
+/// the recent folders of its runtime, and "No folder".
+fn folder_section(workspace: Workspace, cards: Memo<Vec<Card>>) -> impl IntoView {
+    let set = workspace.new_cards();
+    let card = Memo::new(move |_| {
+        cards.with(|cards| {
+            set.selection
+                .with(|selection| crate::cards::folder_card(cards, selection).cloned())
+        })
+    });
+    let has_folder = Memo::new(move |_| {
+        cards.with(|cards| set.selection.with(|selection| selection.has_folder(cards)))
+    });
+    let current = move || {
+        card.get()
+            .filter(|_| has_folder.get())
+            .and_then(|card| {
+                set.selection
+                    .with(|selection| selection.workspaces(&card).into_iter().next())
+            })
+            .unwrap_or_default()
+    };
+    let choose = move |folder: String| {
+        let Some(card) = card.get_untracked() else {
+            return;
+        };
+        set.selection.update(|selection| {
+            selection.choose_folder(&card, folder);
+        });
+        workspace.draft_error.set(None);
+    };
+    view! {
+        {move || match card.get() {
+            None => view! {
+                <p class=NOTE data-draft-folder-none>
+                    "No runtime here takes a folder: the session has chat and the daemon's tools."
+                </p>
+            }.into_any(),
+            Some(card) => {
+                let runtime = card.runtime_id.clone();
+                let list = format!("folders-{runtime}");
+                let suggestions = workspace.workspace_suggestions(&runtime);
+                let homes = workspace.homes();
+                let home = homes.get(&runtime).map(ToOwned::to_owned);
+                let error = set.errors.with(|errors| {
+                    errors
+                        .get(&(card.key(), 0))
+                        .or_else(|| errors.get(&(card.runtime_id.to_string(), 0)))
+                        .cloned()
+                });
+                let now = crate::clock::now();
+                let recent = suggestions
+                    .iter()
+                    .map(|folder| {
+                        let used = workspace.sessions.with_untracked(|sessions| {
+                            crate::cards::last_used(runtime.as_str(), folder, sessions, home.as_deref())
+                        });
+                        let name = cookie_agent_client_state::badges::folder_name(folder).to_owned();
+                        let parent = folder
+                            .strip_suffix(name.as_str())
+                            .map(|parent| parent.trim_end_matches('/'))
+                            .filter(|parent| !parent.is_empty() && *parent != folder)
+                            .unwrap_or_default()
+                            .to_owned();
+                        let picked = folder.clone();
+                        let chosen = {
+                            let folder = folder.clone();
+                            move || has_folder.get() && current() == folder
+                        };
+                        let chosen_icon = chosen.clone();
+                        view! {
+                            <button
+                                type="button"
+                                class="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-hover active:bg-press aria-pressed:bg-sel lg:min-h-8"
+                                aria-pressed=move || chosen().to_string()
+                                title=folder.clone()
+                                data-recent-folder=folder.clone()
+                                on:click=move |_| choose(picked.clone())
+                            >
+                                <Glyph
+                                    icon=Signal::derive(move || if chosen_icon() { icondata::LuCircleCheck } else { icondata::LuCircle })
+                                    class="shrink-0 text-accent"
+                                />
+                                <span class="shrink-0 font-medium">{name}</span>
+                                <span class="min-w-0 truncate font-mono text-xs text-muted">{parent}</span>
+                                {used.map(|used| view! {
+                                    <span class="ml-auto shrink-0 pl-2 text-xs text-muted tabular-nums">
+                                        {cookie_agent_client_state::format::short_relative_time(now, used)}
+                                    </span>
+                                })}
+                            </button>
+                        }
+                    })
+                    .collect_view();
+                let started = card.clone();
+                view! {
+                    <div class="flex flex-col gap-2" data-draft-folder=card.key()>
+                        <p class="flex flex-wrap items-baseline gap-x-2 text-sm">
+                            <span class="font-semibold">"Folder"</span>
+                            <span class=NOTE>"where the agent reads, edits and runs commands"</span>
+                        </p>
+                        <div class="flex items-center gap-1.5">
+                            <input
+                                type="text"
+                                id="draft-folder"
+                                class=FIELD
+                                list=list.clone()
+                                placeholder="~/project"
+                                autocomplete="off"
+                                spellcheck="false"
+                                aria-label=format!("Folder on {}", card.label())
+                                prop:value=current
+                                on:input=move |event| choose(event_target_value(&event))
+                            />
+                            {super::folder_picker::folder_button(
+                                workspace,
+                                runtime.clone(),
+                                move || {
+                                    Some(current())
+                                        .filter(|typed| !typed.trim().is_empty())
+                                        .or_else(|| workspace.workspace_suggestions(&started.runtime_id).into_iter().next())
+                                        .unwrap_or_default()
+                                },
+                                Callback::new(choose),
+                            )}
+                            <datalist id=list>
+                                {suggestions.iter().map(|suggestion| view! { <option value=suggestion.clone()></option> }).collect_view()}
+                            </datalist>
+                        </div>
+                        {error.map(|error| view! { <p class=super::ERROR data-card-error>{error}</p> })}
+                        <div class="flex flex-col gap-0.5" role="group" aria-label="Recent folders">
+                            {(!suggestions.is_empty()).then(|| view! {
+                                <p class="px-2 pt-1 text-[0.6875rem] font-semibold tracking-wide text-muted uppercase">"Recent"</p>
+                            })}
+                            {recent}
+                            <button
+                                type="button"
+                                class="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-muted hover:bg-hover active:bg-press aria-pressed:bg-sel lg:min-h-8"
+                                aria-pressed=move || (!has_folder.get()).to_string()
+                                data-no-folder
+                                on:click=move |_| {
+                                    cards.with_untracked(|cards| set.selection.update(|selection| selection.drop_folders(cards)));
+                                    workspace.draft_error.set(None);
+                                }
+                            >
+                                <Glyph
+                                    icon=Signal::derive(move || if has_folder.get() { icondata::LuCircle } else { icondata::LuCircleCheck })
+                                    class="shrink-0 text-accent"
+                                />
+                                "No folder · chat and tools only"
+                            </button>
+                        </div>
+                    </div>
+                }
+                .into_any()
+            }
+        }}
     }
 }
 

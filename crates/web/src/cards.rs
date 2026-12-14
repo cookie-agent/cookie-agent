@@ -649,6 +649,69 @@ pub fn suggestions(
     shown
 }
 
+/// The card the "Runs on" panel's folder field fills (UX review #26): the
+/// first selected card that takes a workspace, else the first one not
+/// offline (`local`'s comes first), else any.
+pub fn folder_card<'a>(cards: &'a [Card], selection: &Selection) -> Option<&'a Card> {
+    let takes = || cards.iter().filter(|card| card.takes_workspace);
+    takes()
+        .find(|card| selection.selected(card))
+        .or_else(|| takes().find(|card| card.state != CardState::Offline))
+        .or_else(|| takes().next())
+}
+
+/// When a session last worked in `folder` (as the fields show it) on
+/// `runtime_id`, for the recent folders' list.
+pub fn last_used(
+    runtime_id: &str,
+    folder: &str,
+    sessions: &[SessionMeta],
+    home: Option<&str>,
+) -> Option<jiff::Timestamp> {
+    sessions
+        .iter()
+        .filter(|session| {
+            session.attachments.iter().any(|attachment| {
+                attachment.runtime_id.as_str() == runtime_id
+                    && attachment.workspace.as_deref().is_some_and(|workspace| {
+                        cookie_agent_client_state::paths::display_path(workspace, home) == folder
+                    })
+            })
+        })
+        .map(|session| session.last_activity)
+        .max()
+}
+
+impl Selection {
+    /// Whether a selected card takes a workspace: the session has a folder.
+    pub fn has_folder(&self, cards: &[Card]) -> bool {
+        cards
+            .iter()
+            .any(|card| card.takes_workspace && self.selected(card))
+    }
+
+    /// "No folder": drops every card that takes a workspace and keeps
+    /// `global`, so the session has chat and the daemon's tools.
+    pub fn drop_folders(&mut self, cards: &[Card]) {
+        self.picks.retain(|pick| {
+            !cards
+                .iter()
+                .any(|card| card.takes_workspace && pick.is_of(card))
+        });
+        self.global = true;
+    }
+
+    /// Selects `card` with `folder` as its first workspace; false when an
+    /// offline card cannot be selected.
+    pub fn choose_folder(&mut self, card: &Card, folder: String) -> bool {
+        if !self.selected(card) && !self.toggle(card) {
+            return false;
+        }
+        self.set_workspace(card, 0, folder);
+        true
+    }
+}
+
 /// `recent` with `workspace` first, once, kept to [`RECENT_LIMIT`].
 pub fn remember(recent: &[String], workspace: &str) -> Vec<String> {
     std::iter::once(workspace.to_owned())
@@ -755,6 +818,33 @@ mod tests {
                 workspace: workspace.map(str::to_owned),
             },
         )
+    }
+
+    #[test]
+    fn the_folder_field_fills_the_selected_card_else_the_first_online_one() {
+        let cards = cards(&sample());
+        let key = |selection: &Selection| folder_card(&cards, selection).map(Card::key);
+        let mut selection = Selection::global_only();
+        assert_eq!(key(&selection).as_deref(), Some("local/coding"));
+        assert!(!selection.has_folder(&cards));
+        let gpu = cards
+            .iter()
+            .find(|card| card.runtime_id.as_str() == "gpu" && card.takes_workspace)
+            .unwrap();
+        assert!(selection.choose_folder(gpu, "~/models".to_owned()));
+        assert_eq!(key(&selection), Some(gpu.key()));
+        assert_eq!(selection.workspaces(gpu), ["~/models"]);
+        assert!(selection.has_folder(&cards));
+        // An offline card is not chosen.
+        let labpc = cards
+            .iter()
+            .find(|card| card.state == CardState::Offline && card.takes_workspace)
+            .unwrap();
+        assert!(!selection.choose_folder(labpc, "~/x".to_owned()));
+        // No folder: global alone.
+        selection.global = false;
+        selection.drop_folders(&cards);
+        assert_eq!(selection, Selection::global_only());
     }
 
     #[test]

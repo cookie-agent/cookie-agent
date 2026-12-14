@@ -495,8 +495,13 @@ buttons.
   **Runs on** (the machine and the runtimes selected, such as
   `devbox · global + coding`), the **folder** a coding runtime works in,
   and **Tools & skills** (with how many skills are off). Runs on and the
-  folder open the runtime cards in a panel under the chips; Tools & skills
-  opens the tool figures and the skills. You draft the first message right
+  folder open a panel under the chips that leads with the **Folder**: a
+  field with **Browse…**, the folders recently used on that runtime, and
+  **No folder** (chat and the daemon's tools only). Choosing a folder
+  selects the coding runtime at it. Under **Advanced: runtimes, tool
+  groups** are the runtime cards, with a legend of the tool chips (up
+  front, searchable, off); the browser remembers whether Advanced is open.
+  Tools & skills opens the tool figures and the skills. You draft the first message right
   away: text, files, and the agent, model, preset,
   permission mode, and permission rules, as in any session. There is no
   Start button: **sending the first message creates the session** with the

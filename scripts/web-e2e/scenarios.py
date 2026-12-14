@@ -484,6 +484,10 @@ def show_cards(browser):
     browser.wait("the New session chips", lambda: count(browser, '[data-new-session-chip="where"]') == 1)
     if count(browser, '[data-new-session-chip="where"][aria-expanded="false"]') == 1:
         browser.click('[data-new-session-chip="where"]')
+    # The cards are under Advanced, below the folder (UX review #26).
+    browser.wait("Advanced", lambda: count(browser, "[data-draft-advanced]") == 1)
+    if count(browser, '[data-draft-advanced][aria-expanded="false"]') == 1:
+        browser.click("[data-draft-advanced]")
     # A folded machine group shows no cards: its header is enough.
     browser.wait(
         "the runtime cards",
@@ -4542,6 +4546,16 @@ def runtime_cards(browser):
     assert browser.text("#draft-places [data-draft-places]") == "global only: no workspace"
     browser.shot("new-session-cards")
     print("a new session shows its cards with only global, above the composer")
+    # Folder first (UX review #26): "No folder" is chosen; a folder typed
+    # above selects the coding card at it, and "No folder" drops it again.
+    assert count(browser, "[data-no-folder][aria-pressed=true]") == 1
+    set_text(browser, "#draft-folder", "~/typed")
+    browser.wait("the coding card at the folder", lambda: "local/coding" in selected_cards(browser))
+    assert browser.script("return document.querySelector(arguments[0]).value", field("local/coding")) == "~/typed"
+    assert count(browser, "[data-no-folder][aria-pressed=false]") == 1
+    browser.click("[data-no-folder]")
+    browser.wait("global alone again", lambda: selected_cards(browser) == ["global/global"])
+    print("the folder field selects the coding card at it; No folder drops it")
     groups = browser.script(
         "return [...document.querySelectorAll('#new-session [data-group]')].map((g) => [g.dataset.group, g.dataset.open])"
     )
