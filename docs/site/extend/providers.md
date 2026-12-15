@@ -579,7 +579,7 @@ turns it off for any other model. Encrypted reasoning is replayed only to the
 same wire model ID, so switching models or providers drops the reasoning
 state the new model cannot use and sends the turn as plain history. A
 provider HTTP 400 is not recovered by stripping reasoning and resending; it
-follows the [retry and fallback policy](../engine/model_retry.md).
+follows the [retry and fallback policy](../engine/models.md#model_retry).
 
 ## Generation options
 

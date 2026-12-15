@@ -842,7 +842,7 @@ Only while the model can see a tool that can run in the background.
 
 A tool's output is one stream, or up to 8 named streams such as `stdout`
 and `stderr`. Each stream is shown to the model as a preview bounded by
-[`[tool_output]`](../engine/tool_output.md). A stream that outgrows its
+[`[tool_output]`](../engine/models.md#tool_output). A stream that outgrows its
 preview is kept whole as an artifact (up to its first 128 MiB, then its last
 mebibyte after a marker counting the dropped bytes), and only a truncated
 stream gets a `read_artifact(artifact="<digest>", stream="<stream>",
@@ -853,7 +853,7 @@ The self-paginating `read`, `read_artifact`, `read_subagent_result`, and
 `list_subagents` tools are never truncated: each returns the page it was
 asked for, bounded by its own `offset` and `limit` and the 2 MiB result
 limit, and says where to read next. `delegate_subagent`'s result is bounded
-by [`[subagent_output]`](../engine/subagent_output.md) instead. MCP and
+by [`[subagent_output]`](../engine/models.md#subagent_output) instead. MCP and
 plugin tools are truncated like any other tool.
 
 Artifacts are content-addressed by SHA-256 and shared within a session tree,

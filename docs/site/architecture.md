@@ -289,7 +289,7 @@ required continuation. Native-compaction scopes are a separate contract. See
 session and drive the run loop:
 
 - **Run loop.** Each run walks the agent's model fallback chain. Each model
-  is retried under the frozen [`model_retry`](engine/model_retry.md) policy,
+  is retried under the frozen [`model_retry`](engine/models.md#model_retry) policy,
   every failed attempt emitting `attempt_abandoned`; when its budget is
   exhausted, the loop advances to the next fallback and emits
   `model_fallback`, and the fallback position is sticky. Before each
