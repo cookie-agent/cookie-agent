@@ -36,9 +36,8 @@ refusal names the projects there are. Projects are created from a client
 `project://<name>/overview` with an empty body. Like an agent file's, the
 overview's description is the daemon's: ``Overview of the `<name>` project,
 loaded in full into its sessions``; a write keeps it and says so. Renaming a
-project moves its folder, and deleting it deletes the folder whole. Every
-folder under `projects/` from before projects existed became a project the
-first time the daemon started. See [Projects](../concepts/projects.md).
+project moves its folder, and deleting it deletes the folder whole. See
+[Projects](../concepts/projects.md).
 
 The first time the daemon starts without a memory folder, it creates the four
 layer folders and the categories `profile`, `preferences`, `feedback`, and
@@ -58,9 +57,8 @@ optional list of up to 32 search terms. Names are a lowercase letter or digit
 followed by up to 63 lowercase letters, digits, or `-`; machine folders use
 machine names. A file that breaks these rules, or is larger than 57344
 bytes, is invalid: search and the snapshot skip it. You may edit the files
-with any editor. A session that replaces a whole memory it has not seen as it
-is now, because you changed it since, is refused and told to read it first,
-so your edit is never overwritten.
+with any editor; a session never overwrites your edit with a whole memory it
+has not read (see [No revisions](#how-agents-maintain-memory)).
 
 ### Stamps and size limits
 
@@ -74,14 +72,13 @@ snapshot, in search results, and in reads.
 
 Each kind of memory has its own size limit, the whole file counted:
 `user_max_bytes`, `agent_max_bytes`, `machine_max_bytes`,
-`project_max_bytes`, and `overview_max_bytes` under `[memory]` (16384 bytes
-each by default; see [Memory [memory]](../engine/agents.md#memory)). A write or edit
-by a model, or by you from a client, that would leave a memory over its limit
-is refused, and the model is told to read it with `memory_read` and
-condense it first. The refusal leaves the content out: after a write, the
-model could take it for what the write left. A memory already over its limit, as after you lowered the
-limit, stays valid and is still shown, marked `over its limit`; only changes
-that make it smaller are accepted until it fits.
+`project_max_bytes`, and `overview_max_bytes` under
+[`[memory]`](../engine/agents.md#memory). A write or edit by a model, or by
+you from a client, that would leave a memory over its limit is refused, and
+the model is told to read it with `memory_read` and condense it first. A
+memory already over its limit, as after you lowered the limit, stays valid
+and is still shown, marked `over its limit`; only changes that make it
+smaller are accepted until it fits.
 
 ## Agent memory
 
@@ -253,12 +250,6 @@ the rubric, which says:
 
 The memory tools read and change memories the way the file tools read and
 change files ([Memory tools](../reference/tools.md#memory-tools)).
-`memory_read` returns the memory's metadata, then its body as lines numbered
-from 1, a page at a time: `offset` is the 1-based body line to start at (a
-negative one counts back from the end, so `-20` reads the last 20) and
-`limit` the most lines (2000 by default), and a page that leaves lines out
-ends with the `offset` to read next. `memory_edit` takes `old_string` and
-`new_string`, like `edit`, but matches the body only and has no `replace_all`.
 
 The daemon backs the rubric with a few checks that need no model:
 
@@ -272,8 +263,8 @@ The daemon backs the rubric with a few checks that need no model:
   stored) to create it anyway. A weaker match saves the memory and lists the
   near ones so the agent can merge them. A body identical to an existing one
   in the same place is always refused.
-- **Size limits** (above): a write over the limit is refused and told to
-  read the memory and condense it.
+- **Size limits** ([above](#stamps-and-size-limits)): a write over the
+  limit is refused and told to read the memory and condense it.
 - **No revisions.** The tools carry no revision. `memory_edit` applies when
   its `old_string` occurs exactly once in the current body, so an edit on top of
   someone else's change that does not touch that text still works. The daemon
@@ -335,18 +326,16 @@ memory, and `memory_write` rules let it write. A session rule in
 `/permissions` grants or denies them for one session tree, replacing the
 agent's rule with the same pattern, so `memory: deny` there turns memory off
 for that session without touching the agent document.
+
+A delegated run's snapshot holds only its own agent's file. For each of
+`memory` and `memory_write` its agent document has no key for, it gets
+`agent://${agent_id}` allowed: it sees and maintains its own agent file
+without asking, and reading or writing any other memory (`user://`,
+machine, or project) asks. A document that declares either key gets exactly
+the rules it declares. So only the root agent keeps what it learns about
+you, machines, and projects unless you give a subagent that access.
+
 Rules may name the agent, machine, and project of the run with variables
 such as `${agent_id}`. See
 [Memory permissions](../extend/agents.md#memory-permissions) for the
-variables, the delegated default, and an example agent document.
-
-## Subagents
-
-A delegated run's snapshot holds only its own agent's file, and its
-prompt says so. For each of `memory` and `memory_write` its agent document
-has no key for, it gets `agent://${agent_id}` allowed: it sees
-and maintains its own agent file without asking, and reading or writing any
-other memory (`user://`, machine, or project) asks. A document that declares either key gets exactly the rules it
-declares, `user://` included if it grants it; there is no hard limit behind
-the default. Only the root agent keeps what it learns about you, machines, and
-projects unless you give a subagent that access.
+variables and an example agent document.

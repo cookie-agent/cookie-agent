@@ -8,9 +8,6 @@ create webhooks with `cookie webhook`; agents create them with the webhook
 tools. The daemon keeps them in `webhooks.json` in its data directory. The
 [webhooks spec](../specs/webhooks.md) has the full design.
 
-Webhooks need a daemon of client protocol 1.96 or later; `cookie webhook`
-refuses an older one with a message.
-
 ## A webhook
 
 A webhook has an ID (`wh_` and eight lowercase letters and digits, which

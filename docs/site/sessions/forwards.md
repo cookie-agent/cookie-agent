@@ -19,10 +19,6 @@ page or with `cookie forward`, and the daemon keeps them in `forwards.json`
 in its data directory. The [forwards spec](../specs/forwards.md) has the full
 design.
 
-Forwards need a daemon of client protocol 1.109 or later and runtimes of
-runtime protocol 1.19 or later; a machine whose runtimes are older cannot
-take part.
-
 ## A forward
 
 ```sh

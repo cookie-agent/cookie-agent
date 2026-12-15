@@ -14,12 +14,6 @@ report, or anything else.
 To show an asset to someone outside cookie, give them a
 [share link](sharing.md).
 
-The web client shows images, video, HTML pages, and Markdown documents
-as a gallery of cards (pages and documents open beside the chat), and
-other files as downloads; the TUI lists them with links that open them in the web
-client. The specs have the details: [assets](../specs/assets.md) and
-[attachments](../specs/message-attachments.md).
-
 ## Attachments in a reply
 
 An agent writes a tag where a file should show:
@@ -139,34 +133,14 @@ from, so your `read` rules decide which files can become assets. See
 
 ## In the web client
 
-- **Cards.** Each tag of a reply is a card where it is, tags next to each
-  other one row: its images, video, pages, and documents a gallery of
-  cards laid out by how many there are (an image alone large and whole),
-  the media viewer stepping through its images and video; an HTML page as
-  a live thumbnail, a Markdown document as its first lines; then audio as
-  a player and any other file as a download chip.
-- **The side panel.** A page or document card opens beside the chat, with
-  *Preview* and *Source*, *Full screen*, and *Download*. An HTML page runs
-  there in a sandboxed frame with its scripts and network access, with no
-  access to the page, its storage, or its connection to the daemon. A
-  page may be one file, or a [folder](#folders) whose other files it
-  loads by relative paths.
-- **Handles.** A handle the agent names in its reply is a chip that opens
-  the asset, and every card can copy its handle, to give the asset back
-  to an agent.
-- **The Assets view** in the sidebar lists every project's and every
-  session's assets, newest first. Its filter narrows them to a project (or
-  no project) and to a level: a session's own, or those kept for a
-  project. Chips by kind and a search of titles and file names narrow
-  further. Each row says where the asset lives, a session's own naming
-  its session, and opens to show it, or is renamed, downloaded, or
-  deleted. A card shows a thumbnail the daemon makes, so the view never
-  reads whole files: pictures always, a video's first frame when `ffmpeg`
-  is on the daemon's `PATH`, and a PDF's first page when `pdftoppm`
-  (poppler) is. Anything else shows its kind's icon, and a Markdown
-  document its first lines.
-
-See [the web client](../clients/web.md#assets).
+Each tag of a reply is a card where it is: images, video, HTML pages, and
+Markdown documents as a gallery (a page or document opens beside the chat,
+an HTML page in a sandboxed frame with no access to the page or the
+daemon), audio as a player, and other files as downloads. Every card can
+copy its asset's handle, to give the asset back to an agent. The Assets
+view lists every project's and session's assets, with thumbnails the
+daemon draws ([Thumbnails](media.md#thumbnails)). See
+[the web client](../clients/web.md#assets).
 
 ## In the TUI
 

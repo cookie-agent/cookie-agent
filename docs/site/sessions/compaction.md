@@ -7,10 +7,6 @@ original saved log is preserved. On a Responses provider, provider-native
 compaction runs beside it and the checkpoint also stores the opaque window the
 provider returned.
 
-Active history means the currently assembled context before compaction, including
-any existing summary and the messages after it. It does not reload historical
-events already replaced by earlier checkpoints.
-
 ## Native provider compaction
 
 Every model on a Responses adaptor compacts natively by default: OpenAI
@@ -50,11 +46,6 @@ A window has a 32 MiB cap; `max_summary_bytes` applies only to the summary. A
 window keeps no independent recent-message tail. The next native compaction is
 seeded with the window when the model can use it. Neither native nor internal
 compaction rereads files.
-
-**Older sessions.** Builds before client protocol 1.29.0 stored a window without
-a summary. Such a checkpoint still serves its own model. On any other model the
-engine first summarizes the events it covers from the saved log, once, and
-commits that as a new checkpoint; the request then proceeds on it.
 
 ### In-stream compaction
 
@@ -162,88 +153,56 @@ when they reach it. Usage recorded before the latest checkpoint is ignored, so a
 fresh checkpoint waits for the next reported turn. Messages added since the
 latest turn, such as a new prompt or steering input, are not counted until the
 provider reports them, and they are kept verbatim only when they fit the recent
-history budget (see step 4 below). If a request still exceeds the provider's
+history budget (see step 2 below). If a request still exceeds the provider's
 context length, the engine compacts once regardless of the threshold and
 retries.
 
 ## What happens when it triggers
 
-1. **Native call.** On a model that compacts natively and a provider the
-   record does not mark, the native call starts beside the summary below and
-   compacts the whole active history, without selecting recent messages.
-   Native compaction uses the bound model's context limit minus the effective
-   compaction output allowance; when the history exceeds it, bulky tool outputs
-   are elided in the saved log first (`tool_output_elided`). If that allowance
-   is unknown, the engine reserves 20,000 tokens as conservative
-   summary-output headroom.
-2. **Recent-history selection.** For internal summarization, the engine first
-   selects a contiguous suffix of original messages to keep unchanged. Its
-   effective token target is at most `min(keep_recent_tokens, input_budget / 4)`,
-   using integer division, and is further limited by actual available space in
-   the post-checkpoint request. System and tool context, pinned context, the
-   summary, and the output reserve must still fit. Tool calls and their results
-   are retained as complete groups, never split at the suffix boundary. If the
-   newest indivisible group exceeds the target, no tail is retained; the engine
-   does not exceed the target or substitute an older, noncontiguous group.
-   `keep_recent_tokens = 0` disables the tail.
-3. **Replaced-span trial.** The summarizer receives only the span the checkpoint
-   replaces: the active, unpruned history up to the selected suffix, including
-   any earlier summary. The suffix itself is never sent. The request keeps the
-   session's own system prompt, pinned context, and tool definitions, so it is
-   a cache-friendly prefix of the latest conversation request; the compaction
-   agent's prompt rides along in a trailing instruction message instead of
-   replacing the session system prompt. A tool-call answer is rejected as
-   non-text output and counts as a compaction failure.
-   The provider is authoritative for internal-agent input size; there is no
-   byte-based pre-flight admission gate. The session's calibrated estimator still
-   sizes the retained recent history and the post-checkpoint budget.
-4. **Context-fit retry.** A provider context-length failure permits one pruned
-   retry. Other failures do not trigger pruning. Internal model bindings are
-   tried in order, advancing after provider failures. The retry uses an in-memory
-   copy of the same replaced span and drops the session tool definitions (cache
-   affinity is already lost once tool outputs are rewritten):
-   tool results are retained with `ArtifactStore::retain` and replaced by reference
-   markers with a structured `read_artifact` hint carrying `artifact="<digest>"`.
-   Saved `ArtifactReference` URIs remain unchanged. The session tree can read
-   the retained artifact back with `read_artifact`. Structured tool
-   content is retained as serialized JSON, not flattened into original output;
-   the marker labels this format. All outputs of `read_artifact` calls are replaced
-   with `[artifact read output omitted for compaction]` in the private retry input,
-   including named-stream reads. Detection uses the tool name;
-   ordinary filesystem `read` results follow normal tool-output pruning.
-   This does not emit durable `tool_output_elided` (`ToolOutputElided`) events or
-   change the original saved log or the retained recent messages, even if the
-   retry fails.
-5. **Summary.** The internal `compaction` agent (see
-   [Internal agents](../extend/agents.md#internal-agents)) writes a structured checkpoint
-   with fixed sections (objective, requirements, decisions, work state, files,
-   commands and errors, next step, important context). When the replaced span
-   starts with an earlier internal summary, the prompt asks it to merge that
-   summary into one updated checkpoint instead of starting fresh. An authored
-   `compaction.md` can extend or replace this prompt with
-   [placeholders](../extend/agents.md#internal-agent-prompt-placeholders), and the user's
-   focus text is added to it. It must return summary text only, at most
-   `max_summary_bytes` (256 KiB by default); non-text output is rejected. The
-   built-in compaction document sets no output cap of its own, so it inherits the
-   owner run's `max_output_tokens`, bounded by the model's own output limit; the
-   same inheritance applies to any authored internal-agent document that omits
-   the limit. A nonzero `limits.max_output_tokens` in `compaction.md` overrides
-   the inherited value. The suffix-selection output reserve equals that same
-   effective cap.
-   The built-in compaction document uses a flat 3-minute timeout. An authored
-   `compaction.md` can override `limits.timeout_ms`; the configured value is
-   honored exactly, while zero or omission uses the 30-second internal-agent
-   default.
-6. **Checkpoint commit.** A `context_checkpoint_committed` event records the
-   text summary, the native window beside it when the native call succeeded,
-   source and recent-suffix boundaries, and the budget math, including the
-   effective recent-history token budget. Retained messages come from saved
-   history, not new file reads. Just before it, the checkpoint records the
-   `AGENTS.md` of every coding attachment and the memory snapshot it read as
-   compaction started (their size counts in the budgets), and marks itself
-   `context_fresh`: the context before the conversation is composed afresh, and
-   nothing older is pinned. What cannot be read, a machine that is away, is
-   recorded again as it was.
+1. **Native call.** On a model that compacts natively, and a provider the
+   record does not mark, the native call starts beside the summary and
+   compacts the whole history the model currently sees. When that history
+   is larger than the model's context less the summary's output allowance,
+   bulky tool outputs are elided in the saved log first
+   (`tool_output_elided`).
+2. **Recent messages.** The engine keeps the most recent messages word for
+   word, up to `min(keep_recent_tokens, input_budget / 4)` tokens and what
+   still fits after the checkpoint beside the system prompt, pinned context,
+   summary, and output reserve. A tool call and its result are never split;
+   when the newest such group does not fit, no recent messages are kept.
+   `keep_recent_tokens = 0` keeps none.
+3. **Summary request.** The internal `compaction` agent (see
+   [Internal agents](../extend/agents.md#internal-agents)) receives only what
+   the checkpoint replaces: the history before the recent messages,
+   including any earlier summary. The request keeps the session's own
+   system prompt, pinned context, and tool definitions, so it reads the
+   session's prompt cache; the compaction prompt rides in a trailing
+   message. A tool call instead of text counts as a failure.
+4. **One retry when it is too long.** If the provider refuses the summary
+   request as too long for its context, it is retried once without the tool
+   definitions, with each tool result replaced by a marker naming the
+   `read_artifact` call that reads it back, and the output of earlier
+   `read_artifact` calls left out. Only the request changes: the saved log
+   and the recent messages stay as they were. Other failures try the agent's
+   next model instead.
+5. **Summary.** The agent writes a structured checkpoint with fixed sections
+   (objective, requirements, decisions, work state, files, commands and
+   errors, next step, important context), merging an earlier summary into
+   it. An authored `compaction.md` can extend or replace this prompt with
+   [placeholders](../extend/agents.md#internal-agent-prompt-placeholders),
+   and the user's focus text is added to it. It must return text only, at
+   most `max_summary_bytes`. Its output cap is the run's `max_output_tokens`
+   unless `compaction.md` sets `limits.max_output_tokens`. The built-in
+   prompt's timeout is 3 minutes; an authored `compaction.md` uses its
+   `limits.timeout_ms`, or the 30-second internal-agent default.
+6. **Checkpoint.** A `context_checkpoint_committed` event records the
+   summary, the native window beside it when the native call succeeded,
+   and where the recent messages start. It also records the `AGENTS.md` of
+   every coding attachment and the memory snapshot as they were when
+   compaction started (their size counts in the budgets), so the context
+   before the conversation is composed afresh. Nothing reads files again;
+   what cannot be read, such as a machine that is away, is recorded as it
+   was.
 
 While compaction runs, the transcript shows a compacting row with how long
 it has run; the `context compacted` row takes its place when the checkpoint
@@ -262,16 +221,9 @@ The next request assembles context in this order:
 3. Summary of everything before the retained suffix.
 4. Recent original messages retained unchanged, followed by any new messages.
 
-A checkpoint does not make retained reasoning replayable. If the Responses
-adapter has to omit reasoning because it lacks encrypted replay state,
-Cookie records that warning once in the session, not again on each later
-turn. Other warnings and request errors are unaffected.
-
 A loaded skill is a turn like any other: in the retained suffix it stays where
 it was loaded, and before it the summary covers it. The model loads it again
-when it needs it, and the body shows again. A checkpoint an earlier build wrote
-(without `context_fresh`) pins every skill loaded before it after the memory
-turn, as it did. With retention disabled, or when the newest complete group
+when it needs it, and the body shows again. With retention disabled, or when the newest complete group
 cannot fit, the recent suffix is absent and only the summary remains after the
 turns before the conversation. The summary and the retained
 suffix do not overlap. A request on the window's own model uses the window
@@ -283,11 +235,6 @@ up front, and the model is told afresh what it can still load. The retained
 messages keep calls to the folded tools, and lose the loader calls that
 loaded them, the earlier announcements, and calls to tools the session no
 longer offers; `tool_call` calls stay, since each ran a tool of its own.
-
-## Configuration
-
-See [Context Compaction](../engine/models.md#context_compaction) for settings, defaults,
-trigger forms, and inheritance.
 
 ## Before the cache expires
 
@@ -364,9 +311,7 @@ To stop a manual compaction, press Ctrl-C (or Esc twice) while the session shows
 `compacting`, as you would to cancel a run; `session.compact.cancel` does the
 same over the protocol. A cancelled compaction commits no checkpoint.
 
-`session.compact` returns whether a checkpoint was actually committed. Manual
-compaction follows the same recent-history selection, replaced-span trial, and
-context-fit retry rules.
+Manual compaction follows the same steps as automatic compaction.
 
 ## Troubleshooting
 
@@ -398,3 +343,9 @@ Compaction produces these event payloads:
 
 See the [event reference](../reference/events.md#compaction-checkpoints) for
 checkpoint retention fields.
+
+## Configuration
+
+The trigger, the summary's size, the recent messages kept, and compaction
+before the cache expires are set in
+[`[context_compaction]`](../engine/models.md#context_compaction).

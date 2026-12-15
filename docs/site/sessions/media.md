@@ -96,17 +96,8 @@ naming `transfer` when the session offers it.
 
 ## In the terminal UI
 
-`/attach` asks for a file's path and attaches the file to the next message,
-and pasting the path of one existing file (what a terminal pastes when a file
-is dropped on it) offers to attach it, once a model is selected. The TUI
-checks the file's kind, size, and an image's pixels against the model's
-limits before it uploads, and says why when the model does not take it;
-media still goes up with its own type, unrecognized content as a file, and
-only a file over the daemon's 25 MiB limit is refused. It does not
-downscale.
-Attachments show on the composer's border as `📎 name · type · size`, with
-` · linked` or ` · can't read` as `attachment.delivery` answers, and
-Backspace at the start of the draft removes the newest. See
+`/attach`, or pasting a file's path, attaches a file to the next message;
+the TUI checks it against the model's limits before it uploads. See
 [Terminal UI](../clients/tui.md#attachments).
 
 ## When the model changes
@@ -132,10 +123,12 @@ place of every file.
 ## Thumbnails
 
 The web page shows a picture over 1 MiB, a video, or a PDF in the
-transcript by a thumbnail the daemon draws (`artifact.thumbnail`, as
-[asset thumbnails](assets.md) are drawn), and reads the file itself only
-when it is opened or downloaded. The daemon keeps each thumbnail beside the
-session tree's files and deletes it with the file or the session.
+transcript, and every asset in the Assets view, by a thumbnail the daemon
+draws, and reads the file itself only when it is opened or downloaded. The
+daemon draws pictures always, a video's first frame when `ffmpeg` is on its
+`PATH`, and a PDF's first page when `pdftoppm` (poppler) is; anything else
+shows its kind's icon. It keeps each thumbnail beside the session tree's
+files and deletes it with the file or the session.
 
 ## How long a file is kept
 

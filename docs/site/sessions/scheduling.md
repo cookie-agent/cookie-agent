@@ -8,9 +8,6 @@ jobs in `crons.json` in its data directory, fires them while it runs, and
 records what each fire did. The [cron spec](../specs/cron.md) has the full
 design.
 
-Jobs need a daemon of client protocol 1.15 or later. The clients hide their
-cron views from an older one, and `cookie cron` refuses it with a message.
-
 ## A job
 
 A job has an ID (`cron_` and eight lowercase letters and digits, which the
@@ -129,7 +126,7 @@ Each run session:
 - is titled `<name or the prompt's start> · <local time of the fire>`, which
   you can rename as usual;
 - appears in the session list with a clock mark, and records the job and the
-  fire that started it (`SessionMeta::cron`). It is an ordinary session
+  fire that started it. It is an ordinary session
   otherwise, and stays when the job is deleted.
 
 Because the creator adds the template's rules, a job can do more than the

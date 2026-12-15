@@ -115,9 +115,8 @@ A root session's badges in the session lists count its own attachments
 followed by the ones its subagents were given, each runtime, capability,
 and workspace once, by the usual badge rules: one machine shows its badge and
 workspaces, several machines show their badges. The daemon records them on
-the root as each child is created
-(`SessionMeta.delegated_attachments`), so the list needs no extra reads, and
-they only grow: a child that finishes, or a detach on the root, leaves them.
+the root as each child is created, and they only grow: a child that
+finishes, or a detach on the root, leaves them.
 A subagent's own row shows its own attachments. The TUI's session picker
 shows the same places for a root with no workspace of its own.
 

@@ -1,20 +1,12 @@
 # Usage and Cost
 
-Cookie agent records normalized provider usage after every committed model
-turn and completed internal-agent model request. Records include inclusive input
-and output token totals and cache read or write counts when the provider reports
-them. Anthropic cache creation maps to cache writes and cache reads map directly;
-OpenAI `cached_tokens` maps to cache reads. GPT-5.6+ can additionally report
-`cache_write_tokens`, which maps to cache writes when supplied by the provider
-adapter. Cohere `cached_tokens` similarly records server-side automatic cache
-reads. Providers that omit a field leave it unknown rather than estimating it.
-
-The event log is the source of truth. Session rollups and their per-model rows
-are rebuilt from the session's log when it is loaded and obey revert/fork
-visibility. Session-tree rollups combine the selected session with all of its
-delegated descendants, including descendants that have been evicted from memory.
-The session Usage panel and `session.usage` read one session or session tree.
-For new activity across sessions, use the separate [Workspace dashboard](#workspace-dashboard).
+Cookie agent records the usage the provider reports after every model
+request, internal agents' included: input and output tokens, and cache reads
+and writes when the provider reports them. A count the provider leaves out
+stays unknown rather than estimated. A session's totals come from its log,
+so they follow reverts and forks; a session tree's totals add every
+subagent under it. For activity across sessions, use the
+[Workspace dashboard](#workspace-dashboard).
 
 Open `/usage` in the TUI to compare the selected session with its session-tree
 totals; the web client's **Usage** sheet shows both too. Programmatic clients
@@ -27,12 +19,8 @@ request reported cache reads or there was no input; an explicitly reported zero
 remains a 0% hit rate. The web sheet gives the token counts behind the rate
 under it.
 
-Each TUI section shows formatted totals and a per-model table. Models are
-sorted by descending estimated cost, with unpriced models last, then by input
-tokens and model name. Token counts use thousands separators, cache hit rates
-use one decimal place, and costs use two decimal places at or above one cent
-and four below it. Use the arrow keys, Page Up, Page Down, or the mouse wheel
-when the panel content exceeds its viewport.
+Each section shows totals and a per-model table (see the
+[TUI's usage dashboard](../clients/tui.md#usage-dashboard)).
 
 When a request is priced, the assistant block's closing footer includes its
 estimated cost after generation speed and context usage. The bottom bar shows
@@ -81,8 +69,7 @@ Open **Workspace → Usage** in the web client connected to a persistent
 by executing agent, resolved model, or provider. Select the last 7 or 30 UTC
 days and filter by project or provider. ACP activity appears under the
 reporting agent’s name (for example, **codex (ACP)**), not a guessed upstream
-provider. Open a breakdown row for attribution and token details. The session
-Usage panel is unchanged.
+provider. Open a breakdown row for attribution and token details.
 
 A **Priced subtotal** includes only known prices; unpriced work is not free.
 Token totals include reported counts regardless of pricing. Cache hit rate
@@ -93,5 +80,5 @@ as metered usage. Estimates are not provider bills.
 
 Collection starts with new work, not with a scan of old session logs. A
 restart loads the last snapshot if enabled, so a crash can lose work since
-that checkpoint. See [Usage snapshots](../engine/sessions.md#usage)
-for the default one-minute interval and memory-only mode.
+that checkpoint. See [`[usage]`](../engine/sessions.md#usage) for how often
+it is saved, and memory-only mode.
