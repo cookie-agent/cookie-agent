@@ -236,8 +236,11 @@ async fn a_delegation_and_a_compaction_read_only_their_own_run() {
     );
     let before = log_of(engine, session).physical_tip_seq();
     quiet_turn(engine, session, "delegate", &call).await;
+    // The report is accepted and then read by a run of its own, which may not
+    // have started when the acceptance is logged: wait for the run that read
+    // it, since a compaction is refused while one runs.
     logged(engine, session, |payload| {
-        matches!(payload, EventPayload::ProducerMessageAccepted { .. })
+        matches!(payload, EventPayload::ProducerMessageConsumed { .. })
     })
     .await;
     wait_for_session_not_running(engine, session).await;
