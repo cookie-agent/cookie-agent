@@ -334,6 +334,7 @@ impl App {
             self.refresh_tree_background();
         }
         let session = self.merge_session_meta(session);
+        self.ux.sidebar_trees.upsert(&session);
         let in_tree = self.tree.as_mut().is_some_and(|tree| {
             if let Some(node) = find_node_mut(tree, session.session_id) {
                 node.session = session.clone();
@@ -761,6 +762,7 @@ impl App {
             RpcUpdate::SessionArchivedRefused(session_id) => {
                 self.note_session_archived_refusal(session_id);
             }
+            RpcUpdate::SidebarTree { root, tree } => self.finish_sidebar_tree(root, tree),
             RpcUpdate::SessionShared(result) => {
                 self.finish_session_share(*result);
             }

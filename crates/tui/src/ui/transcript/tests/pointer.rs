@@ -84,6 +84,9 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::WaitingBadge => "waiting badge",
         PointerTarget::SidebarSession(_) => "sidebar session",
         PointerTarget::Unarchive => "unarchive",
+        PointerTarget::SidebarChip(..) => "sidebar chip",
+        PointerTarget::SidebarChevron(_) => "sidebar chevron",
+        PointerTarget::SidebarSubagent(_) => "sidebar subagent",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -623,11 +626,39 @@ async fn every_clickable_element_hovers_visibly() {
     app.sessions.push(meta);
     seen.extend(sweep(&mut app, "waiting badge"));
 
-    // A wide screen: the session sidebar's rows.
+    // A wide screen: the session sidebar's rows, a root's chips line, and
+    // expanded, its active subagents.
     SCREEN_WIDTH.with(|width| width.set(crate::ui::app::sidebar::SIDEBAR_MIN_WIDTH));
     seen.extend(sweep(&mut app, "session sidebar"));
+    let busy = cookie_agent_protocol::SessionId::new_v7();
+    let mut busy_meta = titled_meta(busy, "busy elsewhere", 1);
+    busy_meta.subagents = 2;
+    busy_meta.running_subagents = 1;
+    busy_meta.waiting_on = vec![cookie_agent_protocol::WaitingOn::Subagent];
+    let mut asking = delegated_meta(cookie_agent_protocol::SessionId::new_v7(), busy, "reviewer");
+    asking.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+    let mut working = delegated_meta(cookie_agent_protocol::SessionId::new_v7(), busy, "worker");
+    working.status = cookie_agent_protocol::SessionStatus::Running;
+    app.ux.sidebar_trees.install(
+        &busy_meta,
+        SessionTree {
+            session: busy_meta.clone(),
+            children: [asking, working]
+                .into_iter()
+                .map(|session| SessionTree {
+                    session,
+                    children: Vec::new(),
+                })
+                .collect(),
+        },
+    );
+    app.sessions.push(busy_meta);
+    seen.extend(sweep(&mut app, "sidebar chips"));
+    app.ux.sidebar_trees.expanded.insert(busy);
+    seen.extend(sweep(&mut app, "sidebar expanded root"));
     SCREEN_WIDTH.with(|width| width.set(WIDTH));
-    app.sessions.retain(|session| session.session_id != waiting);
+    app.sessions
+        .retain(|session| session.session_id != waiting && session.session_id != busy);
 
     // The `/config` panel's action row: Reload from disk and Restart
     // daemon.
@@ -811,6 +842,9 @@ async fn every_clickable_element_hovers_visibly() {
         "restart banner",
         "held resume",
         "unarchive",
+        "sidebar chip",
+        "sidebar chevron",
+        "sidebar subagent",
         "config action",
         "picker input",
         "picker row",

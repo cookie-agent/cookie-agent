@@ -656,6 +656,11 @@ pub(super) enum PointerTarget {
     SidebarSession(SessionId),
     /// The Archived page's *Unarchive*.
     Unarchive,
+    /// A chip on a root's sidebar chips line, the chevron that leads it,
+    /// and an expanded root's subagent row.
+    SidebarChip(SessionId, sidebar::SidebarChip),
+    SidebarChevron(SessionId),
+    SidebarSubagent(SessionId),
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),
@@ -1507,6 +1512,12 @@ pub(in crate::ui) enum RpcUpdate {
     },
     /// The daemon refused to open a session because it is archived.
     SessionArchivedRefused(SessionId),
+    /// A root's subagent tree for its sidebar chips; `None` when the read
+    /// failed.
+    SidebarTree {
+        root: SessionId,
+        tree: Option<Box<SessionTree>>,
+    },
     /// A `share.create` of a conversation share ended.
     SessionShared(Box<Result<cookie_agent_protocol::ShareCreateResult, ClientError>>),
     Tree {

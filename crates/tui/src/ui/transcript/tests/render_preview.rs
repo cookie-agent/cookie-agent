@@ -174,7 +174,8 @@ async fn render_preview() {
     // `PREVIEW_ARCHIVE` shows archiving: `page` (the session's Archived
     // page), `picker` or `picker-archived` (`/sessions`, with the Archived
     // filter on for the latter), `agents` or `agents-open` (the Agents
-    // panel's groups, folded or open).
+    // panel's groups, folded or open), `chips` or `chips-open` (the
+    // sidebar's chips under a root with active subagents, and expanded).
     if let Ok(scenario) = std::env::var("PREVIEW_ARCHIVE") {
         preview_archive(&mut app, session, &scenario).await;
     }
@@ -493,6 +494,65 @@ async fn preview_archive(
                 .await;
             if scenario == "agents-open" {
                 app.archive.open_groups.insert(session);
+            }
+        }
+        "chips" | "chips-open" => {
+            // The second root: one subagent waits, four run, of 23.
+            let busy = app.sessions[1].clone();
+            let busy = SessionMeta {
+                subagents: 23,
+                running_subagents: 4,
+                waiting_on: vec![cookie_agent_protocol::WaitingOn::Subagent],
+                ..busy
+            };
+            app.sessions[1] = busy.clone();
+            let sub = |agent: &str, title: &str, status: SessionStatus| SessionMeta {
+                title: titled_meta(busy.session_id, title, 1).title,
+                status,
+                ..delegated_meta(SessionId::new_v7(), busy.session_id, agent)
+            };
+            let mut asking = sub("reviewer", "Review the store diff", SessionStatus::Idle);
+            asking.needs_you = vec![NeedsYou::Approval];
+            let porter = sub("worker", "Port the index", SessionStatus::Running);
+            let mut callers = sub("explore", "Find the index callers", SessionStatus::Running);
+            if let cookie_agent_protocol::SessionOrigin::Delegated {
+                parent_session_id,
+                depth,
+                ..
+            } = &mut callers.origin
+            {
+                *parent_session_id = porter.session_id;
+                *depth = 2;
+            }
+            let mut children = vec![
+                leaf(asking),
+                SessionTree {
+                    session: porter,
+                    children: vec![leaf(callers)],
+                },
+                leaf(sub("worker", "Split the writer", SessionStatus::Running)),
+                leaf(sub(
+                    "worker",
+                    "Benchmark compaction",
+                    SessionStatus::Running,
+                )),
+            ];
+            for index in 0..18 {
+                children.push(leaf(sub(
+                    "explore",
+                    &format!("Survey {index}"),
+                    SessionStatus::Completed,
+                )));
+            }
+            app.ux.sidebar_trees.install(
+                &busy,
+                SessionTree {
+                    session: busy.clone(),
+                    children,
+                },
+            );
+            if scenario == "chips-open" {
+                app.ux.sidebar_trees.expanded.insert(busy.session_id);
             }
         }
         other => panic!("PREVIEW_ARCHIVE {other} is not a scenario"),

@@ -34,6 +34,8 @@ pub(in crate::ui) struct UxState {
     pub(in crate::ui) sidebar_order: Vec<SessionId>,
     /// The find bar, while Ctrl+F has it open.
     pub(in crate::ui) find: Option<Box<super::find::FindState>>,
+    /// The sidebar's subagent trees and expanded roots.
+    pub(in crate::ui) sidebar_trees: super::sidebar::SidebarTrees,
 }
 
 /// Per-frame targets of the UX review's additions.
@@ -55,6 +57,11 @@ pub(in crate::ui) struct UxHits {
     /// rows, which the wheel scrolls.
     pub(in crate::ui) archived_unarchive: Option<Rect>,
     pub(in crate::ui) archived_result: Option<Rect>,
+    /// The sidebar's chips by root, the chevrons before them, and an
+    /// expanded root's subagent rows (root, subagent).
+    pub(in crate::ui) sidebar_chips: Vec<(Rect, SessionId, super::sidebar::SidebarChip)>,
+    pub(in crate::ui) sidebar_chevrons: Vec<(Rect, SessionId)>,
+    pub(in crate::ui) sidebar_subagents: Vec<(Rect, SessionId, SessionId)>,
 }
 
 /// How many recently used commands an empty palette search lists first.

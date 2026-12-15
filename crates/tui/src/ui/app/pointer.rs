@@ -58,6 +58,25 @@ impl App {
         if hits.ux.waiting_badge.is_some_and(over) {
             return Some(PointerTarget::WaitingBadge);
         }
+        if let Some((_, root, chip)) = hits.ux.sidebar_chips.iter().find(|(rect, ..)| over(*rect)) {
+            return Some(PointerTarget::SidebarChip(*root, *chip));
+        }
+        if let Some((_, root)) = hits
+            .ux
+            .sidebar_chevrons
+            .iter()
+            .find(|(rect, _)| over(*rect))
+        {
+            return Some(PointerTarget::SidebarChevron(*root));
+        }
+        if let Some((_, _, session)) = hits
+            .ux
+            .sidebar_subagents
+            .iter()
+            .find(|(rect, ..)| over(*rect))
+        {
+            return Some(PointerTarget::SidebarSubagent(*session));
+        }
         if let Some((_, session_id)) = hits.ux.sidebar_rows.iter().find(|(rect, _)| over(*rect)) {
             return Some(PointerTarget::SidebarSession(*session_id));
         }
@@ -636,6 +655,20 @@ impl App {
             PointerTarget::ReconnectRetry => self.retry_reconnect_now(),
             PointerTarget::WaitingBadge => self.open_first_waiting(),
             PointerTarget::SidebarSession(session_id) => self.open_session(session_id),
+            PointerTarget::SidebarChip(root, chip) => self.activate_sidebar_chip(root, chip),
+            PointerTarget::SidebarChevron(root) => self.toggle_sidebar_root(root),
+            PointerTarget::SidebarSubagent(session) => {
+                if let Some((_, root, _)) = self
+                    .hit_map
+                    .ux
+                    .sidebar_subagents
+                    .iter()
+                    .find(|(_, _, candidate)| *candidate == session)
+                    .copied()
+                {
+                    self.open_sidebar_subagent(root, session);
+                }
+            }
             PointerTarget::HeldResume => self.resume_held(),
             PointerTarget::Unarchive => self.unarchive_viewed(),
             PointerTarget::ConfigAction(action) => self.activate_config_action(action),
@@ -1203,6 +1236,33 @@ impl App {
                 fill_style,
             ),
             PointerTarget::HeldResume => (one(hits.held_resume), fill_style),
+            PointerTarget::SidebarChip(root, chip) => (
+                hits.ux
+                    .sidebar_chips
+                    .iter()
+                    .filter(|(_, id, kind)| *id == root && *kind == chip)
+                    .map(|(rect, ..)| *rect)
+                    .collect(),
+                fill_style,
+            ),
+            PointerTarget::SidebarChevron(root) => (
+                hits.ux
+                    .sidebar_chevrons
+                    .iter()
+                    .filter(|(_, id)| *id == root)
+                    .map(|(rect, _)| *rect)
+                    .collect(),
+                fill_style,
+            ),
+            PointerTarget::SidebarSubagent(session) => (
+                hits.ux
+                    .sidebar_subagents
+                    .iter()
+                    .filter(|(_, _, id)| *id == session)
+                    .map(|(rect, ..)| *rect)
+                    .collect(),
+                fill_style,
+            ),
             PointerTarget::Unarchive => (one(hits.ux.archived_unarchive), fill_style),
             PointerTarget::ConfigAction(action) => (
                 one(hits
