@@ -415,6 +415,13 @@ pub struct SessionMeta {
     /// older daemon.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// When the session was archived: packed away with everything it
+    /// delegated (`docs/site/specs/large-sessions.md` section 3, client
+    /// protocol 4.5.0). An archived session's events cannot be read until
+    /// it is unarchived; clients show its Archived page instead. Absent for
+    /// a session that is not archived, and from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<Timestamp>,
     /// The compaction the daemon plans before the session's prompt cache
     /// expires, while one is planned or running
     /// (`docs/site/specs/cache-aware-idle.md` section 4.5, client protocol
@@ -520,6 +527,8 @@ impl<'de> Deserialize<'de> for SessionMeta {
             #[serde(default)]
             pinned: bool,
             #[serde(default)]
+            archived_at: Option<Timestamp>,
+            #[serde(default)]
             cache_compaction: Option<PlannedCacheCompaction>,
             #[serde(default)]
             needs_you: Vec<NeedsYou>,
@@ -561,6 +570,7 @@ impl<'de> Deserialize<'de> for SessionMeta {
             held: w.held,
             unread: w.unread,
             pinned: w.pinned,
+            archived_at: w.archived_at,
             cache_compaction: w.cache_compaction,
             needs_you: w.needs_you,
             subagents: w.subagents,

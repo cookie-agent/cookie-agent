@@ -43,6 +43,7 @@ fn listed_out_of_window(engine: &Engine) -> Vec<SessionId> {
     let (sessions, _) = engine.list_sessions_in(crate::session::ListWindow {
         active_since: Some(next_month),
         before: None,
+        archived: false,
     });
     let mut listed = sessions
         .iter()

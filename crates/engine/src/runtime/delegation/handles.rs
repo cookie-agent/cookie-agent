@@ -313,6 +313,7 @@ mod tests {
     fn meta(id: SessionId, short_id: Option<&str>) -> SessionMeta {
         SessionMeta {
             cache_compaction: None,
+            archived_at: None,
             needs_you: Vec::new(),
             subagents: 0,
             running_subagents: 0,

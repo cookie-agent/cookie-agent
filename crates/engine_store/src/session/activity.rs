@@ -400,6 +400,9 @@ pub struct ListWindow {
     /// previous answer. Without `active_since`, the answer reaches back to
     /// the start of the newest month that has older entries.
     pub before: Option<Timestamp>,
+    /// List the archived roots instead of the others
+    /// (`docs/site/specs/large-sessions.md` section 3.2).
+    pub archived: bool,
 }
 
 /// One window of a listing, before the pinned roots join it.
@@ -452,8 +455,10 @@ impl SessionStore {
             .map(|session| (session.meta.session_id, session.meta.clone()))
             .collect::<HashMap<_, _>>();
         let mut page = match (window.active_since, window.before) {
-            (None, None) => self.window_page(&months, &resident, None, None),
-            (Some(since), before) => self.window_page(&months, &resident, Some(since), before),
+            (None, None) => self.window_page(&months, &resident, None, None, window.archived),
+            (Some(since), before) => {
+                self.window_page(&months, &resident, Some(since), before, window.archived)
+            }
             // A page of older sessions reaches back to the start of the
             // newest month that holds any, passing over months that hold
             // none.
@@ -461,20 +466,30 @@ impl SessionStore {
                 let Some(month) = months.iter().find(|month| month.start() < before) else {
                     break Page::default();
                 };
-                let page = self.window_page(&months, &resident, Some(month.start()), Some(before));
+                let page = self.window_page(
+                    &months,
+                    &resident,
+                    Some(month.start()),
+                    Some(before),
+                    window.archived,
+                );
                 match page.older {
                     Some(older) if page.listed.is_empty() => before = older,
                     _ => break page,
                 }
             },
         };
-        let pinned = self
-            .unread
-            .ids()
-            .into_iter()
-            .chain(self.pinned.ids())
-            .chain(busy.iter().copied())
-            .collect::<HashSet<_>>();
+        // The archived list holds archived roots only, by their age.
+        let pinned = if window.archived {
+            HashSet::new()
+        } else {
+            self.unread
+                .ids()
+                .into_iter()
+                .chain(self.pinned.ids())
+                .chain(busy.iter().copied())
+                .collect::<HashSet<_>>()
+        };
         for id in pinned {
             if page.listed.contains_key(&id) {
                 continue;
@@ -485,7 +500,7 @@ impl SessionStore {
                 (None, Some(Entry::Deleted)) => None,
                 (None, None) => self.pinned_root_meta(id),
             };
-            if let Some(meta) = meta {
+            if let Some(meta) = meta.filter(|meta| meta.archived_at.is_none()) {
                 page.listed.insert(id, meta);
             }
         }
@@ -511,6 +526,7 @@ impl SessionStore {
         resident: &HashMap<SessionId, SessionMeta>,
         low: Option<Timestamp>,
         high: Option<Timestamp>,
+        archived: bool,
     ) -> Page {
         let floor = low.map(Month::of);
         let mut seen = HashMap::<SessionId, Entry>::new();
@@ -523,7 +539,8 @@ impl SessionStore {
             }
         }
         let in_window = |meta: &SessionMeta| {
-            low.is_none_or(|low| meta.last_activity >= low)
+            meta.archived_at.is_some() == archived
+                && low.is_none_or(|low| meta.last_activity >= low)
                 && high.is_none_or(|high| meta.last_activity < high)
         };
         let mut listed = HashMap::<SessionId, SessionMeta>::new();
@@ -602,6 +619,7 @@ impl SessionStore {
                 })
                 .filter(|meta| {
                     matches!(meta.origin, SessionOrigin::Root)
+                        && meta.archived_at.is_none()
                         && meta.last_activity >= since
                         && (meta.status == SessionStatus::Running
                             || matches!(

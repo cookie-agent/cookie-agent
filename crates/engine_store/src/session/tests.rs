@@ -5388,6 +5388,7 @@ fn a_history_page_reads_only_the_session_log() {
     assert!(last.is_none(), "the page reaching the tip is the final one");
 }
 
+mod archive;
 mod artifact_ownership;
 mod child_recovery;
 mod layout;

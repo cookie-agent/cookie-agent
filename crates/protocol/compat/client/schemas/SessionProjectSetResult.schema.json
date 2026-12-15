@@ -610,6 +610,14 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "type": "string"
         },
+        "archived_at": {
+          "description": "When the session was archived: packed away with everything it\ndelegated (`docs/site/specs/large-sessions.md` section 3, client\nprotocol 4.5.0). An archived session's events cannot be read until\nit is unarchived; clients show its Archived page instead. Absent for\na session that is not archived, and from an older daemon.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "attachments": {
           "description": "The session's runtime attachments now, in attach order: the fold of\nits `runtime_attached` and `runtime_detached` events (client protocol\n1.7.0). Empty from an older daemon, and for a session whose\nmetadata an older build wrote and that has recorded nothing since.",
           "items": {

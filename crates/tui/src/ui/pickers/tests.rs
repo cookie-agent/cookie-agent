@@ -61,6 +61,7 @@ where
 fn session_meta(session_id: SessionId) -> SessionMeta {
     SessionMeta {
         cache_compaction: None,
+        archived_at: None,
         needs_you: Vec::new(),
         subagents: 0,
         running_subagents: 0,

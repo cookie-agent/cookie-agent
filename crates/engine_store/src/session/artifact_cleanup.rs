@@ -348,11 +348,16 @@ impl SessionStore {
         } else if !owners.is_current(dir)? {
             return Err(SessionError::TreeContended(root));
         }
+        // Archived subagents' blobs stay in the tree's store while they are
+        // packed (`docs/site/specs/large-sessions.md` section 3.1).
+        let archived = self.archived_blobs(root);
         let late = crate::events::artifact_refs::resolve_late_manifests(dir, |digest| {
-            owners.contains(digest)
+            owners.contains(digest) || archived.contains(digest)
         })
         .map_err(at(dir))?;
-        let result = consume(&|digest| owners.contains(digest) || late.contains(digest));
+        let result = consume(&|digest| {
+            owners.contains(digest) || late.contains(digest) || archived.contains(digest)
+        });
         self.artifact_cleanup
             .lock()
             .unwrap_or_else(|err| err.into_inner())

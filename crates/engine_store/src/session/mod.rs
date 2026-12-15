@@ -1,6 +1,7 @@
 //! Session directories, projections, and rebuildable metadata caches.
 
 mod activity;
+mod archive;
 pub(crate) mod artifact_cleanup;
 mod cache;
 mod child_recovery;
@@ -23,6 +24,7 @@ mod view;
 
 pub use crate::events::state_file::STATE_FILE;
 pub use activity::{ListWindow, RootList};
+pub use archive::{ARCHIVE_INDEX_SUFFIX, ARCHIVE_SUFFIX, ArchiveIndex, ArchivedAt, ArchivedMember};
 pub use cache::meta_path;
 #[cfg(windows)]
 pub use cache::replace_windows_path_with_retry;
@@ -190,6 +192,10 @@ pub enum SessionError {
     },
     #[error("session {0} not found")]
     Missing(SessionId),
+    /// The session is archived (`docs/site/specs/large-sessions.md` section
+    /// 3): its events cannot be read or written until it is unarchived.
+    #[error("session {0} is archived; unarchive it first")]
+    Archived(SessionId),
     #[error("session {0} is owned by another cookie process")]
     SessionLocked(SessionId),
     #[error("session store is closed")]
@@ -561,6 +567,12 @@ pub struct SessionStore {
     pinned: marks::MarkedSessions,
     /// Logs parsed for readers that do not own them, see [`Self::snapshot_events`].
     read_only_logs: Mutex<ReadOnlyLogs>,
+    /// The archives of each root's subagents this store has read
+    /// (`archive.rs`), by root.
+    archives: Mutex<HashMap<SessionId, Arc<archive::ChildArchives>>>,
+    /// Every archived root's sessions, by the root, read when a lookup
+    /// first needs it.
+    root_archive_members: Mutex<Option<HashMap<SessionId, SessionId>>>,
     /// Where the view cache this process last wrote for each session starts
     /// (`view.json`).
     views: Mutex<HashMap<SessionId, view::ViewStart>>,
@@ -1149,6 +1161,8 @@ impl SessionStore {
             unread: marks::MarkedSessions::open(data_root, marks::UNREAD_FILE, "unread sessions"),
             pinned: marks::MarkedSessions::open(data_root, marks::PINNED_FILE, "pinned sessions"),
             read_only_logs: Mutex::new(ReadOnlyLogs::default()),
+            archives: Mutex::new(HashMap::new()),
+            root_archive_members: Mutex::new(None),
             views: Mutex::new(HashMap::new()),
             reviewers: reviewer::ReviewerLogs::default(),
             closed: AtomicBool::new(false),
@@ -1394,7 +1408,16 @@ impl SessionStore {
     /// Unknown children are located on disk first, so the answer is
     /// disk-accurate — it decides which `owner.lock` guards the session.
     pub fn root_of(&self, id: SessionId) -> Result<SessionId, SessionError> {
-        self.resolve_dir(id)?;
+        match self.resolve_dir(id) {
+            Ok(_) => {}
+            Err(SessionError::Archived(_)) => {
+                return self
+                    .archived_location(id)
+                    .map(|at| at.root)
+                    .ok_or(SessionError::Missing(id));
+            }
+            Err(error) => return Err(error),
+        }
         Ok(self
             .cached_location(id)
             .and_then(SessionLocation::root_of)
@@ -1427,12 +1450,28 @@ impl SessionStore {
         }
         let root_dir = self.root_path(id);
         if root_dir.is_dir() {
+            // An archive that committed while its folder stayed (a crash, or
+            // a folder in use) is archived: the folder goes now.
+            if self.is_archived_root(id)
+                && let Some(month_dir) = root_dir.parent()
+            {
+                archive::recover_dir(month_dir);
+                return Err(SessionError::Archived(id));
+            }
             self.record_location(id, SessionLocation::Root);
             return Ok(root_dir);
         }
         if let Some(root) = self.locate_child(id) {
+            // A folder an archive committed for is gone once the tree's
+            // archives are looked at.
+            if self.archived_in(root, id).is_some() {
+                return Err(SessionError::Archived(id));
+            }
             self.record_location(id, SessionLocation::Child { root });
             return Ok(self.path_for(SessionLocation::Child { root }, id));
+        }
+        if self.archived_location(id).is_some() {
+            return Err(SessionError::Archived(id));
         }
         Err(SessionError::Missing(id))
     }
@@ -4059,6 +4098,12 @@ impl SessionStore {
                 summaries.push(summary);
             }
         }
+        // Archived subagents count from the tree index.
+        summaries.extend(
+            self.archived_members(root)
+                .into_iter()
+                .map(|member| member.summary),
+        );
         Ok(summaries)
     }
 
@@ -4476,7 +4521,13 @@ impl SessionStore {
     /// blobs. Read each time it is asked; entries that vanish during the
     /// walk, and symbolic links, count for nothing.
     pub fn storage_bytes(&self, id: SessionId) -> Result<u64, SessionError> {
-        let dir = self.resolve_dir(id)?;
+        let dir = match self.resolve_dir(id) {
+            Ok(dir) => dir,
+            Err(SessionError::Archived(_)) => {
+                return Ok(self.archived_storage_bytes(id).unwrap_or(0));
+            }
+            Err(error) => return Err(error),
+        };
         let mut total = 0_u64;
         let mut pending = vec![(dir, true)];
         while let Some((dir, top)) = pending.pop() {
@@ -4652,6 +4703,9 @@ impl SessionStore {
     /// process). Check membership against the entire root, not just the bucket
     /// being listed. The settled path doesn't reopen metadata or the index.
     fn discover_filed_children(&self, root: SessionId) -> Result<(), SessionError> {
+        // Finishes what a crash left of an archive first, so its folders are
+        // never adopted.
+        self.child_archives(root);
         let filed = self.scan_child_dirs(root, true)?;
         let known = |id| {
             self.cached_location(id) == Some(SessionLocation::Child { root }) && self.is_known(id)
@@ -4837,7 +4891,26 @@ impl SessionStore {
     }
 
     pub fn tree(&self, id: SessionId) -> Result<SessionTree, SessionError> {
-        let children = self.tree_child_ids(id)?;
+        if let Some(at) = self.archived_location(id) {
+            return self.archived_tree(id, at);
+        }
+        let mut children = self.tree_child_ids(id)?;
+        let root = self.root_of(id)?;
+        // Archived subagents join the tree from its index.
+        let mut archived = HashMap::new();
+        for member in self.archived_members(root) {
+            let meta = member.summary.meta;
+            if let SessionOrigin::Delegated {
+                parent_session_id, ..
+            } = meta.origin
+            {
+                let siblings = children.entry(parent_session_id).or_default();
+                if !siblings.contains(&meta.session_id) {
+                    siblings.push(meta.session_id);
+                }
+            }
+            archived.insert(meta.session_id, meta);
+        }
         let mut metadata = HashMap::new();
         metadata.insert(id, self.get(id)?.metadata());
         let mut queue = children.get(&id).cloned().unwrap_or_default();
@@ -4845,7 +4918,11 @@ impl SessionStore {
             if metadata.contains_key(&current) {
                 continue;
             }
-            metadata.insert(current, self.summary_meta(current)?);
+            let meta = match archived.remove(&current) {
+                Some(meta) => meta,
+                None => self.summary_meta(current)?,
+            };
+            metadata.insert(current, meta);
             if let Some(descendants) = children.get(&current) {
                 queue.extend(descendants);
             }

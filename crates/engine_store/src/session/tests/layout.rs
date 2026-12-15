@@ -625,6 +625,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: Some(at("2025-04-01T00:00:00Z")),
             before: None,
+            archived: false,
         },
         &none,
     );
@@ -634,6 +635,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: Some(at("2025-04-10T00:00:00Z")),
             before: None,
+            archived: false,
         },
         &none,
     );
@@ -642,6 +644,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: None,
             before: mid_april.older,
+            archived: false,
         },
         &none,
     );
@@ -650,6 +653,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: None,
             before: Some(at("2025-03-02T00:00:00Z")),
+            archived: false,
         },
         &none,
     );
@@ -668,6 +672,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: None,
             before: recent.older,
+            archived: false,
         },
         &none,
     );
@@ -679,6 +684,7 @@ fn a_window_lists_recent_roots_and_pages_older_by_month() {
         ListWindow {
             active_since: None,
             before: page.older,
+            archived: false,
         },
         &none,
     );
@@ -710,6 +716,7 @@ fn unread_and_busy_roots_are_listed_outside_the_window() {
         ListWindow {
             active_since: Some(next_month),
             before: None,
+            archived: false,
         },
         &HashSet::from([busy]),
     );

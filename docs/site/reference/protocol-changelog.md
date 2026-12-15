@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.5.0
+
+- `SessionMeta` adds `archived_at`: when the session was archived, packed
+  away with everything it delegated
+  ([very large sessions](../specs/large-sessions.md) section 3). An archived
+  session's events cannot be read until it is unarchived; clients show its
+  Archived page instead of the transcript.
+
 ## 4.4.0
 
 - `runtime.list`'s `RuntimeListing` adds `connection_history` for a dial-in

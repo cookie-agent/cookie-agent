@@ -281,7 +281,7 @@ impl SessionStore {
     /// Drops everything the store holds for the tree's sessions. The tree's
     /// ownership entry goes too, which releases its lock and invalidates
     /// every log's write capability at once.
-    fn forget_tree(&self, root: SessionId, members: &[SessionId]) {
+    pub(super) fn forget_tree(&self, root: SessionId, members: &[SessionId]) {
         let deleted = members.iter().copied().collect::<HashSet<_>>();
         // Each member's reviewer log is in its folder, which goes with it.
         self.forget_reviewers(&deleted);
@@ -377,7 +377,7 @@ pub(super) fn sweep_tombstones(directory: &Path, clear_restart_wait: bool) -> Ve
 
 /// Removes a tombstone and everything in it. A failure is reported and
 /// leaves it for the next start's sweep.
-fn remove_tombstone(path: &Path) {
+pub(super) fn remove_tombstone(path: &Path) {
     let removed = if path.is_dir() {
         fs::remove_dir_all(path)
     } else {
@@ -395,7 +395,7 @@ fn remove_tombstone(path: &Path) {
 
 /// Renames a tree directory. On Windows a scanner or indexer can hold a file
 /// of it open for a moment, so a denied rename is retried briefly.
-fn rename_directory(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename_directory(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         const ATTEMPTS: usize = 50;

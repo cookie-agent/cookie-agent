@@ -318,6 +318,7 @@ impl ProjectionFolds {
         Some(Self {
             meta: SessionMeta {
                 cache_compaction: None,
+                archived_at: None,
                 needs_you: Vec::new(),
                 subagents: 0,
                 running_subagents: 0,

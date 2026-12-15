@@ -131,6 +131,7 @@ impl ServerProtocol for Server {
                 .list_sessions_in(cookie_agent_engine::session::ListWindow {
                     active_since: params.active_since,
                     before: params.before,
+                    archived: false,
                 });
         let sessions = sessions
             .into_iter()
