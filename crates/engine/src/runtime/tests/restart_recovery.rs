@@ -1049,3 +1049,105 @@ async fn a_restart_holds_queue_lists_the_notice_then_the_carried_input() {
     );
     fixture.engine.shutdown().await;
 }
+
+/// The summary of a server-side compaction runs on after its run ended
+/// (`docs/site/specs/chatgpt-sign-in.md` section 7.4). A restart that cut
+/// it off leaves its start open in an idle session: adopting the session
+/// writes its end as interrupted, once, and holds nothing.
+#[tokio::test]
+async fn adopting_a_session_ends_a_summary_its_run_outlived() {
+    let (mut fixture, selection) = custom_fixture();
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let projection = fixture.engine.inner.store.get(session).unwrap();
+    let run = RunId::new_v7();
+    let invocation = cookie_agent_protocol::InternalAgentInvocationId::new_v7();
+    let append = |run_id: Option<RunId>, payload: EventPayload| {
+        fixture
+            .engine
+            .inner
+            .store
+            .append(
+                session,
+                run_id,
+                EventOrigin::new("engine:test").unwrap(),
+                payload,
+            )
+            .expect("append");
+    };
+    append(
+        Some(run),
+        EventPayload::RunStarted {
+            client_run_id: ClientRunId::new("outlived").unwrap(),
+            selection: selection.clone(),
+            agent: Box::new(projection.creation_agent.as_ref().clone()),
+            revisions: None,
+            internal_agents: crate::test_support::internal_agent_definitions(),
+            input_through_seq: 1,
+        },
+    );
+    append(
+        Some(run),
+        EventPayload::UserInputSubmitted {
+            content: "compact in the stream".into(),
+            client_input_id: None,
+        },
+    );
+    append(
+        Some(run),
+        EventPayload::InternalAgentStarted {
+            invocation_id: invocation,
+            internal_run_id: cookie_agent_protocol::InternalAgentRunId::new_v7(),
+            kind: cookie_agent_protocol::InternalAgentKind::ContextCompaction,
+            backend: cookie_agent_protocol::InternalAgentBackend::Builtin {
+                name: cookie_agent_protocol::SafeCode::new("test").unwrap(),
+                revision: SafeDisplayText::new("1").unwrap(),
+            },
+            call: cookie_agent_protocol::SafeInternalAgentCall {
+                name: cookie_agent_protocol::SafeCode::new("context_compaction").unwrap(),
+                input_summary: SafeDisplayText::new("bounded input").unwrap(),
+                input_digest: cookie_agent_protocol::Sha256Digest::of_bytes(b"input"),
+            },
+        },
+    );
+    append(
+        Some(run),
+        EventPayload::RunFinished {
+            outcome: Open::Known(cookie_agent_protocol::RunOutcome::Completed {
+                final_text: None,
+                silent: false,
+            }),
+        },
+    );
+    let interrupted = |engine: &Engine| {
+        events(engine, session)
+            .iter()
+            .filter(|event| {
+                matches!(
+                    &event.payload,
+                    EventPayload::InternalAgentFinished {
+                        invocation_id,
+                        outcome: Open::Known(
+                            cookie_agent_protocol::InternalAgentOutcome::Interrupted { .. }
+                        ),
+                        ..
+                    } if *invocation_id == invocation
+                )
+            })
+            .count()
+    };
+
+    restart(&mut fixture).await;
+    fixture.engine.resume(session).await.expect("adopted");
+    assert_eq!(interrupted(&fixture.engine), 1);
+    assert_eq!(held(&fixture.engine, session), None);
+    assert_eq!(outcomes(&fixture.engine, session), ["completed"]);
+
+    restart(&mut fixture).await;
+    fixture.engine.resume(session).await.expect("adopted again");
+    assert_eq!(interrupted(&fixture.engine), 1);
+    fixture.engine.shutdown().await;
+}
