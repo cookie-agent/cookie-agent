@@ -1,8 +1,8 @@
 # Very large sessions: a size figure, and archiving
 
-Status: partly implemented (2026-12-13; client protocol 4.1.0). The size
-figure is built. Archiving (§3) was approved by the user on 2026-12-14 and is
-not built yet.
+Status: implemented (2026-12-14; client protocol 4.6.0). The size figure
+(§2) came first (4.1.0); archiving (§3), approved by the user on 2026-12-14,
+followed the same day. Section 6 records where the build differs from §3.
 
 ## 1. Problem
 
@@ -205,3 +205,64 @@ the calling session, and never otherwise.
 - The walk runs on the request's thread, like the rest of `session.usage`; a
   session's folder holds a handful of files, and the tree form is asked only
   when the Usage panel opens.
+
+### Archiving (§3)
+
+- **Store** (`crates/engine_store/src/session/archive.rs`): an archive is
+  `<head>.archive.tar.zst` (tar, zstd level 3) with an index beside it,
+  `<head>.archive.json` (`ArchiveIndex`: each member's summary, final result
+  and terminal runs, the archives nested in it, and the blobs a subagent
+  archive's members own in the tree's shared store, which artifact collection
+  keeps). A root's pair sits in its month folder, a subagent's in its root's
+  `subagents/`. Each commit point is a rename (`.packing-…` into place;
+  the archive to `<head>.restoring.tar.zst` before unpacking), and the next
+  look at the folder finishes a crash after either. An archive of a parent
+  holds the archives below it whole; unarchiving it leaves them archived.
+- **Engine** (`crates/engine/src/runtime/sessions/archive.rs`): archiving
+  drains the members' actors, reads each final result, pages the subtree out
+  children first and packs it off the async workers; a root's tree also
+  forgets what its load handed over (delegation records), as eviction does,
+  so unarchiving loads it anew. The janitor sweep (every 60 s) archives up to
+  four heads: superseded idle subagents of the trees in memory every sweep,
+  idle roots every tenth sweep (they read every month's activity journal).
+- **Measured** on a copy of the 137 MB subagent log of §1's tree (its folder
+  272.7 MB with 135 MB of reviewer logs): a 27.6 MB archive, packed in 2.4 s
+  and unpacked byte-identical in 0.69 s (debug test build, tmpfs).
+- **Clients** share `client_state::subagents` (grouping and the chip counts).
+  The web adds a Show: Sessions / Archived choice to the filter panel, the TUI
+  `/sessions` picker Ctrl+G (filter) and Ctrl+X (archive or unarchive).
+
+**Where the build differs from §3:**
+
+- "Open in a client as its writer" has no meaning on the wire (clients
+  subscribe; none writes). Automatic archiving skips any session with a live
+  event subscription instead; the Archive action does not refuse for one,
+  and a client showing a session that is archived switches to its Archived
+  page.
+- Automatic subagent archiving looks only at the trees in memory: a tree out
+  of memory had no new activity since it was paged out, and its subagents are
+  archived with it once the root goes.
+- The unarchive is recorded as a `session_unarchived` diagnostic in the log
+  of the archive's head (`detail`: `unarchived_by`, the user or the sending
+  session, and the sessions restored), not a new event type; as activity it
+  restarts the automatic clock.
+- `session.get` answers an archived session with `archived` (its archive's
+  head and final result) instead of a separate method.
+- Only subagents are unarchived by `send_message`; a message to an archived
+  root is refused with how to recover (only the user unarchives a root).
+  Unarchiving a subagent packed inside a larger archive opens each level.
+- A cron job or webhook aimed at an archived session fails the fire; a
+  disabled one is not a reason to keep a session out of automatic archiving.
+- Format conversion on unarchive needs no step today: archives hold format 7
+  and 8 logs, which this build reads and appends to as they are.
+- The chips count a session as waiting only for kinds of `needs_you` its own
+  children do not report, since `needs_you` is inherited from below; a parent
+  and its child waiting for the same kind at once count as the child alone.
+- Web: the Archived filter covers all time (archived roots are older than any
+  window); archived rows offer only Unarchive, Copy ID and Delete; the open
+  root keeps its tree with the per-parent grouping and shows no chips; Idle
+  and Archived share one fold line.
+- TUI: the sidebar is 27 columns wide, so its chips drop their words before
+  the total (`▸ ✋ 1 · ⠋ 4  of 23`); expanding a root there lists its waiting
+  and running subagents, while the Agents panel shows all three groups; an
+  idle subagent with a running subagent of its own lists under Running.

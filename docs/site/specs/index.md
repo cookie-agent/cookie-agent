@@ -86,6 +86,7 @@ configuration reference.
 | [Tool output streams and artifact reads](tool-output-streams.md) | Implemented; correctness and performance/code-quality reviews passed |
 | [Artifact ownership and cleanup](artifact-ownership.md) | History format 6; tree-local ownership for shared uploads, tool results and manifests. |
 | [Lean session logs](lean-session-log.md) | Implemented (2026-12-14); history format 8: `session_id` only on a log's first line, `engine_version` only on its creation and run starts, and `same_as` references for a tool call's title and primary argument, an approval request's copies of its call, and the reviewer's evaluations. Format-7 logs are read and appended to as they are. |
+| [Very large sessions: a size figure, and archiving](large-sessions.md) | Implemented (2026-12-14; client protocol 4.6.0): `storage_bytes` in `session.usage`; lossless archives of roots and subagents (`session.archive`, `session.unarchive`, `session.list` `archived`), archived automatically under `[sessions.archive]`; the Archived page and filter, the Archive action, subagents grouped Running/Idle/Archived and chips on collapsed roots in both clients; `send_message` unarchives; the `list_subagents` tool. |
 
 ## Drafts and records
 
@@ -93,7 +94,6 @@ Drafts and preserved proposals, and records of finished refactors.
 
 | Specification | Status |
 |---|---|
-| [Very large sessions: a size figure, and archiving](large-sessions.md) | Partly implemented (2026-12-13; client protocol 4.1.0): `session.usage` with `tree` adds `storage_bytes`, shown under the session tree in the web Usage panel. Approved 2026-12-14, not built: lossless archives of roots and finished subagents, archived automatically (roots after 7 days idle; subagents after 24 h idle once 10 newer ones exist), an Archived page with Unarchive, `send_message` unarchiving, and a `list_subagents` tool |
 | [Scoped AGENTS.md](scoped-agent-md.md) | Accepted design; move native default and preset instructions to the daemon user directory, keep workspace roots, and load directory instructions on demand with machine-specific scope. |
 | [Workspace Usage: cost, tokens, and caching](usage-dashboard.md) | Approved (2026-12-09), not shipped; a [preview](usage-dashboard/preview.html) of the web dashboard grouped by agent or model, per-project and per-date totals, a labeled priced subtotal for partial cost, and coverage for missing telemetry. Persistent-daemon-only collection keeps 30 days of in-memory daily aggregates, with an atomic snapshot every minute by default (`[usage] snapshot_interval`); no database or session-log scan. |
 | [Reading every stream, and listing background calls](stream-reads-and-background-list.md) | Implemented (2026-12-08): `read_artifact` without `stream` returns every stream of multi-stream output under `[name]` headers, `offset`/`limit` applying to each stream; `transfer` without `stream` writes the same sections in full; once any stream of a call is stored, every stream is; new `list_background` lists the session's running background calls and subagent turns |
