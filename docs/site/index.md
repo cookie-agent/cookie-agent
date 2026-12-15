@@ -29,8 +29,7 @@ flowchart LR
     daemon <-->|runtime protocol| remote
 ```
 
-[Concepts](concepts/daemon.md) explains each piece, and
-[Architecture](architecture.md) shows how the code implements them.
+[Concepts](concepts/daemon.md) explains each piece.
 
 ## Three ways to start
 
@@ -47,7 +46,7 @@ cookie
 **Keep a daemon running.** `cookie daemon` serves its sessions until you stop
 it, for example as a service. A plain `cookie` in any directory on the same
 machine then opens the terminal UI on it, and `cookie web --open` opens the
-same sessions in a browser once the page's origin is allowed. See
+same sessions in a browser. See
 [Persistent daemon](daemon/persistent.md) and [Web](clients/web.md).
 
 ```sh
@@ -59,47 +58,17 @@ cookie web --open      # the browser client, with the token
 **Use tools on another machine.** A `[runtimes.<id>]` template starts
 `cookie runtime serve --stdio` on another machine over ssh, so a session can
 read, edit, and run commands in a repository there; or that machine dials in
-with `cookie runtime serve --daemon`. See [Runtimes](runtimes/index.md).
+with `cookie runtime serve --daemon`. See
+[Runtime templates](runtimes/templates.md).
 
 ```toml
 [runtimes.labpc]
 command = ["ssh", "-o", "BatchMode=yes", "labpc", "cookie", "runtime", "serve", "--stdio"]
 ```
 
-!!! warning "Keep credentials out of Git"
-    Prefer `/connect` or `${env:NAME}` interpolation. Do not commit `.env`, a
-    credential-bearing config, or provider-store data.
-
 ## Where to go next
 
-- **[Get started](quickstart.md):** install, then a first session end to end.
-- **[Concepts](concepts/daemon.md):** the daemon, clients, runtimes, machines,
-  sessions, agents, permissions, and memory, and how they relate.
-- **Clients:** the [terminal UI](clients/tui.md), the [web page](clients/web.md),
-  and the [command line](clients/cli.md), with every command.
-- **Daemon:** [as its own process](daemon/persistent.md),
-  [reached from elsewhere](daemon/remote-access.md), and its
-  [security](daemon/security.md) boundaries.
-- **[Runtimes](runtimes/index.md):** [templates](runtimes/templates.md) the
-  daemon starts, such as over ssh, runtimes that
-  [dial in](runtimes/dial-in.md) and [run as a service](runtimes/service.md),
-  and the [MCP servers and ACP agents](runtimes/tools.md) they host.
-- **[Working with sessions](sessions/index.md):** media, compaction, goal mode,
-  memory, [scheduled prompts](sessions/scheduling.md),
-  [webhooks](sessions/webhooks.md), and usage.
-- **Extend:** [agents and presets](extend/agents.md), [skills](extend/skills.md),
-  [providers](extend/providers.md), [MCP servers](extend/mcp.md), and
-  [plugins](extend/plugins.md).
-- **[Configuration](engine/configuration.md):** every key of `config.toml` and
-  `tui.toml`.
-- **Reference:** [tools](reference/tools.md), the
-  [client protocol](reference/protocol.md), [events](reference/events.md),
-  [errors](reference/errors.md), and the
-  [compatibility](reference/compatibility.md) promise: the client, plugin, and
-  runtime protocols and session history are frozen semver surfaces.
-- **Build on cookie:** [architecture](architecture.md),
-  [building and testing](development/building.md),
-  [writing a client](development/clients.md),
-  [writing a runtime](development/runtimes.md),
-  [plugin development](development/plugins.md), and the
-  [Rust API](reference/api.md).
+- [Run a first session](quickstart.md).
+- [Keep the daemon running as a service](daemon/service.md).
+- [Work on another machine](runtimes/templates.md).
+- [Write your own agent](extend/agents.md).

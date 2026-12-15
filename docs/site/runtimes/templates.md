@@ -3,16 +3,12 @@
 A `[runtimes.<id>]` table in `~/.cookie-agent/config.toml` is a *runtime
 template*: the daemon starts the runtime's process itself when a session
 first needs it, typically `cookie runtime serve --stdio` on another machine
-over ssh. [Runtimes](index.md) covers what every runtime shares, such as its
-lifecycle and failures; [Runtimes that dial in](dial-in.md) start on their
-own instead, and [MCP servers and ACP agents](tools.md) covers what a
-template's `mcp` and `acp` tables host.
+over ssh.
 
 ## Example: a repository on another machine over ssh
 
-Install the same Cookie Agent version on the remote machine (the runtime
-protocol versions must be compatible: their majors must match) and make sure `ssh labpc cookie --version`
-works without a password prompt. Then add a template to
+Install a cookie of the same major version on the remote machine and make
+sure `ssh labpc cookie --version` works without a password prompt. Then add a template to
 `~/.cookie-agent/config.toml` on the machine that runs the daemon:
 
 ```toml
@@ -73,11 +69,11 @@ that uses `labpc`.
   the configuration is applied, whether the daemon started it or it dialed
   in: added servers and agents start, removed ones stop, changed ones
   restart, and the others keep running. `command`, `env`, and the timeouts
-  take effect when the runtime next starts, which the configuration status
-  reports as a restart needing to apply `runtimes`.
+  take effect when the daemon restarts; the configuration status reports
+  `runtimes` as waiting for a restart.
 - **`command`** must be nonempty and its first element must name a program.
-  One process serves every workspace, so the command names none. An element
-  containing `{workspace}`, which older templates used, is rejected.
+  One process serves every workspace, so the command names none; an element
+  containing `{workspace}` is rejected.
 - **No shell is involved.** cookie starts the program directly; on
   Windows, a bare program name such as `npx` also finds its `.cmd` or
   `.bat` launcher on `PATH`. `ssh`
@@ -105,7 +101,7 @@ that uses `labpc`.
   the global runtime.
 
 Unknown keys and invalid values fail the configuration load, as everywhere in
-`config.toml`. Changes take effect when the daemon next starts.
+`config.toml`.
 
 ## One runtime per session tree
 

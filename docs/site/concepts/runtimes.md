@@ -32,34 +32,22 @@ and for a workspace the runtime ID and the directory's name, such as
 `local_web` or `labpc_api` (with `_2`, `_3`, … when taken).
 
 **One machine offers each tool once.** A session may not have two
-attachments on one machine that offer a tool of the same name: two
-`coding` attachments of one machine, such as `local_web` and `local_api`,
-or the daemon's `local` and a TUI's `client_<host>` on the same laptop,
-would give the model two spellings of one computer. The second is refused,
-with the attachment that holds the machine named; another directory there
-is reached by absolute path. Capabilities whose tools differ may share a
-machine. A container or WSL runtime the daemon groups with its host
-overlaps the host's `coding`; give it a machine of its own with
-[`cookie machine unassign`](../clients/cli.md#cookie-machine).
+attachments on one machine that offer a tool of the same name, such as two
+`coding` attachments of one machine, or the daemon's `local` and a TUI's
+`client_<host>` on the same laptop: the second is refused, and another
+directory there is reached by absolute path. A container or WSL runtime the
+daemon groups with its host overlaps the host's `coding`; give it a machine of
+its own with [`cookie machine unassign`](../clients/cli.md#cookie-machine).
 
 **Tools are routed by machine.** A session that has `global`, or
-attachments on several machines, publishes each runtime tool once under its
-own name, with a `machine` argument choosing where it runs: `bash`,
-`read`, `write`, `edit`, a runtime's MCP tools, and any tool a runtime of
-your own offers. `machine` is optional; without it a call runs on the
-tool's default machine, the first attached machine that offers it, which
-the tool's definition and the system prompt name. A call that names a
-machine without the tool fails with where the tool is offered. The default
-stays put until the next compaction, so attaching another machine changes
-no tool definition, and the model's cached conversation stays valid. A
-session created without `global` on one machine publishes its tools as
-their runtime declares them, without `machine`.
-
-A tool can instead declare that it is only a fallback, like the `global`
-runtime's `web_fetch`, which hides whenever an attachment offers one. A
-runtime tool never takes the name of a built-in or `global` tool such as
-`delegate_subagent`; one that would is left out with a configuration
-diagnostic, and so is one that declares its own `machine` argument.
+attachments on several machines, publishes each runtime tool once, with a
+`machine` argument choosing where it runs. Without it a call runs on the
+tool's default machine, the first attached machine that offers it, which the
+tool's definition and the system prompt name; attaching another machine does
+not move the default, so the model's cached conversation stays valid. A
+session created without `global` on one machine publishes its tools without
+`machine`. A runtime tool never takes the name of a built-in or `global`
+tool; one that would is left out with a configuration diagnostic.
 
 Permission rules can target one runtime's tools with `action@runtime`; see
 [Permissions](permissions.md#rules-for-one-runtime). A routed call is
@@ -82,63 +70,31 @@ before.
 
 `transfer` copies a file or a folder to one of the session's machines, from
 another of them or from an artifact of the session, such as a file the user
-sent: each user file reaches the model with a label naming its artifact,
-`[file Screenshot.jpg attached to this user message · image/jpeg · 671 KB · artifact 0c697e90 · included below]`. The machines need not reach
-each other: the daemon relays the bytes between their runtimes and keeps none
-of them, so a large copy adds only its summary to the session log. The source
-is checked as `read` on its machine and the destination as `write` on its
-own, with the paths as the file tools label them. The model never writes the
-artifact store; it only copies out of it. See
-[`transfer`](../reference/tools.md#transfer).
+sent. The daemon relays the bytes, so the machines need not reach each other.
+See [`transfer`](../reference/tools.md#transfer).
 
-## Workspaces and homes
-
-A workspace is stored as the runtime reports it: canonical and absolute on the
-runtime's machine. A runtime may also report its home directory. Clients then
-show its paths as `~/…` under that home, the runtime's and not their own, so a
-remote `/home/lab/api` reads `~/api` only on the runtime whose home is
-`/home/lab`; a runtime that reports none shows its paths absolute. Permission
-rules written `~/…` expand against the same home (see
-[Paths under the home directory](../extend/agents.md#paths-under-the-home-directory)).
-A session's directory is its first workspace (see
-[Where sessions live](sessions.md#where-sessions-live)).
+A workspace is stored canonical and absolute on its runtime's machine, and
+shown as `~/…` under that runtime's home; see
+[Instances and workspaces](../runtimes/index.md#instances-and-workspaces).
 
 ## Instances
 
-Attaching a capability at a workspace opens an *instance* of it. One runtime
-process serves every instance of every session that uses it, and an instance
-reports its status: `starting`, `ready`, `reconnecting`, `failed`, or
-`stopped`. A dropped runtime is reconnected; a session whose instance stays
-down shows an error row. The daemon notices a connection that died without
-closing within 45 s, and never creates a session, attaches a runtime, or
-delegates to one that is offline: a dial-in runtime that is not connected is
-refused at once, and one the daemon starts must come up first. See
+Attaching a capability at a workspace opens an *instance* of it, shared by
+every session that attaches the same capability there. The daemon never
+attaches or delegates to a runtime that is offline; see
 [Lifecycle and failures](../runtimes/index.md#lifecycle-and-failures).
 
-## A client's machine
-
-When a TUI attaches to a daemon that runs on another machine, its sessions
-still need tools in the TUI's directory. Plain `cookie` and `cookie attach`
-pick, in order: the daemon's own `local` runtime when the daemon is on this
-machine; else a connected runtime on this machine that takes a workspace;
-else the TUI dials in as `client_<host name>`, serving only its directory, for
-as long as it runs. See
-[Persistent daemon](../daemon/persistent.md#choosing-the-runtime-for-a-directory).
+When a TUI attaches to a daemon on another machine, its sessions still need
+tools in its directory; it uses a runtime on its own machine, dialing in as
+`client_<host name>` when there is none. See
+[A client's machine](../runtimes/index.md#a-clients-machine).
 
 ## Delegating to runtimes
 
-A root session decides where its subagents work. With `global` attached it
-has `list_runtimes`, which lists every machine and runtime, whenever it is
-offered `attach_machine` or `delegate_subagent`, and its
-`delegate_subagent` takes `capabilities`: the runtime capabilities the
-child works through, such as `labpc/coding` at `~/src/api`. The daemon starts
-those runtimes before it creates the child. Without `capabilities` a child
-inherits its parent's attachments, and only the root can choose (a subagent
-that may attach reaches another machine with `attach_machine`). A root with
-only `global` has no workspace at all until it attaches one, and names one
-for each subagent it delegates, which lets it orchestrate work across
-machines. `subagent@<runtime>` rules
-limit where it may delegate. See
+A root session decides where its subagents work: its `delegate_subagent`
+takes `capabilities`, the runtime capabilities the child works through, such
+as `labpc/coding` at `~/src/api`, and `list_runtimes` lists what there is.
+Without `capabilities` a child inherits its parent's attachments. See
 [Delegating to runtimes](../sessions/delegation.md).
 
 ## Machines

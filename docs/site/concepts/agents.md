@@ -36,9 +36,9 @@ classifier that answers permission asks in the `auto-approve` mode;
 Each can be replaced by an authored `internal` document. See
 [Internal agents](../extend/agents.md#internal-agents).
 
-When no authored agent can run as a root, the daemon supplies a built-in
-`default` coding agent on the first available model, so a fresh install works
-without any documents. See
+The daemon keeps cookie's official agents (`primary`, `explore`, `worker`)
+up to date; a document of your own replaces the official one of its ID. A new
+session starts with `primary` unless `[agents] default` names another. See
 [Layering and replacement](../extend/agents.md#layering-and-replacement).
 
 ## Presets

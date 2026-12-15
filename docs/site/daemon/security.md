@@ -1,13 +1,9 @@
-# Security guarantees
+# Security model
 
-Cookie Agent combines permission policy with platform-specific filesystem and
-process controls. Permission rules decide whether a prepared tool call may run;
-they are not an operating-system security boundary. Rules ask by default: an
-unmatched action or resource goes to approval (to you, or to the reviewer in
-the `auto_approve` modes), only an explicit `deny` refuses, and a tool whose
-action a `"*": deny` covers with no `allow` or `ask` beside it is not
-advertised to the model at all. In particular, a permitted
-`bash` command is not parsed into filesystem operations and runs without syscall
+Permission rules decide whether a prepared tool call may run; they are not
+an operating-system security boundary (see
+[Permissions](../concepts/permissions.md)). In particular, a permitted `bash`
+command is not parsed into filesystem operations and runs without syscall
 filtering.
 
 ## Filesystem capabilities
@@ -149,15 +145,17 @@ The token is durable: it is `[server] token` in the user `config.toml`. When
 the configuration has none, the daemon draws a fresh 32-byte token from the
 operating system at its first start and writes it there, rewriting the file
 owner-only (`0600` on Unix), so it stays the same across restarts and a
-runtime that dials in can reconnect after one. The WebSocket subcommands
-(`attach`, `connect`, `disconnect`, `mcp`) and `cookie runtime serve --daemon`
-read it from the same file unless given `--token` / `COOKIE_DAEMON_TOKEN`
-(`cookie runtime serve --daemon` reads `runtime_token` first, and takes
-`COOKIE_RUNTIME_TOKEN`). The runtime token is kept and created the same way.
-Any process that can read your `config.toml` can therefore connect to the
-daemon; keep the file private, and replace a token (delete its line and
-restart the daemon) if it leaks. Replacing one leaves the other working. Plain `cookie` sends the token to whatever
-listens at `[server] host` and `port` when it looks for a running daemon (see
+runtime that dials in can reconnect after one. The commands that call a
+daemon (see [Command line](../clients/cli.md)) and
+`cookie runtime serve --daemon` read it from the same file unless given
+`--token` / `COOKIE_DAEMON_TOKEN` (`cookie runtime serve --daemon` reads
+`runtime_token` first, and takes `COOKIE_RUNTIME_TOKEN`). The runtime token
+is kept and created the same way. Any process that can read your
+`config.toml` can therefore connect to the daemon; keep the file private,
+and replace a token (delete its line and restart the daemon) if it leaks.
+Replacing one leaves the other working. Plain `cookie` sends the token to
+whatever listens at `[server] host` and `port` when it looks for a running
+daemon (see
 [A daemon already running](persistent.md#a-daemon-already-running)), as
 `cookie attach` with default settings does; it looks only when the token is
 set. The daemon's first stdout line carries only its URL, never the token,
@@ -181,20 +179,18 @@ plugins, runtime templates, or an editor.
 Native root context includes the daemon user's shared or selected-preset
 instructions, then any daemon project instructions, then each attached
 workspace's root `AGENTS.md`. Root admission is independent of tool read
-permissions. A workspace does not supply the daemon user layer, and its old
-`.cookie-agent/agents/` instructions are not admitted. Repository-controlled
+permissions. A workspace does not supply the daemon user layer. Repository-controlled
 files are still untrusted input. They are instructions, not trusted policy, and
 cannot grant permissions or bypass tool preparation. A malicious repository can
 still influence model behavior within permissions. Review or disable AGENTS.md
 context before running unfamiliar workspaces, avoid placing secrets in these
-files, and use restrictive tool permissions. Nested discovery is different:
-Cookie checks the prepared call's permission and normal `read` permission for
-that candidate before requesting bytes on the supplying machine. It does not
-probe denied or ask-only candidates. The runtime refuses symlinked instruction
-paths. Newly applicable instructions and unresolved authorized reads both hold
-mutations before execution. They do not become project instructions for the
-approval reviewer. See
-[AGENTS.md context](../extend/agents.md#agentsmd-context).
+files, and use restrictive tool permissions.
+
+A nested `AGENTS.md` below a workspace root is read only when the prepared
+call's permission and normal `read` permission allow that file; denied and
+ask-only files are not probed, and symlinked instruction paths are refused.
+Nested instructions do not become project instructions for the approval
+reviewer. See [AGENTS.md context](../extend/agents.md#agentsmd-context).
 
 ### Retained tool output
 
@@ -240,6 +236,9 @@ restrict what an approved command can access. Windows commands do not run in an
 AppContainer or restricted token and have no seccomp-like syscall filter. Treat
 `bash` permission as authority to run the complete command with the Cookie Agent
 process's user privileges.
+
+Configured plugins and eager MCP servers, which come only from the user
+`config.toml`, start when the engine starts, before any tool call is approved.
 
 On Linux and macOS, Bash commands, MCP servers, ACP agents, plugins, and
 runtime template commands run in the user's

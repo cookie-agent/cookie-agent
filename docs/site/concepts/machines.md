@@ -44,19 +44,9 @@ record stays until it is forgotten.
 ## Regrouping
 
 Two IDs can be one computer (a container and its host), or one ID can be the
-wrong place for a runtime. `cookie machine`, the **Machines** tab of the
-TUI's `/runtime`, and the web client's **Machines & runtimes** view (where
-a runtime moves by dragging it onto another machine) change the registry:
-
-- **rename** a machine, which moves its memory folder;
-- **assign** a runtime ID to a machine, pinning it, or **unassign** it so it
-  follows the ID it reports;
-- **merge** one machine into another, moving its IDs, pins, and memories;
-- **forget** a machine that has no connected runtime and no memories (its
-  offline runtimes' records go with it);
-- **forget** an offline runtime, so the machine no longer lists it.
-
-See [`cookie machine`](../clients/cli.md#cookie-machine) and
+wrong place for a runtime. Rename, merge, and forget machines, and pin a
+runtime to a machine, with `cookie machine`, the TUI's `/runtime` panel, or
+the web client's **Machines & runtimes** view; see
 [Machines](../runtimes/index.md#machines).
 
 ## Memory per machine

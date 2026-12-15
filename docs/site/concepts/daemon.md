@@ -24,39 +24,21 @@ The same daemon runs in two ways:
 Either way it is one engine with one store: sessions, artifacts, memory, and
 the machines registry live under `~/.cookie-agent`.
 
-## Finding a running daemon
+## Reaching the daemon
 
-Plain `cookie` looks for a daemon on this machine before starting its own,
-but only when `config.toml` has `[server] token`, which `cookie daemon` writes
-at its first start. It dials `ws://<host>:<port>/ws` from the `[server]`
-table, never `[server] url`:
+Plain `cookie` uses a daemon already running on this machine, else starts one
+in its own process; see
+[A daemon already running](../daemon/persistent.md#a-daemon-already-running).
+Reaching a daemon on another machine takes `cookie attach --url`; see
+[Remote access](../daemon/remote-access.md).
 
-- nothing listening within half a second: it starts its own engine, silently;
-- a daemon that accepts the handshake within two seconds: the TUI opens on it;
-- something that answers but cannot be used, such as a refused token or
-  another protocol major: it starts its own engine and says why.
+Every connection presents the daemon's token, `[server] token` in
+`config.toml`; anyone holding it is a fully trusted client. See
+[Daemon authentication token](../daemon/security.md#daemon-authentication-token).
 
-Reaching a daemon on another machine takes `cookie attach --url`, and
-listening for other machines takes `cookie daemon --listen`; see
-[A daemon already running](../daemon/persistent.md#a-daemon-already-running)
-and [Remote access](../daemon/remote-access.md).
-
-## The token
-
-Every connection presents the daemon's bearer token, `[server] token`. Clients
-and runtimes on the daemon's machine read it from the same `config.toml`;
-elsewhere it is passed with `--token` or `COOKIE_DAEMON_TOKEN`. Anyone holding
-the token is a fully trusted client. Runtimes that dial in may present a
-second token, `[server] runtime_token`, which opens nothing but the runtime
-route. See
-[Security](../daemon/security.md#daemon-authentication-token).
-
-## One store, one owner
-
-A session tree is written by one process at a time, which holds its
-`owner.lock`. An engine started beside a running daemon still lists the
-daemon's sessions, but opens them as read-only snapshots. See
-[Sessions](sessions.md#ownership).
+A session tree is written by one process at a time; an engine started beside
+a running daemon opens the daemon's sessions as read-only snapshots. See
+[Ownership](sessions.md#ownership).
 
 ## Related
 

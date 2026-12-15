@@ -1,7 +1,7 @@
 # Architecture
 
 This page is the contributor's view of Cookie Agent: how the Rust workspace's
-fifteen crates implement the pieces the [Concepts](concepts/daemon.md) pages
+nineteen crates implement the pieces the [Concepts](concepts/daemon.md) pages
 describe. The daemon, the `engine` crate served by the `server` crate, owns provider
 connections, sessions, agents, model execution, permissions, memory, and
 persistence. Runtimes provide its tools over the runtime protocol. Clients, the
@@ -12,36 +12,14 @@ their major; see [Compatibility](reference/compatibility.md).
 
 ## Process model
 
-The `cookie` binary (`crates/cookie_agent`) is a thin composition root. The
-[command reference](clients/cli.md#command-reference) lists every subcommand
-and option; in outline:
+The `cookie` binary (`crates/cookie_agent`) is a thin composition root; the
+[command reference](clients/cli.md#command-reference) lists every subcommand.
+The daemon authenticates every WebSocket with a bearer token (see
+[Daemon authentication token](daemon/security.md#daemon-authentication-token)).
+The subcommands that connect use the same shared protocol client as the TUI,
+so the CLI keeps working even when built without the `tui` feature.
 
-| Command | Behavior |
-|---|---|
-| *(none)* | Open the TUI on the daemon `[server]` describes on this machine when one answers; otherwise start an in-process daemon and open the TUI over an in-memory stream. `--standalone` never looks for one |
-| `run [options] <prompt>` | Run one prompt headlessly through the local engine |
-| `daemon [--port \| --listen] [--tls-cert --tls-key]` | Run only the daemon, listening on `ws://127.0.0.1:7419/ws` by default; `--port 0` picks an ephemeral port |
-| `attach [--url] [--token]` | Attach the TUI to an existing daemon WebSocket |
-| `web [--url] [--token] [--open]` | Print (or open) the daemon's web page with its token in the fragment |
-| `connect [provider_id]` | Interactive durable managed-provider connection (TTY only) |
-| `disconnect [provider_id]` | Interactive durable managed-provider disconnection (TTY only) |
-| `runtime serve --stdio \| --daemon [url]` | Serve this machine's coding runtime to a daemon, as a template starts it or by dialing in |
-| `mcp list` | List the MCP servers of every runtime with their state and hosting runtime |
-| `mcp auth <server>` | Start OAuth authorization for a remote MCP server |
-| `config edit [path]`, `config set <key> <value>`, `config unset <key>`, `config remove <path>`, `config reload`, `config status` | Read and change the daemon's `config.toml` and agent documents; see [config.toml](engine/configuration.md#changes-while-the-daemon-runs) |
-| `machine list`, `rename`, `assign`, `unassign`, `merge`, `forget` | List and regroup the machines the daemon's runtimes run on |
-| `memory list`, `edit`, `rm` | List, edit, and delete the daemon's memories |
-| `sessions upgrade` | Move the session store to this build's layout and convert stored sessions to its history format, without a daemon |
-
-The daemon authenticates every WebSocket with a bearer token kept in
-`[server] token` of `config.toml`, which it writes at its first start when
-there is none. `attach`, `web`, `connect`, `disconnect`, `mcp`, `config`,
-`machine`, `memory`, and `runtime serve --daemon` take the token from
-`--token`, `COOKIE_DAEMON_TOKEN`, or the same configuration, and accept
-`ws`/`wss` URLs whose path is exactly `/ws`. Those that connect use the same shared protocol client as
-the TUI, so the CLI keeps working even when built without the `tui` feature.
-
-Tools run in *runtimes* (see the [runtimes specification](specs/runtimes.md)).
+Tools run in *runtimes* (see [Runtimes](runtimes/index.md)).
 The daemon itself hosts the base layer and the global runtime (MCP servers,
 plugins, and [memory](sessions/memory.md)). The `local` coding runtime, with `read`, `write`, `edit`, `bash`,
 and `web_fetch` in the daemon's working directory, runs on a task of the daemon
@@ -68,17 +46,29 @@ restores output that streamed while it was away. When the client gives up
 recovering the viewed session's subscription, the TUI subscribes it afresh
 after a short pause.
 
+### Threads and memory
+
+cookie runs its work on at most 8 async worker threads, fewer on a machine
+with fewer cores: it waits on models, tools, and clients far more than it
+computes. On Linux with glibc it also keeps at most 2 malloc arenas, so a
+many-core machine does not hold memory in an arena per thread. The
+`TOKIO_WORKER_THREADS` and `MALLOC_ARENA_MAX` environment variables override
+either limit. Once a minute, if no run or compaction is going and it has freed
+at least 32 MiB since the last time, as when a long session is paged out, it
+returns that memory to the system.
+
 ## Crate layering
 
 The workspace is layered bottom-up by dependency:
 
 ```text
 identity
-  └─ protocol        (wire types + session layer: transports, client, serve)
+  └─ protocol        (wire types, JSON-RPC peer, in-memory transport)
+       ├─ protocol_transport  (session layer: serve loop, shared client)
+       │    └─ client_state  (reducer and client policy; also builds for wasm32)
+       │         ├─ tui      (never on the engine)
+       │         └─ web      (browser client; wasm32, also compiles natively)
        ├─ plugin_sdk
-       ├─ client_state  (reducer and client policy; also builds for wasm32)
-       │    ├─ tui      (never on the engine)
-       │    └─ web      (browser client; wasm32, also compiles natively)
        ├─ runtime_api   (tool contract + runtime protocol; never on the engine)
        ├─ models
        │    ├─ engine_store  (also on config: sessions, event logs, projections)
@@ -88,8 +78,10 @@ identity
        │         └─ mcp     (also on runtime_api; never on the engine)
        │              ├─ coding_runtime  (never on the engine)
        │              └─ engine  (also on the engine_* crates; enables mcp's `oauth` feature)
-       │                   └─ server  (also on web_assets, the built page)
+       │                   └─ server  (also on protocol_transport and web_assets)
        └─ cookie_agent (binary: composes every layer)
+
+web_assets  (the built web page; depends on no cookie crate)
 ```
 
 The TUI deliberately sits beside the engine rather than above it: it speaks
@@ -120,19 +112,12 @@ The TUI's own tests still drive a real `server` through a dev-dependency.
 | `tui` | ratatui terminal client: composer, transcript, approvals, sessions, provider connect flow, rendering and highlighting the shared markdown. Keeps its state in `client_state` and runs over a `protocol::Client` it is handed. |
 | `cookie_agent` | CLI and composition root wiring every crate together, `cookie runtime serve`, which serves a coding runtime to a daemon over stdio or by dialing in, and `cookie sessions upgrade`, which converts session history to this build's format. The only binary. |
 
-### Type unification
-
-The refactor consolidated shared wire types in `protocol`:
-
-- **Unified:** `config` re-exports `AgentMode`, `PermissionAction`,
-  `PermissionEffect`, `PermissionRule`, and `AgentDocumentSource` from
-  `protocol`; `models` re-exports `Modality`, `MediaKind`, `MimeType`,
-  `MediaCapability`, `ReplayCapability`, `CancellationCapability`, `FiniteF32`,
-  and `ReasoningEffort` from `protocol`.
-- **Deliberately separate:** `Sha256Digest`, `ModelCapabilities`, `ToolChoice`,
-  `RequestDefaults`, `ResolvedRequestDefaults`, and `ProviderOptions` stay
-  `models`-side. Their decoding is intentionally more lenient so compiled model
-  state and manifests written by earlier versions keep loading.
+`config` and `models` re-export the wire types they share with `protocol`
+(`AgentMode`, `PermissionRule`, `Modality`, `ReasoningEffort`, and others).
+`Sha256Digest`, `ModelCapabilities`, `ToolChoice`, `RequestDefaults`,
+`ResolvedRequestDefaults`, and `ProviderOptions` stay `models`-side on
+purpose: their decoding is more lenient, so compiled model state and
+manifests written by earlier versions keep loading.
 
 ## Client/server protocol flow
 
@@ -234,8 +219,7 @@ files and project skills. Unknown keys, leftover schema/version fields, wrong
 types, and malformed values are rejected without migration or silent ignores.
 The TUI additionally reads an independent `~/.cookie-agent/tui.toml`.
 
-See [Configuration](engine/configuration.md) and the
-[configuration reference](engine/configuration.md) for every key.
+See [config.toml](engine/configuration.md) for every key.
 
 ## Provider and model runtime
 
@@ -304,25 +288,22 @@ required continuation. Native-compaction scopes are a separate contract. See
 `crates/engine` runs one actor per session. Actors serialize all mutations to a
 session and drive the run loop:
 
-- **Run loop.** Each run walks the agent's model fallback chain. The frozen
-  `model_retry` policy defaults to three retries (four total attempts) for
-  ordinary retryable failures and five retries (six total attempts) for overload
-  errors or retryable HTTP 429/503 responses. Zero disables retries for a class;
-  a negative count retries indefinitely. Both classes use
-  exponential backoff from one second and 25% jitter. The configurable local
-  ceiling defaults to 60 seconds; a longer provider `Retry-After` may exceed it
-  without a cap, while remaining promptly cancellable. Every failed attempt
-  emits `attempt_abandoned`, which is visible in the TUI. When its budget is
+- **Run loop.** Each run walks the agent's model fallback chain. Each model
+  is retried under the frozen [`model_retry`](engine/model_retry.md) policy,
+  every failed attempt emitting `attempt_abandoned`; when its budget is
   exhausted, the loop advances to the next fallback and emits
-  `model_fallback`; the fallback position is sticky. Before each
+  `model_fallback`, and the fallback position is sticky. Before each
   request the loop compacts when the latest turn's reported usage reaches the
   threshold (see [Compaction](sessions/compaction.md)).
 - **Permissions.** Every prepared tool call is matched against one merged
   rule list per run, the daemon's defaults, the agent document's rules, and
   the session overlay's (see [Permissions](extend/agents.md#permissions)):
   the most specific matching rule wins, and unmatched checks ask.
-  Tool visibility reads the same list: a tool is advertised to the model only
-  when its action has an `allow` or `ask` rule in it. The
+  Tool visibility reads the same list: a tool is hidden only when a `"*"`
+  deny covers its action with no `allow` or `ask` rule beside it, or, for
+  `mcp`, whose resource is the tool's name, when a deny matches that name
+  (`MergedRules::offers`, `tool_offered_by` in
+  `crates/engine_permissions/src/lib.rs`). The
   permission pipeline is stateless; approvals and tree grants live in an
   in-memory `ApprovalStore` rebuilt from durable events.
 - **Approvals.** The approval reviewer (the `approval` internal agent)
@@ -345,8 +326,7 @@ session and drive the run loop:
   (`permission_mode_set`).
 - **Tool layers and runtimes.** The engine composes each session's tool list
   from the base layer and the session's runtime attachments
-  (`crates/engine/src/runtimes`; see the
-  [runtimes specification](specs/runtimes.md)):
+  (`crates/engine/src/runtimes`; see [Runtimes](runtimes/index.md)):
   - the *base layer*: the daemon's own orchestration tools (delegation,
     `send_message`, `skill`, goals, `read_artifact`), which the engine
     implements and registers itself when it opens
@@ -449,8 +429,7 @@ a new session ID.
 ### Session storage layout
 
 Session data lives under the user data directory in one store for the whole
-daemon, whatever directory it was started in (layout version 3,
-[session storage v3](specs/session-storage-v3.md)):
+daemon, whatever directory it was started in (layout version 3):
 
 ```text
 ~/.cookie-agent/
@@ -459,7 +438,7 @@ daemon, whatever directory it was started in (layout version 3,
   unread.json                      # the unread root sessions
   pinned.json                      # the pinned root sessions
   sessions/
-    layout.json                    # {"version":3,"history_format":2,"build":…,"pending":[]}
+    layout.json                    # {"version":3,"history_format":…,"build":…,"pending":[]}
     activity/<yyyy-mm>.jsonl       # list entries of root sessions, by month written
     runtime-revisions.jsonl        # runtime revision index
     <yyyy-mm>/                     # UTC month of the root's UUIDv7 id
@@ -483,33 +462,16 @@ backwards, which almost always stops in the first month. A root whose id is
 not a UUIDv7, which this build never creates, is found in whichever month
 folder holds it.
 
-`layout.json` is written last, durably, by the migration from an older
-layout; a daemon refuses a store whose layout version or history format is
-newer than it knows, naming the build it needs. The migration runs once,
-before the daemon accepts connections: it moves every root folder of every
-work-dir folder the version 2 layout kept (`sessions/<hash>-<name>/`) into its
-month, one tree at a time so a crash leaves each tree old or done, converts
-logs of an older history format on the way, writes the activity journals from
-each root's `metadata`, and merges the work-dir folders' runtime revision
-indexes. A tree that cannot move (another process holds it, or a log does not
-convert) stays where it was, is listed in `pending` with the error, named in
-the startup log and the configuration diagnostics, and retried at every
-start; it is not listed until it moves.
-
-A store whose `layout.json` records an older history format converts every
-tree in its month folders the same way, where it is, under the tree's lock:
-each tree's artifacts move to `blobs/`, the blobs its logs' large values
-move to are written and synced, then each converted log and its `metadata`,
-and only then does each original step aside
-([History formats](reference/events.md#history-formats)). The marker records
-the new format after the last tree, so a start a crash cut short converts
-again, finding the trees it finished current. A tree that does not convert
-(another process holds it, or a log is damaged) stays as it was, listed in
-`pending` and retried at every start; it stays listed, and is read through
-an in-memory conversion. Before converting, the start checks that the disk
-has room for the logs it converts (`statvfs` on Unix,
-`GetDiskFreeSpaceExW` on Windows) and refuses with the space it needs. The
-originals go to `sessions/.backup-v2/`, deleted once the marker is written.
+A daemon refuses a store whose layout version or history format is newer
+than it knows, naming the build it needs. A store laid out by an older build,
+or written in an older history format, is migrated once at start, before the
+daemon accepts connections: one tree at a time under the tree's lock, so a
+crash leaves each tree old or done, and `layout.json` is written last. A tree
+that cannot move or convert (another process holds it, or a log is damaged)
+stays as it was, is listed in `pending` with the error, and is retried at
+every start. Before converting, the start checks that the disk has room for
+the logs it converts and refuses with the space it needs. See
+[History formats](sessions/index.md#history-formats).
 
 Directories and files are created private (`0o700` / `0o600` on Unix).
 
@@ -535,7 +497,7 @@ only the months the window reaches and also lists every root that is unread
 or whose tree is busy, reading such a root's own `metadata` when no journal
 it read names it. Everything else
 about a tree — its children, usage, delegations, and grants — is read when the
-tree is first used (see [Tree-local sessions](specs/tree-local-sessions.md)).
+tree is first used.
 `subagents/index.json` carries each child's `SessionSummary` and terminal run
 statuses for that tree only. It is a cache: a missing, corrupt, or stale entry
 simply means the children are unknown until the tree is loaded, and `metadata`
@@ -556,7 +518,7 @@ write path and later evicts like any other session.
 Tool output is content-addressed under a digest-named file, and every artifact
 belongs to exactly one tree: output written by a root or one of its descendants
 lands in that root's `blobs/`, which also holds the large values of the
-tree's logs (history format 2). A tree no conversion reached yet, held by
+tree's logs. A tree no conversion reached yet, held by
 another process, is read from its `artifacts/`, where trees kept them
 before. A session reads only its own tree's artifacts, so a `read_artifact` digest naming content another tree stored does not
 resolve there. `read_artifact` therefore needs no permission rule: it is a
@@ -643,10 +605,6 @@ The data directory must be on a local filesystem with correct `flock` or
 `LockFileEx` semantics. NFS-class and other network filesystems are unsupported
 for this directory because they cannot guarantee single-writer ownership.
 
-Legacy project-level `delegations.jsonl` files are ignored. In-flight
-delegations that existed only in that pre-release journal are not recovered;
-their child directories remain ordinary sessions available for inspection.
-
 ### Event bus
 
 The durable session append path publishes raw events to independent bounded
@@ -673,20 +631,10 @@ details.
 
 ## Protocol surface
 
-The wire protocol is unchanged by the session-layer refactor: JSON-RPC 2.0 over
-an authenticated WebSocket at `/ws`, client protocol 1 (a client of another
-major is refused; the exact version is in
-[Protocol](reference/protocol.md)), `handshake` first.
-Discovery is a single `catalog.get` call that returns one coherent
-catalog view with one opaque revision. Session events stream through `event.subscribe`
-and plugin bus events through `event.plugin`. Raw tool output is not streamed
-to clients: displays come from live-only `tool_call_progress` and durable
-terminal events, and retained output is read back through artifacts.
-
-What moved is where the mechanics live: handshake, request/response
-correlation, notification demux, replay/gap recovery, and shutdown are now
-implemented once in the `protocol_transport` crate and shared by the server, the TUI, and
-the CLI.
+The wire protocol is JSON-RPC 2.0 over an authenticated WebSocket at `/ws`,
+`handshake` first; the `protocol_transport` crate implements its mechanics
+(correlation, notification demux, replay and gap recovery, shutdown) once
+for the server, the TUI, and the CLI.
 
 See [Protocol](reference/protocol.md), [Events](reference/events.md), and
 [Schemas](reference/schemas.md) for the wire details.

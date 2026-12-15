@@ -1,7 +1,7 @@
 # Runtimes that dial in
 
 A runtime can also run on its own and connect to the daemon, instead of the
-daemon starting it from a [template](templates.md). It needs no template: it names itself, and sessions
+daemon starting it from a [template](templates.md). It names itself, and sessions
 attach it like any other runtime while it is connected.
 
 ```sh
@@ -17,17 +17,12 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
 - **Daemon.** `--daemon` takes the daemon's client URL, or, without one,
   `[server] url` of this machine's `config.toml`, else the local daemon that
   table describes.
-- **Token.** `--token` is the daemon's runtime token, `[server]
-  runtime_token` in its `config.toml`, where the daemon keeps it so it
-  survives restarts; `cookie machine runtime-token` prints it. It lets a
-  machine serve as a runtime and nothing more: it opens no client
-  connection, so labpc never holds the daemon's client token. The client
-  token (`[server] token`) is accepted too. `COOKIE_RUNTIME_TOKEN`, and
-  `[server] runtime_token`, else `[server] token`, on labpc work too; flags
-  override the configuration. The runtime does not pass the token on to the
-  processes it starts. To rotate the runtime token, change or remove it in
-  the daemon's `config.toml` and restart the daemon; runtimes then need the
-  new one.
+- **Token.** `--token` is the daemon's runtime token, which
+  `cookie machine runtime-token` prints. It opens no client connection, so
+  labpc never holds the daemon's client token; the client token is accepted
+  too. Without `--token`, the runtime reads `COOKIE_RUNTIME_TOKEN`, else this
+  machine's `[server] runtime_token`, else `[server] token`. See
+  [Daemon authentication token](../daemon/security.md#daemon-authentication-token).
 - **Identity.** `--id` is the runtime ID, `[a-z][a-z0-9_]{0,31}`; without
   it, the host name, sanitized (`host_` in front when it does not start with
   a letter). It must not be `global`, `local`, or a `[runtimes.<id>]`
@@ -60,15 +55,11 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
   connection. `runtime.list` shows it with lifetime `dial_in`, and, while
   it is away, why it disconnected.
 - **Connections that die without closing.** A machine that sleeps, or
-  loses or changes its network, can leave the WebSocket half-open: neither
-  end hears a close. Both ends watch for that. The daemon pings a runtime it
-  has heard nothing from for 15 s and drops it once nothing has arrived for
-  45 s (``runtime `labpc` disconnected: nothing arrived from it for 45 s``);
-  calls in flight then fail with `runtime_unavailable`, and a request the
-  runtime does not answer in time (30 s for preparing a call) fails the
-  call and has the connection checked at once. The runtime sends WebSocket
-  pings once its connection has been quiet for 15 s and dials in again once
-  nothing, a pong included, has arrived for 45 s
+  loses or changes its network, can leave the WebSocket half-open. The
+  daemon drops such a runtime as under
+  [Lifecycle and failures](index.md#lifecycle-and-failures); the runtime, for
+  its part, sends WebSocket pings once its connection has been quiet for 15 s
+  and dials in again once nothing, a pong included, has arrived for 45 s
   (``disconnected from ws://laptop:7419/ws: … nothing arrived from the daemon for 45 s``).
   A runtime that dials in while the daemon still counts its old connection
   as connected is refused (HTTP 409) and the daemon checks the old
@@ -82,10 +73,9 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
   out an instance of a connection that does not answer: it is checked first
   (see **Reuse** under [Lifecycle and failures](index.md#lifecycle-and-failures)). A
   runtime the daemon remembers from before it restarted, but that has not
-  dialed in since, is refused the same way. It stops
-  on a stop signal (`SIGINT`, `SIGTERM`, `SIGHUP`), so it runs as a
-  service; see [Running a runtime as a service](service.md).
-- **Stopping.** A stopping runtime closes its WebSocket with a close
+  dialed in since, is refused the same way.
+- **Stopping.** The runtime stops on a stop signal (`SIGINT`, `SIGTERM`,
+  `SIGHUP`), so it runs as a [service](service.md). A stopping runtime closes its WebSocket with a close
   handshake (normal closure). The daemon records that as
   ``runtime `labpc` disconnected: the other end closed the connection``,
   in `runtime.list` and in its instances' reasons as they go `reconnecting`
@@ -118,7 +108,7 @@ cookie runtime serve --daemon ws://laptop:7419/ws --token <runtime token>
 - **Clients on its machine.** Plain `cookie` and `cookie attach` on the
   runtime's machine use it for their directory when the daemon runs
   elsewhere, such as in a container; see
-  [A daemon already running](../daemon/persistent.md#a-daemon-already-running).
+  [A client's machine](index.md#a-clients-machine).
 
 [Running a runtime as a service](service.md) keeps such a runtime connected;
 [Remote access](../daemon/remote-access.md) covers the daemon's listener and

@@ -34,19 +34,17 @@ can work in any of them, and is told about changes another client makes:
   decides atomically, so a run that another client starts or that ends while
   you type only changes which happens. See
   [Steering and queueing](../clients/tui.md#steering-queueing-and-the-pending-strip).
-- **Only the sender takes a message back.** A pending message shows which
-  client sent it; only that client can recall it into its composer.
+- **Any client takes a message back.** A pending message shows which client
+  sent it; recalling it puts it in the composer of the client that recalls it.
 - **Edits check what you saw.** Reverting a session is refused when it gained
   events the client has not shown yet, so nothing unseen is deleted.
 
-## Browsers
-
-A browser page connects like any client, with the token in its handshake.
-The daemon takes it from any origin; the token is the guard. See
-[Web clients](../daemon/remote-access.md#web-clients).
+A browser page connects like any client, with the token in its handshake;
+see [Web clients](../daemon/remote-access.md#web-clients).
 
 ## A client's machine
 
 A TUI attached to a daemon on another machine offers its own machine to it as
 a runtime that dials in, `client_<host name>`, so its sessions still work in
-the directory it was started in. See [Runtimes](runtimes.md#a-clients-machine).
+the directory it was started in. See
+[A client's machine](../runtimes/index.md#a-clients-machine).

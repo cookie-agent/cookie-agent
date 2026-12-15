@@ -9,36 +9,25 @@ your behalf, depending on the session's *mode*.
 
 Each tool declares a permission *action* and names the *resource* of each call:
 
-- `read` and `write` (`write` also covers `edit`): the file path;
-- `bash`: the whole command string;
-- `web_fetch`: the URL;
-- `subagent` (`delegate_subagent`): the subagent's agent ID
-  (`read_subagent_result` takes no permission: it reads only sessions of
-  the caller's own tree); `message`: the recipient's relation,
-  `parent`, `child`, `sibling`, `*` for another session of the same tree, or
-  `other_tree` for a session in another tree;
-- `mcp`: the MCP tool's name;
-- `memory` and `memory_write`: the memory URL;
-- `cron`: the target kind of the cron job a call touches, `session`,
-  `subagent`, or `new`;
-- `machine` (`attach_machine`, `detach_machine`): the workspace, checked on
-  the target runtime (`machine@labpc`);
-- `asset` (the [asset tools](../sessions/assets.md)): what the call does,
-  `read`, `write`, or `delete`;
-- `share` (`share_link`, [share links](../sessions/sharing.md)): `asset`;
-- `webhook` (the webhook tools, [webhooks](../sessions/webhooks.md)): the
-  target kind of the webhook a call touches, `session`, `subagent`, or
-  `new`.
+| Action | Tools | Resource |
+|---|---|---|
+| `read`, `write` | file tools (`write` also covers `edit`) | the file path |
+| `bash` | `bash` | the whole command string |
+| `web_fetch` | `web_fetch` | the URL |
+| `mcp` | MCP tools | the tool's name |
+| `subagent` | `delegate_subagent` | the subagent's agent ID |
+| `message` | `send_message` | the recipient's relation: `parent`, `child`, `sibling`, `*` for another session of the tree, `other_tree` |
+| `memory`, `memory_write` | memory tools | the memory URL |
+| `cron`, `webhook` | cron and webhook tools | the target kind: `root`, `subagent`, or `new` |
+| `machine` | `attach_machine`, `detach_machine` | the workspace, on the target runtime (`machine@labpc`) |
+| `asset` | [asset tools](../sessions/assets.md) | what the call does: `read`, `write`, `delete` |
+| `share` | `share_link` | `asset` |
+| `forward` | [forward tools](../sessions/forwards.md) | what the call does: `create`, `read`, `delete` |
 
-Actions are free-form labels, a lowercase letter then up to 31 lowercase
-letters, digits, or underscores, so a runtime's or a plugin's tools can
-declare actions of their own. A few tools declare none and are always
-allowed, such as `read_artifact`, which reads only the tree's own retained
-output. A family's listing tool (`cron_list`, `webhook_list`, `forward_list`,
-`asset_list`) declares none either: it is offered whenever another tool of
-its family is, and never asks. `list_runtimes` is offered whenever
-`attach_machine` or `delegate_subagent` is, so when a `machine` or `subagent`
-rule allows or asks, and never asks. See
+Actions are free-form labels, so a runtime's or a plugin's tools can declare
+actions of their own. A few tools declare none and are always allowed, such
+as `read_artifact`, which reads only the tree's own retained output; a
+family's listing tool is offered whenever another tool of its family is. See
 [Resource labels](../extend/agents.md#resource-labels).
 
 ## Rules
@@ -59,77 +48,42 @@ permissions:
 
 The most specific pattern wins, and whatever no rule matches asks: a
 resource your key's patterns leave out, and every action you name no key
-for, plugins' and runtimes' own included. Only a `deny` you write denies, and
-a tool is not even offered when a `"*": deny` covers its action with no
-`allow` or `ask` beside it. See [Permissions](../extend/agents.md#permissions).
+for, plugins' and runtimes' own included. Only a `deny` you write denies. A
+tool is offered unless a `"*": deny` covers its action with no `allow` or
+`ask` beside it; an MCP tool is offered unless a `deny` matches its name. So
+`mcp: {"my_chrome_*": ask}` alone still offers every server's tools, each
+asking; add `"*": deny` to limit an agent to one server. See
+[Permissions](../extend/agents.md#permissions).
 
-Most actions have a default by the agent's mode, which applies only while
-the document names no key for that action (a key with a runtime selector
-counts). Every agent that is not internal gets:
+## Defaults
 
-| Action | Default |
-|---|---|
-| `read` | `allow` |
-| `write` (and `edit`) | `"${workspace_dir}/*": allow`, `"*": ask`: edits in the workspace, asking for any other path |
-| `web_fetch` | `allow` |
-| `mcp` | `"*": ask` |
-| `subagent` | `deny`: an agent delegates only to the subagents its document names |
-| `message` | `*` (its own tree): for a delegated run `allow`, for a root run as its `subagent` rules, `allow` when one allows, `ask` when one asks, else `deny`; `other_tree` (another tree): for a delegated run `ask`, for a root run as its `subagent` rules |
+The daemon supplies a default for most actions, which applies only while the
+document names no key for that action (a key with a runtime selector
+counts); a declared key replaces the default entirely. "None" means no
+default rule, so each call asks. Internal agents, which call no tools, are
+denied every action. `/permissions` shows a default with the source
+`default`.
 
-`bash` has no default: each command asks. Internal agents, which call no
-tools, are denied every action. So every agent that is not internal is
-offered the connected MCP servers' tools and asks before each call. A declared key replaces its action's
-default entirely: `mcp: {"my_chrome_*": ask}` offers only that server's
-tools, and `mcp: deny` hides them all. `/permissions` shows a default with
-the source `default`. See [MCP default](../extend/agents.md#mcp-default).
-
-The memory actions have a default by whether the run is delegated, with the
-same rule that a declared key replaces it (patterns may use `${agent_id}`,
-`${session_machine}`, and `${session_project}`):
-
-| Run | `memory` | `memory_write` |
+| Action | Root run | Delegated run |
 |---|---|---|
-| root, agent not internal | `allow` | `user://*`, `agent://${agent_id}`, `machine://${session_machine}/*`, `project://${session_project}/*`: `allow` |
-| delegated, agent not internal | `"agent://${agent_id}": allow` | `"agent://${agent_id}": allow` |
-| internal agent | none | none |
+| `read`, `web_fetch` | `allow` | `allow` |
+| `write` | `"${workspace_dir}/*": allow`, `"*": ask` | the same |
+| `bash` | none | none |
+| `mcp` | `"*": ask` | `"*": ask` |
+| `subagent` | `deny`: an agent delegates only to the subagents its document names | `deny` |
+| `message` | follows its `subagent` rules: `allow` when one allows, `ask` when one asks, else `deny` | `*`: `allow`; `other_tree`: `ask` |
+| `memory` | `allow` | `"agent://${agent_id}": allow` |
+| `memory_write` | `user://*`, `agent://${agent_id}`, `machine://${session_machine}/*`, `project://${session_project}/*`: `allow` | `"agent://${agent_id}": allow` |
+| `cron`, `machine` | `allow` | none |
+| `asset` | `allow` | `deny` |
+| `share` | `ask` | `deny` |
+| `webhook` | `ask` | none |
+| `forward` | `read: allow`, `"*": ask` | `deny` |
 
-So a root agent reads every memory and writes the memory related to its
-session, and `memory: deny` turns memory off. See
-[Memory permissions](../extend/agents.md#memory-permissions).
-
-The `cron` action, which the [cron tools](../sessions/scheduling.md#agents-and-the-cron-tools)
-use, has a default the same way: `cron: allow` for a root run of any agent
-but an internal one, and none for a delegated run or an internal agent, so a
-subagent sees the cron tools only when its document grants `cron`. Whatever
-the rules say, an agent can target only its own session or one below it, and
-only you, from a client, can set a new-session job's permission mode or pin
-its model. See [Cron permissions](../extend/agents.md#cron-permissions).
-
-The `machine` action defaults the same way: `machine: allow` for a root run
-of any agent but an internal one, and none for a delegated run, so a subagent
-attaches machines only when its document grants `machine`. A run attaches to
-its own session only. See
-[Attaching from a session](runtimes.md#attaching-from-a-session).
-
-The `asset` action has a default by whether the run is delegated too:
-`asset: allow` for a root run of any agent but an internal one, and
-`asset: deny` for a delegated run at any depth, so a subagent sees the
-asset tools only when its document grants them. Assets have no owner: a
-rule applies the same to every asset a session can see. See
-[Assets and figures](../sessions/assets.md#permissions).
-
-The `share` action (`share_link`, whose resource is `asset`) defaults to
-`share: ask` for a root run of any agent but an internal one, and
-`share: deny` for a delegated run at any depth: a link publishes an asset,
-so no default allows it. See [Share links](../sessions/sharing.md).
-
-The `webhook` action (`webhook_create`, `webhook_update`, and
-`webhook_delete`, with `webhook_list` offered beside them) defaults to `webhook: ask` for a root run of any agent
-but an internal one, and to none for a delegated run, which then does not
-see the tools: a webhook opens a public URL. A webhook's thread prompt is
-sent into its new sessions as a plain user message, so `webhook: allow`
-lets an agent write messages that read as yours without asking. See
-[Webhooks](../sessions/webhooks.md) and
+Whatever the rules say, a cron job or webhook an agent creates targets only
+its own session or one below it, and a run attaches machines to its own
+session only. See [Memory permissions](../extend/agents.md#memory-permissions),
+[Cron permissions](../extend/agents.md#cron-permissions), and
 [Webhook permissions](../extend/agents.md#webhook-permissions).
 
 ## How the levels combine
@@ -207,16 +161,16 @@ survives a daemon restart. See
 
 A `deny` rule and the doom-loop guard hold in every mode.
 
-An [ACP agent](../extend/acp-agents.md#permissions)'s session uses no
-mode and no reviewer: its harness asks you in its own way, and the agent's
-own mode stands in for the permission mode. Cookie refuses a call of its
-tools that a `deny` rule matches and runs the rest, and answers the
-harness's own permission requests with your `deny` and `allow` rules,
-showing you what they leave open. An approval shows the call as it will run, such as the command or
-the diff of an edit, and you allow it once, allow it for the whole session
-tree, reject it, or reject it with a note for the agent. See
+An approval shows the call as it will run, such as the command or the diff
+of an edit, and you allow it once, allow it for the whole session tree,
+reject it, or reject it with a note for the agent. See
 [Live permission modes](../extend/agents.md#live-permission-modes) and
 [Approvals](../clients/tui.md#approvals).
+
+An [ACP agent](../extend/acp-agents.md#permissions)'s session uses no
+mode and no reviewer: its harness asks you in its own way. Cookie refuses a
+call of its tools that a `deny` rule matches and runs the rest, and answers
+the harness's own permission requests with your `deny` and `allow` rules.
 
 ## What permissions do not do
 
@@ -230,5 +184,4 @@ Which tool groups a session is offered, and which skills it loads, are not
 permissions: a session, its agent document, and its project choose them
 (see [Tool groups and skills](../extend/agents.md#tool-groups-and-skills)).
 They only take tools away; the rules above still decide every call of a
-tool that is offered. Skills take no permission at all: the `skill` action
-is gone, and a document that names it fails.
+tool that is offered. Skills take no permission at all.

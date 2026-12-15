@@ -22,28 +22,18 @@ to the whole tree; `/usage` shows the selected session and its tree.
 
 ## Where sessions live
 
-Sessions are stored per directory under `~/.cookie-agent/sessions/`, each tree
+Every session lives in one store under `~/.cookie-agent/sessions/`, each tree
 in its own folder with its subagents below it and the artifacts its tools
-retained. A session exists on disk from its first message. Its directory
-decides where it is listed: the TUI shows the sessions of the directory it was
-started in, and Ctrl+A in its session picker switches to every directory's;
-the web page lists every directory's. See
-[Lifecycle and persistence](../sessions/index.md#lifecycle-and-persistence).
+retained. A session exists on disk from its first message. Each records the
+directory it works in, which decides where it is listed: the TUI shows the
+sessions of the directory it was started in, and Ctrl+A in its session picker
+switches to every directory's; the web page lists every directory's. See
+[Where sessions are stored](../sessions/index.md#where-sessions-are-stored).
 
-A session's directory is decided once, when it is created, after its
-runtimes have attached: it is the workspace of its first attachment that has
-one, as that runtime reported it, canonical and absolute on the runtime's
-machine. What a client typed never decides it, so `~/web` typed in the
-browser and `/home/ada/web` sent by the TUI are one directory, listed
-together. A session without a workspace keeps the client's directory as the
-daemon resolves it, or as typed when it cannot. Subagents share their
-parent's directory, and sessions created before this rule keep the directory
-they recorded.
-
-Paths are stored canonical and absolute and shown short: a path of a runtime
-that reports its home directory reads `~` and `~/…` under that home, the
-runtime's own and not the client's, and a path of a runtime that reports none
-stays absolute. See [Home](../reference/runtime-protocol.md#home).
+A session's directory is its first workspace, as the runtime reported it, so
+`~/web` typed in the browser and `/home/ada/web` sent by the TUI are one
+directory, listed together. Subagents share their parent's directory. See
+[Instances and workspaces](../runtimes/index.md#instances-and-workspaces).
 
 ## Ownership
 
@@ -51,33 +41,19 @@ One process writes a tree at a time. The daemon that opens a tree takes its
 `owner.lock`; another cookie process, such as a standalone TUI beside a
 running daemon, can read the tree but shows it as a read-only snapshot until
 the owner exits. Clients of one daemon share its ownership, so they all write.
-See [Tree-scoped session ownership lock](../specs/tree-ownership-lock.md).
 
 ## History that lasts
 
-The log is a compatibility surface. Each session records the *history format*
-it was written in (currently `1`); a later build reads it tolerantly, skipping
-what it does not know, and a build that changes the format converts older logs
-when it opens them, keeping the originals as `events.jsonl.v<N>.bak`.
-`cookie sessions upgrade` converts every session at once. See
-[History formats](../sessions/index.md#history-formats) and
-[Compatibility](../reference/compatibility.md).
+The log is a compatibility surface: a later build reads it, and a build that
+changes its format converts older logs when it opens them. See
+[History formats](../sessions/index.md#history-formats).
 
 ## Changing history
 
-- **Revert** removes a message and everything after it, subagents it started
-  included, and puts the message back into the composer. It needs an idle
-  session and is refused when the session gained events the client has not
-  shown. See [Revert](../sessions/index.md#revert).
-- **Fork** copies a session up to a message into a new, independent session.
-  See [Fork](../sessions/index.md#fork).
-- **Compaction** replaces older context with a summary when the context fills,
-  or on `/compact`. See [Compaction](../sessions/compaction.md).
-- **Delete** removes a whole tree from disk: the root, its subagents, their
-  events, and their artifacts. Only a root is deleted, after you confirm; it
-  is refused while a session of the tree runs, while another process owns
-  the tree, and when the root gained events since you looked. It cannot be
-  undone. See [Delete](../sessions/index.md#delete).
+[Revert](../sessions/index.md#revert) removes a message and everything after
+it; [fork](../sessions/index.md#fork) copies a session up to a message;
+[compaction](../sessions/compaction.md) replaces older context with a summary;
+[delete](../sessions/index.md#delete) removes a whole tree from disk.
 
 ## What a session is bound to
 

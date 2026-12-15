@@ -63,23 +63,15 @@ command = "docs-mcp"
   fails. A failed server is retried when a session that uses the instance is
   created or opened, when the instance is attached or retried (`r` in
   `/runtime`), and with `r` on the server in `/mcp`.
-- **Status.** `/mcp` lists the servers of every instance as
-  `<runtime> at <workspace>`, a runtime-scoped server once as
-  `<runtime>, runtime-wide`, and, while no instance of a connected runtime
-  hosts it, a workspace-scoped one as `<runtime>, in each workspace`, which
-  "starts with a workspace" (client protocol 1.13.0). The `/runtime` panels
-  list each attachment's servers, the runtime's shared ones included, with
-  their state, tool count, and failure, and the machines view lists every
-  server of each connected runtime, so a runtime's servers show before any
-  session opens a workspace of it. Each lists its tools by the server's own
-  names, those its filters left out apart (client protocol 1.36.0). Edits
-  to a runtime's table reach it at once (see [Live changes](templates.md)).
+- **Status.** `/mcp` and the `/runtime` panels list each runtime's
+  servers with their state, tool count, and failure, before any session
+  opens a workspace of the runtime. Edits to a runtime's table reach it at
+  once (see [Live changes](templates.md)).
 
 ## ACP agents
 
 A runtime hosts ACP agents, external coding agents that take a session's or
 a subagent's turns over the Agent Client Protocol (see the
-[ACP agents spec](../specs/acp-agents.md), and the
 [ACP agents guide](../extend/acp-agents.md) for setting up Claude Code,
 Codex, and Antigravity CLI). Declare them exactly where MCP
 servers go: `[runtimes.local.acp.agents.<agent>]` for the daemon's machine,
