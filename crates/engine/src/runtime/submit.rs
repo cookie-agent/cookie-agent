@@ -235,7 +235,7 @@ impl Engine {
                 if engine.input_is_steering(session, seq) {
                     return Ok(SessionRecallInputResult::Gone);
                 }
-                engine.append_direct(
+                engine.append_acknowledged_direct(
                     session,
                     Some(run),
                     origin,
@@ -252,7 +252,7 @@ impl Engine {
                 return Ok(SessionRecallInputResult::Gone);
             };
             let content = entry.content.clone();
-            engine.append_direct(
+            engine.append_acknowledged_direct(
                 session,
                 None,
                 origin,
@@ -387,7 +387,9 @@ impl Engine {
             {
                 return Err(EngineError::RunIdempotencyConflict);
             }
-            engine.append_direct(
+            // The user's own input: acknowledged once written, synced in
+            // the background (store locks and durability, decision 10).
+            engine.append_acknowledged_direct(
                 session,
                 None,
                 origin,

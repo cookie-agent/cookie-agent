@@ -35,6 +35,7 @@ pub(crate) mod artifact_refs;
 pub use artifact_refs::expand_artifact_lease_manifests;
 pub mod blobs;
 mod durability;
+pub use durability::sync_in_background;
 mod history;
 mod lean;
 pub mod model_context;

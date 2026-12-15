@@ -192,8 +192,11 @@ impl Engine {
                             user_input_seq: None,
                         });
                     }
+                    // The user's own input: acknowledged once written,
+                    // synced in the background (store locks and
+                    // durability, decision 10).
                     if let Some(original_content) = original {
-                        engine.append_direct(
+                        engine.append_acknowledged_direct(
                             session,
                             Some(run_id),
                             origin.clone(),
@@ -203,7 +206,7 @@ impl Engine {
                             },
                         )?;
                     }
-                    engine.append_direct(
+                    engine.append_acknowledged_direct(
                         session,
                         Some(run_id),
                         origin,

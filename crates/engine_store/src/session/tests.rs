@@ -404,6 +404,54 @@ fn a_blocked_sync_holds_no_lock_and_holds_back_later_publications() {
     assert_eq!(store.get(blocked).unwrap().meta.last_event_seq, riding.seq);
 }
 
+/// The user's own input is acknowledged once written: the append returns
+/// and the record publishes while its sync is still held, and the sync
+/// then runs in the background.
+#[test]
+fn an_acknowledged_append_returns_and_publishes_before_its_sync() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temporary.path().join("data"), &cwd).expect("store");
+    let session = persist_test_session(&store);
+    let attempt = start_test_attempt(&store, session);
+    let (_, tail) = store
+        .subscribe_events(session, None, None, None, Some(super::TailOwner(1)))
+        .expect("subscribe");
+    let mut tail = tail.expect("a live tail");
+    let log = store.get(session).expect("projection").log.clone();
+    let syncs = log.syncs_for_test();
+    let (syncing, release_sync) = log.install_sync_hook_for_test();
+    let appended = store
+        .append_acknowledged(
+            session,
+            Some(attempt.run_id),
+            cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
+            EventPayload::UserInputAdmitted {
+                content: "steer".into(),
+                client_input_id: None,
+            },
+        )
+        .expect("acknowledged append");
+    assert!(matches!(
+        tail.try_recv(),
+        Ok(cookie_agent_protocol::EventSubscriptionMessage::Event { event }) if event.seq == appended.seq
+    ));
+    syncing
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the background sync started");
+    assert_eq!(log.syncs_for_test(), syncs, "the sync is still held");
+    release_sync.send(()).expect("release sync");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while log.syncs_for_test() == syncs {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the background sync ran"
+        );
+        thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// A record a reader's page already held is not sent to its tail again
 /// when its publication comes after the registration.
 #[test]

@@ -535,7 +535,9 @@ impl Engine {
                 Some(&record),
             ));
         }
-        self.append_direct(
+        // The user's answer is acknowledged once written; its sync runs in
+        // the background (store locks and durability, decision 10).
+        self.append_acknowledged_direct(
             params.session,
             Some(run_id),
             crate::runtime::event_origin("user"),
@@ -571,7 +573,7 @@ impl Engine {
             None
         };
         if let Some(grant) = &grant {
-            self.append_direct(
+            self.append_acknowledged_direct(
                 params.session,
                 Some(run_id),
                 crate::runtime::event_origin("engine:approvals"),
@@ -603,7 +605,7 @@ impl Engine {
                 false,
             ),
         };
-        self.append_direct(
+        self.append_acknowledged_direct(
             params.session,
             Some(run_id),
             crate::runtime::event_origin("engine:approvals"),

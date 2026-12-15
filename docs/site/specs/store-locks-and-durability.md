@@ -9,7 +9,9 @@ protocol 1.60.0, plugin protocol 1.32.0; notes at the end of 4.3). 4.4's
 fast path and per-tree residency locks followed on 2026-12-13, after the
 journal showed the waits they remove ([section 5.2](#52-what-the-journal-showed-2026-12)),
 with eviction's syncs moved out of the exclusive lock; retired actors stay
-shelved. Follows
+shelved. The user's own input is acknowledged once written and synced in
+the background since 2026-12-14 (decision 10, notes in
+[section 10](#10-implementation-notes-acknowledged-input-2026-12-14)). Follows
 [responsive session loading](session-storage-v3.md), whose phase 1 removed
 the tree load from a replay's history pages but left the locks below in
 every session command's path.
@@ -387,6 +389,13 @@ User decisions of 2026-10-31:
    in 5.2) Build 4.4's fast path and one residency lock per tree; never
    await a busy actor or IO under a daemon-wide lock; don't evict running
    or recently active subagents.
+10. (The user, 2026-12-14, after sends took over 30 s while builds and
+    training jobs wrote to the same disk and log syncs took up to 12 s.)
+    The user's own input is acknowledged once it is written, and synced in
+    the background. A record in the file survives the daemon's crash or
+    restart from the page cache; only a power loss or kernel crash in the
+    second or so before its sync can lose it, which the user accepted. This
+    lifts decision 1's "no background syncer" for these records only.
 
 ## 9. Implementation notes
 
@@ -465,3 +474,55 @@ memory's read times and their folder, and the catalog metadata and the
 folder sync after it. The rest are the new session's directory and
 `metadata`, the runtime revision index, the catalog body (fetched in this
 run), and the file the `edit` tool wrote with its directory.
+
+## 10. Implementation notes: acknowledged input (2026-12-14)
+
+Decision 10, as built:
+
+- **Which appends.** `SessionStore::append_acknowledged` writes the record,
+  queues its publication as a record that rides along does (so it reaches
+  the live tails at once, still after any earlier commit point that is
+  syncing), returns, and hands the sync to a background syncer. The engine
+  uses it (`Engine::append_acknowledged`, `append_acknowledged_direct`) for:
+  - a client's start (`run.start`, `session.send` on an idle session): its
+    `run_started`, `user_input_transformed`, and `user_input_submitted`. A
+    delegate's or a producer's run start still syncs before it goes on: a
+    parent records the child's run, and a power loss must not leave the
+    parent naming a run the child's log lost;
+  - a steer: `user_input_transformed` and `user_input_admitted`;
+  - a queued message, `user_input_queued`, and recalling one,
+    `user_input_recalled` and `user_input_queue_recalled`;
+  - the user's approval answer: its `approval_step` (the decision),
+    `tree_approval_grant_committed`, and `approval_finalized`.
+  The kinds stay commit points everywhere else (`syncs_on_append` is
+  unchanged): input the engine promotes, a reviewer's or a rule's approval
+  decision, and the rest.
+- **The syncer.** One thread (`cookie-log-sync`) takes what was asked for,
+  keeps the latest commit of each log, and syncs each once. It holds the
+  logs weakly: a log closed meanwhile was synced by its writer's close. A
+  failed sync is logged, and the next commit point or the close syncs the
+  record again. Nothing waits for it, and the log stays a prefix: the next
+  commit point (a tool call's start, the run's end) syncs everything
+  before it, the input included.
+- **What a power loss can now lose**: the input sent, steered, queued or
+  answered in the second before its sync, with what the run did after it
+  that no commit point synced. Recovery treats it as any short log end.
+
+What still syncs under a store lock (section 9's deviations), checked
+again for the exclusive waits of 2026-12-14:
+
+- **A session's first write** (`persist_buffered`: a new session's first
+  message, a subagent's first record) writes the session's folder whole
+  and syncs the log, its `metadata`, and both folders under the session's
+  slot and the shared mutation lock. The syncs come before the rename that
+  publishes the folder: a folder renamed into place before its files are
+  durable could come back empty after a power loss, and the store would
+  list a session it cannot open. A structural change (exclusive) waiting
+  meanwhile waits for those syncs, and every write queued behind it waits
+  too, since the lock lets a waiting writer go first. Moving them out
+  means publishing a new session without the shared lock, a separate
+  change; the slow-wait warnings now name the holder (`slow store lock
+  wait (...; held by a write of session X ...)`) to show how often it is
+  this.
+- **Forks and reverts** stay as section 9 says: rare, and their own user's
+  action.

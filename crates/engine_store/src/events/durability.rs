@@ -17,7 +17,81 @@ use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard},
 };
 
-use super::{EventLogError, fsync_directory};
+use super::{EventLog, EventLogError, fsync_directory};
+
+/// Syncs `log` through `commit` on the background syncer, for an append
+/// that answered without waiting for it (the user's own input:
+/// `docs/site/specs/store-locks-and-durability.md`, decision 10).
+///
+/// One thread runs these syncs, one log at a time, and nobody waits for
+/// them. A log gone by then needs none: closing its writer synced what no
+/// sync had covered. A failed sync is logged; the next commit point, or
+/// closing the log, syncs the record again.
+pub fn sync_in_background(log: &Arc<EventLog>, commit: Commit) {
+    static SYNCER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<BackgroundSync>>> =
+        std::sync::OnceLock::new();
+    let syncer = SYNCER.get_or_init(|| {
+        let (sender, receiver) = std::sync::mpsc::channel::<BackgroundSync>();
+        std::thread::Builder::new()
+            .name("cookie-log-sync".into())
+            .spawn(move || run_background_syncs(&receiver))
+            .ok()
+            .map(|_| sender)
+    });
+    let request = BackgroundSync {
+        log: Arc::downgrade(log),
+        commit,
+    };
+    // Without a syncer thread, sync here: the record must still reach the
+    // disk.
+    match syncer {
+        Some(sender) => {
+            if let Err(std::sync::mpsc::SendError(request)) = sender.send(request) {
+                request.run();
+            }
+        }
+        None => request.run(),
+    }
+}
+
+/// One background sync asked for.
+struct BackgroundSync {
+    log: std::sync::Weak<EventLog>,
+    commit: Commit,
+}
+
+impl BackgroundSync {
+    fn run(self) {
+        if let Some(log) = self.log.upgrade()
+            && let Err(error) = log.sync_through(self.commit)
+        {
+            eprintln!(
+                "cookie-agent: background sync of {} failed: {error}",
+                log.path().display()
+            );
+        }
+    }
+}
+
+/// The background syncer: takes what was asked for meanwhile, keeps the
+/// latest commit of each log, and syncs each once.
+fn run_background_syncs(receiver: &std::sync::mpsc::Receiver<BackgroundSync>) {
+    while let Ok(first) = receiver.recv() {
+        let mut batch = vec![first];
+        while let Ok(next) = receiver.try_recv() {
+            match batch
+                .iter_mut()
+                .find(|queued| std::sync::Weak::ptr_eq(&queued.log, &next.log))
+            {
+                Some(queued) => queued.commit = queued.commit.max(next.commit),
+                None => batch.push(next),
+            }
+        }
+        for request in batch {
+            request.run();
+        }
+    }
+}
 
 /// One record written to a log, numbered from the log's first write in this
 /// process. A commit point's append returns it, and

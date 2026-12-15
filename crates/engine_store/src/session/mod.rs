@@ -2819,7 +2819,7 @@ impl SessionStore {
         origin: cookie_agent_protocol::EventOrigin,
         event: EventPayload,
     ) -> Result<Arc<StoredEvent>, SessionError> {
-        self.append_with_mode(id, run, origin, event, false)
+        self.append_with_mode(id, run, origin, event, false, false)
     }
 
     pub fn append_recovery(
@@ -2829,7 +2829,7 @@ impl SessionStore {
         origin: cookie_agent_protocol::EventOrigin,
         event: EventPayload,
     ) -> Result<Arc<StoredEvent>, SessionError> {
-        self.append_with_mode(id, run, origin, event, true)
+        self.append_with_mode(id, run, origin, event, true, false)
     }
 
     /// Appends a record without waiting for its sync: it is in the file and
@@ -2844,7 +2844,24 @@ impl SessionStore {
         origin: cookie_agent_protocol::EventOrigin,
         event: EventPayload,
     ) -> Result<Arc<StoredEvent>, SessionError> {
-        Ok(self.write_event(id, run, origin, event, false)?.0)
+        Ok(self.write_event(id, run, origin, event, false, false)?.0)
+    }
+
+    /// Appends the user's own input (a message sent, steered, queued or
+    /// recalled, an approval answered, the run a send starts) and returns
+    /// once it is written: it publishes at once, and its sync runs in the
+    /// background. A record in the file survives the daemon's crash or
+    /// restart from the page cache; only a power loss or kernel crash
+    /// before the sync could lose it, and the log stays a prefix either
+    /// way (`docs/site/specs/store-locks-and-durability.md`, decision 10).
+    pub fn append_acknowledged(
+        &self,
+        id: SessionId,
+        run: Option<RunId>,
+        origin: cookie_agent_protocol::EventOrigin,
+        event: EventPayload,
+    ) -> Result<Arc<StoredEvent>, SessionError> {
+        self.append_with_mode(id, run, origin, event, false, true)
     }
 
     /// Syncs everything written to `id`'s log so far and publishes the
@@ -2860,7 +2877,8 @@ impl SessionStore {
 
     /// Appends a record. A commit point is synced after the session's slot
     /// and the store's lock are released, and the append returns, and the
-    /// record publishes, only after that sync.
+    /// record publishes, only after that sync; with `acknowledged`, it
+    /// publishes and returns at once, and syncs in the background.
     fn append_with_mode(
         &self,
         id: SessionId,
@@ -2868,9 +2886,15 @@ impl SessionStore {
         origin: cookie_agent_protocol::EventOrigin,
         event: EventPayload,
         recovery: bool,
+        acknowledged: bool,
     ) -> Result<Arc<StoredEvent>, SessionError> {
-        let (envelope, commit) = self.write_event(id, run, origin, event, recovery)?;
-        if let Some((log, commit)) = commit {
+        let (envelope, commit) =
+            self.write_event(id, run, origin, event, recovery, acknowledged)?;
+        if acknowledged {
+            if let Some((log, commit)) = commit {
+                crate::events::sync_in_background(&log, commit);
+            }
+        } else if let Some((log, commit)) = commit {
             let synced = log.sync_through(commit);
             // Published whether or not the sync succeeded, so a failure does
             // not hold back the session's later records; the caller gets
@@ -2901,7 +2925,9 @@ impl SessionStore {
     }
 
     /// Writes a record under the session's slot and queues its publication,
-    /// returning the sync a commit point waits for.
+    /// returning the sync a commit point waits for. `publish_at_once`
+    /// queues a commit point's publication as a record that rides along
+    /// does, for an append that does not wait for its sync.
     #[allow(clippy::type_complexity)]
     fn write_event(
         &self,
@@ -2910,6 +2936,7 @@ impl SessionStore {
         origin: cookie_agent_protocol::EventOrigin,
         event: EventPayload,
         recovery: bool,
+        publish_at_once: bool,
     ) -> Result<
         (
             Arc<StoredEvent>,
@@ -3121,7 +3148,7 @@ impl SessionStore {
             id,
             publication::Pending::Event {
                 event: Arc::clone(&envelope),
-                commit: commit.clone(),
+                commit: commit.clone().filter(|_| !publish_at_once),
                 upserted,
                 approvals_of: approvals_changed.then(|| self.parent_root_of(id).unwrap_or(id)),
                 needs_you_changed,

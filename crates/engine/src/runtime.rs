@@ -1014,6 +1014,9 @@ enum SessionCommand {
         run: Option<RunId>,
         origin: cookie_agent_protocol::EventOrigin,
         event: Box<Event>,
+        /// The user's own input: answered once written, synced in the
+        /// background ([`crate::session::SessionStore::append_acknowledged`]).
+        acknowledged: bool,
         reply: oneshot::Sender<Result<(), EngineError>>,
     },
     Start {

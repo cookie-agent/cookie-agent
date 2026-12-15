@@ -721,6 +721,13 @@ impl Engine {
                 engine.commit_producer_start(session, run_id, run_started)
             })
             .await
+        } else if admitted.is_some() {
+            // A client's start is answered once its input is written, and
+            // the run's start is part of that: synced in the background
+            // (store locks and durability, decision 10). A delegate's run
+            // start stays synced before its parent records it.
+            self.append_acknowledged(params.session, Some(run_id), origin.clone(), run_started)
+                .await
         } else {
             self.append(params.session, Some(run_id), origin.clone(), run_started)
                 .await
@@ -807,6 +814,7 @@ impl Engine {
         // shows it from here, and the start is admitted. The model still
         // reads it after that context, where the loop applies it
         // (`docs/site/specs/send-feedback.md`).
+        let client_start = admitted.is_some();
         let setup_result = async {
             if producer_start {
                 return Ok(());
@@ -820,7 +828,7 @@ impl Engine {
                 .await?;
             }
             if let Some(original_content) = original_input {
-                self.append(
+                self.append_through_actor(
                     params.session,
                     Some(run_id),
                     origin.clone(),
@@ -828,10 +836,11 @@ impl Engine {
                         original_content,
                         content: params.content.clone(),
                     },
+                    client_start,
                 )
                 .await?;
             }
-            self.append(
+            self.append_through_actor(
                 params.session,
                 Some(run_id),
                 origin,
@@ -839,6 +848,7 @@ impl Engine {
                     content: params.content,
                     client_input_id: Some(params.client_run_id),
                 },
+                client_start,
             )
             .await
         }

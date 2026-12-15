@@ -493,12 +493,39 @@ impl Engine {
         origin: EventOrigin,
         event: Event,
     ) -> Result<(), EngineError> {
+        self.append_through_actor(session, run, origin, event, false)
+            .await
+    }
+
+    /// [`Self::append`] for the user's own input: returns once the record
+    /// is written, and its sync runs in the background
+    /// ([`crate::session::SessionStore::append_acknowledged`]).
+    pub(in crate::runtime) async fn append_acknowledged(
+        &self,
+        session: SessionId,
+        run: Option<RunId>,
+        origin: EventOrigin,
+        event: Event,
+    ) -> Result<(), EngineError> {
+        self.append_through_actor(session, run, origin, event, true)
+            .await
+    }
+
+    pub(in crate::runtime) async fn append_through_actor(
+        &self,
+        session: SessionId,
+        run: Option<RunId>,
+        origin: EventOrigin,
+        event: Event,
+        acknowledged: bool,
+    ) -> Result<(), EngineError> {
         let handoff = self.inner.artifacts.hold(session).await;
         self.request(session, |reply| SessionCommand::Append {
             _artifact_handoff: handoff,
             run,
             origin,
             event: Box::new(event),
+            acknowledged,
             reply,
         })
         .await
@@ -628,7 +655,7 @@ impl Engine {
         event: Event,
     ) -> Result<Arc<StoredEvent>, EngineError> {
         self.on_actor_unreconciled(session, move |engine| {
-            engine.append_direct_with_sync(session, run, origin, event, false, false)
+            engine.append_direct_with_sync(session, run, origin, event, false, AppendSync::Defer)
         })
         .await
     }
@@ -670,6 +697,20 @@ impl Engine {
         self.append_direct_with_mode(session, run, origin, event, false)
     }
 
+    /// [`Self::append_direct`] for the user's own input: returns once the
+    /// record is written, and its sync runs in the background
+    /// ([`crate::session::SessionStore::append_acknowledged`]).
+    pub(in crate::runtime) fn append_acknowledged_direct(
+        &self,
+        session: SessionId,
+        run: Option<RunId>,
+        origin: EventOrigin,
+        event: Event,
+    ) -> Result<(), EngineError> {
+        self.append_direct_with_sync(session, run, origin, event, false, AppendSync::Acknowledge)
+            .map(|_| ())
+    }
+
     pub(crate) fn append_recovery_direct(
         &self,
         session: SessionId,
@@ -689,11 +730,10 @@ impl Engine {
         event: Event,
         recovery: bool,
     ) -> Result<Arc<StoredEvent>, EngineError> {
-        self.append_direct_with_sync(session, run, origin, event, recovery, true)
+        self.append_direct_with_sync(session, run, origin, event, recovery, AppendSync::Wait)
     }
 
-    /// Appends `event`; `sync` false defers a commit point's sync, and its
-    /// publication to plugins, to [`Self::sync_appended`].
+    /// Appends `event`, a commit point synced as `sync` says.
     fn append_direct_with_sync(
         &self,
         session: SessionId,
@@ -701,7 +741,7 @@ impl Engine {
         origin: EventOrigin,
         mut event: Event,
         recovery: bool,
-        sync: bool,
+        sync: AppendSync,
     ) -> Result<Arc<StoredEvent>, EngineError> {
         if let Event::ToolCallTerminated { termination } = &mut event {
             // Finalization and after-result hooks can await after the executor succeeds.
@@ -805,12 +845,18 @@ impl Engine {
             self.inner
                 .store
                 .append_recovery(session, run, origin, event)
-        } else if sync {
-            self.inner.store.append(session, run, origin, event)
         } else {
-            self.inner
-                .store
-                .append_deferring_sync(session, run, origin, event)
+            match sync {
+                AppendSync::Wait => self.inner.store.append(session, run, origin, event),
+                AppendSync::Acknowledge => self
+                    .inner
+                    .store
+                    .append_acknowledged(session, run, origin, event),
+                AppendSync::Defer => self
+                    .inner
+                    .store
+                    .append_deferring_sync(session, run, origin, event),
+            }
         };
         if let Some((tool_call_id, completed)) = started {
             self.settle_background_job(tool_call_id, completed && envelope.is_ok());
@@ -842,7 +888,7 @@ impl Engine {
                 let drops = self.inner.plugins.stream_session_event(&*durable?);
                 self.record_plugin_drops(session, drops);
             }
-        } else if sync {
+        } else if sync != AppendSync::Defer {
             let drops = self.inner.plugins.stream_session_event(&envelope);
             self.record_plugin_drops(session, drops);
         }
@@ -1570,6 +1616,7 @@ impl Engine {
                 run,
                 origin,
                 event,
+                acknowledged,
                 reply,
             } => {
                 #[cfg(test)]
@@ -1604,7 +1651,11 @@ impl Engine {
                     return;
                 }
                 let _ = reply.send(off_worker(|| {
-                    self.append_direct(session, run, origin, *event)
+                    if acknowledged {
+                        self.append_acknowledged_direct(session, run, origin, *event)
+                    } else {
+                        self.append_direct(session, run, origin, *event)
+                    }
                 }));
             }
             SessionCommand::Start {
@@ -2016,4 +2067,17 @@ mod tests {
             }]
         );
     }
+}
+
+/// When an append's commit point is synced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppendSync {
+    /// Before the append returns and the record publishes.
+    Wait,
+    /// By [`Engine::sync_appended`], which the caller runs before acting on
+    /// the record; it publishes then.
+    Defer,
+    /// In the background: the append returns, and the record publishes,
+    /// once it is written. For the user's own input only.
+    Acknowledge,
 }
