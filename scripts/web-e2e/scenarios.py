@@ -4184,7 +4184,8 @@ def cron_jobs(browser):
     text = browser.text(nightly)
     for part in ("0 9 * * 1-5", "every Monday to Friday at 09:00", session_title, "enabled", "last: never"):
         assert part in text, (part, text)
-    assert re.search(r"next \d{4}-\d\d-\d\d 09:00 \(in \d+ (hour|day)s?\)", text), text
+    # In seconds, minutes, hours or days, by the time of day the run creates it.
+    assert re.search(r"next \d{4}-\d\d-\d\d 09:00 \(in \d+ (second|minute|hour|day)s?\)", text), text
     # The new job is selected: its details, actions, and empty history.
     browser.wait("its details", lambda: count(browser, nightly + " [data-cron-details]") == 1)
     assert browser.text(nightly + " [data-cron-detail=delivery]") == "queue"
