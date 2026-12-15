@@ -441,8 +441,9 @@ path, fetches the web, is offered MCP tools and asks before
 each call, and delegates to no subagent unless its document names one. Memory has a default too, by whether
 the run is delegated rather than by mode (see
 [Memory permissions](#memory-permissions)). `cron` defaults the same way:
-a root run may manage cron jobs and a delegated one may not (see
-[Cron permissions](#cron-permissions)), and so does `asset`: a root run may
+a root run may manage cron jobs, and a delegated one is offered the cron
+tools with each call asking (see [Cron permissions](#cron-permissions)), as
+it is the `machine` and `webhook` tools. `asset` defaults by run too: a root run may
 read, show, write, and delete assets, and a delegated one is denied them
 (see [Assets and figures](../sessions/assets.md#permissions)).
 
@@ -1374,7 +1375,7 @@ the webhooks whose kind the rules allow or ask for.
 | Run | Default |
 |---|---|
 | Root, any agent but an internal one | `webhook: ask` |
-| Delegated | none: the tools are hidden |
+| Delegated | none: each call asks |
 | Internal agent | none |
 
 A webhook opens a public URL, so by default you approve each one an agent
