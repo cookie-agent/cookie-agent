@@ -60,11 +60,10 @@ runtime capability from `list_runtimes` (`labpc/coding`) and the directory
 to work in, and detaches one with `detach_machine`. Its tools join the
 session at once, and the result says where they run and carries the
 workspace's `AGENTS.md`. Both are checked as the `machine` action on the
-target runtime, with the workspace as resource (`machine@labpc`): root runs
-are allowed by default and subagents denied, and an agent document's own
+target runtime, with the workspace as resource (`machine@labpc`): allowed
+for root runs by default, asking for subagents, and an agent document's own
 `machine` key replaces that. `detach_machine` is refused while a background
-call runs on the attachment. Clients attach and detach between runs, as
-before.
+call runs on the attachment. Clients attach and detach between runs.
 
 ## Moving files between machines
 
@@ -73,16 +72,15 @@ another of them or from an artifact of the session, such as a file the user
 sent. The daemon relays the bytes, so the machines need not reach each other.
 See [`transfer`](../reference/tools.md#transfer).
 
-A workspace is stored canonical and absolute on its runtime's machine, and
-shown as `~/…` under that runtime's home; see
-[Instances and workspaces](../runtimes/index.md#instances-and-workspaces).
-
 ## Instances
 
 Attaching a capability at a workspace opens an *instance* of it, shared by
 every session that attaches the same capability there. The daemon never
 attaches or delegates to a runtime that is offline; see
 [Lifecycle and failures](../runtimes/index.md#lifecycle-and-failures).
+A workspace is stored canonical and absolute on its runtime's machine, and
+shown as `~/…` under that runtime's home; see
+[Instances and workspaces](../runtimes/index.md#instances-and-workspaces).
 
 When a TUI attaches to a daemon on another machine, its sessions still need
 tools in its directory; it uses a runtime on its own machine, dialing in as
