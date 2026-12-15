@@ -351,11 +351,10 @@ fn a_compaction_outside_a_run_shows_alone_and_leaves_the_last_fold_as_it_was() {
     session.apply(Some(run), 10, summary_started(invocation));
     assert_eq!(session.rows(), ["work", "compacting (summary)"]);
     assert_eq!(session.fold(before), finished);
-    let row = session.id_of(compacting);
     session.apply(Some(run), 11, summary_finished(invocation, landed()));
+    assert!(!session.state.is_compacting());
     session.apply(Some(run), 12, checkpoint());
     assert_eq!(session.rows(), ["work", "compacted"]);
-    assert_eq!(session.id_of(compacted), row);
     assert_eq!(session.fold(before), finished);
 }
 
@@ -433,23 +432,46 @@ fn a_compaction_stops_being_in_progress_once_nothing_runs_it() {
     assert!(session.rows().is_empty());
     assert!(!session.state.is_compacting());
 
-    // A landed summary whose checkpoint never came ends as a run starts,
-    // and as another compaction starts.
+    // A landed summary whose checkpoint never came ends as its run goes on.
     let mut session = Session::new();
     let invocation = InternalAgentInvocationId::new_v7();
-    session.apply(Some(run), 1, summary_started(invocation));
-    session.apply(Some(run), 2, summary_finished(invocation, landed()));
+    session.apply(Some(run), 1, run_started());
+    let before = session.work(run, 2);
+    session.apply(Some(run), 3, summary_started(invocation));
+    session.apply(Some(run), 4, summary_finished(invocation, landed()));
+    assert_eq!(session.rows(), ["work", "compacting (summary)"]);
+    session.work(run, 5);
+    assert_eq!(session.rows(), ["work", "work"]);
+    assert!(!session.state.is_compacting());
+    // With nothing between them, its work is one fold again.
+    assert!(session.fold(before).live);
+
+    // As its run ends, and as another compaction starts.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.apply(Some(run), 2, summary_started(invocation));
+    session.apply(Some(run), 3, summary_finished(invocation, landed()));
     assert!(session.state.is_compacting());
-    session.apply(Some(RunId::new_v7()), 3, run_started());
+    session.apply(Some(run), 4, run_finished());
     assert!(session.rows().is_empty());
     assert!(!session.state.is_compacting());
     let mut session = Session::new();
     let first = InternalAgentInvocationId::new_v7();
     let second = InternalAgentInvocationId::new_v7();
-    session.apply(Some(run), 1, summary_started(first));
-    session.apply(Some(run), 2, summary_finished(first, landed()));
-    session.apply(Some(run), 3, summary_started(second));
+    session.apply(Some(run), 1, run_started());
+    session.apply(Some(run), 2, summary_started(first));
+    session.apply(Some(run), 3, summary_finished(first, landed()));
+    session.apply(Some(run), 4, summary_started(second));
     assert_eq!(session.rows(), ["compacting (summary)"]);
+
+    // Outside a run, a summary that landed ends at once: nothing may follow.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, summary_started(invocation));
+    session.apply(Some(run), 2, summary_finished(invocation, landed()));
+    assert!(session.rows().is_empty());
+    assert!(!session.state.is_compacting());
 
     // A summary that outlives its run (a server-side compaction's) is
     // still in progress after the run's end.

@@ -182,6 +182,21 @@ pub(super) fn reduce_event_from(
     // can measure its generation wall time from the exact event that closed
     // its input window — replay-exact, never render-time wall clock.
     state.event_timestamps.insert(sequence, timestamp);
+    // A landed summary's checkpoint comes before the session goes on: the
+    // run's next step, or a run's start or end, ends a row whose checkpoint
+    // never came (the engine kept the summary from committing).
+    if state.landed_compaction.is_some()
+        && matches!(
+            payload,
+            EventPayload::ModelAttemptStarted { .. }
+                | EventPayload::ModelTurnCommitted { .. }
+                | EventPayload::ToolCallStarted { .. }
+                | EventPayload::RunStarted { .. }
+                | EventPayload::RunFinished { .. }
+        )
+    {
+        drop_landed_compaction(state);
+    }
     state.model_selection.apply(run_id, &payload);
     state.runtime_attachments.observe(&payload);
     note_reply_boundary(state, sequence, &payload);
@@ -509,9 +524,7 @@ pub(super) fn reduce_event_from(
             close_open_assistant(state, timestamp);
             seal_run_assistant(state, timestamp, false);
             // A run starts only once a compaction outside one ended: a native
-            // call's row, or a landed summary's whose checkpoint never came,
-            // that a restart left behind ends here.
-            drop_landed_compaction(state);
+            // call's row that a restart left behind ends here.
             while remove_native_compacting(state) {}
             state.open_run_assistant = None;
             state.pending_attempt = None;
@@ -1525,8 +1538,12 @@ pub(super) fn reduce_event_from(
                 state,
                 |source| matches!(source, CompactingSource::Summary { invocation_id: running, .. } if *running == invocation_id),
             ) {
-                // Its checkpoint comes next and takes the row's place.
-                Some(index) if landed => {
+                // Inside a run, its checkpoint comes next and takes the row's
+                // place, or the run's next step ends it. Outside one nothing
+                // may follow (the engine can keep a summary from
+                // committing), so the row ends here and a checkpoint lands
+                // where it stood, last.
+                Some(index) if landed && state.active_run.is_some() => {
                     state.landed_compaction = Some(state.transcript[index].id());
                 }
                 Some(_) => remove_compacting(state, invocation_id),
@@ -2606,7 +2623,7 @@ fn replace_compacting(
 }
 
 /// Removes a landed summary's row whose checkpoint never came: the session
-/// went on to another run or compaction.
+/// went on, or another compaction started.
 fn drop_landed_compaction(state: &mut SessionState) {
     let Some(landed) = state.landed_compaction.take() else {
         return;
