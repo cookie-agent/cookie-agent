@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use cookie_agent_protocol::{SessionMeta, SessionOrigin};
+use cookie_agent_protocol::{SessionListParams, SessionMeta, SessionOrigin};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
 use crate::session_window::SessionWindow;
@@ -194,6 +194,11 @@ pub struct SessionFilter {
     pub agents: BTreeSet<String>,
     /// Machine names, as [`crate::badges::session_machines`] gives them.
     pub machines: BTreeSet<String>,
+    /// The list holds the archived roots instead of the others
+    /// (`docs/site/specs/large-sessions.md` section 3.2), of all time:
+    /// roots archive themselves after days idle, so the date would leave
+    /// out most of them.
+    pub archived: bool,
 }
 
 impl SessionFilter {
@@ -224,6 +229,26 @@ impl SessionFilter {
         usize::from(self.within != ActiveWithin::default())
             + usize::from(!self.agents.is_empty())
             + usize::from(!self.machines.is_empty())
+            + usize::from(self.archived)
+    }
+
+    /// The list's window: the date's, or every archived root.
+    #[must_use]
+    pub fn window(&self, zone: &TimeZone) -> SessionWindow {
+        if self.archived {
+            SessionWindow::recent(None)
+        } else {
+            self.within.window(zone)
+        }
+    }
+
+    /// The `session.list` parameters the window is applied to.
+    #[must_use]
+    pub fn list_params(&self) -> SessionListParams {
+        SessionListParams {
+            archived: self.archived,
+            ..SessionListParams::default()
+        }
     }
 
     /// Chooses `agent`, or lets it go when chosen.
@@ -428,6 +453,28 @@ mod tests {
         filter.within = ActiveWithin::Ever;
         assert!(filter.by_date_only());
         assert_eq!(filter.changed(), 1);
+    }
+
+    #[test]
+    fn the_archived_list_reads_every_archived_root() {
+        let mut filter = SessionFilter {
+            within: ActiveWithin::Day,
+            ..SessionFilter::default()
+        };
+        assert!(!filter.list_params().archived);
+        assert_eq!(
+            filter.window(&TimeZone::UTC),
+            SessionWindow::recent(Some(1))
+        );
+
+        filter.archived = true;
+        assert_eq!(filter.changed(), 2);
+        assert!(filter.list_params().archived);
+        assert_eq!(
+            filter.window(&TimeZone::UTC),
+            SessionWindow::recent(None),
+            "all time, whatever the date"
+        );
     }
 
     #[test]
