@@ -226,6 +226,8 @@ The palette shows the same keys beside the commands that have them.
 | `ctrl+d` | delete |
 | `ctrl+k` | mark read / unread |
 | `ctrl+t` | pin |
+| `ctrl+x` | archive / unarchive |
+| `ctrl+g` | archived sessions |
 | `ctrl+a` | all directories |
 | `ctrl+p` | project filter |
 | `ctrl+o` | older sessions |
@@ -595,6 +597,14 @@ shows `⏰` instead of `⏳` while it waits.
   day headings, each with 📌 before its title, and are listed
   whatever their age. A pin shows in every client
   ([session pins and filters](../specs/session-pins-and-filters.md)).
+- **Ctrl+X**, or the **Archive** button, archives the highlighted session
+  with its whole tree ([archiving](../specs/large-sessions.md#3-archiving-sessions-and-finished-subagents)).
+  The daemon refuses while anything in the tree is still at work, and the
+  status line says what. **Ctrl+G**, or the **Archived** button, lists the
+  archived sessions instead, however old, each with when it was archived;
+  there **Ctrl+X** (**Unarchive**) brings one back, and **Ctrl+G**
+  (**Active**) returns to the others. The sidebar never lists archived
+  sessions. When the buttons do not fit on one row they wrap onto two.
 - **Ctrl+R**, or the **Rename** button, renames the highlighted session:
   a field holding its title opens over the search. See
   [Renaming](#renaming).
@@ -613,6 +623,24 @@ cannot delete sessions, and the TUI says so instead of asking. When the
 session you are viewing is deleted, from this TUI or another client, the
 TUI leaves it for a new session, as it does when it starts without one. See
 [Delete](../sessions/index.md#delete).
+
+### Archived sessions
+
+Opening an archived session, from the picker, the sidebar, the Agents
+panel, or a link, shows its **Archived page** in place of the conversation
+and the composer: its title, agent, when it was archived, and its final
+result. The page's one action is **Unarchive** (Enter, `u`, or the
+button); the arrows and Page Up/Down scroll the result. Once unarchived,
+the session opens as any other. Nothing reads an archived session's
+conversation until then. When another client archives the session you are
+viewing, its page takes the view; when another client unarchives it, it
+opens again.
+
+In the Agents panel, a session's subagents list the running ones first
+(running, waiting for you, queued, or with background work, or with such a
+subagent below them). The idle and archived ones fold behind one line,
+`3 idle · 2 archived · show`; click it to list them, and again (`hide`)
+to fold them. The subagent you are viewing always shows.
 
 ## Renaming
 

@@ -2058,6 +2058,15 @@ impl App {
         }
         // The reserved scrollbar column scrolls by the same step as the
         // content beside it, both ways.
+        if self
+            .hit_map
+            .ux
+            .archived_result
+            .is_some_and(|rect| contains(rect, column, row))
+        {
+            self.scroll_archived_page(if up { -3 } else { 3 });
+            return;
+        }
         if [self.hit_map.scrollbar, self.hit_map.conversation]
             .into_iter()
             .flatten()

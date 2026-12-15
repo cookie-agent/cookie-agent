@@ -344,7 +344,7 @@ async fn the_session_picker_shows_and_filters_by_project() {
     assert_eq!(app.session_project_filter_label(), "api");
     app.handle_key(ctrl('p')).await;
     assert_eq!(app.session_search_ids(), [viewed]);
-    let frame = rendered_frame(&mut app, 220, 30);
+    let frame = rendered_frame(&mut app, 280, 30);
     assert!(frame.contains("Sessions — this directory · 🍪"), "{frame}");
     assert!(frame.contains("web (ctrl+p)"), "{frame}");
     app.handle_key(ctrl('p')).await;

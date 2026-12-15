@@ -64,6 +64,9 @@ impl App {
         if hits.held_resume.is_some_and(over) {
             return Some(PointerTarget::HeldResume);
         }
+        if hits.ux.archived_unarchive.is_some_and(over) {
+            return Some(PointerTarget::Unarchive);
+        }
         if hits.background_bar.is_some_and(over) {
             return Some(PointerTarget::BackgroundBar);
         }
@@ -123,6 +126,7 @@ impl App {
         }
         hits.tree_rows.iter().find(|hit| over(hit.rect)).map(|hit| {
             match hit.expand_rect.filter(|rect| over(*rect)) {
+                _ if hit.fold => PointerTarget::TreeFold(hit.session_id),
                 Some(_) => PointerTarget::TreeExpand(hit.session_id),
                 None => PointerTarget::TreeRow(hit.session_id),
             }
@@ -633,6 +637,7 @@ impl App {
             PointerTarget::WaitingBadge => self.open_first_waiting(),
             PointerTarget::SidebarSession(session_id) => self.open_session(session_id),
             PointerTarget::HeldResume => self.resume_held(),
+            PointerTarget::Unarchive => self.unarchive_viewed(),
             PointerTarget::ConfigAction(action) => self.activate_config_action(action),
             PointerTarget::RestartChoice(choice) => self.answer_restart_confirm(choice),
             PointerTarget::SessionCost | PointerTarget::SessionCache => {
@@ -758,6 +763,7 @@ impl App {
                 }
             }
             PointerTarget::TreeExpand(session_id) => self.toggle_tree_session(session_id),
+            PointerTarget::TreeFold(session_id) => self.toggle_tree_groups(session_id),
             PointerTarget::TreeRow(session_id) => {
                 self.tree_cursor = Some(session_id);
                 // Watching a descendant changes the conversation/highlight
@@ -1197,6 +1203,7 @@ impl App {
                 fill_style,
             ),
             PointerTarget::HeldResume => (one(hits.held_resume), fill_style),
+            PointerTarget::Unarchive => (one(hits.ux.archived_unarchive), fill_style),
             PointerTarget::ConfigAction(action) => (
                 one(hits
                     .config_actions
@@ -1274,7 +1281,7 @@ impl App {
                 one(hits
                     .tree_rows
                     .iter()
-                    .find(|hit| hit.session_id == session_id)
+                    .find(|hit| hit.session_id == session_id && !hit.fold)
                     .and_then(|hit| hit.expand_rect)),
                 fill_style,
             ),
@@ -1282,8 +1289,16 @@ impl App {
                 one(hits
                     .tree_rows
                     .iter()
-                    .find(|hit| hit.session_id == session_id)
+                    .find(|hit| hit.session_id == session_id && !hit.fold)
                     .map(TreeRowHit::hover_rect)),
+                text_style,
+            ),
+            PointerTarget::TreeFold(session_id) => (
+                one(hits
+                    .tree_rows
+                    .iter()
+                    .find(|hit| hit.session_id == session_id && hit.fold)
+                    .map(|hit| hit.rect)),
                 text_style,
             ),
             PointerTarget::PickerInput | PointerTarget::ComposerText => return,

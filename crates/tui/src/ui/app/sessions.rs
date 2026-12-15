@@ -152,7 +152,10 @@ pub(super) fn collect_tree_session_ids(tree: &SessionTree, session_ids: &mut Vec
 /// Depth-first collection of the tree's sessions that can still produce
 /// events: running, idle and able to be woken, or waiting on background work.
 pub(super) fn collect_live_tree_sessions(tree: &SessionTree, session_ids: &mut Vec<SessionId>) {
-    if tree.session.status == SessionStatus::Idle || session_has_live_work(&tree.session) {
+    // An archived session cannot be subscribed (`session_archived`).
+    if tree.session.archived_at.is_none()
+        && (tree.session.status == SessionStatus::Idle || session_has_live_work(&tree.session))
+    {
         session_ids.push(tree.session.session_id);
     }
     for child in &tree.children {
@@ -221,6 +224,11 @@ impl App {
     /// never cleared or rerooted. All tree refreshes keep querying the
     /// original root.
     pub(in crate::ui) fn watch_session(&mut self, session_id: SessionId) {
+        if self.known_archived(session_id) {
+            self.show_archived_page(session_id);
+            return;
+        }
+        self.archive.page = None;
         let in_tree = self
             .tree
             .as_ref()
@@ -499,9 +507,11 @@ impl App {
     /// watched from the Agents tree; the picker selects a session *tree*, so
     /// those children must never surface as top-level rows.
     pub(in crate::ui) fn picker_sessions(&self) -> impl Iterator<Item = &SessionMeta> {
-        self.sessions
-            .iter()
-            .filter(|session| matches!(session.origin, cookie_agent_protocol::SessionOrigin::Root))
+        let archived = self.archive.listing;
+        self.sessions.iter().filter(move |session| {
+            matches!(session.origin, cookie_agent_protocol::SessionOrigin::Root)
+                && session.archived_at.is_some() == archived
+        })
     }
 
     pub(super) fn refresh_session_search_rows_cache(&mut self) {
@@ -716,13 +726,25 @@ impl App {
             self.tree_offset = 0;
             return;
         }
-        let index = self.tree_cursor_index(&entries).unwrap_or(0);
+        // Fold lines are clicked, never selected: the cursor steps over
+        // them.
+        let rows = entries
+            .iter()
+            .filter(|entry| entry.fold.is_none())
+            .collect::<Vec<_>>();
+        let index = self
+            .tree_cursor
+            .and_then(|cursor| rows.iter().position(|entry| entry.session_id == cursor))
+            .unwrap_or(0);
         let next = if up {
             index.saturating_sub(1)
         } else {
-            (index + 1).min(entries.len() - 1)
+            (index + 1).min(rows.len().saturating_sub(1))
         };
-        self.tree_cursor = Some(entries[next].session_id);
+        let Some(next) = rows.get(next) else {
+            return;
+        };
+        self.tree_cursor = Some(next.session_id);
         self.clamp_tree_view();
     }
 
@@ -731,7 +753,9 @@ impl App {
     /// nearest surviving row is used without clearing the cursor identity.
     pub(super) fn tree_cursor_index(&self, entries: &[TreeEntry]) -> Option<usize> {
         let cursor = self.tree_cursor?;
-        entries.iter().position(|entry| entry.session_id == cursor)
+        entries
+            .iter()
+            .position(|entry| entry.session_id == cursor && entry.fold.is_none())
     }
 
     pub(super) fn clamp_tree_view(&mut self) {

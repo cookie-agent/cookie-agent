@@ -3194,3 +3194,18 @@ pub(crate) fn set_queue(
     }
     app.note_sessions_changed();
 }
+
+/// The Agents panel's session rows, its fold lines of idle and archived
+/// subagents left out.
+pub(crate) fn session_rows(app: &App) -> Vec<crate::ui::pickers::TreeEntry> {
+    app.tree_entries()
+        .into_iter()
+        .filter(|entry| entry.fold.is_none())
+        .collect()
+}
+
+/// Opens the idle and archived subagents of `parents` in the Agents panel,
+/// as a click on each one's fold line does.
+pub(crate) fn unfold(app: &mut App, parents: impl IntoIterator<Item = SessionId>) {
+    app.archive.open_groups.extend(parents);
+}

@@ -4,6 +4,7 @@ mod acp;
 mod acp_input;
 mod agents_panel;
 mod approvals;
+mod archive;
 mod assistant;
 mod attachments;
 mod attempts;

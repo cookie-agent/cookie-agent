@@ -146,6 +146,9 @@ impl App {
             .await
             .map_err(|error| error.to_string());
         self.finish_session_list(read, false, result);
+        if self.archive.listing {
+            self.spawn_archived_list();
+        }
     }
 
     /// Ctrl+O in the picker: adds the next older month of sessions, read
@@ -200,11 +203,22 @@ impl App {
             cookie_agent_client_state::session_window::merge_older(&mut self.sessions, page);
         } else {
             self.session_window.read(result.older);
+            // The Archived filter's roots come from their own read.
+            let archived = if self.archive.listing {
+                self.sessions
+                    .iter()
+                    .filter(|session| super::archive::is_archived_root(session))
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            };
             self.sessions = result
                 .sessions
                 .into_iter()
                 .map(|session| self.merge_session_meta(session))
                 .collect();
+            self.sessions.extend(archived);
         }
         self.note_sessions_changed();
         self.session_search_changed();
@@ -259,53 +273,11 @@ impl App {
         use cookie_agent_protocol::SessionsChangedNotification as Change;
         match change {
             Change::Upserted { session } => {
-                // A child that joined the shown tree with no event of its
-                // parent's, as an ACP agent's own subagent does, shows once
-                // the tree is read again.
-                if cookie_agent_client_state::tree::joins(
-                    self.tree_root,
-                    self.tree.as_ref(),
-                    &session,
-                ) {
-                    self.refresh_tree_background();
-                }
-                let session = self.merge_session_meta(*session);
-                let in_tree = self.tree.as_mut().is_some_and(|tree| {
-                    if let Some(node) = find_node_mut(tree, session.session_id) {
-                        node.session = session.clone();
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if in_tree {
-                    self.reorder_viewed_tree();
-                    // A read already in flight may have taken its snapshot
-                    // before this update. Ask for a follow-up when it lands.
-                    if self.tree_refresh_in_flight.is_some() {
-                        self.tree_refresh_pending = true;
-                    }
-                }
-                if let Some(existing) = self
-                    .sessions
-                    .iter_mut()
-                    .find(|existing| existing.session_id == session.session_id)
-                {
-                    *existing = session;
-                } else if matches!(session.origin, cookie_agent_protocol::SessionOrigin::Root)
-                    && (self.session_scope_all
-                        || self
-                            .cwd
-                            .as_deref()
-                            .is_none_or(|cwd| session.cwd_identity.as_str() == cwd))
-                {
-                    // A root another client created; children join the cache
-                    // when the Agents tree loads them.
-                    self.sessions.push(session);
-                } else {
-                    return in_tree;
-                }
-                self.note_sessions_changed();
+                let (session_id, archived) = (session.session_id, session.archived_at.is_some());
+                let drawn = self.upsert_session(*session);
+                // Archiving and unarchiving arrive as upserts; the view
+                // follows once the caches hold the new mark.
+                return self.follow_archive_change(session_id, archived) || drawn;
             }
             // A revert's deleted subagent or a deleted tree, by any client.
             Change::Removed { session_id } => self.forget_removed_session(session_id),
@@ -349,6 +321,55 @@ impl App {
                 }
             }
         }
+        true
+    }
+
+    /// Takes in a session's new metadata from an upsert: whether anything
+    /// drawn may have changed.
+    fn upsert_session(&mut self, session: SessionMeta) -> bool {
+        // A child that joined the shown tree with no event of its
+        // parent's, as an ACP agent's own subagent does, shows once
+        // the tree is read again.
+        if cookie_agent_client_state::tree::joins(self.tree_root, self.tree.as_ref(), &session) {
+            self.refresh_tree_background();
+        }
+        let session = self.merge_session_meta(session);
+        let in_tree = self.tree.as_mut().is_some_and(|tree| {
+            if let Some(node) = find_node_mut(tree, session.session_id) {
+                node.session = session.clone();
+                true
+            } else {
+                false
+            }
+        });
+        if in_tree {
+            self.reorder_viewed_tree();
+            // A read already in flight may have taken its snapshot
+            // before this update. Ask for a follow-up when it lands.
+            if self.tree_refresh_in_flight.is_some() {
+                self.tree_refresh_pending = true;
+            }
+        }
+        if let Some(existing) = self
+            .sessions
+            .iter_mut()
+            .find(|existing| existing.session_id == session.session_id)
+        {
+            *existing = session;
+        } else if matches!(session.origin, cookie_agent_protocol::SessionOrigin::Root)
+            && (self.session_scope_all
+                || self
+                    .cwd
+                    .as_deref()
+                    .is_none_or(|cwd| session.cwd_identity.as_str() == cwd))
+        {
+            // A root another client created; children join the cache
+            // when the Agents tree loads them.
+            self.sessions.push(session);
+        } else {
+            return in_tree;
+        }
+        self.note_sessions_changed();
         true
     }
 
@@ -724,6 +745,21 @@ impl App {
             } => self.note_session_delete_subagents(session_id, subagents),
             RpcUpdate::SessionRenamed(result) => {
                 self.finish_session_rename(*result);
+            }
+            RpcUpdate::ArchivedPageRead { session_id, result } => {
+                self.finish_archived_page_read(session_id, *result);
+            }
+            RpcUpdate::SessionArchived { title, result } => {
+                self.finish_session_archive(title, *result);
+            }
+            RpcUpdate::SessionUnarchived {
+                session_id,
+                open,
+                result,
+            } => self.finish_unarchive(session_id, open, *result),
+            RpcUpdate::ArchivedListed { read, result } => self.finish_archived_list(read, result),
+            RpcUpdate::SessionArchivedRefused(session_id) => {
+                self.note_session_archived_refusal(session_id);
             }
             RpcUpdate::SessionShared(result) => {
                 self.finish_session_share(*result);

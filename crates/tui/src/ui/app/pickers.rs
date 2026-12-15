@@ -761,6 +761,8 @@ impl App {
                 KeyCode::Char('k') => return self.toggle_session_read(),
                 KeyCode::Char('t') => return self.toggle_session_pin(),
                 KeyCode::Char('o') => return self.show_older_sessions(),
+                KeyCode::Char('x') => return self.toggle_session_archived(),
+                KeyCode::Char('g') => return self.toggle_archived_listing(),
                 _ => {}
             }
         }

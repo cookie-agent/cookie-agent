@@ -318,16 +318,23 @@ pub(crate) fn session_search_rows<'a>(
                 start..start + crate::ui::app::INTERRUPTED_MARK.len()
             });
         let agent = &session.creation_selection.agent;
+        // The Archived list says when each was archived.
+        let archived = session.archived_at.map_or_else(String::new, |at| {
+            format!(
+                " · archived {}",
+                cookie_agent_client_state::format::relative_time(now, at)
+            )
+        });
         rows.push(SessionSearchRow::Session {
             session_id: session.session_id,
             label: format!(
-                "{lead}{marker}  ({project}{agent} · {}{subagents}{directory})",
+                "{lead}{marker}  ({project}{agent} · {}{subagents}{archived}{directory})",
                 short_id(session)
             ),
             interrupted,
             compact: Box::new(CompactSessionColumns {
                 title_end: lead.len() + marker.len(),
-                details: format!("{project}{agent}{directory}"),
+                details: format!("{project}{agent}{archived}{directory}"),
                 day,
             }),
         });
@@ -528,8 +535,6 @@ pub(crate) fn clamp_tree_view(
     }
 }
 
-/// Depth-first flattening of the already ordered delegation tree, with each
-/// visible node's depth.
 /// One row of the Agents panel, as [`flatten_tree`] lists it. The row's
 /// metadata stays in the tree; a row borrows it only when drawn.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -537,30 +542,132 @@ pub(crate) struct TreeEntry {
     pub session_id: SessionId,
     pub depth: usize,
     pub has_children: bool,
+    /// The fold line of `session_id`'s idle and archived subagents, in
+    /// place of a session row.
+    pub fold: Option<TreeFold>,
+}
+
+/// A parent's fold line: how many of its subagents are idle and archived
+/// (`docs/site/specs/large-sessions.md` section 3.6), and whether they show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct TreeFold {
+    pub idle: usize,
+    pub archived: usize,
+    /// Whether the user opened the groups. Open, the counts are the
+    /// groups'; folded, only the subagents the line hides.
+    pub open: bool,
+}
+
+/// Which of a parent's Idle and Archived groups show in [`flatten_tree`].
+pub(crate) struct TreeFolds<'a> {
+    /// Parents whose Idle and Archived subagents the user opened.
+    pub open: &'a HashSet<SessionId>,
+    /// The watched session: it shows, with the sessions above it, even in
+    /// a folded group.
+    pub reveal: Option<SessionId>,
 }
 
 /// The sessions of `tree` in row order, depth first, skipping the children
 /// of `collapsed` sessions and the sessions `keep` refuses (their children
-/// still list).
+/// still list). Each parent lists its running subagents, then a fold line
+/// for its idle and archived ones, which follow it while `folds` opens
+/// them; children keep the tree's order within their group.
 pub(crate) fn flatten_tree(
     tree: &SessionTree,
     depth: usize,
     collapsed: &HashSet<SessionId>,
+    folds: &TreeFolds<'_>,
     keep: &dyn Fn(&SessionMeta) -> bool,
     entries: &mut Vec<TreeEntry>,
 ) {
+    use cookie_agent_client_state::subagents::SubagentGroup;
+    let session_id = tree.session.session_id;
     if keep(&tree.session) {
         entries.push(TreeEntry {
-            session_id: tree.session.session_id,
+            session_id,
             depth,
             has_children: !tree.children.is_empty(),
+            fold: None,
         });
     }
-    if !collapsed.contains(&tree.session.session_id) {
-        for child in &tree.children {
-            flatten_tree(child, depth + 1, collapsed, keep, entries);
-        }
+    if collapsed.contains(&session_id) {
+        return;
     }
+    let in_group = |group: SubagentGroup| {
+        tree.children
+            .iter()
+            .filter(move |child| shown_group(child) == group)
+    };
+    for child in in_group(SubagentGroup::Running) {
+        flatten_tree(child, depth + 1, collapsed, folds, keep, entries);
+    }
+    let open = folds.open.contains(&session_id);
+    let revealed = |child: &SessionTree| {
+        folds
+            .reveal
+            .is_some_and(|reveal| contains_session(child, reveal))
+    };
+    let hidden = |child: &&SessionTree| !open && !revealed(child);
+    // Open, the line counts the groups; folded, what it hides. A session
+    // that never shows (`keep`) and has nothing below it is not counted.
+    let counted = |child: &&SessionTree| {
+        (open || hidden(child)) && (keep(&child.session) || !child.children.is_empty())
+    };
+    let fold = TreeFold {
+        idle: in_group(SubagentGroup::Idle).filter(counted).count(),
+        archived: in_group(SubagentGroup::Archived).filter(counted).count(),
+        open,
+    };
+    let shown = |child: &&SessionTree| !hidden(child);
+    let folded = [SubagentGroup::Idle, SubagentGroup::Archived]
+        .into_iter()
+        .flat_map(in_group);
+    if open && fold.idle + fold.archived > 0 {
+        entries.push(TreeEntry {
+            session_id,
+            depth: depth + 1,
+            has_children: false,
+            fold: Some(fold),
+        });
+    }
+    for child in folded.filter(shown) {
+        flatten_tree(child, depth + 1, collapsed, folds, keep, entries);
+    }
+    if !open && fold.idle + fold.archived > 0 {
+        entries.push(TreeEntry {
+            session_id,
+            depth: depth + 1,
+            has_children: false,
+            fold: Some(fold),
+        });
+    }
+}
+
+/// The group `tree`'s session shows in among its siblings: an idle one
+/// with a running session below it shows with the running ones, so the
+/// running one is never folded away.
+fn shown_group(tree: &SessionTree) -> cookie_agent_client_state::subagents::SubagentGroup {
+    use cookie_agent_client_state::subagents::{SubagentGroup, subagent_group};
+    match subagent_group(&tree.session) {
+        SubagentGroup::Idle
+            if tree
+                .children
+                .iter()
+                .any(|child| shown_group(child) == SubagentGroup::Running) =>
+        {
+            SubagentGroup::Running
+        }
+        group => group,
+    }
+}
+
+/// Whether `session_id` is `tree`'s session or one below it.
+fn contains_session(tree: &SessionTree, session_id: SessionId) -> bool {
+    tree.session.session_id == session_id
+        || tree
+            .children
+            .iter()
+            .any(|child| contains_session(child, session_id))
 }
 
 fn inner_rect(area: Rect) -> Rect {

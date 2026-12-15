@@ -1066,9 +1066,13 @@ async fn agent_panel_text_rows_are_clamped_1_to_4_with_borders_outside() {
             terminal_layout_with_tree_rows(Rect::new(0, 0, 80, 24), sessions, 0, false, false, 1);
         app.tree = Some(SessionTree {
             session: session_meta(SessionId::new_v7()),
+            // Each waits for the user, so none folds away as idle.
             children: (1..sessions)
                 .map(|_| SessionTree {
-                    session: session_meta(SessionId::new_v7()),
+                    session: cookie_agent_protocol::SessionMeta {
+                        needs_you: vec![cookie_agent_protocol::NeedsYou::Approval],
+                        ..session_meta(SessionId::new_v7())
+                    },
                     children: Vec::new(),
                 })
                 .collect(),
@@ -1125,13 +1129,17 @@ async fn agent_panel_caps_at_four_rows_and_scrolls_a_longer_tree() {
     app.tree_root = Some(root);
     app.tree = Some(SessionTree {
         session: titled_meta(root, "root", 1),
+        // Each waits for the user, so none folds away as idle.
         children: (0..(max_rows * 2 - 1))
             .map(|index| SessionTree {
-                session: titled_meta(
-                    SessionId::new_v7(),
-                    &format!("row {index}"),
-                    u64::try_from(index).expect("index") + 1,
-                ),
+                session: cookie_agent_protocol::SessionMeta {
+                    needs_you: vec![cookie_agent_protocol::NeedsYou::Approval],
+                    ..titled_meta(
+                        SessionId::new_v7(),
+                        &format!("row {index}"),
+                        u64::try_from(index).expect("index") + 1,
+                    )
+                },
                 children: Vec::new(),
             })
             .collect(),

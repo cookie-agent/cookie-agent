@@ -62,6 +62,7 @@ impl SessionPickerAction {
         self,
         all_directories: bool,
         (unread, pinned): (bool, bool),
+        archived: bool,
     ) -> String {
         match self {
             Self::Rename => " ^R rename ".to_owned(),
@@ -74,6 +75,10 @@ impl SessionPickerAction {
             Self::ToggleScope => " ^A all dirs ".to_owned(),
             Self::CycleProject => " ^P project ".to_owned(),
             Self::ShowOlder => " ^O older ".to_owned(),
+            Self::ToggleArchive if archived => " ^X unarchive ".to_owned(),
+            Self::ToggleArchive => " ^X archive ".to_owned(),
+            Self::ToggleArchived if archived => " ^G active ".to_owned(),
+            Self::ToggleArchived => " ^G archived ".to_owned(),
         }
     }
 }

@@ -107,6 +107,8 @@ pub(crate) const KEY_BINDINGS: &[KeyBinding] = &[
     bind(Pickers, "ctrl+d", "delete"),
     bind(Pickers, "ctrl+k", "mark read / unread"),
     bind(Pickers, "ctrl+t", "pin"),
+    bind(Pickers, "ctrl+x", "archive / unarchive"),
+    bind(Pickers, "ctrl+g", "archived sessions"),
     bind(Pickers, "ctrl+a", "all directories"),
     bind(Pickers, "ctrl+p", "project filter"),
     bind(Pickers, "ctrl+o", "older sessions"),

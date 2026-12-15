@@ -27,10 +27,23 @@ pub(in crate::ui) enum SessionPickerAction {
     /// Adds the next older month of sessions, while the daemon has any
     /// (Ctrl+O; `docs/site/specs/session-storage-v3.md` section 4.3).
     ShowOlder,
+    /// Archives the highlighted root with its tree, or in the Archived
+    /// list unarchives it (Ctrl+X; `docs/site/specs/large-sessions.md`
+    /// section 3.2).
+    ToggleArchive,
+    /// Lists the archived roots instead of the others, or the others
+    /// again (Ctrl+G).
+    ToggleArchived,
 }
 
 impl SessionPickerAction {
-    fn label(self, all_directories: bool, project: &str, (unread, pinned): (bool, bool)) -> String {
+    fn label(
+        self,
+        all_directories: bool,
+        project: &str,
+        (unread, pinned): (bool, bool),
+        archived: bool,
+    ) -> String {
         match self {
             Self::Rename => " Rename (ctrl+r) ".to_owned(),
             Self::Delete => " Delete (ctrl+d) ".to_owned(),
@@ -42,6 +55,10 @@ impl SessionPickerAction {
             Self::ToggleScope => " All directories (ctrl+a) ".to_owned(),
             Self::CycleProject => format!(" {project} (ctrl+p) "),
             Self::ShowOlder => " Older (ctrl+o) ".to_owned(),
+            Self::ToggleArchive if archived => " Unarchive (ctrl+x) ".to_owned(),
+            Self::ToggleArchive => " Archive (ctrl+x) ".to_owned(),
+            Self::ToggleArchived if archived => " Active (ctrl+g) ".to_owned(),
+            Self::ToggleArchived => " Archived (ctrl+g) ".to_owned(),
         }
     }
 }
@@ -60,10 +77,11 @@ impl App {
     /// The session picker's title for the directories and the project it
     /// lists.
     pub(super) fn session_scope_title(&self) -> String {
-        let scope = if self.session_scope_all {
-            "Sessions — all directories"
-        } else {
-            "Sessions — this directory"
+        let scope = match (self.archive.listing, self.session_scope_all) {
+            (false, true) => "Sessions — all directories",
+            (false, false) => "Sessions — this directory",
+            (true, true) => "Archived sessions — all directories",
+            (true, false) => "Archived sessions — this directory",
         };
         if self.session_project_filter.is_some() {
             format!("{scope} · {}", self.session_project_filter_label())
@@ -81,6 +99,9 @@ impl App {
             .session_window
             .read_params(self.session_list_filter(), jiff::Timestamp::now());
         self.spawn_session_list(params, false);
+        if self.archive.listing {
+            self.spawn_archived_list();
+        }
         self.session_search_changed();
     }
 
@@ -88,7 +109,7 @@ impl App {
     /// session. Nothing is sent before the user confirms, and nothing at all
     /// to a daemon older than client protocol 1.5.
     /// The session the picker highlights.
-    fn highlighted_session(&mut self) -> Option<SessionMeta> {
+    pub(super) fn highlighted_session(&mut self) -> Option<SessionMeta> {
         let index = self.picker_state.selected().unwrap_or(0);
         let session_id = self.session_search_ids().get(index).copied()?;
         self.sessions
@@ -270,12 +291,82 @@ impl App {
         self.status = "The session was deleted.".into();
     }
 
-    /// The picker's action row along its bottom edge, or the waiting
-    /// delete's confirmation over the picker.
+    /// The picker's action buttons with their labels for a row `width`
+    /// wide, and the key hint that ends them: the full labels when they fit
+    /// on one row, else the key labels.
+    fn session_picker_action_labels(
+        &mut self,
+        width: u16,
+    ) -> (Vec<(SessionPickerAction, String)>, &'static str) {
+        let project = self.session_project_filter_label();
+        let marks = self
+            .highlighted_session()
+            .map_or((false, false), |session| (session.unread, session.pinned));
+        // Older sessions lead while there are any: they are what the list
+        // is missing. The Archived list lists every archived root at once,
+        // and its sessions take only Unarchive and Delete.
+        let archived = self.archive.listing;
+        let shown = [
+            SessionPickerAction::ShowOlder,
+            SessionPickerAction::Rename,
+            SessionPickerAction::ToggleArchive,
+            SessionPickerAction::Delete,
+            SessionPickerAction::ToggleRead,
+            SessionPickerAction::TogglePin,
+            SessionPickerAction::ToggleArchived,
+            SessionPickerAction::ToggleScope,
+            SessionPickerAction::CycleProject,
+        ]
+        .into_iter()
+        .filter(|action| match action {
+            SessionPickerAction::ShowOlder => !archived && self.session_window.has_older(),
+            SessionPickerAction::Rename
+            | SessionPickerAction::ToggleRead
+            | SessionPickerAction::TogglePin => !archived,
+            _ => true,
+        })
+        .collect::<Vec<_>>();
+        let full = shown
+            .iter()
+            .map(|action| {
+                (
+                    *action,
+                    action.label(self.session_scope_all, &project, marks, archived),
+                )
+            })
+            .collect::<Vec<_>>();
+        const FULL_HINT: &str = "enter open · esc close";
+        if !self.ux.compact && strip_rows(&full, FULL_HINT, width) == 1 {
+            return (full, FULL_HINT);
+        }
+        let compact = shown
+            .into_iter()
+            .map(|action| {
+                (
+                    action,
+                    action.compact_label(self.session_scope_all, marks, archived),
+                )
+            })
+            .collect();
+        (compact, "⏎ open · esc")
+    }
+
+    /// How many rows the picker's actions take in a row `width` wide: two
+    /// when even the key labels do not fit on one.
+    pub(super) fn session_picker_action_rows(&mut self, width: u16) -> u16 {
+        if self.session_delete.is_some() {
+            return 1;
+        }
+        let (labels, hint) = self.session_picker_action_labels(width);
+        strip_rows(&labels, hint, width).min(2)
+    }
+
+    /// The picker's action buttons along its bottom edge, in `area`'s rows,
+    /// or the waiting delete's confirmation over the picker.
     pub(super) fn render_session_picker_actions(
         &mut self,
         frame: &mut ratatui::Frame,
-        row: Rect,
+        area: Rect,
         screen: Rect,
     ) {
         self.hit_map.session_picker_actions.clear();
@@ -283,68 +374,39 @@ impl App {
             self.render_session_delete_confirm(frame, &prompt, screen);
             return;
         }
-        let mut spans = Vec::new();
-        let mut x = row.x;
-        let project = self.session_project_filter_label();
-        let marks = self
-            .highlighted_session()
-            .map_or((false, false), |session| (session.unread, session.pinned));
-        // Older sessions lead while there are any: the row is cut at the
-        // picker's width, and they are what the list is missing.
-        let shown = [
-            SessionPickerAction::ShowOlder,
-            SessionPickerAction::Rename,
-            SessionPickerAction::Delete,
-            SessionPickerAction::ToggleRead,
-            SessionPickerAction::TogglePin,
-            SessionPickerAction::ToggleScope,
-            SessionPickerAction::CycleProject,
-        ]
-        .into_iter()
-        .filter(|action| match action {
-            SessionPickerAction::ShowOlder => self.session_window.has_older(),
-            _ => true,
-        });
-        let shown = shown.collect::<Vec<_>>();
-        // The key labels when the compact profile draws, or when the full
-        // ones would not fit the row.
-        let full_width = shown
-            .iter()
-            .map(|action| {
-                UnicodeWidthStr::width(
-                    action
-                        .label(self.session_scope_all, &project, marks)
-                        .as_str(),
-                ) + 1
-            })
-            .sum::<usize>()
-            + UnicodeWidthStr::width("enter open · esc close");
-        let compact = self.ux.compact || full_width > usize::from(row.width);
-        for action in shown {
-            let label = if compact {
-                action.compact_label(self.session_scope_all, marks)
-            } else {
-                action.label(self.session_scope_all, &project, marks)
-            };
+        let (labels, hint) = self.session_picker_action_labels(area.width);
+        let mut lines = vec![Vec::new()];
+        let (mut x, mut y) = (area.x, area.y);
+        for (action, label) in labels {
             let width = u16::try_from(UnicodeWidthStr::width(label.as_str())).unwrap_or(u16::MAX);
-            if x.saturating_add(width) <= row.right() {
+            // A button that would cross the edge starts the next row,
+            // while there is one.
+            if x > area.x && x.saturating_add(width) > area.right() && y + 1 < area.bottom() {
+                (x, y) = (area.x, y + 1);
+                lines.push(Vec::new());
+            }
+            if x.saturating_add(width) <= area.right() {
                 self.hit_map
                     .session_picker_actions
-                    .push((Rect::new(x, row.y, width, 1), action));
+                    .push((Rect::new(x, y, width, 1), action));
             }
-            spans.push(Span::styled(label, self.theme.link()));
-            spans.push(Span::raw(" "));
+            let line = lines.last_mut().expect("a row");
+            line.push(Span::styled(label, self.theme.link()));
+            line.push(Span::raw(" "));
             x = x.saturating_add(width + 1);
         }
-        spans.push(Span::styled(
-            if compact {
-                "⏎ open · esc"
-            } else {
-                "enter open · esc close"
-            },
-            self.theme.internal(),
-        ));
-        frame.render_widget(Paragraph::new(Line::from(spans)), row);
+        let hint_width = u16::try_from(UnicodeWidthStr::width(hint)).unwrap_or(u16::MAX);
+        if x > area.x && x.saturating_add(hint_width) > area.right() && y + 1 < area.bottom() {
+            lines.push(Vec::new());
+        }
+        lines
+            .last_mut()
+            .expect("a row")
+            .push(Span::styled(hint, self.theme.internal()));
+        frame.render_widget(
+            Paragraph::new(lines.into_iter().map(Line::from).collect::<Vec<_>>()),
+            area,
+        );
     }
 
     fn render_session_delete_confirm(
@@ -413,12 +475,14 @@ impl App {
             SessionPickerAction::ToggleScope => self.toggle_session_scope(),
             SessionPickerAction::CycleProject => self.cycle_session_project_filter(),
             SessionPickerAction::ShowOlder => self.show_older_sessions(),
+            SessionPickerAction::ToggleArchive => self.toggle_session_archived(),
+            SessionPickerAction::ToggleArchived => self.toggle_archived_listing(),
         }
     }
 }
 
 /// A session's title as the picker names it.
-fn session_title(session: &SessionMeta) -> String {
+pub(super) fn session_title(session: &SessionMeta) -> String {
     session.title.as_ref().map_or_else(
         || {
             format!(
@@ -436,4 +500,24 @@ fn subagent_count(tree: &cookie_agent_protocol::SessionTree) -> usize {
         .iter()
         .map(|child| 1 + subagent_count(child))
         .sum()
+}
+
+/// How many rows `labels` and then `hint` take, each button whole, in a
+/// row `width` wide.
+fn strip_rows(labels: &[(SessionPickerAction, String)], hint: &str, width: u16) -> u16 {
+    let width = usize::from(width);
+    let mut rows = 1;
+    let mut x = 0;
+    let widths = labels
+        .iter()
+        .map(|(_, label)| UnicodeWidthStr::width(label.as_str()) + 1)
+        .chain([UnicodeWidthStr::width(hint)]);
+    for item in widths {
+        if x > 0 && x + item > width + 1 {
+            rows += 1;
+            x = 0;
+        }
+        x += item;
+    }
+    rows
 }

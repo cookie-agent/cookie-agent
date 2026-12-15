@@ -272,92 +272,20 @@ impl App {
         } else {
             (Rect::default(), conversation)
         };
-        self.render_held_banner(frame, held);
-        self.render_conversation(frame, conversation);
-        self.render_start_screen(frame);
-        self.dim_while_disconnected(frame, conversation);
-        self.tint_find_hits(frame);
-        self.render_queue_strip(frame, layout.queue);
-        if self.background_bar_visible() {
-            self.render_background_bar(frame, layout.background);
+        // An archived session shows its Archived page in place of the
+        // conversation and everything down to the composer.
+        if self.archived_page().is_some() {
+            self.render_held_banner(frame, Rect::default());
+            let page = Rect::new(
+                conversation.x,
+                conversation.y,
+                conversation.width,
+                layout.input.bottom().saturating_sub(conversation.y),
+            );
+            self.render_archived_page(frame, page);
+            self.dim_while_disconnected(frame, page);
         } else {
-            self.hit_map.background_bar = None;
-            // The notice takes the background bar's row while no call runs
-            // in the background.
-            if self.onboarding_notice_visible() {
-                self.render_onboarding_notice(frame, layout.background);
-            }
-        }
-        self.render_goal_bar(frame, layout.goal);
-        let title_spans = self.message_title_spans();
-        let composer_focused = self.composer_focused();
-        let rendered_input = crate::ui::input::render(
-            frame,
-            layout.input,
-            &mut self.input,
-            composer_focused,
-            Line::from(title_spans.clone()),
-            Some(
-                if self
-                    .selected
-                    .is_some_and(|session| self.read_only_sessions.contains(&session))
-                    && self.new_session_draft.is_none()
-                {
-                    "Read-only snapshot"
-                } else if self.newline_hint {
-                    "Type a message · / for commands · ctrl+j newline"
-                } else {
-                    "Type a message · / for commands"
-                },
-            ),
-            &self.theme,
-        );
-        // Agent, Model, and the complete bracketed Variant suffix are separate
-        // clickable regions inside the canonical title. The bullet is decoration.
-        self.hit_map.title_segments = if self.new_session_draft.is_none() && self.draft.is_none() {
-            Vec::new()
-        } else {
-            let segments = [
-                Some(TitleSegment::Agent),
-                None,
-                Some(TitleSegment::Model),
-                Some(TitleSegment::Variant),
-            ];
-            rendered_input
-                .title_rect
-                .map_or_else(Vec::new, |title_rect| {
-                    let mut hits = Vec::new();
-                    let mut column = title_rect.x;
-                    let visible_end = title_rect.x.saturating_add(title_rect.width);
-                    for (span, segment) in title_spans.iter().zip(segments) {
-                        let width = UnicodeWidthStr::width(span.content.as_ref())
-                            .min(usize::from(u16::MAX)) as u16;
-                        let visible_width = visible_end.saturating_sub(column).min(width);
-                        if let Some(segment) = segment
-                            && visible_width > 0
-                        {
-                            hits.push(TitleSegmentHit {
-                                rect: Rect::new(column, title_rect.y, visible_width, 1),
-                                segment,
-                            });
-                        }
-                        column = column.saturating_add(width);
-                    }
-                    hits
-                })
-        };
-        let chips = self.render_attachment_chips(frame, layout.input);
-        self.render_status(frame, layout.input, chips);
-        self.hit_map.input = Some(InputHit {
-            rect: layout.input,
-            text_rect: rendered_input.text_rect,
-            scrollbar: rendered_input.scrollbar,
-        });
-        // The find bar takes the composer's place while it is open.
-        if self.ux.find.is_some() {
-            self.render_find_bar(frame, layout.input);
-            self.hit_map.input = None;
-            self.hit_map.title_segments.clear();
+            self.render_session_view(frame, &layout, conversation, held);
         }
         let bottom_bar = self.bottom_bar_line(layout.bar.width);
         let span_rect = |target_span| {
@@ -1103,6 +1031,104 @@ impl App {
         }
     }
 
+    /// The session's own view below the banners: its conversation, the
+    /// strips and bars above the composer, and the composer.
+    fn render_session_view(
+        &mut self,
+        frame: &mut ratatui::Frame,
+        layout: &crate::ui::UiLayout,
+        conversation: Rect,
+        held: Rect,
+    ) {
+        self.render_held_banner(frame, held);
+        self.render_conversation(frame, conversation);
+        self.render_start_screen(frame);
+        self.dim_while_disconnected(frame, conversation);
+        self.tint_find_hits(frame);
+        self.render_queue_strip(frame, layout.queue);
+        if self.background_bar_visible() {
+            self.render_background_bar(frame, layout.background);
+        } else {
+            self.hit_map.background_bar = None;
+            // The notice takes the background bar's row while no call runs
+            // in the background.
+            if self.onboarding_notice_visible() {
+                self.render_onboarding_notice(frame, layout.background);
+            }
+        }
+        self.render_goal_bar(frame, layout.goal);
+        let title_spans = self.message_title_spans();
+        let composer_focused = self.composer_focused();
+        let rendered_input = crate::ui::input::render(
+            frame,
+            layout.input,
+            &mut self.input,
+            composer_focused,
+            Line::from(title_spans.clone()),
+            Some(
+                if self
+                    .selected
+                    .is_some_and(|session| self.read_only_sessions.contains(&session))
+                    && self.new_session_draft.is_none()
+                {
+                    "Read-only snapshot"
+                } else if self.newline_hint {
+                    "Type a message · / for commands · ctrl+j newline"
+                } else {
+                    "Type a message · / for commands"
+                },
+            ),
+            &self.theme,
+        );
+        // Agent, Model, and the complete bracketed Variant suffix are separate
+        // clickable regions inside the canonical title. The bullet is decoration.
+        self.hit_map.title_segments = if self.new_session_draft.is_none() && self.draft.is_none() {
+            Vec::new()
+        } else {
+            let segments = [
+                Some(TitleSegment::Agent),
+                None,
+                Some(TitleSegment::Model),
+                Some(TitleSegment::Variant),
+            ];
+            rendered_input
+                .title_rect
+                .map_or_else(Vec::new, |title_rect| {
+                    let mut hits = Vec::new();
+                    let mut column = title_rect.x;
+                    let visible_end = title_rect.x.saturating_add(title_rect.width);
+                    for (span, segment) in title_spans.iter().zip(segments) {
+                        let width = UnicodeWidthStr::width(span.content.as_ref())
+                            .min(usize::from(u16::MAX)) as u16;
+                        let visible_width = visible_end.saturating_sub(column).min(width);
+                        if let Some(segment) = segment
+                            && visible_width > 0
+                        {
+                            hits.push(TitleSegmentHit {
+                                rect: Rect::new(column, title_rect.y, visible_width, 1),
+                                segment,
+                            });
+                        }
+                        column = column.saturating_add(width);
+                    }
+                    hits
+                })
+        };
+        let chips = self.render_attachment_chips(frame, layout.input);
+        self.render_status(frame, layout.input, chips);
+        self.hit_map.input = Some(InputHit {
+            rect: layout.input,
+            text_rect: rendered_input.text_rect,
+            scrollbar: rendered_input.scrollbar,
+        });
+        // The find bar takes the composer's place while it is open.
+        if self.ux.find.is_some() {
+            self.render_find_bar(frame, layout.input);
+            self.hit_map.input = None;
+            self.hit_map.title_segments.clear();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn draw_for_test(&mut self, frame: &mut ratatui::Frame) {
         self.draw(frame);
@@ -1167,6 +1193,7 @@ impl App {
                     ),
                     session_id: entry.session_id,
                     expand_rect,
+                    fold: entry.fold.is_some(),
                 }
             })
             .collect();
@@ -1176,6 +1203,9 @@ impl App {
             .skip(self.tree_offset)
             .take(usize::from(inner.height))
             .map(|(index, entry)| {
+                if let Some(fold) = entry.fold {
+                    return Line::styled(tree_fold_text(entry.depth, fold), self.theme.muted());
+                }
                 let Some(session) = self
                     .tree
                     .as_ref()
@@ -1188,7 +1218,13 @@ impl App {
                 // No marker glyphs: the watched session is bold and the
                 // keyboard cursor takes its own accent (one row can be both).
                 // Click-action hover keeps the glaze patch.
-                let mut style = self.theme.body();
+                // An archived subagent reads apart from the idle ones
+                // listed with it.
+                let mut style = if session.archived_at.is_some() {
+                    self.theme.muted()
+                } else {
+                    self.theme.body()
+                };
                 if self.selected == Some(entry.session_id) {
                     style = style.add_modifier(Modifier::BOLD);
                 }
@@ -1264,6 +1300,7 @@ impl App {
             session_id,
             depth,
             has_children,
+            ..
         } = entry;
         let marker = if !has_children {
             " "
@@ -1337,6 +1374,10 @@ impl App {
                 tree,
                 0,
                 &self.collapsed_sessions,
+                &crate::ui::pickers::TreeFolds {
+                    open: &self.archive.open_groups,
+                    reveal: self.selected,
+                },
                 &|meta| meta.last_event_seq > 1,
                 &mut entries,
             );
@@ -1731,6 +1772,9 @@ impl App {
         );
         self.hit_map.picker = Some(picker);
         self.clamp_picker_selection();
+        // The last row, or two when the buttons need them, holds the
+        // picker's actions; the sessions fill the rest.
+        let action_rows = self.session_picker_action_rows(inner_rect(picker).width);
         self.refresh_session_search_rows_cache();
         let picker_total = self.picker_sessions().count();
         let rows = &self.session_search_rows_cache.rows;
@@ -1747,15 +1791,15 @@ impl App {
             picker,
         );
         let panel_inner = inner_rect(picker);
-        // The last row holds the picker's actions; the sessions fill the rest.
+        let action_rows = action_rows.min(panel_inner.height.saturating_sub(1).max(1));
         let actions_row = Rect::new(
             panel_inner.x,
-            panel_inner.bottom().saturating_sub(1),
+            panel_inner.bottom().saturating_sub(action_rows),
             panel_inner.width,
-            panel_inner.height.min(1),
+            panel_inner.height.min(action_rows),
         );
         let inner = Rect {
-            height: panel_inner.height.saturating_sub(1),
+            height: panel_inner.height.saturating_sub(action_rows),
             ..panel_inner
         };
         self.hit_map.picker_rows.clear();
@@ -2765,4 +2809,24 @@ mod emoji_width_tests {
             .collect::<Vec<_>>();
         assert_eq!(resent, [(2, 0), (3, 0), (4, 0)]);
     }
+}
+
+/// A parent's fold line in the Agents panel, at its children's indent:
+/// `3 idle · 1 archived · show`, or `· hide` once open.
+fn tree_fold_text(depth: usize, fold: crate::ui::pickers::TreeFold) -> String {
+    let mut parts = Vec::new();
+    if fold.idle > 0 {
+        parts.push(format!("{} idle", fold.idle));
+    }
+    if fold.archived > 0 {
+        parts.push(format!("{} archived", fold.archived));
+    }
+    parts.push(if fold.open { "hide" } else { "show" }.to_owned());
+    // Under its siblings' agent names: past their indent, expand marker,
+    // and status cell.
+    format!(
+        "{}     {}",
+        "  ".repeat(depth.saturating_sub(1)),
+        parts.join(" · ")
+    )
 }

@@ -88,10 +88,9 @@ impl App {
         let width = usize::from(inner.width);
         let now = jiff::Timestamp::now();
         let time_zone = jiff::tz::TimeZone::system();
-        let roots = self
-            .sessions
-            .iter()
-            .filter(|session| matches!(session.origin, SessionOrigin::Root));
+        let roots = self.sessions.iter().filter(|session| {
+            matches!(session.origin, SessionOrigin::Root) && session.archived_at.is_none()
+        });
         let rows = session_search_rows(
             roots,
             self.held_unread(),

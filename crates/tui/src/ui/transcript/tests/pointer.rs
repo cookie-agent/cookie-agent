@@ -83,6 +83,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::ReconnectRetry => "reconnect retry",
         PointerTarget::WaitingBadge => "waiting badge",
         PointerTarget::SidebarSession(_) => "sidebar session",
+        PointerTarget::Unarchive => "unarchive",
         PointerTarget::ProviderSubmit => "provider submit",
         PointerTarget::ProviderCancel => "provider cancel",
         PointerTarget::ProviderField(_) => "provider field",
@@ -118,6 +119,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::TranscriptLink(_) => "transcript link",
         PointerTarget::TreeExpand(_) => "tree expand",
         PointerTarget::TreeRow(_) => "tree row",
+        PointerTarget::TreeFold(_) => "tree fold",
     }
 }
 
@@ -413,15 +415,26 @@ async fn content_app() -> (App, SessionId, ToolCallId) {
     let child = SessionId::new_v7();
     let grandchild = SessionId::new_v7();
     app.tree_root = Some(session);
+    // The helper runs, so it and the worker above it show; the reviewer
+    // is idle and folds behind its parent's fold line.
     app.tree = Some(SessionTree {
         session: titled_meta(session, "root", 1),
-        children: vec![SessionTree {
-            session: delegated_meta(child, session, "worker"),
-            children: vec![SessionTree {
-                session: delegated_meta(grandchild, session, "helper"),
+        children: vec![
+            SessionTree {
+                session: delegated_meta(child, session, "worker"),
+                children: vec![SessionTree {
+                    session: cookie_agent_protocol::SessionMeta {
+                        status: cookie_agent_protocol::SessionStatus::Running,
+                        ..delegated_meta(grandchild, session, "helper")
+                    },
+                    children: Vec::new(),
+                }],
+            },
+            SessionTree {
+                session: delegated_meta(SessionId::new_v7(), session, "reviewer"),
                 children: Vec::new(),
-            }],
-        }],
+            },
+        ],
     });
     app.handle_paste("a\nb\nc\nd\ne\nf\ng\nh");
     (app, session, call_id)
@@ -587,6 +600,16 @@ async fn every_clickable_element_hovers_visibly() {
     );
     seen.extend(sweep(&mut app, "held banner"));
     app.store.sessions.get_mut(&session).expect("session").held = None;
+
+    // The viewed session is archived: its page's *Unarchive*.
+    app.archive.page = Some(crate::ui::app::archive::ArchivedPage {
+        session_id: session,
+        read: None,
+        unarchiving: false,
+        scroll: 0,
+    });
+    seen.extend(sweep(&mut app, "archived page"));
+    app.archive.page = None;
 
     // The connection is down: the disconnect banner's *Retry now*.
     app.reconnecting = true;
@@ -787,6 +810,7 @@ async fn every_clickable_element_hovers_visibly() {
         "restart choice",
         "restart banner",
         "held resume",
+        "unarchive",
         "config action",
         "picker input",
         "picker row",
@@ -832,6 +856,7 @@ async fn every_clickable_element_hovers_visibly() {
         "transcript link",
         "tree expand",
         "tree row",
+        "tree fold",
     ]
     .into_iter()
     .filter(|kind| !seen.contains(kind))

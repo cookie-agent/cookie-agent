@@ -61,9 +61,10 @@ impl App {
     /// root session.
     pub(super) fn session_writable(&self) -> bool {
         self.new_session_draft.is_some()
-            || self
-                .selected
-                .is_none_or(|session| !self.read_only_sessions.contains(&session))
+            || (self.archived_page().is_none()
+                && self
+                    .selected
+                    .is_none_or(|session| !self.read_only_sessions.contains(&session)))
     }
 
     pub(in crate::ui) async fn handle_input_key(&mut self, key: KeyEvent) {
@@ -83,6 +84,10 @@ impl App {
         if key.code == KeyCode::Char('?') && is_printable_key(key) && self.input.as_str().is_empty()
         {
             self.open_keys_panel();
+            return;
+        }
+        // The Archived page has no composer: its keys are its own.
+        if self.handle_archived_page_key(key) {
             return;
         }
         // With no session open, Up/Down and Enter in the empty composer

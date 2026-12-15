@@ -68,6 +68,7 @@ async fn title_events_patch_tree_rows_immediately_and_stale_tree_cannot_overwrit
             children: Vec::new(),
         }],
     });
+    unfold(&mut app, [root]);
     // Immediate patch from the title event.
     app.apply_title_patch(
         child,
@@ -340,15 +341,17 @@ async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_th
     })
     .0;
     app.refresh_tree().await;
+    unfold(&mut app, [branch]);
     let ids = |app: &App| {
-        app.tree_entries()
+        session_rows(app)
             .into_iter()
             .map(|entry| entry.session_id)
             .collect::<Vec<_>>()
     };
+    // The running subagent leads; the idle ones keep their priority order.
     assert_eq!(
         ids(&app),
-        [root, branch, pinned, finished, running, history]
+        [root, branch, running, pinned, finished, history]
     );
     assert_eq!(app.session_search_ids(), [root, other_root]);
 
@@ -368,7 +371,7 @@ async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_th
     .await;
     assert_eq!(
         ids(&app),
-        [root, branch, pinned, finished, running, history]
+        [root, branch, running, pinned, finished, history]
     );
     assert!(
         !app.tree_entries()
@@ -381,7 +384,7 @@ async fn delegation_panel_applies_priority_to_each_sibling_set_and_holds_only_th
     assert_eq!(app.tree_cursor, Some(branch));
     assert_eq!(
         ids(&app),
-        [root, branch, pinned, running, history, finished]
+        [root, branch, running, pinned, history, finished]
     );
 }
 
@@ -571,6 +574,7 @@ async fn agent_panel_stays_visible_for_subagents_waiting_between_turns() {
         }],
     });
     app.set_selected_session(root);
+    unfold(&mut app, [root]);
     assert_agent_panel_visible(&mut app, false);
     let child_row = |app: &App| {
         app.tree_entries()
@@ -632,6 +636,9 @@ async fn agent_tree_status_icons_keep_row_hit_geometry_intact() {
             .map(|(index, (status, _))| {
                 let mut meta = titled_meta(SessionId::new_v7(), &format!("child {index}"), 1);
                 meta.status = *status;
+                // Waiting for the user keeps it with the running ones
+                // whatever its status, so no row moves between groups.
+                meta.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
                 SessionTree {
                     session: meta,
                     children: Vec::new(),
@@ -728,6 +735,7 @@ async fn run_lifecycle_events_patch_watched_and_background_panel_statuses_withou
             children: Vec::new(),
         }],
     });
+    unfold(&mut app, [watched]);
     assert!(app.store.apply_event(session_created(watched, 1)));
     assert!(app.store.apply_event(session_created(background, 1)));
     requests.lock().expect("requests lock").clear();
@@ -837,10 +845,11 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
         ],
     });
 
+    unfold(&mut app, [root]);
     // The ghost renders nowhere: flattened entries and click hit rows
     // skip it while content sessions keep their order.
     assert_eq!(
-        app.tree_entries()
+        session_rows(&app)
             .iter()
             .map(|entry| entry.session_id)
             .collect::<Vec<_>>(),
@@ -851,6 +860,7 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
         app.hit_map
             .tree_rows
             .iter()
+            .filter(|hit| !hit.fold)
             .map(|hit| hit.session_id)
             .collect::<Vec<_>>(),
         vec![root, worker]
@@ -860,7 +870,7 @@ async fn tree_panel_hides_empty_sessions_until_their_first_message_lands() {
     // since it runs.
     app.apply_status_patch(ghost, SessionStatus::Running, 2);
     assert_eq!(
-        app.tree_entries()
+        session_rows(&app)
             .iter()
             .map(|entry| entry.session_id)
             .collect::<Vec<_>>(),
@@ -909,7 +919,9 @@ async fn tree_navigation_skips_hidden_sessions_and_heals_a_hidden_cursor() {
         ],
     });
 
-    // Navigation walks root → first → last and never lands on the ghost.
+    unfold(&mut app, [root]);
+    // Navigation walks root → first → last and never lands on the ghost
+    // or the fold line.
     app.tree_cursor = Some(root);
     app.move_tree_selection(false);
     assert_eq!(app.tree_cursor, Some(first));
@@ -1482,12 +1494,18 @@ async fn clicking_child_then_root_preserves_multilevel_tree_depth_and_hit_region
         app.tree_root = Some(root);
         app.selected = Some(root);
         app.tree_cursor = Some(root);
+        // Both wait for the user, so they show with the running ones
+        // and no fold line comes between the rows.
+        let waiting = |session_id, title| cookie_agent_protocol::SessionMeta {
+            needs_you: vec![cookie_agent_protocol::NeedsYou::Approval],
+            ..titled_meta(session_id, title, 1)
+        };
         app.tree = Some(SessionTree {
             session: titled_meta(root, "root", 1),
             children: vec![SessionTree {
-                session: titled_meta(child, "child", 1),
+                session: waiting(child, "child"),
                 children: vec![SessionTree {
-                    session: titled_meta(grandchild, "grandchild", 1),
+                    session: waiting(grandchild, "grandchild"),
                     children: Vec::new(),
                 }],
             }],

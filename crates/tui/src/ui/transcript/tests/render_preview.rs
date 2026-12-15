@@ -171,6 +171,14 @@ async fn render_preview() {
         assert_eq!(app.modal, Modal::GoalDetail);
     }
 
+    // `PREVIEW_ARCHIVE` shows archiving: `page` (the session's Archived
+    // page), `picker` or `picker-archived` (`/sessions`, with the Archived
+    // filter on for the latter), `agents` or `agents-open` (the Agents
+    // panel's groups, folded or open).
+    if let Ok(scenario) = std::env::var("PREVIEW_ARCHIVE") {
+        preview_archive(&mut app, session, &scenario).await;
+    }
+
     // `PREVIEW_OUTBOX` shows a message on its way at the end, in one of
     // `sending`, `slow`, `preparing`, `offline`, `failed`, or `creating`.
     if let Ok(state) = std::env::var("PREVIEW_OUTBOX") {
@@ -351,5 +359,142 @@ fn preview_outbox(
             .outbox
             .failed(&key, "the daemon closed the connection"),
         _ => {}
+    }
+}
+
+/// Sets up the archiving scenario `scenario` around `session`.
+async fn preview_archive(
+    app: &mut crate::ui::app::App,
+    session: cookie_agent_protocol::SessionId,
+    scenario: &str,
+) {
+    use cookie_agent_protocol::{NeedsYou, SessionId, SessionMeta, SessionStatus, SessionTree};
+    let ago = |hours: i64| jiff::Timestamp::now() - jiff::SignedDuration::from_hours(hours);
+    let root = |id: SessionId, title: &str, hours: i64| SessionMeta {
+        last_activity: ago(hours),
+        ..titled_meta(id, title, 1)
+    };
+    let archived = |meta: SessionMeta, hours: i64| SessionMeta {
+        archived_at: Some(ago(hours)),
+        ..meta
+    };
+    let mut running = root(SessionId::new_v7(), "Refactor the session store", 1);
+    running.status = SessionStatus::Running;
+    running.subagents = 4;
+    running.running_subagents = 2;
+    app.sessions = vec![
+        root(session, "Fix the parser's error recovery", 2),
+        running,
+        root(SessionId::new_v7(), "Release notes for 0.5", 30),
+        root(SessionId::new_v7(), "Bisect the flaky wake test", 50),
+        archived(
+            root(SessionId::new_v7(), "Migrate the history format", 200),
+            30,
+        ),
+        archived(
+            root(SessionId::new_v7(), "Benchmark sweep on unicorn", 300),
+            120,
+        ),
+        archived(
+            root(SessionId::new_v7(), "Draft the archiving spec", 400),
+            220,
+        ),
+    ];
+    let child = |agent: &str, title: &str, status: SessionStatus, hours: i64| SessionMeta {
+        title: titled_meta(session, title, 1).title,
+        status,
+        last_activity: ago(hours),
+        ..delegated_meta(SessionId::new_v7(), session, agent)
+    };
+    let leaf = |session| SessionTree {
+        session,
+        children: Vec::new(),
+    };
+    match scenario {
+        "page" => {
+            let meta = archived(root(session, "Fix the parser's error recovery", 200), 30);
+            app.sessions[0] = meta.clone();
+            app.archive.page = Some(crate::ui::app::archive::ArchivedPage {
+                session_id: session,
+                read: Some(Ok(crate::ui::app::archive::ArchivedRead {
+                    session: meta,
+                    archive: Some(cookie_agent_protocol::SessionArchive {
+                        archived_with: session,
+                        result: Some(
+                            "Fixed the parser's error recovery.\n\n\
+                             - **Unclosed strings** now end at the line break and report \
+                             one error instead of swallowing the rest of the file.\n\
+                             - Recovery resumes at the next statement, so later errors \
+                             still show.\n\n\
+                             Tests: `cargo nextest run -p parser` passes (212 tests); \
+                             the fuzz corpus found no new crashes in 10 minutes."
+                                .into(),
+                        ),
+                    }),
+                })),
+                unarchiving: false,
+                scroll: 0,
+            });
+        }
+        "picker" | "picker-archived" => {
+            app.archive.listing = scenario == "picker-archived";
+            app.modal = crate::ui::app::Modal::Sessions;
+            app.note_sessions_changed();
+            app.session_search.focus_list();
+            app.picker_state.select(Some(0));
+        }
+        "agents" | "agents-open" => {
+            let mut waiting = child("reviewer", "Review the diff", SessionStatus::Idle, 0);
+            waiting.needs_you = vec![NeedsYou::Approval];
+            app.tree = Some(SessionTree {
+                session: app.sessions[0].clone(),
+                children: vec![
+                    leaf(child(
+                        "worker",
+                        "Port the lexer tests",
+                        SessionStatus::Running,
+                        0,
+                    )),
+                    leaf(waiting),
+                    leaf(child(
+                        "explore",
+                        "Find the recovery points",
+                        SessionStatus::Completed,
+                        3,
+                    )),
+                    leaf(child(
+                        "worker",
+                        "Fix unclosed strings",
+                        SessionStatus::Completed,
+                        4,
+                    )),
+                    leaf(child(
+                        "worker",
+                        "Fix unclosed comments",
+                        SessionStatus::Completed,
+                        5,
+                    )),
+                    leaf(archived(
+                        child(
+                            "explore",
+                            "Survey other parsers",
+                            SessionStatus::Completed,
+                            60,
+                        ),
+                        20,
+                    )),
+                    leaf(archived(
+                        child("worker", "First attempt", SessionStatus::Completed, 70),
+                        20,
+                    )),
+                ],
+            });
+            app.run_command(crate::ui::slash::SlashCommand::ShowAgentPanel)
+                .await;
+            if scenario == "agents-open" {
+                app.archive.open_groups.insert(session);
+            }
+        }
+        other => panic!("PREVIEW_ARCHIVE {other} is not a scenario"),
     }
 }

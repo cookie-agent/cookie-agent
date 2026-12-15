@@ -51,6 +51,10 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) waiting_badge: Option<Rect>,
     /// The sidebar's session rows.
     pub(in crate::ui) sidebar_rows: Vec<(Rect, SessionId)>,
+    /// The Archived page's *Unarchive* button, and its final result's
+    /// rows, which the wheel scrolls.
+    pub(in crate::ui) archived_unarchive: Option<Rect>,
+    pub(in crate::ui) archived_result: Option<Rect>,
 }
 
 /// How many recently used commands an empty palette search lists first.

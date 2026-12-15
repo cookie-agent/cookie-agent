@@ -190,7 +190,7 @@ async fn ctrl_a_lists_every_directory_and_back() {
     let (mut app, _, _, recorded) = picker_app().await;
     app.cwd = Some("/workspace".into());
     assert!(
-        frame_rows(&mut app, 220, 30)
+        frame_rows(&mut app, 280, 30)
             .join("\n")
             .contains("Sessions — this directory")
     );
@@ -205,7 +205,7 @@ async fn ctrl_a_lists_every_directory_and_back() {
         Some(None),
         "no directory filter"
     );
-    let frame = frame_rows(&mut app, 220, 30).join("\n");
+    let frame = frame_rows(&mut app, 280, 30).join("\n");
     assert!(frame.contains("Sessions — all directories"), "{frame}");
     assert!(frame.contains("This directory (ctrl+a)"), "{frame}");
 
@@ -297,7 +297,7 @@ async fn an_unread_session_shows_a_dot_and_ctrl_k_marks_it_read() {
     app.note_sessions_changed();
     highlight(&mut app, other);
     // Wide enough for the full labels.
-    let frame = frame_rows(&mut app, 220, 30).join("\n");
+    let frame = frame_rows(&mut app, 280, 30).join("\n");
     assert!(frame.contains("● other session"), "{frame}");
     assert!(!frame.contains("● viewed session"), "{frame}");
     assert!(frame.contains("Mark read (ctrl+k)"), "{frame}");

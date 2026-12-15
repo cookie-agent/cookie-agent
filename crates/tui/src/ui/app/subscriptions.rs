@@ -75,7 +75,12 @@ impl App {
                     }
                 }
                 Err(crate::ClientError::ReplayInProgress) => SubscriptionOutcome::ReplayInProgress,
-                Err(error) => SubscriptionOutcome::Failed(error.to_string()),
+                Err(error) => {
+                    if error.is(&cookie_agent_protocol::errors::SESSION_ARCHIVED) {
+                        let _ = updates.send(RpcUpdate::SessionArchivedRefused(session_id));
+                    }
+                    SubscriptionOutcome::Failed(error.to_string())
+                }
             };
             let subscribed = matches!(
                 outcome,
@@ -302,7 +307,9 @@ impl App {
         // Each is classified (taken) again, as opening it does.
         self.owned_sessions.clear();
         self.refresh_lists().await;
-        if let Some(selected) = self.selected {
+        if let Some(selected) = self.selected
+            && self.archived_page().is_none()
+        {
             self.resubscribe_from_scratch(selected);
             // Owned again, the snapshot subscription becomes live.
             self.classify_again_background(selected);

@@ -3,6 +3,7 @@
 mod acp;
 mod agents;
 mod approvals;
+pub(in crate::ui) mod archive;
 pub(in crate::ui) use approvals::ApprovalChoice;
 #[cfg(test)]
 pub(in crate::ui) use approvals::{
@@ -422,6 +423,8 @@ pub(super) struct TreeRowHit {
     pub(super) rect: Rect,
     pub(super) session_id: SessionId,
     pub(super) expand_rect: Option<Rect>,
+    /// The row is `session_id`'s fold line of idle and archived subagents.
+    pub(super) fold: bool,
 }
 
 impl TreeRowHit {
@@ -651,6 +654,8 @@ pub(super) enum PointerTarget {
     WaitingBadge,
     /// A session's row in the sidebar.
     SidebarSession(SessionId),
+    /// The Archived page's *Unarchive*.
+    Unarchive,
     ProviderSubmit,
     ProviderCancel,
     ProviderField(ProviderFormFocus),
@@ -714,6 +719,9 @@ pub(super) enum PointerTarget {
     /// A tree row's expand/collapse marker.
     TreeExpand(SessionId),
     TreeRow(SessionId),
+    /// A parent's fold line of idle and archived subagents in the Agents
+    /// panel: shows them, or folds them again.
+    TreeFold(SessionId),
 }
 
 impl PointerTarget {
@@ -1172,6 +1180,9 @@ pub struct App {
     /// Whether `/sessions` lists every directory's sessions rather than
     /// this directory's (Ctrl+A).
     pub(super) session_scope_all: bool,
+    /// The Archived filter and the Archived page
+    /// (`docs/site/specs/large-sessions.md` section 3).
+    pub(in crate::ui) archive: Box<archive::ArchiveState>,
     /// How far back `/sessions` reaches: the last 30 days, and a month more
     /// for each Ctrl+O.
     pub(super) session_window: cookie_agent_client_state::session_window::SessionWindow,
@@ -1473,6 +1484,29 @@ pub(in crate::ui) enum RpcUpdate {
     },
     /// A `session.rename` ended: the session it left.
     SessionRenamed(Box<Result<SessionMeta, ClientError>>),
+    /// `session.get`'s answer for an Archived page.
+    ArchivedPageRead {
+        session_id: SessionId,
+        result: Box<Result<cookie_agent_protocol::SessionGetResult, String>>,
+    },
+    /// A `session.archive` from the picker ended.
+    SessionArchived {
+        title: String,
+        result: Box<Result<cookie_agent_protocol::SessionArchiveResult, ClientError>>,
+    },
+    /// A `session.unarchive` ended; with `open`, its session opens.
+    SessionUnarchived {
+        session_id: SessionId,
+        open: bool,
+        result: Box<Result<cookie_agent_protocol::SessionUnarchiveResult, ClientError>>,
+    },
+    /// The archived roots the picker's Archived filter lists.
+    ArchivedListed {
+        read: cookie_agent_client_state::refresh::Ticket,
+        result: Result<cookie_agent_protocol::SessionListResult, String>,
+    },
+    /// The daemon refused to open a session because it is archived.
+    SessionArchivedRefused(SessionId),
     /// A `share.create` of a conversation share ended.
     SessionShared(Box<Result<cookie_agent_protocol::ShareCreateResult, ClientError>>),
     Tree {
@@ -2152,6 +2186,7 @@ impl App {
             picker_state: ListState::default().with_selected(Some(0)),
             session_search: SearchPickerState::default(),
             session_scope_all: false,
+            archive: Box::default(),
             session_window: Default::default(),
             session_delete: None,
             session_rename: None,
@@ -2237,6 +2272,13 @@ impl App {
     /// input, as after a reconnect: the daemon takes the session for what
     /// is sent, or refuses it and the message goes back to the composer.
     pub(in crate::ui) fn open_session(&mut self, session_id: SessionId) {
+        // An archived session opens on its Archived page; the daemon
+        // refuses to resume or subscribe it.
+        if self.known_archived(session_id) {
+            self.show_archived_page(session_id);
+            return;
+        }
+        self.archive.page = None;
         let generation = self.track_ownership_classification(session_id);
         self.reroot_tree(session_id);
         self.subscribe_session(session_id, SubscribeIntent::Open);
@@ -2301,8 +2343,19 @@ impl App {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
-            let outcome =
-                cookie_agent_client_state::ownership::classify_session(&client, session_id).await;
+            let result = client
+                .resume_session(cookie_agent_protocol::SessionResumeParams {
+                    session: session_id,
+                })
+                .await;
+            // A session archived before this view knew it shows its
+            // Archived page; the refusal's classification is dropped.
+            if let Err(error) = &result
+                && error.is(&cookie_agent_protocol::errors::SESSION_ARCHIVED)
+            {
+                let _ = updates.send(RpcUpdate::SessionArchivedRefused(session_id));
+            }
+            let outcome = SessionOwnershipOutcome::of_resume(result);
             let _ = updates.send(RpcUpdate::SessionOwnershipClassified {
                 session_id,
                 generation,

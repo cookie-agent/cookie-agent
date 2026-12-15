@@ -130,9 +130,21 @@ fn tree(
 
 fn flattened(tree: &cookie_agent_protocol::SessionTree) -> Vec<(SessionId, usize)> {
     let mut entries = Vec::new();
-    flatten_tree(tree, 0, &HashSet::new(), &|_| true, &mut entries);
+    // Every parent's idle subagents open, so every session lists.
+    fn ids(tree: &cookie_agent_protocol::SessionTree, out: &mut HashSet<SessionId>) {
+        out.insert(tree.session.session_id);
+        tree.children.iter().for_each(|child| ids(child, out));
+    }
+    let mut open = HashSet::new();
+    ids(tree, &mut open);
+    let folds = super::TreeFolds {
+        open: &open,
+        reveal: None,
+    };
+    flatten_tree(tree, 0, &HashSet::new(), &folds, &|_| true, &mut entries);
     entries
         .into_iter()
+        .filter(|entry| entry.fold.is_none())
         .map(|entry| (entry.session_id, entry.depth))
         .collect()
 }
