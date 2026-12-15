@@ -12,11 +12,16 @@ configured in the repository's Actions secrets.
 1. Update every workspace package version in `crates/*/Cargo.toml`.
 2. Update every exact internal path dependency pin (`version = "=X.Y.Z"`) to
    the same version.
-3. Run the full local verification suite and merge the version bump to `main`.
-4. On GitHub, draft a new release with a new `vX.Y.Z` tag targeting the release
-   commit on `main`, write the notes, and publish it.
-5. Monitor the CI run for the `release` event and verify the attached artifacts.
-6. Once the release's docs are published as `latest`, move links that point
+3. In `docs/site/changelog.md`, sort the lines under `## Unreleased` into the
+   release's section, `## X.Y.Z — YYYY-MM-DD` (Upgrading, New, Changed,
+   Removed, Fixed), and leave a fresh, empty `## Unreleased` above it.
+4. Run the full local verification suite and merge the version bump to `main`.
+5. On GitHub, draft a new release with a new `vX.Y.Z` tag targeting the release
+   commit on `main`, paste the release's changelog section as the notes, its
+   links made absolute (`extend/mcp.md#x` becomes
+   `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it.
+6. Monitor the CI run for the `release` event and verify the attached artifacts.
+7. Once the release's docs are published as `latest`, move links that point
    at `https://cookie-agent.github.io/doc/dev/` back to `doc/latest/`
    (`rg 'github.io/doc/dev/'`: `cli/skills.rs`'s `DOCS_SITE`, the starter
    kit, the web client, and the official skills repository). Until a stable

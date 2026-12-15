@@ -7,6 +7,12 @@ subject style: `type(scope): imperative summary`, for example
 `refactor(engine): remove obsolete decoder`. Omit the scope for repository-wide
 changes when no single component owns the work.
 
+A user-visible change adds one line under `## Unreleased` in
+`docs/site/changelog.md`, in the same commit: what changed, in plain words,
+with a link to its page. A change users must act on when they upgrade (a
+renamed or removed key, command, flag, or permission action) says what to
+do instead.
+
 Before pushing a change that adds or changes a tool, a tool parameter, a
 tool result, or a permission action, check it against [Tool and permission
 names](#tool-and-permission-names).
