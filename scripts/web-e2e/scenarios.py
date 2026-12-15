@@ -7399,9 +7399,9 @@ def projects(browser):
         "return [...document.querySelectorAll(arguments[0] + ' [role=menuitem]')].map((b) => b.innerText.trim())", menu
     )
     # Renaming it, pinning it, moving it, marking it read or unread
-    # (whichever it is not), sharing it, and deleting it last.
+    # (whichever it is not), sharing it, archiving it, and deleting it last.
     assert items[:3] == ["Rename", "Pin", "Move to project…"], items
-    assert items[4:] == ["Share conversation…", "Copy session ID", "Delete…"], items
+    assert items[4:] == ["Share conversation…", "Copy session ID", "Archive", "Delete…"], items
     assert items[3] in ("Mark read", "Mark unread"), items
     # Measured once it has opened: it grows in from 98 %.
     browser.wait(
