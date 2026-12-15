@@ -66,6 +66,7 @@ pub mod session_window;
 pub mod shares;
 pub mod skills;
 pub mod speech;
+pub mod subagents;
 pub mod subscriptions;
 pub mod tool_header;
 pub mod transcript_mode;
