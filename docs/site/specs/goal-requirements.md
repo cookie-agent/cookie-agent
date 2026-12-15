@@ -1,6 +1,6 @@
 # Goals: a checklist of requirements
 
-Status: **approved for implementation** (2026-12-11). This replaces the goal
+Status: **implemented** (2026-12-11; f49db3e0f). This replaces the goal
 semantics of [Goal mode and producers](goal-mode.md), including its addendum.
 The producer registry, real-input priority, restart holds, and user controls
 for pausing, resuming and cancelling otherwise stand.

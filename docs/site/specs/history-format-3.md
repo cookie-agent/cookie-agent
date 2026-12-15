@@ -1,6 +1,6 @@
 # History format 3: an ACP tool's images stored once
 
-Status: **approved** by the user on 2026-11-06; implemented, not released. See
+Status: **implemented** (2026-11-06; bb2064021). See
 [section 9](#9-implementation-notes-2026-11-06).
 
 ## 1. Problem

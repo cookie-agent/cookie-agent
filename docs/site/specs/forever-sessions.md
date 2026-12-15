@@ -1,7 +1,8 @@
 # Sessions that run forever: recent events in memory, opening without a full parse
 
-Status: **approved** by the user on 2026-11-06. Built on the `forever-sessions` branch, all eight
-phases (section 12, with what remains open at its end); not on `main`. See [section 11](#11-decisions).
+Status: **implemented** (2026-11-07; 5447c5a55), all eight phases of
+section 12, with what remains open at its end. See
+[section 11](#11-decisions).
 
 ## 1. Problem
 

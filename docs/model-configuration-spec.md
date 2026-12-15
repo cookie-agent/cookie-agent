@@ -1,6 +1,6 @@
 # Model Configuration Simplification
 
-Status: Draft. Implementation is not authorized.
+Status: **implemented** (2026-09-08; 069e2bc07).
 
 This document is the working specification for the model-configuration changes
 discussed with the user. Update it as decisions are made. Examples describe the

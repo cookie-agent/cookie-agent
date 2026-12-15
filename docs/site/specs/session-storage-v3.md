@@ -1,15 +1,11 @@
 # Responsive session loading and session storage v3
 
-Status: **approved** (2026-10-31), with the user's decisions of
-2026-10-31 in [section 7](#7-decisions); phases 1 and 2 implemented
-(phase 2: client protocol 1.59.0, [3.4](#34-implementation-notes-2026-10-31));
-phase 3's layout, listing, and migration (4.1, 4.3, 4.4, 5) implemented with
-history format 1 ([section 5.1](#51-implementation-notes-2026-10-31)), then
-history format 2 and `blobs/` (4.2) through the same marker
-([section 4.2.1](#421-implementation-notes-2026-11-01)); `view.json`, a
-newest-first open without the tree, and phase 2's wire leftovers (client
-protocol 1.64.0) implemented
-([section 4.5](#45-implementation-notes-viewjson-2026-11-01)).
+Status: **implemented** (2026-11-01; f81207eff), all three phases, with the
+user's decisions of 2026-10-31 in [section 7](#7-decisions) and notes in
+[3.4](#34-implementation-notes-2026-10-31),
+[5.1](#51-implementation-notes-2026-10-31),
+[4.2.1](#421-implementation-notes-2026-11-01), and
+[4.5](#45-implementation-notes-viewjson-2026-11-01).
 
 ## 1. Problem
 

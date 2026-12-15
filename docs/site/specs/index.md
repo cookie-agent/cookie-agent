@@ -5,8 +5,7 @@ decided, and how it was built. The user guide describes how cookie behaves
 now; where a record and the guide differ, the guide is right.
 
 Each record's status is the word on its own Status line: **implemented**,
-**approved** (decided, not finished or not merged), or **draft** (not
-decided).
+**partly implemented**, or **draft** (not decided).
 
 ## Daemon, protocols, and compatibility
 
@@ -20,7 +19,7 @@ decided).
 - [Push notifications](push-notifications.md): implemented
 - [Voice input](voice-input.md): implemented
 - [Asking for a GitHub star](github-star.md): implemented
-- [Model configuration simplification](model-configuration.md): draft
+- [Model configuration simplification](model-configuration.md): implemented
 - [Documentation overhaul](documentation-overhaul.md): draft
 
 ## Sessions and storage
@@ -28,9 +27,9 @@ decided).
 - [Tree-scoped session ownership lock](tree-ownership-lock.md): implemented
 - [Tree-local sessions](tree-local-sessions.md): implemented
 - [Store lock retention and contention policy](store-lock-retention.md): implemented
-- [Session store locks and durability](store-locks-and-durability.md): approved
-- [Responsive session loading and session storage v3](session-storage-v3.md): approved
-- [Sessions that run forever](forever-sessions.md): approved
+- [Session store locks and durability](store-locks-and-durability.md): implemented
+- [Responsive session loading and session storage v3](session-storage-v3.md): implemented
+- [Sessions that run forever](forever-sessions.md): implemented
 - [Very large sessions: a size figure, and archiving](large-sessions.md): implemented
 - [Lean session logs: history format 8](lean-session-log.md): implemented
 - [History format 6: artifact ownership](history-format-6.md): implemented
@@ -43,14 +42,14 @@ decided).
 - [Subagent handles](subagent-handles.md): implemented
 - [Agent messaging](agent-messaging.md): implemented
 - [Silent replies](silent-replies.md): implemented
-- [Workspace usage: cost, tokens, and caching](usage-dashboard.md): approved
+- [Workspace usage: cost, tokens, and caching](usage-dashboard.md): implemented
 
 ## Runtimes and machines
 
 - [Machines on demand](machines-on-demand.md): implemented
 - [Delegating to runtimes](runtime-delegation.md): implemented
 - [Temporary runtimes: one runtime per session tree](temporary-runtimes.md): implemented
-- [Managing runtimes from clients](runtime-management.md): approved (in progress)
+- [Managing runtimes from clients](runtime-management.md): partly implemented; runtime restart, runtime MCP OAuth, and profiles remain
 - [The runtime token](runtime-token.md): implemented
 - [Runtime connection history](runtime-connection-history.md): implemented
 - [The user's shell environment for runtimes](shell-environment.md): implemented
@@ -58,14 +57,14 @@ decided).
 - [The machine on a tool call](tool-call-machines.md): implemented
 - [Streaming large files between machines](streaming-file-transfers.md): implemented
 - [Forwards: a machine's web app at the daemon's address](forwards.md): implemented
-- [Browsing and managing a machine's files](file-browsing.md): approved
+- [Browsing and managing a machine's files](file-browsing.md): implemented
 
 ## Agents, tools, and permissions
 
 - [Permission consolidation](permission-consolidation.md): implemented
-- [Consistent tool, parameter, and permission names](tool-naming.md): approved
+- [Consistent tool, parameter, and permission names](tool-naming.md): implemented
 - [Approval reviewer: context, caching, and verdicts](approval-reviewer.md): implemented
-- [Session tool groups and skills](session-tool-groups.md): approved
+- [Session tool groups and skills](session-tool-groups.md): implemented
 - [Scoped AGENTS.md](scoped-agent-md.md): implemented
 - [Agent shortcuts](agent-shortcuts.md): implemented
 - [Background tool calls](background-tools.md): implemented
@@ -105,8 +104,8 @@ decided).
 
 ## Automation
 
-- [Goal mode and producers](goal-mode.md): implemented; its goal semantics are replaced by Goal requirements
-- [Goals: a checklist of requirements](goal-requirements.md): approved
+- [Goal mode and producers](goal-mode.md): implemented; its goal semantics are superseded by Goal requirements
+- [Goals: a checklist of requirements](goal-requirements.md): implemented
 - [Cron jobs](cron.md): implemented
 - [Webhooks](webhooks.md): implemented
 - [The Webhooks view, and titles for webhook sessions](webhooks-view.md): implemented
@@ -128,7 +127,7 @@ decided).
 
 - [Web client and local daemon use](web-client.md): implemented
 - [Quiet Ink: a new look for both clients](quiet-ink.md): implemented
-- [Web polish: a second pass after Quiet Ink](web-polish.md): approved
+- [Web polish: a second pass after Quiet Ink](web-polish.md): implemented
 - [Reduced transcript display](reduced-transcript.md): implemented
 - [Full tool headers on open rows](tool-header-wrap.md): implemented
 - [Unread sessions and selecting several sessions](unread-sessions.md): implemented

@@ -1,6 +1,7 @@
 # Browsing and managing a machine's files
 
-Status: **approved** (2026-11-30), being implemented, with a [preview](file-browsing/preview.html)
+Status: **implemented** (2026-11-30; 784d214bd), every phase of
+[section 9](#9-phases), with a [preview](file-browsing/preview.html)
 of where browsing and file management go in the web page and the TUI. The
 user's decisions are in [section 10](#10-decisions), and what waits for a
 later spec is in [section 11](#11-later).

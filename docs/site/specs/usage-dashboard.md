@@ -1,6 +1,6 @@
 # Workspace Usage: cost, tokens, and caching across sessions
 
-Status: approved to implement (2026-12-09). Not shipped. See the
+Status: **implemented** (2026-12-10; 20d7e4d11). See the
 [interactive preview](usage-dashboard/preview.html) for the desktop and phone
 layouts with sample data.
 

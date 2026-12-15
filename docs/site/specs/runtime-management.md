@@ -1,13 +1,15 @@
 # Managing Runtimes from Clients
 
-Status: **in progress** (2026-10-26); every decision in
-[section 9](#9-decisions) made by the user on 2026-10-26. Phase 1
-implemented 2026-10-26 (client protocol 1.36.0, runtime protocol 1.9.0);
-phase 2 implemented 2026-10-26: 2a (dial-in tables,
-`runtime/settings_changed`, dial-in machines without `[runtimes.local]`) in
-runtime protocol 1.10.0, `${NAME}` in `env` deferred; 2b (the panels'
-editors, `mcp.server.rename`, `runtimes.agents.*`) in client protocol
-1.37.0, renames not rewriting templates (section 4.2). Builds on [runtimes](runtimes.md),
+Status: **partly implemented** (2026-10-26; daa674b5a): phases 1 and 2 of
+[section 8](#8-protocol-and-phases), with every decision in
+[section 9](#9-decisions) made by the user on 2026-10-26. Phase 1 is in
+client protocol 1.36.0 and runtime protocol 1.9.0; phase 2a (dial-in
+tables, `runtime/settings_changed`, dial-in machines without
+`[runtimes.local]`) in runtime protocol 1.10.0, `${NAME}` in `env`
+deferred; 2b (the panels' editors, `mcp.server.rename`, `runtimes.agents.*`)
+in client protocol 1.37.0, renames not rewriting templates (section 4.2).
+Not implemented: phase 3 (restarting a runtime), phase 4 (runtime MCP
+OAuth), and phase 5 (`[runtime_profiles]`). Builds on [runtimes](runtimes.md),
 [runtime capabilities](runtime-capabilities.md), [ACP agents](acp-agents.md),
 [MCP tool filters](mcp-tool-filters.md), [web MCP OAuth](web-mcp-oauth.md),
 and the daemon restart of [engine configuration](engine-configuration.md)

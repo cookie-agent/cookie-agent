@@ -1,10 +1,10 @@
 # Consistent tool, parameter, and permission names
 
-Status: **approved** (2026-12-06), being implemented (phases 1 and 2 done), with
-the user's decisions of 2026-12-06 in [section 9](#9-decisions). Three
-phases: the tool surface (no protocol change), permission names with
-history format 4, and client protocol 2.0.0 for the cron and webhook wire
-names. No `config.toml` key changes.
+Status: **implemented** (2026-12-06; 9ae7eb39e), all three phases, with
+the user's decisions of 2026-12-06 in [section 9](#9-decisions): the tool
+surface (no protocol change), permission names with history format 4, and
+client protocol 2.0.0 for the cron and webhook wire names. No `config.toml`
+key changes.
 
 ## 1. Problem
 

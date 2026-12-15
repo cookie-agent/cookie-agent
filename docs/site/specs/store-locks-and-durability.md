@@ -1,20 +1,15 @@
 # Session store locks and durability
 
-Status: **approved** (2026-10-31), with the user's decisions of 2026-10-31
-in [section 8](#8-decisions). The measurement step shipped and its findings
-are in [section 5.1](#51-what-the-measurement-found-2026-10-31). 4.1,
-4.2, 4.4's heavy work before locks, and 4.5 are implemented (2026-10-31;
-notes in [section 9](#9-implementation-notes)), and so is 4.3 (client
-protocol 1.60.0, plugin protocol 1.32.0; notes at the end of 4.3). 4.4's
-fast path and per-tree residency locks followed on 2026-12-13, after the
-journal showed the waits they remove ([section 5.2](#52-what-the-journal-showed-2026-12)),
-with eviction's syncs moved out of the exclusive lock; retired actors stay
-shelved. The user's own input is acknowledged once written and synced in
-the background since 2026-12-14 (decision 10, notes in
-[section 10](#10-implementation-notes-acknowledged-input-2026-12-14)). Follows
-[responsive session loading](session-storage-v3.md), whose phase 1 removed
-the tree load from a replay's history pages but left the locks below in
-every session command's path.
+Status: **implemented** (2026-12-14; a770ecb06), with the user's decisions
+of 2026-10-31 in [section 8](#8-decisions). The measurement's findings are
+in [section 5.1](#51-what-the-measurement-found-2026-10-31); 4.1 to 4.5
+landed on 2026-10-31 (notes in [section 9](#9-implementation-notes) and at
+the end of 4.3), 4.4's fast path and per-tree residency locks on 2026-12-13
+after the journal showed the waits they remove
+([section 5.2](#52-what-the-journal-showed-2026-12)), and the acknowledged
+input of decision 10 on 2026-12-14
+([section 10](#10-implementation-notes-acknowledged-input-2026-12-14)).
+Follows [responsive session loading](session-storage-v3.md).
 
 ## 1. Problem
 

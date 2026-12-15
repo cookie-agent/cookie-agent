@@ -1,6 +1,6 @@
 # Folder artifacts: a page with its files, and every file over HTTP
 
-Status: **approved** (2026-11-26), implemented (2026-11-27). Decisions are in
+Status: **implemented** (2026-11-27; 7242d1562). Decisions are in
 [section 11](#11-decisions); where the code differs, see the
 [implementation notes](#implementation-notes).
 

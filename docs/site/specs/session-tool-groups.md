@@ -1,8 +1,7 @@
 # Session tool groups and skills
 
-Status: **approved** (2026-11-03), with the user's decisions in
-[section 3](#3-decisions); phases 1 to 3 implemented (client protocol
-1.83.0, plugin protocol 1.43.0, runtime protocol 1.16.0), see
+Status: **implemented** (2026-11-03; 9c45f1b69), all five phases, with the
+user's decisions in [section 3](#3-decisions) and the
 [implementation notes](#17-implementation-notes). Builds on
 [permission consolidation](permission-consolidation.md) (session overlays),
 [MCP tool filters](mcp-tool-filters.md),

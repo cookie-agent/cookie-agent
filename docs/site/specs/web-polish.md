@@ -1,6 +1,6 @@
 # Web polish: a second pass after Quiet Ink
 
-Status: **approved** (2026-11-12), being implemented in the phases of
+Status: **implemented** (2026-11-12; 346cd038a), in the phases of
 [section 9](#9-phases). The user's decisions are in
 [section 2](#2-decisions); [section 3](#3-questions) lists the questions the
 draft raised, each answered as the draft assumed. The
