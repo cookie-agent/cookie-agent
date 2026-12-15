@@ -6,8 +6,7 @@ plugin can:
 
 - declare **tools**, which it prepares and runs with the
   [runtime protocol](../reference/runtime-protocol.md)'s tool messages
-  (the prepared instruction fields added to the shared schemas in plugin
-  protocol 3.3.0 are unused by plugins; `tool/context` is runtime-only);
+  (`tool/context` and the prepared instruction fields are runtime-only);
 - **intercept** engine hooks, such as a tool call or a model request;
 - **stream** session events and a bus other plugins publish to;
 - **produce** messages to any session.
@@ -19,8 +18,9 @@ design and history are in the [plugins spec](../specs/plugins-v1.md).
 ## Rust SDK
 
 The `cookie_agent_plugin_sdk` crate (Apache-2.0) handles the handshake,
-framing, tool preparation, hooks, and producer requests. Until it is
-published, add it as a path dependency:
+framing, tool preparation, hooks, and producer requests. It is not on
+crates.io; add it as a path dependency on a checkout of the cookie-agent
+repository:
 
 ```toml
 [dependencies]
@@ -167,9 +167,9 @@ and sends `plugin/initialize` within `startup_timeout_ms`:
 `producer_messaging`, sent when `producer_messaging = true`. A version never
 implies a feature. `interception_timeout_ms` is the plugin's
 `interception_timeout_ms`: how long the daemon waits for a hook's answer.
-`ui_base_url` (since 1.40.0) is where the plugin's [pages](#pages) are
+`ui_base_url` is where the plugin's [pages](#pages) are
 reached, sent when the daemon's `[server] page_url` is set. `settings`
-(since 1.41.0) holds the values the user set in the plugin's
+holds the values the user set in the plugin's
 [settings form](#settings). The plugin answers with its own protocol version, its configured name, its own
 version, its features, its capabilities, and its tools:
 
@@ -189,32 +189,24 @@ an incompatible one with `unsupported_protocol` naming both versions: the
 majors must be equal, so no `0.x` build from before the freeze connects. A
 minor only adds, so the two ends use what the lower minor includes and the
 patch never matters (see [Compatibility](../reference/compatibility.md)).
-2.0.0 broke the events plugins receive with client protocol 2.0.0: cron job
-and webhook IDs carry `cron_` and `wh_` (`SessionCron.job_id`,
-`SessionWebhook.webhook_id`, a checkpoint's `job_id`, thread prompts'
-origins, and the `cron:` and `webhook:` producer sources), and an origin's
-slug may hold `_`; a plugin built against 1.x is rebuilt. 3.0.0 breaks them
-again: their `producer_owner` gains the `restart` kind, which a 2.x plugin
-cannot read, and is open from then on, so a kind a plugin does not know reads
-as `unknown`; a plugin built against 2.x is rebuilt. A
-different name also fails the start. An optional `ui` (since 1.40.0)
-declares the plugin's [pages](#pages), and an optional `settings` (since
-1.41.0) its [settings form](#settings). The one plugin feature is
-`settings_live` (since 1.41.0); the daemon ignores one it does not know and
-shows it in the plugin's status. Capabilities are fixed for the connection; `tools` is the runtime
-protocol's `RuntimeTools`. An optional `summary` (since 1.25.0) says in a
-sentence or two what the plugin's tools are for, shown with them when they are
+Plugin protocol changes are noted beside the client protocol's in the
+[protocol changelog](../reference/protocol-changelog.md).
+
+In the result:
+
+- **`name`** must be the plugin's configured name; a different name fails
+  the start.
+- **`features`**: the one plugin feature is `settings_live`; the daemon
+  ignores one it does not know and shows it in the plugin's status.
+- **`capabilities`** are fixed for the connection.
+- **`tools`** is the runtime protocol's `RuntimeTools`.
+- **`ui`** (optional) declares the plugin's [pages](#pages), and
+  **`settings`** (optional) its [settings form](#settings).
+- **`summary`** (optional) says in a sentence or two what the plugin's tools are for, shown with them when they are
 [deferred](../reference/tools.md#deferred-tools) (see Tools below). The SDK exposes what the handshake said about the
 daemon to handlers as `PluginContext::daemon()`: its protocol version,
 `engine_version`, features, and interception timeout. Before
 `plugin/initialize` the SDK refuses every request with `not_initialized`.
-
-Plugin protocol 4.0.0 changes the goal events delivered to `plugin/event`:
-`goal_activated` carries initial `requirements` and `introduced`,
-`goal_checklist_revised` carries `requirements` instead of `items`, and
-`goal_lifecycle_changed` can carry an atomic requirements update and a
-completion or blocker reason. A requirement uses a `status` string instead
-of a boolean `finished`. See [Goal and producer contracts](../reference/events.md#goal-and-producer-contracts).
 
 Request IDs may be integers or strings (the daemon sends integers). Every
 frame is at most 48 MiB, and a frame that is not a JSON-RPC request,
@@ -225,152 +217,6 @@ lines, at most 4 KiB) that clients see in plugin status.
 
 At shutdown the daemon sends the `plugin/shutdown` notification, waits
 `shutdown_grace_ms`, and kills the process group.
-
-## Pages
-
-A plugin may serve web pages: settings, a sign-in, a view of its data. It
-runs an HTTP server on loopback in its own process, usually on a port the
-system picks (`127.0.0.1:0`), and declares it in its initialize result
-(since 1.40.0):
-
-```json
-"ui": {"url": "http://127.0.0.1:43117", "public_paths": ["/oauth/callback"]}
-```
-
-The daemon serves the pages at `/plugins/<name>/` on its own listener, the
-name percent-encoded as one path segment, and the web client opens them from
-its plugins view. `url` must be `http://` to a loopback address or
-`localhost`, with a port and nothing after it; the daemon refuses any other
-`url`, and a malformed public path, with a note in the plugin's status, and
-the plugin runs without pages. A restarted plugin declares its port again.
-
-- **Requests.** The prefix is stripped: `/plugins/issues/settings?tab=keys`
-  reaches the plugin as `/settings?tab=keys`, with every method, the body
-  streamed both ways, and WebSocket upgrades joined end to end. `Host` is
-  the plugin's own. The daemon adds `X-Forwarded-Prefix` (where the plugin's
-  root is, such as `/plugins/issues`), `X-Forwarded-Host`,
-  `X-Forwarded-Proto`, and `X-Forwarded-For`, from the daemon's `[server]
-  page_url` when it is set, else from a front's own headers, else from the
-  request. Build absolute URLs, such as an OAuth redirect, from them, and
-  use relative URLs elsewhere.
-- **Responses** pass through unchanged. The daemon adds no
-  Content-Security-Policy or framing headers; the web client shows pages in
-  a frame, so do not forbid framing by the page's own origin.
-- **Access.** A request needs the web page's ticket cookie or the daemon
-  token in `Authorization`; without either it gets `401`, whatever plugin it
-  names. The daemon removes its ticket cookie, and `Authorization` when it
-  carries the daemon token, before forwarding. A plugin may set cookies of
-  its own; scope them to `Path=/plugins/<name>/`.
-- **Public paths** skip the access check. Each starts with `/` and covers
-  itself and every path below it, but never a path with `.` or `..`
-  segments or encoded slashes. Use them for what arrives from elsewhere,
-  such as an OAuth provider's redirect back, which may land in a browser
-  without the cookie; protect them yourself, with OAuth `state`.
-- **Same origin.** The pages share the web page's origin: their scripts can
-  read its storage, the daemon token included, and call the daemon. An XSS
-  in a plugin page therefore gives shell access to the daemon's machine, so
-  escape everything that comes from elsewhere, such as event titles or
-  email subjects.
-
-## Settings
-
-A plugin that needs a few values from the user, such as an API key, can
-let the daemon ask for them instead of serving pages: it declares a form in
-its initialize result (since 1.41.0), the same form an ACP agent's question
-uses, and a text field may be `secret`:
-
-```json
-"settings": {"title": "Issues", "fields": [
-  {"name": "url", "title": "Server", "required": true, "input": {"type": "text", "format": "uri"}},
-  {"name": "token", "title": "API token", "required": true, "input": {"type": "text", "secret": true}}]}
-```
-
-The web client shows the form under Settings › Plugins, filled in with the
-stored values; a secret shows only whether it is set and is typed without
-echo. The daemon keeps the values in
-`<data_root>/plugin-settings/<name>.json`, readable by the user only, never
-in `config.toml`, and never sends a secret back to a client. It checks
-saved values against the form: required fields, lengths, bounds, and
-choices.
-
-The plugin receives the values of the fields it declares in
-`plugin/initialize`'s `settings`; before the daemon has seen its form, it
-receives every stored value. When the user saves, a plugin that declares
-the feature `settings_live` in its initialize result gets
-`plugin/settings_changed` with the new values, whole:
-
-```json
-{"jsonrpc":"2.0","method":"plugin/settings_changed","params":{"settings":{"url":"https://issues.example","token":"…"}}}
-```
-
-and any other plugin is restarted with them. Values of fields a new
-version no longer declares are kept, in case a later one declares them
-again. A plugin may instead read its own configuration: it runs as the
-user.
-
-## Compatibility
-
-The plugin protocol follows the runtime protocol's
-[rules](../reference/runtime-protocol.md#framing). Runtime protocol 1.24.0's
-[HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)
-is negotiated on runtime dial-in connections only; it is not a plugin
-protocol feature.
-
-- **Information is read tolerantly.** Everything the daemon sends a plugin
-  (initialize params, hook params, events, bus events, `plugin/emit_result`,
-  and the `tool/*` requests), and what a plugin answers or declares
-  (initialize and hook results, tool declarations, `runtime/tools_changed`),
-  ignores members its reader does not know.
-- **Commands are strict.** `plugin/emit`, `tool/progress`, `tool/detachable`,
-  and the `producer/*` requests are refused when they carry a member or an
-  enum value the daemon does not know: a request with `-32602`,
-  `unknown_field` or `unknown_variant`, and the member's JSON path in
-  `data.field`; a notification with a note in the plugin's status. Gate new
-  fields on the daemon's version (`PluginContext::daemon()`).
-- **Not from a plugin.** The daemon ignores the runtime-only
-  `capability/tools_changed` and `mcp/changed` from a plugin, with a note in
-  its status.
-- **Open enums.** Besides the runtime protocol's: an entry of
-  `capabilities.intercept` naming a hook the daemon does not know, one it
-  cannot read, and one repeating a hook are skipped, each with a note in the
-  plugin's status, and the plugin still starts; an `on_error` it does not
-  know reads as `block`; a feature it does not
-  know is ignored the same way; an unknown `bus` status of
-  `plugin/emit_result` reads as `dropped`; a hook's tool `origin` of an
-  unknown `kind`, and an event of an unknown type, read as `Open::Unknown`;
-  an unknown `model_before_select` `source` reads as `Unknown`. A hook
-  result's `action` and a message `role` are closed: an unknown one makes
-  the answer malformed, which is a failure of the hook (see
-  [Hooks](#hooks)).
-- **Errors** follow the runtime protocol's [scheme](../reference/runtime-protocol.md#errors):
-  a standard code, or `-32000` with `data.code`, and a message a user can
-  understand. When a plugin fails to start or a call to it fails, the daemon
-  shows the plugin's message and names the plugin.
-
-The SDK does its part: a hook whose params carry members it does not know
-still runs; an event of a type it does not know reaches `on_event` as
-`Open::Unknown`; a notification it does not know, or an event or bus event
-it cannot read, goes to `on_unknown` when the plugin registers it, and is
-otherwise ignored (one it cannot read with a line on standard error, which
-the daemon shows as the plugin's `stderr`). `emit_bus` waits for its
-`plugin/emit_result` at most the daemon's `interception_timeout_ms` and then
-resolves as `dropped`. A `ToolFailure` with a blank message is sent as one
-saying the tool failed without saying why.
-
-## Lifecycle
-
-A plugin is `starting`, `connected`, `reconnecting`, `failed`, `disabled`,
-or `stopped`. When it exits or its connection drops, the daemon starts it
-again after 1 s, 2 s, and 4 s, and marks it `failed` when every attempt
-fails. A failed plugin stays failed until a client restarts it
-(`plugin.restart`); a restart of a connected plugin stops and starts it.
-Each start is a new connection: the plugin answers `plugin/initialize`
-again, and a producing plugin recovers again.
-
-Clients read status with `plugin.list` and are told of changes with
-`plugin.changed` ([client protocol](../reference/protocol.md)). A status
-carries the plugin's state, why it last failed, its tools and hooks, its
-dropped-notification count, and its standard error tail.
 
 ## Tools
 
@@ -515,7 +361,7 @@ see views of them:
 Parts are open: a part of a type the SDK does not know reads as
 `Open::Unknown`, and the daemon refuses a replacement that holds one. A
 replacement the daemon refuses is skipped with an `invalid_modification`
-diagnostic, as before. The diagnostic names the refused item by its path in
+diagnostic. The diagnostic names the refused item by its path in
 the array the plugin returned, counting from 0 as the plugin's own arrays
 do: `messages[1].content[0]: a system message cannot hold a `tool_call` part`
 for `model_before_request`, and `content[2]: unknown type `hologram`` for
@@ -643,3 +489,148 @@ leaves its work unknown. The SDK runs `on_recovery` and completes recovery
 when it returns, or reports ready at once when there is none. The external
 producers spec has the whole contract:
 [external producers](../specs/external-producers.md).
+
+## Pages
+
+A plugin may serve web pages: settings, a sign-in, a view of its data. It
+runs an HTTP server on loopback in its own process, usually on a port the
+system picks (`127.0.0.1:0`), and declares it in its initialize result:
+
+```json
+"ui": {"url": "http://127.0.0.1:43117", "public_paths": ["/oauth/callback"]}
+```
+
+The daemon serves the pages at `/plugins/<name>/` on its own listener, the
+name percent-encoded as one path segment, and the web client opens them from
+its plugins view. `url` must be `http://` to a loopback address or
+`localhost`, with a port and nothing after it; the daemon refuses any other
+`url`, and a malformed public path, with a note in the plugin's status, and
+the plugin runs without pages. A restarted plugin declares its port again.
+
+- **Requests.** The prefix is stripped: `/plugins/issues/settings?tab=keys`
+  reaches the plugin as `/settings?tab=keys`, with every method, the body
+  streamed both ways, and WebSocket upgrades joined end to end. `Host` is
+  the plugin's own. The daemon adds `X-Forwarded-Prefix` (where the plugin's
+  root is, such as `/plugins/issues`), `X-Forwarded-Host`,
+  `X-Forwarded-Proto`, and `X-Forwarded-For`, from the daemon's `[server]
+  page_url` when it is set, else from a front's own headers, else from the
+  request. Build absolute URLs, such as an OAuth redirect, from them, and
+  use relative URLs elsewhere.
+- **Responses** pass through unchanged. The daemon adds no
+  Content-Security-Policy or framing headers; the web client shows pages in
+  a frame, so do not forbid framing by the page's own origin.
+- **Access.** A request needs the web page's ticket cookie or the daemon
+  token in `Authorization`; without either it gets `401`, whatever plugin it
+  names. The daemon removes its ticket cookie, and `Authorization` when it
+  carries the daemon token, before forwarding. A plugin may set cookies of
+  its own; scope them to `Path=/plugins/<name>/`.
+- **Public paths** skip the access check. Each starts with `/` and covers
+  itself and every path below it, but never a path with `.` or `..`
+  segments or encoded slashes. Use them for what arrives from elsewhere,
+  such as an OAuth provider's redirect back, which may land in a browser
+  without the cookie; protect them yourself, with OAuth `state`.
+- **Same origin.** The pages share the web page's origin: their scripts can
+  read its storage, the daemon token included, and call the daemon. An XSS
+  in a plugin page therefore gives shell access to the daemon's machine, so
+  escape everything that comes from elsewhere, such as event titles or
+  email subjects.
+
+## Settings
+
+A plugin that needs a few values from the user, such as an API key, can
+let the daemon ask for them instead of serving pages: it declares a form in
+its initialize result, the same form an ACP agent's question
+uses, and a text field may be `secret`:
+
+```json
+"settings": {"title": "Issues", "fields": [
+  {"name": "url", "title": "Server", "required": true, "input": {"type": "text", "format": "uri"}},
+  {"name": "token", "title": "API token", "required": true, "input": {"type": "text", "secret": true}}]}
+```
+
+The web client shows the form under Settings › Plugins, filled in with the
+stored values; a secret shows only whether it is set and is typed without
+echo. The daemon keeps the values in
+`<data_root>/plugin-settings/<name>.json`, readable by the user only, never
+in `config.toml`, and never sends a secret back to a client. It checks
+saved values against the form: required fields, lengths, bounds, and
+choices.
+
+The plugin receives the values of the fields it declares in
+`plugin/initialize`'s `settings`; before the daemon has seen its form, it
+receives every stored value. When the user saves, a plugin that declares
+the feature `settings_live` in its initialize result gets
+`plugin/settings_changed` with the new values, whole:
+
+```json
+{"jsonrpc":"2.0","method":"plugin/settings_changed","params":{"settings":{"url":"https://issues.example","token":"…"}}}
+```
+
+and any other plugin is restarted with them. Values of fields a new
+version no longer declares are kept, in case a later one declares them
+again. A plugin may instead read its own configuration: it runs as the
+user.
+
+## Lifecycle
+
+A plugin is `starting`, `connected`, `reconnecting`, `failed`, `disabled`,
+or `stopped`. When it exits or its connection drops, the daemon starts it
+again after 1 s, 2 s, and 4 s, and marks it `failed` when every attempt
+fails. A failed plugin stays failed until a client restarts it
+(`plugin.restart`); a restart of a connected plugin stops and starts it.
+Each start is a new connection: the plugin answers `plugin/initialize`
+again, and a producing plugin recovers again.
+
+Clients read status with `plugin.list` and are told of changes with
+`plugin.changed` ([client protocol](../reference/protocol.md)). A status
+carries the plugin's state, why it last failed, its tools and hooks, its
+dropped-notification count, and its standard error tail.
+
+## Compatibility
+
+The plugin protocol follows the runtime protocol's
+[rules](../reference/runtime-protocol.md#framing). The runtime protocol's
+[HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)
+is negotiated on runtime dial-in connections only; it is not a plugin
+protocol feature.
+
+- **Information is read tolerantly.** Everything the daemon sends a plugin
+  (initialize params, hook params, events, bus events, `plugin/emit_result`,
+  and the `tool/*` requests), and what a plugin answers or declares
+  (initialize and hook results, tool declarations, `runtime/tools_changed`),
+  ignores members its reader does not know.
+- **Commands are strict.** `plugin/emit`, `tool/progress`, `tool/detachable`,
+  and the `producer/*` requests are refused when they carry a member or an
+  enum value the daemon does not know: a request with `-32602`,
+  `unknown_field` or `unknown_variant`, and the member's JSON path in
+  `data.field`; a notification with a note in the plugin's status. Gate new
+  fields on the daemon's version (`PluginContext::daemon()`).
+- **Not from a plugin.** The daemon ignores the runtime-only
+  `capability/tools_changed` and `mcp/changed` from a plugin, with a note in
+  its status.
+- **Open enums.** Besides the runtime protocol's: an entry of
+  `capabilities.intercept` naming a hook the daemon does not know, one it
+  cannot read, and one repeating a hook are skipped, each with a note in the
+  plugin's status, and the plugin still starts; an `on_error` it does not
+  know reads as `block`; a feature it does not
+  know is ignored the same way; an unknown `bus` status of
+  `plugin/emit_result` reads as `dropped`; a hook's tool `origin` of an
+  unknown `kind`, and an event of an unknown type, read as `Open::Unknown`;
+  an unknown `model_before_select` `source` reads as `Unknown`. A hook
+  result's `action` and a message `role` are closed: an unknown one makes
+  the answer malformed, which is a failure of the hook (see
+  [Hooks](#hooks)).
+- **Errors** follow the runtime protocol's [scheme](../reference/runtime-protocol.md#errors):
+  a standard code, or `-32000` with `data.code`, and a message a user can
+  understand. When a plugin fails to start or a call to it fails, the daemon
+  shows the plugin's message and names the plugin.
+
+The SDK does its part: a hook whose params carry members it does not know
+still runs; an event of a type it does not know reaches `on_event` as
+`Open::Unknown`; a notification it does not know, or an event or bus event
+it cannot read, goes to `on_unknown` when the plugin registers it, and is
+otherwise ignored (one it cannot read with a line on standard error, which
+the daemon shows as the plugin's `stderr`). `emit_bus` waits for its
+`plugin/emit_result` at most the daemon's `interception_timeout_ms` and then
+resolves as `dropped`. A `ToolFailure` with a blank message is sent as one
+saying the tool failed without saying why.

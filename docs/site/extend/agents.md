@@ -24,9 +24,8 @@ have at most 256 entries and depth 16. YAML anchors, aliases, tags, merge keys,
 and `${env:` interpolation are rejected. The examples below are complete agent
 documents; replace their model IDs with models available in your runtime.
 
-Agent documents do not declare a schema or version. A leftover `schema` field is
-a hard error directing the author to remove it; every other unknown field,
-wrong type, or malformed YAML construct is also rejected.
+Agent documents declare no schema or version. An unknown field, a wrong
+type, or a malformed YAML construct is rejected.
 
 ```markdown
 ---
@@ -90,32 +89,9 @@ is retried on the same model with the budgets and backoff of
 model's timeout, and only then does the agent move to its next model. Other
 failures move on at once.
 
-Tool visibility is derived only from `permissions`. Whatever no rule
-matches asks, so with no `permissions` field every tool is offered and each
-call asks. An action's tools are hidden only when the run's merged rules (the
-defaults, the agent document, and the session overlay; see
-[Session permission overlays](#session-permission-overlays)) hold a `"*"`
-deny for it and no `allow` or `ask` rule — any resource pattern counts, even
-if a competing deny wins at execution time. `edit`
-uses the `write` action. Delegation tools additionally require a `subagent` map
-naming at least one eligible target. See
-[Permissions](#tool-availability-and-delegation).
-
-The former `tools` field is removed. Documents that still declare it fail
-with an error naming `tools` and directing the author to `permissions`; remove
-the field and express tool visibility and call policy in the permission map.
-
-The former `model_fallback` field is also removed. Documents that still declare
-it fail with an error directing the author to `models`.
-
-The former `limits.max_input_tokens` field is removed. Internal-agent input
-budgets now come from each resolved model's input limit, or its context limit
-minus its effective output reserve (at most 32,000 tokens or half the context); candidates that cannot fit an invocation are skipped. A model
-whose context limit is unknown uses a 16,384-token input budget.
-
-The durable protocol event for advancing through a model chain remains named
-`model_fallback` for wire-schema compatibility. This event name is independent
-of the agent-frontmatter `models` key.
+Which tools an agent is offered follows from its `permissions` (see
+[Tool availability and delegation](#tool-availability-and-delegation)) and
+its [`tool_groups`](#tool-groups-and-skills).
 
 ### Models
 
@@ -254,14 +230,10 @@ The files are read general to specific:
    first-touch edit or write with new instructions is held even when a read
    in the same parallel batch found them. The model receives a scoped reminder
    after the results and may retry. An authorized lookup that fails also holds
-   the mutation. Older runtimes provide root instructions only.
+   the mutation.
 
-The old workspace `.cookie-agent/agents/` instructions are not a fallback.
-Move shared or preset text you still want into the daemon user directory
-and repository-specific instructions into the workspace root. Cookie does
-not copy, delete, or migrate these files. ACP harness discovery and Cookie's
-ACP bridge behavior are unchanged. Delegated and internal runs do not start
-native root discovery; inherited and forked history still works as before.
+Delegated and internal runs do not start native root discovery. An ACP
+agent reads its own context files.
 
 Missing files add no model text. Files larger than 2 MiB are skipped in full;
 unreadable or non-UTF-8 files produce diagnostics without their contents.
@@ -343,13 +315,12 @@ keeps running and reports its turn as if the call had been moved to the
 background; the report still wakes the parent. Result and stop operations reject sessions that are not direct
 children of the caller.
 
-The former `steer_subagent` tool is removed. Agents reach children and other
-same-tree peers with `send_message`, and sessions of other trees by full UUID.
-It is governed by the dedicated `message` permission action (by default a
-delegated run messages its tree, a root run follows its `subagent` rules, and
-mail to another tree follows `subagent` for a root run and asks for a
-delegated one) and can also wake finished sessions. See the [tool reference](../reference/tools.md#agent-messaging) and
-the [messaging migration notes](../specs/agent-messaging.md#migration-notes).
+Agents reach children and other same-tree peers with `send_message`, and
+sessions of other trees by full UUID. It is governed by the `message`
+permission action (by default a delegated run messages its tree, a root run
+follows its `subagent` rules, and mail to another tree follows `subagent` for
+a root run and asks for a delegated one) and can also wake finished sessions.
+See the [tool reference](../reference/tools.md#agent-messaging).
 
 Terminal delegated sessions are paged out of memory when their session tree's
 resident child count exceeds `delegation.max_resident_subagents` and their last
@@ -867,11 +838,6 @@ document of yours; `{{focus}}` only in `compaction.md`. In other agent
 documents any other placeholder is neither expanded nor rejected; the model
 receives it as literal text.
 
-A session keeps the internal agent prompts frozen when each of its runs
-started. A manual `/compact` on a session whose last run started under an
-older version uses that run's frozen compaction body as written; the next run
-picks up the current documents.
-
 ## Tool groups and skills
 
 Every tool belongs to a **group**: a built-in group such as `coding`
@@ -1069,11 +1035,9 @@ paths. New state is created with owner-only permissions, but existing loose,
 foreign-owned, hard-linked, or symlinked state is read and written as-is. This is
 part of the local storage threat model, not an `allow`/`ask`/`deny` decision.
 
-MCP checks are always scoped. A rule such as `"github_*": allow` covers every
-tool from that generated server prefix, while a more-specific deny can override
-one tool. An unmatched MCP tool asks; with no `mcp` key at all, the
-[MCP default](#mcp-default) `"*": ask` matches every MCP tool, and `mcp: deny`
-hides them all.
+MCP rules match the generated tool name, so `"github_*": allow` covers every
+tool of that server and a more specific deny can override one tool; see
+[MCP default](#mcp-default).
 
 When a tool has no resource label, only the permission's bare effect or `"*"`
 rule applies. Specific patterns are inapplicable rather than matching or
@@ -1189,21 +1153,10 @@ handle or UUID, and a subagent that may delegate to nobody still has the
 tool.
 Runtime `delegation.max_depth` defaults to 3 and `max_concurrency` defaults to 4.
 
-`delegate_subagent` replaces the former `delegate` tool name without an alias.
-Old tool calls and prepared-operation grants therefore fail closed. The
-permission action, formerly `delegate`, is `subagent`; a document that still
-names `delegate` keeps loading, and that key governs nothing.
-
-Agent-to-agent messaging is separate from delegation. The removed
-`steer_subagent` tool is replaced by `send_message`, which uses the `message`
-action with relationship labels (`parent`, `child`, `sibling`, `*`, `other_tree`) rather than
-agent types, so a `subagent` grant does not authorize steering. The tool is
-hidden until a `message` rule allows or asks; agents that previously steered
-children need an explicit rule such as `message: { "child": allow }`. The
-recipient argument is `to`; the earlier `recipient_session_id` spelling has no
-alias, and prepared-operation grants issued under the old argument identity
-fail closed. See the
-[messaging migration notes](../specs/agent-messaging.md#migration-notes).
+Agent-to-agent messaging is separate from delegation: `send_message` uses
+the `message` action with relationship labels (`parent`, `child`, `sibling`,
+`*`, `other_tree`) rather than agent types, so a `subagent` grant does not
+authorize messaging.
 
 ### Memory permissions
 
@@ -1259,8 +1212,7 @@ its policy is frozen, so a session that gains an attachment or moves to a
 project is covered from its next run. `${session_machine}` makes one rule per
 machine, and a variable that stands for nothing (`${session_project}` in a
 session without a project, or a session with no machine) drops its rule, so
-it matches no memory. `agent://self`, the old spelling for the run's own
-agent, is gone: it is now an ordinary pattern, and `${agent_id}` replaces it.
+it matches no memory.
 
 **Delegated runs.** A delegated run (a subagent started by
 `delegate_subagent`) whose agent document has no key for `memory`, or none for
@@ -1540,8 +1492,7 @@ waiting on the user as that mode decides an escalation: `auto_approve_y`
 approves those the reviewer left to the user, and `auto_approve_n` rejects
 those the reviewer looked at. A call no reviewer saw (one `ask` escalated)
 keeps waiting, and a switch to `yolo` or `ask` leaves every waiting call with
-the user. As a result, root trees in `ask` or `yolo` now gate
-descendant tool calls with that same mode.
+the user.
 
 When one model turn contains multiple tool calls, the engine computes every
 permission decision before executing any call. Policy asks and model-requested
@@ -1617,8 +1568,6 @@ rule at any level has its tools offered, each call asking. For example, with the
 
 A session `*` rule replaces only the `*` row in the table; the document's
 other patterns stay listed with their source, because they still apply.
-Before 2026-10-23 any matching overlay rule beat every agent rule, whatever
-the patterns, and an overlay `deny` never hid a tool the agent offered.
 
 Changes affect
 subsequent visibility and permission evaluations only. They do not rewrite an
@@ -1638,6 +1587,4 @@ records retain opaque prepared identities rather than normalized resource
 labels; a qualified rule only invalidates grants of its runtime ID.
 
 Tree grants record the runtime ID of the tool they were approved for and only
-apply to calls on that runtime ID; base-layer grants record none. Grants and
-approval requests written before runtimes existed carry no runtime ID and are
-read as `local`.
+apply to calls on that runtime ID; base-layer grants record none.

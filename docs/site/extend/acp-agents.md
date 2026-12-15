@@ -427,9 +427,7 @@ new ACP session (its memory tools read memory as it is now). The one
 exception is the session's machines: when one was attached or detached
 between the agent's turns, outside a run, the next prompt starts with a
 `<machines_changed>` block holding the machines block as it stands now,
-and the session shows what the agent was told. Likewise a session given its
-context before cookie had [silent replies](../specs/silent-replies.md) gets
-the no-reply block once, as a `<no_reply_available>` note. A machine the agent attaches
+and the session shows what the agent was told. A machine the agent attaches
 itself with `attach_machine` is described in that tool's result, which also
 says that its own tools do not reach it.
 
@@ -685,8 +683,7 @@ can work on the machines its own tools cannot reach (see
 own tools only. A group that is `deferred` is offered as `on` to an agent
 declared `tool_search = "agent"`, whose harness chooses its own deferral,
 and hidden behind `tool_search` otherwise. Tool groups only take away: your `deny` rules
-still refuse calls. The former `acp.hide_tools` is removed, and a document
-that declares it fails.
+still refuse calls.
 
 A result of cookie's tools that holds an image or audio file, such as
 `read` of a screenshot, `read_artifact` of an image the user sent, or an

@@ -150,8 +150,6 @@ model override, `compaction = "unsupported"` turns native compaction off for tha
 model. `"openai-responses-compact"` and `"azure-responses-compact"` are still
 accepted and redundant: they mean the default, on any recipe. A variant that
 switches `request_endpoint` compacts natively when its own adaptor does.
-Frozen manifests store the compiled native/unsupported capability, not this
-setting string. The removed `"v1"` fails with an error.
 
 `compaction = "in-stream"` asks an OpenAI Responses model for server-side
 compaction inside its own requests instead of the standalone compact call
@@ -570,59 +568,18 @@ tool errors, not generated media output.
 
 ### Replay and cancellation
 
-Cancellation is derived as local-only; it does not guarantee server generation
-or billing stops, and `capabilities.cancellation` is rejected.
+Cancelling a request stops cookie waiting for it; it does not guarantee that
+the provider stops generating or billing, and `capabilities.cancellation` is
+rejected.
 
-All integrated SDK codecs support replay. Automatic replay is optional except
-Anthropic reasoning, which requires native state. Azure ordinary replay does
-not require deployment revision metadata; `model`, `version`, and
-`deployment_type` remain required for native compaction, which Azure Responses
-skips without them. Azure Chat supports
-native text/tool replay, not provider-authoritative reasoning replay.
-Explicit replay declarations remain authoritative and fail when incompatible;
-`native_replay = "unsupported"` disables replay. Automatic replay is recomputed
-for the effective variant endpoint.
-
-Replay preserves assistant response history, not a prior HTTP request. With
-replay enabled, the target prefers valid native blocks it supports:
-
-| Content | Eligibility |
-|---|---|
-| Standard supported text, tools, and non-encrypted reasoning blocks | Portable across local models, variants, providers, endpoints, headers, and deployment fingerprints when the target supports their format and semantics |
-| Encrypted/opaque reasoning: Responses `encrypted_content`, redacted Messages/Converse state, Gemini/Vertex `thoughtSignature` | Target format support and equal, known source/target effective wire model IDs are both required |
-| Custom-adaptor-specific or unknown blocks/codecs | Only explicit target support authorizes replay; unknown formats are not guessed or translated |
-
-Signed visible thinking is not encrypted reasoning. A supported Messages signed
-thinking block can remain eligible across wire-model changes, but is not
-automatically convertible to Responses reasoning. Native payload integrity and
-agreement with normalized history are still validated; provider/header/model
-fingerprints are not additional eligibility restrictions for standard blocks.
-When a validated bundle can be separated safely, portable siblings survive
-exclusion of an ineligible encrypted block.
-
-Ordinary tool history can reconstruct from normalized text and calls if native
-data is unavailable. Required continuation state cannot silently disappear:
-missing, corrupt, or ineligible required reasoning/signatures fail closed, even
-when ordinary siblings are portable. The exception is a known model switch:
-when a turn's recorded source wire model differs from the target's, the
-reasoning state the target cannot use is dropped and the turn is sent as
-client-built history (Responses function calls and messages without their
-provider item IDs), also in the middle of a tool loop. Anthropic thinking
-blocks are passed back unchanged, as Anthropic documents for model switches. Saved evidence that opaque state was
-required is distinct from an ordinary integrity marker; a tool call alone does
-not imply encrypted state. Legacy history without that evidence is read
-best-effort, not repaired by inventing missing native data. Missing source wire
-identity never establishes equality for encrypted replay.
-
-Switching providers can send eligible prior native state to the new endpoint.
-Equal wire model IDs are necessary for encrypted replay, but a different service
-can still reject ciphertext or signatures, even for that ID. A provider HTTP 400
-is not automatically recovered by stripping reasoning and resending. Errors
-follow the normal [retry and fallback policy](../engine/models.md#model_retry).
-Replay neither enables prompt caching nor guarantees cache hits or live backend
-acceptance. Cache policy and [native compaction](../sessions/compaction.md#native-provider-compaction)
-retain their separate scope and validation rules: a compacted window serves
-only its own provider and model, and other requests use the summary.
+Replay is automatic: a model is sent the native blocks of earlier assistant
+turns (reasoning, signatures, tool calls) it can use, and the rest as plain
+history. Anthropic reasoning requires it; `native_replay = "unsupported"`
+turns it off for any other model. Encrypted reasoning is replayed only to the
+same wire model ID, so switching models or providers drops the reasoning
+state the new model cannot use and sends the turn as plain history. A
+provider HTTP 400 is not recovered by stripping reasoning and resending; it
+follows the [retry and fallback policy](../engine/model_retry.md).
 
 ## Generation options
 
@@ -636,16 +593,9 @@ and explicit request settings can further constrain the effective request.
 | `temperature` | float | Finite value; requires `capabilities.temperature`. |
 | `top_p` | float | Finite value; requires `capabilities.top_p`. |
 | `max_output_tokens` | integer | Must be greater than zero and at most `capabilities.output_tokens`. Sent when the agent sets no output cap of its own; without it, requests send the full `output_tokens`. Catalog models have no default. |
-| `stop` | array of strings | Stop sequences. |
-| `seed` | integer | Requires `capabilities.seed`. |
-| `tool_choice` | string or table | `"auto"`, `"none"`, `"required"`, or `{ named = "tool-name" }`; requires `capabilities.tool_calling`. |
-
-Current integration limitation: authored `stop`, `seed`, and `tool_choice` are
-accepted, validated, inherited, and recorded in run bindings, but the shared
-request-default application does not forward them to SDK requests. Do not rely
-on those authored fields to control a live request. Temperature, top-p,
-maximum output tokens, and supported reasoning settings do reach request
-construction; final behavior still depends on the selected adaptor and backend.
+| `stop` | array of strings | Stop sequences. Accepted and validated, but not yet sent to the provider. |
+| `seed` | integer | Requires `capabilities.seed`. Accepted and validated, but not yet sent to the provider. |
+| `tool_choice` | string or table | `"auto"`, `"none"`, `"required"`, or `{ named = "tool-name" }`; requires `capabilities.tool_calling`. Accepted and validated, but not yet sent to the provider. |
 
 ## Adaptor options
 
@@ -727,15 +677,6 @@ Providers are defined only in the user `config.toml`. The sparse rules above
 apply inside one provider definition. Headers use the separate
 [Request Header](../engine/models.md#headers) composition and ownership rules; their
 values are public metadata, not secret-typed storage.
-
-### Breaking configuration migration
-
-Removed keys fail without aliases: `model_overrides` becomes `models`, model and
-variant `defaults` becomes `generation_options`, and `options` becomes
-`adaptor_options`. Replace `shape` and the ineffective `api_path` with
-`adaptor_options.request_endpoint`. Remove authored `capabilities.cancellation`.
-Replace variant `operation` directives with sparse entries or `enabled = false`.
-Move top-level pricing to the model's [pricing table](#model-pricing).
 
 ## Prompt caching
 
@@ -853,15 +794,6 @@ Provider behavior changes independently of Cookie agent. See the official
 [Anthropic prompt-caching guide](https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching)
 for current model support, thresholds, retention, and billing.
 
-### Breaking changes
-
-1. The global `[prompt_caching]` table and all `[prompt_caching.<family>]` subtables are removed; use `[providers.<id>.cache]`.
-2. Anthropic and Bedrock TTLs accept only `"1h"`, `"5m"`, and `"off"`. The former `"one_hour"` and `"five_minutes"` values are removed. Configuration is strict: any other TTL string (for example `"automatic"`, `"short"`, `"long"`, `"standard"`, `"none"`, or `"ephemeral"`) was never a cookie-agent literal and is a hard error, not an alias.
-3. Google cache configuration is removed, including `mode` (`"implicit"`, `"explicit"`, or `"off"`) and `cached_content`; Gemini caching is always implicit.
-4. Bedrock now uses only `system`, `tools`, and `rolling`. The `enabled` field, `messages` list, and each message entry's `history_index` and `ttl` fields are removed.
-5. First-party OpenAI and Azure cache tables no longer accept `prompt_cache_key`; the bare session UUIDv7 is always sent. OpenAI-compatible providers own that field, default to `${session_id}`, and use `prompt_cache_key = ""` to disable it.
-6. OpenAI cache `mode = "implicit"` is removed; use `mode = "auto"`. `mode = "explicit"` remains supported.
-
 ## Model pricing
 
 Pricing overrides are empty by default. Managed models use prices from the
@@ -881,11 +813,10 @@ output_per_million_usd = "5.0"
 All fields are optional quoted, finite, nonnegative decimal USD rates per
 million tokens. Quoting preserves the authored decimal exactly.
 
-Rates use fixed-point precision of 12 decimal places in USD per million tokens,
-stored as an unsigned 128-bit scaled integer. Scientific notation is accepted
-when exactly representable. Negative values, non-finite values, overflow, and
-nonzero precision below that scale are rejected, not rounded. Pricing has no
-variant override. The example above is a fragment for an existing model.
+Rates are exact decimals: a value with more than 12 decimal places, a
+negative or non-finite one, or an overflow is rejected, not rounded. Pricing
+has no variant override. The example above is a fragment for an existing
+model.
 
 | Key | Applies to |
 |---|---|

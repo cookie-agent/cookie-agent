@@ -49,7 +49,8 @@ and [Framing](../reference/runtime-protocol.md#framing).
 
 The daemon sends `runtime/initialize` first, with its `protocol_version`, the
 `runtime_id` you serve as, and `settings`: the `[tool_output]` and
-`[agent_md]` limits, and MCP servers to host. Answer with your version, your
+`[agent_md]` limits, and MCP servers to host. Answer with your version (the
+`1.x` you implement: the two ends use what the lower minor includes), your
 machine, and your capabilities:
 
 ```json
@@ -127,22 +128,25 @@ A call takes two steps, so that it can be approved between them:
 `tool/release` discards a prepared call that will not run, and
 `tool/revalidate` asks whether one is still valid before it runs.
 
-Besides tools, `runtime/context` asks for an instance's `AGENTS.md` files.
-Since 1.22.0, `root_only: true` requests just the workspace root file; omitting
-it preserves legacy behavior. Answer with empty lists when you have no file,
-and do not load the daemon user's instructions on the runtime.
-`runtime/shutdown` asks you to stop: answer it, then exit. Coding runtimes of protocol 1.23.0 can
-advertise candidate instruction paths for opted-in prepares and answer
-[`tool/context`](../reference/runtime-protocol.md#toolcontext) for that
-call's selected paths. Preparing a call does not read its instructions.
-Producer messaging, for runtimes that send
-messages into sessions on their own, is negotiated at initialize; see
-[Producer messaging](../reference/runtime-protocol.md#producer-messaging).
-A dial-in runtime can opt in to [HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)
-with `fs_http_transfer` (runtime protocol 1.24.0). Take the feature only when
-it is offered and you can derive the relay endpoint from your control
-WebSocket. A runtime that does not take it keeps serving the existing
-`fs/*` chunk requests if it reports `files`.
+Besides tools:
+
+- **`runtime/context`** asks for an instance's `AGENTS.md` files;
+  `root_only: true` asks for the workspace-root file alone. Answer with empty
+  lists when you have no file, and do not load the daemon user's
+  instructions on the runtime.
+- **`runtime/shutdown`** asks you to stop: answer it, then exit.
+- **[`tool/context`](../reference/runtime-protocol.md#toolcontext)**: a
+  coding runtime can advertise candidate instruction paths for opted-in
+  prepares and answer `tool/context` for that call's selected paths.
+  Preparing a call does not read its instructions.
+- **[Producer messaging](../reference/runtime-protocol.md#producer-messaging)**,
+  for runtimes that send messages into sessions on their own, is negotiated
+  at initialize.
+- **[HTTP file streaming](../reference/runtime-protocol.md#http-file-streaming)**:
+  a dial-in runtime can opt in with `fs_http_transfer`. Take the feature only
+  when it is offered and you can derive the relay endpoint from your control
+  WebSocket; without it, keep serving the `fs/*` chunk requests if you
+  report `files`.
 
 Answer a request you do not know with `-32601`, and ignore notifications and
 information members you do not know.

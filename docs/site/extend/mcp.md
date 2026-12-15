@@ -2,7 +2,11 @@
 
 Cookie Agent supports MCP tools through `tools/list` and `tools/call`. It does
 not expose MCP resources or prompts. Server requests for sampling, elicitation,
-roots, or other interactive input are rejected.
+roots, or other interactive input are rejected. Stdio servers negotiate MCP
+2025-11-25 when needed; servers that implement the 2026-07-28 discovery
+lifecycle use that version. Remote servers use Streamable HTTP, including SSE
+responses on that endpoint; the older two-endpoint SSE transport is not
+supported.
 
 To give agents a web browser, see
 [Giving agents a browser](browser.md), a guide to Playwright MCP that builds
@@ -25,6 +29,12 @@ timeout_ms = 30000
 url = "https://mcp.example.com/mcp"
 oauth = true
 ```
+
+Each server sets exactly one of `command` or `url`. `args`, `env`, and `cwd`
+apply only to stdio commands; `headers` applies only to Streamable HTTP. Servers
+are enabled by default. `timeout_ms` bounds connection, listing, and calls and
+defaults to 30000. A call that reaches it, or whose run is cancelled, ends at
+once and sends the server `notifications/cancelled` for its request.
 
 Servers are configured only in the user file. A `<cwd>/.cookie-agent/config.toml`
 is never read, so a repository cannot add MCP servers.
@@ -186,22 +196,10 @@ model sees them, marked as the server author's text rather than the user's,
 with the server's tools when they are first announced. They are cut to
 2,048 characters. `instructions = false` leaves them out.
 
-When a session has loaded a tool of a server that has since failed, the
-daemon reconnects that server before the session's next request, and waits
-for the attempt, so the tool stays callable when the server comes back.
-
-Each server must set exactly one of `command` or `url`. `args`, `env`, and `cwd`
-apply only to stdio commands; `headers` applies only to Streamable HTTP. Servers
-are enabled by default. `timeout_ms` bounds connection, listing, and calls and
-defaults to 30000. A call that reaches it, or whose run is cancelled, ends at
-once and sends the server `notifications/cancelled` for its request.
-
 ## Connection lifecycle
 
 A server connects when a session wants it, and stops once none has for
-`[mcp] idle_stop_after`
-([Session tool groups](../specs/session-tool-groups.md) section 10). An
-authored `lazy` key is an unknown field.
+`[mcp] idle_stop_after`.
 
 - **Wanted.** A server is wanted while a loaded session that reaches it
   leaves its tool group (`mcp:<name>`, or `mcp:<name>@<runtime>` for a
@@ -226,9 +224,7 @@ authored `lazy` key is an unknown field.
   edit, or sign in to while no session wants it. A session that wants it
   again starts it.
 - **Runtimes.** The daemon tells each runtime which of its servers some
-  session wants (`mcp/wanted`, runtime protocol 1.17.0); a runtime older
-  than that connects every server as before: its runtime-scoped ones when
-  it starts, its workspace-scoped ones when an instance opens.
+  session wants, and the runtime connects only those.
 
 ```toml
 [mcp]
@@ -239,7 +235,9 @@ idle_stop_after = "30m"
   uses its runtime instance is created or opened (and when the instance is
   attached to a session or retried from `/runtime`), and the session's next
   run waits for that attempt too. `r` in `/mcp` (or `mcp.server.reconnect`)
-  retries it on demand.
+  retries it on demand. When a session has loaded a tool of a server that
+  has since failed, the daemon reconnects the server before the session's
+  next request and waits for the attempt.
 - **A dropped server** (a stdio process that exits, a closed pipe, or an HTTP
   session the transport gives up on) is restarted by the runtime that hosts
   it up to 3 times, after 1 s, 2 s, and 4 s. While it reconnects it shows as `reconnecting`, its tools stay
@@ -336,38 +334,16 @@ any `https` address without user info or a fragment (client protocol
   [remote access](../daemon/remote-access.md)); a page on plain `http` at
   another address warns, and still lets you try.
 
-OAuth failures show the available response body or authorization error description
-in the MCP diagnostic, capped at 4,096 UTF-8 bytes. Content is preserved, including
-credential-like text returned by the server; terminal and Unicode format controls
-are stripped or replaced. This does not change credential storage or Debug formatting.
-
 Only the authorization code crosses the client connection: the daemon keeps
 the PKCE verifier, performs the token exchange, and stores and refreshes the
-tokens. The code is single-use and useless without that verifier.
+tokens. An OAuth failure shows the server's error, cut to 4,096 bytes, in the
+MCP diagnostic.
 
-Authorization codes are held only by a one-shot in-memory relay. Cookie Agent
-passes a fixed redacted surrogate through rmcp's traced exchange path and restores
-the real code only in the outbound token request, preventing debug logs from
-containing the browser callback code.
-
-OAuth credentials are user-level and stored in the single
-`~/.cookie-agent/mcp-oauth.json` file. On Unix the file is owner-only
-(`0600`) when Cookie Agent creates it. The unversioned file is parsed strictly,
-but an existing file is used regardless of permissions, ownership, links, or
-symlinks. Stop the daemon and delete this file to revoke all locally stored MCP
-OAuth credentials. Removing a server through MCP management removes its
-credential. Writers serialize through `mcp-oauth.lock`, reread the current file,
-and merge one credential key before each atomic replacement.
-
-Each credential is keyed by the server name and a SHA-256 hash of its canonical
-resource URL, and is also bound to that URL and the configured OAuth client
-identity. Canonicalization lowercases the scheme and host, removes default HTTP
-and HTTPS ports, and resolves dot-segments. Path bytes after dot-segment
-resolution, including trailing slashes, remain significant. It does not combine
-query strings or different subpaths. Editing the endpoint or client
-identity invalidates the record before the replacement server can connect, even
-when both resources advertise the same authorization-server issuer. The same
-server name and canonical URL can reuse authorization across projects.
+OAuth credentials live in `~/.cookie-agent/mcp-oauth.json`, owner-only
+(`0600`) when cookie creates it. Stop the daemon and delete the file to revoke
+every stored MCP credential; removing a server in MCP management removes its
+own. A credential is bound to the server's name, its URL, and the OAuth client,
+so changing the URL or the client signs the server out.
 
 OAuth credentials establish identity with the remote server. They do not alter
 which agents can see or call that server's tools; agent permissions control that
@@ -398,11 +374,6 @@ with how many its filters left out. Choose
 `runtime only` or `user config.toml` before submitting.
 Edits do not rename a server; remove the old name and add the new one instead.
 
-Stdio servers negotiate MCP 2025-11-25 when needed. Servers that implement the
-2026-07-28 discovery lifecycle use that version. Remote servers use Streamable
-HTTP, including SSE responses on that endpoint; the retired two-endpoint legacy
-SSE transport is not supported.
-
 ## Repository security
 
 There is no separate MCP trust store or approval prompt. MCP tools are
@@ -418,10 +389,6 @@ review them in repositories you do not trust.
 Connection failures are isolated per server. A failed server publishes no tools
 and does not prevent other servers from connecting (see
 [Connection lifecycle](#connection-lifecycle)).
-
-Definitions created or changed through the TUI are runtime-layer entries and
-live only for the current daemon unless explicitly written to a file. After a
-write-back the file holds the entry, and it is no longer a runtime entry.
 
 ## Tool names and permissions
 
@@ -492,27 +459,12 @@ described in [config.toml](../engine/configuration.md).
 | `always_load_tools` | array of strings | empty | Patterns over the server's own tool names: matching tools are sent up front rather than deferred. No pattern may be empty. |
 | `instructions` | boolean | `true` | Whether the `instructions` the server sends when it connects are its summary in deferred tool announcements. |
 
-## Runtime layers and persistence
+## Servers added while the daemon runs
 
-The running engine adds a mutable `Runtime` layer for MCP server entries. It
-wins over the user file and lasts for the daemon lifetime. Runtime removals are
-tombstones: the named server is absent even when the user file defines it.
-Runtime and user-file entries use the same connection lifecycle. Nothing is
-written automatically.
-
-Explicit MCP write-back (`mcp.server.persist`) replaces only
-`[mcp.servers.<name>]` in the user `config.toml`, or removes it for a runtime
-removal, using a format-preserving TOML document edit, as a
-[configuration change](../engine/configuration.md#changes-while-the-daemon-runs). Unrelated
-keys, tables, and comments are retained. The complete candidate, with the agent documents beside it, is
-passed through the strict configuration loader before an atomic replacement;
-an existing unknown field, type conflict, or malformed table fails without
-changing the file. The replacement syncs the candidate before rename and syncs
-the containing directory afterward. The newly staged replacement is owner-only;
-the existing source path is not validated before replacement. The source file is re-read and
-compared immediately before replacement, and a mismatch fails with a conflict
-instead of overwriting the external edit. A modification landing between that
-comparison and the rename itself cannot be detected — a narrow residual race
-that only matters if another writer edits the file in the same instant; avoid
-concurrent external edits while applying changes. A successful write applies
-the configuration, and the server's entry comes from the file from then on.
+A server added or changed in `/mcp` lives until
+the daemon stops, and wins over the file's entry of that name meanwhile; a
+removal hides the file's entry too. Choose *user config.toml* to write it to
+the file instead: cookie replaces only that server's
+`[mcp.servers.<name>]` table, keeps the rest of the file and its comments,
+checks the result as it loads configuration, and refuses if the file changed
+since it read it. From then on the server's entry comes from the file.
