@@ -239,18 +239,8 @@ The formats:
   converted: a format-8 build keeps appending format-7 records to it. The
   converter from 7 changes only the creation stamp.
 
-`crates/engine/tests/fixtures/history/<format>/` holds session trees recorded
-from scripted runs against fake model providers, with snapshots of what the
-recording build read from them: every session's metadata, usage, events as
-clients receive them, and model history. Every later build must open them,
-read-only and owned, and read the same; they are never regenerated, and a
-build that bumps the format records its own directory beside them.
-
-CI compares the generated `EventPayload` schema with the committed baseline in
-`crates/protocol/compat/events/` (see [Schemas](schemas.md)). A new optional
-field must be safe to ignore, since its absence means the old behaviour; a
-field whose absence would be misread needs a new event type; and a new value
-of an open enum needs a fallback that is safe for older readers.
+Changes to events follow the additive rules of
+[Compatibility](compatibility.md#session-history).
 
 Terminal tool-result truncation and `tool_output_elided` references use the
 [retained-output readback lifecycle](tools.md#retained-tool-output).

@@ -840,98 +840,29 @@ Only while the model can see a tool that can run in the background.
 
 ## Retained tool output
 
-Tools declare `ToolOutputDeclaration::Single` or an ordered list of 1 to 8 named
-streams. Names are unique, case-sensitive ASCII path segments, 1 to 64 bytes,
-using letters, digits, `_`, `-`, and `.`; `.` and `..` alone are forbidden. The
-same validator governs declarations and the `stream` argument of `read_artifact`.
-
-The runtime keeps bounded previews and counts of accepted text chunks in
-memory. A stream that fits its preview is stored nowhere else: the result output
-holds all of it and it has no artifact. Once a stream outgrows its preview, its
-bytes are buffered and written in batches to a temporary file, hashed as they
-are written, and published as a full artifact at completion. An artifact keeps
-at most the first 128 MiB of a stream; past that only the last mebibyte is
-kept, after a marker line counting the dropped bytes, and the stream's
-`dropped_bytes` and the result's read hint report the loss. A single output has
-at most one artifact; named output gets a generic manifest when any stream has
-an artifact, and the manifest lists every declared stream. Declaration
-order determines model rendering. Bash uses the same named-output interface as
-other tools; it does not build its own retained-output manifest.
-
-Each stream receives its own configured `[tool_output]` line/byte preview limits.
-Only truncated streams receive a `read_artifact(artifact="<digest>",
-stream="<stream>", offset=...)` hint, where the digest identifies the manifest
-and `offset` is the 1-based line of the first line the preview left out, as
-`read_artifact` takes it. (The stream's `next_offset` in `retained_output`
-stays the zero-based index of that line.) Single-output hints omit `stream`
-and the heading. A partial-line byte cut points back to that line, so readback
-does not skip unseen text. Aggregate preview construction also
-reserves 16 KiB for headings/hints inside the existing 2 MiB output bound; when
-necessary, previews are reduced with truthful read hints.
-
-`ToolProgress.output` carries at most 8 typed chunks and 64 KiB of authoritative
-text per delta. Its optional `display` is a delta of the live display, independent
-of the output: `append { index, text, stream? }` appends to a `text` (or, with a
-`stream`, a `terminal`) block, creating it when `index` is just past the list,
-and `replace { blocks }` replaces the list. The `message` and an append's text
-are each limited to 1 KiB; the runtime caps the cumulative live-display budget at
-64 KiB per call, and the messages' at another 64 KiB, without stopping
-authoritative output. `bash` appends to block `0` with each chunk's stream.
-
-A result's `display` is a list of display blocks; empty means nothing to show,
-and a result a tool completes with `ToolCompletion::single` and no display shows
-its output as one `text` block. Each built-in tool's blocks are listed in its
-**Display** section, and [Tool display](#tool-display) describes the shared
-rules. Final `display` replaces live display; the daemon sanitizes its blocks,
-drops kinds it does not know (with a `diagnostic` naming the plugin or
-runtime that sent them), and fits the list to its own 64 KiB serialized
-budget, cutting a block to whole lines and counting the rest in its
-`omitted_lines`. A prepared call's presentation (its title, hint, primary
-argument, and display blocks of its arguments and preview) is fitted the same
-way. Control characters are sanitized while newlines and tabs remain
-usable in display text. Display is never included in model history.
-
-Executors return `ToolCompletion`: `Single`/`Named` supplies terminal output once,
-whereas `Streamed` finalizes accepted deltas without resending them. Resupplying
-terminal output after streaming is an error. Failures and cancellation preserve
-accepted output as incomplete, retain the correct terminal status, and expose the
-error alongside output previews to the model. Terminal events carry
-`retained_output` references and final `display`; replay does not recapture chunks.
+A tool's output is one stream, or up to 8 named streams such as `stdout`
+and `stderr`. Each stream is shown to the model as a preview bounded by
+[`[tool_output]`](../engine/tool_output.md). A stream that outgrows its
+preview is kept whole as an artifact (up to its first 128 MiB, then its last
+mebibyte after a marker counting the dropped bytes), and only a truncated
+stream gets a `read_artifact(artifact="<digest>", stream="<stream>",
+offset=...)` hint, whose `offset` is the 1-based first line the preview left
+out. A failed or cancelled call keeps the output it produced.
 
 The self-paginating `read`, `read_artifact`, `read_subagent_result`, and
-`list_subagents` tools declare an absolute truncation opt-out. Their requested page is returned in full
-without artifact retention or truncation metadata, regardless of
-`[tool_output]`. Callers bound these results with each tool's offset/limit
-arguments. `read` and `read_artifact` cut each line after 4 KiB and stop a page
-before it passes the 2 MiB output limit, ending it with the `offset` to read
-next; a `read_subagent_result` page above that limit fails with a
-resource-limit tool error. No page is silently truncated. The
-`delegate_subagent` terminal result also opts out, because its teaser preview is
-bounded by `[subagent_output]` instead; the owner of the delegation flow is the
-only place it is bounded. MCP and plugin tools remain subject to normal truncation. External
-opt-out would require a future extension-protocol capability and is not currently
-authorable.
+`list_subagents` tools are never truncated: each returns the page it was
+asked for, bounded by its own `offset` and `limit` and the 2 MiB result
+limit, and says where to read next. `delegate_subagent`'s result is bounded
+by [`[subagent_output]`](../engine/subagent_output.md) instead. MCP and
+plugin tools are truncated like any other tool.
 
-Artifacts are content-addressed by SHA-256, deduplicated, and newly created with
-mode `0600` on Unix. Their digest is verified when content is first read. A
-missing or corrupt artifact produces a normal tool error and does not prevent
-the engine or session from opening. Artifacts are written without fsync and
-without a store-wide lock (each publish is one atomic rename), so a crash or
-power loss can lose an artifact a durable event already references. Reads then
-report the output as unavailable, and model history replaces a lost attachment
-with a short note instead of failing.
-
-Within a session tree, identical bytes share one blob. For example, uploading
-a copy of a tool result does not give the upload an exclusive claim on it.
-When the upload expires, the tool result still keeps the bytes. A folder or
-named-stream result also keeps the files it contains.
-
-Reverting history removes the references belonging to the removed events.
-Cleanup works from a persistent list of candidates and the tree's ownership
-index, not by rereading its conversation. A blob can be collected only when
-no durable owner and no temporary hold remains. Collection may wait for work
-in the tree to finish; candidates survive a daemon restart. If the index
-cannot be trusted, cleanup leaves the tree's blobs alone.
+Artifacts are content-addressed by SHA-256 and shared within a session tree,
+so identical bytes are stored once; they are kept while any event of the
+tree refers to them, and reverting history releases the references of the
+removed events. A lost or corrupt artifact makes its reads a tool error, and
+model history replaces a lost attachment with a short note. Final display
+rules are in [Tool display](#tool-display); the design is in the
+[tool output streams spec](../specs/tool-output-streams.md).
 
 ### `read_artifact`
 
