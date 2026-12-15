@@ -11,6 +11,7 @@ mod agent_documents;
 mod agent_memory;
 mod agents;
 mod approvals;
+mod archive;
 mod artifacts;
 mod asset_thumbnails;
 mod background_tasks;

@@ -952,6 +952,24 @@ impl Client {
             .await
     }
 
+    /// Archives a root session with its whole tree.
+    pub async fn archive_session(
+        &self,
+        params: cookie_agent_protocol::SessionArchiveParams,
+    ) -> Result<cookie_agent_protocol::SessionArchiveResult, ClientError> {
+        self.call(cookie_agent_protocol::SESSION_ARCHIVE_METHOD, &params)
+            .await
+    }
+
+    /// Brings back the archive that holds a session.
+    pub async fn unarchive_session(
+        &self,
+        params: cookie_agent_protocol::SessionUnarchiveParams,
+    ) -> Result<cookie_agent_protocol::SessionUnarchiveResult, ClientError> {
+        self.call(cookie_agent_protocol::SESSION_UNARCHIVE_METHOD, &params)
+            .await
+    }
+
     pub async fn fork_session(
         &self,
         params: SessionForkParams,

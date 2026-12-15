@@ -131,7 +131,7 @@ impl ServerProtocol for Server {
                 .list_sessions_in(cookie_agent_engine::session::ListWindow {
                     active_since: params.active_since,
                     before: params.before,
-                    archived: false,
+                    archived: params.archived,
                 });
         let sessions = sessions
             .into_iter()
@@ -152,12 +152,25 @@ impl ServerProtocol for Server {
     }
 
     async fn get_session(&self, params: SessionGetParams) -> Result<SessionGetResult> {
+        // An archived session answers from its tree index, for its
+        // Archived page (`docs/site/specs/large-sessions.md` section 3.4).
+        if let Some((session, archived)) = self.engine.archived_session(params.session) {
+            return Ok(SessionGetResult {
+                session,
+                runtimes: Vec::new(),
+                archived: Some(archived),
+            });
+        }
         let session = self
             .engine
             .session_meta(params.session)
             .map_err(protocol_fault)?;
         let runtimes = self.attachments_of(&session)?;
-        Ok(SessionGetResult { session, runtimes })
+        Ok(SessionGetResult {
+            session,
+            runtimes,
+            archived: None,
+        })
     }
 
     async fn get_session_goal(&self, params: SessionGoalGetParams) -> Result<SessionGoalGetResult> {
@@ -575,6 +588,30 @@ impl ServerProtocol for Server {
             .delete_session(params.session, params.expected_last_seq)
             .await
             .map(|deleted| cookie_agent_protocol::SessionDeleteResult { deleted })
+            .map_err(protocol_fault)
+    }
+
+    async fn archive_session(
+        &self,
+        params: cookie_agent_protocol::SessionArchiveParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionArchiveResult> {
+        self.engine
+            .archive_session(params.session)
+            .await
+            .map(|archived| cookie_agent_protocol::SessionArchiveResult { archived })
+            .map_err(protocol_fault)
+    }
+
+    async fn unarchive_session(
+        &self,
+        params: cookie_agent_protocol::SessionUnarchiveParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionUnarchiveResult> {
+        self.engine
+            .unarchive_session(params.session, cookie_agent_engine::UnarchivedBy::User)
+            .await
+            .map(|unarchived| cookie_agent_protocol::SessionUnarchiveResult { unarchived })
             .map_err(protocol_fault)
     }
 

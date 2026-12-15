@@ -5069,6 +5069,10 @@ pub enum EngineDiagnosticKind {
     /// A compaction before the prompt cache expired failed
     /// (`docs/site/specs/cache-aware-idle.md` section 4.4).
     CacheExpiryCompaction,
+    /// The session was unarchived (`docs/site/specs/large-sessions.md`
+    /// section 3.4); `detail` carries `unarchived_by` (`user`, or the
+    /// session that sent it a message) and the `sessions` brought back.
+    SessionUnarchived,
 }
 
 /// The `diagnostic` kinds the daemon records about what a plugin or runtime
@@ -5134,6 +5138,7 @@ diagnostic_kinds! {
         AutoCompactionDisabled => "auto_compaction_disabled",
         AgentMdTooLarge => "agent_md_too_large",
         CacheExpiryCompaction => "cache_expiry_compaction",
+        SessionUnarchived => "session_unarchived",
     }
     PeerDiagnosticKind {
         UnknownDisplayBlock => "unknown_display_block",

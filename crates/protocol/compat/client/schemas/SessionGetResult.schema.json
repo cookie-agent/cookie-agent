@@ -574,6 +574,27 @@
       ],
       "type": "object"
     },
+    "SessionArchive": {
+      "description": "An archived session as its tree index keeps it\n(`docs/site/specs/large-sessions.md` section 3.4).",
+      "properties": {
+        "archived_with": {
+          "description": "The session whose archive holds this one: itself, or the session\nabove it that was archived with everything below it. Unarchiving\nbrings that whole archive back.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "result": {
+          "description": "The session's final result: the last assistant message of its latest\nturn, when it had one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "archived_with"
+      ],
+      "type": "object"
+    },
     "SessionCron": {
       "description": "The job a new-session job's run session was started by\n(`SessionMeta::cron`).",
       "properties": {
@@ -1011,6 +1032,17 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "archived": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionArchive"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "For an archived session, what its Archived page shows from the tree\nindex (client protocol 4.6.0); its events cannot be read until\n`session.unarchive`. Absent for any other session."
+    },
     "runtimes": {
       "description": "The session's runtime attachments, in attach order.",
       "items": {

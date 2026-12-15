@@ -1361,6 +1361,12 @@ pub struct SessionListParams {
     /// start of the newest month that holds any (client protocol 1.57.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<jiff::Timestamp>,
+    /// List the archived root sessions instead of the others, by their
+    /// last activity, with `active_since` and `before` as for the others
+    /// (`docs/site/specs/large-sessions.md` section 3.2, client protocol
+    /// 4.6.0). Archived roots are never in the other list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct SessionListResult {
@@ -1382,6 +1388,25 @@ pub struct SessionGetResult {
     pub session: SessionMeta,
     /// The session's runtime attachments, in attach order.
     pub runtimes: Vec<RuntimeAttachment>,
+    /// For an archived session, what its Archived page shows from the tree
+    /// index (client protocol 4.6.0); its events cannot be read until
+    /// `session.unarchive`. Absent for any other session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<SessionArchive>,
+}
+
+/// An archived session as its tree index keeps it
+/// (`docs/site/specs/large-sessions.md` section 3.4).
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct SessionArchive {
+    /// The session whose archive holds this one: itself, or the session
+    /// above it that was archived with everything below it. Unarchiving
+    /// brings that whole archive back.
+    pub archived_with: SessionId,
+    /// The session's final result: the last assistant message of its latest
+    /// turn, when it had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2203,6 +2228,42 @@ pub struct SessionRevertResult {
     pub session: SessionMeta,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions_override: Option<String>,
+}
+
+pub const SESSION_ARCHIVE_METHOD: &str = "session.archive";
+/// Archives a root session with its whole tree: packed losslessly into one
+/// compressed file, out of the session list until it is unarchived
+/// (`docs/site/specs/large-sessions.md` section 3.2, client protocol 4.6.0).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionArchiveParams {
+    /// A root session. A delegated session is refused with
+    /// `not_a_root_session`. Refused with `session_tree_active` while a
+    /// session of the tree is running, waits for approval or input, is
+    /// queued, or has background work.
+    pub session: SessionId,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+pub struct SessionArchiveResult {
+    /// Every session archived, the root first; empty when it already was.
+    pub archived: Vec<SessionId>,
+}
+
+pub const SESSION_UNARCHIVE_METHOD: &str = "session.unarchive";
+/// Brings back the archive that holds a session: the session archived with
+/// everything below it, which come back with it (client protocol 4.6.0).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionUnarchiveParams {
+    /// Any archived session, root or subagent.
+    pub session: SessionId,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+pub struct SessionUnarchiveResult {
+    /// Every session brought back, the archive's head first; empty when
+    /// the session was not archived. Archives packed inside it stay
+    /// archived.
+    pub unarchived: Vec<SessionId>,
 }
 
 pub const SESSION_DELETE_METHOD: &str = "session.delete";

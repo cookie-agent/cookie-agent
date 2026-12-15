@@ -249,6 +249,14 @@ pub enum EngineError {
     },
     #[error("session {busy} of the tree rooted at {root} is running")]
     SessionTreeRunning { root: SessionId, busy: SessionId },
+    /// An archive refused because a session of the subtree is active
+    /// (`docs/site/specs/large-sessions.md` section 3.2).
+    #[error("session {session_id} can't be archived: session {active_session_id} is {state}")]
+    SessionTreeActive {
+        session_id: SessionId,
+        active_session_id: SessionId,
+        state: &'static str,
+    },
     #[error("session {session_id} changed since it was shown (now at seq {current_last_seq})")]
     StaleDelete {
         session_id: SessionId,

@@ -30,6 +30,7 @@ mod prompt_caching;
 mod restart_recovery;
 mod runtime_templates;
 mod server_token;
+mod sessions_archive;
 mod share;
 mod shell_environment;
 mod speech;

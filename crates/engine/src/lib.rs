@@ -119,6 +119,7 @@ pub use runtime::push_signals::{
     NeedsYouItem, NeedsYouSignal, PushSignal, SettledOutcome, SettledSignal,
 };
 pub use runtime::restart::{RestartHook, RestartScheduled, RestartStatus};
+pub use runtime::sessions::archive::UnarchivedBy;
 pub use runtime::shares::{GuestLink, GuestPresence, OpenShare, OpenedLink};
 pub use runtime::speech::{MAX_TRANSCRIPTIONS_PER_CONNECTION, SpeechError};
 pub use runtime::webhook::receive::WebhookReply;

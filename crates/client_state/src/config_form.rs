@@ -600,6 +600,37 @@ pub const SECTIONS: &[ConfigSection] = &[
         ],
     },
     ConfigSection {
+        id: "sessions_archive",
+        title: "Archiving",
+        tables: &["sessions"],
+        fields: &[
+            switch(
+                &["sessions", "archive", "auto"],
+                "Archive automatically",
+                "Off, finished sessions stay until you archive them; the Archive action still works.",
+                true,
+            ),
+            integer(
+                &["sessions", "archive", "root_idle_hours"],
+                "Archive a session after (hours)",
+                "Idle hours before a session with its subagents is archived; 0 archives it at the first check that finds nothing pending.",
+                "168",
+            ),
+            integer(
+                &["sessions", "archive", "subagent_idle_hours"],
+                "Archive a subagent after (hours)",
+                "Idle hours before a superseded subagent is archived; 0 archives it at the first check.",
+                "24",
+            ),
+            integer(
+                &["sessions", "archive", "subagents_newer_sessions"],
+                "Newer subagents that supersede one",
+                "How many newer subagents of the same parent make an idle one archivable; 0 drops the condition.",
+                "10",
+            ),
+        ],
+    },
+    ConfigSection {
         id: "approval",
         title: "Approval",
         tables: &["approval"],

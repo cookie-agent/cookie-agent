@@ -1,3 +1,4 @@
+pub(crate) mod archive;
 pub(super) mod delete;
 pub(super) mod history;
 pub(super) mod pins;
@@ -599,7 +600,7 @@ impl Engine {
             .collect())
     }
 
-    fn delegation_membership(&self) -> HashSet<(InvocationId, SessionId, SessionId)> {
+    pub(crate) fn delegation_membership(&self) -> HashSet<(InvocationId, SessionId, SessionId)> {
         self.inner
             .delegation_events
             .entries()
@@ -621,6 +622,7 @@ impl Engine {
     ) -> bool {
         matches!(meta.origin, SessionOrigin::Delegated { parent_session_id, invocation_id, .. }
             if known.contains(&(invocation_id, parent_session_id, meta.session_id))
+                || meta.archived_at.is_some()
                 || self.is_acp_subagent_session(meta.session_id))
     }
 

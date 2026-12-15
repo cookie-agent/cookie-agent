@@ -237,6 +237,13 @@ impl PreparedExecutor for MessageExecutor {
     ) -> Result<ToolCompletion, ToolError> {
         let recipient =
             MessageToolProvider::resolve_recipient(&self.engine, context.session, &self.args.to)?;
+        // An archived subagent is unarchived first, always
+        // (`docs/site/specs/large-sessions.md` section 3.4).
+        let unarchived = self
+            .engine
+            .unarchive_for_message(recipient, context.session)
+            .await
+            .map_err(|error| ToolError::execution(error.to_string()))?;
         let handle = self
             .engine
             .send_agent_message(AgentMessageInvocation {
@@ -249,13 +256,34 @@ impl PreparedExecutor for MessageExecutor {
             })
             .await
             .map_err(|error| ToolError::execution(error.to_string()))?;
-        let metadata = serde_json::json!({"message_id": handle.message_id, "mode": handle.mode, "recipient_state": handle.recipient_state.as_str()});
+        let mut metadata = serde_json::json!({"message_id": handle.message_id, "mode": handle.mode, "recipient_state": handle.recipient_state.as_str()});
+        if !unarchived.is_empty() {
+            metadata["unarchived"] = serde_json::json!(
+                unarchived
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            );
+        }
         Ok(ToolCompletion::single(ToolResult {
             display: Vec::new(),
             background: None,
             retained_output: None,
             title: safe_title("Message sent"),
-            output: format!("Message accepted for {}.", handle.recipient_state.as_str()),
+            output: match unarchived.len() {
+                0 => format!("Message accepted for {}.", handle.recipient_state.as_str()),
+                1 => format!(
+                    "{} was archived; it was unarchived to take the message. Message accepted for {}.",
+                    self.args.to,
+                    handle.recipient_state.as_str()
+                ),
+                count => format!(
+                    "{} was archived; it was unarchived to take the message, with the {} subagents below it. Message accepted for {}.",
+                    self.args.to,
+                    count - 1,
+                    handle.recipient_state.as_str()
+                ),
+            },
             metadata,
             attachments: Vec::new(),
             additional_messages: Vec::new(),

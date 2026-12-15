@@ -103,6 +103,17 @@ impl ArchiveIndex {
     }
 }
 
+/// What automatic archiving needs of a root's tree, read without loading it.
+#[derive(Clone, Debug)]
+pub struct TreeActivity {
+    /// The latest activity of any session of the tree.
+    pub last_activity: Timestamp,
+    /// Whether any session of the tree is running or waits for something.
+    pub pending: bool,
+    /// The tree's sessions, the root first.
+    pub members: Vec<SessionId>,
+}
+
 /// Where an archived session is: the root of its tree, and the head of the
 /// outermost archive that holds it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -528,6 +539,13 @@ impl SessionStore {
             return known;
         }
         if let Some(SessionLocation::Child { root }) = self.cached_location(id) {
+            if self.is_archived_root(root) {
+                // Archived with its root: the root's archive holds it.
+                return self
+                    .root_archive(root)
+                    .is_some_and(|index| index.member(id).is_some())
+                    .then_some(ArchivedAt { root, head: root });
+            }
             return self.archived_in(root, id);
         }
         let months = layout::month_dirs(&self.sessions_dir);
@@ -610,10 +628,59 @@ impl SessionStore {
     #[must_use]
     pub fn archived_member(&self, id: SessionId) -> Option<ArchivedMember> {
         let at = self.archived_location(id)?;
-        if at.root == id {
-            return self.root_archive(id)?.head().cloned();
+        if at.head == at.root {
+            return self.root_archive(at.root)?.member(id).cloned();
         }
         self.child_archives(at.root).find(id)?.member(id).cloned()
+    }
+
+    /// The tree of the root `root` as its `metadata` files, its subagent
+    /// index and its archives tell it, reading no log. `None` when the root
+    /// is gone or archived.
+    #[must_use]
+    pub fn tree_activity(&self, root: SessionId) -> Option<TreeActivity> {
+        let meta = self.root_meta(root)?;
+        let busy = |meta: &SessionMeta| {
+            meta.status == SessionStatus::Running
+                || !meta.waiting_on.is_empty()
+                || !meta.needs_you.is_empty()
+                || !meta.queue.is_empty()
+                || meta.held.is_some()
+        };
+        let mut activity = TreeActivity {
+            last_activity: meta.last_activity,
+            pending: busy(&meta),
+            members: vec![root],
+        };
+        let indexed = self
+            .read_subagent_index(root)
+            .map(|index| {
+                index
+                    .children
+                    .into_iter()
+                    .map(|child| (child.summary.meta.session_id, child.summary.meta))
+                    .collect::<HashMap<_, _>>()
+            })
+            .unwrap_or_default();
+        let dir = self.subagents_dir(root);
+        for id in self.child_dir_ids(root) {
+            let meta = match indexed.get(&id) {
+                Some(meta) => meta.clone(),
+                None => match self.read_meta(id, &dir.join(id.to_string())) {
+                    Ok(meta) => meta,
+                    Err(_) => continue,
+                },
+            };
+            activity.last_activity = activity.last_activity.max(meta.last_activity);
+            activity.pending |= busy(&meta);
+            activity.members.push(id);
+        }
+        for member in self.archived_members(root) {
+            activity.last_activity = activity
+                .last_activity
+                .max(member.summary.meta.last_activity);
+        }
+        Some(activity)
     }
 
     /// The tree below the archived session `id`, from its archive's index.

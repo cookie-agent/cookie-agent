@@ -522,6 +522,11 @@ impl Engine {
         session: SessionId,
         mode: ProducerDeliveryMode,
     ) -> Result<Delivery, String> {
+        if self.inner.store.archived_location(session).is_some() {
+            return Err(crate::runtime::cron::fire::archived_target_failure(
+                session, "webhook",
+            ));
+        }
         let store = Arc::clone(&self.inner.webhooks);
         let (id, event_id) = (webhook.id.clone(), event.id.clone());
         let body = tokio::task::spawn_blocking(move || store.read_body(&id, &event_id))

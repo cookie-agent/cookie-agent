@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Archives a root session with its whole tree: packed losslessly into one\ncompressed file, out of the session list until it is unarchived\n(`docs/site/specs/large-sessions.md` section 3.2, client protocol 4.6.0).",
+  "properties": {
+    "session": {
+      "description": "A root session. A delegated session is refused with\n`not_a_root_session`. Refused with `session_tree_active` while a\nsession of the tree is running, waits for approval or input, is\nqueued, or has background work.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session"
+  ],
+  "title": "SessionArchiveParams",
+  "type": "object"
+}

@@ -1140,6 +1140,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "session.archive",
+      "params": "SessionArchiveParams",
+      "params_role": "command",
+      "result": "SessionArchiveResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "session.background.delete",
       "params": "SessionBackgroundForgetParams",
       "params_role": "command",
@@ -1432,6 +1440,14 @@
       "params": "SessionTreeParams",
       "params_role": "command",
       "result": "SessionTreeResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "session.unarchive",
+      "params": "SessionUnarchiveParams",
+      "params_role": "command",
+      "result": "SessionUnarchiveResult"
     },
     {
       "direction": "to_daemon",

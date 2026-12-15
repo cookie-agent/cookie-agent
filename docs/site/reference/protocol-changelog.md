@@ -5,6 +5,21 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md) section 3).
 
+## 4.6.0
+
+- `session.archive` archives a root session with its whole tree, and
+  `session.unarchive` brings back the archive that holds a session
+  ([very large sessions](../specs/large-sessions.md) section 3). Archiving
+  is refused with `session_tree_active` while anything in the tree is
+  running, waiting, queued or has background work; a subagent cannot be
+  archived alone.
+- `session.list` adds `archived`: `true` lists the archived roots instead of
+  the others.
+- `session.get` answers an archived session with `archived`: the head of the
+  archive that holds it and its final result, what its Archived page shows.
+- Reading or changing an archived session's history is refused with
+  `session_archived`.
+
 ## 4.5.0
 
 - `SessionMeta` adds `archived_at`: when the session was archived, packed

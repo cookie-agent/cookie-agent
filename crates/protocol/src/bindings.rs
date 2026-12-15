@@ -324,6 +324,8 @@ fn client_methods() -> Vec<MethodSpec> {
         request!("session.compact", ToDaemon, SessionCompactParams => SessionCompactResult),
         request!("session.revert", ToDaemon, SessionRevertParams => SessionRevertResult),
         request!(SESSION_DELETE_METHOD, ToDaemon, SessionDeleteParams => SessionDeleteResult),
+        request!(SESSION_ARCHIVE_METHOD, ToDaemon, SessionArchiveParams => SessionArchiveResult),
+        request!(SESSION_UNARCHIVE_METHOD, ToDaemon, SessionUnarchiveParams => SessionUnarchiveResult),
         request!(SESSION_COMPACT_CANCEL_METHOD, ToDaemon, SessionCompactCancelParams => SessionCompactCancelResult),
         request!(SESSION_HELD_RESUME_METHOD, ToDaemon, SessionHeldResumeParams => SessionHeldResumeResult),
         request!(SESSION_QUEUE_DISMISS_METHOD, ToDaemon, SessionQueueDismissParams => SessionQueueDismissResult),

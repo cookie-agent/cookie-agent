@@ -2738,6 +2738,20 @@ impl Engine {
                 .test_hooks
                 .subagent_wait_checks
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // An archived subagent answers from its tree index, staying
+            // archived (`docs/site/specs/large-sessions.md` section 3.4).
+            if let Some(member) = self.archived_member(child_session_id) {
+                return paginated_subagent_result(
+                    (child_session_id, member.summary.meta.short_id.as_deref()),
+                    &format!(
+                        "{}, archived",
+                        session_status_name(member.summary.meta.status)
+                    ),
+                    member.result.as_deref().unwrap_or_default(),
+                    request,
+                )
+                .map_err(|error| EngineError::ToolFailed(error.message()));
+            }
             let child = self.inner.store.get(child_session_id)?;
             // Liveness is the session's own state *plus* an owed producer wake.
             // A `send_message` to a finished child is durably accepted before it
@@ -3804,9 +3818,17 @@ fn delegate_final_text(child: &session::SessionProjection, child_run_id: Option<
 /// run's final text, falling back to the most recent committed model turn's
 /// text when a run ended without a completed turn (cancel/failure/interrupt).
 fn last_assistant_message(child: &session::SessionProjection) -> Result<String, EngineError> {
+    last_assistant_text(&child.log)
+}
+
+/// The last assistant message of `log`'s most recent turn: a completed
+/// run's final text, else the last model turn's text.
+pub(in crate::runtime) fn last_assistant_text(
+    log: &crate::events::EventLog,
+) -> Result<String, EngineError> {
     let mut run_text = None;
     let mut turn_text = None;
-    for event in child.log.history()? {
+    for event in log.history()? {
         let event = event?;
         match &event.payload {
             Event::RunFinished {

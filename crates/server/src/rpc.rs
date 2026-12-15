@@ -341,6 +341,18 @@ pub(crate) fn engine_fault(error: EngineError) -> RpcFault {
         EngineError::SessionOwnedByAnotherProcess(session_id) => errors::SESSION_OWNED_ELSEWHERE
             .error()
             .field("session_id", session_id),
+        EngineError::Session(SessionError::Archived(session_id)) => errors::SESSION_ARCHIVED
+            .error()
+            .field("session_id", session_id),
+        EngineError::SessionTreeActive {
+            session_id,
+            active_session_id,
+            state,
+        } => errors::SESSION_TREE_ACTIVE
+            .error()
+            .field("session_id", session_id)
+            .field("active_session_id", active_session_id)
+            .field("state", state),
         EngineError::Session(SessionError::Missing(session_id))
         | EngineError::MissingActor(session_id) => errors::SESSION_NOT_FOUND
             .error()

@@ -17,6 +17,9 @@ impl SessionStore {
     /// child rows; only parents and unreserved (possibly ACP) children need
     /// their logs for visibility if the cache has no display facts.
     pub fn browse_tree(&self, id: SessionId) -> Result<SessionTree, SessionError> {
+        if let Some(at) = self.archived_location(id) {
+            return self.archived_tree(id, at);
+        }
         let root = self.root_of(id)?;
         let mut sessions = HashMap::new();
         let mut children: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
@@ -49,6 +52,27 @@ impl SessionStore {
             {
                 children.entry(parent_session_id).or_default().push(child);
                 sessions.insert(child, session);
+            }
+        }
+        // Archived subagents join from the tree index.
+        for member in self.archived_members(root) {
+            let meta = member.summary.meta;
+            if let SessionOrigin::Delegated {
+                parent_session_id, ..
+            } = meta.origin
+            {
+                children
+                    .entry(parent_session_id)
+                    .or_default()
+                    .push(meta.session_id);
+                sessions.insert(
+                    meta.session_id,
+                    BrowseSession {
+                        meta,
+                        facts: None,
+                        log: None,
+                    },
+                );
             }
         }
         if id == root {
@@ -137,7 +161,8 @@ impl SessionStore {
                 .as_ref()
                 .map(|facts| facts.acp_subagent)
                 .or_else(|| candidate.log.as_ref().map(|log| log.is_acp_subagent()));
-            let visible = if acp == Some(true) {
+            // An archived session was shown when it was archived.
+            let visible = if acp == Some(true) || candidate.meta.archived_at.is_some() {
                 true
             } else {
                 let known = match &session.facts {

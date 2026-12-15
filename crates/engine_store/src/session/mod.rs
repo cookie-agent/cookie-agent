@@ -24,7 +24,9 @@ mod view;
 
 pub use crate::events::state_file::STATE_FILE;
 pub use activity::{ListWindow, RootList};
-pub use archive::{ARCHIVE_INDEX_SUFFIX, ARCHIVE_SUFFIX, ArchiveIndex, ArchivedAt, ArchivedMember};
+pub use archive::{
+    ARCHIVE_INDEX_SUFFIX, ARCHIVE_SUFFIX, ArchiveIndex, ArchivedAt, ArchivedMember, TreeActivity,
+};
 pub use cache::meta_path;
 #[cfg(windows)]
 pub use cache::replace_windows_path_with_retry;
@@ -1068,6 +1070,12 @@ impl SessionStore {
 
     /// Pins or unpins the root sessions `ids`, returning those whose state
     /// changed; the caller announces them ([`Self::announce_live_waiting`]).
+    /// The pinned root sessions.
+    #[must_use]
+    pub fn pinned_ids(&self) -> HashSet<SessionId> {
+        self.pinned.ids().into_iter().collect()
+    }
+
     pub fn set_pinned(&self, ids: &[SessionId], pinned: bool) -> Vec<SessionId> {
         self.pinned.set(ids, pinned, jiff::Timestamp::now())
     }

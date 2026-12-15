@@ -695,6 +695,16 @@ pub trait ServerProtocol: Send + Sync + 'static {
         params: cookie_agent_protocol::SessionDeleteParams,
         context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionDeleteResult, ServerFault>;
+    async fn archive_session(
+        &self,
+        params: cookie_agent_protocol::SessionArchiveParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionArchiveResult, ServerFault>;
+    async fn unarchive_session(
+        &self,
+        params: cookie_agent_protocol::SessionUnarchiveParams,
+        context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionUnarchiveResult, ServerFault>;
     async fn fork_session(
         &self,
         params: SessionForkParams,
@@ -2266,6 +2276,12 @@ async fn dispatch<S: ServerProtocol>(
         "session.revert" => value(server.revert_session(decode(params)?, context).await?),
         cookie_agent_protocol::SESSION_DELETE_METHOD => {
             value(server.delete_session(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::SESSION_ARCHIVE_METHOD => {
+            value(server.archive_session(decode(params)?, context).await?)
+        }
+        cookie_agent_protocol::SESSION_UNARCHIVE_METHOD => {
+            value(server.unarchive_session(decode(params)?, context).await?)
         }
         cookie_agent_protocol::SESSION_COMPACT_CANCEL_METHOD => {
             value(server.cancel_compaction(decode(params)?, context).await?)

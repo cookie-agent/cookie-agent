@@ -258,6 +258,20 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::SessionDeleteResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn archive_session(
+        &self,
+        _: cookie_agent_protocol::SessionArchiveParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionArchiveResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn unarchive_session(
+        &self,
+        _: cookie_agent_protocol::SessionUnarchiveParams,
+        _context: &ServerContext,
+    ) -> Result<cookie_agent_protocol::SessionUnarchiveResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn fork_session(
         &self,
         _: cookie_agent_protocol::SessionForkParams,

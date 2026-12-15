@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "archived": {
+      "description": "Every session archived, the root first; empty when it already was.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "archived"
+  ],
+  "title": "SessionArchiveResult",
+  "type": "object"
+}

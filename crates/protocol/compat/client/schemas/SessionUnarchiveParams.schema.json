@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Brings back the archive that holds a session: the session archived with\neverything below it, which come back with it (client protocol 4.6.0).",
+  "properties": {
+    "session": {
+      "description": "Any archived session, root or subagent.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session"
+  ],
+  "title": "SessionUnarchiveParams",
+  "type": "object"
+}

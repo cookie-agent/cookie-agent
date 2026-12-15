@@ -13,7 +13,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.5.0",
+    "protocol_version": "4.6.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -21,7 +21,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.5.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.6.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -264,8 +264,8 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `agent.resolved` | `path` (a tree path such as `agents/primary.md` or `official_agents/_acp.md`), or `agent` and `preset?` (since 1.103.0) | An agent document after every `inherit` and `{{default_prompt}}`, for reading: `text`, `comments` (the documents' comments are kept; absent when the daemon wrote the merged frontmatter without them), `chain` (the tree paths merged, the asked-for document first), `own_document` (absent for an official document, or an ACP agent that follows its template), `keys` (`{ key, source, first_line, last_line, replaced? }`, a permission action as `permissions.<action>`, lines 1-based), `prompt?` (`{ source, first_line, last_line }`, the inherited prompt), `values` (`{ name, value }`, the model variables named, resolved). An agent `id` with no document of the user's resolves its official document, or the `_acp` template an ACP agent follows ([agent shortcuts](../specs/agent-shortcuts.md) section 4) |
 | `onboarding.run` | Optional `default_model`, `small_model`, and `utility_model`, each a field's fallback list in the entries `onboarding.get` reports (a list of one is written as the entry alone, checked as `config.apply` checks it), `invalid_params` when an entry has not exactly one of `model` and `field` | The configuration `settings` set and the new `status`. Since 1.74.0 also optional `acp_agents` (each `{ id, runtime?, command, env?, description?, model?, effort?, cache_ttl?, tool_search? }`: declared under `[acp.agents.<id>]`, or the runtime's table, replacing one there, with `model` and `effort` written as an `agents/<id>.md` that inherits the `_acp` template unless that document exists), `mcp_servers` (each `{ name, runtime?, server }`, a name already taken at that place refused), and `default_agent`. When the default agent is missing, or ACP agents are added and the `_acp` template is not there, it fetches the official agents first. Refused with `onboarding_incomplete`, naming what is `missing`, when the daemon would not be set up afterwards; nothing is written then |
 | `session.create` | Run selection, optional `permission_mode`, optional `permission_rules` (the initial session overlay, at most 256 rules), optional `runtimes` (`[{ runtime, capability?, workspace? }]`), optional `global` (default `true`), optional `cwd` (the client's directory), optional `project` (since 1.8.0; see [Projects](#projects)), optional `agent_options` (since 1.26.0; see [ACP agents](#acp-agents)) | Session metadata with skipped-event diagnostics, its `attachments`, and its `project`, and the session's `runtimes` |
-| `session.list` | Optional cwd identity, optional `project` (a project ID, or `"none"` for sessions in no project; since 1.8.0), optional `active_since` and `before` timestamps (since 1.57.0; see [Listing recent sessions](#listing-recent-sessions)) | Root session metadata list with skipped-event diagnostics, and since 1.57.0 the `older` cursor |
-| `session.get` | `session` | Session metadata with skipped-event diagnostics, and the session's `runtimes` |
+| `session.list` | Optional cwd identity, optional `project` (a project ID, or `"none"` for sessions in no project; since 1.8.0), optional `active_since` and `before` timestamps (since 1.57.0; see [Listing recent sessions](#listing-recent-sessions)), optional `archived` (default `false`; since 4.6.0, `true` lists the archived roots instead, see [Archived sessions](#archived-sessions)) | Root session metadata list with skipped-event diagnostics, and since 1.57.0 the `older` cursor |
+| `session.get` | `session` | Session metadata with skipped-event diagnostics, and the session's `runtimes`; since 4.6.0, for an archived session, `archived` (`archived_with`, the head of the archive that holds it, and `result`, its final answer) and no `runtimes` |
 | `session.goal.get` | `session` | Required nullable `goal: GoalState` |
 | `session.goal.set` | `session`, objective, optional `selection: RunSelection` | Activated `goal: GoalState` |
 | `session.goal.lifecycle` | `session`, goal ID, expected revision, pause/resume/cancel action, optional `selection` for resume only | Updated `goal: GoalState` |
@@ -348,6 +348,8 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.queue.read` | `session`, `message` (a [queue item](#the-queue)'s `message`) | `outcome` `read` with the message's `title` and whole `content` while it waits, else `gone` (since 3.1.0) |
 | `session.revert` | `session`, positive `through_seq`, `expected_last_seq` | Updated session metadata |
 | `session.delete` | `session` (a root session), positive `expected_last_seq` | `deleted`: every session removed, the root first (see [Delete](#delete)) |
+| `session.archive` | `session` (a root session); since 4.6.0 | `archived`: the sessions packed away, the root first; empty when it was archived already (see [Archived sessions](#archived-sessions)) |
+| `session.unarchive` | `session` (any session of an archive); since 4.6.0 | `unarchived`: the sessions brought back, the archive's head first; empty when it was not archived |
 | `session.fork` | `session`, positive `through_seq`, `client_fork_id` | New session ID |
 | `run.start` | `session`, client run ID, selection, [`content`](#user-content) | Run ID |
 | `session.select_model` | `session`, selection | Whether the session's selection changed |
@@ -1975,6 +1977,32 @@ state lives in `<data_root>/pinned.json` and survives restarts; like
 nor the activity times. Each change sends `session.changed` `upserted`;
 deleting a session forgets its pin. A 1.65 daemon sends no `pinned` and
 answers `session.pin.set` with `-32601`.
+
+### Archived sessions
+
+Since 4.5.0 a session's `SessionMeta` carries `archived_at` while it is
+archived: packed away, with everything it delegated, into one compressed
+file next to where its folder was
+([very large sessions](../specs/large-sessions.md) section 3). Since 4.6.0
+`session.archive` archives a root with its whole tree; a subagent is never
+archived alone by request (`not_a_root_session`), only by the daemon's
+automatic archiving ([Sessions](../engine/sessions.md)). Archiving is refused
+with `session_tree_active`, naming the `active_session_id` and its `state`,
+while a session of the tree runs, waits for approval or input, has queued
+input, or has background work.
+
+An archived root leaves the default `session.list` and shows in
+`session.list` with `archived: true`. An archived subagent stays in
+`session.tree`, marked by `archived_at`. Its events cannot be read:
+`session.get` answers with `archived`, what the session's Archived page
+shows, and requests that read or change its history (`session.resume`,
+`session.fork`, `session.revert`, a run) are refused with `session_archived`. `session.unarchive` unpacks the
+archive that holds the session, sends `session.changed` `upserted` for each
+session it brought back, and records `session_unarchived` as a diagnostic in
+the head's log, which also restarts the clock for automatic archiving. An
+archive packed inside it, a subagent archived before its root, stays
+archived. Deleting an archived root deletes its archive. A 4.5 daemon
+answers `session.archive` and `session.unarchive` with `-32601`.
 
 ### Prompt cache compaction
 

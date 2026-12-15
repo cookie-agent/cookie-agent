@@ -320,7 +320,11 @@ impl Engine {
         recipient: SessionId,
     ) -> Result<&'static str, EngineError> {
         let sender_origin = self.messaging_projection(sender)?.meta.origin.clone();
-        let recipient_origin = self.messaging_projection(recipient)?.meta.origin.clone();
+        // An archived recipient is known from its tree index.
+        let recipient_origin = match self.archived_member(recipient) {
+            Some(member) => member.summary.meta.origin,
+            None => self.messaging_projection(recipient)?.meta.origin.clone(),
+        };
         Ok(relationship_label(
             &sender_origin,
             &recipient_origin,
@@ -344,6 +348,18 @@ impl Engine {
             return Err(messaging_error(MESSAGE_SELF_SEND));
         }
         self.messaging_projection(sender)?;
+        // A message to an archived subagent unarchives it
+        // (`docs/site/specs/large-sessions.md` section 3.4); an archived
+        // root is the user's to bring back.
+        if let Some(member) = self.archived_member(recipient) {
+            return match member.summary.meta.origin {
+                cookie_agent_protocol::SessionOrigin::Delegated { .. } => Ok(()),
+                cookie_agent_protocol::SessionOrigin::Root => Err(EngineError::Messaging(format!(
+                    "session {recipient} is archived, and only a subagent is unarchived by a \
+                     message; the user can unarchive it from its Archived page"
+                ))),
+            };
+        }
         let projection = self.messaging_projection(recipient)?;
         if projection.log.is_acp_subagent() {
             let name = |session: SessionId| {

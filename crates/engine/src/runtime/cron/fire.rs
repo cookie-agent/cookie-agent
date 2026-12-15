@@ -857,6 +857,11 @@ impl Engine {
         fired_at: Timestamp,
         mode: ProducerDeliveryMode,
     ) -> Result<Delivery, String> {
+        // An archived target is not unarchived by a schedule
+        // (`docs/site/specs/large-sessions.md` section 3.4).
+        if self.inner.store.archived_location(session).is_some() {
+            return Err(archived_target_failure(session, "job"));
+        }
         let authority = ProducerAuthority {
             owner: cron_owner(&job.id),
             connection_epoch: None,
@@ -1169,4 +1174,12 @@ impl Engine {
         })
         .await
     }
+}
+
+/// The failure of a fire or delivery whose target session is archived,
+/// with the steps that let the next one through.
+pub(crate) fn archived_target_failure(session: SessionId, what: &str) -> String {
+    format!(
+        "session {session} is archived; unarchive it from its Archived page, or point the {what} at another session"
+    )
 }

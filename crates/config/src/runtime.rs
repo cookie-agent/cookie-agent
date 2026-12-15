@@ -795,6 +795,9 @@ pub struct EngineConfig {
     /// off.
     #[serde(default)]
     pub restart_recovery: RestartRecoveryConfig,
+    /// `[sessions]`: archiving sessions automatically
+    /// (`docs/site/specs/large-sessions.md` section 3.3).
+    pub sessions: SessionsConfig,
     /// `[mcp] idle_stop_after`: how long an MCP server no session wants
     /// stays connected; `None` keeps it.
     #[serde(skip)]
@@ -867,6 +870,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) agents: Option<AgentsConfig>,
     pub(crate) transfer: Option<TransferConfig>,
     pub(crate) restart_recovery: Option<RestartRecoveryConfig>,
+    pub(crate) sessions: Option<SessionsConfig>,
     pub(crate) public: Option<PublicConfig>,
     pub(crate) share: Option<ShareConfig>,
     pub(crate) webhooks: Option<WebhooksConfig>,
@@ -1938,6 +1942,92 @@ pub struct RestartRecoveryConfig {
     pub scan_window: ScanWindow,
 }
 
+/// `[sessions]`: how the daemon keeps sessions
+/// (`docs/site/specs/large-sessions.md` section 3).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SessionsConfig {
+    /// `[sessions.archive]`: archiving sessions automatically.
+    #[serde(default)]
+    pub archive: SessionArchiveConfig,
+}
+
+/// `[sessions.archive]`: when finished sessions are archived on their own
+/// (`docs/site/specs/large-sessions.md` section 3.3). A value of 0 or less
+/// is no limit.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SessionArchiveConfig {
+    /// `false` turns automatic archiving off; the Archive action still works.
+    #[serde(default = "default_true")]
+    pub auto: bool,
+    /// Hours a root's tree is idle before it is archived.
+    #[serde(default = "default_root_idle_hours")]
+    pub root_idle_hours: i64,
+    /// Hours a superseded subagent's subtree is idle before it is archived.
+    #[serde(default = "default_subagent_idle_hours")]
+    pub subagent_idle_hours: i64,
+    /// How many newer subagents of the same parent supersede one.
+    #[serde(default = "default_subagents_newer_sessions")]
+    pub subagents_newer_sessions: i64,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_root_idle_hours() -> i64 {
+    168
+}
+
+const fn default_subagent_idle_hours() -> i64 {
+    24
+}
+
+const fn default_subagents_newer_sessions() -> i64 {
+    10
+}
+
+impl Default for SessionArchiveConfig {
+    fn default() -> Self {
+        Self {
+            auto: default_true(),
+            root_idle_hours: default_root_idle_hours(),
+            subagent_idle_hours: default_subagent_idle_hours(),
+            subagents_newer_sessions: default_subagents_newer_sessions(),
+        }
+    }
+}
+
+impl SessionArchiveConfig {
+    /// How long a root's tree must be idle; zero for no limit.
+    #[must_use]
+    pub fn root_idle(&self) -> Duration {
+        hours(self.root_idle_hours)
+    }
+
+    /// How long a subagent's subtree must be idle; zero for no limit.
+    #[must_use]
+    pub fn subagent_idle(&self) -> Duration {
+        hours(self.subagent_idle_hours)
+    }
+
+    /// How many newer siblings supersede a subagent; `None` when being
+    /// superseded is not required.
+    #[must_use]
+    pub fn newer_subagents(&self) -> Option<u64> {
+        u64::try_from(self.subagents_newer_sessions)
+            .ok()
+            .filter(|count| *count > 0)
+    }
+}
+
+fn hours(value: i64) -> Duration {
+    u64::try_from(value).ok().map_or(Duration::ZERO, |hours| {
+        Duration::from_secs(hours.saturating_mul(3_600))
+    })
+}
+
 /// `[restart_recovery] scan_window`: a duration such as `"1d"`; `"0"` (or
 /// any zero duration) turns the startup scan off.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2854,6 +2944,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     }
     if let Some(value) = layer.restart_recovery {
         runtime.restart_recovery = value;
+    }
+    if let Some(value) = layer.sessions {
+        runtime.sessions = value;
     }
     if let Some(value) = layer.transfer {
         runtime.transfer = value;

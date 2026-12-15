@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "unarchived": {
+      "description": "Every session brought back, the archive's head first; empty when\nthe session was not archived. Archives packed inside it stay\narchived.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "unarchived"
+  ],
+  "title": "SessionUnarchiveResult",
+  "type": "object"
+}

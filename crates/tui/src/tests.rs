@@ -414,6 +414,7 @@ fn build_in_process_server(
             transfer: cookie_agent_config::TransferConfig::default(),
             usage: Default::default(),
             restart_recovery: cookie_agent_config::RestartRecoveryConfig::default(),
+            sessions: cookie_agent_config::SessionsConfig::default(),
             mcp_idle_stop_after: Default::default(),
             public: cookie_agent_config::PublicConfig::default(),
             share: cookie_agent_config::ShareConfig::default(),

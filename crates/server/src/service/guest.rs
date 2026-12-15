@@ -515,6 +515,8 @@ mod tests {
         "agent.replace",
         "agent.resolved",
         "session.delete",
+        "session.archive",
+        "session.unarchive",
         "session.fork",
         "session.select_model",
         "mcp.auth.begin",

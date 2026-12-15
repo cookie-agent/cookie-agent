@@ -68,6 +68,14 @@ impl Engine {
                 if let Err(error) = engine.evict_idle_roots_with(idle_after).await {
                     eprintln!("root session janitor failed: {error}");
                 }
+                // Finished sessions are archived after the trees in memory
+                // were paged out (`docs/site/specs/large-sessions.md`
+                // section 3.3).
+                engine
+                    .archive_idle_sessions(
+                        passes.is_multiple_of(super::archive::ROOT_ARCHIVE_PASSES),
+                    )
+                    .await;
                 // Servers of sessions paged out, or nobody wants any more,
                 // stop after `[mcp] idle_stop_after`.
                 engine.refresh_mcp_wanted();
@@ -276,7 +284,7 @@ impl Engine {
 
     /// Whether the delegation that runs `session` has not finished, or owes
     /// its parent a background report.
-    fn delegation_can_wake(&self, session: SessionId) -> bool {
+    pub(in crate::runtime) fn delegation_can_wake(&self, session: SessionId) -> bool {
         self.inner
             .delegation
             .by_session
@@ -316,7 +324,10 @@ impl Engine {
     }
 
     /// [`Self::session_has_pending_work`], leaving out producer messages.
-    fn session_has_work_going(&self, session: &crate::session::SessionProjection) -> bool {
+    pub(in crate::runtime) fn session_has_work_going(
+        &self,
+        session: &crate::session::SessionProjection,
+    ) -> bool {
         let session_id = session.meta.session_id;
         session.status == SessionStatus::Running
             || session
@@ -454,7 +465,7 @@ impl Engine {
     /// as it paged them out. An evicted session's ACP session ends as a
     /// deleted one's does; its next turn resumes or loads it, or starts a
     /// new one, once this one closed.
-    async fn finish_evicted_acp_sessions(
+    pub(in crate::runtime) async fn finish_evicted_acp_sessions(
         &self,
         closing: Vec<crate::runtime::acp::runner::ClosingAcpSession>,
     ) {
@@ -487,7 +498,7 @@ impl Engine {
     /// whole. What the tree's load handed over (its delegation records and
     /// the registry built from them) goes with the tree's load, so the next
     /// use loads the tree again and hands it over anew.
-    fn forget_evicted_tree(&self, root: SessionId, members: &[SessionId]) {
+    pub(in crate::runtime) fn forget_evicted_tree(&self, root: SessionId, members: &[SessionId]) {
         let members = members.iter().copied().collect::<HashSet<_>>();
         self.inner.store.unload_tree(root, || {
             self.inner.delegation_events.forget_sessions(&members);
@@ -559,7 +570,10 @@ impl Engine {
     }
 
     /// Waits until `session`'s actor has run everything queued before now.
-    async fn drain_actor(&self, session: SessionId) -> Result<(), EngineError> {
+    pub(in crate::runtime) async fn drain_actor(
+        &self,
+        session: SessionId,
+    ) -> Result<(), EngineError> {
         let actor = self
             .inner
             .sessions
@@ -579,7 +593,7 @@ impl Engine {
         Ok(())
     }
 
-    fn clear_evicted_session_caches(&self, session_id: SessionId) {
+    pub(in crate::runtime) fn clear_evicted_session_caches(&self, session_id: SessionId) {
         self.retain_registrations_on_eviction(session_id);
         self.inner
             .compaction

@@ -10,6 +10,10 @@
         "null"
       ]
     },
+    "archived": {
+      "description": "List the archived root sessions instead of the others, by their\nlast activity, with `active_since` and `before` as for the others\n(`docs/site/specs/large-sessions.md` section 3.2, client protocol\n4.6.0). Archived roots are never in the other list.",
+      "type": "boolean"
+    },
     "before": {
       "description": "The `older` cursor of a previous answer: only the root sessions\nlast active before it, reaching back, without `active_since`, to the\nstart of the newest month that holds any (client protocol 1.57.0).",
       "format": "date-time",

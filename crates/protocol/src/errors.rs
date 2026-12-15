@@ -378,6 +378,26 @@ error_codes! {
         hint: Some("Wait for it to finish, or cancel it, then delete the session."),
         description: "`session.delete` on a tree with an active run, a compaction, or a subagent waiting for a slot.",
     }
+    SESSION_ARCHIVED {
+        code: "session_archived",
+        rpc: APPLICATION_ERROR,
+        fields: [required("session_id", "The archived session.")],
+        message: "This session is archived.",
+        hint: Some("Unarchive it from its Archived page, then try again."),
+        description: "A request that reads or changes a session's events named an archived session (client protocol 4.6.0).",
+    }
+    SESSION_TREE_ACTIVE {
+        code: "session_tree_active",
+        rpc: APPLICATION_ERROR,
+        fields: [
+            required("session_id", "The session to archive."),
+            required("active_session_id", "The session of its tree that is active."),
+            required("state", "What it is doing: `running`, `waiting for approval or input`, `queued`, or `background work`."),
+        ],
+        message: "Something in this session is still active, so it cannot be archived.",
+        hint: Some("Wait for it to finish, or stop it, then archive the session."),
+        description: "`session.archive` on a tree with a session running, waiting for approval or input, queued, or with background work (client protocol 4.6.0).",
+    }
     SESSION_CHANGED {
         code: "session_changed",
         rpc: APPLICATION_ERROR,
