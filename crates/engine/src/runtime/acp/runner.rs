@@ -3143,6 +3143,9 @@ impl Engine {
         // of the session (`docs/site/specs/agent-switch-handoff.md`).
         let seed = self.acp_handoff(&active, run_id, &agent.id).await?;
         if active.cancellation.is_cancelled() {
+            // As a stop before the run's loop: a wake's work (the agent's
+            // own subagent's, say) is under way and hears of it only so.
+            self.cancel_live_acp_session(active.session).await;
             self.append_run_cancelled_once(&active, run_id, None)?;
             return Ok(());
         }

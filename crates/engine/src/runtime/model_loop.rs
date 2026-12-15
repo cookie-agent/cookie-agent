@@ -1199,6 +1199,11 @@ impl Engine {
         setup_error: EngineError,
     ) -> EngineError {
         if active.cancellation.is_cancelled() {
+            // A stop during setup reaches an ACP agent as one before the
+            // run's loop does: its own work may be running.
+            if active.policy.acp_agent().is_some() {
+                self.cancel_live_acp_session(active.session).await;
+            }
             return self
                 .append_run_cancelled_once(active, run_id, None)
                 .err()
