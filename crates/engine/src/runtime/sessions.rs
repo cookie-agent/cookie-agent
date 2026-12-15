@@ -693,7 +693,9 @@ impl Engine {
     /// every delegation record under the session's root that the adoption
     /// classified as running without a live run here has been resolved, and the
     /// root's background-delegation capacity reads settled rather than
-    /// transiently over-counted.
+    /// transiently over-counted. It waits only for that classification: a
+    /// recovered subagent that is really running keeps running after the
+    /// resume returns, and a finished one's report is delivered afterwards.
     ///
     /// The wait happens here, after the actor has replied, and never inside the
     /// `Resume` handler: resolving a recovered delegate goes through its parent
@@ -784,7 +786,12 @@ impl Engine {
         forget(&self.inner.compaction.deferred, deleted);
         forget(&self.inner.compaction.context_token_estimators, deleted);
         forget(&self.inner.deferral_views, deleted);
-        forget(&self.inner.delegation.recovery_pending, deleted);
+        self.inner
+            .delegation
+            .recovery_pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|(child, _), root| !deleted.contains(child) && !deleted.contains(root));
         self.inner
             .delegation
             .by_session

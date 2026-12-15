@@ -60,13 +60,18 @@ pub(crate) struct DelegationRuntimeState {
     pub(crate) admission_blocking_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) admission_tasks_closing: AtomicBool,
     pub(crate) recovery_waiters: Mutex<HashSet<(SessionId, RunId, ToolCallId)>>,
-    /// Recovered background monitors claimed but not yet resolved, per root.
+    /// Recovered background monitors claimed but not yet accounted for: the
+    /// root of each, by the child session and invocation it monitors.
     ///
     /// A claim is made under [`Engine::claim_recovered_monitor`] and released
-    /// when the monitor that took it has finished resolving its delegation
-    /// record. [`Engine::await_delegation_recovery`] reads this to decide when
-    /// an adoption's recovery has settled.
-    pub(crate) recovery_pending: Mutex<HashMap<SessionId, usize>>,
+    /// by [`Engine::settle_recovered_monitor`] once its record no longer
+    /// over-counts: the child's run is seen live here, or the record is
+    /// marked finished. [`Engine::await_delegation_recovery`] reads this to
+    /// decide when an adoption's recovery has settled.
+    pub(crate) recovery_pending: Mutex<HashMap<(SessionId, InvocationId), SessionId>>,
+    /// The roots whose delegation records a reconciliation pass still has to
+    /// go through: asked for and not yet taken, or taken by the running pass.
+    pub(crate) recovery_roots: Mutex<RecoveryRoots>,
     /// Woken whenever a recovery claim is released or a reconciliation pass
     /// ends, so a settling waiter need not poll on its own.
     pub(crate) recovery_settled: tokio::sync::Notify,
@@ -119,6 +124,19 @@ pub(super) fn changes_subagent_waits(event: &Event) -> bool {
     )
 }
 
+/// The roots delegation reconciliation works through (see
+/// [`DelegationRuntimeState::recovery_roots`]).
+#[derive(Default)]
+pub(crate) struct RecoveryRoots {
+    /// Asked for by an adoption, for the next pass.
+    pub(crate) requested: HashSet<SessionId>,
+    /// Taken by the pass that is running.
+    pub(crate) running: HashSet<SessionId>,
+    /// Taken by a pass that failed: the next pass goes through them again,
+    /// but nothing waits on them meanwhile.
+    pub(crate) deferred: HashSet<SessionId>,
+}
+
 impl Default for DelegationRuntimeState {
     fn default() -> Self {
         Self {
@@ -137,6 +155,7 @@ impl Default for DelegationRuntimeState {
             recovery_waiters: Mutex::new(HashSet::new()),
             cron_runs: Mutex::new(HashMap::new()),
             recovery_pending: Mutex::new(HashMap::new()),
+            recovery_roots: Mutex::new(RecoveryRoots::default()),
             recovery_settled: tokio::sync::Notify::new(),
             subagent_changes: Mutex::new(HashMap::new()),
         }
@@ -1343,6 +1362,13 @@ impl Engine {
             };
             match status {
                 SessionStatus::Running | SessionStatus::Idle => {
+                    // Classified: a recovered child that runs here holds its
+                    // slot rightly, however long it runs, and one whose run is
+                    // neither live nor terminal after the recovery's attempt
+                    // to close it waits on its owner, which no resume can
+                    // hurry. Only a run that died (handled below) still
+                    // changes the root's count.
+                    self.settle_recovered_monitor(handle.child_session_id, handle.invocation_id);
                     let active = handle.child_run_id.and_then(|run| {
                         self.inner
                             .sessions
@@ -2289,6 +2315,9 @@ impl Engine {
                 (false, None)
             }
         };
+        // The record holds no slot any more; delivering the report below may
+        // wait on the parent for long, which no resume has to.
+        self.settle_recovered_monitor(child_session_id, invocation_id);
         let mut already_accepted = parent
             .log
             .state()
@@ -3090,7 +3119,7 @@ impl Engine {
                 .clone()
                 .or_else(|| tokio::runtime::Handle::try_current().ok())
         {
-            self.schedule_delegation_reconciliation(&runtime, stale_producers)?;
+            self.schedule_delegation_reconciliation(&runtime, root, stale_producers)?;
         }
         Ok(())
     }
@@ -3098,6 +3127,7 @@ impl Engine {
     fn schedule_delegation_reconciliation(
         &self,
         runtime: &tokio::runtime::Handle,
+        root: SessionId,
         stale_producers: Vec<(SessionId, InvocationId, ProducerId)>,
     ) -> Result<(), EngineError> {
         self.inner
@@ -3106,6 +3136,7 @@ impl Engine {
             .lock()
             .map_err(|_| EngineError::ActorStopped)?
             .extend(stale_producers);
+        self.recovery_roots().requested.insert(root);
         self.inner
             .delegation
             .reconciliation_requested
@@ -3128,10 +3159,21 @@ impl Engine {
                 .delegation
                 .reconciliation_running
                 .store(false, Ordering::Release);
+            // Nothing will go through the roots asked for, so nobody waits on
+            // them.
+            self.recovery_roots().requested.clear();
             self.inner.delegation.recovery_settled.notify_waiters();
             return Err(EngineError::ActorStopped);
         }
         Ok(())
+    }
+
+    fn recovery_roots(&self) -> std::sync::MutexGuard<'_, RecoveryRoots> {
+        self.inner
+            .delegation
+            .recovery_roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     async fn run_delegation_reconciliation(&self) {
@@ -3148,9 +3190,27 @@ impl Engine {
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()),
             );
-            if let Err(error) = self.reconcile_delegation_producers(stale_producers).await {
+            // Move the asked-for roots to `running` in one step, so a settling
+            // waiter never sees a root in neither set while its pass is due.
+            let roots = {
+                let mut roots = self.recovery_roots();
+                let requested = std::mem::take(&mut roots.requested);
+                roots.running = requested;
+                let mut all = roots.running.clone();
+                all.extend(roots.deferred.drain());
+                all
+            };
+            if let Err(error) = self
+                .reconcile_delegation_producers(stale_producers, &roots)
+                .await
+            {
                 eprintln!("delegation producer recovery deferred: {error}");
+                self.recovery_roots().deferred.extend(roots);
             }
+            // This pass has gone through its roots; their resumes need not
+            // wait for any later pass, only for the claims it made.
+            self.recovery_roots().running.clear();
+            self.inner.delegation.recovery_settled.notify_waiters();
             if self
                 .inner
                 .delegation
@@ -3185,9 +3245,14 @@ impl Engine {
 
     /// Recreates volatile delegation registrations before recovered work is
     /// monitored or dequeued.
+    ///
+    /// Only records under `roots`, the trees whose adoption asked for this
+    /// pass, are gone through: every other tree's records were by the pass
+    /// its own adoption asked for.
     async fn reconcile_delegation_producers(
         &self,
         stale_producers: Vec<(SessionId, InvocationId, ProducerId)>,
+        roots: &HashSet<SessionId>,
     ) -> Result<(), EngineError> {
         for (parent_session_id, invocation_id, producer_id) in stale_producers {
             if !self.inner.store.is_owned(parent_session_id) {
@@ -3217,6 +3282,7 @@ impl Engine {
 
         for (child_session_id, record) in &records {
             if !record.background
+                || !roots.contains(&record.root_session_id)
                 || record.notification_sent
                 || record.producer_id.is_some()
                 || !self.inner.store.is_owned(record.parent_session_id)
@@ -3255,7 +3321,10 @@ impl Engine {
         let mut queued_roots = Vec::new();
         let mut finished = Vec::new();
         for (child_session_id, record) in records {
-            if !record.background || !self.inner.store.is_owned(record.parent_session_id) {
+            if !record.background
+                || !roots.contains(&record.root_session_id)
+                || !self.inner.store.is_owned(record.parent_session_id)
+            {
                 continue;
             }
             match record.state {
@@ -3388,9 +3457,12 @@ impl Engine {
 
     /// Claims the one recovered monitor for `child_session_id`.
     ///
-    /// The returned ticket keeps the record's root marked as still settling
-    /// until it is dropped, which is what lets [`Engine::resume`] return only
-    /// after the recovery its adoption scheduled has run to a conclusion.
+    /// The claim keeps the record's root marked as still settling until the
+    /// record is accounted for ([`Engine::settle_recovered_monitor`]) or the
+    /// returned ticket is dropped, which is what lets [`Engine::resume`]
+    /// return only once the root's capacity reads true: not over-counted by
+    /// a record whose run died with the previous process, and not waiting
+    /// for a recovered subagent that is really running to finish.
     fn claim_recovered_monitor(
         &self,
         child_session_id: SessionId,
@@ -3419,51 +3491,52 @@ impl Engine {
         record.monitor_started = true;
         let root_session_id = record.root_session_id;
         drop(records);
-        *self
+        self.inner
+            .delegation
+            .recovery_pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert((child_session_id, invocation_id), root_session_id);
+        Ok(Some(RecoveryMonitorTicket {
+            engine: self.clone(),
+            child_session_id,
+            invocation_id,
+        }))
+    }
+
+    /// Releases the recovery claim on `child_session_id`'s record, if one is
+    /// still held: its record no longer over-counts the root's capacity.
+    ///
+    /// Called when the monitor sees the child's run live in this process (it
+    /// rightly holds a slot, however long it runs) and when the record is
+    /// marked finished (delivering the report may wait much longer, for
+    /// example on a root a restart holds). Cheap and idempotent.
+    pub(super) fn settle_recovered_monitor(
+        &self,
+        child_session_id: SessionId,
+        invocation_id: InvocationId,
+    ) {
+        let released = self
             .inner
             .delegation
             .recovery_pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .entry(root_session_id)
-            .or_insert(0) += 1;
-        Ok(Some(RecoveryMonitorTicket {
-            engine: self.clone(),
-            root_session_id,
-        }))
-    }
-
-    fn release_recovery_claim(&self, root_session_id: SessionId) {
-        {
-            let mut pending = self
-                .inner
-                .delegation
-                .recovery_pending
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(count) = pending.get_mut(&root_session_id) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    pending.remove(&root_session_id);
-                }
-            }
+            .remove(&(child_session_id, invocation_id))
+            .is_some();
+        if released {
+            self.inner.delegation.recovery_settled.notify_waiters();
         }
-        self.inner.delegation.recovery_settled.notify_waiters();
     }
 
     fn delegation_recovery_settled(&self, root_session_id: SessionId) -> bool {
-        if self
-            .inner
-            .delegation
-            .reconciliation_running
-            .load(Ordering::Acquire)
-            || self
-                .inner
-                .delegation
-                .reconciliation_requested
-                .load(Ordering::Acquire)
         {
-            return false;
+            let roots = self.recovery_roots();
+            if roots.requested.contains(&root_session_id)
+                || roots.running.contains(&root_session_id)
+            {
+                return false;
+            }
         }
         !self
             .inner
@@ -3471,7 +3544,8 @@ impl Engine {
             .recovery_pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains_key(&root_session_id)
+            .values()
+            .any(|root| *root == root_session_id)
     }
 
     /// Waits until the delegation recovery scheduled for `root_session_id` has
@@ -3513,20 +3587,23 @@ impl Engine {
     }
 }
 
-/// Keeps a root marked as "recovery still settling" for the lifetime of one
-/// recovered background monitor.
+/// Keeps a root marked as "recovery still settling" until one recovered
+/// background monitor's record is accounted for.
 ///
-/// Dropping it is the single release point: the monitor task owns the ticket
-/// for as long as it is resolving its record, and every early-return path in
-/// the reconciliation drops it on the spot.
+/// [`Engine::settle_recovered_monitor`] releases the claim as soon as the
+/// record no longer over-counts; dropping the ticket releases it at the
+/// latest: the monitor task owns the ticket for as long as it runs, and
+/// every early-return path in the reconciliation drops it on the spot.
 pub(super) struct RecoveryMonitorTicket {
     engine: Engine,
-    root_session_id: SessionId,
+    child_session_id: SessionId,
+    invocation_id: InvocationId,
 }
 
 impl Drop for RecoveryMonitorTicket {
     fn drop(&mut self) {
-        self.engine.release_recovery_claim(self.root_session_id);
+        self.engine
+            .settle_recovered_monitor(self.child_session_id, self.invocation_id);
     }
 }
 

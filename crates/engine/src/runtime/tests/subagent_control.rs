@@ -528,6 +528,110 @@ async fn resume_settles_recovered_background_delegations_before_returning() {
 }
 
 #[tokio::test]
+async fn recovery_settles_without_waiting_for_a_recovered_subagent_that_runs_on() {
+    let (endpoint, reached, release, server) = scripted_running_steer_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("running recovery parent");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent.session_id,
+                client_run_id: ClientRunId::new("recovery-runs-on").expect("run ID"),
+                selection,
+                content: "start a background child".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("accepted running recovery parent run");
+    with_watchdog("reached fixture completion", reached)
+        .await
+        .expect("child request reached server");
+    let child_session_id = await_child(
+        &fixture.engine,
+        parent.session_id,
+        "running recovery child",
+        |child| child.status == SessionStatus::Running,
+    )
+    .await
+    .session_id;
+    await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "running recovery parent run completion",
+        |session| {
+            session
+                .runs
+                .values()
+                .all(|run| run.status == SessionStatus::Completed)
+        },
+    )
+    .await;
+
+    // Recovery finds the child's record running and unmonitored, as an
+    // adoption after a restart does, but its run is live here: the server
+    // holds the child's model request for as long as the test lasts.
+    fixture
+        .engine
+        .inner
+        .delegation
+        .by_session
+        .lock()
+        .expect("delegation registry")
+        .get_mut(&child_session_id)
+        .expect("child record")
+        .monitor_started = false;
+    fixture
+        .engine
+        .rebuild_delegation_registry_for_test(parent.session_id)
+        .expect("schedule recovery");
+    let started = std::time::Instant::now();
+    assert!(
+        fixture
+            .engine
+            .await_delegation_recovery(parent.session_id, std::time::Duration::from_secs(5))
+            .await,
+        "recovery settles while the recovered child still runs"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "settling took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        fixture
+            .engine
+            .running_background_delegations_for_test(parent.session_id),
+        1,
+        "the running child keeps its slot"
+    );
+    assert_eq!(
+        fixture
+            .engine
+            .inner
+            .store
+            .get(child_session_id)
+            .expect("child projection")
+            .status,
+        SessionStatus::Running
+    );
+    fixture.engine.shutdown().await;
+    drop(release);
+    server.abort();
+}
+
+#[tokio::test]
 async fn the_user_moves_a_foreground_delegation_to_the_background() {
     let (endpoint, responses, server) = scripted_channel_server(3).await;
     responses
