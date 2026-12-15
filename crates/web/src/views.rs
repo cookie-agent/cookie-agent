@@ -3070,7 +3070,10 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         // Each tick draws again; the time is read as the rows draw.
         now.track();
         let now = crate::clock::now();
-        let compaction_waits = compaction_waits(workspace, now);
+        // Read untracked, as the rows read the store: tracking `revision`
+        // here would draw every row again on each store change rather than
+        // once a frame.
+        let compaction_waits = untrack(|| compaction_waits(workspace, now));
         let draft_agent = workspace
             .draft
             .with(|draft| draft.as_ref().map(|draft| draft.agent.clone()));
