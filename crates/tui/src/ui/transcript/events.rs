@@ -396,11 +396,14 @@ pub(super) fn event_row_layout(
     }
 }
 
-/// A compaction in progress: an animated header and, when expanded, the
-/// tail of the summary streamed so far or the native call being made.
+/// A compaction in progress, `elapsed` since it started: a spinning
+/// header with its time and what waits behind it, where the finished
+/// compaction's row will stand, and, when expanded, the tail of the summary
+/// streamed so far or the native call being made.
 pub(super) fn compacting_layout(
     seq: u64,
     source: &crate::state::CompactingSource,
+    elapsed: std::time::Duration,
     context: &TranscriptRenderContext<'_>,
 ) -> ItemLayout {
     let block_id = BlockId::Compacting(seq);
@@ -408,11 +411,14 @@ pub(super) fn compacting_layout(
         .expanded
         .is_some_and(|blocks| blocks.contains(&block_id));
     let chevron = if is_expanded { '▾' } else { '▸' };
-    let dots = ".".repeat(usize::from(context.clock_bucket));
-    let mut body = vec![Line::styled(
-        format!("🧹 {chevron} compacting context{dots}"),
-        context.theme.internal(),
-    )];
+    let spinner = ['◐', '◓', '◑', '◒'][usize::from(context.clock_bucket % 4)];
+    let header =
+        cookie_agent_client_state::rows::compacting_header(elapsed, context.compaction_waits);
+    let mut body = vec![Line::from(vec![
+        Span::styled(format!("🧹 {chevron} "), context.theme.internal()),
+        Span::styled(format!("{spinner} "), context.theme.accent()),
+        Span::styled(header, context.theme.internal()),
+    ])];
     let text = match source {
         crate::state::CompactingSource::Summary { text, .. } => text,
         crate::state::CompactingSource::Agent { .. } => {

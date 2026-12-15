@@ -66,6 +66,10 @@ async fn render_preview() {
     }
     app.selected = Some(session);
     app.tree_root = Some(session);
+    // `PREVIEW_NOW` (RFC 3339) is the time live rows count to.
+    if let Ok(now) = std::env::var("PREVIEW_NOW") {
+        app.fixed_now = Some(now.parse().unwrap());
+    }
     // `PREVIEW_PAGE_URL` gives the web page files' lines link into.
     app.page_url = std::env::var("PREVIEW_PAGE_URL").ok();
     let state = &app.store.sessions[&session];

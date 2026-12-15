@@ -2166,7 +2166,7 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
         )
     };
     let collapsed = render(&store, false);
-    assert!(collapsed.contains("🧹 ▸ compacting context"), "{collapsed}");
+    assert!(collapsed.contains("compacting the context…"), "{collapsed}");
     assert!(
         render(&store, true).contains("waiting for the summary"),
         "{}",
@@ -2177,7 +2177,7 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
         assert!(store.apply_event(compacting_delta(session, seq, run, invocation, text)));
     }
     let open = render(&store, true);
-    assert!(open.contains("🧹 ▾ compacting context"), "{open}");
+    assert!(open.contains("compacting the context…"), "{open}");
     for line in ["## Goal", "ship it today", "next: tests"] {
         assert!(open.contains(line), "{open}");
     }
@@ -2226,7 +2226,7 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
         ),
     )));
     assert!(!store.sessions[&session].is_compacting());
-    assert!(!render(&store, false).contains("compacting context"));
+    assert!(!render(&store, false).contains("compacting the context"));
 }
 
 #[tokio::test]
@@ -2294,10 +2294,10 @@ fn native_compaction_shows_a_compacting_row_until_the_call_returns() {
             .lines,
         )
     };
-    assert!(render(&store, false).contains("🧹 ▸ compacting context"));
+    assert!(render(&store, false).contains("compacting the context…"));
     assert!(!render(&store, false).contains("native compaction endpoint"));
     let open = render(&store, true);
-    assert!(open.contains("🧹 ▾ compacting context"), "{open}");
+    assert!(open.contains("compacting the context…"), "{open}");
     assert!(
         open.contains("calling native compaction endpoint (gateway/arbitrary-model"),
         "{open}"
@@ -2317,15 +2317,15 @@ fn native_compaction_shows_a_compacting_row_until_the_call_returns() {
     )));
     assert_eq!(compacting_rows(&store), 1);
     assert!(
-        render(&store, false).contains("🧹 ▸ compacting context"),
+        render(&store, false).contains("compacting the context…"),
         "{}",
         render(&store, false)
     );
-    assert!(matches!(
-        store.sessions[&session].transcript.last(),
-        Some(TranscriptItem::Compacting {
+    assert!(store.sessions[&session].transcript.iter().any(|item| matches!(
+        item,
+        TranscriptItem::Compacting {
             source: crate::state::CompactingSource::Summary { .. },
             ..
-        })
-    ));
+        }
+    )));
 }

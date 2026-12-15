@@ -530,7 +530,14 @@ pub(super) fn transcript_item_layout(
                 context.theme,
             )
         }
-        TranscriptItem::Compacting { seq, source, .. } => compacting_layout(*seq, source, context),
+        TranscriptItem::Compacting {
+            id, seq, source, ..
+        } => compacting_layout(
+            *seq,
+            source,
+            state.compacting_for(*id, context.now),
+            context,
+        ),
         TranscriptItem::Compaction { seq, commit, .. } => compaction_layout(*seq, commit, context),
         TranscriptItem::AgentCompaction { seq, summary, .. } => {
             agent_compaction_layout(*seq, summary.as_deref(), context)

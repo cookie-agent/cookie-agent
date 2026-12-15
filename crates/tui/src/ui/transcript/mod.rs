@@ -1220,6 +1220,9 @@ struct TranscriptRenderContext<'a> {
     work_rows: &'a WorkRows<'a>,
     /// Animation bucket (0–3) driving the streaming "thinking…" ellipsis.
     clock_bucket: u8,
+    /// How many of the user's messages wait behind a compaction in
+    /// progress, which its row says.
+    compaction_waits: usize,
     model_names: &'a ModelDisplayNames,
     /// The machines' labels of this session's calls.
     machines: &'a cookie_agent_client_state::call_machines::MachineLabels,
@@ -1234,6 +1237,16 @@ struct TranscriptRenderContext<'a> {
     deferred_highlights: &'a mut Vec<DeferredRows>,
     /// Where a figure's link points.
     figure_links: FigureLinks<'a>,
+}
+
+/// How many of the user's messages wait behind `state`'s compaction: those
+/// queued for its next run and those steered into its run.
+fn compaction_waits(state: &SessionState) -> usize {
+    if state.is_compacting() {
+        state.queued_inputs.entries().len() + state.pending_inputs.len()
+    } else {
+        0
+    }
 }
 
 /// What a figure's link into the web page is made of: the page's address,
@@ -1592,6 +1605,7 @@ pub(super) fn ensure_cached_transcript_layout_in(
                 folds: &folds,
                 work_rows: &work_rows,
                 clock_bucket,
+                compaction_waits: compaction_waits(state),
                 model_names,
                 machines: &machines,
                 assistant_part_cache: &mut cache.assistant_parts,
@@ -3505,6 +3519,7 @@ pub(super) fn transcript_layout_viewed(
                 folds: &folds,
                 work_rows: &work_rows,
                 clock_bucket,
+                compaction_waits: compaction_waits(state),
                 model_names: &model_names,
                 machines: &no_machines,
                 assistant_part_cache: &mut assistant_parts,
