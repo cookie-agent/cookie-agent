@@ -628,6 +628,98 @@ async fn adopting_the_root_interrupts_nested_subagents_without_opening_them() {
     fixture.engine.shutdown().await;
 }
 
+/// A subagent a restart cut off waits for its parent (D7; the user,
+/// 2026-12-15): a background call's result and a sibling's mail start no
+/// run, and its parent's message starts one run that takes all three.
+#[tokio::test]
+async fn a_subagent_the_restart_cut_off_waits_for_its_parent() {
+    let (endpoint, _captured) = retry_model_server(vec![RetryModelResponse::Success]).await;
+    let (mut fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let root = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let child = super::messaging::tree_session(&fixture.engine, root, root, 1);
+    let sibling = super::messaging::tree_session(&fixture.engine, root, root, 1);
+    crash_mid_run(&fixture.engine, root, &selection, false);
+    crash_mid_run(&fixture.engine, child, &selection, false);
+    restart(&mut fixture).await;
+    let engine = &fixture.engine;
+    engine.resume(root).await.expect("adopted");
+    assert_subagent_restart(engine, child, RestartHow::Crash);
+
+    let background = ProducerAuthority {
+        owner: ProducerOwner::Tool {
+            tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+        },
+        connection_epoch: None,
+    };
+    send(
+        engine,
+        child,
+        background,
+        "background",
+        "a background result",
+    )
+    .await
+    .expect("the result waits");
+    let mail = |sender: SessionId, key: &str| {
+        let engine = engine.clone();
+        let key = key.to_owned();
+        async move {
+            let authority = ProducerAuthority {
+                owner: ProducerOwner::Agent { session_id: sender },
+                connection_epoch: None,
+            };
+            let producer = engine
+                .register_producer(child, authority.clone())
+                .await
+                .unwrap();
+            // On the recipient's actor, as `send_message` delivers it, so the
+            // command's end wakes the recipient if anything may.
+            engine
+                .on_actor(child, move |engine| {
+                    engine.accept_agent_message_direct_for_test(
+                        child,
+                        &authority,
+                        producer,
+                        ProducerDeliveryMode::Queue,
+                        ProducerIdempotencyKey::new(key).unwrap(),
+                        SafeDisplayText::new("mail").unwrap(),
+                        sender,
+                        "test",
+                        "a note".into(),
+                        0,
+                    )
+                })
+                .await
+                .expect("the mail is taken")
+        }
+    };
+    mail(sibling, "sibling").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        outcomes(engine, child),
+        ["interrupted"],
+        "it woke on its own"
+    );
+    assert!(!engine.producer_wake_in_flight(child));
+
+    mail(root, "parent").await;
+    await_projection(engine, child, "the parent's run", |projection| {
+        projection.runs.len() == 2 && projection.status != SessionStatus::Running
+    })
+    .await;
+    assert_eq!(outcomes(engine, child), ["interrupted", "completed"]);
+    let run = latest_run(engine, child);
+    assert_eq!(
+        run_inputs(engine, child, run),
+        ["message", "message", "message"]
+    );
+    fixture.engine.shutdown().await;
+}
+
 #[tokio::test]
 async fn root_adoption_does_not_write_a_render_only_descendant() {
     let (fixture, selection) = custom_fixture();

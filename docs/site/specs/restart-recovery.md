@@ -108,6 +108,10 @@ intermediate parent’s next turn rather than starting one by itself. The
 parent decides whether to wake its child, with
 `send_message` or a `delegate_subagent` resume, and that message tells it
 what happened.
+Until then nothing else starts it (the user, 2026-12-15): a background
+call's result, a report from its own subagents, or a sibling's mail waits
+in its queue and goes with the run its parent's message (or the user's
+input) starts.
 
 A failure of the resumed run counts toward `[model_retry]
 standard_retries`, as it does today. `interrupted` runs stay skipped in the
@@ -425,7 +429,10 @@ Where the implementation differs from the text above, this section wins.
   same for the composer rows, so clients neither void nor restore them.
   While the queue is carried, it does not drain on its own.
 - **A subagent's carried input** is not held, as D7 says, and starts no run
-  on its own: it goes with the run its parent wakes it to.
+  on its own: it goes with the run its parent wakes it to. So does every
+  producer message on a subagent whose latest run the restart cut off: only
+  its parent's mail wakes it (fixed 2026-12-15, after a background result
+  pending at the restart woke a worker, which then woke its sibling).
 - **The run streak.** A restart's hold and the resume that clears it keep
   the failure count from before them, and the ended run counts neither way,
   so a failure of the resumed run counts on from there. Any submitted user

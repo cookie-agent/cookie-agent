@@ -368,7 +368,7 @@ impl Engine {
         self.drop_failed_acp_wakes_direct(session)?;
         let state = self.inner.store.log(session)?.state();
         if state.runless_pending_inputs().is_empty()
-            && self.only_deferred_restart_reports(session, &state.producers())
+            && self.waits_after_restart(session, &state.producers())?
         {
             return Ok(());
         }
@@ -601,6 +601,40 @@ impl Engine {
             .then_some(own.id)
     }
 
+    /// Whether what `session` has pending waits after a daemon restart
+    /// rather than starting a run: a subagent's reports of children the
+    /// restart cut off, or anything at all on a subagent whose own run the
+    /// restart cut off. Such a subagent waits for its parent to decide
+    /// (`docs/site/specs/restart-recovery.md`, D7): only its parent's
+    /// message wakes it (the user's input starts its run directly), and
+    /// what was pending goes with that run (the user, 2026-12-15).
+    fn waits_after_restart(
+        &self,
+        session: SessionId,
+        projection: &GoalProducerProjection,
+    ) -> Result<bool, EngineError> {
+        if self.only_deferred_restart_reports(session, projection) {
+            return Ok(true);
+        }
+        let Some(parent) = self.inner.store.parent_of(session) else {
+            return Ok(false);
+        };
+        let mut unread = projection
+            .messages
+            .iter()
+            .filter(|message| pending(message));
+        let Some(first) = unread.next() else {
+            return Ok(false);
+        };
+        let from_parent = |message: &crate::goal_projection::ProducerMessageRecord| {
+            message.producer_owner == ProducerOwner::Agent { session_id: parent }
+        };
+        if from_parent(first) || unread.any(from_parent) {
+            return Ok(false);
+        }
+        Ok(self.restart_hold_owed(session)?.is_some())
+    }
+
     fn only_deferred_restart_reports(
         &self,
         session: SessionId,
@@ -624,7 +658,7 @@ impl Engine {
         let state = projection.log.state();
         if projection.status == SessionStatus::Running
             || (state.runless_pending_inputs().is_empty()
-                && self.only_deferred_restart_reports(session, &state.producers()))
+                && self.waits_after_restart(session, &state.producers())?)
             || self
                 .inner
                 .sessions
