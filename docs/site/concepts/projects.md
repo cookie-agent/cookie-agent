@@ -38,7 +38,7 @@ agent or by you: projects are created from a client, never by writing memory.
 ## In the clients
 
 The web client groups its sessions sidebar by project
-([web guide](../clients/web.md#sessions-and-chat)), the TUI shows the
+([web guide](../clients/web.md#projects)), the TUI shows the
 session's project in its bottom bar and `/project` moves it
 ([TUI guide](../clients/tui.md#projects)), and the CLI has `cookie project`
 and `cookie --project <name>`.

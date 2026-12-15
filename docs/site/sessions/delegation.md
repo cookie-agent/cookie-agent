@@ -11,7 +11,7 @@ and commands to its subagents.
 ## A session with only `global`
 
 The web client's **New session** starts with only `global` attached (see
-[Web](../clients/web.md#sessions-and-chat)); the TUI's plain `cookie`
+[Web](../clients/web.md#new-session)); the TUI's plain `cookie`
 attaches `global` and `local` at the current directory, and its `/runtime`
 panel can detach `local` before the first message. Such a session:
 
