@@ -398,7 +398,7 @@ asking; other MCP tools ask.
   you: Customize writes a document that inherits the official one, with
   the inherited keys as comments, and opens it; Turn off writes `enabled:
   false`; Reset deletes your document; Replace copies the official one
-  whole. See [the agents panel](../clients/tui.md#the-agents-panel).
+  whole. See [agent documents](../clients/tui.md#agent-documents).
 - **`cookie agents list`** shows each agent with where it comes from
   (`user`, `official <version>`), `cookie agents update` refreshes now, and
   `cookie agents check <dir>` checks documents before they are published.

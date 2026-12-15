@@ -26,7 +26,7 @@ Claude Code, Codex, or Antigravity CLI in one step: it fills in the command
 from the daemon's presets, declares the agent on every machine or on the
 daemon's machine only, and can start it once to check it works. The sections below
 are what it writes, for setting agents up by hand or changing them later;
-the [agents panel](../clients/tui.md#the-agents-panel) (`/agents` in the
+the [agent documents panel](../clients/tui.md#agent-documents) (`/agents` in the
 TUI, the Agents view on the web) customizes, turns off, and resets them.
 
 ## Before you start
