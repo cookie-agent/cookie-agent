@@ -563,8 +563,7 @@ older one, and nothing loads it again; the model loads it again when it needs
 it, and gets its current version. Loading it again with a body already loaded
 since the latest compaction is only noted. A refresh that is not a checkpoint moves
 skills loaded before it after the memory turn, as the conversation stays
-whole; a checkpoint written before client protocol 1.90.0 (without
-`context_fresh`) keeps every skill loaded before it there.
+whole; an older checkpoint (without `context_fresh`) keeps every skill loaded before it there.
 
 ## Cache breakpoints
 

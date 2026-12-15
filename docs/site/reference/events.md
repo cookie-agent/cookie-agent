@@ -16,7 +16,7 @@ cannot be made additively bumps the history format.
 
 | Member | Meaning |
 |---|---|
-| `engine_version` | The writing engine's binary semver, on `session_created` and `run_started` only (every record since 2026-12-14; older logs have it on every line): diagnostic metadata, not a compatibility gate |
+| `engine_version` | The writing engine's binary semver, on `session_created` and `run_started` only (older logs have it on every record): diagnostic metadata, not a compatibility gate |
 | `origin` | Who authored this record (below) |
 | `session_id` | The session; in a history format 8 log only on the first line, since the file names its session |
 | `run_id` | Required and nullable: the run a run-scoped event belongs to, `null` for a runless one |
@@ -268,22 +268,22 @@ never stored.
 | `session_created` | state | runless | The session's creation: origin, handle, workspace, selection, agent, revisions, `history_format` |
 | `session_permission_overlay_set` | state | runless | The session's permission overlay |
 | `session_permission_suggestions_set` | state | runless | The session’s suggestion presets; no active rules change |
-| `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole (since client protocol 1.82.0) |
+| `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole |
 | `runtime_attached`, `runtime_detached` | state | runless | The session's [runtime attachments](#runtime-attachments) |
 | `skill_loaded` | state | either | A loaded skill body |
 | `skill_invocation_noted` | audit | either | A repeat of an identical skill load |
 | `session_title_committed` | state | either | A title change |
 | `session_project_set` | state | runless | The root session's [project](#projects) |
 | `permission_mode_set` | state | runless | The root session tree's [permission mode](../concepts/permissions.md#modes-and-approvals), restored when the tree loads |
-| `acp_session_started` | state | either | The ACP session the session's [ACP agent](../specs/acp-agents.md) talks in: new, resumed, or loaded; `seeded_by_checkpoint` (client protocol 1.117.0) names the checkpoint whose summary a new session's first prompt carried, when another agent's turns came before it ([switching agents](../extend/acp-agents.md#switching-agents)) |
-| `acp_session_updated` | state | either | What the ACP agent reported of its session: its commands, options, or plan; a notice; input steered into its turn; the starting options the session was created with; the context use a run ended with; or, in a log a build before client protocol 1.60.0 wrote, a tool call's new presentation and every change of its context use |
+| `acp_session_started` | state | either | The ACP session the session's [ACP agent](../specs/acp-agents.md) talks in: new, resumed, or loaded; `seeded_by_checkpoint` names the checkpoint whose summary a new session's first prompt carried, when another agent's turns came before it ([switching agents](../extend/acp-agents.md#switching-agents)) |
+| `acp_session_updated` | state | either | What the ACP agent reported of its session: its commands, options, or plan; a notice; input steered into its turn; the starting options the session was created with; the context use a run ended with; or, in an older log, a tool call's new presentation and every change of its context use |
 | `elicitation_requested` | state | run | An agent of the run asks the user a question, a form or a URL (see [Questions](protocol.md#questions)) |
 | `elicitation_resolved` | state | run | How the question was answered: accept, decline, or cancel, by whom, and an accepted form's values |
 | `delegated_attachments_added` | state | runless | The attachments a root's subagent brought that the root did not record yet ([delegated attachments](#delegated-attachments)) |
 | `agent_md_loaded` | state | run | The root `AGENTS.md` context of the daemon user, a project, or one workspace |
 | `scoped_agent_md_loaded` | state | run | Directory instructions or a reference to an already-visible body, after a native tool round |
 | `memory_loaded` | state | run | The [memory snapshot](#memory-snapshots) the model sees from this run on |
-| `memory_changed` | audit | run | A model's memory tool saved, edited, or deleted a memory. Only daemons before 2026-10-24 record it: the memory tool's own row now shows the change, and a client folds this event into the call it follows (a line of its own only when it follows none). Queued for removal at the next major |
+| `memory_changed` | audit | run | A model's memory tool saved, edited, or deleted a memory. Only older logs have it: the memory tool's own row now shows the change, and a client folds this event into the call it follows (a line of its own only when it follows none) |
 | `diagnostic` | audit | either | A notice about the engine, a plugin, or a runtime |
 | `record_omitted` | audit | either | A record its writer deliberately did not carry over |
 | `goal_activated`, `goal_checklist_revised`, `goal_lifecycle_changed` | state | runless or run | The session goal |
@@ -308,7 +308,7 @@ never stored.
 | `reviewer_turn_recorded` | state | runless | A turn of the [approval reviewer's own log](#approvals), which only that log holds |
 | `model_turn_committed`, `model_usage_recorded` | state | run | A committed turn and its usage |
 | `native_replay_cut` | state | run | Reasoning at or before `through_seq` is no longer replayed, because the request before it changed since it was made; see [Stale reasoning](#stale-reasoning) |
-| `automatic_runs_held`, `automatic_runs_resumed` | state | runless | A [held session](../specs/held-sessions.md): its automatic runs stopped (`stopped`, `failing`, or, since client protocol 3.0.0, `restarted`, see [Restart recovery](protocol.md#restart-recovery)), and the resume that cleared it |
+| `automatic_runs_held`, `automatic_runs_resumed` | state | runless | A [held session](../specs/held-sessions.md): its automatic runs stopped (`stopped`, `failing`, or `restarted`, see [Restart recovery](protocol.md#restart-recovery)), and the resume that cleared it |
 | `tool_call_started`, `tool_call_terminated`, `tool_output_elided`, `tool_call_linked` | state | run | A tool call's lifecycle |
 | `delegation_reserved`, `delegation_progressed`, `delegation_finished` | state | run | A [delegation](#delegation) on the parent |
 | `delegate_child_terminated` | state | runless | A delegation ended the child before it ran |
@@ -350,8 +350,7 @@ one `acp_live_update` per open call's newest presentation and one with its
 newest context use. Later deltas append as usual, and the durable record
 replaces it all as before. Output a daemon restart cut off is not kept.
 
-`acp_live_update` (since client protocol 1.60.0;
-[store locks and durability](../specs/store-locks-and-durability.md)
+`acp_live_update` ([store locks and durability](../specs/store-locks-and-durability.md)
 section 4.3) carries an ACP agent's live state, each member the whole new
 value: `tool_presentation` (`tool_call_id`, `presentation`), a running
 call's newest title, hint, primary argument, arguments, and preview, which
@@ -445,10 +444,9 @@ or a runtime's named producer),
 `goal_control { goal_id }`, `agent { session_id }`, `tool { tool_call_id }`, or
 `subagent { session_id }` (a child's `<subagent_report>`, keyed by its run ID), or
 `acp_agent { agent }` (the session's ACP agent starting work on its own, a
-message recorded to start the run that shows it and never sent to the agent;
-client protocol 1.38.0), or `restart {}` (the engine's
+message recorded to start the run that shows it and never sent to the agent), or `restart {}` (the engine's
 [restart notice](protocol.md#restart-recovery), keyed `restart:<run ID>` by
-the run a daemon restart ended; client protocol 3.0.0). Since 3.0.0 the enum
+the run a daemon restart ended). The enum
 is open: a kind a reader does not know reads as `unknown`, and the engine
 never writes that. It identifies a specific
 stable owner, not a volatile registration or merely an owner kind. Accepted events
@@ -588,11 +586,11 @@ lists when. Its members, each left out when empty or false:
 | `writable` | The run could see the memory write tools |
 | `user` | `[{ category, description, keywords?, body }]`: user categories, whole, in name order |
 | `user_omitted` | Names of the categories that did not fit |
-| `user_listed` | `[{ url, description, keywords? }]`: categories the run's `memory` rules ask before reading, listed only (since client protocol 1.12.0) |
-| `agent` | `{ agent, memory?: { description, keywords?, body }, omitted?, listed?: { url, description, keywords? } }`: the run's agent and its file; `omitted` when the file did not fit; `listed` (since 1.12.0) when the rules ask before reading it |
+| `user_listed` | `[{ url, description, keywords? }]`: categories the run's `memory` rules ask before reading, listed only |
+| `agent` | `{ agent, memory?: { description, keywords?, body }, omitted?, listed?: { url, description, keywords? } }`: the run's agent and its file; `omitted` when the file did not fit; `listed` when the rules ask before reading it |
 | `machines` | `[{ machine, attachments?, memories?: [{ url, description, keywords? }], omitted? }]`: the session's machines, each with an index of its memories, newest first, and how many more it has |
-| `project` | `{ project, overview?: { description, keywords?, body }, memories?: [{ url, description, keywords? }], omitted? }`: the session's project (since client protocol 1.8.0), root runs only: its name, its overview whole when it has a body and fits, and an index of its other memories, newest first, and how many more it has |
-| `rules` | A fingerprint of the run's `memory` rules reaching `global` (since 1.12.0); a run whose rules differ takes a new snapshot |
+| `project` | `{ project, overview?: { description, keywords?, body }, memories?: [{ url, description, keywords? }], omitted? }`: the session's project, root runs only: its name, its overview whole when it has a body and fits, and an index of its other memories, newest first, and how many more it has |
+| `rules` | A fingerprint of the run's `memory` rules reaching `global`; a run whose rules differ takes a new snapshot |
 
 Each memory is in the event only as far as the run's `memory` rules allow
 for its URL: whole when they allow it, listed when they ask, and left out,
@@ -620,7 +618,7 @@ record it: they belong to their root's project. See
 `delegated_attachments_added { child_session_id, attachments }` is a runless
 state event a root session records when a subagent of its tree is created
 with attachments the root records neither as its own nor as delegated
-before, `global` aside (client protocol 1.10.0). `attachments` are the new
+before, `global` aside. `attachments` are the new
 ones, as the child named them, at least one. `SessionMeta.delegated_attachments`
 is its fold, which keeps one entry per runtime, capability, and workspace and
 only grows, so a rebuilt metadata cache keeps it; a log without one reads as
@@ -740,7 +738,7 @@ this build cannot read it, that operation fails with
 its models afresh as always.
 
 `run_finished { outcome }` ends a run. `outcome` is `completed { final_text?,
-silent? }`, `silent` set (client protocol 1.118.0) when the final text is a
+silent? }`, `silent` set when the final text is a
 [silent reply](../specs/silent-replies.md),
 `failed { error, model_error?, resolved_model? }`, `cancelled { reason? }`, or
 `interrupted { reason? }`; an outcome this build does not know reads as
@@ -809,7 +807,7 @@ session's messages and tool calls, and kept in a log of its own
 ([The approval reviewer](../extend/agents.md#the-approval-reviewer)): a hidden
 child session in the reviewed session's folder, `reviewer/events.jsonl`, which
 no listing, tree, or client reads. After its `session_created`, each of its
-records is `reviewer_turn_recorded { turn }` (client protocol 1.92.0), one per
+records is `reviewer_turn_recorded { turn }`, one per
 review the reviewer answered: `turn.request` and `turn.verdict` are the `user`
 turn and the verdict as they were sent, `cut_seq` the reviewed session's
 `approval_requested` of the call and `evaluated_seq` its `evaluated` step,
@@ -874,7 +872,7 @@ reasoning text is recorded as unknown, together with the text output count
 derived from it. The required `estimated_cost_pico_usd` stamps the
 engine-selected price for that request: a number is priced, and `null` is
 unpriced. `internal_agent_usage_recorded` stamps its price the same way.
-Since client protocol 1.78.0 the optional `cache_ttl` records how long the
+The optional `cache_ttl` records how long the
 provider keeps the request's prompt cache: `ttl_secs` (`0` never expires)
 and `source`, `set` (cookie set it on the request), `declared` (a model's or
 ACP agent's `cache_ttl`), or `assumed` (`fallback_ttl`, or a ChatGPT
@@ -898,7 +896,7 @@ It is recorded only when the names differ from the session's latest visible
 record, so an unchanged tool set adds nothing to later attempts. Validation
 allows at most 1,024 names, each nonempty, at most 256 bytes, and free of
 control characters; a request whose names do not fit is still sent, without
-a record. `deferred_tool_names` (since 1.48.0, absent when empty) lists the
+a record. `deferred_tool_names` (absent when empty) lists the
 ones of `tool_names` the request sent [deferred](#deferred-tools) and not yet
 loaded, each also in `tool_names`; the record is skipped only when both lists
 match. The TUI and the web client show the latest record as a collapsible
@@ -926,7 +924,7 @@ defer):
   next compaction, and a call to it is refused. Where nothing is deferred
   (an ACP agent whose harness searches its own tools), a tool that joins
   mid-round is sent up front at once.
-- `deferred_tools_announced` carries `via_tool_call` (since 1.116.0, set
+- `deferred_tools_announced` carries `via_tool_call` (set
   where nothing loads the tools and `tool_call` runs them), and
   `added` and `removed`, lists of groups:
   `name`, `source` (`mcp`, `plugin`, or `builtin`, an open set), `tools`,
@@ -935,7 +933,7 @@ defer):
   latest checkpoint that adds groups explains `tool_search`, in the wording
   `via_tool_call` calls for, and a change of wording announces every group
   again.
-- `tools_availability_announced` (client protocol 1.83.0), on any model,
+- `tools_availability_announced`, on any model,
   carries `unavailable` and `available_again`, lists of groups: `name`,
   `source`, `tools`, an optional `machine` (absent: every machine), and,
   for a group that left one machine, `available_on`, the machines that
@@ -943,7 +941,7 @@ defer):
   started, a machine of a routed tool included, once each, and those that
   came back while still declared ([session tool groups](../specs/session-tool-groups.md)
   section 8.2). Each round tool records its `group` and, when routed, the
-  `machines` it was offered on (client protocol 1.83.0), which is what the
+  `machines` it was offered on, which is what the
   notice compares with. Model history renders it in place as a user turn
   until the next checkpoint or refresh; the clients show it as a
   transcript row.
@@ -1114,7 +1112,7 @@ Later runs that name no selection of their own use it.
   (`runtimes`, `tool_instructions`, or `skills`), `start`, and `len`, in
   bytes of the run's `composed_prompt`; `composed_live` says whether the run
   composed them rather than copying the previous run's.
-- `context_refreshed { reason, changed }` (client protocol 1.62.0) comes
+- `context_refreshed { reason, changed }` comes
   after a refresh run's `run_started`, before its first request, and
   starts a new tool round. `reason` is `engine_updated`, `tools_changed`,
   or `agent_changed`, an open enum read as `unknown`; `changed` holds
@@ -1134,7 +1132,7 @@ Later runs that name no selection of their own use it.
   it in place as a user turn; a checkpoint leaves earlier ones out of the
   messages it keeps, and the next request announces afresh.
 - `system_prompt_composed { composed_prompt, prompt_fingerprint, blocks? }`
-  (client protocol 1.91.0) comes right after a native run's
+  comes right after a native run's
   `context_checkpoint_committed` when the checkpoint composed the run's system
   prompt afresh and it differs from the one in force. Every later request of
   the run carries it instead of its `run_started` agent's `composed_prompt`,
@@ -1168,7 +1166,7 @@ is preserved; retained recent messages are replayed from it. System and tool
 context comes first, followed by the `AGENTS.md` turn, the memory turn, the
 summary, and the recent messages. A checkpoint with `context_fresh` records its
 `AGENTS.md` and memory again just before itself and pins nothing older; one
-without it, written before client protocol 1.90.0, pins the latest `AGENTS.md`,
+without it, in an older log, pins the latest `AGENTS.md`,
 the latest memory snapshot, and every skill loaded before it, which then sit
 between the memory turn and the summary. See [Compaction](../sessions/compaction.md) for selection
 and fit rules.
@@ -1180,8 +1178,8 @@ The retention fields:
 | `boundaries.recent_from_seq` | `u64` or `null` | Inclusive starting sequence of the retained original-message suffix. `null` means no retained suffix. |
 | `budgets.keep_recent_tokens` | `u64` | Effective recent-history token budget for this checkpoint, not the raw configured request or a count of retained tokens. |
 | `checkpoint.native` | object, optional | On an `internal_summary` checkpoint, the provider window compacted from the same events (`window`) and the last event it covers (`source_through_seq`). Absent when native compaction was not attempted or failed. |
-| `reason` | object, optional | Why the checkpoint was made, when not for size, overflow, or a manual request (client protocol 1.78.0): `{"type": "cache_expiry", "expires_at", "next_fire"?, "job_id"?}`, a compaction [before the prompt cache expired](../sessions/compaction.md#before-the-cache-expires), for the scheduled job `job_id` firing at `next_fire` when one decided it; or (client protocol 1.117.0) `{"type": "agent_switch", "from", "to", "summarized_by", "fallback"?}`, the summary of the whole session, keeping no recent messages, that the ACP agent `to` starts from after the turns of `from` ([switching agents](../extend/acp-agents.md#switching-agents)), written by cookie's compaction agent (`summarized_by: "native"`) or by the outgoing ACP agent in a fork of its conversation (`"agent"`); `fallback` says why the outgoing ACP agent did not write it (`no_coverage`, `unreachable`, `no_fork`, or `no_answer`). A reader treats a type it does not know as no reason. |
-| `context_fresh` | bool, optional | The context before the conversation was composed afresh for this checkpoint (client protocol 1.90.0): `agent_md_loaded` and `memory_loaded` recorded just before it hold what the model reads, and a skill loaded before the kept range is not carried. Absent, or `false`, in checkpoints written before. |
+| `reason` | object, optional | Why the checkpoint was made, when not for size, overflow, or a manual request: `{"type": "cache_expiry", "expires_at", "next_fire"?, "job_id"?}`, a compaction [before the prompt cache expired](../sessions/compaction.md#before-the-cache-expires), for the scheduled job `job_id` firing at `next_fire` when one decided it; or `{"type": "agent_switch", "from", "to", "summarized_by", "fallback"?}`, the summary of the whole session, keeping no recent messages, that the ACP agent `to` starts from after the turns of `from` ([switching agents](../extend/acp-agents.md#switching-agents)), written by cookie's compaction agent (`summarized_by: "native"`) or by the outgoing ACP agent in a fork of its conversation (`"agent"`); `fallback` says why the outgoing ACP agent did not write it (`no_coverage`, `unreachable`, `no_fork`, or `no_answer`). A reader treats a type it does not know as no reason. |
+| `context_fresh` | bool, optional | The context before the conversation was composed afresh for this checkpoint: `agent_md_loaded` and `memory_loaded` recorded just before it hold what the model reads, and a skill loaded before the kept range is not carried. Absent, or `false`, in older checkpoints. |
 | `checkpoint.folded_tools` | string array, optional | On an `internal_summary` checkpoint, the [deferred tools](#deferred-tools) loaded before it, and the previous checkpoint's: the next tool round declares them up front. Absent when empty; at most 1,024 names. |
 
 The effective budget is at most `min(configured keep_recent_tokens,
@@ -1211,9 +1209,9 @@ memory while the file is unchanged.
 
 ### Newest first
 
-Since 1.59.0 a client can open a session at its newest messages instead of
-replaying it from the start (`docs/site/specs/session-storage-v3.md`
-section 3).
+A client can open a session at its newest messages instead of
+replaying it from the start ([session storage
+spec](../specs/session-storage-v3.md)).
 
 `view: "display"` asks for the display view, what a transcript shows of
 the events: `model_request_prepared` and a `model_replay_evaluated` that
@@ -1226,7 +1224,7 @@ metadata take more than 4 KiB is cut: its `output` keeps its first 2 KiB
 and its `display` fits 2 KiB with the usual `omitted_*` counts. The result's `cut` lists each cut result's `seq` and
 the whole result's `bytes`; `event.read` returns the stored event. A
 forward page in the display view always ends with the last event it covers,
-so the next page and the live tail follow on from it. Since 1.76.0 the
+so the next page and the live tail follow on from it. The
 first page (no `cursor`) of a `limit`ed request that has more holds
 `view_events`, how many events its view holds in all: the web client reads
 a session's whole display view page by page and counts its progress
@@ -1265,7 +1263,7 @@ client that holds a gap reads into it with its `before_seq`, and older
 history with its `older_cursor`; it folds again everything it holds when a
 page arrives.
 
-Since 1.64.0 `header` says which header the page carries: `full` (the
+`header` says which header the page carries: `full` (the
 default) the whole of it; `none` none, for a page read into a gap; and
 `delta`, for a client that holds the header of what starts at `before`
 (older history read with its `older_cursor`), only the events of the new
@@ -1285,7 +1283,7 @@ is the text, and for a `file_excerpt` its lines, one per line, each after
 its line number and `": "`. `segment` is present for a `terminal` block.
 Live events and `event.read` are sent whole.
 
-Since 1.64.0 the answer that registers the live tail, a final page or a
+The answer that registers the live tail, a final page or a
 `from: "tail"` answer for a session the daemon owns, says `live: true`. A
 client that subscribes a session before `session.resume` has answered (to
 show it at once) knows from it whether it already follows the tail or has

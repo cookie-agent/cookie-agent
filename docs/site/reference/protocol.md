@@ -48,28 +48,27 @@ The reply:
 - **`engine_version`** is the daemon's own version, for display and logs;
   **`machine`** an opaque identity of the daemon's machine when it has one,
   so a client can tell whether it runs on the same machine.
-- **`status`** (since 1.65.0) is the daemon's status when it answered; see
+- **`status`** is the daemon's status when it answered; see
   [Daemon status](#daemon-status). A daemon listens as soon as it has its
   configuration, before its slow startup work, and answers a client at
   once, in phase `starting` if it is not ready yet.
-- **`page_url`** (since 1.67.0) is where the daemon's web page can be
+- **`page_url`** is where the daemon's web page can be
   reached, its `[server] page_url`, when that is set. Clients build links
   into the page from it, such as the TUI's links to an asset, and
   otherwise from the URL they reached the daemon at (`ws` becomes `http`,
   `wss` becomes `https`, and `/ws` is dropped).
-- **`page_ticket`** (since 1.80.0) opens the plugin pages the daemon serves
+- **`page_ticket`** opens the plugin pages the daemon serves
   at `/plugins/<name>/` ([plugin pages](../development/plugins.md#pages)).
   A web page keeps it in its `cookie_page_ticket` cookie, on the page's own
   path. It is derived from the daemon token, so rotating the token revokes
   it, and it opens plugin pages only, never `/ws` or `/runtime`.
-- **`share_url`** (since 1.86.0) is the base of the daemon's share links,
+- **`share_url`** is the base of the daemon's share links,
   its `[public] url`, else its `[server] page_url`, when either is set
   ([Share links](#share-links)).
-- **`default_permission_mode`** (since 1.100.0) is the mode a new session
+- **`default_permission_mode`** is the mode a new session
   tree starts in when `session.create` names none, the daemon's
   `[approval] default_mode`. Clients show it in a new-session draft. It is
-  absent while the daemon starts, from guests, and from older daemons,
-  which mean `auto_approve`.
+  absent while the daemon starts and from guests.
 - **`server_time`** (since 4.3.0) is the daemon's clock when it answered,
   the clock that stamps every event. A client whose own clock is off
   measures the difference (against the midpoint of its request and the
@@ -144,8 +143,7 @@ and a maximum of 4,096 UTF-8 bytes, including any truncation marker. Newlines an
 tabs are permitted. It is used for terminal,
 fallback, and internal-agent model failures. A failed `run_finished` keeps its short `error`
 and optionally includes `model_error` and `resolved_model`. Missing fields in old
-events default to null and are omitted when serialized; this is an additive
-event change without a protocol version bump.
+events default to null and are omitted when serialized.
 
 ## Errors
 
@@ -243,28 +241,28 @@ Idempotent redelivery resolves against the state preceding the original run.
 |---|---|---|
 | `handshake` | `protocol_version`, `client` identity, optional `token` | The daemon's `protocol_version` and `engine_version`, the connection's event `origin`, and `machine` when the daemon has one (see [Handshake and authentication](#handshake-and-authentication)) |
 | `catalog.get` | Empty object | The daemon's current [catalog view](#the-catalog-view) |
-| `catalog.refresh` | Empty object (since 3.7.0; not available to share guests) | One outcome per source (see [Refreshing the catalog](#refreshing-the-catalog)) |
+| `catalog.refresh` | Empty object (not available to share guests) | One outcome per source (see [Refreshing the catalog](#refreshing-the-catalog)) |
 | `provider.connect` | Provider, the `expected_revision` of the catalog view, setup/auth values, client ID | Durable connection, effective auth, the new catalog view, replay state |
 | `provider.disconnect` | Provider, the `expected_revision` of the catalog view, expected connection generation, client ID | Disconnect receipt (ID and time), effective auth, the new catalog view, replay state |
-| `provider.auth.begin` | `provider_id`, one of its `sign_in_methods` as `method`, and `redirect_uri`: `http://127.0.0.1:<port><redirect_path>` the client catches or the user pastes back, or null for the daemon to catch it on its own machine (since 1.49.0; see [Provider sign-in](#provider-sign-in)) | `authorization_url` to open in a browser and the `redirect_uri` the sign-in uses |
-| `provider.auth.complete` | `provider_id` and `callback_url`, the address the browser landed on (since 1.49.0) | The signed-in `account` (`email`, `sign_in_required`); the provider is connected and the catalog view republished |
-| `provider.auth.cancel` | `provider_id` (since 1.49.0) | `provider_id`; the sign-in in progress and the daemon's listener for it end |
+| `provider.auth.begin` | `provider_id`, one of its `sign_in_methods` as `method`, and `redirect_uri`: `http://127.0.0.1:<port><redirect_path>` the client catches or the user pastes back, or null for the daemon to catch it on its own machine (see [Provider sign-in](#provider-sign-in)) | `authorization_url` to open in a browser and the `redirect_uri` the sign-in uses |
+| `provider.auth.complete` | `provider_id` and `callback_url`, the address the browser landed on | The signed-in `account` (`email`, `sign_in_required`); the provider is connected and the catalog view republished |
+| `provider.auth.cancel` | `provider_id` | `provider_id`; the sign-in in progress and the daemon's listener for it end |
 | `config.read` | Empty object | The documents on disk (`config.toml`, `agents/<id>.md`, `agents/<preset>/<id>.md`), each with its `text` and `fingerprint`; their `revision`; `empty_presets`; and `status` |
 | `config.apply` | `expected_revision`, `changes`: `{"put": {path, text, expected_fingerprint?}}`, `{"delete": {path, expected_fingerprint}}`, `{"set": {key, value}}` (one key of `config.toml` by its path of names; `null` removes it) | The new `revision` and `status`. A refusal changes nothing and is the error `config_apply_refused`, whose `reason` is `conflict`, `invalid_configuration`, or `invalid_change` and whose `detail` says why |
-| `config.reload` | Empty object | `status`: `applied_revision`, `restart_required` (`server`, `plugins`, `runtimes`), and `error` when the configuration on disk failed validation and was not applied, and `diagnostics` (since 1.18.0): what the applied configuration names that does not exist yet, such as a delegation target no agent has |
-| `daemon.status` | Empty object (since 1.65.0); answered in every phase, before the daemon is ready too | The daemon's phase, tasks, and capabilities; see [Daemon status](#daemon-status) |
-| `daemon.restart` | Optional `when`: `idle` (default) or `now` (since 1.19.0) | `scheduled` (whether this call scheduled the restart rather than changed one already scheduled), `active_runs`, and `background_calls` (since 1.35.0, omitted when zero); a daemon that cannot relaunch itself answers `restart_unsupported` (see [Restarting the daemon](#restarting-the-daemon)) |
-| `onboarding.get` | Empty object (since 1.22.0) | Whether the daemon is set up: `ready`, `missing` (`provider`, `default_model`, and since 1.56.0 `default_agent`; an older daemon may send `small_model`), `providers_connected`, and the configured `default_model`, `small_model`, and `utility_model`, each field as configured: 1 to 32 entries of `{ model?, field?, variant? }` with exactly one of `model` and `field` (another field, `default_model`, `small_model`, or `utility_model`), absent when unset ([fallback lists](../specs/model-fallback-lists.md)). Since 1.74.0 also `paths` (`models`: `complete` and its `missing`; `acp`: `complete` and every ACP agent declaration as `{ id, runtime?, command, env_keys, description, enabled, preset?, runtimes }`), the `acp_presets` and `mcp_presets` onboarding offers, the configured `mcp_servers` (`{ name, runtime? }`), and the configured `default_agent`; while the ACP path is complete, `missing` no longer names `provider` or `default_model` ([onboarding with ACP agents](../specs/acp-onboarding.md)). Derived from the live configuration and runtime; nothing is stored, so setting up by hand counts the same |
-| `acp.check` | `runtime`, `agent` (a declaration's key on that runtime) (since 1.74.0) | Starts the agent there, opens a session in the runtime's home, remembers the options it offered, and closes the session: `ok`, the `stage` reached (`declared`, `start`, `session`, `ready`), the `error`, the agent's `agent_name` and `agent_version`, and its `options` |
-| `agent.documents` | Empty object (since 1.75.0) | `documents`: every agent document with where it comes from, for the agents panel: `{ id, preset?, kind, origin, inherits?, path?, official_version?, disabled? }`, `kind` an open label (`agent`, `acp`, `template`), `origin` one (`official`, `customized`, `replaced`, `own`, `follows_template`, `bare`); a template's `id` is `_<name>` ([onboarding with ACP agents](../specs/acp-onboarding.md) section 7) |
-| `agent.customize` | `agent`, `preset?` (since 1.75.0) | The `path` of the user's document: written inheriting the official document (or the `_acp` template for an ACP agent) with the inherited keys as comments, or left as it is when it exists |
-| `agent.set_enabled` | `agent`, `preset?`, `enabled` (since 1.75.0) | The `path`: `enabled: false` written into the user's document (started inheriting the official one when there is none), or removed, the document with it when nothing but `inherit` is left |
-| `agent.reset` | `agent`, `preset?` (since 1.75.0) | The `path` of the user's document, deleted |
-| `agent.replace` | `agent`, `preset?` (since 1.75.0) | The `path` of the user's document, now a copy of the official one |
-| `agent.resolved` | `path` (a tree path such as `agents/primary.md` or `official_agents/_acp.md`), or `agent` and `preset?` (since 1.103.0) | An agent document after every `inherit` and `{{default_prompt}}`, for reading: `text`, `comments` (the documents' comments are kept; absent when the daemon wrote the merged frontmatter without them), `chain` (the tree paths merged, the asked-for document first), `own_document` (absent for an official document, or an ACP agent that follows its template), `keys` (`{ key, source, first_line, last_line, replaced? }`, a permission action as `permissions.<action>`, lines 1-based), `prompt?` (`{ source, first_line, last_line }`, the inherited prompt), `values` (`{ name, value }`, the model variables named, resolved). An agent `id` with no document of the user's resolves its official document, or the `_acp` template an ACP agent follows ([agent shortcuts](../specs/agent-shortcuts.md) section 4) |
-| `onboarding.run` | Optional `default_model`, `small_model`, and `utility_model`, each a field's fallback list in the entries `onboarding.get` reports (a list of one is written as the entry alone, checked as `config.apply` checks it), `invalid_params` when an entry has not exactly one of `model` and `field` | The configuration `settings` set and the new `status`. Since 1.74.0 also optional `acp_agents` (each `{ id, runtime?, command, env?, description?, model?, effort?, cache_ttl?, tool_search? }`: declared under `[acp.agents.<id>]`, or the runtime's table, replacing one there, with `model` and `effort` written as an `agents/<id>.md` that inherits the `_acp` template unless that document exists), `mcp_servers` (each `{ name, runtime?, server }`, a name already taken at that place refused), and `default_agent`. When the default agent is missing, or ACP agents are added and the `_acp` template is not there, it fetches the official agents first. Refused with `onboarding_incomplete`, naming what is `missing`, when the daemon would not be set up afterwards; nothing is written then |
-| `session.create` | Run selection, optional `permission_mode`, optional `permission_rules` (the initial session overlay, at most 256 rules), optional `runtimes` (`[{ runtime, capability?, workspace? }]`), optional `global` (default `true`), optional `cwd` (the client's directory), optional `project` (since 1.8.0; see [Projects](#projects)), optional `agent_options` (since 1.26.0; see [ACP agents](#acp-agents)) | Session metadata with skipped-event diagnostics, its `attachments`, and its `project`, and the session's `runtimes` |
-| `session.list` | Optional cwd identity, optional `project` (a project ID, or `"none"` for sessions in no project; since 1.8.0), optional `active_since` and `before` timestamps (since 1.57.0; see [Listing recent sessions](#listing-recent-sessions)), optional `archived` (default `false`; since 4.6.0, `true` lists the archived roots instead, see [Archived sessions](#archived-sessions)) | Root session metadata list with skipped-event diagnostics, and since 1.57.0 the `older` cursor |
+| `config.reload` | Empty object | `status`: `applied_revision`, `restart_required` (`server`, `plugins`, `runtimes`), and `error` when the configuration on disk failed validation and was not applied, and `diagnostics`: what the applied configuration names that does not exist yet, such as a delegation target no agent has |
+| `daemon.status` | Empty object; answered in every phase, before the daemon is ready too | The daemon's phase, tasks, and capabilities; see [Daemon status](#daemon-status) |
+| `daemon.restart` | Optional `when`: `idle` (default) or `now` | `scheduled` (whether this call scheduled the restart rather than changed one already scheduled), `active_runs`, and `background_calls` (omitted when zero); a daemon that cannot relaunch itself answers `restart_unsupported` (see [Restarting the daemon](#restarting-the-daemon)) |
+| `onboarding.get` | Empty object | Whether the daemon is set up: `ready`, `missing` (`provider`, `default_model`, and `default_agent`), `providers_connected`, and the configured `default_model`, `small_model`, and `utility_model`, each field as configured: 1 to 32 entries of `{ model?, field?, variant? }` with exactly one of `model` and `field` (another field, `default_model`, `small_model`, or `utility_model`), absent when unset ([fallback lists](../specs/model-fallback-lists.md)). Also `paths` (`models`: `complete` and its `missing`; `acp`: `complete` and every ACP agent declaration as `{ id, runtime?, command, env_keys, description, enabled, preset?, runtimes }`), the `acp_presets` and `mcp_presets` onboarding offers, the configured `mcp_servers` (`{ name, runtime? }`), and the configured `default_agent`; while the ACP path is complete, `missing` no longer names `provider` or `default_model` ([onboarding with ACP agents](../specs/acp-onboarding.md)). Derived from the live configuration and runtime; nothing is stored, so setting up by hand counts the same |
+| `acp.check` | `runtime`, `agent` (a declaration's key on that runtime) | Starts the agent there, opens a session in the runtime's home, remembers the options it offered, and closes the session: `ok`, the `stage` reached (`declared`, `start`, `session`, `ready`), the `error`, the agent's `agent_name` and `agent_version`, and its `options` |
+| `agent.documents` | Empty object | `documents`: every agent document with where it comes from, for the agents panel: `{ id, preset?, kind, origin, inherits?, path?, official_version?, disabled? }`, `kind` an open label (`agent`, `acp`, `template`), `origin` one (`official`, `customized`, `replaced`, `own`, `follows_template`, `bare`); a template's `id` is `_<name>` ([onboarding with ACP agents](../specs/acp-onboarding.md) section 7) |
+| `agent.customize` | `agent`, `preset?` | The `path` of the user's document: written inheriting the official document (or the `_acp` template for an ACP agent) with the inherited keys as comments, or left as it is when it exists |
+| `agent.set_enabled` | `agent`, `preset?`, `enabled` | The `path`: `enabled: false` written into the user's document (started inheriting the official one when there is none), or removed, the document with it when nothing but `inherit` is left |
+| `agent.reset` | `agent`, `preset?` | The `path` of the user's document, deleted |
+| `agent.replace` | `agent`, `preset?` | The `path` of the user's document, now a copy of the official one |
+| `agent.resolved` | `path` (a tree path such as `agents/primary.md` or `official_agents/_acp.md`), or `agent` and `preset?` | An agent document after every `inherit` and `{{default_prompt}}`, for reading: `text`, `comments` (the documents' comments are kept; absent when the daemon wrote the merged frontmatter without them), `chain` (the tree paths merged, the asked-for document first), `own_document` (absent for an official document, or an ACP agent that follows its template), `keys` (`{ key, source, first_line, last_line, replaced? }`, a permission action as `permissions.<action>`, lines 1-based), `prompt?` (`{ source, first_line, last_line }`, the inherited prompt), `values` (`{ name, value }`, the model variables named, resolved). An agent `id` with no document of the user's resolves its official document, or the `_acp` template an ACP agent follows ([agent shortcuts](../specs/agent-shortcuts.md) section 4) |
+| `onboarding.run` | Optional `default_model`, `small_model`, and `utility_model`, each a field's fallback list in the entries `onboarding.get` reports (a list of one is written as the entry alone, checked as `config.apply` checks it), `invalid_params` when an entry has not exactly one of `model` and `field` | The configuration `settings` set and the new `status`. Also optional `acp_agents` (each `{ id, runtime?, command, env?, description?, model?, effort?, cache_ttl?, tool_search? }`: declared under `[acp.agents.<id>]`, or the runtime's table, replacing one there, with `model` and `effort` written as an `agents/<id>.md` that inherits the `_acp` template unless that document exists), `mcp_servers` (each `{ name, runtime?, server }`, a name already taken at that place refused), and `default_agent`. When the default agent is missing, or ACP agents are added and the `_acp` template is not there, it fetches the official agents first. Refused with `onboarding_incomplete`, naming what is `missing`, when the daemon would not be set up afterwards; nothing is written then |
+| `session.create` | Run selection, optional `permission_mode`, optional `permission_rules` (the initial session overlay, at most 256 rules), optional `runtimes` (`[{ runtime, capability?, workspace? }]`), optional `global` (default `true`), optional `cwd` (the client's directory), optional `project` (see [Projects](#projects)), optional `agent_options` (see [ACP agents](#acp-agents)) | Session metadata with skipped-event diagnostics, its `attachments`, and its `project`, and the session's `runtimes` |
+| `session.list` | Optional cwd identity, optional `project` (a project ID, or `"none"` for sessions in no project), optional `active_since` and `before` timestamps (see [Listing recent sessions](#listing-recent-sessions)), optional `archived` (default `false`; since 4.6.0, `true` lists the archived roots instead, see [Archived sessions](#archived-sessions)) | Root session metadata list with skipped-event diagnostics, and the `older` cursor |
 | `session.get` | `session` | Session metadata with skipped-event diagnostics, and the session's `runtimes`; since 4.6.0, for an archived session, `archived` (`archived_with`, the head of the archive that holds it, and `result`, its final answer) and no `runtimes` |
 | `session.goal.get` | `session` | Required nullable `goal: GoalState` |
 | `session.goal.set` | `session`, objective, optional `selection: RunSelection` | Activated `goal: GoalState` |
@@ -280,18 +278,18 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.permission.clear` | `session`, action, optional `runtime` selector, wildcard pattern | Effective permissions after the overlay change |
 | `session.permission.suggestions.set` | `session`, `suggestions` (whole list, up to 64) | As `session.permission.get`; changes suggestions only |
 | `session.permission.preview` | Run selection, optional overlay `rules` | Effective permissions a session created with them would have; creates nothing |
-| `session.tools.get` | `session`; since 1.82.0 | The session's tool `groups`, one per group per runtime, and its `skills`, each with its state and the layer that decided it, and the session's own `exposure` (see [Tool groups and skills](#tool-groups-and-skills)) |
-| `session.tools.set` | `session`, `exposure` (the session's choices, whole; exact selectors and skill names only); since 1.82.0 | As `session.tools.get`, afterwards |
-| `runtime.groups` | `runtime`, optional `capability` and `workspace`; since 1.84.0 | What the capability brings at the workspace: its tool `groups` and project `skills`, live or as of the last time it ran (see [Tool groups and skills](#tool-groups-and-skills)) |
+| `session.tools.get` | `session` | The session's tool `groups`, one per group per runtime, and its `skills`, each with its state and the layer that decided it, and the session's own `exposure` (see [Tool groups and skills](#tool-groups-and-skills)) |
+| `session.tools.set` | `session`, `exposure` (the session's choices, whole; exact selectors and skill names only) | As `session.tools.get`, afterwards |
+| `runtime.groups` | `runtime`, optional `capability` and `workspace` | What the capability brings at the workspace: its tool `groups` and project `skills`, live or as of the last time it ran (see [Tool groups and skills](#tool-groups-and-skills)) |
 | `session.runtime.attach` | `session`, `runtime`, optional `capability`, `workspace` when the capability takes one | The new `attachment` and the session's `runtimes` |
 | `session.runtime.detach` | `session`, attachment `name` | The session's `runtimes` |
 | `runtime.list` | Empty object | Every `runtimes` entry (built-in, configured, and dial-in, with lifetime, connection, capabilities, and machine) and the opened `instances` with status (see [Runtimes](#runtimes)) |
-| `session.runtime.list` | `session`; since 1.89.0 | The `runtimes` the session and its subagents attach, other than `global`, each with its lifetime, connection, platform, machine, and home; no capabilities, `message`, or activity, and `instances` empty. A guest reads this in place of `runtime.list` |
+| `session.runtime.list` | `session` | The `runtimes` the session and its subagents attach, other than `global`, each with its lifetime, connection, platform, machine, and home; no capabilities, `message`, or activity, and `instances` empty. A guest reads this in place of `runtime.list` |
 | `runtime.reconnect` | `runtime`, optional `capability`, `workspace` when the capability takes one | The `instance` afterwards, as `runtime.list` reports it |
-| `runtime.connect` | `runtime` of a `spawned` runtime; since 1.55.0 | The `runtime` afterwards, as `runtime.list` reports it (see [Connecting by hand](#connecting-by-hand)) |
-| `runtime.disconnect` | `runtime` of a `spawned` runtime; since 1.55.0 | The `runtime` afterwards; refused while a run or background call uses it |
-| `runtime.agent.list` | `runtime`; since 1.37.0 | `agents`: the runtime's `[runtimes.<id>.acp.agents]` declarations, or for `global` (since 1.43.0) the `[acp.agents]` ones every runtime offers (see [Runtime tables](#runtime-tables)) |
-| `runtime.agent.set` | `runtime`, `agent`, `definition` (`command`, `env`, `description`, `enabled`, `cache_ttl?`, and since 1.116.0 `tool_search?`: `agent` or `cookie`, [tools on demand](../extend/acp-agents.md#tools-on-demand)) | `agents` afterwards |
+| `runtime.connect` | `runtime` of a `spawned` runtime | The `runtime` afterwards, as `runtime.list` reports it (see [Connecting by hand](#connecting-by-hand)) |
+| `runtime.disconnect` | `runtime` of a `spawned` runtime | The `runtime` afterwards; refused while a run or background call uses it |
+| `runtime.agent.list` | `runtime` | `agents`: the runtime's `[runtimes.<id>.acp.agents]` declarations, or for `global` the `[acp.agents]` ones every runtime offers (see [Runtime tables](#runtime-tables)) |
+| `runtime.agent.set` | `runtime`, `agent`, `definition` (`command`, `env`, `description`, `enabled`, `cache_ttl?`, and `tool_search?`: `agent` or `cookie`, [tools on demand](../extend/acp-agents.md#tools-on-demand)) | `agents` afterwards |
 | `runtime.agent.delete` | `runtime`, `agent` | `agents` afterwards |
 | `runtime.agent.rename` | `runtime`, `agent`, `new_agent` | `agents` afterwards, the `moved` documents, and the `stale_templates` that still name `agent` |
 | `machine.list` | Empty object | Every `machines` entry, in name order (see [Machines](#machines)) |
@@ -301,13 +299,13 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `machine.merge` | `from`, `into` | The `machines` afterwards; `from`'s IDs, pins, and memories moved to `into` |
 | `machine.delete` | `machine` | The `machines` afterwards, without the machine |
 | `machine.runtime.delete` | `runtime` | The `machines` afterwards; the daemon no longer remembers where the offline runtime ran |
-| `machine.runtime_token` | none (since 1.87.0) | `token`: the daemon's `[server] runtime_token`, which a [runtime that dials in](../runtimes/dial-in.md) presents on `/runtime` instead of the client token; `null` when the daemon serves without one. `/ws` never takes it |
+| `machine.runtime_token` | none | `token`: the daemon's `[server] runtime_token`, which a [runtime that dials in](../runtimes/dial-in.md) presents on `/runtime` instead of the client token; `null` when the daemon serves without one. `/ws` never takes it |
 | `memory.list` | Optional `layer`, and at most one of `agent`, `machine`, and `project` | The `memories`, valid or not, and the `ignored` entries of the memory folder (see [Memory](#memory)) |
 | `memory.read` | Memory `url` | The file's whole `text`, its `revision`, and why it is `invalid` when it is |
 | `memory.write` | Memory `url`, whole-file `text`, `revision` of the file it replaces | The new `revision`, and a `notice` when an `agent://` file kept the daemon's description or keywords; without `revision` the memory must not exist |
 | `memory.delete` | Memory `url`, `revision` | Empty object |
-| `workspace.usage` | Required integer `days`, 1 through 30, including today (since 3.6.0; not available to share guests) | Live usage rows and collection/checkpoint status (see [Workspace usage](#workspace-usage)) |
-| `project.list` | Empty object | Every `projects` entry, oldest first (see [Projects](#projects)); an older daemon sends them in name order |
+| `workspace.usage` | Required integer `days`, 1 through 30, including today (not available to share guests) | Live usage rows and collection/checkpoint status (see [Workspace usage](#workspace-usage)) |
+| `project.list` | Empty object | Every `projects` entry, oldest first (see [Projects](#projects)) |
 | `project.get` | `project` ID | The `project` and its `agents_md` (`{ text, revision }`) when it has one |
 | `project.create` | `name`, optional `emoji`, optional `defaults` | The new `project` |
 | `project.update` | `project` ID, `revision`, optional `name`, `emoji` (`null` clears), `defaults` (`null` clears), `agents_md` (`""` removes) | The `project` afterwards |
@@ -325,27 +323,27 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `webhook.secret` | `webhook` | The `secret`, absent for a webhook without a check |
 | `webhook.event` | `webhook`, `event` | The `event` with its request: `method`, `headers` but the secret ones, and `body_text` or `body_base64` |
 | `webhook.test` | `webhook`, optional `body`, `content_type`, `headers` | The `webhook` afterwards and the test `event`'s ID |
-| `notification.get` | Empty object | The daemon's VAPID `public_key`, whether it sends pushes (`enabled`), and the `subscriptions` it pushes to (since 1.30.0; see [Push notifications](#push-notifications)) |
+| `notification.get` | Empty object | The daemon's VAPID `public_key`, whether it sends pushes (`enabled`), and the `subscriptions` it pushes to (see [Push notifications](#push-notifications)) |
 | `notification.subscribe` | A browser's push subscription: `endpoint`, `p256dh`, `auth`, and a `label` | The `subscription`; the same endpoint keeps its id |
 | `notification.unsubscribe` | `notification` (a subscription) | Empty object |
 | `notification.test` | `notification` (a subscription) | `status` (`sent`, `gone`, or `failed`) and an optional `detail` |
 | `client.presence` | `session`: the session this connection shows the user, or `null` when the user is not there | Empty object |
-| `session.unread.set` | `sessions` (1 to 256 root sessions) and `unread` (since 1.51.0; see [Unread sessions](#unread-sessions)) | `changed`: the sessions whose state changed, each also announced by `session.changed`; `skipped`: the IDs it left, each with its `reason` (`session_not_found`, or `not_a_root_session` with its `root_session_id`) |
-| `session.pin.set` | `sessions` (1 to 256 root sessions) and `pinned` (since 1.66.0; see [Pinned sessions](#pinned-sessions)) | `changed` and `skipped`, as `session.unread.set` answers |
+| `session.unread.set` | `sessions` (1 to 256 root sessions) and `unread` (see [Unread sessions](#unread-sessions)) | `changed`: the sessions whose state changed, each also announced by `session.changed`; `skipped`: the IDs it left, each with its `reason` (`session_not_found`, or `not_a_root_session` with its `root_session_id`) |
+| `session.pin.set` | `sessions` (1 to 256 root sessions) and `pinned` (see [Pinned sessions](#pinned-sessions)) | `changed` and `skipped`, as `session.unread.set` answers |
 | `plugin.list` | Empty object | The configured `plugins`, in hook order |
 | `plugin.settings.get` | `{ name }` | A plugin's settings form and the values a client may see |
 | `plugin.settings.set` | `{ name, values }` | Empty object, once the settings are stored |
 | `plugin.restart` | Plugin `name` | Empty object, once the restart is under way |
 | `session.permission.set_mode` | `session` (any session in the target tree), `auto_approve`/`auto_approve_n`/`auto_approve_y`/`ask`/`yolo`; updates the runtime-only tree mode | Empty object |
-| `skill.list` | `session`; optional since 1.22.0, without it the daemon's own user and official skills | Discovered skills with source (`user`, `project`, or `official` since 1.22.0), precedence, visibility, permission effect, and an official skill's `version` |
+| `skill.list` | optional `session`; without it the daemon's own user and official skills | Discovered skills with source (`user`, `project`, or `official`), precedence, visibility, permission effect, and an official skill's `version` |
 | `skill.read` | `session`, skill name, arguments | Permission-checked rendered preview and descriptor |
-| `skill.update` | Empty object (since 1.22.0) | Refreshes the official skills now: `enabled` (`false` with `[skills] official = false`), the `skills` kept (`name`, `version`), the ones `updated` and `removed`, and the `error` when the refresh failed and the cached ones stayed |
-| `agent.update` | Empty object (since 1.56.0) | Refreshes the [official agents](../extend/agents.md#official-agents) now and reloads the configuration when they changed: `enabled` (`false` with `[agents] official = false`), the `agents` kept (`id`, `version`), the ones `updated` and `removed`, and the `error` when the refresh failed and the cached ones stayed; since 1.77.0 the official templates apart, named without their `_`: `templates` (`name`, `version`), `updated_templates`, and `removed_templates` |
+| `skill.update` | Empty object | Refreshes the official skills now: `enabled` (`false` with `[skills] official = false`), the `skills` kept (`name`, `version`), the ones `updated` and `removed`, and the `error` when the refresh failed and the cached ones stayed |
+| `agent.update` | Empty object | Refreshes the [official agents](../extend/agents.md#official-agents) now and reloads the configuration when they changed: `enabled` (`false` with `[agents] official = false`), the `agents` kept (`id`, `version`), the ones `updated` and `removed`, and the `error` when the refresh failed and the cached ones stayed; the official templates apart, named without their `_`: `templates` (`name`, `version`), `updated_templates`, and `removed_templates` |
 | `session.compact` | `session`, required nullable focus | Whether a checkpoint was committed |
 | `session.compact.cancel` | `session` | Whether a running manual compaction was cancelled |
-| `session.held.resume` | `session` | `resumed`: whether the session was [held](#held-sessions); its pending producer messages then run (since 1.34.0) |
-| `session.queue.dismiss` | `session`, `message` (a producer message ID) | `dismissed`: whether a waiting [restart notice](#restart-recovery) was dismissed; any other message is refused (since 3.0.0) |
-| `session.queue.read` | `session`, `message` (a [queue item](#the-queue)'s `message`) | `outcome` `read` with the message's `title` and whole `content` while it waits, else `gone` (since 3.1.0) |
+| `session.held.resume` | `session` | `resumed`: whether the session was [held](#held-sessions); its pending producer messages then run |
+| `session.queue.dismiss` | `session`, `message` (a producer message ID) | `dismissed`: whether a waiting [restart notice](#restart-recovery) was dismissed; any other message is refused |
+| `session.queue.read` | `session`, `message` (a [queue item](#the-queue)'s `message`) | `outcome` `read` with the message's `title` and whole `content` while it waits, else `gone` |
 | `session.revert` | `session`, positive `through_seq`, `expected_last_seq` | Updated session metadata |
 | `session.delete` | `session` (a root session), positive `expected_last_seq` | `deleted`: every session removed, the root first (see [Delete](#delete)) |
 | `session.archive` | `session` (a root session); since 4.6.0 | `archived`: the sessions packed away, the root first; empty when it was archived already (see [Archived sessions](#archived-sessions)) |
@@ -359,48 +357,48 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `artifact.upload.chunk` | `upload_id`, `offset`, base64 `data` of at most `chunk_bytes` bytes | Empty object |
 | `artifact.upload.finish` | `upload_id`, `sha256` of every byte sent | The stored `artifact` (`ArtifactRef`), and `image` `{ width, height }` for an image |
 | `artifact.upload.cancel` | `upload_id` | Empty object |
-| `speech.transcribe.begin` | `byte_length`, `media_type` (an `audio/` type), optional `session` (since 1.98.0; see [Voice input](#voice-input)) | `transcription_id`, `chunk_bytes` |
+| `speech.transcribe.begin` | `byte_length`, `media_type` (an `audio/` type), optional `session` (see [Voice input](#voice-input)) | `transcription_id`, `chunk_bytes` |
 | `speech.transcribe.chunk` | `transcription_id`, `offset`, base64 `data` of at most `chunk_bytes` bytes | Empty object |
 | `speech.transcribe.finish` | `transcription_id`, `sha256` of every byte sent | `text`, the `backend` that answered, `duration_ms` |
 | `speech.transcribe.cancel` | `transcription_id` | Empty object |
-| `artifact.read` | `session`, `sha256`, optional `path` (since 1.104.0; see [Folders](#folders)), `offset`, `length` (at most 1 MiB) | Base64 `data`, `total_bytes`, `media_type` |
-| `artifact.manifest` | `session`, `sha256` of a folder (since 1.104.0; see [Folders](#folders)) | The folder's `sha256`, `main`, and `entries` |
-| `forward.list` | `session?` (since 1.109.0; see [Forwards](#forwards)) | `forwards`, newest first |
-| `forward.create` | `kind`, `to`, `from?`, `title?`, `expires_in_hours?` (since 1.109.0) | The `forward` |
-| `forward.update` | `forward` (its handle), `title?`, `expires_in_hours?` (since 1.109.0) | The `forward` |
-| `forward.delete` | `forward` (since 1.109.0) | `{}` |
-| `content.urls` | `targets`: up to 64 of `{ type: "artifact", session, sha256, name? }` or `{ type: "asset", store, asset }` (since 1.108.0; see [Folders](#folders)) | `urls`, one per target: `{ path, sha256, main? }` or `null` |
-| `file.list` | `machine` or `runtime`, `path`, `hidden?`, `filter?`, `folders_only?`, `marks?` (since 1.112.0; see [Files](#files)) | `machine?`, `runtime`, `path`, `home?`, `parent?`, `entries`, `total`, `truncated` |
-| `file.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB; since 1.112.0), `digest?` (since 1.114.0) | `data` (base64), `size`, `modified?`, `media_type`, `eof`, with `digest` `sha256?` |
-| `file.urls` | `machine` or `runtime`, `items`: up to 64 of `{ path, scope? }` (`file` or `folder`; since 1.112.0) | `urls`, one per item: `{ path, base?, expires_at }` or `null` |
-| `file.mkdir` | `machine` or `runtime`, `path` (since 1.112.0) | `path` of the new folder |
-| `file.save_asset` | `machine` or `runtime`, `session`, `path`, `scope?` (`session`, the default, or `project`), `title?` (since 1.113.0) | The `asset` |
-| `file.write` | `machine` or `runtime`, `path`, `data` (base64, at most 8 MiB decoded), `expect?`: `{ sha256 }` or `{ absent: true }` (since 1.114.0) | `path`, `sha256`, `size`, `modified?` |
-| `file.rename` | `machine` or `runtime`, `path`, `name` (the new name in the same folder; since 1.114.0) | `path` |
-| `file.delete` | `machine` or `runtime`, `paths` (1 to 64; since 1.114.0) | `removed`, and `failed?`: `{ path, error }` |
-| `file.copy` | `from`: `{ machine or runtime, paths }` (1 to 64); `to`: `{ machine or runtime, path }`, a folder (since 1.115.0) | The `op` (`FilesOp`) |
-| `file.move` | As `file.copy` (since 1.115.0) | The `op` |
-| `file.upload.begin` | `to`: `{ machine or runtime, path }`; `items`: `{ path, size }`, each path relative to `to` (since 1.115.0) | The `op`, and `urls`: one `PUT` address per item |
-| `file.upload.chunk` | `op`, `item`, `offset`, `data` (base64, at most 1 MiB; since 1.115.0) | `{}` |
-| `file.upload.finish` | `op`, `item` (since 1.115.0) | `path?`, absent for a skipped item |
-| `file.op.resolve` | `op`, `choice` (`replace`, `keep_both`, `skip`), `all?` (since 1.115.0) | `{}` |
-| `file.op.cancel` | `op` (since 1.115.0) | `{}` |
-| `file.op.list` | (since 1.115.0) | `ops`: those running and those that ended in the last hour, newest first |
-| `artifact.thumbnail` | `session`, `sha256` (since 1.105.0; see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
-| `attachment.delivery` | `session`, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (since 1.105.0; see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
-| `asset.list` | `store` (since 1.67.0; see [Assets](#assets)) | The store's `assets`, newest first |
-| `asset.search` | `project?`, `scope?` (since 1.71.0; see [Assets](#assets)) | The `assets` of many stores, newest first, and the `sessions` whose own they list |
-| `attachment.decide` | `session`, `model_turn_seq`, `content_index`, `ordinal`, `allow` (since 1.73.0; see [Attachments](#attachments)) | `{}`; the tag's next `assistant_attachment` says how it resolved |
-| `attachment.save_asset` | `session`, `model_turn_seq`, `content_index`, `ordinal`, `scope?` (since 1.73.0) | The new `asset` |
+| `artifact.read` | `session`, `sha256`, optional `path` (see [Folders](#folders)), `offset`, `length` (at most 1 MiB) | Base64 `data`, `total_bytes`, `media_type` |
+| `artifact.manifest` | `session`, `sha256` of a folder (see [Folders](#folders)) | The folder's `sha256`, `main`, and `entries` |
+| `forward.list` | `session?` (see [Forwards](#forwards)) | `forwards`, newest first |
+| `forward.create` | `kind`, `to`, `from?`, `title?`, `expires_in_hours?` | The `forward` |
+| `forward.update` | `forward` (its handle), `title?`, `expires_in_hours?` | The `forward` |
+| `forward.delete` | `forward` | `{}` |
+| `content.urls` | `targets`: up to 64 of `{ type: "artifact", session, sha256, name? }` or `{ type: "asset", store, asset }` (see [Folders](#folders)) | `urls`, one per target: `{ path, sha256, main? }` or `null` |
+| `file.list` | `machine` or `runtime`, `path`, `hidden?`, `filter?`, `folders_only?`, `marks?` (see [Files](#files)) | `machine?`, `runtime`, `path`, `home?`, `parent?`, `entries`, `total`, `truncated` |
+| `file.read` | `machine` or `runtime`, `path`, `offset?`, `max_bytes?` (at most 1 MiB), `digest?` | `data` (base64), `size`, `modified?`, `media_type`, `eof`, with `digest` `sha256?` |
+| `file.urls` | `machine` or `runtime`, `items`: up to 64 of `{ path, scope? }` (`file` or `folder`) | `urls`, one per item: `{ path, base?, expires_at }` or `null` |
+| `file.mkdir` | `machine` or `runtime`, `path` | `path` of the new folder |
+| `file.save_asset` | `machine` or `runtime`, `session`, `path`, `scope?` (`session`, the default, or `project`), `title?` | The `asset` |
+| `file.write` | `machine` or `runtime`, `path`, `data` (base64, at most 8 MiB decoded), `expect?`: `{ sha256 }` or `{ absent: true }` | `path`, `sha256`, `size`, `modified?` |
+| `file.rename` | `machine` or `runtime`, `path`, `name` (the new name in the same folder) | `path` |
+| `file.delete` | `machine` or `runtime`, `paths` (1 to 64) | `removed`, and `failed?`: `{ path, error }` |
+| `file.copy` | `from`: `{ machine or runtime, paths }` (1 to 64); `to`: `{ machine or runtime, path }`, a folder | The `op` (`FilesOp`) |
+| `file.move` | As `file.copy` | The `op` |
+| `file.upload.begin` | `to`: `{ machine or runtime, path }`; `items`: `{ path, size }`, each path relative to `to` | The `op`, and `urls`: one `PUT` address per item |
+| `file.upload.chunk` | `op`, `item`, `offset`, `data` (base64, at most 1 MiB) | `{}` |
+| `file.upload.finish` | `op`, `item` | `path?`, absent for a skipped item |
+| `file.op.resolve` | `op`, `choice` (`replace`, `keep_both`, `skip`), `all?` | `{}` |
+| `file.op.cancel` | `op` | `{}` |
+| `file.op.list` | | `ops`: those running and those that ended in the last hour, newest first |
+| `artifact.thumbnail` | `session`, `sha256` (see [Media](#media)) | As `asset.thumbnail`: the `sha256`, its `thumbnail?`, and without one `retry_later` |
+| `attachment.delivery` | `session`, `files` (`ArtifactRef`s, at most 64), the draft's `selection` (see [Media](#media)) | Per file, in order: `sha256`, `ending` (`included`, `read_artifact`, `transfer`, `name_only`), the `label` the model gets, and `reason?` |
+| `asset.list` | `store` (see [Assets](#assets)) | The store's `assets`, newest first |
+| `asset.search` | `project?`, `scope?` (see [Assets](#assets)) | The `assets` of many stores, newest first, and the `sessions` whose own they list |
+| `attachment.decide` | `session`, `model_turn_seq`, `content_index`, `ordinal`, `allow` (see [Attachments](#attachments)) | `{}`; the tag's next `assistant_attachment` says how it resolved |
+| `attachment.save_asset` | `session`, `model_turn_seq`, `content_index`, `ordinal`, `scope?` | The new `asset` |
 | `asset.get` | `store`, `asset` ID | The `asset` as it is now, or `asset_not_found` |
-| `asset.read` | `store`, `asset` ID, optional `path` (since 1.104.0; see [Folders](#folders)), `offset`, `length` (at most 1 MiB) | Base64 `data`, `total_bytes`, `media_type`, and the `sha256` of the content read |
-| `asset.manifest` | `store`, `asset` ID of a folder asset (since 1.104.0; see [Folders](#folders)) | The folder's `sha256`, `main`, and `entries` |
-| `asset.thumbnail` | `store`, `asset` ID (since 1.93.0; see [Assets](#assets)) | The `sha256` of the current content and its `thumbnail?`: `media_type`, base64 `data`, `width`, `height`; without one, `retry_later` (since 1.94.0) |
+| `asset.read` | `store`, `asset` ID, optional `path` (see [Folders](#folders)), `offset`, `length` (at most 1 MiB) | Base64 `data`, `total_bytes`, `media_type`, and the `sha256` of the content read |
+| `asset.manifest` | `store`, `asset` ID of a folder asset (see [Folders](#folders)) | The folder's `sha256`, `main`, and `entries` |
+| `asset.thumbnail` | `store`, `asset` ID (see [Assets](#assets)) | The `sha256` of the current content and its `thumbnail?`: `media_type`, base64 `data`, `width`, `height`; without one, `retry_later` |
 | `asset.rename` | `store`, `asset` ID, `title` (1 to 96 characters on one line) | The renamed `asset` |
 | `asset.delete` | `store`, `asset` ID | Empty object |
-| `star.status` | None (since 1.106.0; see [The star card](#the-star-card)) | `show`, and `login?`: the GitHub account the daemon stars as |
-| `star.answer` | `answer`: `star`, `opened`, `later`, or `dismiss` (since 1.106.0; see [The star card](#the-star-card)) | `starred`: GitHub accepted the star |
-| `share.list` | `asset?` ID, `session?` ID (since 1.88.0; see [Share links](#share-links)) | The live `shares`, newest first, `enabled`, and the live `sessions` (conversation shares, since 1.88.0) |
+| `star.status` | None (see [The star card](#the-star-card)) | `show`, and `login?`: the GitHub account the daemon stars as |
+| `star.answer` | `answer`: `star`, `opened`, `later`, or `dismiss` (see [The star card](#the-star-card)) | `starred`: GitHub accepted the star |
+| `share.list` | `asset?` ID, `session?` ID (see [Share links](#share-links)) | The live `shares`, newest first, `enabled`, and the live `sessions` (conversation shares) |
 | `share.create` | `target` (`{ type: "asset", store, asset }`, `{ type: "session", session, label?, can_send }` of a root session, or `{ type: "forward", forward }`), `expires_in_hours` (0 or less: never), `reuse?` (refused for a session) | The `share`, tagged by `type` as its target (`asset`: a `Share`; `session`: a `SessionShare`, see [Conversation shares](#conversation-shares); `forward`: a `ForwardShare`), and `created`: false when `reuse` returned the target's newest live link |
 | `share.update` | `share`, `title?` (an asset's or forward's link), `label?` and `can_send?` (a conversation share), `expires_in_hours?` (counted from now; 0 or less: never) | The changed `share`, tagged as `share.create` answers it; `share_not_found`, or `-32602` naming a member the link's kind does not have |
 | `share.revoke` | `share` | Empty object, or `share_not_found` |
@@ -409,23 +407,23 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `run.tool_background` | Run ID, tool call ID | `accepted` boolean: false unless the call is an executing call of a background-capable tool; it detaches at its detach point (see [Background calls](tools.md#background-calls)) |
 | `session.background.list` | `session` | The session's background `calls` |
 | `session.background.stop` | `session`, `job` | Empty, once the call has ended; it still reports to the model, as stopped by the user. An unknown or finished job is an error |
-| `session.background.delete` | `session`, `job` (since 1.111.0) | Empty, once the ACP agent's own command `job` (`agent_task`) has left the list: cookie stops following it and holding the session, the agent's process, and a restart for it, and records it as forgotten. It ends nothing. Any other job is an error |
-| `event.subscribe` | `session`, optional cursor and `cursor_timestamp`, optional `limit`; since 1.59.0 optional `view` (`full` or `display`), `from: "tail"`, and `max_bytes` | Stored events after the cursor, or `stale_cursor`; with `from: "tail"` the newest events and a `window`; the display view's `cut` results; since 1.76.0, on the first page of a paged request, `view_events`, how many events the view holds in all; starts notifications on the final page (see [Subscriptions](events.md#subscriptions)) |
-| `event.page` | `session`, `before`, optional `view` and `max_bytes` (since 1.59.0) | The newest `events` before `before`, their `header`, `older_cursor`, and `cut`; no notifications (see [Newest first](events.md#newest-first)) |
-| `event.read` | `session`, `seq` (since 1.59.0) | The stored `event` at `seq`, whole, or `null` |
+| `session.background.delete` | `session`, `job` | Empty, once the ACP agent's own command `job` (`agent_task`) has left the list: cookie stops following it and holding the session, the agent's process, and a restart for it, and records it as forgotten. It ends nothing. Any other job is an error |
+| `event.subscribe` | `session`, optional cursor and `cursor_timestamp`, optional `limit`; optional `view` (`full` or `display`), `from: "tail"`, and `max_bytes` | Stored events after the cursor, or `stale_cursor`; with `from: "tail"` the newest events and a `window`; the display view's `cut` results; on the first page of a paged request, `view_events`, how many events the view holds in all; starts notifications on the final page (see [Subscriptions](events.md#subscriptions)) |
+| `event.page` | `session`, `before`, optional `view` and `max_bytes` | The newest `events` before `before`, their `header`, `older_cursor`, and `cut`; no notifications (see [Newest first](events.md#newest-first)) |
+| `event.read` | `session`, `seq` | The stored `event` at `seq`, whole, or `null` |
 | `event.unsubscribe` | `session` | Whether this connection had a live tail for it |
 | `approval.list` | `session` (a root session), optional status | Approval records and tree grants |
 | `approval.respond` | Approval identity/revision/fingerprint, client ID, decision, optional rejection feedback or `session_rule` on an eligible `approve_once` | Updated approval record |
 | `elicitation.respond` | `session`, `elicitation_id`, `action` (`accept`, `decline`, or `cancel`), and `content`, the form's values by field name, for `accept` of a form | Empty object, once the answer is handed to the agent; `elicitation_not_pending` or `elicitation_answer_invalid` otherwise (see [Questions](#questions)) |
-| `mcp.server.list` | Empty object | Every MCP server the daemon and its runtimes host: its `runtime_id`, `workspace`, `name`, `source`, `definition`, `state`, `tool_count`, `server_tools` (since 1.36.0), and `message` (see [MCP servers](#mcp-servers)) |
-| `mcp.server.create` | `name`, `definition`, optional `runtime` (since 1.37.0) | The new server as `mcp.server.list` reports it |
+| `mcp.server.list` | Empty object | Every MCP server the daemon and its runtimes host: its `runtime_id`, `workspace`, `name`, `source`, `definition`, `state`, `tool_count`, `server_tools`, and `message` (see [MCP servers](#mcp-servers)) |
+| `mcp.server.create` | `name`, `definition`, optional `runtime` | The new server as `mcp.server.list` reports it |
 | `mcp.server.update` | `name`, `definition`, optional `runtime` | The server afterwards |
 | `mcp.server.delete` | `name`, optional `runtime` | `null` once the server is gone |
 | `mcp.server.set_enabled` | `name`, `enabled`, optional `runtime` | The server afterwards |
-| `mcp.server.rename` | `name`, `new_name`, optional `runtime`; since 1.37.0 | The server under its new name |
+| `mcp.server.rename` | `name`, `new_name`, optional `runtime` | The server under its new name |
 | `mcp.server.reconnect` | `name`, optional `runtime` and `workspace` of a server a runtime hosts | The server afterwards; a top-level server that now wants a sign-in answers with `needs_auth` rather than an error |
 | `mcp.server.persist` | `name`, `target` (`user_file`) | The server afterwards, written to `config.toml` |
-| `mcp.auth.begin` | `server`, the client's `redirect_uri` (loopback, or `https` since 1.11.0) | `authorization_url` to open in a browser |
+| `mcp.auth.begin` | `server`, the client's `redirect_uri` (loopback, or `https`) | `authorization_url` to open in a browser |
 | `mcp.auth.complete` | `server`, the `callback_url` the browser was redirected to | The `server` |
 | `mcp.auth.cancel` | `server` | The `server` |
 
@@ -455,8 +453,7 @@ its first prompt creates the session first; the upload publishes a session
 that was still only in memory.
 
 1. **`artifact.upload.begin`** `{ session, byte_length, filename?, kind? }`
-   returns `{ upload_id, chunk_bytes }`. `kind` is `media` (the default) or,
-   since 1.56.0, `file`: any file, such as an archive, a data file, or text
+   returns `{ upload_id, chunk_bytes }`. `kind` is `media` (the default) or `file`: any file, such as an archive, a data file, or text
    over 1 MiB, which the model sees only as its label (see below). `chunk_bytes` is 1 MiB. A
    `byte_length` above the largest attachment cap (25 MiB) is refused with
    `media_too_large` whose `kind` is `file`. The upload belongs to this
@@ -475,7 +472,7 @@ that was still only in memory.
    filename never decides it), validates the content as tool attachments are
    validated (structure, the 20 MiB cap or 25 MiB for video, and for images at
    most 16384 pixels a side and 16 Mi pixels), and stores the blob under its
-   digest. Since 1.26.0 content that is no media file but UTF-8 without NUL
+   digest. Content that is no media file but UTF-8 without NUL
    bytes is a text file, `text/plain` of kind `text`, up to 1 MiB: an ACP
    agent may take it, a model never does. It returns `{ artifact: ArtifactRef, image? }`; put `artifact` in a
    `file` part as it is. A `file` upload skips the content checks and is
@@ -513,7 +510,7 @@ every `file` part: it must name an artifact of the tree's store whose
 content is what the reference says (`artifact_not_found`), and a file of a
 media type the daemon recognizes (or `text/plain`) must be that media within
 the daemon-wide upload limits (`media_type_unsupported`, `media_too_large`).
-A refused input records nothing. Since 1.105.0 admission no longer checks a
+A refused input records nothing. Admission no longer checks a
 file against the model: each request decides what its model gets
 ([attachments spec](../specs/attachment-handling.md) question Q2b). A file of
 a kind, media type, or size the request's model does not take, a text file
@@ -521,14 +518,12 @@ for a native model (which takes none), and the parts of a kind past its
 `max_count` (the latest message keeps its first ones) reach it as their
 label followed by a placeholder with the reason
 ([Media reads](tools.md#media-reads) describes the wording); a later request
-whose model takes the file sends it. A daemon before 1.105.0 refused such
-an input with `media_unsupported`, `media_limit_exceeded`, or the model's
-`media_too_large`; it no longer sends those for an input. An
+whose model takes the file sends it. An
 [ACP agent](#acp-agents) gets each file its prompt capabilities take, by
 kind, type, and size (its `AgentRuntime.input_media`), and the label of the
 others.
 
-**`attachment.delivery`** (since 1.105.0)
+**`attachment.delivery`**
 `{ session, files, selection }` answers, for each of a draft's `files`
 in order, what a message of the session sent now with `selection` would give
 its model or ACP agent, by the rules a request uses: `ending` `included` (the
@@ -551,7 +546,7 @@ is recognized from the content: a media type, `text/plain` for UTF-8 text,
 or `application/octet-stream`. A blob is verified against its digest when it
 is first read. An artifact the store does not have is `artifact_not_found`.
 
-**`artifact.thumbnail`** (since 1.105.0) `{ session, sha256 }` returns a
+**`artifact.thumbnail`** `{ session, sha256 }` returns a
 small picture of an artifact of the session's tree as `asset.thumbnail` does
 for an asset ([Assets](#assets)): an image scaled down, a video's first
 frame, or a PDF's first page, at most 768 pixels on its longer side, or
@@ -570,7 +565,7 @@ a top-level entry, and stays reachable via `session.tree`, `session.get`, and
 
 ### Voice input
 
-Since 1.98.0 a client can dictate: it records the microphone, sends the
+A client can dictate: it records the microphone, sends the
 recording in chunks, and gets the words back to put in its composer
 ([voice input spec](../specs/voice-input.md)). The daemon offers it only
 while its configuration has [`[speech]`](../engine/server.md#speech) backends, and
@@ -605,11 +600,11 @@ for its next chunk. An unknown or another connection's `transcription_id` is
 
 ### Listing recent sessions
 
-Since 1.57.0 `session.list` takes a window. With `active_since`, it returns
+`session.list` takes a window. With `active_since`, it returns
 the root sessions last active at or after that time, and with them every
 root that is unread or busy whatever its age: its tree has a run going, an
 approval or a question waiting, a background call running, or a subagent
-that can still wake it. Since 1.66.0 these also include every pinned root,
+that can still wake it. These also include every pinned root,
 and every root that an enabled cron job with a next fire time targets. The answer's `older` is the cursor for what is
 older, or absent once nothing is; passing it back as `before` (without
 `active_since`) returns the sessions last active before it, back to the
@@ -618,8 +613,7 @@ lists the last few days (the TUI 30, the web page as its filter says, 7 by
 default), and the TUI offers "Older", one month at a time. Both ends
 together list the sessions last active from `active_since` to before
 `before` (the web page's range of dates).
-Without `active_since` and `before` the answer holds every root session, as
-before 1.57.0, and no `older`. The daemon answers from its
+Without `active_since` and `before` the answer holds every root session, and no `older`. The daemon answers from its
 [activity journals](../sessions/index.md#where-sessions-are-stored), which
 are written when a session's title, project, or status changes, so a
 listed `last_activity` can trail a session that is not open by its last
@@ -636,11 +630,10 @@ the capability's `kind` (a label the runtime declares, such as `global` or
 `coding`; the daemon never branches on it), and the canonical `workspace` the
 runtime reported, if any. The session create, get, and resume results carry the
 session's attachments in attach order; clients follow later changes through the
-`runtime_attached` and `runtime_detached` events of the session. Since 1.7.0
-every `SessionMeta` also carries them as `attachments`, kept current on attach
+`runtime_attached` and `runtime_detached` events of the session. Every `SessionMeta` also carries them as `attachments`, kept current on attach
 and detach, so `session.list` and `session.changed` show each session's
 runtimes and workspaces without a `session.get`. Metadata an older build
-wrote has none until the session records an event; a 1.6 daemon sends none.
+wrote has none until the session records an event.
 
 `session.create` attaches `global` unless `global` is `false`, then each entry
 of `runtimes` (`runtime`, optional `capability`, optional `workspace`) in
@@ -655,7 +648,7 @@ web client's `~/x` and a TUI's `/home/ada/x` attaching one workspace give
 one identity. A session with no workspace attachment records `cwd`
 canonicalized on the daemon's machine, or as given when that fails (the
 daemon's working directory without `cwd`). Delegated sessions copy their
-parent's, and sessions created before 1.7.0 keep the identity they stored.
+parent's.
 An empty `runtimes` list creates a
 session with no coding runtime. Instances that are not running are started
 first, and a failure creates no session and records no instance. No session
@@ -696,12 +689,12 @@ its `lifetime` (`builtin` for `global` and `local`, `spawned` for a
 template, `dial_in` for a runtime that connected on its own); whether the daemon is `connected` to it now; its `capabilities`
 (`name`, `kind`, `takes_workspace`, `description`), empty until it has
 connected once; its `platform`; its `machine` (see [Machines](#machines));
-since 1.7.0 its `home`, the home directory it reported (runtime protocol
+its `home`, the home directory it reported (runtime protocol
 1.3.0, absent when it reported none), which `global` and `local` report as
 the daemon's; and a `message` saying why its last attempt to connect failed, or, for a
 dial-in runtime that went away, ``runtime `<id>` disconnected: <reason>``,
 where a runtime that stopped cleanly gives `the other end closed the
-connection`. Since 1.55.0 it also has `active_runs`, the active runs of
+connection`. It also has `active_runs`, the active runs of
 sessions that attach it, and `background_calls`, the background calls
 executing on it (an ACP agent's commands included), each omitted when zero
 and always zero for `global` and `local`; `runtime.changed` announces a
@@ -725,7 +718,7 @@ also retries its failed MCP servers.
 
 #### Connecting by hand
 
-`runtime.connect` and `runtime.disconnect` (since 1.55.0) take a runtime
+`runtime.connect` and `runtime.disconnect` take a runtime
 the daemon starts from a template (`lifetime: spawned`); `builtin` and
 `dial_in` runtimes are refused, since they connect on their own.
 
@@ -740,7 +733,7 @@ the daemon starts from a template (`lifetime: spawned`); `builtin` and
   session that attaches it (`session.resume`) leaves it down; the next
   run, attach, session creation, or delegation that needs it starts it
   again, as do `runtime.connect` and `runtime.reconnect`.
-- **Per-session runtimes** (since 1.102.0): a runtime whose template gives
+- **Per-session runtimes**: a runtime whose template gives
   each session tree its own process lists `per_session: true`, and each of
   its instances names its tree's root session as `owner`. Such a runtime
   starts only on use, so `runtime.connect` refuses it.
@@ -766,7 +759,7 @@ by up to 31 lowercase letters, digits, `_`, or `-`. `runtime.list` gives each
 runtime's `machine`: the one it is assigned to while connected, else the one
 it is pinned to or the daemon last saw it on.
 
-Since 1.10.0 the registry remembers where each spawned or dial-in runtime
+The registry remembers where each spawned or dial-in runtime
 ran: when it connects, `machines.json` records the machine ID, platform, and
 home it reported, and when the daemon last saw it connect or disconnect. A
 runtime that is not connected is placed by its pin, else by that record, so
@@ -781,7 +774,7 @@ until it is forgotten.
 `machine.list` returns each machine as a `MachineInfo`: its `name`; the
 machine `ids` it stands for; the runtime IDs `pinned` to it; the `connected`
 runtimes assigned to it, each with its `runtime_id`, `assigned_by`
-(`pinned` or `machine_id`), and `platform`; since 1.10.0 the `remembered`
+(`pinned` or `machine_id`), and `platform`; the `remembered`
 runtimes that are not connected, each with its `runtime_id`, `assigned_by`
 (`pinned` or `last_seen`), `platform`, `home`, and `last_seen` time; the
 `platform` its connected runtimes agree on; and its number of `memories`, the
@@ -852,8 +845,7 @@ and owns its `description` and two keywords, the agent ID and its mode (see
 the [memory guide](../sessions/memory.md#agent-memory)). A `memory.write` of
 such a file keeps them: when the text gives another description or leaves a
 daemon keyword out, the daemon puts its own frontmatter in place, keeps the
-body and any other keywords, and says what it kept in the result's `notice`
-(since 1.6.0). A file whose agent the registry no longer has keeps the
+body and any other keywords, and says what it kept in the result's `notice`. A file whose agent the registry no longer has keeps the
 description it has.
 
 A URL that is not a memory URL is `memory_url_invalid`; text that is not a
@@ -864,13 +856,13 @@ sends `memory.changed` to every connection; changes another daemon sharing
 the data folder makes are not announced.
 
 A `project://` URL must name a project that exists: a write to another is
-`memory_refused`, naming the projects there are (since 1.8.0). Every project
+`memory_refused`, naming the projects there are. Every project
 has `project://<name>/overview`, whose description the daemon owns, kept by a
 write and reported in its `notice` like an agent file's.
 
 ### Workspace usage
 
-Since 3.6.0, `workspace.usage` reports work observed across the daemon, not
+`workspace.usage` reports work observed across the daemon, not
 what remains in session history after a revert or fork. It is available to
 full-access clients only while [Daemon status](#daemon-status) advertises
 `workspace_usage: true`. The request requires `days`, an integer from 1
@@ -901,7 +893,7 @@ through 30, counting the current UTC day.
 
 ### Projects
 
-Since 1.8.0 the daemon keeps projects: named bodies of work a session may
+The daemon keeps projects: named bodies of work a session may
 belong to (see [Projects](../concepts/projects.md) and the
 [projects spec](../specs/projects.md)). `project.list` returns each project
 as a `ProjectInfo`: its opaque `id`, which sessions refer to it by; its
@@ -912,7 +904,7 @@ folder; an optional `emoji`; its `revision`; its `defaults`; whether it
 `defaults` is `{ preset?, agent?, global, runtimes, exposure? }`: `global` and
 `runtimes` (`[{ runtime_id, capability?, workspace? }]`) have the shape of
 `session.create`'s members of the same names; `agent` and `preset` name an
-agent and its preset as a `RunSelection` does; `exposure` (since 1.82.0) is
+agent and its preset as a `RunSelection` does; `exposure` is
 a `ToolExposure`, the tool group and skill choices a new session copies,
 exact selectors and skill names only (see
 [Tool groups and skills](#tool-groups-and-skills)). `project.create` and
@@ -953,14 +945,14 @@ has is `project_name_taken`; an unknown ID is `project_not_found`.
   busy. Otherwise it deletes every session tree of the project as
   `session.delete` does (each announced as `removed`), then the project's
   whole memory folder, non-memory files included, then the project with
-  its assets, and returns the counts (`deleted_assets` since 1.67.0).
+  its assets, and returns the counts.
 
 Each change sends `project.changed` to every connection. A failure to read
 or write a project is `project_store_failed`.
 
 ### Attachments
 
-Since 1.73.0 an agent attaches files in its reply with `<attach …/>` tags
+An agent attaches files in its reply with `<attach …/>` tags
 ([spec](../specs/message-attachments.md)): `src` (a path, with `machine`),
 `artifact` (a hex SHA-256 of the session tree's artifacts), or `asset` (a
 handle), and an optional `title`. Only a tag in the reply's Markdown text
@@ -978,7 +970,7 @@ it shows the tag as text.
 
 ### Assets
 
-Since 1.67.0 agents give the user files as **assets**
+Agents give the user files as **assets**
 ([spec](../specs/assets.md)): the `assets` tools write and show them, and
 clients list, read, rename, and delete them. Each asset is kept in one
 **store**, a tagged `AssetStore`:
@@ -998,7 +990,7 @@ versions. `asset.read` reads the current content a chunk at a time, and
 says which content each chunk came from in `sha256`: a read whose `sha256`
 differs from the one before it started over on new content.
 
-Since 1.93.0 `asset.thumbnail` returns a small picture of the current
+`asset.thumbnail` returns a small picture of the current
 content, so a list of assets need not read them: a JPEG, or a PNG for a
 picture with transparent pixels, whose longer side is at most 768 pixels.
 The daemon draws PNG, JPEG, GIF, and WebP pictures itself, a video's first
@@ -1019,7 +1011,7 @@ exist, or a session store named by a session that is not a root, is
 `-32602`; an asset the store does not hold is `asset_not_found`. Each change
 sends `asset.changed` to every connection.
 
-Since 1.71.0 `asset.search` lists many stores at once, as the web's
+`asset.search` lists many stores at once, as the web's
 Assets tab does. `project` is a tagged `AssetProjectFilter`, `{ "type":
 "project", "project": … }` or `{ "type": "no_project" }` (sessions in no
 project and the shared store), every project's and no project's when
@@ -1031,7 +1023,7 @@ each tree whose own assets it lists: its root `session`, `title`, and
 
 ### Folders
 
-Since 1.104.0 an attachment or an asset may be a **folder** with a main
+An attachment or an asset may be a **folder** with a main
 file ([spec](../specs/folder-artifacts.md)). A folder is stored as its files
 and one manifest, all in the store's blobs; its digest is the manifest's.
 A reference to one, an `ArtifactRef`, a file part's `PersistedFilePart`, an
@@ -1049,7 +1041,7 @@ one given for a file, is `bad_params` with `field` `path`.
 each `{ path, sha256, byte_length, media_type }`, sorted by path; asked of a
 file, they are `bad_params`.
 
-Since 1.108.0 the daemon serves artifacts and assets over HTTP, files and
+The daemon serves artifacts and assets over HTTP, files and
 folders alike, on its `/f/` route: `content.urls` returns, for each target,
 the `path` from the daemon's root (`f/<store>/<sha256>/<key>/<name>` for a
 file, or a folder's base ending in `/`, whose files are below it by their
@@ -1064,7 +1056,7 @@ connection is refused the method and reads over its connection.
 
 ### Files
 
-Since 1.112.0 the user browses a machine's files ([spec](../specs/file-browsing.md)).
+The user browses a machine's files ([spec](../specs/file-browsing.md)).
 Every `file.*` method is for owner connections only; a share guest is
 refused them. A request names a `machine`, which the daemon serves through
 a connected runtime of it that reports `browse`, or one `runtime`. A
@@ -1098,25 +1090,25 @@ applies: the user acts.
   public listener.
 - **`file.mkdir`** makes one folder, whose parent exists, for the
   workspace picker's *New folder*.
-- **`file.save_asset`** (since 1.113.0) saves a file, or a folder with
+- **`file.save_asset`** saves a file, or a folder with
   everything below it, as an asset of `session`'s tree (or of its project
   with `scope: project`), titled after the file unless `title` says.
-- **`file.write`** (since 1.114.0) writes a whole file of at most
+- **`file.write`** writes a whole file of at most
   8 MiB, put in place once it has arrived; a replaced file keeps its mode.
   `expect` is checked just before: `sha256` (what `file.read` with
   `digest` reported) says the file must still hold that content, and
   `absent` that nothing may be at the path, for a new file. A mismatch
   answers `fs_conflict` with the `sha256` and `modified` of what is there
   now. Without `expect` the file is replaced whatever it holds.
-- **`file.rename`** (since 1.114.0) gives a file or folder a new `name`
+- **`file.rename`** gives a file or folder a new `name`
   in its folder; a name that is taken answers `fs_conflict`.
-- **`file.delete`** (since 1.114.0) removes each path permanently, a
+- **`file.delete`** removes each path permanently, a
   folder with everything below it and a link without what it leads to;
   what it could not remove is in `failed`, naming the first path that
   stayed. Clients ask before they send it.
 - **Changing** needs a runtime of runtime protocol 1.21.0; an older one
   answers `files_unavailable`. The daemon log has a line for every change.
-- **Operations** (since 1.115.0) take time and run in the daemon:
+- **Operations** take time and run in the daemon:
   `file.copy` and `file.move` put each source into the `to` folder under
   its own name, and `file.upload.begin` the client's files under their
   relative paths. Within one runtime a copy is the runtime's own copy and a
@@ -1145,7 +1137,7 @@ applies: the user acts.
   sends `file.upload.chunk` in order and then `file.upload.finish`. An
   upload belongs to its connection and fails when that closes; a copy or
   move belongs to the daemon and outlives its connection.
-- **`session`** (since 1.113.0, every `file.*` request): with `runtime`,
+- **`session`** (every `file.*` request): with `runtime`,
   a runtime that runs one process per session tree (a temporary runtime)
   is reached in that tree's process, and its `/m/` URLs name it as
   `<runtime>~<session>`.
@@ -1156,7 +1148,7 @@ connected, or cannot browse), `ambiguous_machine`, `fs_conflict`, and
 
 ### Forwards
 
-Since 1.109.0 the daemon forwards ports ([spec](../specs/forwards.md)): an
+The daemon forwards ports ([spec](../specs/forwards.md)): an
 `http` forward serves a machine's web app under `/p/<handle>/` on the
 daemon's listener, and a `tcp` or `udp` forward listens on one machine and
 connects to `to` from another, the daemon relaying every byte over the
@@ -1177,7 +1169,7 @@ them again, at most once a second. A guest lists its shared session's
 forwards and nothing else. Refusals are `forward_not_found` and
 `forward_invalid`, with the reason in `detail`.
 
-Since 1.110.0 the daemon serves an `http` forward's app at
+The daemon serves an `http` forward's app at
 `/p/<handle>/<path>` on its listener, unsandboxed and on the page's own
 origin, for a request with the page ticket cookie or the token; a guest of
 a conversation share reaches the shared session's forwards at
@@ -1193,7 +1185,7 @@ until it or the forward ends; `share.list` lists them in `forwards`, and
 `ForwardBlock` (`handle`, `kind`, `title?`, `route`) and the `path`.
 ### Share links
 
-Since 1.86.0 a share link is a public URL for one asset
+A share link is a public URL for one asset
 ([spec](../specs/share-links.md)): anyone who has it opens the asset's
 landing page at `s/<id>` below the share base, without the token, until it
 expires or is revoked. A `Share` has its `id` (22 base64url characters, the
@@ -1216,7 +1208,7 @@ connection.
 
 ### The star card
 
-Since 1.106.0 the daemon decides when the web page asks for a GitHub star
+The daemon decides when the web page asks for a GitHub star
 ([spec](../specs/github-star.md)). `star.status` answers `show: true` once
 the daemon has been used for 7 days (from `first_used` in
 `<data_root>/star.json`), unless an answer ended the card or **Later**
@@ -1237,7 +1229,7 @@ neither method nor the notification.
 
 ### Conversation shares
 
-Since 1.88.0 a conversation share is a share link that opens a root session
+A conversation share is a share link that opens a root session
 for whoever has it ([spec](../specs/conversation-shares.md)). A `SessionShare`
 has its `id`, `path`, and `url?` as a `Share`, then `session`, the session's
 `title?`, the `label` messages sent through it show, `can_send`, `created`,
@@ -1259,12 +1251,11 @@ digits>`. A client shows the label on the guest's messages (`guest_label` in
 
 ### Cron jobs
 
-Since 1.15.0 the daemon keeps cron jobs: prompts it fires on a schedule, into
+The daemon keeps cron jobs: prompts it fires on a schedule, into
 an existing session or into a new session per fire (see the
 [cron spec](../specs/cron.md)). A `CronJob` is its daemon-assigned `id`
-(`cron_` and eight lowercase letters and digits; since 2.0.0, before which
-it had no prefix), an optional `title` (at most 96
-characters; since 2.0.0, before which it was `name`), the `prompt`, the
+(`cron_` and eight lowercase letters and digits), an optional `title` (at
+most 96 characters), the `prompt`, the
 `schedule`, `max_runs`, the `target`, `mode` for an in-session job,
 `permission_mode` for a new-session job, an optional
 `max_consecutive_failures`, `enabled` with a `disabled_reason` (`finished`,
@@ -1291,7 +1282,7 @@ its state: `next_fire`, `runs`, `consecutive_failures`, `last_fire`, and the
   would check it; its agent must be able to run as a root. `mode` is
   `queue` (default) or `steer`; `permission_mode` defaults to
   `auto_approve_n`.
-- **Threads** (since 1.95.0; [webhooks spec](../specs/webhooks.md) section
+- **Threads** ([webhooks spec](../specs/webhooks.md) section
   8). A template's `thread_key` is a time format (`strftime`, at most 64
   characters) of each fire's scheduled time in the host's local time:
   fires whose keys match go into one session, which the first creates,
@@ -1310,8 +1301,7 @@ its state: `next_fire`, `runs`, `consecutive_failures`, `last_fire`, and the
   it went to, and the `run_id` and `run_end` (`{ status, at }`) of the run
   its prompt landed in, and `thread_key` for a job with one. A skip `reason` is `previous_fire_not_delivered`,
   `previous_run_still_running`, `daemon_was_down`, `interrupted`,
-  `firing_disabled`, `daemon_restarting` (since 1.19.0), or `session_held`
-  (since 1.34.0), an open set.
+  `firing_disabled`, `daemon_restarting`, or `session_held`, an open set.
 - **Run sessions.** A new-session fire's session records the job in
   `SessionMeta.cron` (`{ job_id, fired_at, thread_key? }`, also on its
   `session_created` event) and is otherwise ordinary.
@@ -1326,11 +1316,10 @@ write `crons.json` `cron_store_failed`.
 
 ### Webhooks
 
-Since 1.96.0 the daemon serves webhooks: URLs whose requests become
+The daemon serves webhooks: URLs whose requests become
 messages in an existing session or start new sessions ([webhooks
 spec](../specs/webhooks.md)). A `Webhook` is its daemon-assigned `id`
-(`wh_` and eight lowercase letters and digits; since 2.0.0, before which it
-had no prefix), an optional `title` (at most 96 characters), the `url_token` and `path` (`/hooks/<url_token>`, which a
+(`wh_` and eight lowercase letters and digits), an optional `title` (at most 96 characters), the `url_token` and `path` (`/hooks/<url_token>`, which a
 client puts after `webhook.list`'s `public_base`, else after the address it
 reached the daemon at), the optional `prompt`, `target`, `mode`,
 `verify`, `filter`, `headers`, `max_per_hour`, `max_concurrent`,
@@ -1376,7 +1365,7 @@ guide.
 
 ### Push notifications
 
-Since 1.30.0 the daemon sends Web Push notifications to the browsers clients
+The daemon sends Web Push notifications to the browsers clients
 registered ([push notifications spec](../specs/push-notifications.md)): when
 a root session settles (its run ended and nothing but a recurring cron job
 can start another), when an approval or an ACP agent's question waits for
@@ -1394,7 +1383,7 @@ configures them.
   sent back. A subscription the push service reports gone is removed.
 - **Presence.** `client.presence` names the session a connection shows the
   user; the daemon pushes nothing for that session's tree while any
-  connection shows it, and since 1.51.0 it marks the tree's root read. It
+  connection shows it, and it marks the tree's root read. It
   lasts until the next call or the connection's end.
 - **Errors.** An unknown subscription is `push_subscription_not_found`, a
   refused value `push_subscription_invalid`, and a push folder the daemon
@@ -1403,7 +1392,7 @@ configures them.
 
 ### Daemon status
 
-Since 1.65.0 the daemon reports what it accepts and what it is busy with,
+The daemon reports what it accepts and what it is busy with,
 in the handshake's `status`, the `daemon.status` method, and the
 `daemon.status` notification:
 
@@ -1437,13 +1426,13 @@ in the handshake's `status`, the `daemon.status` method, and the
   non-blocking one, such as a restart waiting for idle, changes nothing a
   client may send. Tasks are free-form: clients show any task the same way
   and never branch on its `id` or `label`.
-- **`speech`** (since 1.98.0) is present while the daemon offers
+- **`speech`** is present while the daemon offers
   [voice input](#voice-input): `max_seconds` and `max_bytes`, each absent
-  when there is no limit, and since 1.99.0 `recording`, how to record:
+  when there is no limit, and `recording`, how to record:
   `wav` (16 kHz mono WAV) or `compressed` (the browser's own format); absent
   or unknown, a client records WAV. A configuration reload that adds or removes
   `[speech]` changes it.
-- **`workspace_usage`** (since 3.6.0) is `true` while [workspace
+- **`workspace_usage`** is `true` while [workspace
   usage](#workspace-usage) is available to this client. Absent means `false`.
 - **The notification** carries the whole status. It goes out at most once
   every 250 ms, so a task that starts and ends within that window may
@@ -1451,13 +1440,13 @@ in the handshake's `status`, the `daemon.status` method, and the
 
 ### Restarting the daemon
 
-Since 1.19.0, `daemon.restart` restarts the daemon: it relaunches its own
+`daemon.restart` restarts the daemon: it relaunches its own
 executable with the same arguments and environment, so a restart applies the
 `restart_required` parts of the configuration status and runs a binary
 upgraded on disk. Any client holding the token may call it.
 
 - **`when: "idle"`** (the default) waits until no run is active in any
-  session and no background call is pending: since 1.35.0 a call still
+  session and no background call is pending: a call still
   running in the background, or one whose result is not yet committed,
   holds the restart too, since the shutdown would end it without a
   report. Meanwhile runs start as usual (`run.start`,
@@ -1499,13 +1488,12 @@ intercepts, what it streams and
 publishes, whether its producer messaging is open, how many notifications it
 dropped for falling behind, the tail of its standard error, and, while it is
 connected with [pages](../development/plugins.md#pages), where they are
-(`ui_path`, since 1.80.0: `plugins/<name>/` with the name percent-encoded,
-relative to the daemon's web page). `has_settings` and `settings_missing`
-(since 1.81.0) say that the plugin declared a
+(`ui_path`: `plugins/<name>/` with the name percent-encoded,
+relative to the daemon's web page). `has_settings` and `settings_missing` say that the plugin declared a
 [settings form](../development/plugins.md#settings) and that a required
 field of it has no value.
 
-`plugin.settings.get` (since 1.81.0) takes `{ name }` and returns the form
+`plugin.settings.get` takes `{ name }` and returns the form
 and what a client may see of the stored values: `{ form, values,
 secrets_set }`, the values of the fields that are not secret and the names
 of the secret fields that have one. `plugin.settings.set` takes `{ name,
@@ -1514,7 +1502,7 @@ field left out keeps its value. The daemon checks the result against the
 form, stores it, and tells a plugin that takes settings live or restarts
 any other. A plugin with no form, an unknown field, or a value that does not
 fit is an error (`plugin request rejected`). A text input of a form may be
-`secret` (since 1.81.0), which only plugin settings use.
+`secret`, which only plugin settings use.
 
 `plugin.restart` starts a plugin again now: a `failed` or reconnecting
 plugin is started at once, and a `connected` one is stopped and started. An
@@ -1523,7 +1511,7 @@ changes arrive as `plugin.changed`.
 
 ### ACP agents
 
-Since 1.17.0 the daemon lists the external coding agents its runtimes host
+The daemon lists the external coding agents its runtimes host
 over the Agent Client Protocol (see the
 [ACP agents spec](../specs/acp-agents.md)) with its own agents:
 
@@ -1551,13 +1539,12 @@ over the Agent Client Protocol (see the
   `current_value`, `values`), and `plan` (a `plan` display block); each
   member is the whole new value, and clients keep the latest of each.
   Choosing a command sends `/<name> <input>` as the prompt's text.
-- Since 1.20.0, `acp_session_started` has `steering` when the agent takes
+- `acp_session_started` has `steering` when the agent takes
   messages into its running turn; without it, a message sent to steer waits
   for the agent's next turn, and clients label the Steer action as
   queueing. `acp_session_updated` may carry, each shown once where it
   arrives, a `notice` (`severity` `info`/`warning`/`error`, `title`,
-  optional `description`), which was also how a compaction the agent
-  reports reached clients before 1.41.0; `steered` (`user_inputs`, the sequence numbers
+  optional `description`); `steered` (`user_inputs`, the sequence numbers
   of the `user_input_submitted` events, and `producer_messages`): input
   delivered into the running turn, which clients mark on the message; and
   `tool_presentation` (`tool_call_id`, `presentation`): a new title, hint,
@@ -1567,7 +1554,7 @@ over the Agent Client Protocol (see the
   `acp_live_update` carries it, and the call's `tool_call_terminated` its
   final `presentation` (see [Live-only stream
   output](events.md#live-only-stream-output)).
-- Since 1.41.0, `acp_session_updated` may carry `compaction`
+- `acp_session_updated` may carry `compaction`
   (`compaction_id`, `state` `in_progress`/`completed`/`failed`/`cancelled`,
   and `summary` when it completed with one): a compaction of the agent's
   own conversation, recorded once as it starts and once as it ends.
@@ -1576,22 +1563,22 @@ over the Agent Client Protocol (see the
   `session_message` (`direction` `received`/`sent`, `peer`, the other
   session as the daemon named it then, and `text`): a message between the
   agent's sessions, such as a subagent's task or its report, which clients
-  show as they show a producer message. Before 1.41.0 both were `notice`s.
-- Since 1.50.0, `acp_session_updated` may carry `background_ended`
+  show as they show a producer message.
+- `acp_session_updated` may carry `background_ended`
   (`tool_call_id`, `tool`, `display`, `started_at`, and `exit_code` and
   `signal` when the agent reports them): a command of the agent's that ran
   in the background after its tool call ended, such as Claude Code's
   background shell, has ended. It is recorded where the end arrives,
   between runs too, before the run the end may wake, and clients show it
-  as they show a background call's report. Since 1.111.0 it may carry
+  as they show a background call's report. It may carry
   `dropped` instead of an exit, when cookie stopped following the command
   without the agent reporting its end: `forgotten` (the user forgot it with
   `session.background.delete`) or `session_replaced` (the agent's session
   that ran it was replaced by a new or forked one); an unknown value reads
   as `forgotten`. Such a command may still run, and its end never settles.
-- Since 1.52.0, `acp_session_updated` may carry `prompt_context`: the text
+- `acp_session_updated` may carry `prompt_context`: the text
   blocks cookie gave the agent's session, as its system prompt or ahead of
-  its first prompt's input, recorded as they are sent. Since 1.58.0 they
+  its first prompt's input, recorded as they are sent. They
   are, in a model's system prompt order, the agent document's body, the
   attachments, the tool instructions, and the skill listing, then the
   memory snapshot turn (before, the tool instructions, the skill listing,
@@ -1600,14 +1587,14 @@ over the Agent Client Protocol (see the
   system prompt (`true`) or ahead of its first prompt (`false`). Clients
   show them as the session's system prompt row, less the memory snapshot
   turn the memory row shows.
-- Since 1.23.0, `acp_session_updated` may carry `context` (`used`, and
+- `acp_session_updated` may carry `context` (`used`, and
   `size` when the agent reports its window): the agent's context use from
   its latest `usage_update`, recorded as it changes. The agent's turns
   report no usage, so clients show `used` as the session's context, of a
   window of `size` tokens, until a model's turn reports its own. Since
   1.60.0 `acp_live_update` carries it as it changes, and the session
   stores it once per run, before the run's end, when it changed.
-- Since 1.23.0, an option of `options` may have `kind: boolean` (left out
+- An option of `options` may have `kind: boolean` (left out
   for a select): an on/off option whose `current_value` is `true` or
   `false` and whose `values` are `true` (On) and `false` (Off), so a client
   that reads every option as a select can still set it.
@@ -1619,7 +1606,7 @@ over the Agent Client Protocol (see the
   bridge are ordinary tool calls of its turn.
 - `session.agent_option.set` changes one of the session's options and
   answers the options after the change.
-- Since 1.26.0 each entry of an agent's `runtimes` (and `runtime`) has
+- Each entry of an agent's `runtimes` (and `runtime`) has
   `options`, the config options a new ACP session of the agent starts with
   on that runtime, as the daemon last saw them with the agent document's
   `acp.mode`, `acp.config`, and `models` applied, and `input_media`, the files the
@@ -1639,7 +1626,7 @@ over the Agent Client Protocol (see the
 
 ### Questions
 
-Since 1.25.0 an agent of a run can ask the user a question: an ACP agent's
+An agent of a run can ask the user a question: an ACP agent's
 `elicitation/create` (see the [ACP agents spec](../specs/acp-agents.md)).
 The run waits on it, and clients show it as waiting on the user.
 
@@ -1675,9 +1662,8 @@ The run waits on it, and clients show it as waiting on the user.
 ### Provider sign-in
 
 A provider whose descriptor lists `sign_in_methods` is connected by a browser
-sign-in instead of typed credentials (since 1.49.0); a sign-in method is
-never in `auth_methods`, so older clients do not offer it, and
-`provider.connect` refuses one with `provider_sign_in_rejected`. The daemon
+sign-in instead of typed credentials; a sign-in method is
+never in `auth_methods`, and `provider.connect` refuses one with `provider_sign_in_rejected`. The daemon
 holds the PKCE verifier, does the code exchange, and keeps the tokens; only
 the single-use authorization code crosses the connection.
 
@@ -1707,8 +1693,7 @@ revokes the sign-in. Every failure is `provider_sign_in_rejected`, whose
 `catalog.refresh` asks the daemon to check models.dev and, when there is a
 usable ChatGPT sign-in, the ChatGPT model list. It requires a JSON-RPC
 request ID and takes no arguments. Only owner connections may call it;
-share guests can still read `catalog.get`. Clients on older daemons keep
-reading the catalog without offering a refresh.
+share guests can still read `catalog.get`.
 
 The reply reports each source separately, for example:
 
@@ -1756,17 +1741,17 @@ view changes there, including availability changes with unchanged catalog data.
   no frozen model bindings, recipe identities, fingerprints, compiler versions,
   or the internal revisions and counters the view's `revision` stands for.
   `models` lists only selectable models; an agent's `resolved_fallback` names
-  model selections. Since 1.22.0 an agent also has `unset_models`, the
+  model selections. An agent also has `unset_models`, the
   configuration fields (`default_model`, `small_model`, `utility_model`) its
   `models` entries name that are not set, omitted when empty; those entries
-  are skipped. Since 1.56.0 an agent has `official`, `true` for an
+  are skipped. An agent has `official`, `true` for an
   [official agent](../extend/agents.md#official-agents) (omitted when
-  `false`), and its `official_version`. Since 1.72.0 an agent that cannot
+  `false`), and its `official_version`. An agent that cannot
   run has `unavailable` (see below), and the list also holds documents that
   are no agent now, with `runnable_as_root` false: an ACP document whose
   declaration no runtime has, and a document whose `inherit` target does not
   exist yet.
-- **`unavailable`** (since 1.72.0, optional) is an `AgentUnavailable`:
+- **`unavailable`** (optional) is an `AgentUnavailable`:
   `reason`, an open label (`disabled`, `no_model`, `inherit_missing`,
   `acp_not_offered`, `acp_declaration_disabled`,
   `acp_runtimes_unavailable`); `target`, the tree path an
@@ -1779,7 +1764,7 @@ view changes there, including availability changes with unchanged catalog data.
   `acp_declaration_disabled`) only in the agents panel. Starting a run of
   one, or delegating to one, fails with `agent_unavailable` and its
   `reason`.
-- **`default_agent`** (since 1.56.0, optional) is `[agents] default`: the
+- **`default_agent`** (optional) is `[agents] default`: the
   agent a client preselects for a new session when nothing else chooses
   one. Without it the default is `primary`.
 - **`input_media`** on every model says what it accepts in user input, one
@@ -1881,7 +1866,7 @@ for method names, idempotency, recovery, and the no-implicit-registration requir
 
 ### What a session waits on
 
-Since 1.9.0 every `SessionMeta` carries `waiting_on`: what will start the
+Every `SessionMeta` carries `waiting_on`: what will start the
 session's next run without the user, each kind once and in this order, and
 omitted when nothing will. It is an open enum; a client reads a kind it does
 not know as something the session waits on.
@@ -1911,11 +1896,11 @@ a goal activated, paused, resumed, completed, or cancelled; a background
 call detached or reported; a child's turn started or ended; a delegation or
 external registration made or dropped; a child started or stopped waiting
 on something live. A session the daemon evicted from memory keeps reporting
-what it waits on. A 1.8 daemon sends no `waiting_on`.
+what it waits on.
 
 ### What waits for the user
 
-Since 1.101.0 a `SessionMeta` carries `needs_you`: what waits for the
+A `SessionMeta` carries `needs_you`: what waits for the
 user's answer in the session or in any session below it, each kind once and
 in this order, and omitted when nothing does. It is an open enum; a client
 reads a kind it does not know as something waiting for the user.
@@ -1930,12 +1915,11 @@ session list shows a root whose subagent asks. It is reported whatever
 `status` says: a run that asks stays `running` while it waits.
 `session.changed` `upserted` announces the session and every session above
 it each time the kinds change. The daemon folds it from the records as they
-are appended and never stores it: a restart ends the runs that asked. A
-1.100 daemon sends no `needs_you`.
+are appended and never stores it: a restart ends the runs that asked.
 
 ### Subagent counts
 
-Since 1.119.0 a root session's `SessionMeta` carries `subagents`, how many
+A root session's `SessionMeta` carries `subagents`, how many
 subagents its tree holds at any depth, and `running_subagents`, how many of
 them run now; each is left out when 0, and both are always 0 on a delegated
 session. They let a session list offer a root's tree, and show its running
@@ -1945,11 +1929,11 @@ of a loaded tree, and for a tree it has not loaded from the directory its
 subagents are filed in (where nothing runs), never from a log, and never
 stores the counts. `session.changed` `upserted` announces the root each
 time a change in its tree moves them: a subagent created, deleted, or
-starting or ending a run. A 1.118 daemon sends neither.
+starting or ending a run.
 
 ### Unread sessions
 
-Since 1.51.0 a root session's `SessionMeta` carries `unread: true` (left out
+A root session's `SessionMeta` carries `unread: true` (left out
 when false) while it has a finished turn, an approval, or a question the
 user has not seen ([spec](../specs/unread-sessions.md)). The daemon marks a
 root unread when it settles (the case that sends a settle push), or when an
@@ -1961,12 +1945,11 @@ read, and `session.unread.set` marks roots either way. The state lives in
 `<data_root>/unread.json` and survives restarts; it is not in the session
 log, so it moves neither `last_event_seq` nor the activity times.
 Delegated sessions are never unread. Each change sends `session.changed`
-`upserted`. A 1.50 daemon sends no `unread` and answers
-`session.unread.set` with `-32601`.
+`upserted`.
 
 ### Pinned sessions
 
-Since 1.66.0 a root session's `SessionMeta` carries `pinned: true` (left
+A root session's `SessionMeta` carries `pinned: true` (left
 out when false) while the user has it pinned
 ([spec](../specs/session-pins-and-filters.md)). `session.pin.set` pins or
 unpins roots; a delegated session is skipped with `not_a_root_session`, as
@@ -1975,8 +1958,7 @@ unpins roots; a delegated session is skipped with `not_a_root_session`, as
 state lives in `<data_root>/pinned.json` and survives restarts; like
 `unread`, it is not in the session log and moves neither `last_event_seq`
 nor the activity times. Each change sends `session.changed` `upserted`;
-deleting a session forgets its pin. A 1.65 daemon sends no `pinned` and
-answers `session.pin.set` with `-32601`.
+deleting a session forgets its pin.
 
 ### Archived sessions
 
@@ -2006,7 +1988,7 @@ answers `session.archive` and `session.unarchive` with `-32601`.
 
 ### Prompt cache compaction
 
-Since 1.78.0 a session's `SessionMeta` carries `cache_compaction` while the
+A session's `SessionMeta` carries `cache_compaction` while the
 daemon plans a compaction shortly before the session's prompt cache expires
 ([compaction](../sessions/compaction.md#before-the-cache-expires)): `at`, when
 it starts; `expires_at`; `next_fire` and `job_id`, the scheduled job that
@@ -2015,11 +1997,11 @@ while it runs. It is live state, never stored: each change sends
 `session.changed` `upserted`, and a restart drops it until the daemon plans
 again. A client counts the cache down from the latest
 `model_usage_recorded`'s `cache_ttl` and its request time; `cache_compaction`
-only adds the plan. A 1.77 daemon sends neither.
+only adds the plan.
 
 ### Held sessions
 
-Since 1.34.0 a session whose run the user stopped (`run.cancel`) while
+A session whose run the user stopped (`run.cancel`) while
 something could start the next one on its own, or whose runs failed more
 than `[model_retry] standard_retries` times in a row, is
 **held** ([spec](../specs/held-sessions.md)). Nothing starts a run of it on
@@ -2039,7 +2021,7 @@ the user stopped does not.
 
 ### Restart recovery
 
-Since 3.0.0 a run **ended by a restart**, one that ends `interrupted` with
+A run **ended by a restart**, one that ends `interrupted` with
 reason `daemon restart` (a crash, recorded when the session is adopted) or
 `cancelled` by the origin `engine:shutdown` (a clean shutdown), holds its
 root session with `HeldReason::Restarted { how, background_calls,
@@ -2073,7 +2055,7 @@ daemon adopts such roots within `[restart_recovery] scan_window` and, with
 
 ### The queue
 
-Since 3.1.0 a `SessionMeta` carries `queue`: every input that came in for
+A `SessionMeta` carries `queue`: every input that came in for
 the session and was not sent to its model yet, in the order the model gets
 it, whatever the session's state ([spec](../specs/restart-recovery.md)
 section 5). Each `QueueItem` has:
@@ -2107,7 +2089,7 @@ rest) stay as they were.
 
 ### Where a root's subagents work
 
-Since 1.10.0 a root session's `SessionMeta` carries `delegated_attachments`:
+A root session's `SessionMeta` carries `delegated_attachments`:
 the attachments its subagents were created with that it records neither as
 its own `attachments` nor as delegated before, in the order they brought
 them, `global` aside, and the same runtime, capability, and workspace once.
@@ -2116,8 +2098,7 @@ It is the fold of the root's `delegated_attachments_added` events (see
 that finishes or is evicted, and a detach on the root, leave it as it is. A
 client builds a root's badges from `attachments` followed by
 `delegated_attachments` (`cookie_agent_client_state::badges`), and a child's
-from its own `attachments` only. A delegated session's list is empty, and a
-1.9 daemon sends none.
+from its own `attachments` only. A delegated session's list is empty.
 
 ### User steering
 
@@ -2179,7 +2160,7 @@ input under the origin of the client that queued it; that run's `run_started`
 carries the entry's `client_run_id`, which removes it from the queue. A failed,
 cancelled, or interrupted run voids every queued input, and the daemon appends
 `user_input_queue_voided` when a queued input cannot start at all. A run a
-daemon restart ended voids nothing (since 3.0.0, see
+daemon restart ended voids nothing (see
 [Restart recovery](#restart-recovery)): the queue is carried, and the next run
 that starts, whatever its `client_run_id`, takes every entry. Clients
 reduce the queue with `cookie_agent_protocol::QueuedInputs`, as the daemon does.
@@ -2217,8 +2198,7 @@ same key with a different target is an `idempotency_conflict`.
 cuts where a revert to the same sequence would: a run the prefix would leave
 with nothing but its `run_started` is left out, so a fork to just before a
 message leaves out the run that message starts. The prefix needs no
-submitted message, so a session forks before its first message too (both
-since 1.79.0). The fork copies that prefix exactly under a new session ID,
+submitted message, so a session forks before its first message too. The fork copies that prefix exactly under a new session ID,
 closes any copied in-flight run locally, appends ` (fork)` to the title, and
 continues with new physical sequences.
 
@@ -2275,18 +2255,18 @@ subscriptions to the deleted sessions end with them: no further
 | `plugin.changed` | A plugin's status changed; an empty object |
 | `machine.changed` | The machine registry changed, or a runtime joined a new machine; an empty object |
 | `memory.changed` | A memory file changed through the daemon; an empty object |
-| `asset.changed` | An asset was written, renamed, or deleted through the daemon; an empty object (since 1.67.0) |
-| `share.changed` | A share link was made, changed, revoked, or removed with its asset; an empty object (since 1.86.0) |
-| `star.changed` | The star card's state changed; ask `star.status` again. An empty object (since 1.106.0) |
+| `asset.changed` | An asset was written, renamed, or deleted through the daemon; an empty object |
+| `share.changed` | A share link was made, changed, revoked, or removed with its asset; an empty object |
+| `star.changed` | The star card's state changed; ask `star.status` again. An empty object |
 | `project.changed` | A project was created, changed, or deleted; an empty object |
 | `cron.changed` | A cron job was created, changed, fired, or deleted; an empty object |
 | `webhook.changed` | A webhook was created, changed, received an event, or was deleted; an empty object |
-| `forward.changed` | A forward was made, changed, or deleted, or its status or counts moved, at most once a second (since 1.109.0); an empty object |
-| `file.op.changed` | A copy, move, or upload of files changed: the whole `FilesOp`, on every change of state and at most four times a second as bytes move (since 1.115.0) |
-| `notification.changed` | A push subscription was added, changed, or removed (since 1.30.0); an empty object |
-| `daemon.status` | The daemon's status changed (since 1.65.0): the new status, as the `daemon.status` method answers it. At most one every 250 ms, but a phase change goes at once; see [Daemon status](#daemon-status) |
-| `onboarding.changed` | `onboarding.get`'s answer changed (since 1.22.0): the new answer, after a configuration apply or reload, a provider connected or disconnected, or a model becoming available or not |
-| `provider.auth.completed` | A sign-in whose redirect the daemon caught itself ended (since 1.49.0): `provider_id`, and the `account` or the `error` |
+| `forward.changed` | A forward was made, changed, or deleted, or its status or counts moved, at most once a second; an empty object |
+| `file.op.changed` | A copy, move, or upload of files changed: the whole `FilesOp`, on every change of state and at most four times a second as bytes move |
+| `notification.changed` | A push subscription was added, changed, or removed; an empty object |
+| `daemon.status` | The daemon's status changed: the new status, as the `daemon.status` method answers it. At most one every 250 ms, but a phase change goes at once; see [Daemon status](#daemon-status) |
+| `onboarding.changed` | `onboarding.get`'s answer changed: the new answer, after a configuration apply or reload, a provider connected or disconnected, or a model becoming available or not |
+| `provider.auth.completed` | A sign-in whose redirect the daemon caught itself ended: `provider_id`, and the `account` or the `error` |
 
 A background call in `session.background.list` and `background.changed` is
 `{ job, tool, tool_call_id, display?, started_at, detached_at, by, agent_task? }`:
@@ -2295,7 +2275,7 @@ its display argument, when the call started and when it moved to the
 background, and who moved it (`model` or `user`). `agent_task: true` (since
 1.40.0) marks an ACP agent's own command still running after its call ended:
 `job` is its terminal, and `session.background.stop` refuses it, since only
-the agent can stop it; since 1.111.0 `session.background.delete` takes it off
+the agent can stop it; `session.background.delete` takes it off
 the list without stopping it. The list lives in the daemon, so it
 never shows a call a daemon restart killed. `background.changed` reaches only
 connections subscribed to the session; one that falls behind gets every
@@ -2313,7 +2293,7 @@ notification methods they do not know.
 
 | `change` | Fields | Sent when |
 |---|---|---|
-| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`, since 1.101.0), what waits for its model (`queue`, since 3.1.0), when it last got input from the user or direct parent (`last_incoming_message`, since 3.2.0), or whether it is unread (`unread`, since 1.51.0) change |
+| `upserted` | `session` (`SessionMeta`) | A session, root or delegated, is created, first persisted, or reverted, or its status, title, attachments, delegated attachments, project, what it waits on (`waiting_on`), what waits for the user in it or below it (`needs_you`), what waits for its model (`queue`), when it last got input from the user or direct parent (`last_incoming_message`), or whether it is unread (`unread`) change |
 | `removed` | `session_id` | A revert deleted a delegated session, or `session.delete` deleted a session of a tree; the connection's subscription to it has ended |
 | `approvals_changed` | `root_session_id`, `session_id` | An approval in any session of the tree was requested, escalated, decided, or cancelled; `approval.list` for the root shows the result |
 | `permission_mode_changed` | `root_session_id`, `mode`, `changed_by` | `session.permission.set_mode` changed the tree's mode; `changed_by` is the caller's origin |
@@ -2364,19 +2344,16 @@ configuration, a dial-in runtime's included (since runtime protocol 1.10.0;
 an older dial-in runtime hosts `[runtimes.local.mcp]` of its own machine). Each entry has the hosting
 `runtime_id`, the hosting instance's `workspace` (absent for `global`),
 `name`, `source`, `definition`, `state`, `tool_count`, `message`, and
-`auth_in_progress`. Since 1.36.0 it also has `server_tools`: every tool the
+`auth_in_progress`. It also has `server_tools`: every tool the
 server lists, by the server's own name (what `include_tools` and
 `exclude_tools` match) and in its order, as `{ name, filtered }`, with
 `filtered: true` (omitted when false) for a tool its filters left out;
 absent while the server has listed nothing and from a runtime older than
 runtime protocol 1.9.0. `source` is `user_file` (the daemon's `config.toml`),
-`runtime` (a global server changed in the running daemon only), or, since
-1.12.0, `machine`: defined on the hosting runtime's machine (an older
+`runtime` (a global server changed in the running daemon only), or `machine`: defined on the hosting runtime's machine (an older
 dial-in runtime's own servers), which the
 daemon does not read, so its `definition` is empty (no `command` or `url`).
-`source` is an open enum; a 1.11 client reads `machine` as `runtime`. Before
-1.12.0 a dial-in runtime's own servers were left out of the list. Since
-1.13.0 an entry of a runtime other than `global` may carry `scope`,
+`source` is an open enum. An entry of a runtime other than `global` may carry `scope`,
 `runtime` or `workspace` (an open enum; an unknown value reads as
 `workspace`; see [scope](../extend/mcp.md#scope-one-per-workspace-or-one-per-runtime)):
 a `runtime` server is one process its runtime shares across its
@@ -2385,7 +2362,7 @@ listed for each instance that hosts it, with the instance's `workspace`,
 and, while no instance of a connected runtime hosts it, once without one,
 `disconnected` with the message "starts when a workspace opens".
 `state` is `connected`, `connecting`, `reconnecting`,
-`failed`, `needs_auth`, `disabled`, `disconnected`, or (since 1.85.0) `stopped`, a server no session wants (see [MCP](../extend/mcp.md#connection-lifecycle)). A `reconnecting` server
+`failed`, `needs_auth`, `disabled`, `disconnected`, or `stopped`, a server no session wants (see [MCP](../extend/mcp.md#connection-lifecycle)). A `reconnecting` server
 dropped and is being restarted: its tools stay published and calls fail with
 the `runtime_unavailable` failure code until it reconnects or, after every
 attempt failed, becomes `failed` and its tools are dropped (see
@@ -2455,11 +2432,9 @@ The MCP OAuth callback runs on the client, so a daemon reached through a
 tunnel or on another machine can still be authorized from the client's
 browser. `mcp.auth.begin` requires `redirect_uri`, where the browser lands:
 the client's own loopback callback, plain `http` to a loopback IP literal or
-`localhost` (`http://127.0.0.1:<port>/<path>`), or, since 1.11.0, an `https`
+`localhost` (`http://127.0.0.1:<port>/<path>`), or an `https`
 address such as the web client's own page with `?oauth=callback`. Any path
-and query are allowed; user info and fragments are refused. Before 1.11.0
-the daemon accepts only loopback IP literals with a port and no query, so a
-client offers an `https` redirect only to a 1.11 daemon. With dynamic client
+and query are allowed; user info and fragments are refused. With dynamic client
 registration the daemon registers a client for the redirect of each flow
 (as `native` for a loopback redirect, `web` for an `https` one); a configured
 `client_id` is used as is, and its authorization server must allow the
@@ -2484,7 +2459,7 @@ permissions such a session would have, computed from the selection's frozen
 agent policy exactly as `session.permission.get` computes them for a live
 session.
 
-Since 3.3.0, effective rules authored by the approval agent have source
+Effective rules authored by the approval agent have source
 `approval_agent` and `reviewer: { approval_id, reason }`. Clearing such a rule
 uses the same `session.permission.clear` as an owner session rule. Suggestion
 presets are `{ key: { action, runtime?, resource }, enabled }`. A request with
@@ -2497,7 +2472,7 @@ scope. A rejected, stale, or invalid response does not save a rule.
 
 ### Tool groups and skills
 
-Since 1.82.0 (`docs/site/specs/session-tool-groups.md`). A `ToolExposure`
+A `ToolExposure`
 is `{ tool_groups?, skills? }`: `tool_groups` a list of
 `{ selector, state, from_project? }`, where `selector` is a
 `ToolGroupSelector` string (`coding`, `coding@labpc`, `mcp:exa`,
