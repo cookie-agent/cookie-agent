@@ -79,6 +79,7 @@ nav:
       - Install: install.md
       - Quickstart: quickstart.md
       - Uninstall: uninstall.md
+  - Changelog: changelog.md
   - Concepts:
       - The daemon: concepts/daemon.md
       - Clients: concepts/clients.md

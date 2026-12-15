@@ -1,0 +1,423 @@
+# Changelog
+
+What changed in each Cookie Agent release, for the people who run it,
+newest first. Wire changes for authors of clients, plugins, and runtimes
+are in the [protocol changelog](reference/protocol-changelog.md).
+[Nightly builds](install.md#nightly-builds) carry what is listed under the
+next version so far.
+
+## Unreleased
+
+<!-- One line per user-visible change, added in the commit that makes it.
+     At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
+
+## 0.4.0 — unreleased
+
+Cookie Agent becomes a daemon that stays on: sessions open from a terminal,
+a browser, or a phone, agents work on any of your machines, run on a
+schedule or a webhook, remember what they learn, and hand you files and
+pages. Claude Code, Codex, and other ACP agents run beside Cookie Agent's
+own. Read [Upgrading from 0.3](#upgrading-from-03) before you update:
+sessions from 0.3 do not carry over, and several settings changed.
+
+### Upgrading from 0.3
+
+Before you update:
+
+- Update every machine at once. A 0.4.0 daemon refuses 0.3 clients and
+  plugins: the client, plugin, and runtime protocols now carry versions that
+  are checked when they connect ([Compatibility](reference/compatibility.md)).
+- 0.3.0 cannot update itself. Install 0.4.0 once with the
+  [shell or PowerShell installer](install.md); from then on
+  [`cookie update`](install.md#updating) does it.
+- Sessions recorded by 0.3 do not open in 0.4.0: their logs predate
+  history formats, so there is no conversion for them. Their files are left
+  as they are, and [`cookie sessions upgrade`](sessions/index.md#history-formats)
+  lists each one it cannot convert.
+- There is no built-in default agent any more. The official agents
+  (`primary`, `explore`, `worker`) come from the
+  [cookie-agent/agents](https://github.com/cookie-agent/agents) repository
+  and run on `default_model`, `small_model`, and `utility_model`. Set those
+  with `cookie onboard`, onboarding in the TUI or the web page, or by hand in
+  `config.toml` ([Default models](engine/configuration.md#default-models)).
+
+Configuration:
+
+- The workspace layer is gone: `<cwd>/.cookie-agent/config.toml` and
+  `<cwd>/.cookie-agent/agents/` (presets and `AGENTS.md` there included) are
+  no longer read, and give no warning. Move settings to
+  `~/.cookie-agent/config.toml`, agents to `~/.cookie-agent/agents/`, shared
+  instructions to `~/.cookie-agent/agents/AGENTS.md`, and repository
+  instructions to the workspace root's `AGENTS.md`
+  ([config.toml](engine/configuration.md#locations-and-inheritance)).
+- The daemon keeps its token as `[server] token` in `config.toml`, writing
+  one at its first start, and no longer prints it. Clients on the same
+  machine read it from there; a script that read the token from the
+  daemon's output must read `[server] token` instead
+  ([Persistent daemon](daemon/persistent.md#separate-server-and-client)).
+- `[mcp.servers.<name>] lazy` is removed and fails as an unknown field.
+  Servers now connect when a session wants them and stop after
+  `[mcp] idle_stop_after` ([MCP servers](extend/mcp.md)).
+- `[plugins.<name>] command` is now an array holding the program and its
+  arguments; `args` and `tool_timeout_ms` are removed and fail as unknown
+  fields. A plugin now inherits the daemon's environment, and `env` adds to
+  it ([Plugins](extend/plugins.md)).
+- `tui.toml`: the `mono` and `high-contrast` themes are removed and fail.
+  Use `default`, `dark`, or `auto`, and `NO_COLOR` for output without colour
+  ([tui.toml](tui/configuration.md)).
+
+Agents and permissions:
+
+- A permission check that no rule matches now asks instead of being
+  denied; only an explicit `deny` denies. An agent that hid an action's
+  tools by leaving the action out needs `"*": deny` for it
+  ([Permissions](concepts/permissions.md)).
+- New defaults apply to every action an agent document names no key for:
+  `read` allowed, `write` allowed in the workspace and asked elsewhere,
+  `web_fetch` allowed, `bash` and `mcp` asked, and `subagent` denied
+  ([Permissions](concepts/permissions.md#rules)).
+- Permission actions renamed: `delegate` is now `subagent`, and `webfetch`
+  is now `web_fetch`. A document that still names the old action loads, but
+  the rule governs nothing; rename it in agent documents, in a skill's
+  `allowed-tools` (`Subagent(...)`), and in `cookie run --allowed-tools`.
+- The `skill` and `plugin` actions are removed. A `skill` key in
+  `permissions` fails the document: choose skills with the `skills` table
+  and plugins with `tool_groups` (`plugin:<name>`). In a skill's
+  `allowed-tools`, `Skill(...)` grants nothing, and a plugin's tools are
+  granted by the action the plugin declares, not `Plugin`
+  ([Tool groups and skills](extend/agents.md#tool-groups-and-skills)).
+- Plugins built for 0.3 must be rebuilt with the 0.4 plugin SDK: hooks are
+  declared by name, results are made with builders, and the provider request
+  and response hooks are gone ([Plugin development](development/plugins.md)).
+
+If you ran a 0.4.0 nightly:
+
+- Nightlies from before `cookie update` existed cannot update themselves;
+  update once with the installer.
+- `[share] url` and `[share] listen` moved to `[public] url` and
+  `[public] listen`; the old keys fail as unknown fields
+  ([Remote access](daemon/remote-access.md#public-share-links)).
+- `[memory] max_file_bytes` is removed and fails; use the per-kind limits
+  `user_max_bytes`, `agent_max_bytes`, `machine_max_bytes`,
+  `project_max_bytes`, and `overview_max_bytes`.
+- `[server] allowed_origins` is removed and fails as an unknown field.
+- `small_model` is now the working subagents' model. A `small_model` set for
+  approvals and titles still loads but runs the subagents: rename it to
+  `utility_model`.
+- The permission action `attach` is now `machine`, and `list_runtimes` takes
+  no permission.
+- A `[runtimes.<id>] command` element containing `{workspace}` is rejected:
+  one runtime process serves every workspace now, so drop it.
+- A Linux runtime service from the earlier service page read its token from
+  `~/.config/cookie-agent/runtime.env`; the token now goes in the unit's
+  `--token`, so delete that file. On Windows, delete the
+  `COOKIE_DAEMON_TOKEN` user variable with
+  `[Environment]::SetEnvironmentVariable('COOKIE_DAEMON_TOKEN', $null, 'User')`
+  ([Running as a service](runtimes/service.md)).
+
+### New
+
+#### Agents and ACP agents
+
+- Claude Code, Codex, and other agents that speak the Agent Client Protocol
+  run as Cookie Agent agents, on the machine you pick, with their turns,
+  tool calls, plans, and questions in the same transcript
+  ([ACP agents](extend/acp-agents.md)).
+- Set one up in one step with `cookie onboard --acp claude`, or from
+  onboarding in the TUI or the web page
+  ([The quick way](extend/acp-agents.md#the-quick-way-onboarding)).
+- ACP agents get Cookie Agent's tools (memory, schedules, delegation, your
+  MCP servers) through an MCP bridge, loaded on demand
+  ([The MCP bridge](extend/acp-agents.md#cookies-tools-for-the-agent-the-mcp-bridge)).
+- Your permission rules answer an ACP agent's permission requests; what is
+  left to ask reaches you on whichever client is open
+  ([ACP permissions](extend/acp-agents.md#permissions)).
+- Any agent can delegate to an ACP agent like a subagent, and a session
+  switched to another agent hands it a summary of the conversation
+  ([Switching agents](extend/acp-agents.md#switching-agents)).
+- Official agents, `primary`, `explore`, and `worker`, kept up to date from
+  their repository; `cookie agents` lists, updates, customizes, turns off,
+  and replaces them ([Official agents](extend/agents.md#official-agents)).
+- An agent document can inherit another by path, and extend an official
+  prompt with `{{default_prompt}}`
+  ([Inheriting an agent](extend/agents.md#inheriting-an-agent)).
+- Subagents run as background calls and report every turn; `list_subagents`
+  groups them by running, idle, and archived
+  ([Delegation tools](reference/tools.md#delegation-and-skills)).
+- `send_message` reaches sessions in other trees by their full ID
+  ([Agent messaging](reference/tools.md#agent-messaging)).
+- An agent can end a turn with `<no_reply/>`, which tells the user nothing
+  and folds the turn, for checks that found nothing new
+  ([System prompt](reference/system-prompt.md)).
+- Goals track their requirements, and the agent can set a goal itself and
+  must finish it explicitly ([Goal mode](sessions/goals.md)).
+- The approval reviewer keeps one cached conversation per session, shows
+  its reason, can grant a temporary read of a directory, and suggests rules
+  to save ([The approval reviewer](extend/agents.md#the-approval-reviewer)).
+- On models that support it, tools are loaded on demand through
+  `tool_search`, which keeps the prompt small and cached
+  ([Deferred tools](reference/tools.md#deferred-tools)).
+
+#### Machines and runtimes
+
+- Tools run in runtimes: the daemon runs one on its own machine and reaches
+  others ([Runtimes](concepts/runtimes.md)).
+- Runtime templates start a runtime on another machine over ssh, or with
+  any command ([Runtime templates](runtimes/templates.md)).
+- A machine behind a firewall can dial in to the daemon with
+  `cookie runtime serve`, using its own runtime token
+  ([Runtimes that dial in](runtimes/dial-in.md)).
+- Run a runtime as a systemd service, a launchd agent, or a Windows task
+  ([Running as a service](runtimes/service.md)).
+- Runtimes are grouped into machines, which you can rename and regroup with
+  `cookie machine` or from the clients ([Machines](concepts/machines.md)).
+- One session works across machines: `attach_machine` brings a machine in,
+  and every tool call names the machine it ran on
+  ([Machine tools](reference/tools.md#machine-tools)).
+- `transfer` copies files and folders between a session's machines
+  ([`transfer`](reference/tools.md#transfer)).
+- A root session can send its subagents to work on other runtimes
+  ([Delegating to runtimes](sessions/delegation.md)).
+- Temporary runtimes: one process, such as a container, per session tree,
+  stopped when idle and removed with the session
+  ([One runtime per session tree](runtimes/templates.md#one-runtime-per-session-tree)).
+- Forwards reach a TCP or UDP port of one machine from another, or a web
+  port through the daemon, with share links ([Forwards](sessions/forwards.md)).
+- Browse, edit, upload, and move a machine's files from the web page's Files
+  view and the TUI's `/files` ([Files](clients/web.md#files)).
+- Runtimes start processes in the user's login shell environment, and on
+  Linux run agent jobs in systemd scopes of their own, so one job killed
+  for memory does not take the daemon with it
+  ([config.toml](engine/configuration.md)).
+- Each runtime has its own MCP servers and ACP agents, managed from the
+  machines views ([MCP servers and ACP agents](runtimes/tools.md)).
+
+#### Sessions
+
+- One daemon keeps the sessions of every directory, and a session opens
+  newest first, loading older history as you scroll up
+  ([Sessions](concepts/sessions.md)).
+- Projects group the sessions of one body of work, with their own
+  `AGENTS.md`, memory, default agent, and machines; `cookie project` and
+  `cookie --project` ([Projects](concepts/projects.md)).
+- Held sessions: stopping a session, or runs that keep failing, hold its
+  automatic runs until you resume it, and sessions a daemon restart cut off
+  are held and marked ([Held sessions](sessions/held.md)).
+- Archive sessions and subagents, by hand or when idle, and open them again
+  from the Archived list ([Archived sessions](clients/tui.md#archived-sessions)).
+- Rename, pin, and delete sessions; unread sessions are marked, and the
+  lists put sessions waiting for you first.
+- Steer a running turn or queue a message from any client, and take back a
+  waiting message into your own composer
+  ([Steering and queueing](clients/tui.md#steering-queueing-and-the-pending-strip)).
+- Revert or fork at the end of a reply or before a compaction; forking at a
+  message lets you edit it in the fork ([Revert](sessions/index.md#revert)).
+- Native provider compaction beside the summary, in-stream compaction on
+  OpenAI Responses, and compaction of idle sessions before their prompt
+  cache expires ([Compaction](sessions/compaction.md)).
+- Move a running tool call to the background, run `bash` jobs in the
+  background, and read a background call's output while it runs
+  ([Background calls](reference/tools.md#background-calls)).
+- Attach files, images, video, and audio from any client; a model that
+  cannot take a file gets a label it can read the file through
+  ([Attaching media](sessions/media.md)).
+- Turn tool groups and skills on, off, or deferred per session or per
+  project ([Tool groups and skills](sessions/index.md#tool-groups-and-skills)).
+- A workspace usage dashboard of cost, tokens, and caching across sessions,
+  and each session tree's size on disk
+  ([Usage and cost](sessions/usage.md#workspace-dashboard)).
+
+#### Memory
+
+- Memory: notes about you, your agents, your machines, and your projects
+  that later sessions see or search, on every machine
+  ([Memory](concepts/memory.md)).
+- Agents keep it with the memory tools, under the `memory` and
+  `memory_write` permissions; root runs use it by default
+  ([Memory in sessions](sessions/memory.md)).
+- Read and edit memories in the TUI's `/memory`, the web page's Memory
+  view, and `cookie memory` ([`cookie memory`](clients/cli.md#cookie-memory)).
+- `[memory] enabled = false` turns memory off for every run
+  ([config.toml](engine/configuration.md)).
+
+#### Automation: schedules, webhooks, notifications
+
+- Schedule a prompt once after a delay or on a cron schedule, into a session
+  or a new one; agents schedule their own follow-ups with the cron tools
+  ([Scheduling prompts](sessions/scheduling.md)).
+- Webhooks: a URL that wakes an agent, with signature checks and filters;
+  `cookie webhook` and the clients manage them ([Webhooks](sessions/webhooks.md)).
+- Thread keys send the fires of one job or webhook about the same thing,
+  such as one issue, to one session.
+- Push notifications tell your browser or phone when a session settles or
+  an approval waits ([Notifications](clients/web.md#notifications)).
+- `cookie daemon restart`, or a restart from a client, waits for running
+  turns, and a scheduled prompt missed meanwhile still runs if the daemon is
+  back within `[cron] missed_grace`
+  ([Restarting the daemon](daemon/persistent.md#restarting-the-daemon)).
+
+#### Sharing and assets
+
+- Assets: files, pictures, videos, and pages an agent gives you appear as
+  cards where the reply attaches them, and stay in the Assets view
+  ([Assets](sessions/assets.md)).
+- Pictures and videos open in a viewer you step through; pages and
+  documents open at full size.
+- Share links: a public URL for an asset or a folder, with an expiry, that
+  you can revoke ([Share links](sessions/sharing.md)).
+- Conversation shares: a guest link to a live session, where the guest works
+  with your agent and machines
+  ([Sharing a conversation](sessions/sharing.md#sharing-a-conversation)).
+
+#### Clients: web, phone, TUI, CLI
+
+- A web client served by the daemon; `cookie web` prints its address
+  ([Web](clients/web.md)).
+- The web page installs as an app and has a phone layout
+  ([Phones](clients/web.md#phones)).
+- Dictate into the web composer when the daemon has voice input backends
+  (`[speech]`).
+- Math typesets in both clients, and Markdown gains footnotes, `<details>`,
+  and links from plain URLs.
+- A new look in both clients, the TUI's frameless conversation included.
+- TUI: a reduced transcript that folds each run's work, a session sidebar on
+  wide terminals, a compact layout under 100 columns, and Ctrl+F to find
+  text ([Terminal UI](clients/tui.md)).
+- Several clients on one session share its model, approvals, and queue;
+  each session keeps its own draft.
+- Agents can ask you questions, answered from any client
+  ([Questions](clients/tui.md#questions)).
+- Edit `config.toml` from `cookie config`, the TUI's `/config`, or the web
+  page's settings form; most changes apply at once
+  ([Changes while the daemon runs](engine/configuration.md#changes-while-the-daemon-runs)).
+- `cookie update` replaces the binary with the newest release on its
+  channel ([Updating](install.md#updating)).
+- `cookie daemon status` says what a starting daemon is busy with, and
+  clients connect while it starts
+  ([`cookie daemon status`](clients/cli.md#cookie-daemon-status)).
+- Clients show everything the engine adds to the model's input, such as
+  `AGENTS.md` and compaction summaries, in the model's exact words.
+
+#### Providers and models
+
+- Sign in with ChatGPT as a built-in provider
+  ([ChatGPT](extend/providers.md#chatgpt)).
+- `default_model`, `small_model`, and `utility_model` set the models of the
+  root agent, the working subagents, and approvals and titles, each with a
+  fallback list ([Default models](engine/configuration.md#default-models)).
+- Models without tool calling are listed as unavailable to agents that use
+  tools, with the reason ([Unavailable models](extend/providers.md#unavailable-models)).
+- Refresh model lists from the web page and the TUI.
+- Root sessions use a one-hour rolling prompt-cache marker, and OpenAI
+  providers accept a 12-hour cache TTL ([Prompt caching](extend/providers.md#prompt-caching)).
+
+#### Plugins, MCP, and skills
+
+- Plugin protocol 4 and its SDK: hooks declared by name with an error
+  policy, events chosen by type pattern, and a Python reference plugin
+  ([Plugin development](development/plugins.md)).
+- Plugins can serve pages and settings forms in the web page
+  ([Plugins](extend/plugins.md)).
+- MCP servers take `include_tools` and `exclude_tools`, reconnect when they
+  drop, and can be hosted once per runtime; sign in to them from the web page
+  ([MCP servers](extend/mcp.md)).
+- Official skills kept up to date; `cookie skills list`, `update`, and
+  `check` ([Skills](extend/skills.md)).
+- A guide to giving agents a browser ([Giving agents a browser](extend/browser.md)).
+
+#### Security and permissions
+
+- The daemon can listen beyond loopback and serve TLS with `--listen`,
+  `--tls-cert`, and `--tls-key` ([Remote access](daemon/remote-access.md)).
+- Dial-in runtimes use a runtime token separate from the clients' token
+  ([Runtimes that dial in](runtimes/dial-in.md)).
+- A permission rule can be limited to one runtime, and a leading `~` means
+  that runtime's home ([Rules for one runtime](concepts/permissions.md#rules-for-one-runtime)).
+- Session rules, agent documents, and defaults merge into one rule list,
+  edited in the `/permissions` table
+  ([How the levels combine](concepts/permissions.md#how-the-levels-combine)).
+- `[approval] default_mode` picks a new session's permission mode
+  ([config.toml](engine/configuration.md)).
+- The web page is served under a content security policy
+  ([Security](daemon/security.md)).
+
+### Changed
+
+- Plain `cookie` opens the TUI on a daemon already running on this machine;
+  `--standalone` runs the engine in-process as before
+  ([`cookie`](clients/cli.md#cookie)).
+- Approvals wait until you answer them, instead of expiring after 30
+  seconds, unless `[approval] timeout_ms` is set.
+- Tool output previews show up to 500 lines or 12,800 bytes, keeping the
+  first and last 100 lines of longer output (`[tool_output]`).
+- Requests send `x-opencode-session`, `session-id`, and `thread-id` headers
+  by default.
+- `AGENTS.md` context comes from the daemon's user folder, the project, the
+  workspace root, and the folders the agent works in
+  ([AGENTS.md context](extend/agents.md#agentsmd-context)).
+- Tools renamed: `webfetch` is `web_fetch`, `get_subagent_result` is
+  `read_subagent_result`, and `read` and the other paging tools count lines
+  from 1 ([Tools](reference/tools.md)).
+- The system prompt stays the same through a session, so the prompt cache
+  keeps hitting; changes are announced to the model instead.
+- Claude variants are effort levels: budget-only models offer `high` and
+  `max`, and `budget-min` is gone.
+- Session lists show the last 30 days by default; pinned sessions always
+  show.
+- Stored sessions record a history format and are converted when a newer
+  daemon starts ([History formats](sessions/index.md#history-formats)).
+- The documentation is reorganized; links to 0.3 pages under `guide/` no
+  longer resolve.
+
+### Removed
+
+- The workspace configuration layer, `<cwd>/.cookie-agent/`.
+- The built-in default agent, replaced by the official agents.
+- The `skill` and `plugin` permission actions.
+- The MCP server setting `lazy`.
+- The TUI's `mono` and `high-contrast` themes.
+- The plugin hooks on provider requests and responses.
+
+### Fixed
+
+- An interrupted model turn keeps the reply it had streamed so far.
+- Choosing a model without tool calling no longer fails the first message.
+- A request Anthropic refuses for an outdated thinking block is retried
+  without the earlier reasoning.
+- Parallel calls to one MCP server no longer wait on each other.
+- A session keeps its model and fallback chain when the model lists change.
+- A session whose metadata cache cannot be read rebuilds it from its log.
+
+## 0.3.0 — 2026-09-24
+
+The first release with Windows builds, agent presets, and agent-to-agent
+messaging.
+
+- Windows builds for x86_64 and ARM64, with a PowerShell installer.
+- Agent presets: `agents/<preset>/<name>.md` defines a team of agents.
+- `send_message` lets agents in a session tree message each other, under
+  the `message` permission and `[messaging]`; it replaces `steer_subagent`.
+- Goal mode, with a goal bar in the TUI.
+- Subagents are addressed by short handles.
+- `AGENTS.md` context, switchable with `[agent_md]` and per agent.
+- Images and video in tool results reach models that take them.
+- Tool output is streamed and kept, for the model to read back page by
+  page; tools run in parallel.
+- Permissions deny by default, and the `webfetch` tool fetches web pages.
+- Breaking: sessions are stored per tree, the daemon prints a token for
+  each run instead of writing a token file, `steer_subagent` is removed,
+  and the TypeScript protocol bindings are no longer generated.
+
+## 0.2.0 — 2026-08-20
+
+The first release.
+
+- The interactive TUI and the headless `cookie run`.
+- Providers from models.dev, with a connect panel and model variants.
+- Agents with action-keyed permission rules, live permission modes, and
+  the approval reviewer.
+- Subagent delegation in the background, with steering and resume.
+- Session revert and fork, search, compaction, and usage and cost.
+- MCP servers, with OAuth for remote ones.
+- Skills, and plugins over the extension protocol with a Rust SDK.
+- Linux and macOS builds with a shell installer.
