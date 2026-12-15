@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{base_presentation, prepared_operation, prepared_resource};
+use crate::runtime::delegation::listing::SubagentGroup;
 use crate::runtime::delegation::runtimes::{CapabilitiesParam, CapabilityArg};
 
 const DEFAULT_RESULT_LIMIT: i64 = 2_000;
@@ -19,7 +20,10 @@ const DEFAULT_RESULT_LIMIT: i64 = 2_000;
 pub(crate) fn result_truncation_policy(
     tool_name: &str,
 ) -> cookie_agent_runtime_api::ToolResultTruncationPolicy {
-    if matches!(tool_name, "read_subagent_result" | "delegate_subagent") {
+    if matches!(
+        tool_name,
+        "read_subagent_result" | "delegate_subagent" | "list_subagents"
+    ) {
         cookie_agent_runtime_api::ToolResultTruncationPolicy::OptOut
     } else {
         cookie_agent_runtime_api::ToolResultTruncationPolicy::Bounded
@@ -68,6 +72,23 @@ struct GetResultArgs {
     limit: Option<i64>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ListSubagentsArgs {
+    /// The groups to list: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived`. Archived subagents are always counted in the result's header, and listed only when asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = ["running", "idle"]))]
+    status: Option<Vec<SubagentGroup>>,
+    /// The 1-based row of each group to start at; a negative one counts back from the end, so -10 starts at the 10th row from the end. Defaults to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = 1))]
+    offset: Option<i64>,
+    /// The most rows of each group to return; 0 or less returns as many as fit in one page. Defaults to 2000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = DEFAULT_RESULT_LIMIT))]
+    limit: Option<i64>,
+}
+
 enum DelegateExecutor {
     Invoke {
         engine: Engine,
@@ -78,6 +99,11 @@ enum DelegateExecutor {
     GetResult {
         engine: Engine,
         args: GetResultArgs,
+    },
+    List {
+        engine: Engine,
+        groups: Vec<SubagentGroup>,
+        request: cookie_agent_runtime_api::text_tools::LineRequest,
     },
 }
 
@@ -149,6 +175,18 @@ impl DelegateToolProvider {
             permission_name: None,
             description: "Read the current status and latest result of a subagent in your session tree, such as the full output a <subagent_report> cut short, or the work of a subagent another agent of the tree delegated. This call returns immediately; it never waits. Name the subagent by its session ID, such as `explore_1a2b3c4d`; any session of the tree but your own is visible. The result comes back as numbered lines, `N: text`, counting from 1, as `read` returns a file: `offset` is the 1-based line to start at (default 1), or, when negative, how many lines before the end to start (-50 reads the last 50 lines), and `limit` the most lines to return (default 2000); a line longer than 4 KiB is cut, and a page that leaves lines out ends with a note such as `[120 more lines; continue with offset=2001]`. A <subagent_report> cut short names the offset to continue from.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<GetResultArgs>(),
+        },
+        ToolSpec {
+            background: false,
+            background_default: false,
+            collision: Default::default(),
+            output: Default::default(),
+            concurrency: cookie_agent_runtime_api::ToolConcurrency::Parallel,
+            result_truncation: result_truncation_policy("list_subagents"),
+            name: "list_subagents".into(),
+            permission_name: None,
+            description: "List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.".into(),
+            parameters: cookie_agent_runtime_api::authoring::schema::<ListSubagentsArgs>(),
         },
     ]
     }
@@ -318,6 +356,8 @@ impl ToolProvider for DelegateToolProvider {
             "delegate_subagent" => Ok(Some("subagent")),
             // Reading a result in the session's own tree asks no permission.
             "read_subagent_result" => Ok(None),
+            // A listing tool declares no permission (AGENTS.md rule 17).
+            "list_subagents" => Ok(None),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -342,6 +382,16 @@ impl ToolProvider for DelegateToolProvider {
         match name {
             "delegate_subagent" => Ok(parse_delegate(arguments)?.description),
             "read_subagent_result" => Ok(parse_result(arguments)?.subagent.to_string()),
+            "list_subagents" => Ok(parse_list(arguments)?
+                .status
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .map(|group| group.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default()),
             _ => Err(ToolError::execution(
                 "delegate provider received another tool",
             )),
@@ -386,6 +436,23 @@ impl ToolProvider for DelegateToolProvider {
                         &args.subagent,
                         entries,
                     )
+                }
+                Err(_) => cookie_agent_runtime_api::tool_title_only(&call.name),
+            },
+            "list_subagents" => match parse_list(&call.arguments) {
+                Ok(args) => {
+                    let groups = args.status.as_deref().unwrap_or(&SubagentGroup::DEFAULT);
+                    let groups = groups
+                        .iter()
+                        .map(|group| group.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let mut entries = vec![("status", groups.clone())];
+                    if let Some(offset) = args.offset.filter(|offset| *offset != 1) {
+                        entries.push(("offset", offset.to_string()));
+                    }
+                    entries.extend(args.limit.map(|limit| ("limit", limit.to_string())));
+                    base_presentation("List subagents", hint, &groups, entries)
                 }
                 Err(_) => cookie_agent_runtime_api::tool_title_only(&call.name),
             },
@@ -483,6 +550,63 @@ impl ToolProvider for DelegateToolProvider {
                 };
                 (parts, normalized, executor)
             }
+            "list_subagents" => {
+                let mut args = parse_list(&call.arguments)?;
+                let groups = match args.status.take() {
+                    None => SubagentGroup::DEFAULT.to_vec(),
+                    Some(groups) if groups.is_empty() => {
+                        return Err(ToolError::execution(
+                            "status lists no group: name one or more of \"running\", \"idle\", \"archived\", or leave it out for running and idle",
+                        ));
+                    }
+                    Some(listed) => {
+                        let mut groups = Vec::with_capacity(listed.len());
+                        for group in listed {
+                            if !groups.contains(&group) {
+                                groups.push(group);
+                            }
+                        }
+                        groups
+                    }
+                };
+                let request = cookie_agent_runtime_api::text_tools::LineRequest::new(
+                    args.offset,
+                    Some(args.limit.unwrap_or(DEFAULT_RESULT_LIMIT)),
+                )?;
+                args.status = Some(groups.clone());
+                args.offset = Some(request.offset());
+                args.limit = Some(args.limit.unwrap_or(DEFAULT_RESULT_LIMIT));
+                // Only a prepared-operation identity: no rule is evaluated.
+                let action = PermissionAction::new("list_subagents")
+                    .map_err(|error| ToolError::execution(error.to_string()))?;
+                let resource = prepared_resource(
+                    action.clone(),
+                    "session",
+                    ctx.session.to_string().as_bytes(),
+                    ctx.session.to_string().as_bytes(),
+                    PreparedBindingLifetime::RestartStable,
+                    ApprovalResourceSource::PrimaryOperation,
+                )?;
+                let operation = prepared_operation(
+                    "list_subagents",
+                    &args,
+                    vec![(action, "list")],
+                    vec![resource],
+                    &ctx.context_bytes(),
+                )?;
+                let parts = PreparedToolParts {
+                    operation,
+                    policy_label: ctx.session.to_string(),
+                };
+                let normalized = serde_json::to_value(&args)
+                    .map_err(|error| ToolError::execution(error.to_string()))?;
+                let executor = DelegateExecutor::List {
+                    engine: self.engine.clone(),
+                    groups,
+                    request,
+                };
+                (parts, normalized, executor)
+            }
             _ => {
                 return Err(ToolError::execution(
                     "delegate provider received another tool",
@@ -500,7 +624,7 @@ fn delegate_permission_resource(
 ) -> Result<Option<String>, ToolError> {
     match name {
         "delegate_subagent" => Ok(Some(parse_delegate(arguments)?.agent_type.to_string())),
-        "read_subagent_result" => Ok(None),
+        "read_subagent_result" | "list_subagents" => Ok(None),
         _ => Err(ToolError::execution(
             "delegate provider received another tool",
         )),
@@ -566,6 +690,26 @@ impl PreparedExecutor for DelegateExecutor {
                     )
                     .await
                     .map_err(|error| ToolError::execution(error.to_string())),
+                Self::List {
+                    engine,
+                    groups,
+                    request,
+                } => {
+                    let output = engine
+                        .list_subagents_text(context.session, &groups, request)
+                        .map_err(|error| ToolError::execution(error.to_string()))?;
+                    Ok(ToolResult {
+                        title: super::safe_title("Subagents"),
+                        display: cookie_agent_runtime_api::bounded_tool_display(&output),
+                        output,
+                        background: None,
+                        retained_output: None,
+                        metadata: serde_json::Value::Null,
+                        attachments: Vec::new(),
+                        additional_messages: Vec::new(),
+                        loaded_tools: Vec::new(),
+                    })
+                }
             }
         }
         .await;
@@ -619,6 +763,10 @@ fn parse_delegate(arguments: &serde_json::Value) -> Result<DelegateArgs, ToolErr
 
 fn parse_result(arguments: &serde_json::Value) -> Result<GetResultArgs, ToolError> {
     cookie_agent_runtime_api::authoring::parse_args("read_subagent_result", arguments.clone())
+}
+
+fn parse_list(arguments: &serde_json::Value) -> Result<ListSubagentsArgs, ToolError> {
+    cookie_agent_runtime_api::authoring::parse_args("list_subagents", arguments.clone())
 }
 
 #[cfg(test)]

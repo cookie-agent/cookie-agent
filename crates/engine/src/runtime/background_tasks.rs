@@ -541,7 +541,9 @@ impl Engine {
 
         let calls = self.background_calls(session);
         if calls.is_empty() {
-            return "Nothing is running in the background.".to_owned();
+            let mut output = "Nothing is running in the background.".to_owned();
+            self.push_list_subagents_hint(session, &mut output);
+            return output;
         }
         let captures = self
             .inner
@@ -597,7 +599,24 @@ impl Engine {
         if has_agent_task {
             output.push_str(" Use the ACP harness's own tools to read or stop its commands.");
         }
+        self.push_list_subagents_hint(session, &mut output);
         output
+    }
+
+    /// Ends a `list_background` result with where the subagents it leaves
+    /// out are listed, when `list_subagents` is offered to `session`
+    /// (`docs/site/specs/large-sessions.md` section 3.5).
+    fn push_list_subagents_hint(&self, session: SessionId, output: &mut String) {
+        if self
+            .inner
+            .store
+            .get(session)
+            .is_ok_and(|session| session.log.last_model_offers_tool("list_subagents"))
+        {
+            output.push_str(
+                "\nIdle and archived subagents are not listed here; list_subagents lists them.",
+            );
+        }
     }
 
     /// The turns `session`'s direct children are running on their own: every

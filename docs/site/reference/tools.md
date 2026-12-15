@@ -37,6 +37,7 @@ block under the system prompt in the TUI transcript.
 | [`skill`](#skill) | *none* |
 | [`delegate_subagent`](#delegate_subagent) | `subagent` |
 | [`read_subagent_result`](#read_subagent_result) | *none* |
+| [`list_subagents`](#list_subagents) | *none* |
 | [`send_message`](#send_message) | `message` |
 | [`goal_read`](#goal_read) | *none* |
 | [`goal_create`](#goal_create) | *none* |
@@ -85,7 +86,7 @@ declaration.
 
 | Tools | Eligibility | Coordination |
 |---|---|---|
-| `read`, `read_artifact`, `bash`, `web_fetch`, `stop_background` | Parallel | Each call owns its execution and streaming state. |
+| `read`, `read_artifact`, `bash`, `web_fetch`, `stop_background`, `list_subagents` | Parallel | Each call owns its execution and streaming state. |
 | `write`, `edit` | Parallel | Matching prepared serialization keys serialize mutations to the same target. |
 | `delegate_subagent` | Parallel | Delegate admission serializes durable child reservation and session creation internally. |
 | `send_message` | Parallel | Message acceptance serializes guard checks and the durable append inside the recipient actor. |
@@ -897,8 +898,8 @@ accepted output as incomplete, retain the correct terminal status, and expose th
 error alongside output previews to the model. Terminal events carry
 `retained_output` references and final `display`; replay does not recapture chunks.
 
-The self-paginating `read`, `read_artifact`, and `read_subagent_result` tools
-declare an absolute truncation opt-out. Their requested page is returned in full
+The self-paginating `read`, `read_artifact`, `read_subagent_result`, and
+`list_subagents` tools declare an absolute truncation opt-out. Their requested page is returned in full
 without artifact retention or truncation metadata, regardless of
 `[tool_output]`. Callers bound these results with each tool's offset/limit
 arguments. `read` and `read_artifact` cut each line after 4 KiB and stop a page
@@ -1143,7 +1144,7 @@ tools instead of in the system prompt.
 | `background` | [`list_background`](#list_background), [`stop_background`](#stop_background) | no | List and stop calls running in the background. |
 | `coding` | [`read`](#read), [`write`](#write), [`edit`](#edit), [`bash`](#bash) | no | The workspace: reading, writing, and editing files, and running shell commands. |
 | `cron` | [`cron_create`](#cron_create), [`cron_list`](#cron_list), [`cron_update`](#cron_update), [`cron_delete`](#cron_delete), [`cron_run`](#cron_run) | yes | Scheduled prompts: run a prompt once after a delay or on a cron schedule, in this session, a subagent's, or a new session. |
-| `delegation` | [`delegate_subagent`](#delegate_subagent), [`read_subagent_result`](#read_subagent_result) | no | Subagents: hand a focused task to another agent, and collect its result. |
+| `delegation` | [`delegate_subagent`](#delegate_subagent), [`read_subagent_result`](#read_subagent_result), [`list_subagents`](#list_subagents) | no | Subagents: hand a focused task to another agent, and collect its result. |
 | `forwards` | [`forward_create`](#forward_create), [`forward_list`](#forward_list), [`forward_delete`](#forward_delete) | yes | Forwards: a machine's web app at the daemon's address, or a TCP or UDP port of one machine on another. |
 | `goal` | [`goal_read`](#goal_read), [`goal_create`](#goal_create), [`goal_update`](#goal_update) | yes | Start and track a persistent session goal across runs, update its requirements, or report completion or a blocker. |
 | `machines` | [`attach_machine`](#attach_machine), [`detach_machine`](#detach_machine), [`transfer`](#transfer) | no | The user's machines: attach one to this session to work on it, detach it, or copy files between machines. |
@@ -1740,6 +1741,78 @@ Only when the agent can delegate to at least one subagent at this depth, or is a
     ```
 
 <!-- /generated -->
+
+
+### `list_subagents`
+
+<!-- generated: tool list_subagents -->
+
+```text
+list_subagents(limit?: integer, offset?: integer, status?: "running" | "idle" | "archived"[])
+```
+
+Description sent to the model:
+
+```text
+List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.
+```
+
+Only when the agent can delegate to at least one subagent at this depth, with `delegate_subagent`. It lists the caller's own children and asks no permission.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `limit` | `integer` | no | The most rows of each group to return; 0 or less returns as many as fit in one page. Defaults to 2000. Default: `2000`. |
+| `offset` | `integer` | no | The 1-based row of each group to start at; a negative one counts back from the end, so -10 starts at the 10th row from the end. Defaults to 1. Default: `1`. |
+| `status` | `"running" \| "idle" \| "archived"[]` | no | The groups to list: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived`. Archived subagents are always counted in the result's header, and listed only when asked. Default: `["running","idle"]`. |
+
+??? note "Parameters JSON Schema"
+
+    ```json
+    {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 2000,
+          "description": "The most rows of each group to return; 0 or less returns as many as fit in one page. Defaults to 2000.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 1,
+          "description": "The 1-based row of each group to start at; a negative one counts back from the end, so -10 starts at the 10th row from the end. Defaults to 1.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "status": {
+          "default": [
+            "running",
+            "idle"
+          ],
+          "description": "The groups to list: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived`. Archived subagents are always counted in the result's header, and listed only when asked.",
+          "items": {
+            "description": "A group `list_subagents` lists, in the order it lists them.",
+            "enum": [
+              "running",
+              "idle",
+              "archived"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+    ```
+
+<!-- /generated -->
+
+Rows are grouped `running`, `idle`, and `archived`, each newest activity
+first, and `offset` and `limit` page each group on its own. An archived
+subagent shows when it was archived rather than its last activity; it is
+still read by `read_subagent_result`, which answers from its archive, and
+`send_message` unarchives it before delivering. See
+[very large sessions](../specs/large-sessions.md) section 3.
 
 ### Display
 

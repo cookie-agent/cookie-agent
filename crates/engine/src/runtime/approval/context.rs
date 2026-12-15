@@ -79,6 +79,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "memory_read",
     "goal_read",
     "read_subagent_result",
+    "list_subagents",
     "skill",
 ];
 

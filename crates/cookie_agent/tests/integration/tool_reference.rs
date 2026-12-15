@@ -78,6 +78,10 @@ fn availability(name: &str) -> Option<&'static str> {
              optional, as shown, when the root has other attachments too, and required when it \
              has only `global`. Each runtime it names is checked as `subagent@<runtime>`."
         }
+        "list_subagents" => {
+            "Only when the agent can delegate to at least one subagent at this depth, with \
+             `delegate_subagent`. It lists the caller's own children and asks no permission."
+        }
         "read_subagent_result" => {
             "Only when the agent can delegate to at least one subagent at this depth, or is a \
              subagent itself. It reads any session of the caller's tree but its own, and asks \

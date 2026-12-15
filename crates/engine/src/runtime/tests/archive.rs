@@ -77,7 +77,7 @@ async fn delegated_tree(
         runtimes: cookie_agent_runtime_api::RuntimeOptions::new(fixture._directory.path()),
     })
     .expect("archive engine");
-    // The real subagent tools.
+    // The real subagent tools, `list_subagents` among them.
     fixture.engine.register_base_layer().expect("base layer");
     let root = fixture
         .engine
@@ -423,4 +423,99 @@ async fn a_message_unarchives_a_nested_archive_through_its_parent() {
             .expect("again")
             .is_empty()
     );
+}
+
+#[tokio::test]
+async fn list_subagents_groups_children_and_pages_each_group() {
+    use crate::runtime::delegation::listing::SubagentGroup;
+
+    let (fixture, root, _reached, _release) = delegated_tree(3, usize::MAX, |_| {}).await;
+    wait_for_session_not_running(&fixture.engine, root).await;
+    let mut children = fixture
+        .engine
+        .children(root)
+        .expect("children")
+        .into_iter()
+        .map(|meta| meta.session_id)
+        .collect::<Vec<_>>();
+    children.sort();
+    let handles = children
+        .iter()
+        .map(|id| {
+            (
+                *id,
+                fixture
+                    .engine
+                    .session_short_id(*id)
+                    .unwrap_or_else(|| id.to_string()),
+            )
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    let handle = |id: SessionId| handles[&id].clone();
+    fixture
+        .engine
+        .archive_subtree(children[0])
+        .await
+        .expect("archive");
+    let list = |groups: &[SubagentGroup], offset: i64, limit: i64| {
+        fixture
+            .engine
+            .list_subagents_text(
+                root,
+                groups,
+                cookie_agent_runtime_api::text_tools::LineRequest::new(Some(offset), Some(limit))
+                    .expect("request"),
+            )
+            .expect("listing")
+    };
+
+    // By default the archived one is counted, not listed.
+    let default = list(&SubagentGroup::DEFAULT, 1, 2_000);
+    assert!(default.contains(&handle(children[1])), "{default}");
+    assert!(default.contains(&handle(children[2])), "{default}");
+    assert!(!default.contains(&handle(children[0])), "{default}");
+    assert!(
+        default.contains("0 running, 2 idle, 1 archived"),
+        "{default}"
+    );
+    // Newest first.
+    let newer = default.find(&handle(children[2])).expect("newer row");
+    let older = default.find(&handle(children[1])).expect("older row");
+    assert!(newer < older, "{default}");
+
+    let archived = list(&[SubagentGroup::Archived], 1, 2_000);
+    assert!(
+        archived.contains(&format!("1: {}", handle(children[0]))),
+        "{archived}"
+    );
+    assert!(!archived.contains(&handle(children[1])), "{archived}");
+
+    // Each group pages on its own.
+    let first = list(&[SubagentGroup::Idle], 1, 1);
+    assert!(
+        first.contains(&format!("1: {}", handle(children[2]))),
+        "{first}"
+    );
+    assert!(
+        first.contains("[1 more row; continue with offset=2]"),
+        "{first}"
+    );
+    let last = list(&[SubagentGroup::Idle], -1, 2_000);
+    assert!(
+        last.contains(&format!("2: {}", handle(children[1]))),
+        "{last}"
+    );
+    assert!(!last.contains(&handle(children[2])), "{last}");
+}
+
+#[tokio::test]
+async fn list_background_points_to_list_subagents_only_where_it_is_offered() {
+    let (fixture, root, _reached, _release) = delegated_tree(1, usize::MAX, |_| {}).await;
+    wait_for_session_not_running(&fixture.engine, root).await;
+    let child = fixture.engine.children(root).expect("children")[0].session_id;
+    let hint = "list_subagents lists them";
+    // The root's model was offered the delegate tools, list_subagents too.
+    assert!(fixture.engine.list_background_text(root).contains(hint));
+    // The worker may delegate to nobody: no list_subagents.
+    assert!(!fixture.engine.list_background_text(child).contains(hint));
 }
