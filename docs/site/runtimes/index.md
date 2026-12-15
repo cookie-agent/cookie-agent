@@ -6,26 +6,12 @@ daemon's built-in `local` runtime offers `coding` (`read`, `write`, `edit`,
 `bash`, `web_fetch`) for any directory on the daemon's machine, and the
 `global` runtime offers `global`: top-level MCP servers and plugins. Other
 runtimes run elsewhere, typically on another machine, so a session on your
-laptop can read, edit, and run commands in a repository on that machine. The
-[runtimes specification](../specs/runtimes.md) and the
-[runtime capabilities specification](../specs/runtime-capabilities.md)
-describe the model; [Runtimes and capabilities](../concepts/runtimes.md)
-introduces it.
-
-This page covers what every runtime shares: capabilities, instances and
-workspaces, lifecycle and failures, and machines. The rest of this section
-covers the two ways to add a runtime, keeping one connected, and what a
-runtime hosts:
-
-- [Runtime templates](templates.md): `[runtimes.<id>]` tables, whose
-  runtimes the daemon starts itself, such as over ssh, and
-  `cookie runtime serve --stdio`.
-- [Runtimes that dial in](dial-in.md): runtimes that run on their own and
-  connect to the daemon.
-- [Running a runtime as a service](service.md): keeping a runtime that dials
-  in connected, on Linux, macOS, and Windows.
-- [MCP servers and ACP agents](tools.md): the servers and agents a runtime
-  hosts on its machine.
+laptop can read, edit, and run commands in a repository on that machine. See
+[Runtimes and capabilities](../concepts/runtimes.md) for the model. The rest
+of this section covers the two ways to add a runtime,
+[templates](templates.md) the daemon starts and runtimes that
+[dial in](dial-in.md), keeping one [running as a service](service.md), and
+the [MCP servers and ACP agents](tools.md) a runtime hosts.
 
 ## Capabilities
 
@@ -37,11 +23,12 @@ it offers several, choose one (`/runtime` lists each capability of each
 runtime as its own entry). Each attached capability is its own attachment, with its own
 name and tools.
 
-| Runtime | Capability | Workspace | Offers |
-|---|---|---|---|
-| `global` | `global` | none | top-level MCP servers, plugins, the [memory](../sessions/memory.md) tools, the fallback `web_fetch` |
-| `local` | `coding` | any directory on the daemon's machine; the daemon's own directory when none is named | `read`, `write`, `edit`, `bash`, `web_fetch`, project skills, `AGENTS.md` |
-| [`cookie runtime serve`](templates.md#cookie-runtime-serve) | `coding` | any directory on its machine, or under its `--root` directories | the same |
+The runtimes there are, and what each offers, are listed in
+[Runtimes and capabilities](../concepts/runtimes.md#the-runtimes-there-are).
+`local` takes any directory on the daemon's machine, and the daemon's own
+directory when none is named; [`cookie runtime
+serve`](templates.md#cookie-runtime-serve) takes any directory on its machine,
+or under its `--root` directories.
 
 ## Instances and workspaces
 
@@ -62,6 +49,30 @@ serve` and the built-in `global` and `local` report their user's, canonical.
 as `~/…` and absolute without one, and permission rules starting with `~/`
 expand against it (see
 [Paths under the home directory](../extend/agents.md#paths-under-the-home-directory)).
+
+## A client's machine
+
+One daemon serves sessions of any directory. The TUI, attached or running the
+daemon itself, creates its sessions for the directory it was started in.
+Plain `cookie` on a found daemon and `cookie attach` choose the runtime for
+that directory, first match first:
+
+1. The daemon runs on this machine (its handshake reports this machine's
+   ID, or either side reports none): its `local` runtime.
+2. A connected runtime of the daemon runs on this machine (the daemon
+   places it on a machine whose IDs include this one's; see
+   [Machines](#machines)) and offers a capability that takes a workspace:
+   new sessions attach that capability at the directory. With several, the
+   lowest runtime ID wins. An example is a daemon in a container with
+   `cookie runtime serve --daemon` running beside it on the host.
+3. Otherwise the TUI offers this machine to the daemon: it dials in a
+   runtime named `client_<host name>` that serves the TUI's directory only,
+   and the TUI's new sessions use its `coding` capability there. The
+   runtime lives as long as the TUI; sessions keep its attachment and find
+   it again when the TUI attaches again from this machine. Another TUI's
+   `client_<host name>` is never chosen in step 2.
+
+The TUI's bottom bar shows the chosen runtime and the directory.
 
 ## Lifecycle and failures
 
@@ -136,16 +147,11 @@ expand against it (see
 
 ## Machines
 
-Every runtime belongs to a **machine**, the computer it runs on. The model
-is told which machine each attachment's runtime runs on, so it knows which
-tools share files (see the [system prompt](../reference/system-prompt.md#runtimes)).
-The daemon groups runtimes into machines on its own: runtimes that report
-the same machine ID, such as `global`, `local`, and a `cookie runtime serve`
-on the daemon's own computer, share a machine, and a computer it has not
-seen gets a machine named after its host name. A runtime that reports no
-machine ID gets a machine of its own, named after its runtime ID. Machines
-are kept in `~/.cookie-agent/machines.json`, which only the daemon writes;
-there is no configuration for them.
+Every runtime belongs to a **machine**, the computer it runs on, and the
+model is told which machine each attachment runs on (see the
+[system prompt](../reference/system-prompt.md#runtimes)). The daemon groups
+runtimes into machines on its own and remembers where an offline runtime
+ran; [Machines](../concepts/machines.md) explains how.
 
 Regroup them by hand when the automatic grouping is wrong, for example when
 a container reports its own machine ID. In the TUI, the Machines view of
@@ -168,13 +174,6 @@ cookie machine merge box labpc       # move `box`'s IDs, pins, and memories
 cookie machine forget old-laptop     # only with no connected runtimes or memories
 cookie machine forget-runtime roamer # forget where an offline runtime ran
 ```
-
-A runtime that has connected once stays on its machine while it is offline,
-across restarts too: the registry records where it ran, and `cookie machine
-list` shows it under `offline` with when it was last seen. Removing a
-template from `config.toml` drops its record at the next reload; a dial-in
-runtime's record stays until `forget-runtime`. See
-[Offline runtimes](../concepts/machines.md#offline-runtimes).
 
 A change applies to connected runtimes at once; sessions see the new
 machine names from their next run.

@@ -78,6 +78,7 @@ nav:
   - Get started:
       - Install: install.md
       - Quickstart: quickstart.md
+      - Uninstall: uninstall.md
   - Concepts:
       - The daemon: concepts/daemon.md
       - Clients: concepts/clients.md
@@ -94,6 +95,7 @@ nav:
       - Command line: clients/cli.md
   - Daemon:
       - Persistent daemon: daemon/persistent.md
+      - Daemon as a service: daemon/service.md
       - Remote access: daemon/remote-access.md
       - Security: daemon/security.md
   - Runtimes:

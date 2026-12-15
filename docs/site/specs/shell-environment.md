@@ -23,7 +23,7 @@ Observed on yunhao-labserver on 2026-10-28:
   `LOGNAME`, `SHELL`, `LANG`, `PATH`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`,
   `SSH_AUTH_SOCK`, and systemd's own variables. Its `PATH` is a hand-copied
   `Environment=PATH=...` drop-in, the workaround
-  [Persistent daemon](../daemon/persistent.md#linux) recommends. The copy
+  [Persistent daemon](../daemon/service.md#linux) recommends. The copy
   has already gone stale once: it names a versioned Node directory.
 - The user's setup is in `~/.bashrc`, below Debian's
   `case $- in *i*) ;; *) return;; esac` guard: micromamba (`MAMBA_EXE`,

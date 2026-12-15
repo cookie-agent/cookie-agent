@@ -275,7 +275,7 @@ the same without a task: `cookie attach --url wss://host.example.ts.net/ws
 --token <token>` on the desktop dials in as `client_<host name>` for as long as
 it runs, hosting the `[runtimes.client_<host name>.mcp.servers]` of the
 daemon's configuration (see
-[A client's machine](../concepts/runtimes.md#a-clients-machine)).
+[A client's machine](../runtimes/index.md#a-clients-machine)).
 
 ## Linux and macOS: a headless browser next to the daemon
 

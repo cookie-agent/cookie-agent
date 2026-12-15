@@ -3,7 +3,7 @@
 This page covers keeping a [runtime that dials in](dial-in.md)
 connected to its daemon: a service on Linux, macOS, or Windows that starts
 `cookie runtime serve --daemon` and restarts it. To keep the daemon itself
-running, see [Persistent daemon](../daemon/persistent.md#running-as-a-service).
+running, see [Daemon as a service](../daemon/service.md).
 
 !!! note "Not next to the daemon"
     A daemon already carries a runtime on its own machine: the built-in
@@ -25,15 +25,10 @@ cookie runtime serve --daemon <daemon-url> --id <id> --token <token>
 - `--id <id>` names the runtime; without it, it is the host name. Only one
   runtime may be connected under an ID. See
   [Runtimes that dial in](dial-in.md).
-- `--token <token>` is the daemon's runtime token: `cookie machine
-  runtime-token` on the daemon's machine prints it (`[server] runtime_token`
-  in its `config.toml`). It opens no client connection, so this machine
-  never holds the daemon's client token. The examples below put it in the service
-  definition. An inline token is visible in that definition and in the
-  process's command line on that machine; the runtime does not pass it on
-  to the processes it starts, such as its `bash` calls and MCP servers.
-  `COOKIE_RUNTIME_TOKEN`, and `[server] runtime_token`, else `[server]
-  token`, in this machine's `config.toml` work too; see
+- `--token <token>` is the daemon's runtime token, which `cookie machine
+  runtime-token` on the daemon's machine prints. The examples below put it in
+  the service definition, where it is visible, as it is in the process's
+  command line on that machine; other ways to pass it are under
   [Runtimes that dial in](dial-in.md).
 - `--root <dir>`, repeated, limits the workspaces the runtime serves.
 
@@ -136,13 +131,9 @@ rm ~/.config/systemd/user/cookie-runtime.service
 systemctl --user daemon-reload
 ```
 
-A unit set up under earlier versions of this page read the token from
-`~/.config/cookie-agent/runtime.env`; delete that file too
-(`rm -f ~/.config/cookie-agent/runtime.env`).
-
 Lingering is per user, not per service: run `loginctl disable-linger "$USER"`
 only when no other user service of yours, such as the
-[daemon's](../daemon/persistent.md#remove-the-linux-service), needs it.
+[daemon's](../daemon/service.md#remove-the-linux-service), needs it.
 
 ## macOS
 
@@ -252,16 +243,6 @@ Unregister-ScheduledTask -TaskName "Cookie Agent runtime" -Confirm:$false
 Remove-Item "$env:LOCALAPPDATA\cookie-agent\runtime.log" -ErrorAction SilentlyContinue
 ```
 
-A task set up under earlier versions of this page read the token from a
-`COOKIE_DAEMON_TOKEN` user variable that `setx` stored. Delete it from the
-registry (`HKCU\Environment`) for processes started afterwards:
-
-```powershell
-[Environment]::SetEnvironmentVariable('COOKIE_DAEMON_TOKEN', $null, 'User')
-```
-
-A shell that is already open keeps its copy until you close it. Do not use
-`setx COOKIE_DAEMON_TOKEN ""`: that stores an empty value instead of
-deleting the variable. `%LOCALAPPDATA%\cookie-agent` also holds the
-[daemon task's](../daemon/persistent.md#windows) log; delete the folder when neither
+`%LOCALAPPDATA%\cookie-agent` also holds the
+[daemon task's](../daemon/service.md#windows) log; delete the folder when neither
 task remains.
