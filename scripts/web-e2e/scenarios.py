@@ -2372,9 +2372,17 @@ def session_depth(browser):
     # Nothing runs: the collapsed tree shows nothing.
     browser.wait("the empty collapsed tree", lambda: count(browser, nested) == 0)
     print("collapsed, the tree hides subagents with no live work")
-    # A click on the open session's row expands it: the whole hierarchy.
+    # A click on the open session's row expands it: the whole hierarchy,
+    # its finished subagent folded behind its count until shown.
     click_row(browser, open_row(browser))
-    browser.wait("the expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, nested) == 1)
+    group_fold = "aside [data-subagents] [data-tree-group-fold]"
+    browser.wait(
+        "the expanded tree",
+        lambda: tree_state(browser) == "expanded" and count(browser, nested) == 0
+        and count(browser, group_fold + "[data-idle='1'][aria-expanded=false]") == 1,
+    )
+    browser.click(group_fold)
+    browser.wait("the idle subagent shown", lambda: count(browser, nested) == 1)
     assert browser.script("return document.querySelector(arguments[0]).getAttribute('aria-expanded')", open_row(browser)) == "true"
     # A finished subagent shows no mark, as a finished session's row does.
     assert count(browser, nested + " [data-session-activity]") == 0, "a finished subagent shows a status mark"
@@ -2428,7 +2436,9 @@ def session_depth(browser):
             click_row(browser, 'aside [data-session="%s"]' % root)
         browser.wait("the session again", lambda: browser.text("#session-title") == root_title)
     reopen()
-    browser.wait("the remembered expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, nested) == 1)
+    browser.wait("the remembered expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, group_fold) == 1)
+    browser.click(group_fold)
+    browser.wait("the idle subagent shown", lambda: count(browser, nested) == 1)
     click_row(browser, open_row(browser))
     browser.wait("the collapsed tree", lambda: tree_state(browser) == "collapsed" and count(browser, nested) == 0)
     reopen()
@@ -4578,6 +4588,109 @@ def deleting(browser):
     browser.wait("the deleted row", lambda: count(browser, row) == 0, timeout=30)
     browser.wait("a new session", lambda: browser.text("#session-title") == "New session")
     print("deleted the open session from its row; the page went to a new session")
+
+
+def sidebar_shots(browser, name):
+    """review_shots of the sessions list: on a phone, the sessions page,
+    left again after. It leaves the page light, at the desktop size."""
+    if not SCREENSHOTS:
+        return
+    for scheme in ("light", "dark"):
+        browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+        browser.resize(1280, 900)
+        settle(browser)
+        browser.shot("%s-desktop-%s" % (name, scheme))
+        browser.phone(390, 844)
+        if count(browser, SESSIONS_PAGE) == 0:
+            browser.script("document.querySelector('main [data-sidebar-toggle]').click()")
+        browser.wait("the sessions page", lambda: count(browser, SESSIONS_PAGE) == 1)
+        settle(browser)
+        browser.shot("%s-phone-%s" % (name, scheme))
+        browser.script("document.querySelector(arguments[0]).click()", SESSIONS_PAGE)
+        browser.wait("the sessions page closed", lambda: count(browser, SESSIONS_PAGE) == 0)
+    browser.cdp("Emulation.setEmulatedMedia", {"features": []})
+    browser.resize(1280, 900)
+
+
+def archiving(browser):
+    """Archiving a root from its row menu (docs/site/specs/large-sessions.md
+    section 3): refused with what is still active while it runs; archived,
+    the open session turns into its Archived page (title, agent, archived
+    time, final result, only Unarchive) and leaves the list for the
+    Archived filter, from which, and from a link, it opens on that page
+    again, never subscribed; Unarchive opens it as usual."""
+    new_session(browser)
+    send(browser, "go slow")
+    browser.wait("the slow run", lambda: "word3" in browser.text("#transcript"))
+    current = browser.script(
+        "return document.querySelector('aside [data-session-row] [aria-current=true]').dataset.session"
+    )
+    row = 'aside [data-session-row="%s"]' % current
+    title = browser.text("#session-title")
+    row_action(browser, row, "archive")
+    browser.wait("the refusal", lambda: browser.text("aside [data-archive-error]") != "")
+    print("archiving a running session is refused:", browser.text("aside [data-archive-error]"))
+    browser.shot("archive-refused")
+    assert count(browser, row) == 1
+    browser.type("#composer", ESCAPE + ESCAPE)
+    idle(browser, "the cancelled run")
+    send(browser, "say hello")
+    idle(browser, "the answer", text="ok")
+    # Archived while open: the page turns into its Archived page.
+    row_action(browser, row, "archive")
+    page = "main[data-archived-page]"
+    browser.wait("the Archived page", lambda: count(browser, page) == 1, timeout=30)
+    browser.wait("the row gone from the list", lambda: count(browser, row) == 0)
+    browser.wait("the final result", lambda: count(browser, page + " [data-archived-result]") == 1)
+    assert "ok" in browser.text(page + " [data-archived-result]"), browser.text(page + " [data-archived-result]")
+    assert title in browser.text("#session-title"), browser.text("#session-title")
+    assert count(browser, page + " [data-archived-agent]") == 1 and count(browser, page + " [data-archived-at]") == 1
+    assert count(browser, "#composer") == 0 and count(browser, "#transcript") == 0, "an archived session shows its chat"
+    assert count(browser, page + " [data-unarchive]") == 1
+    assert count(browser, "aside [data-archive-error]") == 0
+    print("the open session archived turns into its Archived page:", browser.text(page + " [data-archived-at]"))
+    review_shots(browser, "archived-page")
+    # The Archived filter lists it, with when it was archived.
+    browser.click("aside [data-new-session]")
+    browser.wait("a new session", lambda: "New session" in browser.text("#session-title"))
+    browser.click("#filter-sessions")
+    browser.wait("the filter", lambda: count(browser, '.session-filter[data-open="true"]') == 1)
+    browser.click('#session-filter [data-filter-archived="true"]')
+    browser.wait("the archived list", lambda: count(browser, row + " [data-archived-time]") == 1)
+    assert count(browser, "[data-filter-dot]") == 1
+    assert browser.text("[data-filter-summary]") != ""
+    browser.shot("archived-filter-panel")
+    sidebar_shots(browser, "archived-filter-panel")
+    browser.script("document.querySelector('#filter-done').click()")
+    browser.wait("the closed filter", lambda: count(browser, '.session-filter[data-open="true"]') == 0)
+    assert count(browser, "aside [data-session-row]") >= 1
+    sidebar_shots(browser, "archived-filter")
+    # Its row's menu offers Unarchive, not Archive.
+    hover(browser, row)
+    browser.wait("the ⋮ on hover", lambda: shown(browser, row + " [data-row-actions] [data-row-menu]"))
+    browser.click(row + " [data-row-actions] [data-row-menu]")
+    browser.wait("the row's menu", lambda: count(browser, "[data-row-menu-list] [data-menu-item='unarchive']") == 1)
+    assert count(browser, "[data-row-menu-list] [data-menu-item='archive']") == 0
+    browser.click("aside [data-row-menu-backdrop]")
+    browser.wait("the menu closed", lambda: count(browser, "[data-row-menu-list]") == 0)
+    # A click on its row opens its Archived page again.
+    click_row(browser, row)
+    browser.wait("the Archived page from its row", lambda: count(browser, page + " [data-archived-result]") == 1)
+    # A link to it opens on its Archived page too.
+    browser.go("about:blank")
+    browser.go(LINK.split("#")[0] + "#session=%s" % current)
+    browser.wait("the connection", lambda: browser.text("#connected") != "")
+    browser.wait("the Archived page from a link", lambda: count(browser, page + " [data-archived-result]") == 1, timeout=30)
+    assert count(browser, "#transcript") == 0
+    print("an archived session opens on its Archived page from its row and from a link")
+    # Unarchive opens it as usual, back in the list.
+    browser.click(page + " [data-unarchive]")
+    browser.wait("the session again", lambda: count(browser, page) == 0 and "ok" in browser.text("#transcript"), timeout=30)
+    browser.wait("its row back in the list", lambda: count(browser, row) == 1 and count(browser, row + " [data-archived-time]") == 0)
+    assert count(browser, "#composer") == 1
+    send(browser, "say hello again")
+    idle(browser, "the answer after unarchiving")
+    print("Unarchive opens the session as usual; it takes messages again")
 
 
 def field_values(browser, key):
@@ -9394,6 +9507,7 @@ SCENARIOS = [
     ("webhooks", webhooks, "chat", []),
     ("session_schedules", session_schedules, "chat", []),
     ("deleting", deleting, "chat", []),
+    ("archiving", archiving, "archive", []),
     ("projects", projects, "chat", ["basics", "composer"]),
     ("narrow", narrow, "chat", []),
     ("foreign_origin", foreign_origin, "chat", []),

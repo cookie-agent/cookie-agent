@@ -16,7 +16,7 @@ use leptos::{prelude::*, task::spawn_local};
 use super::Workspace;
 use crate::{
     browser,
-    tree::{TreeOrder, TreeRow, contains, expanded_from_storage, expanded_key},
+    tree::{Folds, TreeItem, TreeOrder, TreeRow, contains, expanded_from_storage, expanded_key},
 };
 
 /// A `session.get` locating the opened session's tree. A repeat open of
@@ -407,7 +407,7 @@ impl Workspace {
     /// The subagent rows under `session`'s row when it is not open, its own
     /// row excluded: all of them when expanded, else the live ones
     /// under their dimmed ancestors; none before its tree is read.
-    pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeRow> {
+    pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeItem> {
         // A memo first evaluated while this was the viewed tree must wake
         // when it becomes an ordinary row again, even if no metadata changed.
         self.tree_root.track();
@@ -415,20 +415,37 @@ impl Workspace {
             return Vec::new();
         }
         let collapsed = self.collapsed.get();
+        let unfolded = self.unfolded_groups.get();
         self.row_trees
             .with(|trees| {
                 trees.get(&session.session_id).map(|tree| {
                     if expanded {
-                        TreeOrder::default().tree_rows(tree, &collapsed)
+                        TreeOrder::default().tree_rows(
+                            tree,
+                            Folds {
+                                collapsed: &collapsed,
+                                unfolded: &unfolded,
+                                viewed: None,
+                            },
+                        )
                     } else {
-                        TreeOrder::default().live_rows(tree, None)
+                        sessions_of(TreeOrder::default().live_rows(tree, None))
                     }
                 })
             })
             .unwrap_or_default()
             .into_iter()
-            .filter(|row| row.depth > 0)
+            .filter(|row| row.depth() > 0)
             .collect()
+    }
+
+    /// Shows or hides `parent`'s idle and archived subagents.
+    pub fn toggle_unfolded(self, parent: SessionId) {
+        self.unfolded_groups.update(|unfolded| {
+            if !unfolded.remove(&parent) {
+                unfolded.insert(parent);
+            }
+        });
     }
 
     /// Whether `session`'s row shows subagents whose tree is not read yet.
@@ -615,30 +632,47 @@ impl Workspace {
     /// The subagent rows under the open session's row, its own row
     /// excluded: all of them when the tree is expanded, else the live
     /// ones and the viewed one, under their dimmed ancestors.
-    pub fn subagent_rows(self) -> Vec<TreeRow> {
+    pub fn subagent_rows(self) -> Vec<TreeItem> {
         let expanded = self.tree_expanded.get();
         let viewed = self.selected.get();
         let collapsed = self.collapsed.get();
+        let unfolded = self.unfolded_groups.get();
         self.tree
             .with(|tree| {
                 tree.as_ref().map(|tree| {
                     self.with_live_tree_order(|order| {
                         if expanded {
-                            order.tree_rows(tree, &collapsed)
+                            order.tree_rows(
+                                tree,
+                                Folds {
+                                    collapsed: &collapsed,
+                                    unfolded: &unfolded,
+                                    viewed,
+                                },
+                            )
                         } else {
-                            order.live_rows(tree, viewed)
+                            sessions_of(order.live_rows(tree, viewed))
                         }
                     })
                 })
             })
             .unwrap_or_default()
             .into_iter()
-            .filter(|row| row.depth > 0)
+            .filter(|row| row.depth() > 0)
             .collect()
     }
 }
 
+fn sessions_of(rows: Vec<TreeRow>) -> Vec<TreeItem> {
+    rows.into_iter().map(TreeItem::Session).collect()
+}
+
+/// The live sessions of `tree`; an archived one is never subscribed, and
+/// nothing below it is live.
 fn collect_live(tree: &SessionTree, sessions: &mut Vec<SessionId>) {
+    if tree.session.archived_at.is_some() {
+        return;
+    }
     if tree.session.status == SessionStatus::Idle || session_has_live_work(&tree.session) {
         sessions.push(tree.session.session_id);
     }

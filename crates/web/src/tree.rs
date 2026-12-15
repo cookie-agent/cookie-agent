@@ -12,7 +12,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use cookie_agent_client_state::{activity::session_has_live_work, rows::session_sort_key};
+use cookie_agent_client_state::{
+    activity::session_has_live_work,
+    rows::session_sort_key,
+    subagents::{SubagentGroup, subagent_group},
+};
 use cookie_agent_protocol::{
     SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree, ToolCallId,
 };
@@ -49,6 +53,50 @@ pub struct TreeRow {
     /// Shown only to place a live or viewed subagent under it: it is not
     /// live or viewed itself, and the tree is collapsed.
     pub dimmed: bool,
+    /// Packed away: its page offers only Unarchive.
+    pub archived: bool,
+}
+
+/// One line of an expanded tree: a session, or the fold its parent's idle
+/// and archived subagents sit behind
+/// (`docs/site/specs/large-sessions.md` section 3.6).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TreeItem {
+    Session(TreeRow),
+    Folded(FoldLine),
+}
+
+impl TreeItem {
+    pub fn depth(&self) -> usize {
+        match self {
+            Self::Session(row) => row.depth,
+            Self::Folded(fold) => fold.depth,
+        }
+    }
+}
+
+/// A parent's idle and archived subagents, counted on one line that
+/// shows or hides them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FoldLine {
+    pub parent: SessionId,
+    /// The depth of the subagents it stands for.
+    pub depth: usize,
+    pub idle: usize,
+    pub archived: usize,
+    /// Whether they show, after it.
+    pub open: bool,
+}
+
+/// Which of an expanded tree's groups show.
+#[derive(Clone, Copy, Debug)]
+pub struct Folds<'a> {
+    /// The sessions whose subagents the user folded away.
+    pub collapsed: &'a HashSet<SessionId>,
+    /// The sessions whose idle and archived subagents the user unfolded.
+    pub unfolded: &'a HashSet<SessionId>,
+    /// The session the page shows: the group that holds it shows too.
+    pub viewed: Option<SessionId>,
 }
 
 /// The metadata and unread hold the sidebar orders and draws its rows by.
@@ -102,14 +150,33 @@ impl TreeOrder<'_> {
             has_children: !tree.children.is_empty(),
             collapsed,
             dimmed,
+            archived: session.archived_at.is_some(),
         }
     }
 
-    /// The rows of the expanded `tree`, depth first, without the children
-    /// of the sessions the user folded.
-    pub fn tree_rows(self, tree: &SessionTree, collapsed: &HashSet<SessionId>) -> Vec<TreeRow> {
+    /// The group `tree`'s session shows in among its siblings: Running
+    /// when it, or a session below it, is at work or waits for the user,
+    /// so a fold never hides active work.
+    fn group_of(&self, tree: &SessionTree) -> SubagentGroup {
+        fn active_below(order: &TreeOrder<'_>, tree: &SessionTree) -> bool {
+            tree.children.iter().any(|child| {
+                subagent_group(order.meta(child)) == SubagentGroup::Running
+                    || active_below(order, child)
+            })
+        }
+        match subagent_group(self.meta(tree)) {
+            SubagentGroup::Idle if active_below(self, tree) => SubagentGroup::Running,
+            group => group,
+        }
+    }
+
+    /// The lines of the expanded `tree`, depth first: each parent's running
+    /// subagents, then its idle and archived ones behind a fold line, shown
+    /// once unfolded; without the children of the sessions the user
+    /// folded.
+    pub fn tree_rows(self, tree: &SessionTree, folds: Folds<'_>) -> Vec<TreeItem> {
         let mut rows = Vec::new();
-        self.push_rows(tree, 0, collapsed, &mut rows);
+        self.push_rows(tree, 0, folds, &mut rows);
         rows
     }
 
@@ -117,14 +184,46 @@ impl TreeOrder<'_> {
         &self,
         tree: &SessionTree,
         depth: usize,
-        collapsed: &HashSet<SessionId>,
-        rows: &mut Vec<TreeRow>,
+        folds: Folds<'_>,
+        rows: &mut Vec<TreeItem>,
     ) {
-        let folded = collapsed.contains(&tree.session.session_id);
-        rows.push(self.row(tree, depth, folded, false));
-        if !folded {
-            for child in self.children(tree) {
-                self.push_rows(child, depth + 1, collapsed, rows);
+        let parent = tree.session.session_id;
+        let folded = folds.collapsed.contains(&parent);
+        rows.push(TreeItem::Session(self.row(tree, depth, folded, false)));
+        if folded {
+            return;
+        }
+        let children = self.children(tree);
+        let group = |wanted: SubagentGroup| {
+            children
+                .iter()
+                .copied()
+                .filter(move |child| self.group_of(child) == wanted)
+        };
+        for child in group(SubagentGroup::Running) {
+            self.push_rows(child, depth + 1, folds, rows);
+        }
+        let idle = group(SubagentGroup::Idle).count();
+        let archived = group(SubagentGroup::Archived).count();
+        if idle + archived == 0 {
+            return;
+        }
+        let open = folds.unfolded.contains(&parent)
+            || folds.viewed.is_some_and(|viewed| {
+                group(SubagentGroup::Idle)
+                    .chain(group(SubagentGroup::Archived))
+                    .any(|child| contains(child, viewed))
+            });
+        rows.push(TreeItem::Folded(FoldLine {
+            parent,
+            depth: depth + 1,
+            idle,
+            archived,
+            open,
+        }));
+        if open {
+            for child in group(SubagentGroup::Idle).chain(group(SubagentGroup::Archived)) {
+                self.push_rows(child, depth + 1, folds, rows);
             }
         }
     }
@@ -300,9 +399,35 @@ pub(crate) mod tests {
     };
 
     use super::{
-        Activity, TreeOrder, contains, delegates_of, expanded_from_storage, expanded_key, path,
-        subagent_label,
+        Activity, FoldLine, Folds, TreeItem, TreeOrder, TreeRow, collect_session_ids, contains,
+        delegates_of, expanded_from_storage, expanded_key, path, subagent_label,
     };
+
+    /// The session rows of `items`, fold lines left out.
+    fn sessions(items: Vec<TreeItem>) -> Vec<TreeRow> {
+        items
+            .into_iter()
+            .filter_map(|item| match item {
+                TreeItem::Session(row) => Some(row),
+                TreeItem::Folded(_) => None,
+            })
+            .collect()
+    }
+
+    /// Every session of `tree`, as unfolded.
+    fn every(tree: &SessionTree) -> HashSet<SessionId> {
+        let mut ids = Vec::new();
+        collect_session_ids(tree, &mut ids);
+        ids.into_iter().collect()
+    }
+
+    fn folds<'a>(collapsed: &'a HashSet<SessionId>, unfolded: &'a HashSet<SessionId>) -> Folds<'a> {
+        Folds {
+            collapsed,
+            unfolded,
+            viewed: None,
+        }
+    }
 
     pub(crate) fn meta(agent: &str, status: SessionStatus) -> SessionMeta {
         let mut meta: SessionMeta = serde_json::from_value(serde_json::json!({
@@ -352,7 +477,9 @@ pub(crate) mod tests {
                 vec![node("helper", SessionStatus::Completed, Vec::new())],
             )],
         );
-        let rows = TreeOrder::default().tree_rows(&tree, &HashSet::new());
+        let unfolded = every(&tree);
+        let rows =
+            sessions(TreeOrder::default().tree_rows(&tree, folds(&HashSet::new(), &unfolded)));
         assert_eq!(
             rows.iter()
                 .map(|row| (row.depth, row.agent.as_str(), row.task.as_str()))
@@ -365,7 +492,9 @@ pub(crate) mod tests {
         );
         assert!(rows[1].status == SessionStatus::Running && rows[1].has_children);
         let worker = tree.children[0].session.session_id;
-        let folded = TreeOrder::default().tree_rows(&tree, &HashSet::from([worker]));
+        let folded = sessions(
+            TreeOrder::default().tree_rows(&tree, folds(&HashSet::from([worker]), &unfolded)),
+        );
         assert_eq!(folded.len(), 2);
         assert!(folded[1].collapsed);
         assert!(contains(
@@ -430,9 +559,13 @@ pub(crate) mod tests {
                 (1, "reviewer", false),
             ]
         );
-        // Expanded, everything shows and nothing is dimmed.
+        // Expanded and unfolded, everything shows and nothing is dimmed;
+        // planner is in the running group for its running coder.
+        let unfolded = every(&tree);
         assert_eq!(
-            shown(&TreeOrder::default().tree_rows(&tree, &HashSet::new())),
+            shown(&sessions(
+                TreeOrder::default().tree_rows(&tree, folds(&HashSet::new(), &unfolded))
+            )),
             [
                 (1, "scout", false),
                 (2, "reader", false),
@@ -464,9 +597,9 @@ pub(crate) mod tests {
             vec![opened, history, active],
         );
         let collapsed = HashSet::new();
+        let unfolded = every(&tree);
         let sidebar = |order: TreeOrder<'_>| {
-            order
-                .tree_rows(&tree, &collapsed)
+            sessions(order.tree_rows(&tree, folds(&collapsed, &unfolded)))
                 .into_iter()
                 .filter(|row| row.depth == 1)
                 .map(|row| (row.agent, row.sort_time.as_second()))
@@ -479,7 +612,8 @@ pub(crate) mod tests {
             expected([("active", 20), ("opened", 10), ("history", 80)])
         );
         // The open goes read on arrival of the live update but holds its
-        // priority, not a slot: a newer incoming message can move it.
+        // priority among its group, not a slot: a newer incoming message
+        // can move it. The running one leads its idle siblings.
         let mut read = tree.children[0].session.clone();
         read.unread = false;
         read.last_incoming_message = Some(at(25));
@@ -490,7 +624,7 @@ pub(crate) mod tests {
         };
         assert_eq!(
             sidebar(order),
-            expected([("opened", 25), ("active", 20), ("history", 80)])
+            expected([("active", 20), ("opened", 25), ("history", 80)])
         );
         assert_eq!(
             sidebar(TreeOrder {
@@ -589,6 +723,83 @@ pub(crate) mod tests {
                 .live_rows(&node("primary", SessionStatus::Idle, Vec::new()), None)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn an_expanded_tree_folds_idle_and_archived_subagents_behind_their_counts() {
+        // primary ─ old (completed)
+        //         ├ packed (archived)
+        //         ├ worker (running)
+        //         └ lead (completed) ─ helper (running)
+        let mut packed = node("packed", SessionStatus::Completed, Vec::new());
+        packed.session.archived_at = Some(packed.session.last_activity);
+        let tree = node(
+            "primary",
+            SessionStatus::Idle,
+            vec![
+                node("old", SessionStatus::Completed, Vec::new()),
+                packed,
+                node("worker", SessionStatus::Running, Vec::new()),
+                node(
+                    "lead",
+                    SessionStatus::Completed,
+                    vec![node("helper", SessionStatus::Running, Vec::new())],
+                ),
+            ],
+        );
+        let root = tree.session.session_id;
+        let none = HashSet::new();
+        let items = TreeOrder::default().tree_rows(&tree, folds(&none, &none));
+        let agents = |items: &[TreeItem]| {
+            items
+                .iter()
+                .map(|item| match item {
+                    TreeItem::Session(row) => row.agent.clone(),
+                    TreeItem::Folded(fold) => format!("fold {}+{}", fold.idle, fold.archived),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            agents(&items),
+            ["primary", "worker", "lead", "helper", "fold 1+1"],
+            "a running subagent below an idle one keeps it in view"
+        );
+        assert_eq!(
+            items.last(),
+            Some(&TreeItem::Folded(FoldLine {
+                parent: root,
+                depth: 1,
+                idle: 1,
+                archived: 1,
+                open: false,
+            }))
+        );
+        let unfolded = HashSet::from([root]);
+        let items = TreeOrder::default().tree_rows(&tree, folds(&none, &unfolded));
+        assert_eq!(
+            agents(&items),
+            [
+                "primary", "worker", "lead", "helper", "fold 1+1", "old", "packed"
+            ],
+            "idle, then archived"
+        );
+        assert!(
+            sessions(items)
+                .iter()
+                .any(|row| row.agent == "packed" && row.archived)
+        );
+
+        // The viewed session's group shows without being unfolded.
+        let old = tree.children[0].session.session_id;
+        let items = TreeOrder::default().tree_rows(
+            &tree,
+            Folds {
+                collapsed: &none,
+                unfolded: &none,
+                viewed: Some(old),
+            },
+        );
+        assert!(matches!(items.last(), Some(TreeItem::Session(row)) if row.agent == "packed"));
     }
 
     #[test]

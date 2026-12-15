@@ -46,6 +46,7 @@ use crate::{
 };
 
 mod agents;
+mod archived;
 mod asset_details;
 mod asset_page;
 mod asset_panel;
@@ -307,7 +308,11 @@ fn ChatView(workspace: Workspace) -> impl IntoView {
     // A phone's keyboard leaves room for the composer only: the bottom bar
     // hides while the composer has focus.
     let composing = RwSignal::new(false);
+    // An archived session shows its Archived page instead: no transcript,
+    // no composer (docs/site/specs/large-sessions.md section 3.4).
+    let archived = Memo::new(move |_| workspace.archived_open());
     view! {
+        <Show when=move || !archived.get() fallback=move || view! { <archived::ArchivedView workspace=workspace /> }>
             <main
                 class="@container/chat flex min-w-0 flex-1 flex-col"
                 on:dragover=move |event: ev::DragEvent| event.prevent_default()
@@ -358,6 +363,7 @@ fn ChatView(workspace: Workspace) -> impl IntoView {
                     </Show>
                 </div>
             </main>
+        </Show>
     }
 }
 
@@ -540,7 +546,11 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
             {move || {
                 if workspace.has_projects.get() {
                     return view! {
-                        {move || offer.get().then(|| filter_offer(workspace, icondata::LuListFilter, "No sessions in this time range or filter."))}
+                        {move || offer.get().then(|| if workspace.session_filter.with(|filter| filter.archived) {
+                            filter_offer(workspace, icondata::LuArchive, "No archived sessions match.")
+                        } else {
+                            filter_offer(workspace, icondata::LuListFilter, "No sessions in this time range or filter.")
+                        })}
                         {projects::project_list(rows, sections, searching, headers)}
                     }
                     .into_any();
@@ -548,6 +558,9 @@ fn SessionList(workspace: Workspace) -> impl IntoView {
                 if nothing_shown.get() {
                     if searching.get() {
                         return empty_state(icondata::LuSearch, "No sessions match.").into_any();
+                    }
+                    if workspace.session_filter.with(|filter| filter.archived) {
+                        return filter_offer(workspace, icondata::LuArchive, "No archived sessions.").into_any();
                     }
                     if workspace.filter_changes() > 0 {
                         return filter_offer(workspace, icondata::LuListFilter, "No sessions match the filter.").into_any();
@@ -626,21 +639,20 @@ fn SessionTools(workspace: Workspace) -> impl IntoView {
                 crate::workspace::date_label(start, crate::workspace::local_today())
             );
         }
-        let within = workspace.session_filter.with(|filter| filter.within);
-        let others = filter_changes.get()
-            - usize::from(
-                within != cookie_agent_client_state::session_filter::ActiveWithin::default(),
-            );
+        let (within, archived) = workspace
+            .session_filter
+            .with(|filter| (filter.within, filter.archived));
+        let others = other_filters(filter_changes.get(), within, archived);
+        let today = crate::workspace::local_today();
+        let (long, short) = if archived {
+            ("Archived sessions".to_owned(), "Archived".to_owned())
+        } else {
+            (within.summary(today), within.short(today))
+        };
         match others {
-            0 => within.summary(crate::workspace::local_today()),
-            1 => format!(
-                "{} · 1 filter",
-                within.short(crate::workspace::local_today())
-            ),
-            count => format!(
-                "{} · {count} filters",
-                within.short(crate::workspace::local_today())
-            ),
+            0 => long,
+            1 => format!("{short} · 1 filter"),
+            count => format!("{short} · {count} filters"),
         }
     };
     // The chip's words: how far back the list reaches, short, and how many
@@ -649,12 +661,15 @@ fn SessionTools(workspace: Workspace) -> impl IntoView {
         if workspace.rollback_start().is_some() {
             return summary();
         }
-        let within = workspace.session_filter.with(|filter| filter.within);
-        let others = filter_changes.get()
-            - usize::from(
-                within != cookie_agent_client_state::session_filter::ActiveWithin::default(),
-            );
-        let reach = within.short(crate::workspace::local_today());
+        let (within, archived) = workspace
+            .session_filter
+            .with(|filter| (filter.within, filter.archived));
+        let others = other_filters(filter_changes.get(), within, archived);
+        let reach = if archived {
+            "Archived".to_owned()
+        } else {
+            within.short(crate::workspace::local_today())
+        };
         if others == 0 {
             reach
         } else {
@@ -801,6 +816,20 @@ fn SessionTools(workspace: Workspace) -> impl IntoView {
             </div>
         </div>
     }
+}
+
+/// How many of the filter's `changes` narrow the list besides its date and
+/// its archived choice, which the chip names itself.
+fn other_filters(
+    changes: usize,
+    within: cookie_agent_client_state::session_filter::ActiveWithin,
+    archived: bool,
+) -> usize {
+    changes
+        .saturating_sub(usize::from(
+            within != cookie_agent_client_state::session_filter::ActiveWithin::default(),
+        ))
+        .saturating_sub(usize::from(archived))
 }
 
 /// The session list's filter: how far back the list reaches, and which
@@ -972,7 +1001,48 @@ fn SessionFilterPanel(workspace: Workspace) -> impl IntoView {
                     aria-label="Filter sessions"
                     class="flex flex-col gap-3 rounded-xl p-3 text-fg bg-raised ring-1 ring-line lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:shadow-menu"
                 >
+                    // The sessions, or the archived ones instead
+                    // (docs/site/specs/large-sessions.md section 3.2).
                     <div class="flex flex-col gap-1.5">
+                        <span class=heading id="filter-show">"Show"</span>
+                        <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="filter-show">
+                            {[(false, "Sessions", icondata::LuMessagesSquare), (true, "Archived", icondata::LuArchive)]
+                                .into_iter()
+                                .map(|(value, label, icon)| {
+                                    let chosen = Signal::derive(move || {
+                                        workspace.session_filter.with(|filter| filter.archived == value)
+                                    });
+                                    view! {
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            class=move || format!(
+                                                "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm lg:min-h-9 {}",
+                                                if chosen.get() {
+                                                    "border-fg bg-accent text-on-accent"
+                                                } else {
+                                                    "border-line-2 hover:bg-hover active:bg-press"
+                                                },
+                                            )
+                                            aria-checked=move || chosen.get().to_string()
+                                            data-filter-archived=value.to_string()
+                                            on:click=move |_| workspace.set_archived_filter(value)
+                                        >
+                                            <Glyph icon=icon />
+                                            {label}
+                                        </button>
+                                    }
+                                })
+                                .collect_view()}
+                        </div>
+                        <Show when=move || workspace.session_filter.with(|filter| filter.archived)>
+                            <p class=format!("flex items-center gap-1.5 {NOTE}") data-archived-note>
+                                <Glyph icon=icondata::LuArchive class="text-accent" />
+                                "Every archived session, of all time. Open one to unarchive it."
+                            </p>
+                        </Show>
+                    </div>
+                    <div class="flex flex-col gap-1.5" class:hidden=move || workspace.session_filter.with(|filter| filter.archived)>
                         <span class=heading id="filter-within">"Last active"</span>
                         <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="filter-within">
                             {ActiveWithin::ALL
@@ -1299,7 +1369,12 @@ fn session_row(
     // Any other root with subagents keeps a chevron too, which expands its
     // tree under it; collapsed, its running and waiting subagents show
     // there. Its tree is read only while the row shows it.
-    let has_subagents = Workspace::row_may_have_subagents(&session);
+    // An archived root (the Archived filter's) shows when it was archived
+    // and its agent, offers Unarchive, and no tree.
+    let archived_at = session.archived_at;
+    let archived = archived_at.is_some();
+    let agent_name = session.creation_selection.agent.to_string();
+    let has_subagents = !archived && Workspace::row_may_have_subagents(&session);
     let row_tree = move || has_subagents && workspace.tree_root.get() != Some(session_id);
     let row_expanded = move || workspace.row_tree_expanded(session_id);
     {
@@ -1434,6 +1509,35 @@ fn session_row(
     let menu_items = move |revealed_row: bool| {
         move || {
             let mut items = Vec::new();
+            if archived {
+                items.push(row_menu::MenuItem {
+                    id: "unarchive",
+                    label: "Unarchive",
+                    icon: icondata::LuArchiveRestore,
+                    act: Callback::new(move |()| {
+                        if revealed_row {
+                            revealed.set(None);
+                        }
+                        workspace.unarchive_session(session_id);
+                    }),
+                    danger: false,
+                    note: None,
+                });
+                items.push(row_menu::MenuItem {
+                    id: "copy-id",
+                    label: "Copy session ID",
+                    icon: icondata::LuCopy,
+                    act: Callback::new(move |()| {
+                        if revealed_row {
+                            revealed.set(None);
+                        }
+                        workspace.copy_session_id(session_id);
+                    }),
+                    danger: false,
+                    note: None,
+                });
+                return items;
+            }
             if workspace.keeps_pins.get() {
                 items.push(row_menu::MenuItem {
                     id: if pinned { "unpin" } else { "pin" },
@@ -1518,15 +1622,37 @@ fn session_row(
     // right-click's menu, and the buttons a long press lays out
     // (`revealed_row`), which let go of the row once one is pressed.
     let all_items = move |revealed_row: bool| {
-        let mut items = vec![row_menu::MenuItem {
-            id: "rename",
-            label: "Rename",
-            icon: icondata::LuPencil,
-            act: Callback::new(move |()| actions.begin_rename(workspace, session_id)),
-            danger: false,
-            note: None,
-        }];
+        let mut items = Vec::new();
+        if !archived {
+            items.push(row_menu::MenuItem {
+                id: "rename",
+                label: "Rename",
+                icon: icondata::LuPencil,
+                act: Callback::new(move |()| actions.begin_rename(workspace, session_id)),
+                danger: false,
+                note: None,
+            });
+        }
         items.extend(menu_items(revealed_row)());
+        // Archive packs the session and its subagents away
+        // (docs/site/specs/large-sessions.md section 3.2); the daemon
+        // refuses it while anything in the tree is active, and says what.
+        if !archived {
+            items.push(row_menu::MenuItem {
+                id: "archive",
+                label: "Archive",
+                icon: icondata::LuArchive,
+                act: Callback::new(move |()| {
+                    menu.set(None);
+                    if revealed_row {
+                        revealed.set(None);
+                    }
+                    workspace.archive_session(session_id);
+                }),
+                danger: false,
+                note: None,
+            });
+        }
         if workspace.can_delete.get() {
             items.push(row_menu::MenuItem {
                 id: "delete",
@@ -1666,6 +1792,11 @@ fn session_row(
                         {unread_dot.then(|| view! {
                             <span class="h-2 w-2 rounded-full bg-accent" data-session-activity="unread"></span>
                         })}
+                        {(archived && status_mark.is_none() && !unread_dot && !pin_in_slot).then(|| view! {
+                            <span class="inline-flex text-xs text-muted" data-session-activity="archived">
+                                <Glyph icon=icondata::LuArchive />
+                            </span>
+                        })}
                         {pin_in_slot.then(|| view! {
                             <span
                                 class="inline-flex rotate-45 text-xs text-accent"
@@ -1764,14 +1895,29 @@ fn session_row(
                             </span>
                         </Show>
                     </span>
+                    {archived.then(|| view! {
+                        <span class="max-w-[40%] shrink-0 truncate font-medium text-fg-2" data-session-agent>{agent_name.clone()}</span>
+                    })}
                     <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" node_ref=badge_line data-session-badges>
                         {move || badges(badge_line)}
                     </span>
+                    // An archived root's time is when it was archived.
+                    {archived_at.map(|at| view! {
+                        <time
+                            class=move || format!("ml-auto shrink-0 pl-1 text-[0.6875rem] text-muted tabular-nums {}", if shown() { "invisible" } else { "" })
+                            data-session-time
+                            data-archived-time
+                            datetime=at.to_string()
+                            title=move || format!("archived {}", relative_time(now.get(), at))
+                        >
+                            {move || cookie_agent_client_state::format::short_relative_time(now.get(), at)}
+                        </time>
+                    })}
                     // The time ends the second line, so the title has the
                     // first to itself; the row's buttons cover it on hover.
                     <time
-                        class=move || format!("ml-auto shrink-0 pl-1 text-[0.6875rem] text-muted tabular-nums {}", if shown() { "invisible" } else { "" })
-                        data-session-time
+                        class=move || format!("ml-auto shrink-0 pl-1 text-[0.6875rem] text-muted tabular-nums {}", if archived { "hidden" } else if shown() { "invisible" } else { "" })
+                        data-session-time=(!archived).then_some("")
                         datetime=move || sort_time.get().to_string()
                         title=move || format!(
                             "created {} · last event {}",
@@ -1874,6 +2020,13 @@ fn session_row(
                 .get()
                 .filter(|(failed, _)| *failed == session_id)
                 .map(|(_, message)| view! { <p class=format!("{ERROR} mx-2 mb-1") data-delete-error>{message}</p> })
+        }}
+        {move || {
+            workspace
+                .archive_error
+                .get()
+                .filter(|(failed, _)| *failed == session_id)
+                .map(|(_, message)| view! { <p class=format!("{ERROR} mx-2 mb-1") role="alert" data-archive-error>{message}</p> })
         }}
         {move || {
             workspace
@@ -2035,7 +2188,7 @@ fn rename_row<B: IntoView + 'static>(
 fn Subagents(
     workspace: Workspace,
     open: bool,
-    rows: Memo<Vec<crate::tree::TreeRow>>,
+    rows: Memo<Vec<crate::tree::TreeItem>>,
     now: RwSignal<jiff::Timestamp>,
     expanded: Signal<bool>,
     loading: Signal<bool>,
@@ -2058,7 +2211,11 @@ fn Subagents(
                 let expanded = expanded.get();
                 rows.get()
                     .into_iter()
-                    .map(|row| {
+                    .map(|item| {
+                        let row = match item {
+                            crate::tree::TreeItem::Session(row) => row,
+                            crate::tree::TreeItem::Folded(fold) => return fold_line(workspace, fold).into_any(),
+                        };
                         let session_id = row.session_id;
                         let current = move || workspace.selected.get() == Some(session_id);
                         // A subagent shows the mark a session row would:
@@ -2066,7 +2223,14 @@ fn Subagents(
                         // a problem with its last run; a finished or idle
                         // one shows none. It sits inline before the agent's
                         // name, with no slot of its own.
-                        let mark = icons::row_status(&row.activity);
+                        // An archived one shows the archive's mark: its
+                        // page offers Unarchive.
+                        let mark = if row.archived {
+                            None
+                        } else {
+                            icons::row_status(&row.activity)
+                        };
+                        let archived = row.archived;
                         let indent = format!("{}rem", 1.375 + 1.0 * (row.depth - 1) as f64);
                         // As on the root's row, the chevron that folds a
                         // subagent's own sits before its task, so rows with
@@ -2102,6 +2266,12 @@ fn Subagents(
                                     on:click=move |_| workspace.open_session(session_id)
                                 >
                                     <span class="flex w-full min-w-0 items-center gap-1.5 text-sm">
+                                        {archived.then(|| view! {
+                                            <span class="inline-flex shrink-0 text-muted" data-session-activity="archived" title="archived">
+                                                <Glyph icon=icondata::LuArchive class="text-xs" />
+                                            </span>
+                                            <span class="sr-only">"archived: "</span>
+                                        })}
                                         {mark.map(|mark| view! {
                                             <span class="inline-flex shrink-0" data-session-activity=mark.label title=mark.label>
                                                 <Glyph icon=mark.icon class=mark.class("text-xs") />
@@ -2128,10 +2298,49 @@ fn Subagents(
                                 </button>
                             </div>
                         }
+                        .into_any()
                     })
                     .collect_view()
             }}
         </div>
+    }
+}
+
+/// The line a parent's idle and archived subagents fold behind: their
+/// counts, and a button that shows or hides them
+/// (`docs/site/specs/large-sessions.md` section 3.6).
+fn fold_line(workspace: Workspace, fold: crate::tree::FoldLine) -> impl IntoView {
+    let indent = format!("{}rem", 1.375 + 1.0 * (fold.depth - 1) as f64);
+    let counts = fold_counts(fold.idle, fold.archived);
+    let parent = fold.parent;
+    let action = if fold.open { "hide" } else { "show" };
+    let label = format!("{counts}: {action} them");
+    view! {
+        <div style:padding-left=indent>
+            <button
+                type="button"
+                class=format!("hit-area relative flex min-h-9 w-full items-center gap-1.5 rounded-lg px-3 text-left hover:bg-hover active:bg-press {NOTE}")
+                aria-expanded=fold.open.to_string()
+                aria-label=label
+                data-tree-group-fold=if fold.open { "open" } else { "folded" }
+                data-idle=fold.idle.to_string()
+                data-archived=fold.archived.to_string()
+                on:click=move |_| workspace.toggle_unfolded(parent)
+            >
+                <span class="min-w-0 truncate">{counts}</span>
+                <span aria-hidden="true">"·"</span>
+                <span class="shrink-0 underline underline-offset-2">{action}</span>
+            </button>
+        </div>
+    }
+}
+
+/// `18 idle · 4 archived`, leaving out a group with none.
+fn fold_counts(idle: usize, archived: usize) -> String {
+    match (idle, archived) {
+        (0, archived) => format!("{archived} archived"),
+        (idle, 0) => format!("{idle} idle"),
+        (idle, archived) => format!("{idle} idle · {archived} archived"),
     }
 }
 

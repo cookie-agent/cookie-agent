@@ -26,6 +26,10 @@ user text decides.
   next step: a `bash` call in the background that ends at once, a
   `helper` delegated in the background that answers at once, and a
   `helper` that answers at a crawl ("crawl": 60 words over 90 s);
+- containing "delegate a crowd": seven `helper`s delegated in the
+  background: three that answer at once, two at a crawl, one whose
+  `sleepy` call waits for approval, and one that delegates in the
+  background (above);
 - containing "chatty": a `bash` call that prints a line, then sleeps, so it
   reports progress while it runs; with "narrate", a line of text first;
 - containing "ticking": a `bash` call that prints a tick every 100 ms for
@@ -411,6 +415,28 @@ def reply(request):
                     "delegate_subagent",
                     {"description": "slow sweep", "prompt": "child task: answer at a crawl", "agent_type": "helper"},
                 ),
+            ]
+        )
+    if "delegate a crowd" in text:
+        # Seven helpers in the background: three that answer at once, two
+        # at a crawl, one whose `bash` call waits for the user's approval,
+        # and one that delegates a very slow helper of its own.
+        crowd = [
+            ("Parity sweep", "child task: answer"),
+            ("Lean log format", "child task: answer"),
+            ("Archive store", "child task: answer"),
+            ("Idle-session sweep", "child task: answer at a crawl"),
+            ("Pointer hover tests", "child task: answer at a crawl"),
+            ("Collect fold results", "child task: sleepy"),
+            ("Release notes", "child task: delegate in the background"),
+        ]
+        return calls_reply(
+            [
+                (
+                    "delegate_subagent",
+                    {"description": description, "prompt": prompt, "agent_type": "helper", "background": True},
+                )
+                for description, prompt in crowd
             ]
         )
     if "crawl" in text:

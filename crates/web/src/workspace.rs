@@ -39,6 +39,7 @@ use crate::{browser, connect::EVENT_LEVEL_KEY};
 
 mod acp;
 mod agent_documents;
+mod archive;
 mod assets;
 pub use assets::{ASSET_LAYOUT_KEY, ASSET_ROWS};
 mod attachments;
@@ -73,6 +74,8 @@ mod tool_groups;
 mod tree;
 mod unread;
 mod webhook;
+
+pub use archive::ArchivedPage;
 
 use drafts::ComposerSlot;
 
@@ -360,6 +363,9 @@ pub struct Workspace {
     /// the active ones.
     pub tree_expanded: RwSignal<bool>,
     pub collapsed: RwSignal<HashSet<SessionId>>,
+    /// The sessions whose idle and archived subagents show, unfolded from
+    /// behind their counts.
+    pub unfolded_groups: RwSignal<HashSet<SessionId>>,
     /// The trees of the listed roots that are not open, read for their rows
     /// while they show them: expanded, or with subagents running or waiting
     /// on background work.
@@ -674,6 +680,14 @@ pub struct Workspace {
     pub can_delete: RwSignal<bool>,
     /// A delete the daemon refused: the root session and its message.
     pub delete_error: RwSignal<Option<(SessionId, String)>>,
+    /// Why the daemon refused to archive a root, under its row.
+    pub archive_error: RwSignal<Option<(SessionId, String)>>,
+    /// The open session's Archived page, shown instead of its transcript
+    /// (`docs/site/specs/large-sessions.md` section 3.4).
+    pub archived_page: RwSignal<Option<ArchivedPage>>,
+    /// The newest open of a session the page knew nothing of, which asks
+    /// the daemon whether it is archived first.
+    archive_check: StoredValue<u64>,
     /// The title bar's title field, while it is open: what it holds.
     pub title_edit: RwSignal<Option<String>>,
     /// A rename the daemon refused: the session and its message.
@@ -880,6 +894,7 @@ impl Workspace {
             tree_root: RwSignal::new(None),
             tree_expanded: RwSignal::new(false),
             collapsed: RwSignal::new(HashSet::new()),
+            unfolded_groups: RwSignal::new(HashSet::new()),
             row_trees: RwSignal::new(HashMap::new()),
             row_tree_reads: StoredValue::new(HashMap::new()),
             row_tree_toggled: Trigger::new(),
@@ -1025,6 +1040,9 @@ impl Workspace {
             cron_error: RwSignal::new(None),
             can_delete: RwSignal::new(false),
             delete_error: RwSignal::new(None),
+            archive_error: RwSignal::new(None),
+            archived_page: RwSignal::new(None),
+            archive_check: StoredValue::new(0),
             title_edit: RwSignal::new(None),
             rename_error: RwSignal::new(None),
             view: RwSignal::new(crate::layout::View::Chat),
@@ -1197,7 +1215,18 @@ impl Workspace {
         }
         // The open session reads first, before the lists: what the user
         // looks at catches up soonest, and says "Syncing…" until it has.
-        if reconnected && let Some(session_id) = selected {
+        // An Archived page reads its archive again: it may have been
+        // unarchived meanwhile. Nothing of it is subscribed.
+        let archived = selected.filter(|session_id| {
+            self.archived_page.with_untracked(|page| {
+                page.as_ref()
+                    .is_some_and(|page| page.session == *session_id)
+            })
+        });
+        if reconnected && let Some(session_id) = archived {
+            self.syncing.set(None);
+            self.read_archived_page(session_id);
+        } else if reconnected && let Some(session_id) = selected {
             self.syncing.set(Some(session_id));
             // What the page holds of a settled session is still good, so
             // it reads on from there. One with a run going reads again:
@@ -1233,7 +1262,10 @@ impl Workspace {
             self.syncing.set(None);
         }
         spawn_local(async move {
-            if reconnected && let Some(session_id) = selected {
+            if reconnected
+                && let Some(session_id) = selected
+                && archived.is_none()
+            {
                 self.refresh_approvals(session_id);
                 self.load_permission_mode(session_id);
                 self.refresh_cost(session_id);
@@ -1300,9 +1332,11 @@ impl Workspace {
             return;
         }
         let read = self.session_list.try_update_value(|list| list.begin());
-        let read_params = |window: SessionWindow| {
-            window.read_params(SessionListParams::default(), crate::clock::now())
-        };
+        let base = self
+            .session_filter
+            .with_untracked(cookie_agent_client_state::session_filter::SessionFilter::list_params);
+        let read_params =
+            |window: SessionWindow| window.read_params(base.clone(), crate::clock::now());
         let params = self
             .session_window
             .with_value(|window| read_params(*window));
@@ -1334,7 +1368,7 @@ impl Workspace {
                     self.has_older_sessions.set(result.older.is_some());
                     if let Some(sessions) = self
                         .session_list
-                        .try_update_value(|list| list.land(read, result.sessions))
+                        .try_update_value(|list| list.land(read, result.sessions, base.archived))
                         .flatten()
                         && self.sessions.with_untracked(|shown| *shown != sessions)
                     {
@@ -1621,14 +1655,18 @@ impl Workspace {
             self.refresh_row_tree(root_session_id);
             self.note_live_meta(root_session_id, session);
         }
+        if let SessionsChangedNotification::Upserted { session } = &change {
+            self.note_archiving(session);
+        }
         match change {
             SessionsChangedNotification::Upserted { .. } => {
                 // A project's session count follows its sessions, which
                 // `project.changed` does not announce.
                 // A session announced as the list holds it wakes no row.
+                let archived = self.session_filter.with_untracked(|filter| filter.archived);
                 let mut applied = crate::session_list::Applied::default();
                 self.sessions.maybe_update(|sessions| {
-                    applied = crate::session_list::apply_change(sessions, &change);
+                    applied = crate::session_list::apply_change(sessions, &change, archived);
                     applied.changed
                 });
                 if applied.moved {
@@ -2114,9 +2152,25 @@ impl Workspace {
         }
     }
 
-    /// Opens `session_id`: classifies who owns it, subscribes it, and reads
-    /// its approvals and permission mode.
+    /// Opens `session_id`: an archived one on its Archived page, any other
+    /// as [`Self::open_live`] does. A session the page knows nothing of
+    /// (a link's, a notification's) is asked about first.
     pub fn open_session(self, session_id: SessionId) {
+        self.archive_check
+            .update_value(|check| *check = check.wrapping_add(1));
+        match self.known_archived(session_id) {
+            archive::Known::Archived => self.open_archived(session_id, None),
+            archive::Known::Live => self.open_live(session_id),
+            archive::Known::Unknown => self.open_unknown(session_id),
+        }
+    }
+
+    /// Opens `session_id`, which is not archived: classifies who owns it,
+    /// subscribes it, and reads its approvals and permission mode.
+    fn open_live(self, session_id: SessionId) {
+        if self.archived_page.with_untracked(Option::is_some) {
+            self.archived_page.set(None);
+        }
         let capture_unread = self.hold_opened_unread(session_id);
         // A pick held for the session left behind is not this one's.
         self.draft_publish.update_value(DraftPublish::release);

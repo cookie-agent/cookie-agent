@@ -36,10 +36,29 @@ impl Workspace {
         if self.session_filter.with_untracked(|filter| filter.within) == within {
             return;
         }
-        self.session_rollback.set(None);
         self.session_filter.update(|filter| filter.within = within);
-        self.session_window
-            .set_value(within.window(&crate::cron::zone_at(crate::clock::now())));
+        self.reread_session_window();
+    }
+
+    /// Lists the archived roots instead of the others, or the others
+    /// again (`docs/site/specs/large-sessions.md` section 3.2).
+    pub fn set_archived_filter(self, archived: bool) {
+        if self.session_filter.with_untracked(|filter| filter.archived) == archived {
+            return;
+        }
+        self.session_filter
+            .update(|filter| filter.archived = archived);
+        self.reread_session_window();
+    }
+
+    /// The filter's window from the start, and the list read again for it.
+    fn reread_session_window(self) {
+        self.session_rollback.set(None);
+        let zone = crate::cron::zone_at(crate::clock::now());
+        self.session_window.set_value(
+            self.session_filter
+                .with_untracked(|filter| filter.window(&zone)),
+        );
         let Some(client) = self.client() else {
             return;
         };
@@ -47,15 +66,17 @@ impl Workspace {
     }
 
     /// The filter back to its default, reading the list again when its
-    /// date changes; the workspace filter goes with it.
+    /// date or its archived choice changes; the workspace filter goes with
+    /// it.
     pub fn reset_session_filter(self) {
         self.directory_filter.set(None);
-        let within = ActiveWithin::default();
-        self.session_filter.update(|filter| {
-            filter.agents.clear();
-            filter.machines.clear();
-        });
-        self.set_active_within(within);
+        let reread = self
+            .session_filter
+            .with_untracked(|filter| filter.archived || filter.within != ActiveWithin::default());
+        self.session_filter.set(Default::default());
+        if reread {
+            self.reread_session_window();
+        }
     }
 
     /// How many of the filter's parts narrow the list beyond the default:

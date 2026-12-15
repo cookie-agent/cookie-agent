@@ -16,15 +16,28 @@ pub struct Applied {
     pub moved: bool,
 }
 
-/// Applies an upsert or a removal to `sessions`: an upsert replaces a
-/// session the list holds and adds a new root, and leaves a subagent it
-/// does not hold out. An upsert of a session as the list holds it already
+/// Applies an upsert or a removal to `sessions`, the archived roots when
+/// `archived`, else the others: an upsert replaces a session the list
+/// holds and adds a new root, and leaves a subagent it does not hold out.
+/// An upsert that archives a session (or unarchives one, in the archived
+/// list) takes it out. An upsert of a session as the list holds it already
 /// changes nothing.
 pub fn apply_change(
     sessions: &mut Vec<SessionMeta>,
     change: &SessionsChangedNotification,
+    archived: bool,
 ) -> Applied {
     match change {
+        SessionsChangedNotification::Upserted { session }
+            if session.archived_at.is_some() != archived =>
+        {
+            let before = sessions.len();
+            sessions.retain(|held| held.session_id != session.session_id);
+            Applied {
+                changed: sessions.len() != before,
+                moved: sessions.len() != before && session.project.is_some(),
+            }
+        }
         SessionsChangedNotification::Upserted { session } => {
             if let Some(existing) = sessions
                 .iter_mut()
@@ -93,19 +106,21 @@ impl ListReads {
         }
     }
 
-    /// The list to show for `read`'s answer `sessions`, with the changes
-    /// since it was asked for applied; `None` when a later read started.
+    /// The list to show for `read`'s answer `sessions` (the archived
+    /// roots when `archived`), with the changes since it was asked for
+    /// applied; `None` when a later read started.
     pub fn land(
         &mut self,
         read: Ticket,
         mut sessions: Vec<SessionMeta>,
+        archived: bool,
     ) -> Option<Vec<SessionMeta>> {
         if !self.reads.is_current(read) {
             return None;
         }
         self.pending = None;
         for change in std::mem::take(&mut self.since) {
-            apply_change(&mut sessions, &change);
+            apply_change(&mut sessions, &change, archived);
         }
         Some(sessions)
     }
@@ -203,17 +218,19 @@ mod tests {
             },
         ] {
             reads.note(&change);
-            apply_change(&mut shown, &change);
+            apply_change(&mut shown, &change, false);
         }
         let shown = reads
-            .land(read, vec![kept.clone(), deleted.clone()])
+            .land(read, vec![kept.clone(), deleted.clone()], false)
             .expect("the newest read");
         assert_eq!(titles(&shown), ["kept", "created"]);
 
         // Nothing is on its way now: a change is not kept for later.
         reads.note(&upserted(&meta("later", false)));
         let read = reads.begin();
-        let shown = reads.land(read, vec![kept]).expect("the newest read");
+        let shown = reads
+            .land(read, vec![kept], false)
+            .expect("the newest read");
         assert_eq!(titles(&shown), ["kept"]);
     }
 
@@ -228,9 +245,9 @@ mod tests {
         let second = reads.begin();
         let renamed = meta("second", false);
         reads.note(&upserted(&renamed));
-        assert_eq!(reads.land(first, Vec::new()), None);
+        assert_eq!(reads.land(first, Vec::new(), false), None);
         let shown = reads
-            .land(second, vec![first_session])
+            .land(second, vec![first_session], false)
             .expect("the newest read");
         assert_eq!(titles(&shown), ["first", "second"]);
     }
@@ -242,7 +259,7 @@ mod tests {
         reads.note(&upserted(&meta("during", false)));
         reads.fail(read);
         let read = reads.begin();
-        assert_eq!(reads.land(read, Vec::new()), Some(Vec::new()));
+        assert_eq!(reads.land(read, Vec::new(), false), Some(Vec::new()));
     }
 
     #[test]
@@ -251,14 +268,14 @@ mod tests {
         let mut sessions = vec![held.clone()];
         held.title = Some(cookie_agent_protocol::SessionTitle::new("after").unwrap());
         assert_eq!(
-            apply_change(&mut sessions, &upserted(&held)),
+            apply_change(&mut sessions, &upserted(&held), false),
             Applied {
                 changed: true,
                 moved: false
             }
         );
         assert_eq!(
-            apply_change(&mut sessions, &upserted(&meta("child", true))),
+            apply_change(&mut sessions, &upserted(&meta("child", true)), false),
             Applied::default()
         );
         assert_eq!(titles(&sessions), ["after"]);
@@ -271,17 +288,45 @@ mod tests {
         let held = meta("held", false);
         let mut sessions = vec![held.clone()];
         assert_eq!(
-            apply_change(&mut sessions, &upserted(&held)),
+            apply_change(&mut sessions, &upserted(&held), false),
             Applied::default()
         );
         let gone = SessionsChangedNotification::Removed {
             session_id: SessionId::new_v7(),
         };
-        assert_eq!(apply_change(&mut sessions, &gone), Applied::default());
+        assert_eq!(
+            apply_change(&mut sessions, &gone, false),
+            Applied::default()
+        );
         let removed = SessionsChangedNotification::Removed {
             session_id: held.session_id,
         };
-        assert!(apply_change(&mut sessions, &removed).changed);
+        assert!(apply_change(&mut sessions, &removed, false).changed);
         assert!(sessions.is_empty());
+    }
+
+    /// Archiving a listed root takes it out of the list, and puts it in
+    /// the archived list; unarchiving does the reverse.
+    #[test]
+    fn archiving_moves_a_root_between_the_lists() {
+        let held = meta("held", false);
+        let mut archived = held.clone();
+        archived.archived_at = Some(held.last_activity);
+        let mut sessions = vec![held.clone()];
+        assert!(apply_change(&mut sessions, &upserted(&archived), false).changed);
+        assert!(sessions.is_empty());
+        assert_eq!(
+            apply_change(&mut sessions, &upserted(&archived), false),
+            Applied::default(),
+            "an archived root is not added"
+        );
+
+        let mut shelf = Vec::new();
+        assert!(apply_change(&mut shelf, &upserted(&archived), true).changed);
+        assert_eq!(titles(&shelf), ["held"]);
+        assert!(apply_change(&mut shelf, &upserted(&held), true).changed);
+        assert!(shelf.is_empty());
+        assert!(apply_change(&mut sessions, &upserted(&held), false).changed);
+        assert_eq!(titles(&sessions), ["held"]);
     }
 }
