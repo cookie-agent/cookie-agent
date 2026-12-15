@@ -169,7 +169,7 @@ or `disabled`. A goal waits while a plugin it hears from is
 starting, and work a failed or disabled plugin owned is unknown, never
 complete. The daemon cannot tell a plugin with no pending work from one
 that lost its state, so recovery is only as complete as the plugin's own
-records. See [Producers](../engine/producers.md).
+records. See [Producers](../engine/agents.md#producers).
 
 ## Trust
 

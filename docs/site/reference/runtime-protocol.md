@@ -605,7 +605,7 @@ environment on its own machine when it initializes and when the setting
 changes, and starts the processes of its work in it: the `bash` tool's
 commands, MCP servers, and ACP agents. Settings without it, as from an older
 daemon, leave the runtime's own environment. What a capture does is
-described in [Shell Environment](../engine/shell_environment.md).
+described in [Shell Environment](../engine/machines.md#shell_environment).
 
 The daemon sends `runtime/shell_environment_refresh` (params `{}`) to every
 connected runtime of 1.12.0 or later when the configuration is reloaded,
@@ -630,7 +630,7 @@ call, ACP agent, and stdio MCP server in a transient systemd scope of its
 own where `systemd-run --user --scope` works, and starts them plainly
 elsewhere. Settings without it, as from an older daemon, mean `auto` with
 no limit. What scopes do is described in
-[Processes](../engine/processes.md).
+[Processes](../engine/machines.md#processes).
 
 ### `runtime/context`
 
@@ -855,7 +855,7 @@ producer it registers.
    `Recovery*` types, which the plugin protocol shares.
 3. Every request may only address a session attached to one of the
    runtime's instances; any other fails with `producer_rejected`. The body must be non-empty and at
-   most [`[producers] max_body_bytes`](../engine/producers.md).
+   most [`[producers] max_body_bytes`](../engine/agents.md#producers).
 4. Registrations belong to the connection. They end when it does or when the
    session detaches the runtime; a reconnected runtime registers again, and
    its retried sends deduplicate against what it sent before.

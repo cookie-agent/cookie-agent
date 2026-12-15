@@ -573,7 +573,7 @@ a top-level entry, and stays reachable via `session.tree`, `session.get`, and
 Since 1.98.0 a client can dictate: it records the microphone, sends the
 recording in chunks, and gets the words back to put in its composer
 ([voice input spec](../specs/voice-input.md)). The daemon offers it only
-while its configuration has [`[speech]`](../engine/speech.md) backends, and
+while its configuration has [`[speech]`](../engine/server.md#speech) backends, and
 says so in the [daemon status](#daemon-status)'s `speech`, with the limits
 `max_seconds` (the longest recording to make) and `max_bytes`; either is
 absent when there is no limit. A client shows no microphone while `speech`
@@ -2044,7 +2044,7 @@ reason `daemon restart` (a crash, recorded when the session is adopted) or
 `cancelled` by the origin `engine:shutdown` (a clean shutdown), holds its
 root session with `HeldReason::Restarted { how, background_calls,
 subagents }` ([spec](../specs/restart-recovery.md),
-[guide](../engine/restart_recovery.md)). `how` is `crash`, `shutdown`, or
+[guide](../engine/sessions.md#restart_recovery)). `how` is `crash`, `shutdown`, or
 `unknown`; the two counts, omitted when zero, are the background calls and
 subagents the restart ended. The hold refuses and keeps producers exactly as
 the `stopped` and `failing` holds do. A subagent is not held.

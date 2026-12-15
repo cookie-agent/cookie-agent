@@ -834,7 +834,7 @@ not in it.
   for cookie's own agents. With Claude Code and Gemini CLI, cookie waits for
   the foreground tool calls it knows about to end and for its MCP bridge to
   hand off their replies before sending a steer. Background jobs and Stop
-  do not wait on this. See [adapter steering policy](../engine/acp.md#steering-while-tools-run)
+  do not wait on this. See [adapter steering policy](../engine/machines.md#steering-while-tools-run)
   for overrides. A message the agent declines keeps waiting and goes with
   its next turn. A scheduled job set to `steer` and a subagent's report
   arrive the same way.

@@ -107,7 +107,7 @@ Without it the runtime runs only while you are logged in. Follow the output
 with `journalctl --user -u cookie-runtime -f`.
 
 On Linux the runtime starts each command, ACP agent, and MCP server in a
-systemd scope of its own (see [Processes](../engine/processes.md)), so
+systemd scope of its own (see [Processes](../engine/machines.md#processes)), so
 systemd-oomd, when memory runs short, kills only the job that thrashes and
 not the runtime's service. Where scopes do not work, or with
 `[processes] systemd_scopes = "off"`, the commands start inside the
@@ -118,7 +118,7 @@ the whole service.
 A user service starts with a minimal environment, not your shell's. The
 runtime captures your shell's environment when it connects, so the commands,
 MCP servers, and ACP agents it starts find what your rc files set (see
-[Shell Environment](../engine/shell_environment.md)); the daemon's
+[Shell Environment](../engine/machines.md#shell_environment)); the daemon's
 `[runtimes.<id>.shell_environment]` controls it. `Environment=` lines in the
 unit are only needed for what your shell does not set.
 

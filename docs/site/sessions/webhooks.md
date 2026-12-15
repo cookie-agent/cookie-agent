@@ -43,7 +43,7 @@ old URL stops working at once.
 The public address is `[public] url`, else `[server] page_url`, else the
 address your client reached the daemon at. For a service on the internet
 to reach the URL, the daemon needs a public address. Put the
-[public port](../engine/public.md) behind a tunnel, which serves share links
+[public port](../engine/server.md#public) behind a tunnel, which serves share links
 and webhooks and nothing else, never the daemon's control plane or its web
 page:
 
@@ -133,7 +133,7 @@ never replaces it.
   in it is read from requests; you or the agent give it when the webhook is
   created or edited.
 - **`--title-auto`** leaves each session untitled, as a session you start
-  is, so the [automatic title](../engine/session_title.md) names it after
+  is, so the [automatic title](../engine/sessions.md#session_title) names it after
   its first turn. With `[session_title] generate_on_first_turn` off, it does
   nothing, and the title above is set as usual.
 

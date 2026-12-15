@@ -991,7 +991,7 @@ Deviations and readings of the spec:
 Landed 2026-10-19: memory URLs, the file format and revisions, the store's
 reads, listings, writes, edits, and deletes, search, the first start, and
 `[memory]` with its configuration reference page
-([Memory](../engine/memory.md)). Nothing calls the store yet besides the
+([Memory](../engine/agents.md#memory)). Nothing calls the store yet besides the
 first start; no protocol changed.
 
 Where things are, for the later phases (all in `crate::memory`,
@@ -1296,7 +1296,7 @@ has the `memory.*` methods and `memory.changed`, the
 [changelog](../reference/protocol-changelog.md) client protocol 1.4.0,
 the [error reference](../reference/errors.md) the `memory_*` codes, and
 [Terminal UI](../clients/tui.md#command-palette) the `/memory` command. The configuration
-reference for `[memory]` ([Memory](../engine/memory.md)), the
+reference for `[memory]` ([Memory](../engine/agents.md#memory)), the
 [Tools](../reference/tools.md) page, the [Events](../reference/events.md)
 reference for `memory_loaded`, the [system prompt reference](../reference/system-prompt.md),
 and [Agents](../extend/agents.md) were checked against the code and needed no

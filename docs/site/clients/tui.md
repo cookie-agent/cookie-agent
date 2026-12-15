@@ -506,7 +506,7 @@ A daemon restart mid-run, by a crash or a clean shutdown, clears nothing: the
 session is [held](../sessions/held.md), and the queued messages and the steered
 ones the run never reached wait for the next run, which Resume or your next
 message starts, after the restart notice (see
-[Restart recovery](../engine/restart_recovery.md)).
+[Restart recovery](../engine/sessions.md#restart_recovery)).
 
 While a session is held, a banner above the strip says why, such as `Held —
 stopped by you`, and after a restart `↻ Interrupted by a daemon restart`.
@@ -648,7 +648,7 @@ to fold them. The subagent you are viewing always shows.
 ## Renaming
 
 A session's title is generated from its first messages (see
-[Session Title](../engine/session_title.md)); a title you set replaces it.
+[Session Title](../engine/sessions.md#session_title)); a title you set replaces it.
 
 - `/rename Fix the parser` sets the selected session's title.
 - `/rename --auto` drops your title for the generated one again.
@@ -788,7 +788,7 @@ the exception: the expanded tools row lists the searchable tools after
 `[see full prompt]` opens them in a panel, every announcement since the last
 compaction as the model reads it. Under a tool call's output, its row
 shows what the result sent the model beyond the tool's own output: a [loop
-warning](../engine/loop_warning.md), each message the tool emitted, and, once
+warning](../engine/models.md#loop_warning), each message the tool emitted, and, once
 the output left the model's context, the marker the model reads in its place.
 These bodies are bounded like system prompts. A session's system-prompt
 row remains hidden until its first run starts, then identifies the agent from
@@ -1062,7 +1062,7 @@ Check for outdated dependencies and open a summary.
 - `title` (new-session targets) is what the sessions are called in place of
   the job's name, the thread key or the time still following it; empty for
   the name. `title_auto: yes` leaves each session to the
-  [automatic title](../engine/session_title.md) instead.
+  [automatic title](../engine/sessions.md#session_title) instead.
 
 A new-session job's template starts from the session on screen: its agent
 and preset (the agent you picked for its next run), its project, and the
@@ -1086,7 +1086,7 @@ request counts. Under the list, **Details** gives the selected webhook's
 target and, for one an agent made, the session it was created in (a click,
 or `o` and `i`, shows that session's transcript); then its URL, with a
 warning when the address works only where cookie's page can be reached
-(set [`[public] url`](../engine/public.md) for senders on the internet), its
+(set [`[public] url`](../engine/server.md#public) for senders on the internet), its
 check, delivery, template, thread key, filter, limits, counts, prompt, and
 thread prompt. **Events** lists what it received, newest first; a click on
 one, or `v` for the newest, opens its request (method, headers without the

@@ -177,7 +177,7 @@ A new-session job's sessions are titled `<name> · <key>`, or
 (`cookie cron create --title`, at most 96 characters of plain text) takes
 the name's place: `--title "Standup"` gives `Standup · 2026-11-13`.
 **`--title-auto`** leaves each session untitled instead, for the
-[automatic title](../engine/session_title.md) to name after its first turn;
+[automatic title](../engine/sessions.md#session_title) to name after its first turn;
 it does nothing while `[session_title] generate_on_first_turn` is off.
 
 ## Firing
@@ -197,7 +197,7 @@ A fire is **skipped**, and recorded with the reason, when:
 
 A fire missed while the daemon was down runs late only within a **grace
 period**, `[cron] missed_grace` (10 minutes unless set; see
-[Cron jobs](../engine/cron.md)), so a restart or an upgrade does not lose
+[Cron jobs](../engine/automation.md#cron)), so a restart or an upgrade does not lose
 the fire it fell on. When the daemon starts, a job's latest missed fire
 within the grace fires once, right away; the fires before it, or all of
 them when the latest is older than the grace, get one history entry,
@@ -214,7 +214,7 @@ prompt lands in: a steered prompt succeeds or fails with the turn it joined,
 a queued one with the run that takes it.
 
 After `[cron] max_consecutive_failures` failures in a row (see
-[Cron jobs](../engine/cron.md)), which a job can override, the job is
+[Cron jobs](../engine/automation.md#cron)), which a job can override, the job is
 disabled with the reason `failed <n> times in a row`. A completed run resets
 the count; a cancelled run and a skip change nothing. Enabling the job again
 resets the count. A failed fire does not count toward `max_runs`.

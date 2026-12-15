@@ -1317,9 +1317,9 @@ enum MessageToggle<'a> {
 }
 
 /// A message between agents as a block of its own
-/// (docs/site/engine/messaging.md): `Message to …` or `Message from …` and its
-/// first line, opening to the whole message. `status` sits at the header's
-/// end; `failure` says why a send failed.
+/// (docs/site/sessions/index.md#messages-between-agents): `Message to …` or
+/// `Message from …` and its first line, opening to the whole message.
+/// `status` sits at the header's end; `failure` says why a send failed.
 fn message_block_html(
     block: &cookie_agent_client_state::rows::MessageBlock,
     toggle: &MessageToggle<'_>,

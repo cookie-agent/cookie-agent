@@ -14,7 +14,7 @@ Together they form a *session tree*. Each subagent has a short handle, such as
 `explore_1a2b3c4d`, by which the agents address it: to read its result, send
 it a message, or stop its turn. A subagent reports every turn it finishes to
 its parent, and runs on whether or not the parent waits. See
-[Delegation](../engine/delegation.md), [Agent messaging](../engine/messaging.md),
+[Delegation](../engine/agents.md#delegation), [Agent messaging](../engine/agents.md#messaging),
 and the [delegation tools](../reference/tools.md#delegation-and-skills).
 
 Usage, permission modes, and approvals granted "for the session tree" all apply

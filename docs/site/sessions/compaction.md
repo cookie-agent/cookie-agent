@@ -250,6 +250,9 @@ it has run; the `context compacted` row takes its place when the checkpoint
 is committed. A compaction that a daemon restart cut off is recorded as
 interrupted when the session is opened again.
 
+Automatic compaction stops after three consecutive failures in a run, with
+one diagnostic; a checkpoint resets the count.
+
 ## Context after an internal checkpoint
 
 The next request assembles context in this order:
@@ -283,7 +286,7 @@ longer offers; `tool_call` calls stay, since each ran a tool of its own.
 
 ## Configuration
 
-See [Context Compaction](../engine/context_compaction.md) for settings, defaults,
+See [Context Compaction](../engine/models.md#context_compaction) for settings, defaults,
 trigger forms, and inheritance.
 
 ## Before the cache expires
@@ -292,7 +295,7 @@ A provider keeps a session's prompt cache for a while after each request:
 an hour for Anthropic's markers by default, 30 minutes for OpenAI's GPT-5.6
 and later. A session that sits idle past that and then runs again writes
 its whole context to the cache once more. With
-[`[context_compaction.cache_expiry]`](../engine/context_compaction.md#before-the-cache-expires)
+[`[context_compaction.cache_expiry]`](../engine/models.md#before-the-cache-expires)
 on, the daemon compacts such a session shortly before its cache expires.
 The summary request reads the still-warm cache, and the next prompt caches
 only the shorter context.

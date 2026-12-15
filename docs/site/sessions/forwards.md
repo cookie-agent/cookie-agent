@@ -81,7 +81,7 @@ prints a public link, `<public address>/s/<id>/`, which serves the app at the
 link's root. Anyone with it reaches the app, whether or not the app has a
 login of its own, until the link expires, you revoke it with
 `cookie share revoke`, or the forward ends. Links are served on the
-[public port](../engine/public.md) as other share links are. A guest of a
+[public port](../engine/server.md#public) as other share links are. A guest of a
 shared conversation also reaches that conversation's web forwards, through
 its own share link.
 

@@ -2,7 +2,7 @@
 
 Status: implemented. This page is the governing contract for agent-to-agent
 messaging through the `send_message` tool. User-facing settings live in
-[Agent Messaging [messaging]](../engine/messaging.md); the tool contract is
+[Agent Messaging [messaging]](../engine/agents.md#messaging); the tool contract is
 summarized in the [tool reference](../reference/tools.md#agent-messaging).
 
 ## Goals

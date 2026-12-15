@@ -15,19 +15,39 @@ again and again.
 - **You revert it** to a point where messages were still waiting: they
   wait for you.
 - **Its runs keep failing.** A run that fails is tried again after a short
-  backoff (1 s, 2 s, 4 s, ... up to `[model_retry] backoff_ceiling_ms`),
-  as long as the failures in a row stay within `[model_retry]
-  standard_retries` (3 by default; negative never holds). Past that, the
-  session is held, and a push notification says so.
+  backoff, as long as the failures in a row stay within
+  [`[model_retry]`](../engine/models.md#model_retry) `standard_retries`
+  (a negative value never holds). Past that, the session is held, and a
+  push notification says so.
 - **A daemon restart cut off its run**, by a crash or by a clean shutdown
-  (`cookie daemon restart`, or stopping the daemon). The session is held so
-  that nothing restarts on its own while background calls and subagents the
-  restart killed may have left things half done, and the agent is told what
-  ended with a restart notice. A crash records the hold when the session is
-  next opened, or at startup when the daemon scans for such sessions; a
-  clean shutdown records it before the daemon stops. A subagent the restart
-  cut off is not held: its parent's notice names it, and the parent decides
-  whether to wake it. See [Restart recovery](../engine/restart_recovery.md).
+  (`cookie daemon restart`, or stopping the daemon). See below.
+
+### After a daemon restart
+
+A root session is held after a restart when the daemon crashed or was
+killed mid-run (the run ends `interrupted`, "daemon restart"), when it shut
+down cleanly mid-run (the run ends `cancelled`), or when its turn had
+finished but it was waiting on a background call or a subagent, including a
+child waiting on its own work; the outcome of that last turn does not
+change. A future cron fire, a goal, or a plugin or runtime that may still
+send does not hold it on its own.
+
+The session is held so that nothing restarts on its own while background
+calls and subagents the restart killed may have left things half done. Its
+agent gets a **restart notice**, once per interrupted turn or wait, that
+says how the daemon stopped and names the background calls and subagents
+the restart ended, at most ten of each with a count of the rest; for an ACP
+agent it adds that the agent's own process restarted too. The messages you
+had queued behind the run, and those you steered into it that it never
+reached, are kept.
+
+A clean shutdown records the hold and the notice before the daemon stops; a
+crash records them when the session is next opened, or at startup when the
+daemon scans for such sessions. A subagent the restart cut off is
+interrupted but not held, and gets no notice of its own: its parent's
+notice names it, and the parent decides whether to wake it.
+[`[restart_recovery]`](../engine/sessions.md#restart_recovery) sets how far
+back the startup scan looks, and whether such sessions resume on their own.
 
 ## While it is held
 
@@ -44,25 +64,12 @@ The transcript records why (*Automatic runs held: stopped by you*,
 the banner above the composer says it too: *Interrupted by a daemon
 restart* for a restart.
 
-**The queue box**, the strip above the composer, lists everything that
-waits, in the order the next run sends it: the restart notice, reports,
-background results, mail, cron, webhook, plugin and runtime messages, goal
-reminders, and your own queued messages. Each row says who sent it. Your
-own messages go back into the composer on a click, as while a run goes; any
-other row opens its whole text. Only the restart notice can be dismissed. The
-box shows three rows and folds the rest into *+N more*, which expands the
-list on the web and opens a picker in the TUI. The box is there whatever
-the session's state: while a run goes it lists what the run takes at its
-next step and what waits for its end, and on an idle session it lists what
-is about to start a run, with when a retry's backoff lets it start.
-
-In the session list a held session sorts with the active ones and shows a
-pause: before its title on the web (red when its runs kept failing, its
-tooltip saying why), and `⏸` after its title in the TUI. A session a
-restart interrupted shows an amber *interrupted* mark instead: a power-off
-icon on the web, `↻` after its title in the TUI. It shows so even before
-the daemon has looked at the session, when the list only knows it was
-running when the daemon stopped.
+What waits is listed above the composer, in the order the next run sends
+it; only the restart notice can be dismissed. In the session list a held
+session sorts with the active ones and shows a pause mark, or an
+*interrupted* mark after a restart. See the
+[TUI](../clients/tui.md#steering-queueing-and-the-pending-strip) and the
+[web client](../clients/web.md#sessions-and-chat).
 
 ## Resuming
 
@@ -77,11 +84,10 @@ running when the daemon stopped.
 After a restart, that run takes the restart notice first, then the
 messages that waited in the order they arrived, then the messages you had
 queued or steered that the cut-off run never reached, then your new text.
-The notice alone can be dismissed before you resume (`session.queue.dismiss`);
-everything else goes with the next run.
+The notice alone can be dismissed before you resume; everything else goes
+with the next run. A failure of that run counts toward `[model_retry]
+standard_retries` together with the failures before the restart; the run
+the restart ended counts for nothing.
 
-Clients use `session.held.resume` (client protocol 1.34.0),
-`session.queue.dismiss` (client protocol 3.0.0), and `SessionMeta.queue`
-with `session.queue.read` (client protocol 3.1.0); see
-[Held sessions](../reference/protocol.md#held-sessions) in the protocol
+See [Held sessions](../reference/protocol.md#held-sessions) in the protocol
 reference.

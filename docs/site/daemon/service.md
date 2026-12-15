@@ -44,7 +44,7 @@ WantedBy=default.target
 
 The daemon starts the commands agents run, ACP agents, and MCP servers each
 in a systemd scope of its own, so when memory runs short systemd-oomd kills
-only the job that thrashes (see [Processes](../engine/processes.md)). Where
+only the job that thrashes (see [Processes](../engine/machines.md#processes)). Where
 scopes do not work, or with `[processes] systemd_scopes = "off"`, everything
 starts inside the service, and `OOMPolicy=continue` keeps the daemon running
 when the kernel's OOM killer kills one of its child processes.
@@ -70,7 +70,7 @@ busy disk.
 
 A user service starts with a minimal environment, not your shell's. The
 daemon's runtimes capture your shell's environment instead (see
-[Shell Environment](../engine/shell_environment.md)): `bash` commands, MCP
+[Shell Environment](../engine/machines.md#shell_environment)): `bash` commands, MCP
 servers, ACP agents, plugins, and `[runtimes.<id>]` template commands start
 with the `PATH` and variables a new terminal of yours has. A `.bashrc` edit
 takes effect at the next `cookie config reload`, with no unit change and no

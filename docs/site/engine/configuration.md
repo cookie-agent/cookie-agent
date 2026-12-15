@@ -13,19 +13,26 @@ standard_retries = 1
 
 Configuration is the built-in defaults plus one optional authored layer, the
 user layer in `~/.cookie-agent/`. Within it, `config.toml` and the `agents/`
-directory are optional. There is no workspace layer: a
-`<cwd>/.cookie-agent/config.toml` or `<cwd>/.cookie-agent/agents/` directory is
-not a configuration source. In the daemon user layer only, the exact
-`agents/AGENTS.md` and `agents/<preset>/AGENTS.md` names are reserved for
-plain instructions rather than agent frontmatter. The workspace root still supplies [AGENTS.md context](../extend/agents.md#agentsmd-context)
-and project [skills](../extend/skills.md), which are context, not configuration.
+directory are optional.
 
-An authored settings table replaces the built-in table as a whole. Omitted
-fields in it use defaults. For example, the snippet above leaves
-`overload_retries` and `backoff_ceiling_ms` at their defaults. An omitted table
-keeps the defaults unchanged. Global [headers](headers.md) are the
-exception: names merge with the built-in headers and empty values delete them.
-Model and variant sparse inheritance happens within one provider definition.
+There is no workspace layer: a `<cwd>/.cookie-agent/config.toml` or
+`<cwd>/.cookie-agent/agents/` directory is not a configuration source. The
+workspace root still supplies [AGENTS.md context](../extend/agents.md#agentsmd-context)
+and project [skills](../extend/skills.md), which are context, not
+configuration.
+
+An omitted table keeps the defaults. An authored table replaces the built-in
+table as a whole, and omitted fields in it use their defaults: the snippet
+above leaves `overload_retries` and `backoff_ceiling_ms` at their defaults.
+Unknown fields fail. The exceptions say so on their pages:
+[`[headers]`](models.md#headers) merges with the built-in headers by name,
+a runtime's `[runtimes.<id>.shell_environment]` and
+`[runtimes.<id>.processes]` merge per key with the top-level tables
+([Processes and machines](machines.md)), and an authored
+`[context_compaction]` resets
+[`[context_compaction.cache_expiry]`](models.md#before-the-cache-expires)
+unless it sets it too. Model and variant sparse inheritance happens within
+one provider definition.
 
 Agents are separate [Markdown documents](../extend/agents.md), your own in
 `agents/` and the [official ones](../extend/agents.md#official-agents) the
@@ -35,54 +42,60 @@ independently.
 
 ## Accepted top-level keys
 
-Every key is optional. Unknown keys, including removed top-level `pricing`, fail.
+Every key is optional. Unknown keys, including removed top-level `pricing`,
+fail. Every key except `default_model`, `small_model`, and `utility_model`,
+which are values, is a **top-level** table: write `[messaging]`,
+`[delegation]`, and so on; a nested spelling such as `[runtime.messaging]`
+is an unknown top-level field and fails.
 
-| Key | Canonical settings page |
+| Key | What it sets |
 |---|---|
 | `default_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${default_model}` |
 | `small_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${small_model}`, for subagents that carry out work |
 | `utility_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${utility_model}`, for the internal approval and title agents |
-| `server` | [Server](server.md): where the daemon listens, its token, and the daemon clients on this machine use |
-| `usage` | [Usage snapshots](#usage-snapshots): how often the persistent daemon saves usage aggregates |
-| `tool_output` | [Tool Output](tool_output.md) |
-| `subagent_output` | [Subagent Output](subagent_output.md) |
-| `agent_md` | [AGENTS.md Context](agent_md.md) |
-| `loop_warning` | [Loop Warning](loop_warning.md) |
-| `approval` | [Approval](approval.md) |
-| `model_retry` | [Model Retry](model_retry.md) |
-| `model_diagnostics` | [Model Diagnostics](#model-diagnostics): opt-in capture of failed model request bodies |
-| `restart_recovery` | [Restart Recovery](restart_recovery.md): `auto_resume`, whether sessions a daemon restart cut off resume on their own, and `scan_window`, how far back the startup scan looks for them |
-| `sessions` | [Sessions](sessions.md): `archive`, when finished sessions and subagents are archived on their own |
-| `context_compaction` | [Context Compaction](context_compaction.md) |
-| `session_title` | [Session Title](session_title.md) |
-| `delegation` | [Delegation](delegation.md) |
-| `messaging` | [Agent Messaging](messaging.md) |
-| `producers` | [External Producers](producers.md) |
-| `memory` | [Memory](memory.md) |
-| `cron` | [Cron Jobs](cron.md) |
-| `deferred_tools` | [Deferred Tools](deferred_tools.md): built-in tool groups sent up front instead of deferred |
-| `notifications` | [Push Notifications](notifications.md) |
-| `shell_environment` | [Shell Environment](shell_environment.md): the environment runtimes start processes in |
-| `processes` | [Processes](processes.md): each agent job in a systemd scope of its own, and a memory limit for them all |
-| `acp` | [ACP Agents](acp.md) |
-| `transfer` | [Transfers](transfer.md): `max_bytes`, the most one `transfer` call moves |
-| `public` | [Public address](public.md): `url`, the public address share links and webhook URLs use, and `listen`, a port that serves only those paths |
-| `share` | [Share links](share.md): `enabled` |
-| `webhooks` | [Webhooks](webhooks.md): whether webhooks are accepted, body sizes, rate, failure, backlog, and history limits |
-| `speech` | [Voice input](speech.md): the transcription backends the web client's microphone uses, a language and spelling hint, and the recording limits |
+| **[Server and clients](server.md)** | |
+| `server` | [Server](server.md#server): where the daemon listens, its tokens, and the daemon clients on this machine use |
+| `public` | [Public address](server.md#public): the public address share links and webhook URLs use, and a port that serves only those paths |
+| `share` | [Share links](server.md#share): whether the daemon serves share links |
+| `notifications` | [Push notifications](server.md#notifications): when the daemon pushes to phones and browsers, and what a notification shows |
+| `speech` | [Voice input](server.md#speech): the transcription backends the web client's microphone uses, a language and spelling hint, and the recording limits |
+| **[Sessions and recovery](sessions.md)** | |
+| `sessions` | [Sessions](sessions.md#sessions): when finished sessions and subagents are archived on their own |
+| `restart_recovery` | [Restart recovery](sessions.md#restart_recovery): whether sessions a daemon restart cut off resume on their own, and how far back the startup scan looks for them |
+| `session_title` | [Session title](sessions.md#session_title): automatic titles and their length |
+| `usage` | [Usage snapshots](sessions.md#usage): how often the persistent daemon saves usage aggregates |
+| **[Models and context](models.md)** | |
+| `model_retry` | [Model retry](models.md#model_retry): retries on one model before its fallbacks |
+| `model_diagnostics` | [Model diagnostics](models.md#model_diagnostics): opt-in capture of failed model request bodies |
+| `headers` | [Request headers](models.md#headers): headers sent with every model request |
+| `context_compaction` | [Context compaction](models.md#context_compaction): when a session's history is compacted, and compaction before the prompt cache expires |
+| `tool_output` | [Tool output](models.md#tool_output): how much of a tool's output the model sees inline |
+| `subagent_output` | [Subagent output](models.md#subagent_output): how much of a subagent's report its parent sees inline |
+| `deferred_tools` | [Deferred tools](models.md#deferred_tools): built-in tool groups sent up front instead of deferred |
+| `agent_md` | [AGENTS.md context](models.md#agent_md): whether runs load `AGENTS.md` files |
+| `loop_warning` | [Loop warning](models.md#loop_warning): whether the model is warned when it repeats the same tool calls |
+| **[Approval](approval.md)** | |
+| `approval` | [Approval](approval.md): the permission mode new sessions start in, how long an approval waits, and the reviewer's cache and context |
+| **[Agents and memory](agents.md)** | |
+| `delegation` | [Delegation](agents.md#delegation): delegation depth, concurrency, and how many subagents stay in memory |
+| `messaging` | [Agent messaging](agents.md#messaging): limits on mail between agents |
+| `producers` | [External producers](agents.md#producers): the largest message a plugin or runtime may send into a session |
+| `memory` | [Memory](agents.md#memory): whether runs have memory, and the size limits of memory and its snapshot |
+| **[Automation](automation.md)** | |
+| `cron` | [Cron jobs](automation.md#cron): whether jobs fire, failures, history, and missed fires |
+| `webhooks` | [Webhooks](automation.md#webhooks): whether webhooks are accepted, body sizes, rate, failure, backlog, and history limits |
+| **[Processes and machines](machines.md)** | |
+| `shell_environment` | [Shell environment](machines.md#shell_environment): the environment runtimes start processes in |
+| `processes` | [Processes](machines.md#processes): each agent job in a systemd scope of its own, and a memory limit for them all |
+| `acp` | [ACP agents](machines.md#acp): agents every runtime offers, idle shutdown, and steering |
+| `transfer` | [Transfers](machines.md#transfer): the most one `transfer` call moves |
+| **Elsewhere** | |
 | `skills` | [Official skills](../extend/skills.md#official-skills): `official`, whether the daemon keeps the official skills up to date and offers them |
 | `agents` | [Official agents](../extend/agents.md#official-agents): `official`, whether the daemon keeps the official agents up to date and offers them, and `default`, the agent new sessions start with |
-| `headers` | [Request Header](headers.md) |
 | `providers` | [Providers](../extend/providers.md) |
 | `mcp` | [MCP](../extend/mcp.md): `servers`, and `idle_stop_after` (how long a server no session wants stays connected) |
 | `plugins` | [Plugins](../extend/plugins.md) |
 | `runtimes` | [Runtimes](../runtimes/templates.md) |
-
-Every key above except `default_model`, `small_model`, and `utility_model`,
-which are values, is a **top-level** table: write `[messaging]`, `[delegation]`,
-and so on, never `[runtime.messaging]` or another nested spelling. Older docs
-used the `[runtime.messaging]` form; a nested table such as that is an unknown
-top-level field and fails strict validation.
 
 ## Default models
 
@@ -134,15 +147,9 @@ The [official agents](../extend/agents.md#official-agents) use them in tiers:
 | `small_model` | the subagents `worker` and `explore`; to fall back to `default_model`, list `"${default_model}"` after its model |
 | `utility_model` | the internal `approval` and `title` agents, then the session's own model; an ACP session's approval reviewer |
 
-The variant chosen for `utility_model` is the approval reviewer's effort.
-Reasoning output dominates what each review costs, and the reviewer's
-prompt cache reduces only the input side, so a low variant keeps reviews
-cheap ([the reviewer's cache](approval.md#the-reviewers-cache)).
-
-`utility_model` was called `small_model` until client protocol 1.56.0, when
-`small_model` became the working subagents' model. A `small_model` written
-for approvals and titles still loads, and then runs the subagents: rename it
-to `utility_model`.
+The variant chosen for `utility_model` is the approval reviewer's effort;
+a low variant keeps reviews cheap, since reasoning output dominates what
+each review costs ([the reviewer's cache](approval.md#the-reviewers-cache)).
 
 Only the keys' grammar and the fields' references are checked when the
 file loads. Whether a model is
@@ -150,52 +157,6 @@ available is a runtime matter: a model whose provider is disconnected loads
 fine, and the agent entries naming it are skipped until it is available
 again. See [agents](../extend/agents.md#models) for how documents use them
 and [onboarding](../quickstart.md) for setting them from a client.
-
-## Model diagnostics
-
-```toml
-[model_diagnostics]
-capture_failed_requests = true  # default: false
-```
-
-The event log records model error summaries and replay warnings without
-capturing request bodies. Enable this option temporarily when you need the
-exact encoded body Cookie Agent tried to send for a failed native agent attempt. This
-also works for provider errors returned before streaming starts. It does not
-capture ACP agent traffic, maintenance or internal-agent requests, user
-cancellations, successful requests, or attempts that fail before there is an
-encoded body to send.
-
-On the daemon machine, look in `model-error-requests/` under the Cookie Agent
-data directory (normally `~/.cookie-agent/`). The file is `<attempt_id>.json`,
-using the attempt ID in `attempt_abandoned`. It contains only the encoded
-request body, not HTTP headers or the URL. **The body can still contain
-private prompts, code, tool results, and credentials included in that
-content.** These files are private local diagnostics, not session artifacts
-or downloads. Cookie Agent skips bodies over 1 MiB rather than writing a
-partial file, keeps at most 16 captures, and prunes files at 24 hours on the
-next write, at daemon startup, or during its 15-minute cleanup checks.
-Turning capture off stops new files; existing ones still expire normally.
-Capture is best-effort and does not change the result of the run.
-
-## Usage snapshots
-
-Only the persistent daemon collects dashboard usage. Set how often it saves
-changed usage aggregates to `usage.json` in the daemon's data folder:
-
-```toml
-[usage]
-snapshot_interval = "1m"
-```
-
-The default is `"1m"` (one minute). Use a quoted nonnegative integer with an
-`ms`, `s`, `m`, `h`, or `d` suffix; for example, `"1h"` saves hourly. The
-persistent daemon also saves pending changes on normal shutdown. Use `"0s"`
-(or `"0"`) to collect in memory only: the daemon does not open an existing
-snapshot or write one, even on shutdown. An existing snapshot is left untouched.
-
-This setting is read at daemon startup. The ephemeral daemon ignores it and
-neither collects dashboard usage nor opens a snapshot.
 
 ## Changes while the daemon runs
 
@@ -222,8 +183,8 @@ error. Applying a configuration does this:
 | `tool_output` for runtime instances | When an instance next starts or reconnects |
 | `server.session_idle_eviction_after` | At once, from the next check of idle sessions |
 | `runtimes.<id>.mcp`, `runtimes.<id>.acp` | At once, for a connected runtime: added servers and agents start, removed ones stop, changed ones restart (see [Runtime templates](../runtimes/templates.md)) |
-| `processes`, `runtimes.<id>.processes` | At once, for the processes each connected runtime starts afterwards; the slice's memory limit is set again (see [Processes](processes.md)) |
-| `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](shell_environment.md)) |
+| `processes`, `runtimes.<id>.processes` | At once, for the processes each connected runtime starts afterwards; the slice's memory limit is set again (see [Processes](machines.md#processes)) |
+| `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](machines.md#shell_environment)) |
 | `server` (its other keys), `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
 | `usage.snapshot_interval` | Only after the persistent daemon restarts; changing it is reported as needing a daemon restart |
 
@@ -265,61 +226,25 @@ refuses the result.
 
 ## State kept beside the configuration
 
-Some files in the data folder are what the daemon learned, not configuration:
-they are not validated as authored files, and an unreadable one counts as empty
-and is written again. `native-compaction.json` is the record of providers the
-daemon stopped attempting [native compaction](../sessions/compaction.md#the-provider-record)
-for, one entry per provider ID:
+Some files in the data folder are what the daemon learned, not
+configuration: they are not validated as authored files, and an unreadable
+one counts as empty and is written again. Delete one, or an entry in it, to
+make the daemon try again:
 
-```json
-{
-  "providers": {
-    "my-gateway": {
-      "state": "unsupported",
-      "since": "2026-10-24T12:00:00Z",
-      "reason": "the compact endpoint answered HTTP 404",
-      "config_digest": "sha256:…"
-    }
-  }
-}
-```
+- `native-compaction.json`, the providers the daemon stopped attempting
+  [native compaction](../sessions/compaction.md#the-provider-record) for;
+- `deferred-tools.json`, the models that refused
+  [deferred tools](../reference/tools.md#deferred-tools).
 
-`state` is `unsupported` or `rejects_windows`. An entry expires 7 days after
-`since`, and is dropped when the provider's configuration no longer matches
-`config_digest`. Delete the file, or an entry, to try native compaction again.
-The daemon writes the file through a temporary file and a rename.
-
-`deferred-tools.json` is the record of models that refused
-[deferred tools](../reference/tools.md#deferred-tools), one entry per
-`provider/model`, each with `since`, `reason`, and `config_digest`:
-
-```json
-{
-  "models": {
-    "my-gateway/claude-opus-4-6": {
-      "since": "2026-10-27T12:00:00Z",
-      "reason": "a request with deferred tools was refused (HTTP 400)",
-      "config_digest": "sha256:…"
-    }
-  }
-}
-```
-
-A recorded model reaches its deferred tools through `tool_search` and
-`tool_call`, as a model that cannot load them does. An entry expires 7 days after
-`since`, and is dropped when the model's provider configuration, or the
-deferral support it is compiled with, no longer matches `config_digest`.
-Delete the file, or an entry, to try deferral again. `cookie config`, the
-TUI's `/config`, and the web client's settings list both records' entries as
-notes.
+Each entry expires after 7 days, and is dropped when the provider's
+configuration changes. `cookie config status`, the TUI's `/config`, and the
+web client's settings list both records' entries as notes.
 
 ## Strictness and limits
 
 Every authored file is parsed strictly. Unknown keys, leftover `schema` or
 `schema_version` keys, wrong types, and malformed content are hard errors with an
-actionable path, key, and line where available. No authored-file migrations or
-unknown-field ignores exist. Decoded values that hold secrets are zeroized when
-the load completes.
+actionable path, key, and line where available.
 
 TOML-level limits (enforced before deserialization):
 

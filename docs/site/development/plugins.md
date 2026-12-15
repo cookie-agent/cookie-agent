@@ -627,7 +627,7 @@ the SDK's `register_producer` registers `default`.
 
 Each send chooses `steer` (the next safe model request) or `queue` (a later
 run), and carries a description of at most 1024 bytes for display. The body
-is at most [`[producers] max_body_bytes`](../engine/producers.md). The
+is at most [`[producers] max_body_bytes`](../engine/agents.md#producers). The
 answer follows durable acceptance; a retry with the same key and the same
 body, description, and mode returns the original message ID, and a missing
 answer is commit-uncertain. Discard works on a waiting message the plugin's

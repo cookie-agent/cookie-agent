@@ -618,7 +618,7 @@ Switching providers can send eligible prior native state to the new endpoint.
 Equal wire model IDs are necessary for encrypted replay, but a different service
 can still reject ciphertext or signatures, even for that ID. A provider HTTP 400
 is not automatically recovered by stripping reasoning and resending. Errors
-follow the normal [retry and fallback policy](../engine/model_retry.md).
+follow the normal [retry and fallback policy](../engine/models.md#model_retry).
 Replay neither enables prompt caching nor guarantees cache hits or live backend
 acceptance. Cache policy and [native compaction](../sessions/compaction.md#native-provider-compaction)
 retain their separate scope and validation rules: a compacted window serves
@@ -725,7 +725,7 @@ enabled = false
 
 Providers are defined only in the user `config.toml`. The sparse rules above
 apply inside one provider definition. Headers use the separate
-[Request Header](../engine/headers.md) composition and ownership rules; their
+[Request Header](../engine/models.md#headers) composition and ownership rules; their
 values are public metadata, not secret-typed storage.
 
 ### Breaking configuration migration

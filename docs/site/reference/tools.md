@@ -561,7 +561,7 @@ Standard output and standard error are streamed separately during execution
 and retained as separate artifacts for the terminal result.
 
 On Linux and macOS the command runs in the runtime's
-[shell environment](../engine/shell_environment.md), the environment of a new
+[shell environment](../engine/machines.md#shell_environment), the environment of a new
 terminal of the user's, once one was captured; with a bash shell it is run as
 `source '<snapshot>' 2>/dev/null` followed by the command on its own line, so
 the user's options, aliases, and functions apply. The approval, permission
@@ -1107,7 +1107,7 @@ reads.
 ## Deferred tools
 
 MCP and plugin tools, and the built-in groups marked deferred below, are
-deferred ([`[deferred_tools]`](../engine/deferred_tools.md) sends a group up
+deferred ([`[deferred_tools]`](../engine/models.md#deferred_tools) sends a group up
 front): the model sees their names in announcements, not their definitions,
 until it asks for them. How it reaches them depends on the model:
 
@@ -1525,7 +1525,7 @@ pre-wrap it, for example
 ``[subagent session explore_1a2b3c4d] Each time its turn ends you get a <subagent_report session_id="explore_1a2b3c4d">. …`` and
 ``[subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(session_id="explore_1a2b3c4d")` for the full output]``.
 The report previews the turn's final message per
-[`[subagent_output]`](../engine/subagent_output.md), with its line breaks and
+[`[subagent_output]`](../engine/models.md#subagent_output), with its line breaks and
 tabs kept and other control characters folded to spaces. A report over the limit
 shows its first and last lines around a marker such as
 `[… 200 lines omitted. Read more: read_subagent_result(session_id="explore_1a2b3c4d", offset=21)]`;
@@ -1932,7 +1932,7 @@ appears in the delivered envelope; mail between a parent and its direct child
 adds no hop, and subagent reports are not messages), and `max_inflight_per_pair = 0` turns off
 the per-pair window. A pair message counts as unacknowledged while accepted,
 admitted, claimed, or released, and is acknowledged once consumed or
-discarded. See [Agent Messaging](../engine/messaging.md) for the settings and
+discarded. See [Agent Messaging](../engine/agents.md#messaging) for the settings and
 the [agent messaging spec](../specs/agent-messaging.md) for the full contract.
 
 ### Display

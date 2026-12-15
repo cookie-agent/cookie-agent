@@ -3,7 +3,7 @@
 Status: **implemented** (2026-12-12; runtime protocol 1.25.0), with the
 user's decisions in [section 8](#8-decisions) and the implementation notes
 in [section 9](#9-implementation-notes). The user guide is
-[Processes](../engine/processes.md).
+[Processes](../engine/machines.md#processes).
 
 ## 1. Problem
 

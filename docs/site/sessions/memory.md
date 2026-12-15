@@ -4,7 +4,7 @@ Memory is what Cookie Agent keeps between sessions: Markdown notes that the
 agent and you write, which later sessions see or find again. It belongs to the
 `global` runtime, so a session has memory while `global` is attached;
 detaching `global` turns it off for that session, and
-[`[memory] enabled = false`](../engine/memory.md#turning-memory-off) turns it
+[`[memory] enabled = false`](../engine/agents.md#turning-memory-off) turns it
 off for every session. Memory is gathered context:
 reading or writing it never changes a session's attachments, runtimes, or
 workspaces. The [memory spec](../specs/memory.md) has the full design.
@@ -75,7 +75,7 @@ snapshot, in search results, and in reads.
 Each kind of memory has its own size limit, the whole file counted:
 `user_max_bytes`, `agent_max_bytes`, `machine_max_bytes`,
 `project_max_bytes`, and `overview_max_bytes` under `[memory]` (16384 bytes
-each by default; see [Memory [memory]](../engine/memory.md)). A write or edit
+each by default; see [Memory [memory]](../engine/agents.md#memory)). A write or edit
 by a model, or by you from a client, that would leave a memory over its limit
 is refused, and the model is told to read it with `memory_read` and
 condense it first. The refusal leaves the content out: after a write, the

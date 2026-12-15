@@ -11,7 +11,7 @@
 | A small file, an unknown size, an older runtime, or no usable HTTP route | Keep the existing relay. |
 | Folders, artifact sources, and browser uploads or downloads | Unchanged in the first version. |
 
-The [existing transfer](../engine/transfer.md) already reads one chunk while writing the previous one. Its cross-machine path still sends a request and reply for each chunk of up to 1 MiB on each leg, with the bytes encoded as base64. The HTTP path removes that encoding and those round trips. It does not change how much data the user is allowed to transfer.
+The [existing transfer](../engine/machines.md#transfer) already reads one chunk while writing the previous one. Its cross-machine path still sends a request and reply for each chunk of up to 1 MiB on each leg, with the bytes encoded as base64. The HTTP path removes that encoding and those round trips. It does not change how much data the user is allowed to transfer.
 
 ## A copy from A to B
 

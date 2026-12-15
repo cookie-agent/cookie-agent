@@ -242,12 +242,39 @@ Configured plugins and eager MCP servers, which come only from the user
 
 On Linux and macOS, Bash commands, MCP servers, ACP agents, plugins, and
 runtime template commands run in the user's
-[shell environment](../engine/shell_environment.md) by default: the variables
+[shell environment](../engine/machines.md#shell_environment) by default: the variables
 a new terminal of the user's has, which may include API keys their rc files
 export. An approved command can read them, as it could in the user's terminal.
 The capture keeps them in the runtime's memory only; it never writes, logs, or
 sends them to the daemon. `[shell_environment] capture = "off"` keeps every
 process on the runtime's own environment.
+
+## The web page
+
+The daemon serves the [web client](../clients/web.md) on its listener, over
+TLS when it serves `wss`. The page needs no token: it holds no secret, and
+the connection it opens authenticates in its handshake. `/ws` takes a
+connection from any web origin, or none; the token is the guard.
+
+| Path | Answer |
+|---|---|
+| `/` | `index.html`, `Cache-Control: no-cache` |
+| a file of the page | the file, with its content type; `Cache-Control: public, max-age=31536000, immutable` when its name carries a hash of its content, `no-cache` otherwise |
+| `/ws`, `/runtime` | the client and runtime endpoints; see [Listening on other addresses](remote-access.md#listening-on-other-addresses) |
+| `/s/…`, `/hooks/…` | [share links](../sessions/sharing.md) and [webhooks](../sessions/webhooks.md), also served on the public port |
+| `/plugins/…`, `/p/…` | [plugin pages](#plugin-pages) and [web forwards](../sessions/forwards.md), with the page's ticket cookie or the token |
+| `/f/…`, `/m/…` | files of a stored folder and of a machine, each URL carrying its own key; every failure answers 404 |
+| anything else | 404 |
+
+Every response carries the page's `Content-Security-Policy`:
+
+- scripts only from the daemon, including WebAssembly and the page's
+  inline scripts by hash;
+- WebSocket connections to any daemon (`ws:`, `wss:`), since the page may
+  name one on another host;
+- its service worker and manifest only from the daemon;
+- `blob:` media;
+- no framing.
 
 ## Plugin pages
 

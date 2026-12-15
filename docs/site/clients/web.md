@@ -966,7 +966,7 @@ buttons.
   arrive says so, with **Retry**. In **Permissions › Rules**, one you accepted is
   marked **You**; one the reviewer created directly is marked **Approval
   agent**, with its reason. Either can be removed there.
-- **Dictation.** When the daemon has [voice input](../engine/speech.md)
+- **Dictation.** When the daemon has [voice input](../engine/server.md#speech)
   backends, a microphone sits beside Send; **Ctrl+Shift+Space** in the
   composer starts it too. The first time, the browser asks for the
   microphone. While it records, the composer's row becomes a recording bar:
@@ -1328,7 +1328,7 @@ setup disabled.
   it, and an edit the daemon refuses, or a file that changed meanwhile, stays
   to be applied again. The default, small, and utility models open the same
   picker as [Setting up a daemon](#setting-up-a-daemon). **Voice input**
-  lists the [transcription backends](../engine/speech.md) in the order they
+  lists the [transcription backends](../engine/server.md#speech) in the order they
   are tried, each a connected provider or an OpenAI-compatible endpoint with
   its model, name, and time limit; ↑ tries one earlier. A backend's `auth`
   and `headers` are kept as written and changed in the file. The other voice
@@ -1546,7 +1546,7 @@ changes (`cron.changed`), from any client or agent.
   - a new-session job's **Session title**, what its sessions are called
     in place of the job's name (the thread key or the time still follows
     it), and **Let the model name each session after its first turn**,
-    which leaves them to the [automatic title](../engine/session_title.md)
+    which leaves them to the [automatic title](../engine/sessions.md#session_title)
     instead.
 
   The daemon checks the job when it is saved and says what it refused
@@ -1574,7 +1574,7 @@ webhook**. The view reads `webhook.list` again whenever a webhook changes
   a test event**, **New URL…**, **New secret…** (with a check), and
   **Delete…**; a right-click offers the same. An amber note above the list
   says when the URLs work only where the page can be reached, with a link
-  to set [`[public] url`](../engine/public.md); a banner says when
+  to set [`[public] url`](../engine/server.md#public); a banner says when
   receiving is off (`[webhooks] enabled = false`).
 - **A webhook's page.** Click a row to open the webhook on a page of its
   own; Back returns to the list. Its head shows its check and target under
@@ -1619,7 +1619,7 @@ webhook**. The view reads `webhook.list` again whenever a webhook changes
      webhook's name, the thread key or the time still following it, with a
      line showing how they read, and **Let the model name it after its
      first turn**, which leaves them to the
-     [automatic title](../engine/session_title.md) instead. Nothing in a title
+     [automatic title](../engine/sessions.md#session_title) instead. Nothing in a title
      is read from requests.
   2. **What the agent is told**: **When a session starts** (the thread
      prompt) and **With every event** (the prompt).
@@ -1835,7 +1835,7 @@ Nothing is pushed for a session a client shows you at that moment: an open,
 focused page or app that you used in the last two minutes, or a TUI whose
 terminal reports focus. `[notifications]` in `config.toml` turns pushes off,
 shows less on the lock screen, and more (see
-[Push Notifications](../engine/notifications.md)).
+[Push Notifications](../engine/server.md#notifications)).
 
 **Turning them on.** Open Settings › Notifications and choose **Turn on
 notifications**; the browser asks whether to allow them.

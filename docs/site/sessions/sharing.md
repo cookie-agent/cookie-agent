@@ -62,7 +62,7 @@ send it to can reach. The dialog warns when it looks private (plain `http`,
 loopback, a LAN or Tailscale address). The safe way to go public is the
 public port: see
 [Remote access](../daemon/remote-access.md#public-share-links) and
-[`[public]`](../engine/public.md).
+[`[public]`](../engine/server.md#public).
 
 ## Sharing a conversation
 

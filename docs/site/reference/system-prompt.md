@@ -441,7 +441,7 @@ so it is identical on every run that
 keeps the same access and stays cached. On a model that loads
 [deferred tools](tools.md#deferred-tools), the memory tools are deferred and
 the section arrives with their first load instead, unless
-[`[deferred_tools] always_load`](../engine/deferred_tools.md) names `memory`.
+[`[deferred_tools] always_load`](../engine/models.md#deferred_tools) names `memory`.
 It has two parts.
 
 **Part A**, for every run offered a memory tool, says what is included and

@@ -86,7 +86,7 @@ omitted value uses the 30-second default. The built-in `compaction` agent has a
 The timeout bounds each model of the agent's chain, its retries included: a
 transient failure (a dropped connection, an overload, a retryable 429 or 5xx)
 is retried on the same model with the budgets and backoff of
-[`[model_retry]`](../engine/model_retry.md) while the wait ends before that
+[`[model_retry]`](../engine/models.md#model_retry) while the wait ends before that
 model's timeout, and only then does the agent move to its next model. Other
 failures move on at once.
 
@@ -307,7 +307,7 @@ Native root sessions load instructions when the context is first composed,
 at a [refresh point](../specs/frozen-context.md#6-a-frozen-context-for-every-model), and at
 compaction. Ordinary follow-up runs replay the frozen text rather than
 re-reading it. The agent's `agent_md` frontmatter overrides the daemon's
-[`[agent_md].enabled`](../engine/agent_md.md) switch.
+[`[agent_md].enabled`](../engine/models.md#agent_md) switch.
 
 The files are read general to specific:
 
@@ -387,7 +387,7 @@ started the turn: the delegation, `send_message` mail, or its own
 background results. The report is a `<subagent_report session_id="…"
 status="…">` message steered into the parent, carrying a preview of the turn's
 final assistant message (see
-[`[subagent_output]`](../engine/subagent_output.md)), the status, and the total
+[`[subagent_output]`](../engine/models.md#subagent_output)), the status, and the total
 line count; it wakes an idle parent. The one exception is the first turn of a
 foreground call, whose report is the tool result instead. Each turn reports
 exactly once, across retries and restarts; a grandchild reports to its own
@@ -986,7 +986,7 @@ skills:
   while at least one skill is on. A rule naming one fails the document; a
   pattern such as `*` passes over them.
 - **Layers.** The defaults (everything `on`, deferred as
-  [`[deferred_tools]`](../engine/deferred_tools.md) and the `always_load`
+  [`[deferred_tools]`](../engine/models.md#deferred_tools) and the `always_load`
   keys say, and `web` off for an ACP agent), then the document, then the
   session's own choices, which a project's defaults are copied into when a
   session is created. The highest layer with a rule matching a group

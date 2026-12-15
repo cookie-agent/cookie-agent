@@ -147,7 +147,7 @@ nonzero when there was one. The backups stay until you delete them.
 ## Titles
 
 Root sessions may generate a title from their opening user messages according to
-the [Session Title](../engine/session_title.md) configuration. A delegated session is titled immediately
+the [Session Title](../engine/sessions.md#session_title) configuration. A delegated session is titled immediately
 from the `delegate_subagent` description instead. The description is bounded by
 `session_title.max_chars`, and the delegated child does not run the title
 internal agent. A session a cron job or webhook starts is titled at once,
@@ -229,6 +229,33 @@ groups, states, and layers):
 
 `session.tools.get` and `session.tools.set` read and change them (see
 [Tool groups and skills](../reference/protocol.md#tool-groups-and-skills)).
+
+## Messages between agents
+
+In the TUI and the web client, mail from a session's parent shows in the
+session's transcript as a message bubble under a label that says where it
+came from: *from parent agent `explore_1a2b3c4d`*. The bubble shows what the
+message says, without its `<agent_message>` tags; the hint on how to reply
+that closes it, as the model reads it, folds under **How to reply**. The
+task the parent delegated the session with is its first such message and
+shows the same way. Clicking the label (in the TUI, its `↗ open`) opens the
+parent's session. An ACP agent's own subagent shows its task, and any later
+message from its parent, the same way.
+
+Every other message between agents is a block of its own, which never folds
+into a worked-for row and splits it instead: *Message from subagent …*,
+*from sibling agent …* (another child of the same parent), *from agent …*
+(any other session of the tree), or *from another session `<uuid>`* (a
+session of another tree) for one the session got, and *Message to …* for a
+`send_message` call the session made, an ACP agent's through cookie's tools
+included. Its header shows the message's first line, and opening it shows
+the whole message, without its `<agent_message>` tags or reply hint; on the
+web, its arrow opens the sender's session, or the recipient's. A subagent's
+report, of a turn it finished or of a background delegation that ended, is
+such a block too: *Message from subagent `explore_1a2b3c4d`*, with how its
+turn ended when it did not complete (*(failed)*), showing the report
+without its `<subagent_report>` tags or the note for the model that closes
+it. Limits on mail are in [`[messaging]`](../engine/agents.md#messaging).
 
 ## Delete
 

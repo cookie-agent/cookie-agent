@@ -93,5 +93,5 @@ as metered usage. Estimates are not provider bills.
 
 Collection starts with new work, not with a scan of old session logs. A
 restart loads the last snapshot if enabled, so a crash can lose work since
-that checkpoint. See [Usage snapshots](../engine/configuration.md#usage-snapshots)
+that checkpoint. See [Usage snapshots](../engine/sessions.md#usage)
 for the default one-minute interval and memory-only mode.

@@ -38,4 +38,4 @@ files. `/memory` in the TUI and the web page, and `cookie memory`, list, edit,
 create, and delete them through the daemon, and show files that are not valid
 memories with the reason. See
 [Managing memory](../sessions/memory.md#managing-memory) and the
-[`[memory]` settings](../engine/memory.md).
+[`[memory]` settings](../engine/agents.md#memory).

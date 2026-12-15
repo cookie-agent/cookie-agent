@@ -546,7 +546,7 @@ is the base's list followed by this record's `ordered_decisions`. Without a
 base, the older writer stored the full list. These records remain readable.
 
 Model errors continue to be recorded on `attempt_abandoned`. The optional
-[failed request capture](../engine/configuration.md#model-diagnostics) keeps the
+[failed request capture](../engine/models.md#model_diagnostics) keeps the
 encoded body out of the event log.
 
 `agent_md_loaded` is a run-scoped root-session event stamped
@@ -672,7 +672,7 @@ build does not know changes nothing.
 reason?, short_id?, preview, total_lines }` records the terminal status, the
 optional recovery reason, and the child references, together with the teaser
 transcripts render: `short_id` is the child's handle and `preview` the report as
-[`[subagent_output]`](../engine/subagent_output.md) previews it, whole or its
+[`[subagent_output]`](../engine/models.md#subagent_output) previews it, whole or its
 first and last lines around an omission marker (at most 64 KiB; empty when no
 child run started). One record per invocation lets repeated resumes of one
 child each finish once. It is not model history: a foreground delegation's

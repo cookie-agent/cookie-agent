@@ -123,5 +123,5 @@ env = { CODEX_HOME = "/home/ada/.codex" }
   starts the new agents, stops the removed ones, and reports the change.
 - **Processes.** Each agent runs one process per runtime, shared by its
   sessions, started on its first turn and stopped after
-  [`[acp] idle_shutdown_ms`](../engine/acp.md) with no turn in progress, with
+  [`[acp] idle_shutdown_ms`](../engine/machines.md#acp) with no turn in progress, with
   its runtime, and with the daemon.

@@ -15,13 +15,11 @@ kept_reviews = 5
 ```
 
 This grants no tools; rules belong to
-[Agent permissions](../extend/agents.md#permissions). Expiry leaves an unattended
-request unapproved. The window opens when a call reaches you, after the
+[Agent permissions](../extend/agents.md#permissions). The approval window
+opens when a call reaches you, after the
 [approval reviewer](../extend/agents.md#the-approval-reviewer) passed it on,
 so the reviewer's own model-call budget (its `limits.timeout_ms`) never comes
-out of it. An omitted table inherits; an authored
-table replaces the lower table and uses defaults for omitted fields. Unknown
-fields fail; see [config.toml](configuration.md).
+out of it. How tables inherit is on [config.toml](configuration.md).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
