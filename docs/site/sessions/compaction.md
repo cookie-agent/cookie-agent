@@ -245,6 +245,11 @@ retries.
    nothing older is pinned. What cannot be read, a machine that is away, is
    recorded again as it was.
 
+While compaction runs, the transcript shows a compacting row with how long
+it has run; the `context compacted` row takes its place when the checkpoint
+is committed. A compaction that a daemon restart cut off is recorded as
+interrupted when the session is opened again.
+
 ## Context after an internal checkpoint
 
 The next request assembles context in this order:
@@ -386,22 +391,7 @@ Compaction produces these event payloads:
 - `internal_agent_text_delta` (live-only) — the summary as it streams
 - `native_compaction_started` / `native_compaction_finished` (live-only) — a
   provider-native compaction call
-
-While compaction runs, both clients show its row in the transcript from
-the moment it starts: a spinner, `compacting the context…` with how long it
-has run, and how many of your messages wait behind it. The TUI's bottom bar
-also reads `compacting`. Expanded, the row streams the summary, or reads
-`calling native compaction endpoint (model)` while the native call runs beside
-it. In the middle of a run, the run's work above the row settles as it
-starts (`Worked for …`), and what the run does next opens a new fold below
-it. When compaction finishes, the `context compacted` checkpoint row takes
-its place, or it is removed if compaction failed. A compaction that a daemon
-restart cut off ends when the session is opened again: the daemon records
-its end as interrupted.
 - `context_checkpoint_committed` — the checkpoint with boundaries and budgets
-
-The internal summarizer's in-memory pruning retry does not produce
-`tool_output_elided` events.
 
 See the [event reference](../reference/events.md#compaction-checkpoints) for
 checkpoint retention fields.

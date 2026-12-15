@@ -247,8 +247,8 @@ leaves only a `.deleted-…` directory, which the next start removes and
 drops from the session list. Every client is told the sessions are gone.
 
 In the TUI, open `/sessions`, highlight the session, press Ctrl+D (or Delete
-while the list has focus), and confirm with `y`. In the web client, use the
-trash icon on the session's row. See
+while the list has focus), and confirm with `y`. In the web client, choose
+**Delete…** in the session row's ⋮ menu (or right-click the row) and confirm. See
 [`session.delete`](../reference/protocol.md#delete).
 
 ## Fork

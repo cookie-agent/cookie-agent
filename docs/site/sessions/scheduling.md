@@ -296,8 +296,8 @@ pass `--url wss://host/ws --token <token>`. See
 
 ## Agents and the cron tools
 
-The `global` runtime offers five tools: `cron_create`, `cron_list`,
-`cron_update`, `cron_delete`, and `cron_run`, and `list_agents`, which lists
+The `global` runtime offers the cron tools, `cron_create`, `cron_list`,
+`cron_update`, `cron_delete`, and `cron_run`, plus `list_agents`, which lists
 the agents a new-session job may run with their models and starting rules.
 Their arguments and descriptions are in the
 [tools reference](../reference/tools.md#cron-tools). An agent's `target` is

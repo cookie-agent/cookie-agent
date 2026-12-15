@@ -1,8 +1,7 @@
 # Deferred Tools [deferred_tools]
 
-The tools of these built-in groups are
-[deferred](../reference/tools.md#deferred-tools): `agents`, `assets`,
-`cron`, `goal`, `memory`, and `runtimes`. The model sees their names in announcements and
+The tools of every built-in group `always_load` accepts (see the table) are
+[deferred](../reference/tools.md#deferred-tools). The model sees their names in announcements and
 finds them with `tool_search` when it needs them: a model that loads
 deferred tools loads them, and any other runs them with `tool_call`. A deferred group's
 instructions, such as memory's, arrive with its first load instead of in the
