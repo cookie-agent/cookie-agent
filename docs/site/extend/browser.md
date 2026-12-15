@@ -7,11 +7,12 @@ cookie, its tools become agent tools like any other MCP server's, gated by the
 agent's `mcp` permissions. This page shows how to set it up, where to run it,
 and how to decide which agents may use it.
 
-Playwright MCP is Microsoft's project, not part of cookie. The flags and tool
-names below are those of `@playwright/mcp` 0.0.83 and the Playwright Extension
-0.4.0 (October 2026); check its
-[README](https://github.com/microsoft/playwright-mcp#readme) when a newer
-version behaves differently.
+!!! note "Versions"
+    Playwright MCP is Microsoft's project, not part of cookie. The flags and
+    tool names below are those of `@playwright/mcp` 0.0.83 and the Playwright
+    Extension 0.4.0 (October 2026); check its
+    [README](https://github.com/microsoft/playwright-mcp#readme) when a newer
+    version behaves differently.
 
 ## Two ways to give agents a browser
 
@@ -76,14 +77,9 @@ runs where the server runs. Put it where the browser belongs:
 | `[runtimes.<id>.mcp.servers.<name>]` | on the machine of the runtime template `<id>`, which the daemon starts | a browser on a host the daemon reaches over ssh |
 | `[runtimes.<id>.mcp.servers.<name>]` without a `command` for the runtime | on the machine that dials in as `<id>`, in that runtime | your desktop's Chrome, while the daemon runs elsewhere |
 
-In the two runtime forms, give the server `scope = "runtime"`. A browser
-belongs to the machine, not to a workspace: the runtime starts one copy when
-it connects, in its user's home directory, and every workspace of that
-runtime shares it (see
-[scope](mcp.md#scope-one-per-workspace-or-one-per-runtime)). With the default
-`scope = "workspace"`, every workspace a session opens on that runtime would
-start another server and another browser, each with its own profile.
-Top-level `[mcp.servers]` entries take no `scope`; they already run once.
+In the two runtime forms, give the server `scope = "runtime"`, so one
+browser serves every workspace of the machine instead of one per workspace
+(see [scope](mcp.md#scope-one-per-workspace-or-one-per-runtime)).
 
 **The browser must run where its display and Chrome are.** A headless browser
 can run anywhere. A headed browser needs a desktop session, and extension mode
@@ -124,13 +120,9 @@ server uses: when two attached runtimes publish the same tool name, both are
 prefixed with their attachment, and rules written for the bare names stop
 matching.
 
-Each tool is offered by its own rules: an agent sees a browser tool only when
-its merged rules (agent document, defaults, session overlay) do not deny `mcp`
-for that tool's name. An agent document with no `mcp` key gets the default
-`mcp: {"*": ask}`, so the browser tools are offered and every call asks (see
-[MCP default](agents.md#mcp-default)). A declared `mcp` key replaces that
-default entirely, so keep a `"*"` rule if the agent should still see other
-servers' tools:
+Each tool is decided by the agent's `mcp` rules for its name (see
+[MCP default](agents.md#mcp-default)). With no `mcp` key every call asks; to
+browse without asking but keep a few calls in your hands:
 
 ```yaml
 permissions:
@@ -144,8 +136,8 @@ permissions:
 ```
 
 The most specific rule wins, so the exact names override `"my_chrome_*"`. An
-agent that should only read pages gets just those tools; nothing else of the
-server is offered to it:
+agent that should only read pages gets just those tools; the deny hides the
+rest of the server:
 
 ```yaml
 permissions:
@@ -154,6 +146,7 @@ permissions:
     my_chrome_browser_snapshot: allow
     my_chrome_browser_find: allow
     my_chrome_browser_take_screenshot: allow
+    "my_chrome_*": deny
 ```
 
 `mcp@winbox` keys limit rules to one runtime's tools (see
@@ -181,18 +174,9 @@ exclude_tools = ["browser_run_code_unsafe"]
 # include_tools = ["browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find", "browser_click", "browser_type", "browser_tabs"]
 ```
 
-The default tools of `@playwright/mcp` 0.0.83 are `browser_click`,
-`browser_close`, `browser_console_messages`, `browser_drag`, `browser_drop`,
-`browser_emulate_media`, `browser_evaluate`, `browser_file_upload`,
-`browser_fill_form`, `browser_find`, `browser_handle_dialog`, `browser_hover`,
-`browser_navigate`, `browser_navigate_back`, `browser_network_request`,
-`browser_network_requests`, `browser_press_key`, `browser_resize`,
-`browser_run_code_unsafe`, `browser_select_option`, `browser_snapshot`,
-`browser_tabs`, `browser_take_screenshot`, `browser_type`, and
-`browser_wait_for`. `--caps` adds groups: `vision` (coordinate mouse tools
-such as `browser_mouse_click_xy`), `pdf` (`browser_pdf_save`), `devtools`
-(tracing, video, highlighting), and, listed in the README's tool sections,
-`network`, `storage`, `testing`, and `config`.
+The [README](https://github.com/microsoft/playwright-mcp#readme) lists the
+default tools and the groups `--caps` adds (`vision`, `pdf`, `devtools`, and
+more).
 
 ## Windows: your own Chrome, daemon elsewhere
 
@@ -397,16 +381,6 @@ first call, so its errors come back as tool errors:
   [gated media](../reference/tools.md#media-reads). `browser_snapshot` is
   text and works with every model; `--image-responses omit` stops Playwright
   attaching images at all.
-
-**Protocol versions.** cookie first offers the newest MCP version and falls
-back to the 2025-11-25 `initialize` handshake for a server that does not know
-it: one that answers "method not found", or, over Streamable HTTP, refuses
-the version with HTTP 400, as servers built on the MCP TypeScript SDK
-(Playwright MCP among them) can. That covers Playwright MCP over stdio and
-also run by hand as an HTTP server (`npx @playwright/mcp@latest --port 8931`,
-with `url = "http://localhost:8931/mcp"` in cookie). Nothing needs
-configuring. If `/mcp` still shows a protocol error, update Playwright MCP
-(or drop a pinned version) and cookie.
 
 **Extension mode does not connect.**
 

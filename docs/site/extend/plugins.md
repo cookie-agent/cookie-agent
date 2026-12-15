@@ -1,4 +1,4 @@
-# Plugins [plugins]
+# Plugins
 
 Plugins are local programs that extend Cookie Agent from their own process.
 A plugin can declare tools, intercept engine hooks, watch session events,

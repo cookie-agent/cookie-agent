@@ -1,4 +1,4 @@
-# MCP [mcp]
+# MCP servers
 
 Cookie Agent supports MCP tools through `tools/list` and `tools/call`. It does
 not expose MCP resources or prompts. Server requests for sampling, elicitation,

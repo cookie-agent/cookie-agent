@@ -1,4 +1,4 @@
-# Providers [providers]
+# Providers
 
 Use `/connect` for a catalog-backed provider, or define a custom endpoint and
 model below. Provider configuration lives under `[providers.<id>]` in

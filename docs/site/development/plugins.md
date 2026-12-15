@@ -1,4 +1,4 @@
-# Plugin Development
+# Plugin development
 
 A plugin is a local program the daemon starts and talks to over its standard
 input and output: newline-delimited JSON-RPC 2.0, one message per line. A

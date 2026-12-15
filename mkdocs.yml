@@ -119,7 +119,7 @@ nav:
       - Held sessions: sessions/held.md
       - Usage and cost: sessions/usage.md
   - Extend:
-      - Agents and presets: extend/agents.md
+      - Writing agents: extend/agents.md
       - Skills: extend/skills.md
       - Providers: extend/providers.md
       - MCP servers: extend/mcp.md

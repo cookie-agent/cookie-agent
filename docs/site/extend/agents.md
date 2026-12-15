@@ -1,4 +1,4 @@
-# Agent
+# Writing agents
 
 Agents are Markdown documents with YAML frontmatter. The filename is the agent
 ID. An agent defines the system prompt, permission-controlled tool access, its
@@ -635,18 +635,10 @@ model) records `internal_agent_failed`: `auto_approve` and `auto_approve_y`
 pass the call to you and `auto_approve_n` rejects it. No mode approves a
 call whose review failed.
 
-The conversation's window is the reviewer model's context window (128,000
-tokens when the catalog gives none), net of its output reserve (the agent's
-`max_output_tokens`, else 4,000) and a 2,000-token margin. When the next
-turn would not fit, the conversation starts over from a fresh turn rendered
-from what its log kept, in which user messages keep to 30% of the window
-(the first three with your authority, a subagent's first instructions, and
-the newest, with a block from the middle dropped), the tool calls keep to
-50% (the oldest half dropped as often as it takes), and the last five
-verdicts come along as entries; a root session's `AGENTS.md` is read afresh
-there. Nothing is summarised, and no model is called for it. A session
-reviewed before the reviewer kept its own log starts one at its next
-review, with a fresh turn. Its cache lifetime is [`[approval] cache_ttl`](../engine/approval.md#the-reviewers-cache).
+When the conversation outgrows the reviewer model's context window, it
+starts over from a fresh turn built from what its log kept, without a
+summary ([approval reviewer spec](../specs/approval-reviewer.md)). Its cache
+lifetime is [`[approval] cache_ttl`](../engine/approval.md#the-reviewers-cache).
 
 ### Inheriting an agent
 

@@ -717,200 +717,121 @@ not in it.
 
 ## In the clients
 
-- **Agent pickers.** The TUI's `/agent` and the web client's agent chip list
-  the agents runtimes offer with where the new session (or the viewed
-  one) would run them (`claude [on local]`). One that cannot run there is
-  shown dimmed with why and cannot be picked: no attached runtime offers it
-  (`needs lab attached`), two do (`offered by lab, local: attach one`), or
-  its runtime is away or has it disabled (`on lab · unavailable`). No model picker lists
-  an ACP agent's synthetic model `acp/<agent>`: the agent chooses its own,
-  and the model picker lists the agent's models instead (below).
+An ACP session works like any other in the [TUI](../clients/tui.md) and the
+[web client](../clients/web.md). What is particular to an ACP agent:
+
+- **Agent pickers** (`/agent`, the web's agent chip) list each agent with
+  the runtime that would run it (`claude [on local]`), and dim one that
+  cannot run there with why: `needs lab attached`, or `on lab ·
+  unavailable` when its runtime is away or has it disabled.
 - **Agent commands.** Once the agent has announced its slash commands, the
-  TUI's command palette (`/` on an empty composer, or ctrl+p) lists them
-  after cookie's own, marked `(agent)`; a command that takes input asks for
-  it. In the web client, typing `/` in the composer lists them above it.
-  Choosing one sends `/<name> <input>` to the agent. The agent's skills,
-  which Codex announces as commands named `$<skill>`, are listed only for
-  a search that starts with `$` (`$review` in the TUI's palette), and
-  choosing one sends the mention `$<skill> <input>`, as Codex takes it.
-- **Model and effort.** The agent's model option (category `model`) and
-  its reasoning effort (category `thought_level`), when it offers them,
-  read as the session's model and variant: `claude • Opus[High]` in the
-  TUI's title, `Opus • High` on the web client's model chip. The model
-  picker (the TUI's `/model` or the title's model, the web client's model
-  chip) lists the model option's values, and the variant (the TUI's
-  bracketed variant or ctrl+t, the efforts in the web client's model sheet)
-  the effort option's, each value with its ID dimmed beside its name: the
-  ID an agent document's `models` names it by. Claude Code offers `model`
-  and `effort`; Codex `model` and `reasoning_effort`.
+  command palette lists them after cookie's own, marked `(agent)`; choosing
+  one sends `/<name> <input>` to the agent. Codex's skills, announced as
+  `$<skill>` commands, are listed for a search that starts with `$`.
+- **Model, effort, and options.** The agent's model option (category
+  `model`) and effort option (category `thought_level`) are the session's
+  model and variant: the pickers list their values, each with the ID a
+  document's `models` names it by, dimmed beside its name. Claude Code
+  offers `model` and `effort`, Codex `model` and `reasoning_effort`. Its
+  other options, such as its mode, are the session's agent options
+  (`/options` in the TUI, **All agent options** on the web). A change
+  applies at once, and the session keeps its choices: when cookie resumes
+  or forks the agent's session, it sets back every value the agent came
+  back without.
 - **A new session's draft** offers the options the agent last started a
-  session with on the runtime the draft would run it on, with the
-  document's `acp.mode`, `acp.config`, and `models` applied: what its new
-  session would start with. The daemon remembers them per agent and runtime in
-  `acp-agents.json` in its data folder, across restarts. Your choices go
-  with the new session and apply when its agent session starts, after the
-  document's `acp.config` and `models`; one the agent no longer takes is skipped with a
-  note in the transcript. Before the agent has started a session on that
-  runtime, a runtime running the shared declaration (`[acp.agents.<id>]`,
-  with no `[runtimes.<id>.acp.agents.<id>]` of its own) offers what the
-  agent offered on another runtime running it (of several, the list that
-  changed last) until the agent starts there; otherwise there is nothing to
+  session with on that runtime (the daemon keeps them in `acp-agents.json`
+  in its data folder), with the document's `acp.mode`, `acp.config`, and
+  `models` applied. Before the agent has started there, there is nothing to
   offer yet: send a first message.
-- **Attachments.** Files go to the agent as it takes them: images to an
-  agent that takes images, audio to one that takes audio, and
-  text files, up to 1 MiB, as embedded context to one that takes it
-  (Claude Code and Codex do). The composers offer attaching once the
-  agent has started on that runtime, or on another runtime as for the
-  draft's options, and check files against what it advertised. Each file comes after the label models get,
-  `[file Screenshot.jpg attached to this user message · image/jpeg · 671 KB
-  · artifact 0c697e90 · included below]`, which names its artifact for
-  `read_artifact`, `transfer`, and `<attach artifact=…/>`. Anything else,
-  such as a PDF, reaches the agent as that label alone, ended by what the
-  bridged tools can do with it: `read_artifact` for text and for images or
-  audio the agent takes, else `transfer` when the bridge offers it
-  ([file labels](../sessions/media.md#file-labels)).
-- **Agent options.** The agent's other options, such as its mode, are the
-  session's agent options: `/options` in the TUI, and **All agent options**
-  in the web client's model sheet. An on/off option, such as Claude Code's
-  fast mode, is a switch in the web client and toggles from its row in
-  `/options`. Choosing a value changes it on the agent at once (on a
-  draft, when its session starts), and a mode the agent switches to by
-  itself (Claude Code leaving plan mode) shows at once too. The session
-  keeps its options, model and effort included: when cookie resumes or
-  forks the agent's session, after its process stopped while idle
-  (`[acp] idle_shutdown_ms`) or the daemon restarted, it sets back every
-  value the agent came back without (Codex resumes on its own defaults).
-- **Context.** The status line shows how much context the agent's
-  conversation uses, as the agent reports it (`ctx` in the TUI, with the
-  share of the agent's context window; the tokens in the web client).
-- **Usage and cost.** Each turn's usage is what the agent reports when
-  its work ends, once for the turn however many steps it took: its input
-  counts the cached tokens too (ACP's `inputTokens` leaves them out), and
-  its cost is the one the agent reports (Claude Code reports one; Codex
-  none). The session's usage and estimated cost add these up, as for any
-  other agent.
-- **Plan.** The agent's plan shows in the transcript as a checklist after
-  the turn's reply, each step done (`[x]`), in progress (`[~]`), or pending
-  (`[ ]`), updated in place as the agent works; each turn's plan stays where
-  it was.
-- **Tool calls** the agent reports name it after their title
-  (`Read notes.txt · claude on local`).
-- **Tool calls** show what the agent reports as it reports it: the title,
-  the kind's icon, and the arguments, updated in place when the agent
-  sends them after the call started (Claude Code does); its status; its
-  content as text, images, and links; edits as diffs; the files it touched
-  as links; and its raw output when it sends no content. With Claude Code,
-  the call's tool name (`Read`, `Bash`) is the name it was called by. A
-  command the agent runs through a shell string (Codex reports
-  `/bin/bash -lc '<command>'`) shows as the command itself. Codex's
-  auto-review of one of its calls (its "Guardian Review") shows as one line
-  with its verdict and what it reviewed (`Auto-review: approved, low risk`
-  · `cat calc.py`), its reasoning as the line's output.
-- **Images** the agent puts in its reply show in the reply, as an image a
-  model generates does; cookie keeps them with the session.
-- **Command output.** A command the agent runs shows its output as cookie's
-  own `bash` calls do: in a terminal block that grows while the command
-  runs (the agent's ACP terminal, as it streams its output or sends it
-  whole), with the exit code once it ends. The output is kept with the
-  call, and what does not fit the preview is kept as an artifact. The agent
-  runs its commands itself.
-- **Notices.** What the agent flags for you (a rate limit, a retry, a
-  compaction of its conversation with its summary) shows as a notice in the
-  transcript, colored by how much it matters.
-- **Steering.** A message you send while the agent works goes into its
-  running work: cookie sends it as a prompt during the work, and the agent
-  takes it in at its next step. Until the agent takes it, the message waits in
-  the pending strip, where any client can take it back; once taken, it
-  shows in the transcript where the turn stood, as a steered message does
-  for cookie's own agents. With Claude Code and Gemini CLI, cookie waits for
-  the foreground tool calls it knows about to end and for its MCP bridge to
-  hand off their replies before sending a steer. Background jobs and Stop
-  do not wait on this. See [adapter steering policy](../engine/machines.md#steering-while-tools-run)
-  for overrides. A message the agent declines keeps waiting and goes with
-  its next turn. A scheduled job set to `steer` and a subagent's report
-  arrive the same way.
-- **Work the agent starts on its own.** An agent can start work with no
-  message of yours, such as Claude Code's follow-up when a command it ran
-  in the background ends. Cookie shows it as a run of its own, under a row
-  saying the agent woke on its own (`<agent>, on its own`), with everything
-  it does as in any turn: its reply, its tool calls, its permission requests
-  and questions, and cookie's tools. Stop stops that work too; a message you
-  send meanwhile goes into it. It shows even after you stopped a run, since
-  the agent is already working. A run showing it that fails is not tried
-  again: that work goes unshown, and the agent's next work brings a run of
-  its own, which waits as a retry would after failed runs.
-- **Commands left running.** A command the agent leaves running when its
-  call ends (Claude Code's background commands), or when its turn ends or
-  is stopped with the call still open (Codex keeps a command running after
-  a stop), shows in the session's
-  background calls, marked "run by the agent", until it exits. Cookie keeps
-  the agent's process and the session alive meanwhile, and an idle daemon
-  restart waits for it. Only the agent can stop it: ask it to. If the
-  agent lost track of it and will never report its end, **Forget** it (the
-  web's Background calls tab, or `s` in the TUI's `/background` panel):
-  cookie stops listing it and holding anything for it, without stopping
-  it. Cookie does the same on its own when the agent's session that ran the
-  command is replaced by a new or forked one. Either way the transcript
-  records it as forgotten or no longer followed, not as ended. When the
-  command ends, the agent usually starts work on its own to report it, which
-  can take up to a minute. For up to 90 seconds after the end, its row in the
-  transcript says it is settling, and cookie keeps the process, the session,
-  and an idle restart waiting, until the agent follows up or a run starts.
-- **The agent's own subagents.** A subagent the agent starts itself (Claude
-  Code's Task and Agent subagents) is a session of its own, nested under
-  the session that started it, as cookie's own subagents are. Its title is
-  the agent's name for it; its runs show what it does, starting with the
-  task it got; its permission requests and questions are asked in it. It
-  takes no messages: it works on what its parent gives it, and the parent
-  agent gets its result. So nothing cookie sends can reach it: anything
-  else that arrives for it (a scheduled job's prompt, say) is dropped with
-  a note in its session, and `send_message`
-  to it fails with `send_message:acp_subagent`, telling its parent agent to
-  use its harness's own tools and any other sender to message the parent,
-  and a cookie call it makes runs in the foreground, the `background`
-  argument refused with a note to use its harness's own background tools. While it works it is in its parent's background
-  calls as a `subagent`, beside cookie's own subagents (`delegate_subagent`);
-  Stop there or in its own session stops its work. It lives in the agent's
-  process: once that process ends, it takes no more turns.
-  Its session shows what its agent gives it, never what cookie composes
-  for its parent: no system prompt row and no memory row, and its tools
-  row lists its parent's cookie tools, since it reaches cookie over its
-  parent's bridge. Codex hands the context cookie sent as its parent's
-  system prompt on to its subagents, which show it as context from the
-  parent; Claude Code gives its subagents a prompt of their own and none of
-  that context. An agent cookie does not know is taken to hand its system
-  prompt on. A call of cookie's tools the subagent makes shows once, in
-  the subagent's session, decided by its rules; one its rules do not offer
-  runs in the parent, and shows there. Cookie tells whose call it is by the
-  agent's report of it in that session's stream, matched by the call's ID
-  when the agent names it in the call's `_meta` (Claude Code names it as
-  `claudecode/toolUseId`, Codex as `callId`), else by the tool; a call it
-  cannot tell is refused rather than run in another session, such as one
-  the agent never reports, or one that does not name its ID while two of
-  the agent's sessions are calling the same tool.
-- **Questions.** A question from the agent (see [Questions from the
-  agent](#questions-from-the-agent)) docks a panel above the TUI's status
-  bar, titled `<agent> asks · waiting on you`: Tab moves between the fields
-  and the buttons, the arrows between a field's choices, Space picks or
-  ticks, Enter picks and moves on or presses the focused button, `c` copies
-  a page's link, and Esc cancels. The web client shows it as a card above
-  the composer, with the same fields and buttons and an *Open* link for a
-  page, and its bottom bar says *waiting for your answer*.
+- **Attachments** go to the agent as it takes them: images and audio to an
+  agent that takes them, and text files up to 1 MiB as embedded context
+  (Claude Code and Codex take it). Anything else, such as a PDF, reaches the
+  agent as its [file label](../sessions/media.md#file-labels) alone, which
+  names the artifact for `read_artifact` and `transfer`.
+- **The transcript** shows the agent's plan as a checklist after the reply,
+  updated in place; its tool calls as it reports them, named after their
+  title (`Read notes.txt · claude on local`), with edits as diffs and a
+  shell command as the command itself; the output of the commands it runs
+  in a terminal block, as cookie's `bash` calls show; the images in its
+  reply; and what it flags for you (a rate limit, a retry, a compaction) as
+  a notice. Codex's auto-review of a call shows as one line with its
+  verdict.
+- **Context, usage, and cost** are what the agent reports: the context its
+  conversation uses, and each turn's usage once its work ends (input
+  includes cached tokens) with the cost the agent reports (Claude Code
+  reports one, Codex none).
+- **Questions** from the agent dock as a panel or a card above the composer
+  (see [Questions from the agent](#questions-from-the-agent) and
+  [the TUI's questions](../clients/tui.md#questions)).
 - **Interrupting** a turn cancels it on the agent.
-- **Compaction.** `/compact` (in the TUI, the web's compaction action)
-  runs the agent's own `compact` command when it offers one (Claude Code
-  does), with the focus you give; otherwise it is refused with
-  `` `<agent>` does not offer compaction ``. Cookie never compacts an ACP
-  agent's conversation on its own; the agent does, and its compaction
-  shows as a notice.
-- **Titles.** The agent's own title names the session, and each new one
-  replaces the last until you rename the session. An agent that names
-  nothing gets cookie's generated title after its first reply, on your
-  `small_model`; with no `small_model` the session stays untitled.
+- **Compaction.** `/compact` runs the agent's own `compact` command when it
+  offers one (Claude Code does), with the focus you give; otherwise it is
+  refused with `` `<agent>` does not offer compaction ``. Cookie never
+  compacts an ACP agent's conversation itself.
+- **Titles.** The agent's own title names the session until you rename
+  it. An agent that names nothing gets cookie's generated title after its
+  first reply, on your `small_model`; with none the session stays untitled.
 - **A run that fails because the agent stopped** says why: "the agent
   refused", "the agent hit its output token limit", or "the agent hit its
-  turn request limit". What the agent used up to then still counts in the
-  session's usage.
+  turn request limit". What the agent used up to then still counts.
+
+## Steering and background work
+
+- **Steering.** A message you send while the agent works goes into its
+  running work: cookie sends it as a prompt, and the agent takes it in at
+  its next step. Until then it waits in the pending strip, where any client
+  can take it back; once taken, it shows where the turn stood. For some
+  adapters cookie waits for their running tool calls to end before it
+  steers (see [steering while tools run](../engine/machines.md#steering-while-tools-run)).
+  A message the agent declines goes with its next turn. A scheduled job set
+  to `steer` and a subagent's report arrive the same way.
+- **Work the agent starts on its own**, such as Claude Code's follow-up
+  when a background command ends, shows as a run of its own under a row
+  `<agent>, on its own`, with its reply, tool calls, permission requests,
+  and questions as in any turn. Stop stops it, and a message you send
+  meanwhile goes into it. A run showing it that fails is not tried again.
+- **Commands left running.** A command the agent leaves running when its
+  call or turn ends (Claude Code's background commands; Codex keeps one
+  running after a stop) shows in the session's background calls, marked
+  "run by the agent", until it exits. Cookie keeps the agent's process and
+  the session alive meanwhile, and an idle daemon restart waits for it.
+  Only the agent can stop it: ask it to. If the agent lost track of it,
+  **Forget** it (the web's Background calls tab, or `s` in the TUI's
+  `/background` panel): cookie stops waiting on it without stopping it.
+  When it ends, the agent usually reports it on its own within a minute,
+  and for up to 90 seconds cookie keeps the process and the session
+  waiting for that.
+
+## The agent's own subagents
+
+A subagent the agent starts itself (Claude Code's Task and Agent
+subagents) is a session of its own, nested under the session that started
+it, as cookie's own subagents are.
+
+- **What it shows.** Its title is the agent's name for it, and its runs
+  show what it does, starting with the task it got. Its permission
+  requests and questions are asked in it. It shows only what its agent
+  gives it: no system prompt or memory row, and its tools row lists its
+  parent's cookie tools, since it reaches cookie over its parent's bridge.
+- **It takes no messages.** Its parent agent gives it its work and gets
+  its result. Anything else sent to it (a scheduled job's prompt, say) is
+  dropped with a note in its session, and `send_message` to it fails with
+  `send_message:acp_subagent`, telling the sender to use the harness's own
+  tools or message the parent.
+- **Background work.** While it works it is in its parent's background
+  calls as a `subagent`; Stop there or in its own session stops it. A
+  cookie call it makes runs in the foreground: the `background` argument
+  is refused with a note to use the harness's own background tools. It
+  lives in the agent's process and takes no more turns once that ends.
+- **Context.** Codex hands the context cookie sent as its parent's system
+  prompt on to its subagents, which show it as context from the parent;
+  Claude Code gives its subagents a prompt of their own. An agent cookie
+  does not know is taken to hand it on.
+- **Its calls of cookie's tools** show once, in its session, decided by
+  its rules; one its rules do not offer runs in the parent and shows there.
+  Cookie matches a call to the session the agent reported it in, by the
+  call's ID when the agent names it, else by the tool, and refuses a call
+  it cannot place rather than run it in the wrong session.
 
 ## Delegating to an ACP agent
 

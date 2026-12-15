@@ -1,4 +1,4 @@
-# Building and Testing
+# Building and testing
 
 ## Toolchain and source checkout
 
