@@ -305,8 +305,10 @@ impl AcpHost {
             let _ = child.start_kill();
             return Err(agent_error(agent, "the process has no stdio pipes"));
         };
-        let scope = launch.into_scope().and_then(|scope| {
-            let record = scope.started(child.id()?);
+        let process_group = child.id();
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut scope = launch.into_scope().and_then(|scope| {
+            let record = scope.started(process_group?, format!("the ACP agent {agent}"));
             Some((scope, record))
         });
         let (input, input_rx) = mpsc::unbounded_channel();
@@ -331,6 +333,15 @@ impl AcpHost {
         tokio::spawn(async move {
             host.relay_output(&name, stdout, &tail).await;
             let (status, mut message) = wait_for(child, &kill).await;
+            // Whether it crashed or was stopped, what it left in its process
+            // group goes too, and the scope record stays until it has, so a
+            // restart meanwhile still finds it. Processes it detached with
+            // `setsid` keep running.
+            #[cfg(unix)]
+            if let Some(group) = process_group {
+                let record = scope.as_mut().map(|(_, record)| record.take());
+                process_scope::stop_process_group(group, record);
+            }
             // Ended by a signal it was not sent: say so when it was for memory.
             if status.is_none()
                 && !kill.is_cancelled()
@@ -674,8 +685,10 @@ async fn capture_stderr(
     done.cancel();
 }
 
-/// Waits for the agent to exit, killing its process group when `kill` is
-/// cancelled first. Returns its exit code, or why it has none.
+/// Waits for the agent to exit, stopping its process group when `kill` is
+/// cancelled first: `SIGTERM`, then `SIGKILL` once
+/// [`process_scope::STOP_GRACE`] has passed. Returns its exit code, or why
+/// it has none.
 async fn wait_for(
     mut child: Box<dyn ChildWrapper>,
     kill: &CancellationToken,
@@ -683,8 +696,21 @@ async fn wait_for(
     let status = tokio::select! {
         status = child.wait() => status,
         () = kill.cancelled() => {
-            let _ = child.start_kill();
-            let status = child.wait().await;
+            #[cfg(unix)]
+            let _ = child.signal(libc::SIGTERM);
+            #[cfg(unix)]
+            let ended = tokio::time::timeout(process_scope::STOP_GRACE, child.wait())
+                .await
+                .ok();
+            #[cfg(not(unix))]
+            let ended = None;
+            let status = match ended {
+                Some(status) => status,
+                None => {
+                    let _ = child.start_kill();
+                    child.wait().await
+                }
+            };
             return (
                 status.ok().and_then(|status| status.code()),
                 Some("stopped".to_owned()),

@@ -4,25 +4,55 @@
 //! when memory runs out: on 2026-12-12 subagents' builds took
 //! `cookie-daemon.service` to 118 GB and it was killed, costing a restart
 //! and a history conversion (UX review 2026-12-12, finding 11). The janitor
-//! reads the daemon's cgroup once a minute (Linux only) and, while memory is
-//! nearly gone, shows a notice on the daemon's status, which clients show
-//! beside the session, and logs it.
+//! reads the daemon's cgroup once a minute (Linux only), with the slice the
+//! jobs agents run live in since they got scopes of their own
+//! (`docs/site/specs/job-scopes.md`), and, while memory is nearly gone,
+//! shows a notice on the daemon's status, which clients show beside the
+//! session, and logs it. The notice names the jobs that use the most.
 
 use crate::status::{StatusBoard, StatusTask};
 
-/// One reading of the daemon's memory: its cgroup's use and limit, the
-/// system's swap, and the cgroup's memory pressure.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// One reading of the daemon's memory: its cgroup's and its jobs' use and
+/// limit, the system's swap, and their memory pressure.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MemoryReading {
-    /// Bytes the daemon's cgroup uses (`memory.current`).
+    /// Bytes the daemon's cgroup and its jobs' slice hold, less the file
+    /// cache the kernel drops under pressure
+    /// (`process_scope::cgroup_memory_held`).
     pub(super) used: u64,
-    /// The cgroup's `memory.max`, or the machine's memory when it has none.
+    /// The daemon cgroup's `memory.max` when it has one and no jobs are
+    /// counted, else the machine's memory.
     pub(super) limit: u64,
     pub(super) swap_total: u64,
     pub(super) swap_free: u64,
-    /// The share of the last 10 seconds some task of the cgroup stalled on
-    /// memory, in percent (`memory.pressure`, `some avg10`).
+    /// The share of the last 10 seconds some task stalled on memory, in
+    /// percent (`memory.pressure`, `some avg10`), the higher of the daemon's
+    /// cgroup and the jobs' slice.
     pub(super) pressure: f64,
+    /// The jobs that use the most, with their use: at most
+    /// [`LARGEST_NAMED`], each of [`LARGEST_AT_LEAST`] or more.
+    pub(super) largest: Vec<(String, u64)>,
+}
+
+/// How many of the largest jobs the notice names.
+const LARGEST_NAMED: usize = 3;
+/// A job the notice names uses this much or more.
+const LARGEST_AT_LEAST: u64 = 1 << 30;
+
+/// The jobs a notice names, from each scope's unit and use, largest first:
+/// what the runtime said the scope holds, or its unit when it did not.
+pub(super) fn largest_jobs(
+    scopes: &[(String, u64)],
+    label: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, u64)> {
+    let mut scopes = scopes.to_vec();
+    scopes.sort_by_key(|scope| std::cmp::Reverse(scope.1));
+    scopes
+        .into_iter()
+        .filter(|(_, used)| *used >= LARGEST_AT_LEAST)
+        .take(LARGEST_NAMED)
+        .map(|(unit, used)| (label(&unit).unwrap_or(unit), used))
+        .collect()
 }
 
 /// Warn at this share of the limit used, or of swap used, in per mille.
@@ -71,6 +101,15 @@ impl MemoryReading {
             gib(self.used),
             gib(self.limit)
         );
+        if !self.largest.is_empty() {
+            let named = self
+                .largest
+                .iter()
+                .map(|(job, used)| format!("{job} {:.0} GiB", gib(*used)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            text.push_str(&format!(" (largest: {named})"));
+        }
         if self.swap_total > 0 && self.swap_per_mille() >= CLEAR_SWAP_PER_MILLE {
             text.push_str(&format!(
                 ", swap {:.0} of {:.0} GiB",
@@ -131,26 +170,34 @@ fn read() -> Option<MemoryReading> {
     let cgroup = std::fs::read_to_string("/proc/self/cgroup").ok()?;
     let path = cgroup_path(&cgroup)?;
     let dir = std::path::Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/'));
-    let used = std::fs::read_to_string(dir.join("memory.current"))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()?;
+    let used = cookie_agent_runtime_api::process_scope::cgroup_memory_held(&dir)?;
     let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let limit = std::fs::read_to_string(dir.join("memory.max"))
-        .ok()
-        .and_then(|max| max.trim().parse::<u64>().ok())
-        .or_else(|| meminfo_bytes(&meminfo, "MemTotal"))?;
     let pressure = std::fs::read_to_string(dir.join("memory.pressure"))
         .ok()
         .and_then(|pressure| some_avg10(&pressure))
         .unwrap_or(0.0);
+    // The jobs live in a slice of their own where scopes work; without
+    // one, they are in the daemon's cgroup and counted there.
+    let jobs = cookie_agent_runtime_api::process_scope::jobs_memory();
+    let limit = std::fs::read_to_string(dir.join("memory.max"))
+        .ok()
+        .and_then(|max| max.trim().parse::<u64>().ok())
+        .filter(|_| jobs.is_none())
+        .or_else(|| meminfo_bytes(&meminfo, "MemTotal"))?;
+    let (jobs_used, jobs_pressure, largest) = jobs.map_or((0, 0.0, Vec::new()), |jobs| {
+        (
+            jobs.used,
+            jobs.pressure,
+            largest_jobs(&jobs.scopes, cookie_agent_runtime_api::process_scope::label),
+        )
+    });
     Some(MemoryReading {
-        used,
+        used: used.saturating_add(jobs_used),
         limit,
         swap_total: meminfo_bytes(&meminfo, "SwapTotal").unwrap_or(0),
         swap_free: meminfo_bytes(&meminfo, "SwapFree").unwrap_or(0),
-        pressure,
+        pressure: pressure.max(jobs_pressure),
+        largest,
     })
 }
 
@@ -200,7 +247,33 @@ mod tests {
             swap_total: 8 * GIB,
             swap_free: 8 * GIB - swap_used * GIB,
             pressure,
+            largest: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_notice_names_the_largest_jobs_by_what_they_hold() {
+        let scopes = [
+            ("cookie-bash-1-a.scope".to_owned(), 2 * GIB),
+            ("cookie-acp-1-b.scope".to_owned(), 29 * GIB),
+            ("cookie-mcp-1-c.scope".to_owned(), GIB / 2),
+            ("cookie-bash-1-d.scope".to_owned(), 38 * GIB),
+            ("cookie-bash-1-e.scope".to_owned(), 3 * GIB),
+        ];
+        let label = |unit: &str| (unit == "cookie-acp-1-b.scope").then(|| "agent".to_owned());
+        assert_eq!(
+            largest_jobs(&scopes, label),
+            vec![
+                ("cookie-bash-1-d.scope".to_owned(), 38 * GIB),
+                ("agent".to_owned(), 29 * GIB),
+                ("cookie-bash-1-e.scope".to_owned(), 3 * GIB),
+            ],
+            "the three largest of a GiB or more, by label, else by unit"
+        );
+        let mut notice = reading(90, 0, 0.0);
+        notice.largest = largest_jobs(&scopes, label);
+        assert!(notice.label().contains("agent"));
+        assert!(!reading(90, 0, 0.0).label().contains("cookie-"));
     }
 
     #[test]

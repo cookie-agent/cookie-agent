@@ -451,6 +451,8 @@ struct ReapingChildTransport {
     /// The record of the server's systemd scope, which goes once the
     /// process is shut down.
     scope: Option<cookie_agent_runtime_api::process_scope::ScopeRecord>,
+    /// The server's process group, which it leads.
+    process_group: Option<u32>,
 }
 
 impl ReapingChildTransport {
@@ -458,13 +460,31 @@ impl ReapingChildTransport {
         inner: TokioChildProcess,
         cleanup: ChildCleanup,
         scope: Option<cookie_agent_runtime_api::process_scope::ScopeRecord>,
+        process_group: Option<u32>,
     ) -> Self {
         Self {
             inner: Some(inner),
             cleanup,
             scope,
+            process_group,
         }
     }
+}
+
+/// Once the server is shut down, or ended by itself, stops what it left in
+/// its process group (`SIGTERM`, then `SIGKILL`), keeping the scope record
+/// until then. Processes it detached with `setsid` keep running.
+fn stop_leftovers(
+    process_group: Option<u32>,
+    scope: Option<cookie_agent_runtime_api::process_scope::ScopeRecord>,
+) {
+    #[cfg(unix)]
+    if let Some(group) = process_group {
+        cookie_agent_runtime_api::process_scope::stop_process_group(group, scope);
+        return;
+    }
+    let _ = process_group;
+    drop(scope);
 }
 
 impl Transport<RoleClient> for ReapingChildTransport {
@@ -488,12 +508,13 @@ impl Transport<RoleClient> for ReapingChildTransport {
         let inner = self.inner.take();
         let cleanup = self.cleanup.clone();
         let scope = self.scope.take();
+        let process_group = self.process_group;
         async move {
             let result = match inner {
                 Some(mut inner) => inner.graceful_shutdown().await,
                 None => Ok(()),
             };
-            drop(scope);
+            stop_leftovers(process_group, scope);
             cleanup.finish();
             result
         }
@@ -507,9 +528,10 @@ impl Drop for ReapingChildTransport {
         };
         let cleanup = self.cleanup.clone();
         let scope = self.scope.take();
+        let process_group = self.process_group;
         tokio::spawn(async move {
             let _ = inner.graceful_shutdown().await;
-            drop(scope);
+            stop_leftovers(process_group, scope);
             cleanup.finish();
         });
     }
@@ -1473,12 +1495,13 @@ impl ServerRuntime {
             wrapped.wrap(JobObject);
             let transport = TokioChildProcess::new(wrapped).map_err(spawn_failed)?;
             let cleanup = ChildCleanup::new();
+            let process_group = transport.id();
             let scope = launch
                 .scope()
-                .zip(transport.id())
-                .map(|(scope, pid)| scope.started(pid));
+                .zip(process_group)
+                .map(|(scope, pid)| scope.started(pid, format!("the MCP server {}", self.name)));
             let transport = WatchedTransport::new(
-                ReapingChildTransport::new(transport, cleanup.clone(), scope),
+                ReapingChildTransport::new(transport, cleanup.clone(), scope, process_group),
                 &lost,
             );
             let outcome = tokio::select! {

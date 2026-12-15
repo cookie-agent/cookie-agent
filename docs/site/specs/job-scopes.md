@@ -302,4 +302,31 @@ differs from the sections above:
 - **The restart notice** says that what background calls or an ACP agent
   detached with `setsid` may still be running, and no longer that nothing
   is ([restart recovery](restart-recovery.md), section 4).
-
+- **Stopping a group** (2026-12-14, approved by the user): wherever cookie
+  stops processes it sends `SIGTERM` to the process group first and
+  `SIGKILL` to what is left after `STOP_GRACE` (3 s), on a thread of its
+  own, so nobody waits for it (`process_scope::stop_process_group`): a
+  `bash` call cancelled or timed out (its shell is killed at once, so the
+  call ends as fast as before), what a shell left when it exited, an ACP
+  agent stopped (it gets the grace to exit before `SIGKILL`, inside the
+  5 s `STOP_WAIT`), and the restart sweep. An MCP server's stop was
+  graceful already (rmcp closes its input, then `SIGTERM`, then kills).
+  The scope record stays until the `SIGKILL` follow-up, so a restart
+  during the grace still sweeps the group.
+- **An ACP agent or MCP server that exits on its own** (a crash) gets what
+  it left in its process group stopped the same way. Before, only a stop
+  killed the group, and the scope record went with the process, so the
+  restart sweep never found the leftovers either.
+- **The memory warning counts the jobs** (2026-12-14): the daemon's
+  warning reads the memory held and `memory.pressure` of the daemon's
+  cgroup and of `cookie-jobs.slice` together, and names the largest scopes
+  (a GiB or more, at most three) by what the runtime said each holds when
+  it started it (`process_scope::label`: "a bash job (`cargo build …`)",
+  "the ACP agent claude", "the MCP server github"), or by unit for a scope
+  another runtime process started. A `bash` scope names its command only:
+  the runtime does not know the session that runs it. Without scopes
+  nothing changes. "Held" is `memory.current` less the file cache the
+  kernel drops under pressure (`memory.stat` `file` less `shmem`,
+  `process_scope::cgroup_memory_held`): on 2026-12-14 the slice's
+  `memory.current` was 94 GiB, 73 GiB of it build page cache, with 107 GiB
+  of the machine's 125 GiB available, and counting it warned falsely.

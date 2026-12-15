@@ -261,6 +261,11 @@ async fn a_sweep_kills_a_gone_runtimes_group_and_keeps_its_detached_job() {
     }
     assert!(!grouped_alive, "the gone runtime's process group survived");
     assert!(survived, "the detached job died in the sweep");
+    // The record goes once the grace for the group's SIGKILL is over.
+    let deadline = std::time::Instant::now() + STOP_GRACE + std::time::Duration::from_secs(2);
+    while record.exists() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert!(!record.exists(), "the record stayed");
 }
 
@@ -339,4 +344,21 @@ async fn a_kernel_oom_kill_in_a_scope_is_found_in_its_journal() {
         unit: unit_name(ScopeKind::Bash, std::process::id(), &random_suffix()),
     };
     assert_eq!(quiet.kill_reason().await, None);
+}
+
+/// A cgroup holds what only swap or a kill frees: its file cache is
+/// dropped under pressure, its tmpfs files are not.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cgroup_holds_its_memory_less_the_file_cache_but_not_tmpfs() {
+    let dir = tempfile::tempdir().expect("dir");
+    std::fs::write(dir.path().join("memory.current"), "1000\n").expect("current");
+    std::fs::write(
+        dir.path().join("memory.stat"),
+        "anon 150\nfile 800\nfile_mapped 40\nfile_dirty 3\nshmem 50\n",
+    )
+    .expect("stat");
+    assert_eq!(cgroup_memory_held(dir.path()), Some(250));
+    std::fs::remove_file(dir.path().join("memory.stat")).expect("no stat");
+    assert_eq!(cgroup_memory_held(dir.path()), Some(1000));
 }

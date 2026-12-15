@@ -454,10 +454,14 @@ struct ProcessGroupChild {
 
 #[cfg(unix)]
 impl ProcessGroupChild {
+    /// Stops the call's process group: `SIGTERM` to the group, so what the
+    /// command runs can clean up, and `SIGKILL` after
+    /// [`process_scope::STOP_GRACE`] in the background; the shell itself is
+    /// killed at once, so the call ends as soon as it did before. The scope
+    /// record stays until the group is gone.
     fn kill_group(&mut self) {
-        unsafe {
-            libc::kill(-self.process_group, libc::SIGKILL);
-        }
+        let record = self.scope.as_mut().map(|(_, record)| record.take());
+        process_scope::stop_process_group(self.process_group.unsigned_abs(), record);
         if let Some(child) = &mut self.child {
             let _ = child.start_kill();
         }
@@ -852,7 +856,10 @@ impl BashExecutor {
                 .ok_or_else(|| ToolError::execution("prepared bash child has no process id"))?;
             let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
             let scope = launch.into_scope().map(|scope| {
-                let record = scope.started(process_group.unsigned_abs());
+                let record = scope.started(
+                    process_group.unsigned_abs(),
+                    format!("a bash job (`{}`)", command_words(&self.args.command)),
+                );
                 (scope, record)
             });
             let tree = ProcessGroupChild {
@@ -1631,4 +1638,15 @@ mod windows_tests {
             }
         }
     }
+}
+
+/// The first words of a command, for naming its job: its first line, up to
+/// 40 characters.
+fn command_words(command: &str) -> String {
+    let line = command.trim().lines().next().unwrap_or_default().trim();
+    let mut words = line.chars().take(40).collect::<String>();
+    if words.len() < line.len() {
+        words.push('…');
+    }
+    words
 }

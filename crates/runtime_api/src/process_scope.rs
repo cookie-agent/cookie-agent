@@ -26,6 +26,110 @@ use std::path::Path;
 
 use crate::protocol::ProcessSettings;
 
+/// How long a process group cookie stops gets between `SIGTERM` and
+/// `SIGKILL`: a `bash` call cancelled or timed out, what a shell or an ACP
+/// agent left when it exited, an ACP agent or MCP server stopped, and the
+/// leftovers the restart sweep finds.
+pub const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Stops process group `group`: `SIGTERM` now, and `SIGKILL` after
+/// [`STOP_GRACE`] if any of it is still there, on a thread of its own, so
+/// the caller does not wait. `record`, the group's scope record, goes after
+/// that, so a restart meanwhile still finds the group. Processes that left
+/// the group with `setsid` keep running.
+#[cfg(unix)]
+pub fn stop_process_group(group: u32, record: Option<ScopeRecord>) {
+    let Ok(group) = i32::try_from(group) else {
+        return;
+    };
+    if group <= 1 {
+        return;
+    }
+    // SAFETY: `kill` takes plain integers and touches no memory.
+    if unsafe { libc::kill(-group, libc::SIGTERM) } != 0 {
+        // No process is left in the group.
+        return;
+    }
+    let follow_up = move || {
+        std::thread::sleep(STOP_GRACE);
+        // SAFETY: as above.
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+        drop(record);
+    };
+    if let Err(error) = std::thread::Builder::new()
+        .name("cookie-stop-group".into())
+        .spawn(follow_up)
+    {
+        tracing::warn!(%error, group, "stopping a process group: no thread for the SIGKILL");
+        // SAFETY: as above.
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+    }
+}
+
+/// What each running scope of this process holds, by unit, for the memory
+/// warning to name ([`label`]).
+static LABELS: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> =
+    std::sync::Mutex::new(None);
+
+/// What the scope `unit` holds, as its start described it ("a bash job
+/// (`cargo build`)", "the ACP agent claude"), while it runs.
+#[must_use]
+pub fn label(unit: &str) -> Option<String> {
+    LABELS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()?
+        .get(unit)
+        .cloned()
+}
+
+/// The memory each scope in [`JOBS_SLICE`] uses, largest first, with the
+/// slice's own use and memory pressure (`some avg10`), when scopes are on
+/// this machine. Linux only.
+#[must_use]
+pub fn jobs_memory() -> Option<JobsMemory> {
+    imp::jobs_memory()
+}
+
+/// What [`jobs_memory`] read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JobsMemory {
+    /// What the slice holds ([`cgroup_memory_held`]).
+    pub used: u64,
+    /// The slice's `memory.pressure`, `some avg10`, in percent.
+    pub pressure: f64,
+    /// Each scope's unit and what it holds, largest first.
+    pub scopes: Vec<(String, u64)>,
+}
+
+/// The memory a cgroup holds that only swap or a kill frees:
+/// `memory.current` less its file cache (`memory.stat`'s `file`), which
+/// the kernel drops under pressure, with tmpfs files (`shmem`) kept, as
+/// they cannot be dropped. Builds fill the page cache of a scope with tens
+/// of GiB that `memory.current` counts but that never makes memory run out.
+#[cfg(target_os = "linux")]
+#[must_use]
+pub fn cgroup_memory_held(dir: &Path) -> Option<u64> {
+    let current: u64 = std::fs::read_to_string(dir.join("memory.current"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let stat = std::fs::read_to_string(dir.join("memory.stat")).unwrap_or_default();
+    let field = |name: &str| -> u64 {
+        stat.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    let dropped = field("file").saturating_sub(field("shmem"));
+    Some(current.saturating_sub(dropped))
+}
+
 /// The slice every scope goes in. Its dash nests it in `cookie.slice`.
 pub const JOBS_SLICE: &str = "cookie-jobs.slice";
 
@@ -168,9 +272,17 @@ impl Scope {
     /// Records that the process started in process group `process_group`,
     /// so that a later runtime process can kill the group if this one ends
     /// without doing so. The record goes when the returned guard drops.
+    /// `label` says what the scope holds, for the memory warning.
     #[must_use]
-    pub fn started(&self, process_group: u32) -> ScopeRecord {
-        imp::record(&self.unit, process_group)
+    pub fn started(&self, process_group: u32, label: impl Into<String>) -> ScopeRecord {
+        let mut record = imp::record(&self.unit, process_group);
+        LABELS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_or_insert_with(Default::default)
+            .insert(self.unit.clone(), label.into());
+        record.unit = Some(self.unit.clone());
+        record
     }
 
     /// Why the system killed processes in this scope, when the user's
@@ -185,12 +297,35 @@ impl Scope {
 #[derive(Debug)]
 pub struct ScopeRecord {
     path: Option<std::path::PathBuf>,
+    /// The unit whose label goes with the record.
+    unit: Option<String>,
+}
+
+impl ScopeRecord {
+    /// Moves the record out, leaving one that removes nothing: for a stop
+    /// that keeps the record until its group is gone
+    /// ([`stop_process_group`]).
+    #[must_use]
+    pub fn take(&mut self) -> Self {
+        Self {
+            path: self.path.take(),
+            unit: self.unit.take(),
+        }
+    }
 }
 
 impl Drop for ScopeRecord {
     fn drop(&mut self) {
         if let Some(path) = self.path.take() {
             let _ = std::fs::remove_file(path);
+        }
+        if let Some(unit) = self.unit.take()
+            && let Some(labels) = LABELS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_mut()
+        {
+            labels.remove(&unit);
         }
     }
 }
@@ -599,24 +734,97 @@ mod imp {
         Some(PathBuf::from(base).join("cookie-agent").join("scopes"))
     }
 
+    /// [`super::jobs_memory`]: the slice's directory is beside the
+    /// runtime's own cgroup's `user@<uid>.service`, or that of the user
+    /// running it.
+    pub(super) fn jobs_memory() -> Option<super::JobsMemory> {
+        let root = std::path::Path::new("/sys/fs/cgroup");
+        let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+        let own = own
+            .lines()
+            .find_map(|line| line.strip_prefix("0::"))?
+            .trim()
+            .trim_start_matches('/');
+        let manager = own
+            .split('/')
+            .position(|part| part.starts_with("user@") && part.ends_with(".service"))
+            .map(|end| own.split('/').take(end + 1).collect::<Vec<_>>().join("/"))
+            .or_else(|| {
+                let status = std::fs::read_to_string("/proc/self/status").ok()?;
+                let uid = status
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Uid:"))?
+                    .split_whitespace()
+                    .next()?
+                    .to_owned();
+                Some(format!("user.slice/user-{uid}.slice/user@{uid}.service"))
+            })?;
+        let slice = root
+            .join(manager)
+            .join("cookie.slice")
+            .join(super::JOBS_SLICE);
+        let read_bytes = |dir: &std::path::Path| super::cgroup_memory_held(dir);
+        let used = read_bytes(&slice)?;
+        let pressure = std::fs::read_to_string(slice.join("memory.pressure"))
+            .ok()
+            .and_then(|pressure| {
+                pressure
+                    .lines()
+                    .find_map(|line| line.strip_prefix("some "))?
+                    .split_whitespace()
+                    .find_map(|field| field.strip_prefix("avg10="))?
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(0.0);
+        let mut scopes = std::fs::read_dir(&slice)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let unit = entry.file_name().to_str()?.to_owned();
+                unit.ends_with(".scope")
+                    .then(|| Some((unit, read_bytes(&entry.path())?)))
+                    .flatten()
+            })
+            .collect::<Vec<_>>();
+        scopes.sort_by_key(|scope| std::cmp::Reverse(scope.1));
+        Some(super::JobsMemory {
+            used,
+            pressure,
+            scopes,
+        })
+    }
+
     pub(super) fn record(unit: &str, process_group: u32) -> ScopeRecord {
         let Some(dir) = records_dir() else {
-            return ScopeRecord { path: None };
+            return ScopeRecord {
+                path: None,
+                unit: None,
+            };
         };
         let path = dir.join(unit);
         let written = std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(&path, process_group.to_string()));
         if let Err(error) = written {
             tracing::warn!(unit, %error, "recording a started scope failed");
-            return ScopeRecord { path: None };
+            return ScopeRecord {
+                path: None,
+                unit: None,
+            };
         }
-        ScopeRecord { path: Some(path) }
+        ScopeRecord {
+            path: Some(path),
+            unit: None,
+        }
     }
 
-    /// Kills the process groups recorded by runtime processes that are gone,
-    /// each only where its processes are still in the recorded scope, so a
-    /// reused group ID is never touched. Processes that left the group, as
-    /// `setsid` jobs do, keep running.
+    /// Stops the process groups recorded by runtime processes that are
+    /// gone, each only where its processes are still in the recorded scope,
+    /// so a reused group ID is never touched: `SIGTERM` now, and `SIGKILL`
+    /// to what is still there after [`super::STOP_GRACE`], on a thread of
+    /// its own so starting up does not wait. Processes that left the group,
+    /// as `setsid` jobs do, keep running.
     pub(super) fn sweep_leftovers() {
         let Some(dir) = records_dir() else { return };
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -650,10 +858,35 @@ mod imp {
         if leftovers.is_empty() {
             return;
         }
-        let Ok(processes) = std::fs::read_dir("/proc") else {
-            return;
+        let terminated = signal_leftovers(&leftovers, libc::SIGTERM);
+        let finish = move || {
+            if terminated > 0 {
+                std::thread::sleep(super::STOP_GRACE);
+            }
+            let killed = signal_leftovers(&leftovers, libc::SIGKILL);
+            for (unit, path) in leftovers.into_values() {
+                tracing::info!(unit, "stopped what an earlier runtime process left running");
+                let _ = std::fs::remove_file(path);
+            }
+            if terminated > 0 || killed > 0 {
+                tracing::info!(terminated, killed, "stopped processes of interrupted calls");
+            }
         };
-        let mut killed = 0_usize;
+        if let Err(error) = std::thread::Builder::new()
+            .name("cookie-scope-sweep".into())
+            .spawn(finish)
+        {
+            tracing::warn!(%error, "starting the scope sweep's thread failed");
+        }
+    }
+
+    /// Sends `signal` to every process still in one of `leftovers`'
+    /// groups and scopes; returns how many.
+    fn signal_leftovers(leftovers: &HashMap<i32, (String, PathBuf)>, signal: i32) -> usize {
+        let Ok(processes) = std::fs::read_dir("/proc") else {
+            return 0;
+        };
+        let mut signalled = 0_usize;
         for process in processes.flatten() {
             let Some(pid) = process
                 .file_name()
@@ -680,18 +913,12 @@ mod imp {
             if in_scope {
                 // SAFETY: `kill` takes plain integers and touches no memory.
                 unsafe {
-                    libc::kill(pid, libc::SIGKILL);
+                    libc::kill(pid, signal);
                 }
-                killed += 1;
+                signalled += 1;
             }
         }
-        for (unit, path) in leftovers.into_values() {
-            tracing::info!(unit, "stopped what an earlier runtime process left running");
-            let _ = std::fs::remove_file(path);
-        }
-        if killed > 0 {
-            tracing::info!(processes = killed, "killed processes of interrupted calls");
-        }
+        signalled
     }
 
     fn alive(pid: u32) -> bool {
@@ -748,8 +975,15 @@ mod imp {
         None
     }
 
+    pub(super) fn jobs_memory() -> Option<super::JobsMemory> {
+        None
+    }
+
     pub(super) fn record(_unit: &str, _process_group: u32) -> ScopeRecord {
-        ScopeRecord { path: None }
+        ScopeRecord {
+            path: None,
+            unit: None,
+        }
     }
 
     pub(super) async fn kill_reason(_unit: &str) -> Option<KillReason> {
