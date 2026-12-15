@@ -3,13 +3,13 @@
 The client protocol's version is `MAJOR.MINOR.PATCH`
 (`cookie_agent_protocol::CLIENT_PROTOCOL_VERSION`). From 1.0.0 a minor only
 adds and a major breaks; before it, every minor could break the wire (see the
-[compatibility spec](../specs/compatibility-v1.md) section 3).
+[compatibility spec](../specs/compatibility-v1.md)).
 
 ## 4.6.0
 
 - `session.archive` archives a root session with its whole tree, and
   `session.unarchive` brings back the archive that holds a session
-  ([very large sessions](../specs/large-sessions.md) section 3). Archiving
+  ([very large sessions](../specs/large-sessions.md)). Archiving
   is refused with `session_tree_active` while anything in the tree is
   running, waiting, queued or has background work; a subagent cannot be
   archived alone.
@@ -24,7 +24,7 @@ adds and a major breaks; before it, every minor could break the wire (see the
 
 - `SessionMeta` adds `archived_at`: when the session was archived, packed
   away with everything it delegated
-  ([very large sessions](../specs/large-sessions.md) section 3). An archived
+  ([very large sessions](../specs/large-sessions.md)). An archived
   session's events cannot be read until it is unarchived; clients show its
   Archived page instead of the transcript.
 
@@ -170,14 +170,12 @@ producer owner they cannot read. Every 3.x peer has everything 2.0 had.
   as `interrupted`, held `restarted` with `how: "unknown"`.
 
 See [Restart recovery](protocol.md#restart-recovery) and the
-[spec](../specs/restart-recovery.md) (phase 1). The plugin protocol is 3.0.0
+[spec](../specs/restart-recovery.md). The plugin protocol is 3.0.0
 too, for the same events.
 
 ## 2.0.0
 
-The first major since the freeze: clients of 1.x no longer connect, and
-every 2.x peer has everything 1.x added, so clients drop their 1.x version
-gates.
+Clients of 1.x no longer connect.
 
 - Removed `run.steer`; `session.submit_input` with `mode: "steer"`
   steers a running run.
@@ -198,7 +196,7 @@ gates.
 - Every display block kind belongs to the first minor: no block reaches a
   2.x client downgraded to text.
 - Cron jobs and webhooks take the tools' vocabulary
-  ([tool naming spec](../specs/tool-naming.md) section 6.1): `CronJob`,
+  ([tool naming spec](../specs/tool-naming.md)): `CronJob`,
   `Webhook`, and the `cron.*` and `webhook.*` create and update params
   name their display label `title` (was `name`) and their delivery `mode`
   (was `delivery`); a `CronTarget` or `WebhookTarget` into a root session
@@ -209,7 +207,7 @@ gates.
   titles (were 200), and `<attach title>` (was 200). Writers hold to it;
   longer titles already stored still read.
 - One name per concept in client params
-  ([tool naming spec](../specs/tool-naming.md) section 6.1.2): a param
+  ([tool naming spec](../specs/tool-naming.md)): a param
   naming a session is `session` (was `session_id`; `approval.list`'s
   `root_session_id` too), several are `sessions` (was `session_ids`, in
   `session.unread.set` and `session.pin.set`), and one naming a runtime is
@@ -255,7 +253,7 @@ gates.
 - The hello's unused `features` is gone from `ClientHello` and
   `ServerHello`, and `ServerHello.machine_id` is `machine`.
 - Cron job IDs carry `cron_` and webhook IDs `wh_`
-  ([tool naming spec](../specs/tool-naming.md) sections 6.1 and 6.1.1):
+  ([tool naming spec](../specs/tool-naming.md)):
   `CronJobId` is `cron_` and eight lowercase letters and digits, `WebhookId`
   `wh_` and eight, everywhere a client meets them: `CronJob.id`,
   `Webhook.id`, the `cron` and `webhook` params, `SessionCron.job_id`,
@@ -344,12 +342,12 @@ gates.
   will never report the end of. `AcpBackgroundEnded.dropped` (open:
   `forgotten`, `session_replaced`) records an end cookie decided rather than
   the agent: a forgotten command, or one whose agent session was replaced by
-  a new or forked one. A 1.110.0 daemon does not know the method. Plugin
+  a new or forked one. Plugin
   protocol 1.52.0 carries the new field.
 
 ## 1.110.0
 
-- Web forwards ([forwards spec](../specs/forwards.md) sections 6 and 7.1,
+- Web forwards ([forwards spec](../specs/forwards.md),
   [Forwards](protocol.md#forwards)): the daemon serves an `http` forward's
   app under `/p/<handle>/`, a guest's below its share; `forward_share.create`
   makes a public link to one, which `shares.list` lists in `forwards`; the
@@ -357,9 +355,7 @@ gates.
   and `path`) and the `forwarded` outcome with a `ForwardBlock`.
 - `AttachSource` and `AttachmentOutcome` are open: a kind a newer daemon
   writes reads as unknown, which a client shows as an attachment it cannot
-  show. Clients of 1.109.0 and older, which treat them as closed, cannot
-  read a forward tag; the user accepted this in place of a major bump
-  ([forwards spec](../specs/forwards.md) section 12). Plugin protocol 1.51.0
+  show ([forwards spec](../specs/forwards.md)). Plugin protocol 1.51.0
   carries the change.
 
 ## 1.109.0
@@ -367,21 +363,18 @@ gates.
 - Forwards ([spec](../specs/forwards.md), [Forwards](protocol.md#forwards)):
   `forwards.list`, `forward.create`, `forward.update`, and `forward.delete`,
   the `forwards.changed` notification, and the `forward` permission action.
-  A 1.108.0 daemon does not know the methods.
 
 ## 1.108.0
 
-- Files over HTTP ([folder artifacts spec](../specs/folder-artifacts.md)
-  section 6, [Folders](protocol.md#folders)): `content.urls` gives, for up
+- Files over HTTP ([folder artifacts spec](../specs/folder-artifacts.md), [Folders](protocol.md#folders)): `content.urls` gives, for up
   to 64 artifacts or assets, where the daemon serves each on its `/f/`
-  route (a file's URL, or a folder's base and main file), or `null`. A
-  1.107.0 daemon does not know the method.
+  route (a file's URL, or a folder's base and main file), or `null`.
 
 ## 1.107.0
 
 - The attachment tag's `src` may name a folder, and `AttachSource.path`
   has an optional `main`, the folder's file to show it as
-  ([folder artifacts spec](../specs/folder-artifacts.md) section 7.2).
+  ([folder artifacts spec](../specs/folder-artifacts.md)).
   Plugin protocol 1.50.0 carries it.
 
 ## 1.106.0
@@ -390,11 +383,11 @@ gates.
   [The star card](protocol.md#the-star-card)): `star.status`, whether the
   web page asks for a GitHub star and the account the daemon would star
   as, `star.answer`, the user's answer, and the `star.changed`
-  notification. Neither method exists on a 1.105.0 daemon.
+  notification.
 
 ## 1.105.0
 
-- Attachments ([spec](../specs/attachment-handling.md) sections 5 and 10):
+- Attachments ([spec](../specs/attachment-handling.md)):
   `attachment.delivery`, what a message sent with a draft's selection would
   give its model of each draft file (`ending`, the `label`, and `reason`),
   and `artifact.thumbnail`, a thumbnail of an artifact of a session's tree,
@@ -415,45 +408,41 @@ gates.
 
 ## 1.103.0
 
-- `agents.resolved` ([agent shortcuts spec](../specs/agent-shortcuts.md)
-  section 4): an agent document after every `inherit` and
+- `agents.resolved` ([agent shortcuts spec](../specs/agent-shortcuts.md)): an agent document after every `inherit` and
   `{{default_prompt}}`, with its comments, its chain, where each key came
   from, the inherited prompt's lines, and the model variables it names,
-  resolved. A 1.102.0 daemon does not know the method.
+  resolved.
 
 ## 1.102.0
 
-- Temporary runtimes ([spec](../specs/temporary-runtimes.md) section 7):
+- Temporary runtimes ([spec](../specs/temporary-runtimes.md)):
   `RuntimeListing.per_session`, true for a runtime whose template gives
   each session tree its own process (`scope = "session"`), and
   `RuntimeInstanceInfo.owner`, the root session whose process an instance
   runs on; `runtimes.disconnect` takes an optional `session` that stops only
   that tree's process (refused for a shared runtime and for
-  `runtimes.connect`). Absent from a 1.101.0 daemon.
+  `runtimes.connect`).
 
 ## 1.101.0
 
 - `SessionMeta.needs_you` ([what waits for the user](protocol.md#what-waits-for-the-user)):
   `approval` and `question`, what waits for the user's answer in the
   session or any session below it, announced by `sessions.changed`
-  `upserted` as it changes; live state, empty from a 1.100.0 daemon.
+  `upserted` as it changes; live state.
 
 ## 1.100.0
 
 - `ServerHello.default_permission_mode`: the mode a new session tree starts
-  in when `session.create` names none, from `[approval] default_mode`;
-  absent from a 1.99.0 daemon, which means `auto_approve`.
+  in when `session.create` names none, from `[approval] default_mode`.
 
 ## 1.99.0
 
-- `SpeechStatus.recording` ([voice input spec](../specs/voice-input.md)
-  decision 11): `wav` or `compressed`, how a client records for
-  transcription, from `[speech] recording`; absent from a 1.98.0 daemon,
-  which means `wav`.
+- `SpeechStatus.recording` ([voice input spec](../specs/voice-input.md)): `wav` or `compressed`, how a client records for
+  transcription, from `[speech] recording`.
 
 ## 1.98.0
 
-- Voice input ([voice input spec](../specs/voice-input.md) section 7):
+- Voice input ([voice input spec](../specs/voice-input.md)):
   `speech.transcribe.begin`, `speech.transcribe.chunk`,
   `speech.transcribe.finish`, and `speech.transcribe.cancel`, a recording
   sent in chunks and transcribed by the daemon's `[speech]` backends, with
@@ -468,7 +457,7 @@ gates.
 ## 1.97.0
 
 - Titles for the sessions webhooks and cron jobs start
-  ([webhooks view spec](../specs/webhooks-view.md) section 6):
+  ([webhooks view spec](../specs/webhooks-view.md)):
   `WebhookTemplate.title` and `CronTemplate.title`, plain text given when
   the webhook or job is made, in place of its name in the sessions'
   titles; `title_auto` on both leaves each session untitled for the
@@ -491,8 +480,7 @@ gates.
 
 ## 1.95.0
 
-- Threads for new-session cron jobs ([webhooks spec](../specs/webhooks.md)
-  section 8): `CronTemplate` gains `thread_key`, a time format whose key
+- Threads for new-session cron jobs ([webhooks spec](../specs/webhooks.md)): `CronTemplate` gains `thread_key`, a time format whose key
   routes each fire into one session per key, and `thread_prompt`, sent to
   each session the job creates as a plain user message, again after each
   compaction; `CronJob` gains `threads` (`CronThread { key, session_id,
@@ -508,7 +496,7 @@ gates.
   `thumbnail`, asking again later may give one, because the tool that draws
   it was missing or too slow, or the content went while it was read. When
   false, the content never has one, and a client may remember that by its
-  `sha256` ([Asset thumbnails](../specs/asset-thumbnails.md) section 5).
+  `sha256` ([Asset thumbnails](../specs/asset-thumbnails.md)).
 
 ## 1.93.0
 
@@ -528,8 +516,7 @@ gates.
 - A new state event, `reviewer_turn_recorded { turn }`: a turn of the approval
   reviewer's conversation, with the `user` turn and the verdict as they were
   sent, in the reviewer's own log, a hidden child session filed in the reviewed
-  session's folder ([Sessions that run forever](../specs/forever-sessions.md)
-  section 5.5). No session a client lists or reads holds it, so clients never
+  session's folder ([Sessions that run forever](../specs/forever-sessions.md)). No session a client lists or reads holds it, so clients never
   receive it. Plugin protocol 1.46.0 carries it in the event schema.
 
 ## 1.91.0
@@ -538,7 +525,7 @@ gates.
   prompt_fingerprint, blocks? }`: a checkpoint inside a run composed the run's
   system prompt afresh, and the run's requests carry it from there instead of
   its `run_started` agent's `composed_prompt`
-  ([Sessions that run forever](../specs/forever-sessions.md) section 5.2). The
+  ([Sessions that run forever](../specs/forever-sessions.md)). The
   display view's header holds the latest run's latest one. Plugin protocol
   1.45.0 carries it in event notifications.
 
@@ -547,8 +534,7 @@ gates.
 - `ContextCheckpointCommit` gains an optional `context_fresh`: the checkpoint
   recorded `AGENTS.md` and the memory snapshot again just before itself, and
   a native model's context pins nothing from before its kept range, loaded
-  skills included ([Sessions that run forever](../specs/forever-sessions.md)
-  section 5.2). Plugin protocol 1.44.0 carries it in event notifications.
+  skills included ([Sessions that run forever](../specs/forever-sessions.md)). Plugin protocol 1.44.0 carries it in event notifications.
 
 ## 1.89.0
 
@@ -589,7 +575,7 @@ gates.
 ## 1.85.0
 
 - MCP servers connect on demand
-  ([Session tool groups](../specs/session-tool-groups.md) section 10):
+  ([Session tool groups](../specs/session-tool-groups.md)):
   `McpServerState` gains `stopped`, a server no session wants, listed with
   the tools of its last connection.
 
@@ -598,12 +584,12 @@ gates.
 - `runtimes.groups` (`RuntimeGroupsParams`, `RuntimeGroupsResult`,
   `RuntimeToolGroup`, `RuntimeSkill`): what a runtime capability brings at a
   workspace, live or as of the last time it ran
-  ([Session tool groups](../specs/session-tool-groups.md) section 4.4).
+  ([Session tool groups](../specs/session-tool-groups.md)).
 
 ## 1.83.0
 
 - Tools sent up front that leave mid-round are announced
-  ([Session tool groups](../specs/session-tool-groups.md) section 8.2): the
+  ([Session tool groups](../specs/session-tool-groups.md)): the
   `tools_availability_announced` event (`unavailable` and `available_again`,
   lists of `UnavailableToolGroup { name, source, machine?, available_on,
   tools }`), and `RoundToolDefinition` gains `group` (`RoundToolGroup`) and
@@ -631,8 +617,7 @@ gates.
   own, `web`.
 ## 1.81.0
 
-- Plugin settings ([Plugin web pages and settings](../specs/plugin-web-ui.md)
-  section 5): `plugins.settings.get` and `plugins.settings.set`; `PluginInfo`
+- Plugin settings ([Plugin web pages and settings](../specs/plugin-web-ui.md)): `plugins.settings.get` and `plugins.settings.set`; `PluginInfo`
   gains `has_settings` and `settings_missing`; the elicitation text input
   gains `secret`.
 
@@ -658,7 +643,7 @@ gates.
 ## 1.78.0
 
 - Compaction before the prompt cache expires
-  ([Cache-aware idle sessions](../specs/cache-aware-idle.md) section 4):
+  ([Cache-aware idle sessions](../specs/cache-aware-idle.md)):
   `model_usage_recorded` gains an optional `cache_ttl` (`CacheTtlStamp`:
   `ttl_secs`, `0` never expiring, and an open `CacheTtlSource`, `set`,
   `declared`, or `assumed`); `ContextCheckpointCommit` gains an optional
@@ -690,7 +675,7 @@ gates.
 ## 1.75.0
 
 - The agents panel
-  ([Onboarding with ACP agents](../specs/acp-onboarding.md) section 7):
+  ([Onboarding with ACP agents](../specs/acp-onboarding.md)):
   `agents.documents` lists every agent document as an
   `AgentDocumentInfo` (open `AgentDocumentKind` and
   `AgentDocumentOrigin`); `agents.customize`, `agents.set_enabled`,
@@ -701,8 +686,7 @@ gates.
 ## 1.74.0
 
 - Onboarding with ACP agents
-  ([Onboarding with ACP agents](../specs/acp-onboarding.md) sections 2, 5,
-  and 9): `OnboardingStatus` gains `paths` (`OnboardingPaths`: the models
+  ([Onboarding with ACP agents](../specs/acp-onboarding.md)): `OnboardingStatus` gains `paths` (`OnboardingPaths`: the models
   path's `complete` and `missing`, the ACP path's `complete` and every
   declaration as an `OnboardingAcpAgent`), `acp_presets` (`AcpPreset`),
   `mcp_presets` (`McpPreset`, its place an open `McpPresetPlace`),
@@ -725,12 +709,12 @@ gates.
   carries the event.
 - The `show_asset` tool and `asset_write`'s `show` and `caption` are gone:
   agents show assets with `<attach asset="…"/>`. The `asset` display block
-  and the `figure` hint stay, for calls older builds recorded.
+  and the `figure` hint stay, for calls already recorded.
 
 ## 1.72.0
 
 - Why agents cannot run
-  ([Onboarding with ACP agents](../specs/acp-onboarding.md) section 8):
+  ([Onboarding with ACP agents](../specs/acp-onboarding.md)):
   `AgentDescriptor` gains `unavailable`, an `AgentUnavailable` (`reason`, an
   open `AgentUnavailableReason`; `target`; `entries`, each an
   `AgentModelEntryStatus` with an open `AgentModelProblem`). The agent
@@ -741,7 +725,7 @@ gates.
 
 ## 1.71.0
 
-- Assets across stores ([Assets](../specs/assets.md) section 8.3):
+- Assets across stores ([Assets](../specs/assets.md)):
   `assets.search { project?, scope? }` returns the assets of many stores,
   newest first, with `sessions`, an `AssetSession` (`session`, `title?`,
   `project?`) for each session tree whose own assets it lists. `project` is
@@ -751,8 +735,7 @@ gates.
 ## 1.70.0
 
 - Where an ACP agent runs
-  ([ACP agents across several machines](../specs/acp-several-runtimes.md)
-  section 3): `RunSelection` gains `acp_runtime`, the runtime the user
+  ([ACP agents across several machines](../specs/acp-several-runtimes.md)): `RunSelection` gains `acp_runtime`, the runtime the user
   chose to run the selected ACP agent on, and `CronTemplate` the same for a
   job's runs. A session or a selection naming one that it does not attach
   attaches it at the runtime's home before the agent starts.
@@ -778,7 +761,7 @@ gates.
 ## 1.68.0
 
 - ACP agents' own permission options on approvals
-  ([ACP agent permissions](../specs/acp-permissions.md) section 4):
+  ([ACP agent permissions](../specs/acp-permissions.md)):
   `ApprovalRequest` gains `agent_options`, the options an ACP agent's
   harness offered with its permission request (`option_id`, `name`, and
   `kind`: `allow_once`, `allow_always`, `reject_once`, or `reject_always`,
@@ -800,7 +783,7 @@ gates.
   `asset.delete` over a `store` (`session`, `project`, or `shared`), and the
   `assets.changed` notification.
 - The `asset` display block, a figure of an asset, and the `figure`
-  presentation hint. Older clients receive the block as text.
+  presentation hint.
 - `ServerHello` gains `page_url`, the daemon's `[server] page_url`.
 - `project.delete` returns `deleted_assets`.
 - The plugin protocol (1.35.0) and the runtime protocol (1.15.0) share the
@@ -820,7 +803,7 @@ gates.
 ## 1.64.0
 
 - Less repeated history on the wire
-  ([session storage v3](../specs/session-storage-v3.md) section 3.4; see
+  ([session storage v3](../specs/session-storage-v3.md); see
   [Newest first](events.md#newest-first)):
   - `events.page` takes an optional `header`: `full` (the default), as
     before; `delta`, for a client that holds the header of what starts at
@@ -840,8 +823,7 @@ gates.
 
 ## 1.63.0
 
-- History format 2 ([session storage v3](../specs/session-storage-v3.md)
-  section 4.2; see [History formats](events.md#history-formats)): the
+- History format 2 ([session storage v3](../specs/session-storage-v3.md); see [History formats](events.md#history-formats)): the
   daemon keeps large tool output, ACP option and command lists, and a
   run's model settings chains in the tree's `blobs/` folder, and reads them
   back, so events on the wire stay whole. A converted older log holds a
@@ -849,15 +831,11 @@ gates.
   clients of this version show no row for it, and the display view leaves
   it out. `session_created`'s
   `history_format` names the log's format, 2 for a log this build wrote or
-  converted, and a client reads a `session_created` of any format. A client
-  before 1.63.0 refuses any format but 1, so it receives
-  `history_format: 1`, which is what its whole values are. Plugins, whose
-  events carried no such check, receive the log's format.
+  converted, and a client reads a `session_created` of any format.
 
 ## 1.62.0
 
-- The frozen context ([frozen context](../specs/frozen-context.md) section
-  6; see [Prompt blocks](events.md#prompt-blocks)):
+- The frozen context ([frozen context](../specs/frozen-context.md); see [Prompt blocks](events.md#prompt-blocks)):
   - The audit event `context_refreshed { reason, changed }`: a run composed
     the system prompt, the `AGENTS.md` turn, and the memory turn again
     between compactions, and started a new tool round. `reason` is an open
@@ -874,8 +852,7 @@ gates.
 
 ## 1.61.0
 
-- Stale reasoning ([frozen context](../specs/frozen-context.md) sections
-  4, 5, and 7.1; see [Stale reasoning](events.md#stale-reasoning)):
+- Stale reasoning ([frozen context](../specs/frozen-context.md); see [Stale reasoning](events.md#stale-reasoning)):
   - `model_turn_committed` has an optional `prefix_fingerprint`: the
     SHA-256 of what the request sent before the turn, on a model that binds
     its reasoning to its prefix.
@@ -890,8 +867,7 @@ gates.
 ## 1.60.0
 
 - An ACP agent's live state is no longer stored
-  ([store locks and durability](../specs/store-locks-and-durability.md)
-  section 4.3; see [Live-only stream
+  ([store locks and durability](../specs/store-locks-and-durability.md); see [Live-only stream
   output](events.md#live-only-stream-output)):
   - The live-only event `acp_live_update` carries a running call's newest
     `tool_presentation`, the agent's `context` use, or both, each the
@@ -911,7 +887,7 @@ gates.
 ## 1.59.0
 
 - Newest-first session history
-  ([session storage v3](../specs/session-storage-v3.md) section 3; see
+  ([session storage v3](../specs/session-storage-v3.md); see
   [Newest first](events.md#newest-first)):
   - `events.subscribe` takes an optional `view`, `full` (the default) or
     `display`, which leaves out bookkeeping, superseded settings, and tool
@@ -941,25 +917,24 @@ gates.
 ## 1.57.0
 
 - `session.list` takes `active_since` and `before` and answers `older`
-  ([session storage v3](../specs/session-storage-v3.md) section 4.3): with
+  ([session storage v3](../specs/session-storage-v3.md)): with
   `active_since`, the root sessions last active since then and every unread
   or busy one whatever its age; with `before`, the cursor a previous answer
   returned as `older`, the sessions last active before it, back to the start
   of the newest month that holds any. `older` is absent once nothing is
-  older. Without either, every root session, as before.
+  older. Without either, every root session.
 
 ## 1.56.0
 
 - Official agents and model tiers
-  ([machines on demand](../specs/machines-on-demand.md) section 2):
+  ([machines on demand](../specs/machines-on-demand.md)):
   - `agents.update` refreshes the official agents now, as `skills.update`
     does the skills: `enabled`, `agents` (each `id` and `version`),
     `updated`, `removed`, and an optional `error`.
   - An `AgentDescriptor` has `official` (default `false`) and an optional
     `official_version`; `unset_models` may name `utility_model`.
   - `ModelCatalogView` has an optional `default_agent`, `[agents] default`:
-    the agent a client preselects for a new session (an older daemon sends
-    none, and its default is `primary`).
+    the agent a client preselects for a new session.
   - Onboarding: `OnboardingStatus` and `OnboardingRunParams` have an
     optional `utility_model`; `missing` may hold `default_agent`, and no
     longer holds `small_model`, which is optional. There is no starter kit:
@@ -967,7 +942,7 @@ gates.
     `onboarding.run` ignores `install_kit` and `source` and writes no files,
     fetching the official agents first when the default agent is missing.
 - Files the model only names
-  ([machines on demand](../specs/machines-on-demand.md) section 6.4):
+  ([machines on demand](../specs/machines-on-demand.md)):
   `artifact.upload.begin` takes an optional `kind`, `media` (the default)
   or `file`. A `file` upload is any file, up to the same 25 MiB, stored as
   `application/octet-stream`; it reaches the model as its label, `[file
@@ -989,13 +964,12 @@ gates.
 
 ## 1.54.0
 
-- Two audit events ([stable prompt prefix](../specs/stable-prefix.md)
-  section 6): `prompt_blocks_recorded` (`blocks`, each a `key`, `start`, and
+- Two audit events ([stable prompt prefix](../specs/stable-prefix.md)): `prompt_blocks_recorded` (`blocks`, each a `key`, `start`, and
   `len` in bytes of the run's `composed_prompt`, and `composed_live`) before
   a run's first request, and `prompt_blocks_announced` (`blocks`, each a `key`
   and an optional `text`), the instructions that changed since the system
   prompt carried them, rendered in place as a user turn
-  (`model_text::prompt_blocks_announcement`). Plugin protocol 1.30.0
+  Plugin protocol 1.30.0
   carries them in events the same way.
 
 ## 1.53.0
@@ -1003,8 +977,7 @@ gates.
 - A `tool_round_started` tool has an optional `source` (`label`, `tool`): the
   attachment, or the label its provider composes under, and the tool's own
   name, for a runtime's tool. A round's tools keep their published names
-  until it ends ([stable prompt prefix](../specs/stable-prefix.md) section
-  5). Plugin protocol 1.29.0 carries it in events the same way.
+  until it ends ([stable prompt prefix](../specs/stable-prefix.md)). Plugin protocol 1.29.0 carries it in events the same way.
 
 ## 1.52.0
 
@@ -1033,7 +1006,7 @@ gates.
   `exit_code`, `signal`): a command of an ACP agent's that ran in the
   background ended. Clients show it as a background call's report, so a
   wake the end causes no longer arrives unexplained
-  ([ACP v2](../specs/acp-v2.md) section 9).
+  ([ACP v2](../specs/acp-v2.md)).
 
 ## 1.49.0
 
@@ -1057,7 +1030,7 @@ gates.
 - `model_tools_published` has an optional `deferred_tool_names`: the tools
   of `tool_names` the request sent deferred and not yet loaded, which
   clients show as searchable apart from the provided ones
-  ([deferred tools in cookie](../specs/deferred-tools-cookie.md) section 12).
+  ([deferred tools in cookie](../specs/deferred-tools-cookie.md)).
   Each must also be in `tool_names`. Plugin protocol 1.26.0 carries it in
   events the same way.
 
@@ -1066,7 +1039,7 @@ gates.
 - MCP server definitions (`mcp.server.*`) take `always_load`,
   `always_load_tools` (patterns over the server's own tool names, none
   empty), and `instructions` (absent reads as `true`), for
-  [deferred tools](../specs/deferred-tools-cookie.md) section 10: tools sent
+  [deferred tools](../specs/deferred-tools-cookie.md): tools sent
   up front, and whether the server's `initialize` instructions are its
   summary. A `server_tools` entry has `always_load: true` for a tool sent up
   front. Runtime protocol 1.11.0 carries the instructions and the flag in
@@ -1080,16 +1053,14 @@ gates.
 - `ConfigStatus` has an optional `deferred_tools`, a list of
   `DeferredToolsMark` (`provider_id`, `model_id`, `reason`, `age_seconds`):
   the models the daemon sends every tool up front after they refused
-  deferred tools ([deferred tools in cookie](../specs/deferred-tools-cookie.md)
-  section 9).
+  deferred tools ([deferred tools in cookie](../specs/deferred-tools-cookie.md)).
 
 ## 1.45.0
 
 - A summary checkpoint's `folded_tools` (`context_checkpoint_committed`,
   `internal_summary` only, left out when empty): the deferred tools loaded
   before it, and the previous checkpoint's. The next tool round declares
-  them up front ([deferred tools in cookie](../specs/deferred-tools-cookie.md)
-  section 8.3). Plugin protocol 1.24.0 carries it in events the same way.
+  them up front ([deferred tools in cookie](../specs/deferred-tools-cookie.md)). Plugin protocol 1.24.0 carries it in events the same way.
 
 ## 1.44.0
 
@@ -1112,7 +1083,7 @@ gates.
 - `runtimes.agents.*` take `runtime_id` `global` for the top-level
   `[acp.agents]` table: ACP agents every runtime offers, which a runtime's
   own declaration of the same key replaces there. A `global` declaration is
-  `available` while some runtime runs it. Older daemons refuse `global`.
+  `available` while some runtime runs it.
 
 ## 1.42.0
 
@@ -1133,7 +1104,7 @@ gates.
 ## 1.40.0
 
 - A background call may be an ACP agent's own command still running after
-  its call ended ([ACP v2 spec](../specs/acp-v2.md) section 9), such as
+  its call ended ([ACP v2 spec](../specs/acp-v2.md)), such as
   Claude Code's backgrounded commands: `agent_task: true`, its terminal as
   `job`. `session.background.stop` refuses it; it leaves the list when the
   command's terminal exits. An idle `daemon.restart` waits for it, and it
@@ -1141,32 +1112,24 @@ gates.
 
 ## 1.39.0
 
-- The ACP agent's own subagents ([ACP v2 spec](../specs/acp-v2.md) section
-  8) are child sessions of its session: `delegated` in origin, listed by
+- The ACP agent's own subagents ([ACP v2 spec](../specs/acp-v2.md)) are child sessions of its session: `delegated` in origin, listed by
   `session.children` and `session.tree`, whose log starts with
   `acp_session_started` `how: subagent`. Their runs are the subagent's own
   work, started by an `acp_agent` message ("Started with a task", the task
-  as its body); they report nothing to the parent and take no prompts. An
-  older client reads `how: subagent` as `new`. Plugin protocol 1.21.0
+  as its body); they report nothing to the parent and take no prompts. Plugin protocol 1.21.0
   carries it in events the same way.
 
 ## 1.38.0
 
-- Work an ACP agent starts on its own ([ACP v2 spec](../specs/acp-v2.md)
-  sections 6 and 7), such as Claude Code's follow-up after a background
+- Work an ACP agent starts on its own ([ACP v2 spec](../specs/acp-v2.md)), such as Claude Code's follow-up after a background
   command, is a run started by a producer message of the new owner
   `acp_agent { agent }` (description "Woke on its own"). Plugin protocol
-  1.20.0 carries the owner in events the same way. *Correction (3.0.0):*
-  this said an older client reads such an event as an unknown payload. It
-  does not: `ProducerOwner` was closed, and a known event whose body a reader
-  cannot read is an error, so a client before 1.38.0 failed on it. The
-  change needed a major; 3.0.0 made `ProducerOwner` open.
+  1.20.0 carries the owner in events the same way.
 
 ## 1.37.0
 
 - Clients change a runtime's `[runtimes.<id>]` table ([runtime management
-  spec](../specs/runtime-management.md) phase 2), all additions an older
-  peer ignores (see [Runtime tables](protocol.md#runtime-tables)):
+  spec](../specs/runtime-management.md)) (see [Runtime tables](protocol.md#runtime-tables)):
   - `mcp.server.add`, `edit`, `remove`, and `set_enabled` take an optional
     `runtime_id`; without it, or with `global`, they act on the top-level
     `[mcp]` servers as before.
@@ -1180,17 +1143,16 @@ gates.
 ## 1.36.0
 
 - `McpServerInfo.server_tools` ([runtime management
-  spec](../specs/runtime-management.md) phase 1): every tool the server
+  spec](../specs/runtime-management.md)): every tool the server
   lists, by its own name and in its order, as `McpServerTool { name,
-  filtered }`; absent while it has listed nothing. An older peer ignores it.
+  filtered }`; absent while it has listed nothing.
   Runtime protocol 1.9.0 adds the same list to `McpServerReport`.
 
 ## 1.35.0
 
 - An `idle` `daemon.restart` waits for background calls too: a call still
   running in the background, or one whose result is not yet committed,
-  holds the restart, since the shutdown ends it without a report. Both
-  additions an older peer ignores:
+  holds the restart, since the shutdown ends it without a report:
   - `DaemonRestartResult.background_calls` and
     `DaemonRestartingNotification.background_calls`: the pending background
     calls, omitted when zero.
@@ -1200,8 +1162,7 @@ gates.
 
 - Held sessions ([held sessions spec](../specs/held-sessions.md)): a session
   whose run the user stopped, or whose runs failed past `[model_retry]
-  standard_retries`, is held until it is resumed. All additions an older
-  peer ignores:
+  standard_retries`, is held until it is resumed:
   - `automatic_runs_held { reason }` and `automatic_runs_resumed {}`, new
     runless state events. `reason` (`HeldReason`) is open: `stopped`, or
     `failing` with `failures` and an optional `error`.
@@ -1223,9 +1184,7 @@ gates.
   the provider refused a replayed reasoning block bound to a conversation
   prefix that changed since, and the reasoning of every turn committed at or
   before `through_seq` is no longer replayed. A `diagnostic` of kind
-  `native_replay_cut` beside it says so in the transcript. A reader that does
-  not know the event opens the log render-only, as for any unknown state
-  event. Plugin protocol 1.18.0: plugins receive the event.
+  `native_replay_cut` beside it says so in the transcript. Plugin protocol 1.18.0: plugins receive the event.
 
 ## 1.32.0
 
@@ -1233,20 +1192,17 @@ gates.
   several agents can run one declaration, each with its own permissions,
   mode, and body. `AgentRuntime.agent` then differs from the agent's ID:
   it names the declaration, and clients show it beside the runtime
-  (`claude on local`). No wire change.
+  (`claude on local`).
 
 ## 1.31.0
 
 - `session.recall_input` takes back any client's pending or queued input, not
   only the caller's: the recall is recorded under the caller's origin and the
-  content goes back to the caller. `not_owner` is no longer answered; clients
-  offer recalling another client's input only to a daemon of 1.31.0 or later.
-  No wire change.
+  content goes back to the caller. `not_owner` is no longer answered.
 
 ## 1.30.0
 
-- Push notifications ([push notifications spec](../specs/push-notifications.md)),
-  all additions an older peer ignores:
+- Push notifications ([push notifications spec](../specs/push-notifications.md)):
   - `notifications.get`, `notifications.subscribe`,
     `notifications.unsubscribe`, and `notifications.test`: the daemon's
     VAPID public key and the browsers it pushes to (`PushSubscription`:
@@ -1262,12 +1218,11 @@ gates.
 
 ## 1.29.0
 
-- Native compaction beside the summary ([native compaction spec](../specs/native-compaction.md)),
-  all additions an older peer ignores:
+- Native compaction beside the summary ([native compaction spec](../specs/native-compaction.md)):
   - The `internal_summary` checkpoint of `context_checkpoint_committed` has
     an optional `native` (`CheckpointNativeWindow`: `window`,
     `source_through_seq`), the provider window compacted from the same
-    events. An older reader uses the summary. Plugin protocol 1.17.0
+    events. Plugin protocol 1.17.0
     carries it too.
   - The `native_window` checkpoint is no longer written; earlier logs keep
     reading.
@@ -1280,24 +1235,20 @@ gates.
 
 ## 1.28.0
 
-- The approval reviewer ([approval reviewer spec](../specs/approval-reviewer.md)
-  sections 7, 10, and 11), all additions an older peer ignores:
+- The approval reviewer ([approval reviewer spec](../specs/approval-reviewer.md)):
   - `ApprovalInternalDecision` has an optional `rationale`, the reviewer's
     one-sentence reason for its verdict, at most 300 characters.
   - `ApprovalReasonCode` has the value `internal_agent_failed`: the reviewer
     failed (an error, a timeout, an unparseable reply, or no model), so the
     evaluated step escalates and no permission mode approves it for the
-    user. An older reader reads it as `system_error`; a reader before
-    1.28.0 also checked an evaluated step's decision with that fallback and
-    refuses the step as contradictory, which 1.28.0 readers no longer do.
+    user.
     The `escalated` step that follows keeps the reason `escalated`.
   - The `escalated` approval step has an optional `expires_at`, when the
-    user's window to answer ends: it now starts at the escalation, so the
-    request a 1.28.0 daemon writes carries no `expires_at` of its own, and
-    the approval's record (`approval.list`) carries the step's.
+    user's window to answer ends, which starts at the escalation; the
+    approval's record (`approval.list`) carries the step's.
   - New event `permission_mode_set` (`mode`), which a root session records
     outside its runs when its tree's permission mode changes. Plugin
-    protocol 1.16.0 carries these too; an older reader skips the event.
+    protocol 1.16.0 carries these too.
 
 ## 1.27.0
 
@@ -1309,8 +1260,8 @@ gates.
 
 ## 1.26.0
 
-- ACP agents ([ACP agents spec](../specs/acp-agents.md) section 15, input
-  and pickers), all optional members an older peer ignores:
+- ACP agents ([ACP agents spec](../specs/acp-agents.md), input
+  and pickers):
   - `AgentRuntime` (an entry of `AgentDescriptor.runtimes`, and `runtime`)
     has `options`, the config options a new ACP session of the agent starts
     with on that runtime as the daemon last saw them, with the agent
@@ -1325,23 +1276,21 @@ gates.
 
 ## 1.25.0
 
-- Questions an agent asks the user ([ACP agents spec](../specs/acp-agents.md)
-  section 15, elicitation; [Questions](protocol.md#questions)):
+- Questions an agent asks the user ([ACP agents spec](../specs/acp-agents.md), elicitation; [Questions](protocol.md#questions)):
   - New events `elicitation_requested` (`elicitation_id`, `agent`, optional
     `tool_call_id`, `message`, and a `form` of typed `fields` or a `url`)
     and `elicitation_resolved` (`action` `accept`/`decline`/`cancel`, an
     accepted form's `content`, `answered_by`, and the daemon's `reason`).
-    Plugin protocol 1.13.0 carries them too; an older reader skips them.
+    Plugin protocol 1.13.0 carries them too.
   - New method `elicitation.respond` (`session_id`, `elicitation_id`,
     `action`, and `content` for an accepted form), with the new errors
     `elicitation_not_pending` and `elicitation_answer_invalid`.
 
 ## 1.24.0
 
-- ACP agents ([ACP agents spec](../specs/acp-agents.md) section 15,
+- ACP agents ([ACP agents spec](../specs/acp-agents.md),
   session lifecycle): `acp_session_started` has the `how` value `forked`
-  (the agent's `session/fork` of a session a fork or a revert left behind;
-  an older client reads it as `new`) and the optional `forked_from`, the
+  (the agent's `session/fork` of a session a fork or a revert left behind) and the optional `forked_from`, the
   agent's session it was forked from. `acp_session_updated` has the
   optional `detached` (`acp_session_id`, `reason` `forked` or `reverted`,
   and the optional `message_id` of the agent's last message the session
@@ -1350,25 +1299,22 @@ gates.
   also has the optional `fork` (the agent offers `session/fork`) and
   `fork_point` (its fork takes a fork point), and `acp_session_updated` the
   optional `fork_point`, found once the daemon has asked the agent. Plugin
-  protocol 1.12.0 carries them; an older reader ignores them.
+  protocol 1.12.0 carries them.
 - New error `acp_agent_unsupported` (`reason`): `session.revert` or
   `session.fork` would cut into the conversation of an ACP agent that
   cannot fork it there.
 
 ## 1.23.0
 
-- ACP agents ([ACP agents spec](../specs/acp-agents.md) section 15,
+- ACP agents ([ACP agents spec](../specs/acp-agents.md),
   display round): `acp_session_updated` has the optional `context`
   (`used`, optional `size`), the agent's context use from its latest
-  `usage_update`, which clients show as the session's context; an older
-  client shows no context for an ACP session, as before.
+  `usage_update`, which clients show as the session's context.
 - `AcpConfigOption` has the optional `kind` (`select`, left out, or
   `boolean`). A boolean option's `current_value` is `true` or `false`, and
-  its `values` are `true` (On) and `false` (Off), so an older client shows
-  it as a two-value select that still sets it; `session.agent_option.set`
+  its `values` are `true` (On) and `false` (Off); `session.agent_option.set`
   takes `"true"` or `"false"` for it.
-- Plugin protocol 1.11.0 carries both in the events plugins receive; an
-  older plugin ignores them.
+- Plugin protocol 1.11.0 carries both in the events plugins receive.
 
 ## 1.22.0
 
@@ -1381,36 +1327,34 @@ gates.
     `onboarding_incomplete` and writes nothing). A kit that cannot be
     fetched or used is the new error `onboarding_kit_unavailable`.
   - New notification `onboarding.changed`, the new `onboarding.get` answer,
-    to every connection. An older client ignores it.
+    to every connection.
 - `AgentDescriptor` has the optional `unset_models`: the configuration
   fields (`default_model`, `small_model`) its `models` entries name that are
-  not set. An older client does not show them.
+  not set.
 - The frozen `${parent_model}` fallback of an internal agent definition in
   `run_started` has the optional `variant` that replaces the parent model's
-  variant. Plugin protocol 1.10.0 carries it too; an older reader runs the
-  parent's own variant.
-- Official skills: the skill source `official` (an older client reads it as
-  `user`; runtime protocol 1.8.0 carries it too), the optional `version` of
+  variant. Plugin protocol 1.10.0 carries it too.
+- Official skills: the skill source `official` (runtime protocol 1.8.0 carries it
+  too), the optional `version` of
   an official skill's `SkillDescriptor`, `skills.list` without a
   `session_id` for the daemon's own skills, and the new method
   `skills.update`, which refreshes the official skills now.
 
 ## 1.21.0
 
-- ACP agents ([ACP agents spec](../specs/acp-agents.md) section 15,
+- ACP agents ([ACP agents spec](../specs/acp-agents.md),
   naming) are named by the key of their runtimes' declarations (`claude`), not `<runtime>-<agent>`, and every runtime that declares an
   ID offers the one agent: `AgentDescriptor` has `runtimes`, every runtime
   that offers it (`runtime_id`, `agent`, `available`); `runtime` stays for
-  an agent exactly one runtime offers, so a client older than 1.21.0 lists
-  one several runtimes offer as a daemon agent. A session runs the agent on
+  an agent exactly one runtime offers. A session runs the agent on
   the one runtime it attaches that offers it; with none or two, creating the
   session, starting a run, or delegating is refused, and so is attaching a
   second runtime that offers a session's ACP agent.
 
 ## 1.20.0
 
-- ACP agents ([ACP agents spec](../specs/acp-agents.md) section 15,
-  2026-10-23 addendum), all optional members an older client ignores:
+- ACP agents ([ACP agents spec](../specs/acp-agents.md)), all optional
+  members:
   - `acp_session_started` has `steering`: the agent takes messages into its
     running turn (its steering extension). Clients label the Steer button
     as queueing for a session whose agent does not.
@@ -1426,20 +1370,16 @@ gates.
 
 ## 1.19.0
 
-- Clients restart the daemon ([engine configuration spec](../specs/engine-configuration.md)
-  section 11):
+- Clients restart the daemon ([engine configuration spec](../specs/engine-configuration.md)):
   - New method `daemon.restart` (`when`: `idle`, the default, or `now`),
     answering `scheduled` and `active_runs`, and the notification
     `daemon.restarting` (`when`, `active_runs`, optional `reason`).
   - New errors `restart_unsupported`, for a daemon that cannot relaunch
     itself, and `daemon_restarting`, for a run asked for while an `idle`
     restart waits.
-  - The cron skip reason `daemon_restarting`; an older client shows it as
-    an unknown skip.
+  - The cron skip reason `daemon_restarting`.
   - A restarting daemon closes client connections with WebSocket close code
-    1012 and the reason `restarting`. Behaviour, with no message change: a
-    daemon that shuts down now sends the replies and notifications it has
-    queued and a close frame before it closes a connection.
+    1012 and the reason `restarting`.
 
 ## 1.18.0
 
@@ -1448,7 +1388,7 @@ gates.
   configuration names that does not exist yet, such as a delegation target
   no agent has (an ACP agent whose runtime has not reported it, or a typo).
   The configuration applies anyway; a diagnostic clears once the agent
-  appears. An older client does not show them.
+  appears.
 
 ## 1.17.0
 
@@ -1457,18 +1397,16 @@ gates.
   turns over the Agent Client Protocol.
   - `AgentDescriptor` has the optional `runtime` (`runtime_id`, `agent`,
     `available`) for an agent a runtime hosts, listed as
-    `<runtime>-<agent>` with the synthetic model `acp/<agent ID>`. An older
-    client lists it as any agent.
+    `<runtime>-<agent>` with the synthetic model `acp/<agent ID>`.
   - New events `acp_session_started` (the agent's ACP session: agent,
     runtime, ACP session ID, cwd, protocol version, agent info, and whether
     it was new, resumed, or loaded) and `acp_session_updated` (the agent's
     `commands`, `options`, and `plan`). The plugin protocol, 1.8.0, carries
-    them too; an older reader skips them.
+    them too.
   - The display block `plan` (`entries` of `content`, `status`, and an
-    optional `priority`), which an older client receives as text; it is also
-    part of runtime protocol 1.7.0 and plugin protocol 1.8.0.
+    optional `priority`), also part of runtime protocol 1.7.0 and plugin protocol 1.8.0.
   - The tool source `acp` (`agent`, `runtime_id`) of the calls an ACP agent
-    reports. An older reader shows it as an unknown source.
+    reports.
   - New method `session.agent_option.set` (`session_id`, `option_id`,
     `value`), answering the session's agent `options`.
 - Runtime protocol 1.7.0 adds the agents' declarations, relay, and MCP
@@ -1479,24 +1417,15 @@ gates.
 - MCP tool filters ([MCP tool filters spec](../specs/mcp-tool-filters.md)):
   - `McpServerDefinition` (in `mcp.server.list`, `mcp.server.add`,
     `mcp.server.edit`, and their results) has the optional `include_tools`
-    and `exclude_tools`, pattern lists over the server's own tool names. An
-    older client that edits a server sends a definition without them, which
-    clears them, as it would any member it does not know of a command.
+    and `exclude_tools`, pattern lists over the server's own tool names.
   - `McpServerInfo` has the optional `filtered_tools`: how many of the tools
     the server lists its filters left out, absent when none were. Runtime
     protocol 1.6.0 adds the same member to an MCP server report, so a
-    runtime's servers say it too. The plugin protocol and history format 1
-    are unchanged.
-- Behaviour, with no message or field change: an MCP tool is offered only
-  when the run's merged rules do not deny `mcp` for its published name on its
-  runtime, where any `mcp` `allow` or `ask` rule used to offer every MCP
-  tool. Agents with narrow `mcp` rules see fewer tools, and a session
-  override changes the list at the next model request. Other actions stay
-  offered by action.
+    runtime's servers say it too.
 
 ## 1.15.0
 
-- Cron jobs ([cron spec](../specs/cron.md), phase 1): the daemon keeps
+- Cron jobs ([cron spec](../specs/cron.md)): the daemon keeps
   scheduled prompts in `crons.json` and fires them into a session or into a
   new session per fire.
   - New methods `crons.list`, `crons.create`, `crons.update`,
@@ -1504,39 +1433,22 @@ gates.
     new errors `cron_not_found`, `cron_invalid`, and `cron_store_failed`.
   - `SessionMeta.cron` (`{ job_id, fired_at }`), also the optional `cron`
     member of `session_created`, names the job whose fire created a run
-    session. A reader that does not know it shows an ordinary session.
+    session.
   - `WaitingOn::ScheduledJob` (`scheduled_job`): an enabled job with a next
-    fire targets the session. A 1.14 client reads it as an unknown producer
-    (`Unknown`), still something the session waits on.
+    fire targets the session.
   - A fire's prompt is a producer message whose `producer_owner` is
-    `external` with `source` `cron:<job id>` and `name` `scheduled`: the
-    closed `ProducerOwner` keeps its shape, and the source kind `cron` is
-    the daemon's own, which no plugin or runtime connection has.
-  - The built-in permission action `cron` joins `PermissionAction::BUILT_IN`,
-    so the effective permissions list it.
-  - Plugin protocol 1.7.0 too, since plugins receive events and
-    `SessionMeta`. History format 1 and the runtime protocol are unchanged.
-- Behaviour, with no message or field change and no version bump
-  (2026-10-23, [permission consolidation](../specs/permission-consolidation.md)):
-  a session's permission overlay merges with the agent's frozen rules into one
-  list. An overlay rule replaces the agent rule with the same action, runtime
-  selector, and pattern, and the most specific matching rule decides a call,
-  so a broad overlay rule no longer beats a narrower agent rule. An overlay
-  `deny` that replaces every allowing rule now hides the action's tools.
-  `session.permission.get` (and the results of `session.permission.set`,
-  `session.permission.clear`, and `session.permission.preview`) keeps listing the agent's
-  patterns under an overlay `*` rule, each with its source, where it used to
-  drop them. Recorded approvals and decisions replay as they were written.
+    `external` with `source` `cron:<job id>` and `name` `scheduled`.
+  - The built-in permission action `cron`.
+  - Plugin protocol 1.7.0 too.
 
 ## 1.14.0
 
-- Memory that stays worth keeping ([memory spec section 16.9](../specs/memory.md#169-addendum-2026-10-22-memory-that-stays-worth-keeping)):
+- Memory that stays worth keeping ([memory spec](../specs/memory.md#169-addendum-2026-10-22-memory-that-stays-worth-keeping)):
   - A new audit event, `memory_changed { change, url }`, records each
     write, edit, or delete a model's memory tool makes; `change` is the open
     enum `MemoryChangeKind` (`saved`, `edited`, `deleted`; an unknown value
     reads as a change). A transcript shows it as one line, such as `Saved
-    project://cookie-agent/release`. Plugin protocol 1.6.0 too, since
-    plugins receive events.
+    project://cookie-agent/release`. Plugin protocol 1.6.0 too.
   - `memory_loaded` records when the snapshot was taken (`taken_at`), and
     each memory it shows, whole or as an index line, carries the optional
     `modified`, `size`, and `max_size` (`MemoryDocumentStatus`, flattened
@@ -1549,9 +1461,6 @@ gates.
     carries `created`, `modified`, `size`, and `max_size`. `memory.write`
     and `memory.delete` keep their revisions. A `memory.write` that would
     leave a memory over its limit is `memory_refused`.
-- A 1.13 client ignores the new members and skips `memory_changed`, which
-  is marked skippable; a 1.14 client reading a 1.13 daemon sees no stamps
-  or limits. History format 1 is unchanged.
 
 ## 1.13.0
 
@@ -1568,21 +1477,17 @@ gates.
   runtime-scoped server; for a waiting workspace-scoped one it fails. A
   runtime-scoped server's failure names no `workspace` and reaches the
   sessions attached to any instance of its runtime.
-- A 1.12 client ignores `scope` and shows a runtime-scoped server as one its
-  runtime hosts without a workspace, and a waiting one as `disconnected`
-  with its message; a 1.13 client reading a 1.12 daemon sees no scope.
 
 ## 1.12.0
 
 - `mcp.server.list` lists the MCP servers a dial-in runtime hosts from
-  `[runtimes.local.mcp]` on its own machine, which earlier daemons left
-  out because they do not see those definitions. Such a server has the new
+  `[runtimes.local.mcp]` on its own machine. Such a server has the new
   `McpConfigSource` value `machine` (an open enum value) and an empty
   `definition` (no `command` or `url`); its `state`, `tool_count`, and
   `message` are live as for any server. A failure of one is now also among
   the failures a client hears when it subscribes to a session.
 - A `memory_loaded` snapshot holds only what the run's `memory` rules let
-  it read ([memory spec section 7.5](../specs/memory.md#75-addendum-2026-10-22-the-snapshot-follows-the-read-rules)):
+  it read ([memory spec](../specs/memory.md#75-addendum-2026-10-22-the-snapshot-follows-the-read-rules)):
   a memory they allow is shown as before, one they ask for is listed by URL
   and description only, in the new `MemorySnapshot.user_listed` (user
   categories) and `MemorySnapshotAgent.listed` (the agent's file; a project
@@ -1590,11 +1495,7 @@ gates.
   or do not match is left out and not counted. `MemorySnapshot.rules`, a
   fingerprint of the rules it was taken under, makes a run whose rules
   changed take a new snapshot. All three are optional; plugin protocol
-  1.5.0 too, since plugins receive events. History format 1 is unchanged;
-  older logs read as having none.
-- A 1.11 client reads `machine` as `runtime` (a server `mcp.server.*`
-  cannot edit); a 1.12 client reading a 1.11 daemon sees no dial-in
-  servers, as before; a 1.11 client ignores the snapshot's new members.
+  1.5.0 too.
 
 ## 1.11.0
 
@@ -1607,13 +1508,11 @@ gates.
   one, `native` for loopback); a configured `client_id` is used as is.
 - `mcp.auth.complete` also requires the redirect's own query parameters
   (such as `oauth=callback`) in the `callback_url`.
-- No wire type changes. A 1.10 daemon refuses the new redirects, so a client
-  offers them only to a 1.11 daemon; a 1.10 client sees nothing new.
 
 ## 1.10.0
 
 - The machine registry remembers where runtimes ran
-  ([memory spec section 16.8](../specs/memory.md#168-addendum-2026-10-21-the-registry-remembers-where-runtimes-ran)):
+  ([memory spec](../specs/memory.md#168-addendum-2026-10-21-the-registry-remembers-where-runtimes-ran)):
   a runtime that is not connected keeps the machine it was last seen on, by a
   new `assigned_by` reason, `last_seen` (an open enum value). `MachineInfo` in
   `machines.list` gains `remembered`, the offline runtimes it remembers
@@ -1628,15 +1527,9 @@ gates.
   `SessionMeta` gains `delegated_attachments`, a root session's record of the
   attachments its subagents brought, folded from the new runless state event
   `delegated_attachments_added { child_session_id, attachments }` (plugin
-  protocol 1.4.0 too). `sessions.changed` `upserted` announces it. History
-  format 1 is unchanged; older logs read as having none.
+  protocol 1.4.0 too). `sessions.changed` `upserted` announces it.
 - `list_runtimes` joins the built-in permission actions that
-  `session.permission.get` lists. The `delegate_subagent` and `list_runtimes`
-  tool changes are model-facing and need no wire change.
-- A 1.9 client ignores the new members and event, and sees offline runtimes
-  as before; a 1.10 client reading a 1.9 daemon sees no remembered runtimes
-  and no delegated attachments, and calling `machines.forget_runtime` gets
-  `method_not_found`.
+  `session.permission.get` lists.
 
 ## 1.9.0
 
@@ -1655,8 +1548,6 @@ gates.
   goal activated, paused, resumed, completed, or cancelled, a background
   call detached or reported, a child's turn started or ended, a registration
   made or dropped.
-- A 1.8 client ignores the member; a 1.9 client reading a 1.8 daemon sees no
-  session waiting on anything.
 
 ## 1.8.0
 
@@ -1676,16 +1567,11 @@ gates.
 - Events (plugin protocol 1.3.0 too): the state event `session_project_set`,
   `memory_loaded`'s optional `project` (the overview and an index of the
   project's memories), and `agent_md_loaded`'s optional `project`, which
-  names a project's `AGENTS.md`. History format 1 is unchanged; older logs
-  read as having no project.
+  names a project's `AGENTS.md`.
 - A `project://` memory write, from `memory.write` as from a model, is
   `memory_refused` unless the project exists; the first write no longer
   creates the project. A project's `overview` memory keeps the daemon's
   description, reported in `memory.write`'s `notice`.
-- A 1.7 client ignores the new members and notification, and sees sessions
-  without projects; a project's `AGENTS.md` and memory still reach its
-  sessions' prompts, which the daemon renders. A 1.8 client calling a project
-  method on a 1.7 daemon gets `method_not_found`.
 
 ## 1.7.0
 
@@ -1697,8 +1583,6 @@ gates.
   `session.get` each. `RuntimeListing` in `runtimes.list` gains `home`, the
   home directory the runtime reported (runtime protocol 1.3.0), which clients
   show the runtime's paths under as `~/…` (see [Runtimes](protocol.md#runtimes)).
-  A 1.6 client ignores both; a 1.7 client reading a 1.6 daemon sees no
-  attachments and no homes, and shows paths absolute.
 - A new root session's `cwd_identity` is decided at creation, once its
   attachments have opened: the canonical workspace its first attachment with
   a workspace reported, else `cwd` canonicalized on the daemon's machine (as
@@ -1712,7 +1596,7 @@ gates.
   place of the text it was given. The daemon now keeps a memory file for
   every agent and owns its description and two keywords, so a write of an
   `agent://` file that changes them keeps the daemon's and says so (see
-  [Memory](protocol.md#memory)). A 1.5 client ignores the member.
+  [Memory](protocol.md#memory)).
 
 ## 1.5.0
 
@@ -1722,9 +1606,7 @@ gates.
   `removed` for each (see [Delete](protocol.md#delete)). It comes with the
   error codes `not_a_root_session`, `session_tree_running`, and
   `session_changed`, besides the existing `session_not_found` and
-  `session_owned_elsewhere`. A 1.4 client sees only the `removed` changes; a
-  1.5 client calling `session.delete` on a 1.4 daemon gets
-  `method_not_found`.
+  `session_owned_elsewhere`.
 
 ## 1.4.0
 
@@ -1735,8 +1617,7 @@ gates.
   `memory_revision_mismatch`, `memory_invalid`, `memory_refused`,
   `memory_busy`, and `memory_store_failed`. The `memory.changed`
   notification reaches every connection when a memory file changes through
-  the daemon. A 1.3 client sees none of it; a 1.4 client calling a
-  `memory.*` method on a 1.3 daemon gets `method_not_found`.
+  the daemon.
 
 ## 1.3.0
 
@@ -1744,8 +1625,7 @@ gates.
   session's model sees from a run on: user categories, the run's agent's
   memory, and an index of the session's machines' memories (see
   [Events](events.md#memory-snapshots)). An event without `agent` records
-  that memory is no longer available. A 1.2 client reads it as an unknown
-  state event. The plugin protocol is `1.2.0` for the same event.
+  that memory is no longer available. The plugin protocol is `1.2.0` for the same event.
 - `memory` and `memory_write` join the built-in permission actions that
   `session.permissions.get` lists.
 
@@ -1759,8 +1639,7 @@ gates.
   `machine_memory_conflict`, `machine_merge_self`, `runtime_not_pinned`, and
   `machine_store_failed`. The `machines.changed` notification reaches every
   connection when the registry changes, and each `runtimes.list` entry
-  gains `machine`. A 1.1 client sees none of it; a 1.2 client calling a
-  `machines.*` method on a 1.1 daemon gets `method_not_found`.
+  gains `machine`.
 
 ## 1.1.0
 
@@ -1769,102 +1648,17 @@ gates.
   and time. A fork writes one for each of its source's `delegation_reserved`,
   `delegation_progressed`, and `delegation_finished` records: the fork keeps
   the conversation but not the subagents, which stay the source's (see
-  [Events](events.md#delegation)). It is skippable and changes nothing a
-  reader projects; a 1.0 client reads it as an unknown event. The plugin
-  protocol is `1.1.0` for the same event.
+  [Events](events.md#delegation)). Plugin protocol 1.1.0 carries it.
 
 ## 1.0.0
 
-The client protocol is frozen: every later 1.x version reads and is read by
-this one. A `0.x` build never interoperates with a 1.x one: the handshake
-refuses another major with `-32002` `unsupported_protocol`, so a client and a
-daemon from before the freeze must be upgraded together. The plugin and
-runtime protocols froze at `1.0.0` too, and session history is history
-format 1.
+- The client protocol froze; the plugin and runtime protocols froze at
+  `1.0.0` too, and session history is history format 1. No `0.x` build
+  connects to a 1.x one.
+- A tool result's `display` is always whole and required.
 
-What 1.x keeps:
+## Before 1.0.0
 
-- **Versions.** The handshake carries `"MAJOR.MINOR.PATCH"` strings and
-  connects equal majors; each side sends a method, a member, or a display
-  block kind only when the other's minor includes it, and the patch never
-  matters.
-- **Information is tolerant, commands are strict.** Results, notifications,
-  events, and the JSON-RPC envelope ignore members a reader does not know,
-  and their enums are open, read as a documented fallback or as `unknown`;
-  an event a client cannot read arrives as an unknown event, and a
-  notification that does not decode fails no call. Params refuse an unknown
-  member (`unknown_field`) or value (`unknown_variant`) with its JSON path.
-- **Errors.** Every application error is `-32000` with a registry `data.code`,
-  a readable `message`, an optional `hint`, and `detail` on request (see
-  [Errors](errors.md)); clients branch only on `data.code`.
-- **User content and media.** Inputs are `content`: text and file parts
-  naming artifacts uploaded with `artifact.upload.*`, admitted against the
-  `input_media` each model of the catalog view advertises, and read back with
-  `artifact.read`.
-- **Tool display.** Tool calls carry presentation v2 (title, hint, tool
-  identity, argument and preview blocks), progress display deltas, and result
-  display blocks of twelve kinds with a canonical text rendering; a connection
-  receives only the kinds its version includes. A result always carries its
-  whole `display`.
-- **The catalog view.** `runtime.snapshot.get` and `runtime.changed` carry a
-  `ModelCatalogView` with one opaque revision.
-
-Changed since 0.52.0: a tool result's `display` is always whole and
-required; `display_span` belonged to the session log's storage encoding and
-no longer reaches clients.
-
-## 0.52.0
-
-- Every model of the catalog view states `input_media`: the kinds it accepts
-  in user input, with their media types and effective byte, dimension, pixel,
-  and count limits.
-- `run.start`, `run.steer`, and `session.submit_input` take `content` (text
-  and file parts) in place of `input`, and a `recalled` outcome of
-  `session.recall_input` returns `content`.
-- `artifact.upload.begin`, `artifact.upload.chunk`, `artifact.upload.finish`,
-  `artifact.upload.cancel`, and `artifact.read` upload media into a session
-  tree's store and read any of its artifacts back; new error codes
-  `upload_offset_mismatch`, `upload_size_mismatch`, and `too_many_uploads`.
-- Input file parts are admitted against the model the input reaches:
-  `media_unsupported`, `media_type_unsupported`, `media_too_large`,
-  `media_limit_exceeded`, and `artifact_not_found`.
-
-## 0.51.0
-
-- The handshake's `protocol_version` is a semver string. A client of another
-  major or, before 1.0, another minor is refused with `-32002`
-  `unsupported_protocol`, as is a build that sends the old integer.
-- The handshake takes an optional `token` and `features`, and its reply
-  carries `engine_version` and `features`. The WebSocket upgrade no longer
-  requires `Authorization`: a connection without it authenticates with the
-  handshake's `token`, and gets `-32003` for anything else until it does.
-- `[server] allowed_origins` lets web pages of listed origins connect.
-- Results, notifications, and the JSON-RPC envelope are information: a
-  reader ignores members it does not know, and every enum in them is open,
-  read as a documented fallback or as `unknown` (see
-  [Decoding](protocol.md#decoding)). Params stay strict.
-- Every application error is `-32000` with a registry `data.code`, a
-  `message` and `hint` from the registry, and the cause as `data.detail` (see
-  [Errors](errors.md)). The old codes `-32011`, `-32012`, `-32020` to
-  `-32022`, `-32030`, `-32031`, and `-32040`, the several meanings of
-  `-32602` for refusals, the typed error data (`RunStartConflict`,
-  `SessionRenameError`, `SessionRevertConflict`, `ApprovalRespondError`,
-  `ProviderConnectError`, `ProviderDisconnectError`, `ConfigApplyError`), and
-  `debug_code` are gone.
-
-- `runtime.snapshot.get` and `runtime.changed` carry a `ModelCatalogView`
-  (`revision`, `catalog`, `providers`, `models`, `agents`) in place of the
-  runtime snapshot: one opaque revision replaces the snapshot schema version
-  and the eleven revisions and counters, and descriptors lose their
-  fingerprints. `provider.connect` and `provider.disconnect` take that
-  revision as `expected_revision`; the disconnect receipt keeps its ID and
-  time only. `runtime.changed` takes any number of reasons.
-- `SessionMeta.short_id` is required (nullable).
-- The daemon sends a connection only the display-block kinds its version
-  includes, downgrading newer kinds to `text` and leaving out kinds it does not
-  know.
-
-## Before semver versions
-
-Builds before 0.51.0 sent the protocol version as an integer, from 34 to 50;
-the last of them was 50. They cannot connect to this build.
+Versions 0.51.0 and 0.52.0 made the version a semver string, moved errors to
+the registry's codes, and added media input; earlier builds sent an integer
+version, from 34 to 50.
