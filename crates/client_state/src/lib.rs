@@ -1578,6 +1578,9 @@ pub struct SessionState {
     /// for the session's next run, which takes them all
     /// (`docs/site/specs/restart-recovery.md` section 5).
     pub pending_carried: bool,
+    /// The compaction row whose summary landed: the checkpoint it commits
+    /// next replaces the row where it stands.
+    pub(crate) landed_compaction: Option<u64>,
     /// Runs whose initial (non-lane) input has already been submitted.
     /// Later submissions for the same run are pending-lane promotions.
     pub initial_input_submitted: HashSet<RunId>,
@@ -1849,6 +1852,33 @@ impl SessionState {
     /// Whether a context compaction is still producing its summary.
     pub fn is_compacting(&self) -> bool {
         self.busy.compacting > 0
+    }
+
+    /// How long the compaction row `item_id` has been in progress at `now`.
+    #[must_use]
+    pub fn compacting_for(&self, item_id: u64, now: jiff::Timestamp) -> std::time::Duration {
+        self.item_time(item_id)
+            .and_then(|started| std::time::Duration::try_from(now.duration_since(started)).ok())
+            .unwrap_or_default()
+    }
+
+    /// Whether the newest row shown is a compaction in progress: a run
+    /// waits on it, and its row says so, not a spinner of the run's.
+    /// Diagnostics below `level` and messages not shown yet draw nothing.
+    #[must_use]
+    pub fn compaction_is_last(&self, level: EventLevel) -> bool {
+        self.is_compacting()
+            && matches!(
+                self.transcript.iter().rev().find(|item| match item {
+                    TranscriptItem::Event { level: shown, .. } => *shown >= level,
+                    TranscriptItem::ProducerMessage { status, .. } => !matches!(
+                        status,
+                        ProducerMessageStatus::Pending | ProducerMessageStatus::Admitted
+                    ),
+                    _ => true,
+                }),
+                Some(TranscriptItem::Compacting { .. })
+            )
     }
 
     /// Whether the ACP agent's background command that ended at `seq` and
@@ -2928,6 +2958,9 @@ impl StateStore {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod compaction_row_tests;
 
 /// The error row for an MCP server that is unavailable to a session.
 pub(crate) fn mcp_failure_notice(failure: &cookie_agent_protocol::McpServerFailure) -> String {

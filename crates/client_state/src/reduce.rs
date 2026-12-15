@@ -48,15 +48,23 @@ pub(super) fn reduce_transient(
             text,
         } => return append_compacting_text(state, invocation_id, &text),
         EventPayload::NativeCompactionStarted { resolved_model } => {
+            // The summary running beside it shows the compaction.
+            if find_compacting(state, |source| {
+                matches!(source, CompactingSource::Summary { .. })
+            })
+            .is_some()
+            {
+                return false;
+            }
             let seq = state.last_seq;
-            push_item(state, timestamp, |id| TranscriptItem::Compacting {
-                id,
-                version: 0,
+            start_compacting(
+                state,
+                timestamp,
                 seq,
-                source: CompactingSource::Native {
+                CompactingSource::Native {
                     model: render_model(&resolved_model),
                 },
-            });
+            );
             return true;
         }
         EventPayload::NativeCompactionFinished { .. } => return remove_native_compacting(state),
@@ -500,6 +508,11 @@ pub(super) fn reduce_event_from(
             }
             close_open_assistant(state, timestamp);
             seal_run_assistant(state, timestamp, false);
+            // A run starts only once a compaction outside one ended: a native
+            // call's row, or a landed summary's whose checkpoint never came,
+            // that a restart left behind ends here.
+            drop_landed_compaction(state);
+            while remove_native_compacting(state) {}
             state.open_run_assistant = None;
             state.pending_attempt = None;
             state.active_run = run_id;
@@ -1393,10 +1406,14 @@ pub(super) fn reduce_event_from(
         ),
         EventPayload::RunFinished { outcome } => {
             close_open_assistant(state, timestamp);
-            // An agent's compaction its run left without an end ended with
-            // it.
+            // An agent's compaction, or a native call, its run left without
+            // an end ended with it. A summary has an end of its own, which
+            // the daemon writes when a restart cut it off.
             while remove_compacting_where(state, |source| {
-                matches!(source, CompactingSource::Agent { .. })
+                matches!(
+                    source,
+                    CompactingSource::Agent { .. } | CompactingSource::Native { .. }
+                )
             }) {}
             let interrupted = outcome.status() == cookie_agent_protocol::SessionStatus::Interrupted;
             let stopped =
@@ -1467,17 +1484,28 @@ pub(super) fn reduce_event_from(
                 timestamp,
             );
             if kind == cookie_agent_protocol::InternalAgentKind::ContextCompaction {
-                // Native compaction failed over to the summarizer.
-                remove_native_compacting(state);
-                push_item(state, timestamp, |id| TranscriptItem::Compacting {
-                    id,
-                    version: 0,
-                    seq: sequence,
-                    source: CompactingSource::Summary {
-                        invocation_id,
-                        text: String::new(),
-                    },
-                });
+                let source = CompactingSource::Summary {
+                    invocation_id,
+                    text: String::new(),
+                };
+                // The summary runs beside a native call, or takes over from
+                // one: the native call's row shows it from here, in place.
+                match find_compacting(state, |source| {
+                    matches!(source, CompactingSource::Native { .. })
+                }) {
+                    Some(index) => {
+                        if let TranscriptItem::Compacting {
+                            version,
+                            source: shown,
+                            ..
+                        } = &mut state.transcript[index]
+                        {
+                            *shown = source;
+                            *version = version.wrapping_add(1);
+                        }
+                    }
+                    None => start_compacting(state, timestamp, sequence, source),
+                }
             }
         }
         EventPayload::InternalAgentFinished {
@@ -1486,7 +1514,24 @@ pub(super) fn reduce_event_from(
             outcome,
             ..
         } => {
-            remove_compacting(state, invocation_id);
+            let landed = kind == cookie_agent_protocol::InternalAgentKind::ContextCompaction
+                && matches!(
+                    outcome,
+                    cookie_agent_protocol::Open::Known(
+                        cookie_agent_protocol::InternalAgentOutcome::Completed { .. }
+                    )
+                );
+            match find_compacting(
+                state,
+                |source| matches!(source, CompactingSource::Summary { invocation_id: running, .. } if *running == invocation_id),
+            ) {
+                // Its checkpoint comes next and takes the row's place.
+                Some(index) if landed => {
+                    state.landed_compaction = Some(state.transcript[index].id());
+                }
+                Some(_) => remove_compacting(state, invocation_id),
+                None => {}
+            }
             let (level, message) = internal_agent_finished_message(kind, &outcome);
             push_event(state, level, message, timestamp);
         }
@@ -1520,16 +1565,40 @@ pub(super) fn reduce_event_from(
             // new segment opens fresh below it, and a block that never
             // committed anything is moved under the row itself instead of
             // being split off as an empty header.
-            remove_native_compacting(state);
-            let relocate = state.split_run_at_compaction(timestamp);
-            push_item(state, timestamp, |id| TranscriptItem::Compaction {
-                id,
-                version: 0,
-                seq: sequence,
-                commit: Box::new(commit),
+            // The compaction's row becomes the checkpoint's where it stands:
+            // the run's work above it already ended at its start.
+            let landed = state.landed_compaction.take().and_then(|landed| {
+                state.transcript.iter().rposition(|item| {
+                    item.id() == landed && matches!(item, TranscriptItem::Compacting { .. })
+                })
             });
-            if let Some(index) = relocate {
-                move_transcript_item_to_end(state, index);
+            let shown = landed.or_else(|| {
+                find_compacting(state, |source| {
+                    matches!(source, CompactingSource::Native { .. })
+                })
+            });
+            if let Some(index) = shown {
+                replace_compacting(state, index, timestamp, |id, version| {
+                    TranscriptItem::Compaction {
+                        id,
+                        version,
+                        seq: sequence,
+                        commit: Box::new(commit),
+                    }
+                });
+                remove_native_compacting(state);
+            } else {
+                remove_native_compacting(state);
+                let relocate = state.split_run_at_compaction(timestamp);
+                push_item(state, timestamp, |id| TranscriptItem::Compaction {
+                    id,
+                    version: 0,
+                    seq: sequence,
+                    commit: Box::new(commit),
+                });
+                if let Some(index) = relocate {
+                    move_transcript_item_to_end(state, index);
+                }
             }
         }
         // The model reads a marker in place of the output from here on: the
@@ -2438,15 +2507,15 @@ fn agent_compaction(
     use cookie_agent_protocol::AcpCompactionState;
     let compaction_id = compaction.compaction_id;
     if compaction.state == AcpCompactionState::InProgress {
-        push_item(state, timestamp, |id| TranscriptItem::Compacting {
-            id,
-            version: 0,
-            seq: sequence,
-            source: CompactingSource::Agent { compaction_id },
-        });
+        start_compacting(
+            state,
+            timestamp,
+            sequence,
+            CompactingSource::Agent { compaction_id },
+        );
         return;
     }
-    remove_compacting_where(
+    let running = find_compacting(
         state,
         |source| matches!(source, CompactingSource::Agent { compaction_id: running } if *running == compaction_id),
     );
@@ -2455,14 +2524,100 @@ fn agent_compaction(
         compaction.state,
         AcpCompactionState::Failed | AcpCompactionState::Cancelled
     ) {
+        if let Some(index) = running {
+            remove_compacting_at(state, index);
+        }
         return;
     }
     let summary = compaction.summary;
-    push_split_item(state, timestamp, |id| TranscriptItem::AgentCompaction {
+    match running {
+        // Its row becomes the compaction's where it stands.
+        Some(index) => replace_compacting(state, index, timestamp, |id, _| {
+            TranscriptItem::AgentCompaction {
+                id,
+                seq: sequence,
+                summary,
+            }
+        }),
+        None => push_split_item(state, timestamp, |id| TranscriptItem::AgentCompaction {
+            id,
+            seq: sequence,
+            summary,
+        }),
+    }
+}
+
+/// Pushes the row of a compaction that started. The run's work above it
+/// ends there, as it does at a finished compaction's row: its fold settles
+/// and stops counting, and what the run shows next opens below the row.
+fn start_compacting(
+    state: &mut SessionState,
+    timestamp: jiff::Timestamp,
+    seq: u64,
+    source: CompactingSource,
+) {
+    drop_landed_compaction(state);
+    push_split_item(state, timestamp, |id| TranscriptItem::Compacting {
         id,
-        seq: sequence,
-        summary,
+        version: 0,
+        seq,
+        source,
     });
+    if let Some((item_id, at)) = state
+        .open_run_assistant
+        .as_ref()
+        .filter(|projection| projection.split_pending)
+        .map(|projection| (projection.item_id, projection.split_at.unwrap_or(timestamp)))
+    {
+        seal_assistant(state, item_id, at, false);
+    }
+}
+
+/// The position of the compaction row in progress whose source `matches`.
+fn find_compacting(
+    state: &SessionState,
+    matches: impl Fn(&CompactingSource) -> bool,
+) -> Option<usize> {
+    state.transcript.iter().rposition(
+        |item| matches!(item, TranscriptItem::Compacting { source, .. } if matches(source)),
+    )
+}
+
+/// Replaces the compaction row at `index` with `finished`, the row of how
+/// it ended, under the same ID and at the same place, timed `timestamp`.
+fn replace_compacting(
+    state: &mut SessionState,
+    index: usize,
+    timestamp: jiff::Timestamp,
+    finished: impl FnOnce(u64, u64) -> TranscriptItem,
+) {
+    let (id, version) = (
+        state.transcript[index].id(),
+        state.transcript[index].version(),
+    );
+    let item = finished(id, version.wrapping_add(1));
+    state.busy.removed(&state.transcript[index]);
+    state.busy.pushed(&item);
+    state.transcript[index] = item;
+    state.item_times.insert(id, timestamp);
+    if state.landed_compaction == Some(id) {
+        state.landed_compaction = None;
+    }
+}
+
+/// Removes a landed summary's row whose checkpoint never came: the session
+/// went on to another run or compaction.
+fn drop_landed_compaction(state: &mut SessionState) {
+    let Some(landed) = state.landed_compaction.take() else {
+        return;
+    };
+    if let Some(index) = state
+        .transcript
+        .iter()
+        .rposition(|item| item.id() == landed && matches!(item, TranscriptItem::Compacting { .. }))
+    {
+        remove_compacting_at(state, index);
+    }
 }
 
 /// Pushes a row the run's output must not straddle, as a compaction row
@@ -2538,14 +2693,21 @@ fn remove_compacting_where(
     ) else {
         return false;
     };
+    remove_compacting_at(state, index);
+    true
+}
+
+fn remove_compacting_at(state: &mut SessionState, index: usize) {
     let removed = state.transcript.remove(index);
+    if state.landed_compaction == Some(removed.id()) {
+        state.landed_compaction = None;
+    }
     state.busy.removed(&removed);
     for message in state.producer_messages.values_mut() {
         if message.transcript_index > index {
             message.transcript_index -= 1;
         }
     }
-    true
 }
 
 pub(super) fn move_transcript_item_to_end(state: &mut SessionState, index: usize) {

@@ -507,6 +507,20 @@ pub fn agent_background_ended_details(
     format!("the agent's {} call · {ran} · {exit}", ended.tool)
 }
 
+/// The header of a compaction in progress, `elapsed` after it started,
+/// with `waiting` user messages held behind it: `compacting the context…
+/// 12s · 1 message waits`. Its row stands where the finished compaction's
+/// will ([`compaction_header`]).
+#[must_use]
+pub fn compacting_header(elapsed: std::time::Duration, waiting: usize) -> String {
+    let elapsed = crate::format::format_elapsed(elapsed);
+    match waiting {
+        0 => format!("compacting the context… {elapsed}"),
+        1 => format!("compacting the context… {elapsed} · 1 message waits"),
+        waiting => format!("compacting the context… {elapsed} · {waiting} messages wait"),
+    }
+}
+
 /// The header of a compaction checkpoint's row: what it is, how much it
 /// shrank the context, and, for one made before the prompt cache expired,
 /// that, with the scheduled prompt that decided it in `zone`'s time
