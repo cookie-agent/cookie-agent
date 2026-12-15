@@ -37,9 +37,9 @@ least 140 columns wide, a session sidebar at the left lists the pinned
 sessions, those waiting for you, then the recent ones, marked `✋` (waits for
 you), `⏳` (runs), or `●` (unread); click a row or press Alt+↑/↓ to switch,
 and Ctrl+B to hide it or show it again. Under a session whose subagents
-wait for you or run, a line counts them (`▸ ✋ 1 · ⠋ 4  of 23`): click `✋`
-to open the one waiting subagent (with several, it lists them), `⠋` or `▸`
-to list the waiting and running subagents below, each a click away. Ctrl+F opens a find bar in the
+wait for you or run, a line counts them (`▸ ✋ 1 · ⠋ 4`): `▸`, `✋` or `⠋`
+lists the waiting and running subagents below, each a click away, or hides
+them again; with one subagent waiting, `✋` lists them and opens it. Ctrl+F opens a find bar in the
 composer's place: it counts where your text shows in the conversation as it
 is drawn (ignoring case; folded rows are not searched), Enter or ↓ scrolls to
 the next hit and Shift+Enter or ↑ to the previous, and every hit in view is

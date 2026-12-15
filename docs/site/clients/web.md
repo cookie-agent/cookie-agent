@@ -321,7 +321,8 @@ buttons.
     title, which names the job; click it to open the job in
     [Schedules](#schedules).
     A session with subagents has a chevron before its badges, which turns
-    with its subagent tree. Hover over a row for its status and every
+    with its subagent tree; its chips (see Subagents) take the badges'
+    place while its subagents wait for you or run. Hover over a row for its status and every
     workspace with its machine, runtime, and path, and over its title for
     the whole title when the row cuts it.
   - **Order.** Within each project, **No project**, and each set of sibling
@@ -570,27 +571,27 @@ buttons.
     selected cards bring (each card's project skills, then the user's and
     the official ones), each with a switch. Both are in the **Tools &
     skills** panel. The session is created with these choices.
-- **Subagents.** Every session's row has its subagents nested under it,
-  each with its mark, its agent, its short handle, and its task. Click one to
-  open it. The page reads a session's tree only while its row shows
-  subagents, and reads it again as they change; until the first read
-  answers, the row says it is reading them. A daemon older than client
-  protocol 1.119 does not count a session's subagents, so there only the
-  open session's row shows them. Siblings use the same groups and
-  timestamps as the session list. Subagents have no trash: they go with
-  their root. The tree has two states; click a session's chevron, which turns with it, or
-  the open session's own row, to switch between them (clicking another
-  session's row still opens it), and the browser remembers the choice for
-  each session. A
-  subagent's handle gives way before its agent's name when the row is
-  narrow:
-  - **Collapsed** (the default): shows subagents that are running or
-    waiting on a background call or another subagent, at any depth, plus
-    the one you have open. Ancestors that would not otherwise show are
-    dimmed to keep each subagent in its place. If none qualify, nothing
-    shows under the session.
-  - **Expanded:** the whole hierarchy, finished subagents included; the
-    chevron before a subagent's task folds its own.
+- **Subagents.** A session whose subagents wait for you or run shows
+  chips on its row's second line, after its chevron and in place of where
+  it runs: **✋ N waiting** (for you) and **⟳ M running**, each listing its
+  subagents on hover. A click on either acts as the chevron; with one
+  subagent waiting, **✋** also opens it. The page reads a session's tree
+  only while its row shows chips or subagents, and reads it again as they
+  change; until the first read answers, an expanded row says it is reading
+  them. A daemon older than client protocol 1.119 does not count a
+  session's subagents, so there only the open session's row shows them.
+  Subagents have no trash: they go with their root. The tree has two
+  states; click a session's chevron or a chip, or the open session's own
+  row, to switch between them (clicking another session's row still opens
+  it), and the browser remembers the choice for each session:
+  - **Collapsed** (the default): no subagents show, only the chips, and
+    the one you have open, under its dimmed ancestors.
+  - **Expanded:** each subagent on one line, with its mark, its agent, its
+    task, and its time; the active ones lead, and the idle and archived
+    ones fold behind their counts until shown. The open session's
+    subagents nest under their parents, and the chevron before a subagent
+    folds its own; another session's are flat, each naming who delegated
+    it. Click one to open it.
 
   A subagent shows the mark a session row would, inline before its
   agent's name: waiting for you, running, held, waiting, or a problem

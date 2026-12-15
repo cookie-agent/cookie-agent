@@ -1367,8 +1367,8 @@ fn session_row(
     let tree_root =
         move || workspace.tree_root.get() == Some(session_id) && workspace.tree_has_subagents();
     // Any other root with subagents keeps a chevron too, which expands its
-    // tree under it; collapsed, its running and waiting subagents show
-    // there. Its tree is read only while the row shows it.
+    // tree under it; collapsed, its chips count its running and waiting
+    // subagents. Its tree is read only while the row shows them.
     // An archived root (the Archived filter's) shows when it was archived
     // and its agent, offers Unarchive, and no tree.
     let archived_at = session.archived_at;
@@ -1393,12 +1393,14 @@ fn session_row(
         let session = session.clone();
         Signal::derive(move || workspace.row_tree_loading(&session, row_expanded()))
     };
-    // Its active subagents' chips, a third line of the row, expanded or
-    // not (the compact chips the user approved on 2026-12-14).
+    // Its active subagents' chips, on the chevron's line in place of where
+    // it runs, expanded or not (the user, 2026-12-15).
     let chips = {
         let session = session.clone();
         Memo::new(move |_| {
-            if row_tree() {
+            if tree_root() {
+                workspace.open_tree_chips()
+            } else if row_tree() {
                 workspace.row_chips(&session, row_expanded())
             } else {
                 None
@@ -1707,7 +1709,6 @@ fn session_row(
                 when=move || !is_renaming()
                 fallback=move || rename_row(workspace, session_id, status_mark, actions, badges)
             >
-            // The row's buttons sit over its first two lines, not its chips.
             <div class="relative">
             <button
                 type="button"
@@ -1718,9 +1719,8 @@ fn session_row(
                 // While its buttons show, the title ends before them
                 // (docs/site/specs/web-polish.md, B7).
                 class=move || format!(
-                    "{ROW} no-callout select-none pr-3 lg:min-h-9 lg:py-1.5 {} {} group-hover:bg-hover group-has-focus-visible:bg-hover",
+                    "{ROW} no-callout select-none pr-3 lg:min-h-9 lg:py-1.5 {} group-hover:bg-hover group-has-focus-visible:bg-hover",
                     if current() || (picking() && picked()) { "bg-sel" } else { "" },
-                    if has_chips() { "rounded-b-none" } else { "" },
                 )
                 aria-current=move || current().then_some("true")
                 aria-pressed=move || picking().then(|| picked().to_string())
@@ -1914,9 +1914,17 @@ fn session_row(
                     {archived.then(|| view! {
                         <span class="max-w-[40%] shrink-0 truncate font-medium text-fg-2" data-session-agent>{agent_name.clone()}</span>
                     })}
-                    <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" node_ref=badge_line data-session-badges>
+                    // Where it runs, unless its subagents' chips show: then
+                    // the chips take the line (the user, 2026-12-15).
+                    <span
+                        class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+                        class:hidden=has_chips
+                        node_ref=badge_line
+                        data-session-badges
+                    >
                         {move || badges(badge_line)}
                     </span>
+                    {move || chips.get().map(|chips| subagent_chips(workspace, session_id, chips, tree_root))}
                     // An archived root's time is when it was archived.
                     {archived_at.map(|at| view! {
                         <time
@@ -1964,7 +1972,6 @@ fn session_row(
             </div>
             </div>
             </Show>
-            {move || chips.get().map(|chips| subagent_chips(workspace, session_id, chips, current, picking))}
         </div>
         {row_menu::context_menu(actions.context, session_id, context_label.clone(), move || all_items(false))}
         <Show when=move || revealed.get() == Some(session_id) && confirming.get() != Some(session_id)>
@@ -2195,9 +2202,9 @@ fn rename_row<B: IntoView + 'static>(
 }
 
 /// A root's subagents, nested under its row: each with its status, agent,
-/// handle, and task; a click opens one. Collapsed, only live and viewed
-/// subagents show, under dimmed inactive ancestors; expanded, all of them
-/// show, and a chevron folds a subagent's own. `rows` are the open session's
+/// task, and time; a click opens one. Collapsed, only the viewed subagent
+/// shows, under its dimmed ancestors (the row's chips count the active
+/// ones); expanded, all of them show, and a chevron folds a subagent's own. `rows` are the open session's
 /// ([`Workspace::subagent_rows`]) or another root's
 /// ([`Workspace::row_subagent_rows`]), which says while its tree is read;
 /// the open session's group is `data-subagents`, another's
@@ -2322,47 +2329,48 @@ fn Subagents(
                             }
                             .into_any();
                         }
+                        // The open tree's subagents: one line each too,
+                        // nested by indent, the fold chevron before the
+                        // state mark; the handle is in the row's tooltip.
+                        let tip = match &row.handle {
+                            Some(handle) => format!("{} · {handle}\n{}", row.agent, row.task),
+                            None => format!("{}\n{}", row.agent, row.task),
+                        };
                         view! {
                             <div class:opacity-60=dimmed data-dimmed=dimmed.then_some("true") style:padding-left=indent>
                                 <button
                                     type="button"
-                                    class=ROW
+                                    class="flex min-h-9 w-full min-w-0 items-center gap-1.5 rounded-lg px-3 text-left text-[0.8125rem] transition-colors hover:bg-hover active:bg-press"
                                     class:bg-sel=current
                                     aria-current=move || current().then_some("true")
                                     aria-expanded=(expanded && row.has_children).then(|| (!row.collapsed).to_string())
                                     data-tree-session=session_id.to_string()
+                                    data-handle=row.handle.clone()
+                                    title=tip
                                     on:click=move |_| workspace.open_session(session_id)
                                 >
-                                    <span class="flex w-full min-w-0 items-center gap-1.5 text-sm">
-                                        {archived.then(|| view! {
-                                            <span class="inline-flex shrink-0 text-muted" data-session-activity="archived" title="archived">
-                                                <Glyph icon=icondata::LuArchive class="text-xs" />
-                                            </span>
-                                            <span class="sr-only">"archived: "</span>
-                                        })}
-                                        {mark.map(|mark| view! {
-                                            <span class="inline-flex shrink-0" data-session-activity=mark.label title=mark.label>
-                                                <Glyph icon=mark.icon class=mark.class("text-xs") />
-                                            </span>
-                                            <span class="sr-only">{format!("{}: ", mark.label)}</span>
-                                        })}
-                                        // The handle gives way before the agent's name.
-                                        <span class="max-w-[75%] shrink-0 truncate font-semibold">{row.agent.clone()}</span>
-                                        {row.handle.clone().map(|handle| view! {
-                                            <span class=format!("min-w-0 truncate font-mono {NOTE}") data-handle>{handle}</span>
-                                        })}
-                                    </span>
-                                    <span class=format!("flex w-full min-w-0 items-center gap-1.5 {NOTE}")>
-                                        {fold}
-                                        <span class="min-w-0 flex-1 truncate">{row.task.clone()}</span>
-                                        <time
-                                            class="shrink-0 text-[0.6875rem] text-muted tabular-nums"
-                                            data-session-time
-                                            datetime=sort_time.to_string()
-                                        >
-                                            {move || cookie_agent_client_state::format::short_relative_time(now.get(), sort_time)}
-                                        </time>
-                                    </span>
+                                    {fold}
+                                    {archived.then(|| view! {
+                                        <span class="inline-flex shrink-0 text-muted" data-session-activity="archived" title="archived">
+                                            <Glyph icon=icondata::LuArchive class="text-xs" />
+                                        </span>
+                                        <span class="sr-only">"archived: "</span>
+                                    })}
+                                    {mark.map(|mark| view! {
+                                        <span class="inline-flex shrink-0" data-session-activity=mark.label title=mark.label>
+                                            <Glyph icon=mark.icon class=mark.class("text-xs") />
+                                        </span>
+                                        <span class="sr-only">{format!("{}: ", mark.label)}</span>
+                                    })}
+                                    <span class="max-w-[45%] shrink-0 truncate font-semibold">{row.agent.clone()}</span>
+                                    <span class="min-w-0 flex-1 truncate text-muted">{row.task.clone()}</span>
+                                    <time
+                                        class="shrink-0 text-[0.6875rem] text-muted tabular-nums"
+                                        data-session-time
+                                        datetime=sort_time.to_string()
+                                    >
+                                        {move || cookie_agent_client_state::format::short_relative_time(now.get(), sort_time)}
+                                    </time>
                                 </button>
                             </div>
                         }
@@ -2403,18 +2411,16 @@ fn fold_line(workspace: Workspace, fold: crate::tree::FoldLine) -> impl IntoView
     }
 }
 
-/// A collapsed (or expanded) root's chips, the third line of its row (the
-/// compact chips the user approved on 2026-12-14): `✋ N waiting for you`,
-/// which opens the one subagent waiting or else expands the root, its
-/// waiting ones first; `⟳ M running`, which expands it; and its tree's
-/// total, `of T`. Each chip's tooltip lists the subagents it counts. A
-/// click on the rest of the line opens the session, as the row does.
+/// A root's chips, on its second line after the chevron, in place of
+/// where it runs (the user, 2026-12-14 and 2026-12-15): `✋ N waiting` (for
+/// the user) and `⟳ M running`. A click on either acts as the chevron; with one
+/// subagent waiting, `✋` expands the root and opens that subagent. Each
+/// chip's tooltip lists the subagents it counts.
 fn subagent_chips(
     workspace: Workspace,
     root: SessionId,
     chips: crate::tree::RowChips,
-    current: impl Fn() -> bool + Send + Sync + Copy + 'static,
-    picking: impl Fn() -> bool + Send + Sync + Copy + 'static,
+    open: impl Fn() -> bool + Send + Sync + Copy + 'static,
 ) -> impl IntoView {
     let list = |members: &[(SessionId, String)]| {
         members
@@ -2422,6 +2428,14 @@ fn subagent_chips(
             .map(|(_, label)| label.as_str())
             .collect::<Vec<_>>()
             .join("\n")
+    };
+    // As the chevron: the open session's tree, or this row's.
+    let toggle = move || {
+        if open() {
+            workspace.toggle_tree();
+        } else {
+            workspace.toggle_row_tree(root);
+        }
     };
     let chip = "hit-area relative inline-flex h-5 min-w-0 shrink items-center gap-1 rounded-full px-1.5 text-[0.6875rem] font-medium whitespace-nowrap transition-[filter] hover:brightness-95 active:brightness-90 dark:hover:brightness-125";
     let waiting = (!chips.waiting.is_empty()).then(|| {
@@ -2436,12 +2450,11 @@ fn subagent_chips(
                 .unwrap_or_default();
             format!("1 subagent waiting for you: open {name}")
         } else {
-            format!("{count} subagents waiting for you: show them")
+            format!("{count} subagents waiting for you: show or hide the subagents")
         };
         let tip = format!("Waiting for you:\n{}", list(&chips.waiting));
         view! {
-            <button
-                type="button"
+            <span
                 class=format!("{chip} bg-warn-soft text-warn")
                 data-chip="waiting"
                 data-count=count.to_string()
@@ -2451,67 +2464,50 @@ fn subagent_chips(
                 on:click=move |event: ev::MouseEvent| {
                     event.stop_propagation();
                     match target {
-                        Some(target) => workspace.open_session(target),
-                        None => workspace.expand_row_tree(root),
+                        Some(target) => {
+                            if open() {
+                                workspace.expand_tree();
+                            } else {
+                                workspace.expand_row_tree(root);
+                            }
+                            workspace.open_session(target);
+                        }
+                        None => toggle(),
                     }
                 }
             >
                 <Glyph icon=icondata::LuHand class="text-[0.625rem]" />
-                <span class="truncate">{format!("{count} waiting for you")}</span>
-            </button>
+                <span class="truncate">{format!("{count} waiting")}</span>
+            </span>
         }
     });
     let running = (!chips.running.is_empty()).then(|| {
         let count = chips.running.len();
         let tip = format!("Running:\n{}", list(&chips.running));
         view! {
-            <button
-                type="button"
+            <span
                 class=format!("{chip} bg-accent-soft text-accent")
                 data-chip="running"
                 data-count=count.to_string()
-                aria-label=format!("{count} subagents running: show them")
+                aria-label=format!("{count} subagents running: show or hide the subagents")
                 title=tip
                 on:click=move |event: ev::MouseEvent| {
                     event.stop_propagation();
-                    workspace.expand_row_tree(root);
+                    toggle();
                 }
             >
                 <span class="inline-flex animate-spin" aria-hidden="true">
                     <Glyph icon=icondata::LuLoaderCircle class="text-[0.625rem]" />
                 </span>
                 <span class="truncate">{format!("{count} running")}</span>
-            </button>
+            </span>
         }
     });
-    let total = chips.total;
     view! {
-        // Inside the row's hover and selection, under its first two lines;
-        // the chips start in the state's column, as the preview has them,
-        // so both fit a narrow sidebar whole.
-        <div
-            class=move || format!(
-                "flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-b-lg px-3 pb-1.5 group-hover:bg-hover group-has-focus-visible:bg-hover {}",
-                if current() { "bg-sel" } else { "" },
-            )
-            data-subagent-chips
-            data-total=total.to_string()
-            on:click=move |_| {
-                if !picking() {
-                    workspace.open_session(root);
-                }
-            }
-        >
+        <span class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" data-subagent-chips>
             {waiting}
             {running}
-            <span
-                class="ml-auto shrink-0 pl-1 text-[0.6875rem] text-muted tabular-nums opacity-80"
-                data-chips-total
-                title=format!("{total} subagents in its tree")
-            >
-                {format!("of {total}")}
-            </span>
-        </div>
+        </span>
     }
 }
 

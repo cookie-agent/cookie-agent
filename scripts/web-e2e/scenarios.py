@@ -2411,13 +2411,23 @@ def session_depth(browser):
     """Subagents, history edits, goals, background calls, media, skills, and
     permission overrides."""
     # A delegation whose subagent answers slowly. Collapsed (the default),
-    # the open session's row shows the subagent while it runs, and its
-    # delegate call says what it does.
+    # the open session's row counts it in a chip and lists no subagent (the
+    # user, 2026-12-15); its delegate call says what it does.
     new_session(browser)
     send(browser, "delegate slowly")
     nested = "aside [data-subagents] [data-tree-session]"
-    browser.wait("the running subagent under its session", lambda: count(browser, nested) == 1, timeout=60)
+    running_chip = open_row(browser) + " [data-chip=running]"
+    browser.wait("the running chip on its session", lambda: count(browser, running_chip + "[data-count='1']") == 1, timeout=60)
     assert tree_state(browser) == "collapsed", tree_state(browser)
+    assert count(browser, nested) == 0, "the collapsed tree lists a subagent"
+    assert count(browser, open_row(browser) + " [data-session-badges].hidden") == 1, "the chips share the line with where it runs"
+    # The chip acts as the chevron: it expands the tree, and folds it again.
+    browser.click(running_chip)
+    browser.wait("the running subagent under its session", lambda: tree_state(browser) == "expanded" and count(browser, nested) == 1)
+    browser.click(running_chip)
+    browser.wait("the folded tree", lambda: tree_state(browser) == "collapsed" and count(browser, nested) == 0)
+    browser.click(running_chip)
+    browser.wait("the running subagent under its session", lambda: count(browser, nested) == 1)
     assert browser.script(NESTED_UNDER_OPEN_ROW), "the subagents are not under the open session's row"
     assert count(browser, "aside [data-subagents] [data-delete]") == 0, "a subagent offers deleting"
     assert "helper" in browser.text("aside [data-subagents]"), browser.text("aside [data-subagents]")
@@ -2441,9 +2451,11 @@ def session_depth(browser):
     browser.click("main [data-crumb]")
     browser.wait("the delegation", lambda: "The tool ran." in browser.text("#transcript"), timeout=90)
     review_shots(browser, "delegate-done", "#transcript [data-delegate]")
-    # Nothing runs: the collapsed tree shows nothing.
-    browser.wait("the empty collapsed tree", lambda: count(browser, nested) == 0)
-    print("collapsed, the tree hides subagents with no live work")
+    # Nothing runs: no chips, and collapsed, the tree shows nothing.
+    browser.wait("no chips", lambda: count(browser, open_row(browser) + " [data-chip]") == 0)
+    click_row(browser, open_row(browser))
+    browser.wait("the empty collapsed tree", lambda: tree_state(browser) == "collapsed" and count(browser, nested) == 0)
+    print("collapsed, the tree hides its subagents")
     # A click on the open session's row expands it: the whole hierarchy,
     # its finished subagent folded behind its count until shown.
     click_row(browser, open_row(browser))
@@ -2547,17 +2559,27 @@ def session_depth(browser):
         phone.close()
 
     # The child has finished its turn, but is waiting on its grandchild.
-    # Both still show as active in the collapsed tree.
+    # Both count as running on the collapsed tree's chip; expanded, both
+    # show.
     new_session(browser)
     send(browser, "delegate deeply")
     browser.wait(
-        "the waiting child and running grandchild in the collapsed tree",
+        "the waiting child and running grandchild on the chip",
+        lambda: count(browser, open_row(browser) + " [data-chip=running][data-count='2']") == 1
+        and count(browser, nested) == 0,
+        timeout=90,
+    )
+    click_row(browser, open_row(browser))
+    browser.wait(
+        "the waiting child and running grandchild in the expanded tree",
         lambda: count(browser, nested) == 2
         and count(browser, nested + " [data-session-activity=waiting]") == 1
         and count(browser, nested + " [data-session-activity=running]") == 1
         and "grandchild task" in browser.text("aside [data-subagents]"),
         timeout=90,
     )
+    click_row(browser, open_row(browser))
+    browser.wait("the collapsed tree", lambda: tree_state(browser) == "collapsed")
     deep = browser.script("return document.querySelector(arguments[0]).dataset.session", open_row(browser))
     browser.shot("tree-collapsed-running")
     click_row(browser, open_row(browser))
@@ -2569,12 +2591,12 @@ def session_depth(browser):
     browser.shot("tree-expanded")
     click_row(browser, open_row(browser))
     browser.wait("the collapsed tree", lambda: tree_state(browser) == "collapsed")
-    # The parent's own turn ends before the grandchild's. Its active branch
-    # stays visible without expanding it, even after opening a different chat.
+    # The parent's own turn ends before the grandchild's. Its chip keeps
+    # counting the active branch, even after opening a different chat.
     browser.wait(
         "the waiting root with its grandchild still running",
         lambda: count(browser, 'aside [data-session-row="%s"] [data-session-activity=waiting]' % deep) == 1
-        and count(browser, nested + " [data-session-activity=running]") == 1,
+        and count(browser, 'aside [data-session-row="%s"] [data-chip=running]' % deep) == 1,
     )
     click_row(browser, 'aside [data-session="%s"]' % root)
     browser.wait("another session", lambda: browser.text("#session-title") == root_title)
@@ -2592,7 +2614,11 @@ def session_depth(browser):
     print("a collapsed root that is not open counts its child waiting on its subagent as running")
     click_row(browser, 'aside [data-session="%s"]' % deep)
     browser.wait("the deep session", lambda: count(browser, 'aside [data-session="%s"][aria-current=true]' % deep) == 1)
-    browser.wait("the grandchild's end", lambda: count(browser, nested) == 0, timeout=90)
+    browser.wait(
+        "the grandchild's end",
+        lambda: count(browser, 'aside [data-session-row="%s"] [data-chip]' % deep) == 0,
+        timeout=90,
+    )
 
     # Fork at a message, then revert one.
     new_session(browser)
@@ -4790,9 +4816,9 @@ def crowd_root(browser):
 
 
 def subagent_chips(browser):
-    """A collapsed root's active subagents as chips on its row's third line
-    (the compact chips the user approved 2026-12-14): ✋ waiting for you, which opens the one
-    waiting; ⟳ running, which expands the root; and of T, its tree's total.
+    """A root's active subagents as chips on its chevron's line, in place of
+    where it runs (the user, 2026-12-14 and 2026-12-15): ✋ waiting for you and
+    ⟳ running, each acting as the chevron; with one waiting, ✋ also opens it.
     Expanded, the chips stay and each subagent is one line, a nested one
     naming who delegated it, the idle ones folded behind their count."""
     root = crowd_root(browser)
@@ -4804,19 +4830,20 @@ def subagent_chips(browser):
         "const e = document.querySelector(arguments[0]); return e ? e.dataset[arguments[1]] : null", selector, name,
     )
     browser.wait(
-        "one waiting and four running of eight",
-        lambda: data(waiting, "count") == "1" and data(running, "count") == "4" and data(chips, "total") == "8",
+        "one waiting and four running",
+        lambda: data(waiting, "count") == "1" and data(running, "count") == "4",
         timeout=60,
     )
     # Collapsed, no subagent rows: the chips stand for them.
     assert count(browser, row + " [data-tree-chevron]") == 1
+    assert count(browser, row + " [data-session-badges].hidden") == 1, "where it runs shows beside the chips"
     assert count(browser, "aside [data-row-subagents] [data-tree-session]") == 0, "a collapsed root lists subagents"
     assert "Collect fold results" in browser.script("return document.querySelector(arguments[0]).title", waiting)
     assert browser.script("return document.querySelector(arguments[0]).getAttribute('aria-label')", running)
     print("a collapsed root's chips:", browser.text(chips))
     review_shots(browser, "chips-collapsed", row)
     sidebar_shots(browser, "chips-collapsed-sidebar")
-    # ⟳ expands it: one line each, active first, the chips stay.
+    # ⟳ expands it, as the chevron: one line each, active first, the chips stay.
     browser.click(running)
     lines = "aside [data-row-subagents] [data-tree-session]"
     browser.wait("the expanded root", lambda: count(browser, lines) == 5 and count(browser, chips) == 1)
@@ -4832,9 +4859,10 @@ def subagent_chips(browser):
     review_shots(browser, "chips-expanded-idle", row)
     browser.click(fold)
     browser.wait("the idle ones folded", lambda: count(browser, lines) == 5)
-    browser.click(row + " [data-tree-chevron]")
+    # ⟳ folds it again, as the chevron does.
+    browser.click(running)
     browser.wait("the collapsed root", lambda: count(browser, lines) == 0 and count(browser, chips) == 1)
-    # ✋ with one waiting opens it, where its approval is.
+    # ✋ with one waiting expands the root and opens it, where its approval is.
     target = data(waiting, "target")
     browser.click(waiting)
     browser.wait(
@@ -4847,8 +4875,9 @@ def subagent_chips(browser):
         lambda: count(browser, "#transcript [data-action=approvals]") + count(browser, "#composer-dock [data-decision]") > 0,
         timeout=30,
     )
+    browser.wait("the expanded tree", lambda: tree_state(browser) == "expanded")
     review_shots(browser, "chips-opened-waiting")
-    print("✋ opens the one subagent waiting for you")
+    print("✋ expands the root and opens the one subagent waiting for you")
     # The tree refuses archiving while it works, saying what.
     browser.click("aside [data-new-session]")
     browser.wait("a new session", lambda: "New session" in browser.text("#session-title"))

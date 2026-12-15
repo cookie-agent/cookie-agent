@@ -24,9 +24,10 @@ const SIDEBAR_HINT: &str = "alt+↑↓ switch · ctrl+b hide";
 /// A chip on a collapsed root's chips line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::ui) enum SidebarChip {
-    /// `✋ N waiting`: opens the one waiting subagent, or expands the root.
+    /// `✋ N waiting`: as the chevron, and with one waiting it also opens
+    /// that subagent, the root expanded.
     Waiting,
-    /// `⠋ M running`: expands the root.
+    /// `⠋ M running`: as the chevron.
     Running,
 }
 
@@ -351,8 +352,8 @@ impl App {
         ["⠋", "⠙", "⠸", "⠴"][usize::from(self.clock_bucket())]
     }
 
-    /// `▸ ✋ 1 waiting · ⠋ 4 running  of 23`, with as much of it as fits in
-    /// `width`: the total goes first, then the chips' words.
+    /// `▸ ✋ 1 waiting · ⠋ 4 running`, the chips' words dropped when they
+    /// do not fit in `width`.
     fn sidebar_chips_line(
         &self,
         root: SessionId,
@@ -389,7 +390,6 @@ impl App {
             }
             chips
         };
-        let total = format!("of {}", counts.total);
         let chips_width = |chips: &[(SidebarChip, &str, String)]| {
             chips
                 .iter()
@@ -401,19 +401,9 @@ impl App {
         };
         // The chevron and its space lead.
         let lead = 2;
-        let (chips, with_total) = [(true, true), (true, false), (false, true), (false, false)]
-            .into_iter()
-            .map(|(words, with_total)| (chip(words), with_total))
-            .find(|(chips, with_total)| {
-                lead + chips_width(chips)
-                    + if *with_total {
-                        2 + UnicodeWidthStr::width(total.as_str())
-                    } else {
-                        0
-                    }
-                    <= width
-            })
-            .unwrap_or_else(|| (chip(false), false));
+        let chips = Some(chip(true))
+            .filter(|chips| lead + chips_width(chips) <= width)
+            .unwrap_or_else(|| chip(false));
         let mut spans = vec![Span::styled(
             if expanded { "▾ " } else { "▸ " },
             theme.muted(),
@@ -438,11 +428,6 @@ impl App {
                 Some(*kind),
             ));
             x += chip_width;
-        }
-        if with_total {
-            let pad = width.saturating_sub(x + UnicodeWidthStr::width(total.as_str()));
-            spans.push(Span::raw(" ".repeat(pad)));
-            spans.push(Span::styled(total, theme.internal()));
         }
         SidebarLine::Chips {
             root,
@@ -518,9 +503,9 @@ impl App {
         }
     }
 
-    /// A click on a chip: the waiting chip opens the one waiting subagent,
-    /// with several it expands the root (waiting ones first), as the
-    /// running chip does.
+    /// A click on a chip acts as the chevron (the user, 2026-12-15); the
+    /// waiting chip with one waiting expands the root and opens that
+    /// subagent.
     pub(super) fn activate_sidebar_chip(&mut self, root: SessionId, chip: SidebarChip) {
         let target = self
             .ux
@@ -531,10 +516,11 @@ impl App {
             .map(active_subagents)
             .and_then(|counts| counts.waiting_target());
         match (chip, target) {
-            (SidebarChip::Waiting, Some(session)) => self.open_sidebar_subagent(root, session),
-            _ => {
+            (SidebarChip::Waiting, Some(session)) => {
                 self.ux.sidebar_trees.expanded.insert(root);
+                self.open_sidebar_subagent(root, session);
             }
+            _ => self.toggle_sidebar_root(root),
         }
     }
 

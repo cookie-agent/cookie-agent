@@ -72,7 +72,7 @@ pub fn grouped_children(children: &[SessionTree]) -> Vec<(SubagentGroup, Vec<&Se
         .collect()
 }
 
-/// The subagents of a tree its collapsed root's chips count: every session
+/// The subagents of a tree its root's chips count: the active sessions
 /// below the root, nested ones too.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ActiveSubagents {
@@ -82,8 +82,6 @@ pub struct ActiveSubagents {
     /// The other active sessions (running, queued, or waiting on a
     /// background call or another subagent), newest activity first.
     pub running: Vec<SessionId>,
-    /// Every session below the root, archived ones included.
-    pub total: usize,
 }
 
 impl ActiveSubagents {
@@ -94,7 +92,8 @@ impl ActiveSubagents {
     }
 
     /// What clicking the waiting chip opens: the one waiting subagent, when
-    /// exactly one waits; otherwise the click expands the root.
+    /// exactly one waits (the root expanded too); otherwise the chip acts as
+    /// the chevron.
     #[must_use]
     pub fn waiting_target(&self) -> Option<SessionId> {
         match self.waiting.as_slice() {
@@ -122,23 +121,18 @@ fn waits_itself(tree: &SessionTree) -> bool {
 /// The chip counts of `root`'s tree.
 #[must_use]
 pub fn active_subagents(root: &SessionTree) -> ActiveSubagents {
-    fn walk(tree: &SessionTree, out: &mut Vec<(SessionMeta, bool)>, total: &mut usize) {
+    fn walk(tree: &SessionTree, out: &mut Vec<(SessionMeta, bool)>) {
         for child in &tree.children {
-            *total += 1;
             if child.session.archived_at.is_none() {
                 out.push((child.session.clone(), waits_itself(child)));
             }
-            walk(child, out, total);
+            walk(child, out);
         }
     }
     let mut members = Vec::new();
-    let mut total = 0;
-    walk(root, &mut members, &mut total);
+    walk(root, &mut members);
     members.sort_by_key(|(meta, _)| std::cmp::Reverse(meta.last_activity));
-    let mut counts = ActiveSubagents {
-        total,
-        ..ActiveSubagents::default()
-    };
+    let mut counts = ActiveSubagents::default();
     for (meta, waits) in members {
         if waits {
             counts.waiting.push(meta.session_id);
@@ -273,7 +267,6 @@ mod tests {
         let counts = active_subagents(&root);
         assert_eq!(counts.waiting, vec![asker.session_id]);
         assert_eq!(counts.running, vec![runner.session_id, parent.session_id]);
-        assert_eq!(counts.total, 6);
         assert_eq!(counts.waiting_target(), Some(asker.session_id));
     }
 
@@ -290,7 +283,7 @@ mod tests {
         let counts = active_subagents(&root);
         assert_eq!(counts.waiting, vec![parent.session_id, child.session_id]);
         assert!(counts.running.is_empty());
-        // Several wait: the chip expands the root instead of opening one.
+        // Several wait: the chip acts as the chevron instead of opening one.
         assert_eq!(counts.waiting_target(), None);
     }
 
@@ -302,6 +295,5 @@ mod tests {
         );
         let counts = active_subagents(&root);
         assert!(counts.is_empty());
-        assert_eq!(counts.total, 1);
     }
 }

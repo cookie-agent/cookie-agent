@@ -1,6 +1,7 @@
 //! The sidebar's chips line under a root with active subagents
-//! (`✋ N waiting · ⠋ M running  of T`): which roots read their tree, what
-//! a chip click opens or expands, and the counts following upserts.
+//! (`✋ N waiting · ⠋ M running`): which roots read their tree, that a
+//! chip click acts as the chevron (and with one waiting opens it), and the
+//! counts following upserts.
 
 use std::sync::{Arc, Mutex};
 
@@ -157,7 +158,7 @@ async fn only_roots_with_active_subagents_read_their_tree() {
 }
 
 #[tokio::test]
-async fn the_waiting_chip_opens_the_one_waiting_subagent() {
+async fn the_waiting_chip_expands_the_root_and_opens_the_one_waiting() {
     let busy = busy_root("busy");
     let asking = waiting(busy.session_id, "reviewer");
     let mut app = test_app().await;
@@ -178,11 +179,11 @@ async fn the_waiting_chip_opens_the_one_waiting_subagent() {
     app.handle_click(at.x, at.y).await;
     assert_eq!(app.selected, Some(asking.session_id));
     assert_eq!(app.tree_root, Some(busy.session_id));
-    assert!(!app.ux.sidebar_trees.expanded.contains(&busy.session_id));
+    assert!(app.ux.sidebar_trees.expanded.contains(&busy.session_id));
 }
 
 #[tokio::test]
-async fn several_waiting_or_the_running_chip_expand_the_root_waiting_first() {
+async fn several_waiting_or_the_running_chip_toggle_the_root_as_the_chevron() {
     let busy = busy_root("busy");
     let first = waiting(busy.session_id, "reviewer");
     let second = waiting(busy.session_id, "auditor");
@@ -237,7 +238,8 @@ async fn several_waiting_or_the_running_chip_expand_the_root_waiting_first() {
     assert_eq!(app.selected, Some(opened));
     assert_eq!(app.tree_root, Some(busy.session_id));
 
-    // The chevron folds it again; the running chip expands it.
+    // The chevron folds it again; the running chip expands it, and folds
+    // it again.
     draw(&mut app);
     let (chevron, _) = app.hit_map.ux.sidebar_chevrons[0];
     app.handle_click(chevron.x, chevron.y).await;
@@ -247,4 +249,8 @@ async fn several_waiting_or_the_running_chip_expand_the_root_waiting_first() {
     let at = chip(&app, busy.session_id, SidebarChip::Running).expect("the running chip");
     app.handle_click(at.x, at.y).await;
     assert!(app.ux.sidebar_trees.expanded.contains(&busy.session_id));
+    draw(&mut app);
+    let at = chip(&app, busy.session_id, SidebarChip::Running).expect("the running chip");
+    app.handle_click(at.x, at.y).await;
+    assert!(!app.ux.sidebar_trees.expanded.contains(&busy.session_id));
 }

@@ -358,9 +358,9 @@ impl Workspace {
         }
     }
 
-    /// Switches the open session's tree between collapsed (live and viewed
-    /// subagents) and expanded (all of them), remembered in the
-    /// browser.
+    /// Switches the open session's tree between collapsed (only the viewed
+    /// subagent; the chips count the rest) and expanded (all of them),
+    /// remembered in the browser.
     pub fn toggle_tree(self) {
         let Some(root) = self.tree_root.get_untracked() else {
             return;
@@ -372,6 +372,21 @@ impl Workspace {
             browser::forget(&expanded_key(root));
         }
         self.tree_expanded.set(expanded);
+    }
+
+    /// Expands the open session's tree; an expanded one stays so.
+    pub fn expand_tree(self) {
+        if !self.tree_expanded.get_untracked() {
+            self.toggle_tree();
+        }
+    }
+
+    /// The chips of the open session's row: its tree's active subagents,
+    /// with their live metadata; `None` with none.
+    pub fn open_tree_chips(self) -> Option<RowChips> {
+        let mut tree = self.tree.get()?;
+        self.with_live_tree_order(|order| order.retain_live_metas(&mut tree));
+        RowChips::of(&tree)
     }
 
     /// The listed session `session_id`, if the list holds it.
@@ -440,6 +455,7 @@ impl Workspace {
 
     /// The chips of `session`'s row when it is not open and its tree has
     /// active subagents, expanded or not; `None` before its tree is read.
+    /// [`Self::open_tree_chips`] are the open one's.
     pub fn row_chips(self, session: &SessionMeta, expanded: bool) -> Option<RowChips> {
         self.tree_root.track();
         if !self.row_shows_tree(session, expanded) {
@@ -650,8 +666,9 @@ impl Workspace {
     }
 
     /// The subagent rows under the open session's row, its own row
-    /// excluded: all of them when the tree is expanded, else the live
-    /// ones and the viewed one, under their dimmed ancestors.
+    /// excluded: all of them when the tree is expanded, else only the
+    /// viewed one, under its dimmed ancestors; the row's chips count the
+    /// active ones.
     pub fn subagent_rows(self) -> Vec<TreeItem> {
         let expanded = self.tree_expanded.get();
         let viewed = self.selected.get();
@@ -671,7 +688,7 @@ impl Workspace {
                                 },
                             )
                         } else {
-                            sessions_of(order.live_rows(tree, viewed))
+                            sessions_of(order.viewed_rows(tree, viewed))
                         }
                     })
                 })
