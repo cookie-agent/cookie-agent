@@ -2203,7 +2203,9 @@ impl SessionStore {
     /// for another thread's tree load while holding it inverts the two
     /// (append, create, fork and `begin_write_locked` all reach `get` from
     /// inside a mutation).
+    #[track_caller]
     fn lock_mutation(&self) -> MutationGuard<'_> {
+        let location = std::panic::Location::caller();
         let store = self.store_key();
         let held = MUTATION_DEPTH.with(|depths| {
             depths
@@ -2235,6 +2237,7 @@ impl SessionStore {
             shared: None,
             session: None,
             registered: true,
+            acquired: Some((std::time::Instant::now(), location)),
         }
     }
 
@@ -2243,7 +2246,9 @@ impl SessionStore {
     /// live tail) take it this way, so they stay ordered against each other
     /// and against structural changes while different sessions — a parent and
     /// its subagents — append and sync concurrently.
+    #[track_caller]
     fn lock_session(&self, id: SessionId) -> MutationGuard<'_> {
+        let location = std::panic::Location::caller();
         let store = self.store_key();
         // `None`: nothing held; `Some(true)`: already covered.
         let covered = MUTATION_DEPTH.with(|depths| match depths.borrow().get(&store) {
@@ -2289,6 +2294,7 @@ impl SessionStore {
             shared,
             session: Some(id),
             registered,
+            acquired: Some((std::time::Instant::now(), location)),
         }
     }
 
@@ -2299,6 +2305,7 @@ impl SessionStore {
             shared: None,
             session: None,
             registered: false,
+            acquired: None,
         }
     }
 

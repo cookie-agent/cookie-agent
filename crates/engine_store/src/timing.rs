@@ -85,13 +85,83 @@ pub fn record(meter: Meter, elapsed: Duration, subject: impl FnOnce() -> String)
     counters.max_micros.fetch_max(micros, Ordering::Relaxed);
     if elapsed >= SLOW {
         counters.slow.fetch_add(1, Ordering::Relaxed);
+        // A wait for the store's lock names what held it meanwhile.
+        let blocked_by = match meter {
+            Meter::MutationExclusiveWait | Meter::MutationSharedWait | Meter::SessionSlotWait => {
+                blockers(elapsed)
+            }
+            _ => String::new(),
+        };
+        let blocked_by = if blocked_by.is_empty() {
+            blocked_by
+        } else {
+            format!("; held by {blocked_by}")
+        };
         eprintln!(
-            "cookie-agent: slow {}: {} ms ({})",
+            "cookie-agent: slow {}: {} ms ({}{blocked_by})",
             meter.name(),
             elapsed.as_millis(),
             subject()
         );
     }
+}
+
+/// The longest holds of the store's mutation lock released lately, newest
+/// last: what a slow wait for the lock names as its cause.
+static LONG_HOLDS: std::sync::Mutex<std::collections::VecDeque<LongHold>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+/// How many recent long holds are kept.
+const LONG_HOLDS_KEPT: usize = 8;
+
+struct LongHold {
+    released: Instant,
+    held: Duration,
+    what: String,
+}
+
+/// Notes that `what` held the store's mutation lock for `held`, which ended
+/// now. Only a hold of [`SLOW`] or longer is kept, so a fast hold costs
+/// nothing but the comparison.
+pub fn note_hold(held: Duration, what: impl FnOnce() -> String) {
+    if held < SLOW {
+        return;
+    }
+    let mut holds = LONG_HOLDS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if holds.len() == LONG_HOLDS_KEPT {
+        holds.pop_front();
+    }
+    holds.push_back(LongHold {
+        released: Instant::now(),
+        held,
+        what: what(),
+    });
+}
+
+/// What held the lock during a wait that took `waited` and ended now: the
+/// long holds released meanwhile, longest first.
+fn blockers(waited: Duration) -> String {
+    let Some(started) = Instant::now().checked_sub(waited) else {
+        return String::new();
+    };
+    let holds = LONG_HOLDS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut during = holds
+        .iter()
+        .filter(|hold| hold.released >= started)
+        .collect::<Vec<_>>();
+    during.sort_by_key(|hold| std::cmp::Reverse(hold.held));
+    let mut named = String::new();
+    for hold in during.iter().take(3) {
+        if !named.is_empty() {
+            named.push_str(", ");
+        }
+        let _ = write!(named, "{} for {} ms", hold.what, hold.held.as_millis());
+    }
+    named
 }
 
 /// Runs `work` and records how long it took as `meter`.
@@ -133,7 +203,21 @@ pub fn take_summary() -> Option<String> {
 mod tests {
     use std::time::Duration;
 
-    use super::{Meter, record, take_summary};
+    use super::{Meter, SLOW, blockers, note_hold, record, take_summary};
+
+    /// A slow wait names the long holds that ended while it waited, and
+    /// only those.
+    #[test]
+    fn a_slow_wait_names_the_long_holds_released_meanwhile() {
+        note_hold(SLOW / 2, || "a short write of blocker-test-short".into());
+        note_hold(SLOW * 4, || "a write of blocker-test-long".into());
+        let named = blockers(std::time::Duration::from_secs(5));
+        assert!(named.contains("blocker-test-long"), "{named}");
+        assert!(!named.contains("blocker-test-short"), "{named}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let later = blockers(std::time::Duration::from_millis(10));
+        assert!(!later.contains("blocker-test-long"), "{later}");
+    }
 
     /// The counters are global and other tests of this crate record log
     /// syncs, so this uses the residency meters, which only the engine

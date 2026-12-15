@@ -14,10 +14,35 @@ pub(super) struct MutationGuard<'a> {
     pub(super) session: Option<SessionId>,
     /// Whether this guard registered the thread's hold of the store.
     pub(super) registered: bool,
+    /// When the guard took the lock, and where: a long hold is noted on
+    /// release ([`crate::timing::note_hold`]).
+    pub(super) acquired: Option<(std::time::Instant, &'static std::panic::Location<'static>)>,
 }
 
 impl Drop for MutationGuard<'_> {
     fn drop(&mut self) {
+        if let Some((acquired, location)) = self.acquired {
+            let session = self.session;
+            let exclusive = self.exclusive.is_some();
+            crate::timing::note_hold(acquired.elapsed(), || {
+                let what = if exclusive {
+                    "a structural change"
+                } else {
+                    "a write"
+                };
+                let file = location
+                    .file()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(location.file());
+                match session {
+                    Some(session) => {
+                        format!("{what} of session {session} ({file}:{})", location.line())
+                    }
+                    None => format!("{what} ({file}:{})", location.line()),
+                }
+            });
+        }
         let store = self.store.store_key();
         if let Some(id) = self.session.take() {
             self.store.release_session_slot(id);

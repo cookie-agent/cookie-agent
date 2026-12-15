@@ -127,6 +127,9 @@ struct State {
     settled: u64,
     /// A sync is in flight; a commit point written meanwhile waits for it.
     syncing: bool,
+    /// Appends waiting for the sync in flight to end, which a slow sync's
+    /// warning names.
+    waiting: usize,
     /// A duplicate of the open writer's descriptor.
     file: Option<Arc<File>>,
     /// The log's directory, synced with the next sync after the writer
@@ -241,14 +244,17 @@ impl Durability {
                 return Ok(());
             }
             if state.syncing {
+                state.waiting += 1;
                 state = self
                     .synced
                     .wait(state)
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.waiting -= 1;
                 continue;
             }
             state.syncing = true;
             let target = state.written;
+            let covers = target.saturating_sub(state.synced);
             let file = state.file.clone();
             let directory = state.directory.take();
             let blobs = Blobs::take(&mut state);
@@ -260,7 +266,7 @@ impl Durability {
                 let _ = hook.reached.send(());
                 let _ = hook.release.recv();
             }
-            let result = self.sync(file.as_deref(), directory.as_deref(), &blobs);
+            let result = self.sync(file.as_deref(), directory.as_deref(), &blobs, covers);
             state = self.state();
             state.syncing = false;
             state.settled = state.settled.max(target);
@@ -285,11 +291,14 @@ impl Durability {
         }
     }
 
+    /// `covers` is how many records the sync covers, for a slow sync's
+    /// warning.
     fn sync(
         &self,
         file: Option<&File>,
         directory: Option<&Path>,
         blobs: &Blobs,
+        covers: u64,
     ) -> Result<(), EventLogError> {
         blobs.sync()?;
         if let Some(file) = file {
@@ -297,7 +306,13 @@ impl Durability {
             super::EVENT_LOG_SYNCS.with(|syncs| syncs.set(syncs.get() + 1));
             crate::timing::time(
                 crate::timing::Meter::LogSync,
-                || self.path.display().to_string(),
+                || {
+                    let waiting = self.state().waiting;
+                    format!(
+                        "{}; {covers} records, {waiting} more appends waited on it",
+                        self.path.display()
+                    )
+                },
                 || file.sync_data(),
             )
             .map_err(|source| EventLogError::Io {
@@ -324,6 +339,7 @@ impl Durability {
             return;
         }
         let target = state.written;
+        let covers = target.saturating_sub(state.synced);
         let directory = state.directory.take();
         let blobs = Blobs::take(&mut state);
         #[cfg(any(test, feature = "test-support"))]
@@ -334,7 +350,7 @@ impl Durability {
             let _ = hook.reached.send(());
             let _ = hook.release.recv();
         }
-        let result = self.sync(Some(file), directory.as_deref(), &blobs);
+        let result = self.sync(Some(file), directory.as_deref(), &blobs, covers);
         let mut state = self.state();
         #[cfg(any(test, feature = "test-support"))]
         {
