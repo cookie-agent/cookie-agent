@@ -69,7 +69,7 @@ it; only the restart notice can be dismissed. In the session list a held
 session sorts with the active ones and shows a pause mark, or an
 *interrupted* mark after a restart. See the
 [TUI](../clients/tui.md#steering-queueing-and-the-pending-strip) and the
-[web client](../clients/web.md#sessions-and-chat).
+[web client](../clients/web.md#rows).
 
 ## Resuming
 

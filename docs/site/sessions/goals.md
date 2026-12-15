@@ -98,7 +98,7 @@ plugin that fails or is disabled is shown as a notification and holds the
 goal's continuation; it never counts as work done. What waits for the
 session is listed above the composer (see the
 [TUI](../clients/tui.md#steering-queueing-and-the-pending-strip) and the
-[web client](../clients/web.md#sessions-and-chat)).
+[web client](../clients/web.md#the-queue-box)).
 
 ## See also
 

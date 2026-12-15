@@ -441,7 +441,7 @@ as `~/web`.
   an ACP agent's first-prompt context. A reply an interrupt cut off quotes
   the marker later requests follow it with. Under a tool call's output
   comes what its result sent the model beyond the tool's own output: a
-  [loop warning](../engine/loop_warning.md), the messages the tool emitted,
+  [loop warning](../engine/models.md#loop_warning), the messages the tool emitted,
   and the marker that stands for the output once it left the model's
   context.
 

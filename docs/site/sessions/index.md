@@ -74,7 +74,7 @@ The clients revert, and fork, at these points:
 
 Both clients offer Revert and Fork on messages and replies, and Revert on
 compaction rows; see the [TUI](../clients/tui.md) and the
-[web client](../clients/web.md#sessions-and-chat).
+[web client](../clients/web.md#copy-revert-and-fork).
 
 ## Fork
 
