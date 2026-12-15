@@ -203,103 +203,28 @@ prompt, skill-listing, plugin, cache, and history assembly order.
 
 ### ACP agent documents
 
-An ACP agent runtimes offer (see [ACP agents](../runtimes/tools.md#acp-agents))
-is listed under the key of its declarations, `claude` for
-`[runtimes.local.acp.agents.claude]`, and takes its cookie settings from the
-document of that name, which every runtime that offers it shares; other
-documents can run the same declaration under their own IDs with
-`acp.agent`. Its `acp`
-block, even `acp: {}`, marks the document as the agent's: it is an agent
-only while a runtime declares it, and a document of that name without the
-block is a daemon agent, whose ID wins over the declarations (the
-configuration status says so).
-
-```yaml
-# ~/.cookie-agent/agents/codex.md
----
-description: Codex on labpc, for refactors
-mode: all
-models: [{ model: "gpt-5", variant: "high" }, "gpt-5-mini"]
-acp:
-  mode: auto
-tool_groups:
-  coding: off
-permissions:
-  read: allow
-  bash: { "git *": allow, "*": ask }
----
-You review changes for this project before they are committed.
-```
+An [ACP agent](acp-agents.md) is listed under the key of its declarations,
+`claude` for `[runtimes.local.acp.agents.claude]`, and takes its cookie
+settings from the document of that name, which every runtime that offers it
+shares; other documents can run the same declaration under their own IDs
+with `acp.agent`. Its `acp` block, even `acp: {}`, marks the document as the
+agent's: it is an agent only while a runtime declares it, and a document of
+that name without the block is a daemon agent, whose ID wins over the
+declarations (the configuration status says so).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `models` | array | `[]` | The model and effort the agent's sessions start with, a fallback chain over the agent's own values; see below. |
+| `models` | array | `[]` | The model and effort the agent's sessions start with: a fallback chain over the agent's own option values, not cookie's model keys. Entries are 1–256 bytes, each model once, at most 256, with no `cache`; an entry naming `${default_model}` or another of cookie's variables is skipped with a diagnostic. |
 | `acp.agent` | agent ID | the document's ID | The declaration the document runs, the key of a `[runtimes.<id>.acp.agents.<agent>]` table; several documents may run one. See [Several documents over one agent](acp-agents.md#several-documents-over-one-agent). |
 | `acp.mode` | string | the agent's `auto`, else its default | The mode the agent starts its sessions in, by mode ID. |
-| `acp.config` | table of strings | `{}` | Initial values of the agent's config options, by option ID (`"true"` or `"false"`, quoted, for an on/off option such as Claude Code's `fast`); an unknown option or value is reported in the session and skipped. |
+| `acp.config` | table of strings | `{}` | Initial values of the agent's config options, by option ID (`"true"` or `"false"`, quoted, for an on/off option such as Claude Code's `fast`); an unknown option or value is reported in the session and skipped. `models` decides the model and effort options. |
 
-Which of cookie's tools the agent gets through the MCP bridge is the
-document's [`tool_groups`](#tool-groups-and-skills): an ACP agent's defaults
-turn `web` off, since a fetch reads the same page from nearly any machine
-and the harness has its own, and `web: on` brings it back. Cookie's `read`,
-`write`, `edit`, and `bash` (the `coding` group) are offered by default, for
-every attached machine, the agent's own included (see
-[Several machines](acp-agents.md#several-machines)). The former
-`acp.hide_tools` is removed: a document that declares it fails, naming
-`tool_groups`.
-
-- `models` names values of the agent's own options, not cookie's model
-  keys. Each entry's `model` is a value of the agent's model option (the
-  option of category `model`, else the option `model`), such as Claude
-  Code's `opus`, and its `variant` a value of its effort option (category
-  `thought_level`), such as `high`, or `null` (or no `variant`) for the
-  agent's default effort; a plain string is an entry with no variant. The
-  model and variant pickers show each value's ID dimmed beside its name,
-  as they show a native model's `provider/model` key and a variant's ID.
-  When the agent's session
-  starts, the first entry whose model the agent offers applies, then its
-  variant; when the agent offers none of them, or not the variant, the
-  session says so and the agent keeps its own. Entries are 1–256 bytes
-  without control characters, each model once, at most 256 entries, and
-  take no `cache`.
-- `models` decide the model and effort options: `acp.config` values for
-  either are ignored, and the configuration status (`cookie config
-  status`, the TUI's `/config`, the web's configuration page) says
-  `models` takes precedence. A draft's or session's own choices still
-  apply after `models`, and a draft shows what `models` picks.
-- `${default_model}`, `${small_model}`, `${utility_model}`, and
-  `${parent_model}` name cookie's
-  models, which an ACP agent does not run on: such an entry is skipped
-  with a configuration diagnostic (``agent `claude` skips a `models` entry:
-  `${default_model}` names one of cookie's models, ...``), and the document
-  still loads.
-- The document names no `agent_md` (the agent reads its own context
-  files), nor `limits`, nor mode `internal`. Its body may be empty; a nonempty body is sent with the
-  session's first prompt to the agent, ahead of the attachments, the tool
-  instructions, and the memory snapshot ([What the first prompt carries](acp-agents.md#what-the-first-prompt-carries)).
-- `permissions` decide the calls the agent makes of cookie's tools, as for a
-  model, and the agent's own permission requests, whose ACP tool kind maps
-  to an action:
-
-  | ACP request | Decided as |
-  |---|---|
-  | `read`, `search` | `read`, by the location's path |
-  | `edit`, `delete`, `move` | `write`, by the location's path |
-  | `execute` | `bash`, by the command |
-  | `fetch` | `web_fetch`, by the URL |
-  | a tool of an MCP server the agent connects itself (`mcp__<server>__<tool>`) | `mcp`, by `<server>_<tool>`, the name cookie gives the same tool |
-  | a tool of cookie's own MCP server (`mcp__cookie__<tool>`) | allowed at once: the call reaches cookie, whose rules decide it |
-  | `think` | allowed |
-  | `switch_mode`, any other kind | asks, through the approval flow |
-
-  A file request (`read` through `move`) that names no path, in its
-  locations or its raw input, asks too: its title is never read as a path.
-
-  A request with several locations needs each allowed, so
-  `bash: {"git *": allow}` allows the agent's own `git` as it allows
-  cookie's `bash` tool, and `mcp: {"exa_*": allow}` covers both cookie's
-  and the agent's `exa` tools. Cookie answers with the agent's allow-once
-  or reject-once option, never an "always" one.
+The document names no `agent_md`, `limits`, or mode `internal`, and its body
+may be empty. [Cookie settings](acp-agents.md#cookie-settings-the-daemon-side-document)
+explains each key and the `_acp` template an agent without a document
+follows, [Permissions](acp-agents.md#permissions) how `permissions` decide the
+agent's own requests, and [Tools on demand](acp-agents.md#tools-on-demand) its
+`tool_groups` defaults.
 
 ## AGENTS.md context
 
@@ -576,11 +501,10 @@ the same rule independently. Replacement is whole-document replacement: fields,
 permissions, model chains, and prompt bodies never merge between same-ID files.
 
 Preset names use the same lowercase alphanumeric and hyphen grammar as agent
-IDs, with at most 64 bytes. Presets may add new IDs. The `default` ID remains
-non-authorable, and authored `approval`, `compaction`, and `title` documents must
-remain internal. Every shared and effective preset set is validated separately,
-including delegation targets. Internal built-ins and the synthesized `default`
-agent are resolved independently for each effective set.
+IDs, with at most 64 bytes. Presets may add new IDs. Authored `approval`,
+`compaction`, and `title` documents must remain internal. Every shared and
+effective preset set is validated separately, including delegation targets,
+and the internal agents are resolved independently for each effective set.
 
 Only one directory level is supported. Nested directories, non-Markdown entries,
 invalid names, malformed documents in unselected presets, and files over 256
@@ -639,9 +563,9 @@ else on the parent run's model. `compaction` stays on `${parent_model}`, which
 keeps the session's prompt cache warm. `${parent_model}` is the model the
 parent run is currently using — including its position in the fallback chain:
 if the run has fallen back to its second model, internal agents resolve to
-that second model too. An ACP agent's session has no model of its own, so its
-approval reviewer runs on `utility_model` alone; without it the review fails
-and `ask` requests go to the user. An internal agent's input budget is derived from each
+that second model too. An ACP agent's session runs no approval reviewer:
+what its rules leave open goes to the user (see
+[ACP agents › Permissions](acp-agents.md#permissions)). An internal agent's input budget is derived from each
 resolved model's input limit when it declares one, otherwise from its context
 limit after reserving its effective maximum output (at most 32,000 tokens or half
 the context), with a minimum of one token. A model with an unknown context limit uses a
@@ -1173,8 +1097,7 @@ configured rules for their action, including in session overlays. Broad file
 allows such as `"*": allow` or
 `"${workspace_dir}/*": allow` apply without a protected-file override. Explicit
 `deny` and `ask` rules follow the same specificity as any other file, across
-the agent document and the session overlay alike; unmatched resources are
-denied.
+the agent document and the session overlay alike; unmatched resources ask.
 
 This contract governs tool permission evaluation. It does not replace filesystem
 integrity and resource-binding checks, or govern engine configuration and prompt
@@ -1211,15 +1134,14 @@ are spelled with `/`, as path labels are: `C:\Users\ada` makes `~/x`
 
 ### Tool availability and delegation
 
-Tools are opt-in. A permission action must have at least one `allow`
-or `ask` rule in the run's merged rules (defaults, agent document, and session
-overlay) before that action's tools are visible. Any resource pattern counts,
-not just `"*"`. Visibility does not resolve rule precedence: an overlay `deny`
-hides a tool only when it replaces every `allow` or `ask` rule for that action,
-so `bash: {"rm *": deny}` in the overlay leaves `bash` offered while the agent
-allows `"*"`. An action with no rule at any level, or with only `deny` rules,
-advertises no tools for any provider. The most specific matching rule decides
-individual calls once tools are visible.
+Tool visibility follows from the permissions alone. An action's tools are
+hidden only when the run's merged rules (defaults, agent document, and session
+overlay; see [Session permission overlays](#session-permission-overlays)) hold
+a `"*"` deny for it and no `allow` or `ask` rule, with any resource pattern;
+otherwise they are offered, and whatever no rule matches asks. So an action
+with no rule at any level is offered with each call asking, and
+`bash: {"rm *": deny}` in the overlay leaves `bash` offered while the agent
+allows `"*"`. The most specific matching rule decides individual calls.
 
 For example, this agent exposes read, write/edit, and bash with granular write
 and command policies while leaving delegation hidden; it names no `mcp` key,
@@ -1244,19 +1166,9 @@ permissions:
 Implement and verify requested workspace changes.
 ```
 
-MCP tools follow the same rule per tool: an MCP tool is offered only when
-the merged rules do not deny `mcp` for its name, which the
-[MCP default](#mcp-default) `"*": ask` covers when the document names no
-`mcp` key; `mcp: deny` hides them all, and `"github_*": allow` offers only
-`github`'s tools (see [MCP tool names](mcp.md#tool-names-and-permissions)). Delegation tools additionally require the `subagent` map to name at least one
+MCP tools are decided per tool: an MCP tool is offered unless the merged
+rules deny `mcp` for its name (see [MCP default](#mcp-default)). Delegation tools additionally require the `subagent` map to name at least one
 eligible target with `allow` or `ask`. There is no separate tool allowlist.
-
-There is also no separate MCP server approval prompt or trust store. Configured,
-enabled servers connect eagerly, while
-the agent's `mcp` map remains the sole visibility and call gate. Project MCP
-configuration and project agent documents are version-controlled content
-equivalent to code: a repository can ship both a server definition and an agent
-that permits it. Review them and work only in repositories you trust.
 
 Delegation targets come from the keys in the `subagent` permission map and must
 resolve to enabled `subagent` or `all` agents. The key `${agent_id}` names the
@@ -1265,14 +1177,10 @@ template](acp-agents.md), say) lets each start another session of its own:
 `subagent: {"${agent_id}": allow}`. It is the whole key, never part of a
 pattern, and an agent of mode `primary` that names it fails the configuration
 like any other target of that mode. A named target no agent has
-yet, and a pattern that matches none, do not fail the configuration: the
-name may be an [ACP agent](acp-agents.md) whose runtime has not
-reported it, such as a dial-in runtime that has not connected since the
-daemon started. Until one does, the configuration status carries a
-diagnostic (`cookie config status`, `/config`, and the web's configuration
-page show it), the agent is not among the targets, and delegating to it is
-refused with "no agent `<id>` (its runtime is not connected)". A typo stays
-a diagnostic. A target whose document exists but is disabled or of mode
+yet, and a pattern that matches none, are a configuration diagnostic, not an
+error, since the name may be an ACP agent whose runtime has not reported it
+(see [Delegating to an ACP agent](acp-agents.md#delegating-to-an-acp-agent)).
+A target whose document exists but is disabled or of mode
 `primary` still fails the configuration. This action controls
 `delegate_subagent`, which uses the target subagent's agent type as its
 permission resource. `read_subagent_result` takes no permission: any agent
@@ -1314,8 +1222,7 @@ memory, per-URL rules narrow it, and `memory_write` rules let it write. A
 session overlay can grant or deny either for one session tree, as for any
 action: `memory: deny` in `/permissions` turns memory off for that session.
 
-**Root runs.** A root run of an agent that is not internal, the built-in
-`default` included, gets these rules for each of `memory` and
+**Root runs.** A root run of an agent that is not internal gets these rules for each of `memory` and
 `memory_write` its document names no key for:
 
 ```yaml
@@ -1448,7 +1355,7 @@ whose resource is the target kind of the job a call touches:
 
 | Resource | A job that fires into |
 |---|---|
-| `session` | a root session (`"self"` from a root) |
+| `root` | a root session (`"self"` from a root) |
 | `subagent` | a delegated session (`"self"` from a subagent, or a subagent's handle) |
 | `new` | a new root session per fire, from a template |
 
@@ -1499,7 +1406,7 @@ more rights than its own. Grant it to a subagent deliberately.
 
 **`list_agents`.** Whenever a run is offered `delegate_subagent` or a cron
 tool other than `cron_list`, the `global` runtime also offers `list_agents`,
-which has no action of its own: for `delegate` it lists the run's delegation
+which has no action of its own: for `subagent` it lists the run's delegation
 targets, for `cron` every enabled `primary` or `all` agent (the ones a
 new-session job can run), each with its mode, description, presets, models,
 and the permission keys its document declares; the actions left to the
@@ -1512,7 +1419,7 @@ once at the end. See
 The webhook tools of the `global` runtime (`webhook_create`, `webhook_list`,
 `webhook_update`, and `webhook_delete`; see the
 [webhooks spec](../specs/webhooks.md)) use one action, `webhook`, whose
-resource is the target kind of the webhook a call touches: `session`,
+resource is the target kind of the webhook a call touches: `root`,
 `subagent`, or `new`, as for `cron`. Creating checks the new webhook's
 kind, updating its current kind and, when it changes, the new one, and
 deleting its kind. `webhook_list` has no action of its own and shows only
@@ -1565,18 +1472,21 @@ agent document has no `mcp` key (in any
 form, `mcp@<runtime>` included), the daemon supplies `mcp: {"*": ask}` for
 `primary`, `all`, and `subagent` agents, so the connected servers' tools are
 offered and every call asks; `internal` agents get none. A declared `mcp`
-key replaces the default entirely:
+key, `mcp@<runtime>` included, replaces the default entirely. An MCP tool no
+rule matches still asks and is offered; only a matching `deny` hides one.
+To offer one server's tools and no others, deny the rest:
 
 ```yaml
 permissions:
   mcp:
     "my_chrome_*": ask
+    "*": deny
 ```
 
-offers only the `my_chrome` server's tools, `mcp: allow` runs every MCP tool
-without asking, and `mcp: deny` hides them all. A key with only a runtime
-selector, such as `mcp@labpc: allow`, declares the action too, so the
-other runtimes' MCP tools stay hidden. `/permissions` shows the default with
+`mcp: allow` runs every MCP tool without asking, and `mcp: deny` hides them
+all. A runtime selector narrows the same way: `mcp@labpc: allow` with
+`mcp: deny` runs `labpc`'s MCP tools and hides the other runtimes'.
+`/permissions` shows the default with
 the source `default`. Session overlays apply on top as for any action, so
 `mcp: deny` in `/permissions` hides the MCP tools for one session.
 

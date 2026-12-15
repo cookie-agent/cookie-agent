@@ -89,15 +89,9 @@ agent's process on the first turn, opens an ACP session in the session's
 workspace, and shows the agent's reply, thoughts, tool calls, and plan as
 they stream.
 
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `command` | array of strings | required | The program and its arguments, run without a shell on the runtime's machine, in its home directory. On Windows, a bare program name also finds a `.cmd` or `.bat` launcher on `PATH`, such as `npx`'s. |
-| `env` | table of strings | `{}` | Variables merged over the runtime's environment. |
-| `description` | string | `""` | Shown where the agent is listed when its daemon document gives none. |
-| `enabled` | boolean | `true` | A disabled agent is listed as unavailable. |
-
-[Runtimes: ACP agents](../runtimes/tools.md#acp-agents) has the rules for
-IDs, availability, and processes.
+[Runtimes: ACP agents](../runtimes/tools.md#acp-agents) lists every key of
+a declaration (`command`, `env`, `description`, `enabled`, `cache_ttl`, and
+`tool_search`) and the rules for IDs, availability, and processes.
 
 ## On a machine the daemon reaches over ssh
 
@@ -962,10 +956,9 @@ note.
   `cookie runtime serve --daemon ...` on that machine; the agent becomes
   available once it connects.
 - **The agent is missing from the picker.** Its runtime has not reported
-  it: check the declaration on the runtime's machine (a dial-in runtime) or
-  in the daemon's `config.toml` (`local` and templates, applied at the
-  daemon's next start), and the daemon's log, which says why it skipped a
-  declaration whose ID collides with another agent.
+  it: check `[runtimes.<id>.acp.agents.<agent>]` in the daemon's
+  `config.toml` and `cookie config status`, and the daemon's log, which says
+  why it skipped a declaration whose ID collides with another agent.
 - **"The runtime could not start the agent" (`agent_failed`).** The command
   did not run on the runtime's machine: `npx` or the agent is not on the
   `PATH` the runtime sees (a service starts with a minimal environment; add

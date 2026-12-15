@@ -360,12 +360,11 @@ tools of every attached runtime included. Claude Code lists them as
   removes groups from the bridge. An ACP agent's default turns off only
   `web`, so the browser tools pass through; `"mcp:my_chrome": off` keeps
   them from an agent that has a browser of its own.
-- **Permissions** work as for a model: a tool the merged rules hide is not
-  listed, and each call is decided by the agent document's `mcp` rules.
-- When an agent asks permission for one of cookie's own tools (Claude Code's
-  `mcp__cookie__<tool>`), cookie allows the request at once: the call itself
-  reaches cookie's MCP server, where the `mcp` rules decide it, so you are
-  asked at most once. See [ACP agents](acp-agents.md#permissions).
+- **Permissions.** A browser tool the agent's rules hide is not on the
+  bridge. When the agent asks to call one, cookie decides the request by your
+  rules for that tool (`mcp` for `my_chrome_browser_navigate`): a `deny`
+  rejects it, an `allow` allows it, and anything else asks you, once, on the
+  call's row. See [ACP agents › Permissions](acp-agents.md#permissions).
 
 ## Troubleshooting
 

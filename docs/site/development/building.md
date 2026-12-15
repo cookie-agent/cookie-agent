@@ -24,13 +24,11 @@ The binary is `target/debug/cookie`. To install the workspace version into
 cargo install --locked --path crates/cookie_agent
 ```
 
-The workspace contains sixteen crates: `client_state`, `coding_runtime`,
-`config`, `cookie_agent`, `engine`, `identity`, `mcp`, `models`,
-`plugin_sdk`, `protocol`, `protocol_transport`, `runtime_api`, `server`,
-`tui`, `web`, and `web_assets`.
+The workspace's crates are listed in
+[Architecture › Crate layering](../architecture.md#crate-layering).
 Their public interfaces are available in the [Rust API documentation](../reference/api.md).
 
-## Required gates
+## CI gates
 
 CI runs the gates below. Locally, run focused tests for the behavior your
 change touches, including the relevant integration or browser scenario when
@@ -66,10 +64,11 @@ crates/protocol/scripts/check-schema-additive.sh
 cargo deny --locked check advisories licenses sources
 ```
 
-The compatibility check and documentation require Python 3. Before the
-protocols freeze, any change to a wire type, method, or protocol version needs
-regenerated baselines: run `crates/protocol/scripts/update-compat-baseline.sh`
-and commit `crates/protocol/compat/`. For the documentation, install
+The compatibility check and documentation require Python 3. A change to a
+wire type, a method, or a protocol version bumps the version and regenerates
+the baselines with `crates/protocol/scripts/update-compat-baseline.sh`; see
+[Making a wire change](../reference/compatibility.md#making-a-wire-change).
+For the documentation, install
 `requirements-docs.txt` before running `./scripts/build-docs.sh`. That
 script builds workspace rustdoc and runs MkDocs in strict mode;
 `./scripts/build-docs.sh --no-rustdoc` skips rustdoc when only the prose

@@ -1,4 +1,4 @@
-# Skill
+# Skills
 
 Skills are reusable instruction bundles loaded once when the runtime that
 contributes them starts. A skill is a directory whose name contains lowercase
@@ -36,7 +36,9 @@ attachments share a name, each is offered as `<attachment>_<name>`, for example
 remain visible in `skill.list`, but cannot be invoked and are not offered by
 the TUI. A session without the global runtime has no user skills, and one
 without a coding runtime has no project skills. Skill files are not
-hot-reloaded; restart the engine after changing them.
+watched: a runtime reads its skills when it starts, so restart the daemon (or
+the runtime) after changing them. A refresh that changes the
+[official skills](#official-skills) also reloads the user skills.
 
 ## Official skills
 

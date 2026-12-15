@@ -121,8 +121,9 @@ except that a template server that enables OAuth (`oauth = true` or an
 `mcp-oauth.json` and only the global runtime uses them. A runtime's remote
 servers connect with their static `headers` only. A command, its `cwd`, and
 its environment are resolved on the runtime's machine, and the process
-inherits the runtime's environment plus `env`. Template servers change only
-when the daemon restarts.
+inherits the runtime's environment plus `env`. A change to a runtime's
+servers reaches the runtime at once (see
+[Live changes](../runtimes/templates.md)).
 
 ### Choosing a server's tools
 
@@ -404,10 +405,9 @@ SSE transport is not supported.
 
 ## Repository security
 
-There is no separate MCP trust store or approval prompt. Every configured,
-enabled server connects eagerly. MCP tools
-are permission-gated like normal tools: an agent with no `mcp` permission entry
-cannot see them, and scoped rules decide each call.
+There is no separate MCP trust store or approval prompt. MCP tools are
+permission-gated like other tools (see
+[Tool names and permissions](#tool-names-and-permissions)).
 
 MCP servers and agent documents come only from your user configuration;
 a repository's `.cookie-agent/config.toml` and `.cookie-agent/agents/` are never
@@ -444,27 +444,14 @@ permissions:
     github_delete_repo: deny
 ```
 
-MCP availability is permission-driven. An agent document with no `mcp` key
-(in any form, `mcp@<runtime>` included) gets the daemon's default
-`mcp: {"*": ask}` when its mode is `primary`, `all`, or `subagent`, so every
-connected MCP tool is offered and each call asks; an `internal` agent gets
-none. A declared `mcp` key replaces the default entirely (see
-[MCP default](agents.md#mcp-default)).
-
-An MCP tool's permission resource is its complete published name, known
-before any call, so each tool is offered by its own rules: a tool is offered
-when the run's merged rules (agent document, defaults, and session overlay)
-do not deny `mcp` for its name on its runtime. The most specific matching
-rule decides, as it does for a call: `allow` and `ask` offer the tool,
-`deny` or no matching rule hides it. With only `"my_chrome_*": allow`, the
-agent sees only that server's tools, and the YAML above hides
-`github_delete_repo` while offering the rest of `github`'s tools. Narrow
-`mcp` rules therefore narrow the tool list, not only the calls, and a
-session override in `/permissions` changes the list at the next model
-request. An "allow for this session" grant never offers a tool the merged
-rules deny. Calls use the same name as their resource: more-specific patterns
-override broader ones, and unmatched calls ask. Each delegated agent
-is evaluated against its own permission map.
+The `mcp` permission action takes the complete published name as its
+resource, so each tool is offered and called by its own rules: the YAML
+above runs `github`'s tools without asking and hides `github_delete_repo`.
+A tool no rule matches asks; only a matching `deny` hides one. An agent
+document with no `mcp` key gets `mcp: {"*": ask}`; see
+[MCP default](agents.md#mcp-default) for the default and how to offer one
+server's tools and no others. A change in `/permissions` changes the tool
+list at the next model request.
 
 `include_tools` and `exclude_tools` drop a server's tools for every agent;
 permissions choose among the published ones per agent.
