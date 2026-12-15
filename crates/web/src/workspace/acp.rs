@@ -70,8 +70,7 @@ impl Workspace {
     pub fn run_agent_command(self, name: &str, input: &str) {
         let text = cookie_agent_client_state::acp::command_prompt(name, input);
         if !self.writable() {
-            self.status
-                .set("This session is owned by another cookie process; input is disabled.".into());
+            self.status.set(self.input_refused().into());
             return;
         }
         let Some(acp) = self.acp().filter(|acp| acp.has_command(name)) else {

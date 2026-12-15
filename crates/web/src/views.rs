@@ -2658,7 +2658,7 @@ fn TitleBar(workspace: Workspace) -> impl IntoView {
             !workspace.new_session.get()
                 && workspace
                     .read_only
-                    .with(|read_only| read_only.contains(&session_id))
+                    .with(|read_only| read_only.contains_key(&session_id))
         })
     };
     // A subagent's path from its root: each parent goes up to it.
@@ -5194,15 +5194,17 @@ fn fit_composer(textarea: &web_sys::HtmlTextAreaElement) {
     let _ = style.set_property("overflow-y", if scrolls { "auto" } else { "hidden" });
 }
 
-/// Why the viewed session takes no input, when another cookie process owns
-/// it (UX review W-R9): the composer says so in place of its text.
-fn read_only_reason(workspace: Workspace) -> Option<&'static str> {
+/// Why the viewed session takes no input (UX review W-R9): another cookie
+/// process owns it, or resuming it failed. A session whose resume is still
+/// unanswered has none: the composer takes input meanwhile.
+fn read_only_reason(workspace: Workspace) -> Option<crate::workspace::ReadOnly> {
     let session = workspace.selected.get()?;
-    (!workspace.new_session.get()
-        && workspace
-            .read_only
-            .with(|read_only| read_only.contains(&session)))
-    .then_some("Read-only: another cookie process owns this session.")
+    if workspace.new_session.get() {
+        return None;
+    }
+    workspace
+        .read_only
+        .with(|read_only| read_only.get(&session).cloned())
 }
 
 #[component]
@@ -5432,22 +5434,43 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
                 <queue_box::QueueBox workspace=workspace />
                 {move || read_only_reason(workspace).map(|reason| {
                     let session = workspace.selected.get_untracked();
-                    view! {
-                        <div class="flex min-w-0 items-center gap-2.5 px-4 pt-3 pb-1 text-sm text-fg-2" data-read-only-reason>
-                            <span class="shrink-0 text-muted"><Glyph icon=icondata::LuLock /></span>
-                            <span class="min-w-0 flex-1">{reason}</span>
-                            {session.map(|session| view! {
-                                <button
-                                    type="button"
-                                    class=format!("{BUTTON} shrink-0")
-                                    data-fork-to-continue
-                                    on:click=move |_| workspace.fork_to_continue(session)
-                                >
-                                    <Glyph icon=icondata::LuGitBranch />
-                                    "Fork to continue"
-                                </button>
-                            })}
-                        </div>
+                    match reason {
+                        crate::workspace::ReadOnly::Foreign => view! {
+                            <div class="flex min-w-0 items-center gap-2.5 px-4 pt-3 pb-1 text-sm text-fg-2" data-read-only-reason>
+                                <span class="shrink-0 text-muted"><Glyph icon=icondata::LuLock /></span>
+                                <span class="min-w-0 flex-1">"Read-only: another cookie process owns this session."</span>
+                                {session.map(|session| view! {
+                                    <button
+                                        type="button"
+                                        class=format!("{BUTTON} shrink-0")
+                                        data-fork-to-continue
+                                        on:click=move |_| workspace.fork_to_continue(session)
+                                    >
+                                        <Glyph icon=icondata::LuGitBranch />
+                                        "Fork to continue"
+                                    </button>
+                                })}
+                            </div>
+                        }
+                        .into_any(),
+                        crate::workspace::ReadOnly::Failed(error) => view! {
+                            <div class="flex min-w-0 items-center gap-2.5 px-4 pt-3 pb-1 text-sm text-fg-2" data-read-only-reason data-resume-failed>
+                                <span class="shrink-0 text-warn"><Glyph icon=icondata::LuTriangleAlert /></span>
+                                <span class="min-w-0 flex-1 break-words">{format!("Couldn't resume this session: {error}")}</span>
+                                {session.map(|session| view! {
+                                    <button
+                                        type="button"
+                                        class=format!("{BUTTON} shrink-0")
+                                        data-retry-resume
+                                        on:click=move |_| workspace.retry_resume(session)
+                                    >
+                                        <Glyph icon=icondata::LuRotateCw />
+                                        "Retry"
+                                    </button>
+                                })}
+                            </div>
+                        }
+                        .into_any(),
                     }
                 })}
                 <textarea

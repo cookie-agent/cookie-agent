@@ -1076,23 +1076,24 @@ async fn watching_a_descendant_keeps_the_stable_root() {
     assert_eq!(app.tree_root, Some(root));
     assert_eq!(app.selected, Some(child));
     assert!(app.tree.is_some());
-    assert!(app.read_only_sessions.contains(&child));
-    assert!(!app.composer_focused());
+    // Unanswered, the session takes input: what is sent meanwhile is safe.
+    assert!(!app.read_only_sessions.contains_key(&child));
+    assert!(app.composer_focused());
     let child_generation = app.ownership_classifications[&child];
     app.handle_rpc_update(RpcUpdate::SessionOwnershipClassified {
         session_id: child,
         generation: child_generation,
         outcome: SessionOwnershipOutcome::Foreign,
     });
-    assert!(app.read_only_sessions.contains(&child));
+    assert!(app.read_only_sessions.contains_key(&child));
     assert!(rendered_frame(&mut app, 100, 30).contains("Read-only snapshot"));
     // Watching a session outside the tree is the intentional reroot.
     let outside = SessionId::new_v7();
     app.watch_session(outside);
     assert_eq!(app.tree_root, Some(outside));
     assert!(app.tree.is_none());
-    assert!(app.read_only_sessions.contains(&outside));
-    assert!(!app.composer_focused());
+    assert!(!app.read_only_sessions.contains_key(&outside));
+    assert!(app.composer_focused());
     let outside_generation = app.ownership_classifications[&outside];
     app.handle_rpc_update(RpcUpdate::SessionOwnershipClassified {
         session_id: outside,
@@ -1100,7 +1101,7 @@ async fn watching_a_descendant_keeps_the_stable_root() {
         outcome: SessionOwnershipOutcome::Owned(Box::new(session_meta(outside))),
     });
     assert!(app.owned_sessions.contains(&outside));
-    assert!(!app.read_only_sessions.contains(&outside));
+    assert!(!app.read_only_sessions.contains_key(&outside));
     assert!(app.composer_focused());
 }
 
@@ -1157,7 +1158,8 @@ async fn tree_children_use_their_own_ownership_classification() {
     app.selected = Some(root);
     app.selection_generation = 7;
     app.tree_refresh_in_flight = Some((7, 11));
-    app.read_only_sessions.insert(root);
+    app.read_only_sessions
+        .insert(root, crate::ui::app::ReadOnly::Foreign);
     app.handle_rpc_update(RpcUpdate::Tree {
         session_id: root,
         generation: 7,
@@ -1174,8 +1176,8 @@ async fn tree_children_use_their_own_ownership_classification() {
         }),
     });
 
-    assert!(!app.read_only_sessions.contains(&child));
-    assert!(!app.read_only_sessions.contains(&grandchild));
+    assert!(!app.read_only_sessions.contains_key(&child));
+    assert!(!app.read_only_sessions.contains_key(&grandchild));
     app.watch_session(child);
     let child_generation = app.ownership_classifications[&child];
     app.handle_rpc_update(RpcUpdate::SessionOwnershipClassified {
@@ -1183,7 +1185,7 @@ async fn tree_children_use_their_own_ownership_classification() {
         generation: child_generation,
         outcome: SessionOwnershipOutcome::Foreign,
     });
-    assert!(app.read_only_sessions.contains(&child));
+    assert!(app.read_only_sessions.contains_key(&child));
 
     app.watch_session(grandchild);
     let grandchild_generation = app.ownership_classifications[&grandchild];
@@ -1194,7 +1196,7 @@ async fn tree_children_use_their_own_ownership_classification() {
     });
     assert_eq!(app.selected, Some(grandchild));
     assert!(app.owned_sessions.contains(&grandchild));
-    assert!(!app.read_only_sessions.contains(&grandchild));
+    assert!(!app.read_only_sessions.contains_key(&grandchild));
     assert!(app.composer_focused());
     assert!(rendered_frame(&mut app, 100, 30).contains("Type a message · / for commands"));
 }
@@ -1215,7 +1217,7 @@ async fn session_picker_selection_always_runs_per_session_classification() {
     .await;
 
     assert_eq!(app.selected, Some(session));
-    assert!(app.read_only_sessions.contains(&session));
+    assert!(app.read_only_sessions.contains_key(&session));
     assert!(!app.owned_sessions.contains(&session));
     assert!(!app.ownership_classifications.contains_key(&session));
 }
@@ -1347,7 +1349,8 @@ async fn adopted_session_upgrades_its_snapshot_subscription_once() {
     let session = SessionId::new_v7();
     app.selected = Some(session);
     app.sessions = vec![session_meta(session)];
-    app.read_only_sessions.insert(session);
+    app.read_only_sessions
+        .insert(session, crate::ui::app::ReadOnly::Foreign);
     app.ownership_classifications.insert(session, 7);
     // Subscribed before ownership is known: the reply may be a snapshot.
     app.subscribe_session(session, SubscribeIntent::Follow);

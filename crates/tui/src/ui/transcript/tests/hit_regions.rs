@@ -458,7 +458,8 @@ async fn composer_loses_focus_only_under_an_overlay_or_in_a_read_only_view() {
         .clear();
     assert!(app.composer_focused());
 
-    app.read_only_sessions.insert(approval.session_id);
+    app.read_only_sessions
+        .insert(approval.session_id, crate::ui::app::ReadOnly::Foreign);
     assert!(!app.composer_focused());
 }
 

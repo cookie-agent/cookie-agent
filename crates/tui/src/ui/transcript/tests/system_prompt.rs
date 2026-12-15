@@ -658,7 +658,8 @@ async fn session_switch_during_new_rebinds_provenance_without_draft_transfer() {
     forked_meta.creation_selection.agent = reviewer;
     app.sessions = vec![session_meta(current), forked_meta];
     app.selected = Some(current);
-    app.read_only_sessions.extend([current, forked]);
+    app.read_only_sessions
+        .extend([current, forked].map(|session| (session, crate::ui::app::ReadOnly::Foreign)));
 
     app.run_command(SlashCommand::New).await;
     app.cycle_agent(false);
@@ -672,7 +673,7 @@ async fn session_switch_during_new_rebinds_provenance_without_draft_transfer() {
     app.handle_rpc_update(RpcUpdate::Forked { forked, text: None });
     assert_eq!(app.selected, Some(forked));
     assert!(app.owned_sessions.contains(&forked));
-    assert!(!app.read_only_sessions.contains(&forked));
+    assert!(!app.read_only_sessions.contains_key(&forked));
     assert_eq!(
         app.draft.as_ref().map(|draft| draft.agent.as_str()),
         Some("reviewer")

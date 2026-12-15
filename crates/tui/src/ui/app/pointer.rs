@@ -77,6 +77,9 @@ impl App {
         {
             return Some(PointerTarget::SidebarSubagent(*session));
         }
+        if self.resume_failed().is_some() && hits.ux.resume_retry.is_some_and(over) {
+            return Some(PointerTarget::ResumeRetry);
+        }
         if let Some((_, session_id)) = hits.ux.sidebar_rows.iter().find(|(rect, _)| over(*rect)) {
             return Some(PointerTarget::SidebarSession(*session_id));
         }
@@ -653,6 +656,11 @@ impl App {
             PointerTarget::BackgroundBar => self.open_background_panel(),
             PointerTarget::RestartBanner => self.open_restart_confirm(),
             PointerTarget::ReconnectRetry => self.retry_reconnect_now(),
+            PointerTarget::ResumeRetry => {
+                if let Some(session_id) = self.selected {
+                    self.retry_resume(session_id);
+                }
+            }
             PointerTarget::WaitingBadge => self.open_first_waiting(),
             PointerTarget::SidebarSession(session_id) => self.open_session(session_id),
             PointerTarget::SidebarChip(root, chip) => self.activate_sidebar_chip(root, chip),
@@ -1225,6 +1233,7 @@ impl App {
             PointerTarget::BackgroundBar => (one(hits.background_bar), text_style),
             PointerTarget::RestartBanner => (one(hits.restart_banner), fill_style),
             PointerTarget::ReconnectRetry => (one(hits.ux.reconnect_retry), fill_style),
+            PointerTarget::ResumeRetry => (one(hits.ux.resume_retry), fill_style),
             PointerTarget::WaitingBadge => (one(hits.ux.waiting_badge), fill_style),
             PointerTarget::SidebarSession(session_id) => (
                 hits.ux

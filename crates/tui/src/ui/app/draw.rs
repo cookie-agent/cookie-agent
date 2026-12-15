@@ -1059,27 +1059,30 @@ impl App {
         self.render_goal_bar(frame, layout.goal);
         let title_spans = self.message_title_spans();
         let composer_focused = self.composer_focused();
+        let read_only = self
+            .selected
+            .filter(|_| self.new_session_draft.is_none())
+            .and_then(|session| self.read_only_sessions.get(&session));
+        let placeholder = match read_only {
+            Some(ReadOnly::Foreign) => {
+                "Read-only snapshot: another cookie process owns this session".to_owned()
+            }
+            Some(ReadOnly::Failed(error)) => format!("Couldn't resume this session: {error}"),
+            None if self.newline_hint => {
+                "Type a message · / for commands · ctrl+j newline".to_owned()
+            }
+            None => "Type a message · / for commands".to_owned(),
+        };
         let rendered_input = crate::ui::input::render(
             frame,
             layout.input,
             &mut self.input,
             composer_focused,
             Line::from(title_spans.clone()),
-            Some(
-                if self
-                    .selected
-                    .is_some_and(|session| self.read_only_sessions.contains(&session))
-                    && self.new_session_draft.is_none()
-                {
-                    "Read-only snapshot"
-                } else if self.newline_hint {
-                    "Type a message · / for commands · ctrl+j newline"
-                } else {
-                    "Type a message · / for commands"
-                },
-            ),
+            Some(placeholder.as_str()),
             &self.theme,
         );
+        self.render_resume_retry(frame, rendered_input.text_rect);
         // Agent, Model, and the complete bracketed Variant suffix are separate
         // clickable regions inside the canonical title. The bullet is decoration.
         self.hit_map.title_segments = if self.new_session_draft.is_none() && self.draft.is_none() {

@@ -246,6 +246,8 @@ pub enum DraftPanel {
     Tools,
 }
 
+pub use cookie_agent_client_state::ownership::ReadOnly;
+
 /// The connected page's state. Every field is a handle, so the struct is
 /// `Copy` and closures capture it whole.
 #[derive(Clone, Copy)]
@@ -312,7 +314,11 @@ pub struct Workspace {
     /// Whether the filter's panel is open.
     pub filter_open: RwSignal<bool>,
     owned: StoredValue<HashSet<SessionId>>,
-    pub read_only: RwSignal<HashSet<SessionId>>,
+    /// The sessions that take no input here, and why: only those another
+    /// process owns, or that this connection failed to resume. A session
+    /// whose resume is still unanswered is not among them: input sent
+    /// meanwhile is safe (see [`Self::classify_again`]).
+    pub read_only: RwSignal<HashMap<SessionId, ReadOnly>>,
     ownership_classifications: StoredValue<HashMap<SessionId, u64>>,
     next_ownership_classification: StoredValue<u64>,
     subscriptions: StoredValue<Subscriptions>,
@@ -860,7 +866,7 @@ impl Workspace {
             session_filter: RwSignal::new(Default::default()),
             filter_open: RwSignal::new(false),
             owned: StoredValue::new(HashSet::new()),
-            read_only: RwSignal::new(HashSet::new()),
+            read_only: RwSignal::new(HashMap::new()),
             ownership_classifications: StoredValue::new(HashMap::new()),
             next_ownership_classification: StoredValue::new(0),
             subscriptions: StoredValue::new(Subscriptions::default()),
@@ -1774,7 +1780,7 @@ impl Workspace {
         });
         if self
             .read_only
-            .with_untracked(|read_only| read_only.contains(&session_id))
+            .with_untracked(|read_only| read_only.contains_key(&session_id))
         {
             self.read_only.update(|read_only| {
                 read_only.remove(&session_id);
@@ -2256,16 +2262,25 @@ impl Workspace {
         });
     }
 
-    /// Starts classifying a session as it opens: one this connection was
-    /// not told it owns takes no input until the daemon answers.
+    /// Starts classifying a session as it opens. Until the daemon answers,
+    /// the session keeps what it was known to be: nothing for one never
+    /// classified, so its composer takes input (sent input is safe, see
+    /// [`Self::classify_again`]).
     fn begin_ownership_classification(self, session_id: SessionId) -> u64 {
-        let generation = self.track_ownership_classification(session_id);
-        if !self.owned(session_id) {
+        self.track_ownership_classification(session_id)
+    }
+
+    /// Asks the daemon again to resume `session_id`, whose resume failed:
+    /// the failure leaves the composer while the daemon is asked.
+    pub fn retry_resume(self, session_id: SessionId) {
+        if self.read_only.with_untracked(|read_only| {
+            matches!(read_only.get(&session_id), Some(ReadOnly::Failed(_)))
+        }) {
             self.read_only.update(|read_only| {
-                read_only.insert(session_id);
+                read_only.remove(&session_id);
             });
         }
-        generation
+        self.classify_again(session_id);
     }
 
     /// Makes the classification started now `session_id`'s current one: an
@@ -2297,6 +2312,7 @@ impl Workspace {
             .update_value(|classifications| {
                 classifications.remove(&session_id);
             });
+        let mut read_only = None;
         let owned = match outcome {
             SessionOwnershipOutcome::Owned(session) => {
                 self.sessions.maybe_update(|sessions| {
@@ -2313,19 +2329,14 @@ impl Workspace {
                 });
                 true
             }
+            // The composer says it, offering a fork.
             SessionOwnershipOutcome::Foreign => {
-                if self.selected.get_untracked() == Some(session_id) {
-                    self.status.set(
-                        "This session is owned by another cookie process; read-only snapshot."
-                            .into(),
-                    );
-                }
+                read_only = Some(ReadOnly::Foreign);
                 false
             }
+            // The composer says it, with a retry.
             SessionOwnershipOutcome::Failed(error) => {
-                if self.selected.get_untracked() == Some(session_id) {
-                    self.status.set(error);
-                }
+                read_only = Some(ReadOnly::Failed(error));
                 false
             }
         };
@@ -2336,11 +2347,12 @@ impl Workspace {
                 owned_sessions.remove(&session_id);
             }
         });
-        self.read_only.update(|read_only| {
-            if owned {
-                read_only.remove(&session_id);
-            } else {
-                read_only.insert(session_id);
+        self.read_only.update(|sessions| match read_only {
+            Some(why) => {
+                sessions.insert(session_id, why);
+            }
+            None => {
+                sessions.remove(&session_id);
             }
         });
         // Owned now: subscribe, or upgrade a snapshot subscription made
@@ -2556,6 +2568,19 @@ impl Workspace {
     }
 
     /// Whether the composer may submit to the viewed session.
+    /// Why the viewed session takes no input, for the status line.
+    pub fn input_refused(self) -> &'static str {
+        self.selected
+            .get_untracked()
+            .and_then(|session_id| {
+                self.read_only
+                    .with_untracked(|read_only| read_only.get(&session_id).cloned())
+            })
+            .map_or("You can view this session but not send to it.", |why| {
+                why.input_refused()
+            })
+    }
+
     pub fn writable(self) -> bool {
         if let Some(allowed) = self.guest.with(|guest| {
             guest
@@ -2569,7 +2594,7 @@ impl Workspace {
             || self.selected.get().is_some_and(|session_id| {
                 !self
                     .read_only
-                    .with(|read_only| read_only.contains(&session_id))
+                    .with(|read_only| read_only.contains_key(&session_id))
             })
     }
 
@@ -2589,8 +2614,7 @@ impl Workspace {
             return;
         }
         if !self.writable() {
-            self.status
-                .set("This session is owned by another cookie process; input is disabled.".into());
+            self.status.set(self.input_refused().into());
             return;
         }
         if let Some(refusal) = self.selected.get_untracked().and_then(|session_id| {

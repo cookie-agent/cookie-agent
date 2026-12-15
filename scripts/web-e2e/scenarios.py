@@ -7033,26 +7033,81 @@ def session_dir(session_id):
     raise RuntimeError("no directory for session %s under %s" % (session_id, HOME))
 
 
+# Holds back the page's session.resume requests for session arguments[0]
+# until WebSocket.prototype.send is restored.
+HOLD_RESUME = """
+const session = arguments[0];
+window.__send = window.__send || WebSocket.prototype.send;
+const send = window.__send;
+WebSocket.prototype.send = function (data) {
+    if (typeof data === 'string' && data.includes('session.resume') && data.includes(session)) {
+        return;
+    }
+    send.call(this, data);
+};
+"""
+
+
 def foreign_session(browser):
-    """A session another process holds opens as a read-only snapshot. The
+    """The composer says only what is true about who owns a session. While
+    its resume is unanswered it takes input and says nothing; a session
+    another process holds opens as a read-only snapshot, offering a fork;
+    one whose resume failed says so, with a Retry that resumes it. The
     holder here takes the tree's owner lock as a second cookie process
     would."""
-    with open(os.path.join(session_dir(HELD_SESSION), "owner.lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        browser.wait(
-            "the held session in the list",
-            lambda: count(browser, 'aside [data-session="%s"]' % HELD_SESSION) == 1,
-        )
-        click_row(browser, 'aside [data-session="%s"]' % HELD_SESSION)
-        browser.wait("the read-only snapshot", lambda: "read-only snapshot" in browser.text("main"))
+    lock_path = os.path.join(session_dir(HELD_SESSION), "owner.lock")
+    row = 'aside [data-session="%s"]' % HELD_SESSION
+    browser.wait("the held session in the list", lambda: count(browser, row) == 1)
+
+    # Unanswered: no notice, and the composer takes input.
+    browser.script(HOLD_RESUME, HELD_SESSION)
+    try:
+        click_row(browser, row)
         browser.wait(
             "the snapshot's transcript",
             lambda: "hello from another process" in browser.text("#transcript"),
         )
+        time.sleep(0.5)
+        assert count(browser, "[data-read-only-reason]") == 0, "a notice while the resume is unanswered"
+        assert shown(browser, "#composer"), "the composer hidden while the resume is unanswered"
+        assert not browser.script("return document.querySelector('#composer').disabled")
+        print("a session whose resume is unanswered takes input and says nothing")
+        review_shots(browser, "resume-pending", "#composer-box")
+    finally:
+        browser.script("WebSocket.prototype.send = window.__send")
+
+    # Another process holds it: the read-only notice.
+    with open(lock_path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        click_row(browser, row)
+        browser.wait("the read-only snapshot", lambda: "read-only snapshot" in browser.text("main"))
+        browser.wait("the notice", lambda: count(browser, "[data-fork-to-continue]") == 1)
         assert browser.script("return document.querySelector('#composer').disabled")
         print("a session another process holds opens as a read-only snapshot")
         browser.shot("read-only")
         review_shots(browser, "read-only", "#composer-box")
+
+    # Resuming fails: the composer says why and offers Retry, which
+    # resumes it once the cause is gone.
+    mode = os.stat(lock_path).st_mode
+    os.chmod(lock_path, 0)
+    try:
+        click_row(browser, row)
+        browser.wait("the failure", lambda: count(browser, "[data-resume-failed]") == 1)
+        assert count(browser, "[data-retry-resume]") == 1
+        assert count(browser, "[data-fork-to-continue]") == 0
+        print("a session whose resume failed says so, with Retry")
+        review_shots(browser, "resume-failed", "#composer-box")
+    finally:
+        os.chmod(lock_path, mode)
+    browser.click("[data-retry-resume]")
+    browser.wait("the resumed session", lambda: count(browser, "[data-read-only-reason]") == 0)
+    browser.wait(
+        "the composer back",
+        lambda: shown(browser, "#composer")
+        and not browser.script("return document.querySelector('#composer').disabled"),
+    )
+    print("Retry resumes it")
 
 
 def section(project):

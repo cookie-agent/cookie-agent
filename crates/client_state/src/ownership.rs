@@ -22,7 +22,46 @@ impl SessionOwnershipOutcome {
         match result {
             Ok(result) => Self::Owned(Box::new(result.session)),
             Err(error) if session_owned_by_another_process(&error) => Self::Foreign,
-            Err(error) => Self::Failed(error.to_string()),
+            // The detail names the cause (an unreadable lock, a full
+            // disk); the message alone says only that the daemon failed.
+            Err(error) => Self::Failed(error.detail().unwrap_or_else(|| error.to_string())),
+        }
+    }
+}
+
+/// Why a session takes no input in a client. A session whose resume is
+/// still unanswered has no reason: input sent meanwhile is safe, as the
+/// daemon takes the session for it or refuses it and the client puts the
+/// message back in the draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// Another cookie process owns it: a read-only snapshot.
+    Foreign,
+    /// Resuming it failed, with the daemon's error; the client offers a
+    /// retry.
+    Failed(String),
+}
+
+impl ReadOnly {
+    /// What a client says when the user tries to send to such a session.
+    #[must_use]
+    pub fn input_refused(&self) -> &'static str {
+        match self {
+            Self::Foreign => "This session is owned by another cookie process; input is disabled.",
+            Self::Failed(_) => "This session could not be resumed; retry it to send.",
+        }
+    }
+}
+
+impl SessionOwnershipOutcome {
+    /// What a client marks the session as once this answer arrives: no
+    /// reason when it is owned here now.
+    #[must_use]
+    pub fn read_only(&self) -> Option<ReadOnly> {
+        match self {
+            Self::Owned(_) => None,
+            Self::Foreign => Some(ReadOnly::Foreign),
+            Self::Failed(error) => Some(ReadOnly::Failed(error.clone())),
         }
     }
 }

@@ -81,6 +81,7 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::PermissionModeRow(_) => "permission mode row",
         PointerTarget::StartSession(_) => "start session",
         PointerTarget::ReconnectRetry => "reconnect retry",
+        PointerTarget::ResumeRetry => "resume retry",
         PointerTarget::WaitingBadge => "waiting badge",
         PointerTarget::SidebarSession(_) => "sidebar session",
         PointerTarget::Unarchive => "unarchive",
@@ -619,6 +620,17 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(sweep(&mut app, "disconnect banner"));
     app.reconnecting = false;
 
+    // Resuming the session failed: the composer's *Retry*, over its
+    // placeholder, so with nothing typed.
+    let typed = app.input.take();
+    app.read_only_sessions.insert(
+        session,
+        crate::ui::app::ReadOnly::Failed("daemon unavailable".into()),
+    );
+    seen.extend(sweep(&mut app, "resume failed"));
+    app.read_only_sessions.remove(&session);
+    app.input.insert_text(&typed);
+
     // Another session waits for the user: the bar's badge.
     let waiting = cookie_agent_protocol::SessionId::new_v7();
     let mut meta = titled_meta(waiting, "waiting elsewhere", 1);
@@ -853,6 +865,7 @@ async fn every_clickable_element_hovers_visibly() {
         "permission mode row",
         "start session",
         "reconnect retry",
+        "resume retry",
         "waiting badge",
         "sidebar session",
         "provider submit",

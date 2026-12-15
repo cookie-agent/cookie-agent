@@ -99,6 +99,16 @@ async fn render_preview() {
             cookie_agent_client_state::transcript_mode::TranscriptMode::Reduced;
     }
 
+    // `PREVIEW_READ_ONLY=foreign`, or `failed:<error>`, shows the session as
+    // another process's, or as one whose resume failed.
+    if let Ok(read_only) = std::env::var("PREVIEW_READ_ONLY") {
+        let reason = match read_only.split_once(':') {
+            Some(("failed", error)) => crate::ui::app::ReadOnly::Failed(error.to_owned()),
+            _ => crate::ui::app::ReadOnly::Foreign,
+        };
+        app.read_only_sessions.insert(session, reason);
+    }
+
     // `PREVIEW_MACHINES=local=yunhao-labserver,unicorn=unicorn` labels calls as
     // that listing would.
     if let Ok(machines) = std::env::var("PREVIEW_MACHINES") {

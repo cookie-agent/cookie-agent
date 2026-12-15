@@ -49,6 +49,8 @@ pub(in crate::ui) struct UxHits {
     pub(in crate::ui) start_rows: Vec<(Rect, SessionId)>,
     /// The disconnect banner's *Retry now*.
     pub(in crate::ui) reconnect_retry: Option<Rect>,
+    /// The composer's *Retry* for a session whose resume failed.
+    pub(in crate::ui) resume_retry: Option<Rect>,
     /// The bar's `✋ N` badge.
     pub(in crate::ui) waiting_badge: Option<Rect>,
     /// The sidebar's session rows.

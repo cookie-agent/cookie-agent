@@ -57,7 +57,7 @@ impl Workspace {
         }
         if self
             .read_only
-            .with_untracked(|read_only| read_only.contains(&session_id))
+            .with_untracked(|read_only| read_only.contains_key(&session_id))
         {
             return Some("cannot change a goal in a read-only session");
         }

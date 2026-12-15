@@ -59,12 +59,19 @@ impl App {
     /// Whether the composer may send to the current view: a read-only
     /// snapshot accepts a message only as the first one of a pending new
     /// root session.
+    /// Why the selected session takes no input, for the status line.
+    pub(super) fn input_refused(&self) -> &'static str {
+        self.selected
+            .and_then(|session| self.read_only_sessions.get(&session))
+            .map_or(ReadOnly::Foreign.input_refused(), ReadOnly::input_refused)
+    }
+
     pub(super) fn session_writable(&self) -> bool {
         self.new_session_draft.is_some()
             || (self.archived_page().is_none()
                 && self
                     .selected
-                    .is_none_or(|session| !self.read_only_sessions.contains(&session)))
+                    .is_none_or(|session| !self.read_only_sessions.contains_key(&session)))
     }
 
     pub(in crate::ui) async fn handle_input_key(&mut self, key: KeyEvent) {
@@ -96,7 +103,7 @@ impl App {
             return;
         }
         if !self.session_writable() {
-            self.status = "Session is owned by another cookie process; input is disabled.".into();
+            self.status = self.input_refused().into();
             return;
         }
         if self.runtime.phase() == RuntimePhase::ErrorRetry
@@ -345,7 +352,7 @@ impl App {
             return;
         }
         if !self.session_writable() {
-            self.status = "Session is owned by another cookie process; input is disabled.".into();
+            self.status = self.input_refused().into();
             return;
         }
         // A paste over a composer selection replaces it, as in any editor;
@@ -381,7 +388,7 @@ impl App {
     /// a run either way.
     pub(in crate::ui) async fn submit_input(&mut self, delivery: InputDelivery) {
         if !self.session_writable() {
-            self.status = "Session is owned by another cookie process; input is disabled.".into();
+            self.status = self.input_refused().into();
             return;
         }
         if let Some(refusal) = self

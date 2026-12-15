@@ -56,7 +56,7 @@ impl App {
         if !self.watching_root_session() {
             return Some("goal commands are only available in root sessions");
         }
-        if self.read_only_sessions.contains(&session_id) {
+        if self.read_only_sessions.contains_key(&session_id) {
             return Some("cannot change a goal in a read-only session");
         }
         None
@@ -259,7 +259,7 @@ impl App {
             self.status = "goal actions are only available in root sessions".into();
             return;
         }
-        if self.read_only_sessions.contains(&session_id) {
+        if self.read_only_sessions.contains_key(&session_id) {
             self.status = "cannot change a goal in a read-only session".into();
             return;
         }
@@ -668,7 +668,7 @@ impl App {
         let mut actions = vec![GoalBarAction::Details];
         if self
             .selected
-            .is_some_and(|session_id| self.read_only_sessions.contains(&session_id))
+            .is_some_and(|session_id| self.read_only_sessions.contains_key(&session_id))
         {
             return actions;
         }

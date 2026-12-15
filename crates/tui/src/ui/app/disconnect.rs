@@ -2,7 +2,8 @@
 //! banner on the conversation's top row says so, with how many tries and
 //! how long, and a *Retry now* button that redials without waiting out the
 //! delay; the conversation under it is dimmed, since it may be out of
-//! date, and the bar says *disconnected*.
+//! date, and the bar says *disconnected*. A session whose resume failed
+//! says so in its composer, with a *Retry* button.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -10,6 +11,9 @@ use std::time::Instant;
 use super::*;
 
 const RETRY_BUTTON: &str = " Retry now ";
+
+/// The composer's button that asks the daemon again to resume a session.
+const RESUME_RETRY_BUTTON: &str = " Retry ";
 
 /// What the bar says in place of where the session works while the
 /// connection is down.
@@ -118,6 +122,42 @@ impl App {
             let button_width = u16::try_from(button_width).unwrap_or(u16::MAX);
             self.hit_map.ux.reconnect_retry = Some(Rect::new(x, area.y, button_width, 1));
         }
+    }
+
+    /// The session whose resume failed, when it is the one shown: its
+    /// composer offers a retry.
+    pub(super) fn resume_failed(&self) -> Option<SessionId> {
+        self.selected.filter(|session| {
+            self.new_session_draft.is_none()
+                && matches!(
+                    self.read_only_sessions.get(session),
+                    Some(ReadOnly::Failed(_))
+                )
+        })
+    }
+
+    /// The composer's *Retry* at the end of its first row, over the
+    /// placeholder that says resuming failed.
+    pub(super) fn render_resume_retry(&mut self, frame: &mut ratatui::Frame, text: Rect) {
+        self.hit_map.ux.resume_retry = None;
+        if self.resume_failed().is_none() || !self.input.as_str().is_empty() {
+            return;
+        }
+        let button_width =
+            u16::try_from(UnicodeWidthStr::width(RESUME_RETRY_BUTTON)).unwrap_or(u16::MAX);
+        // Room for the button and a few cells of the reason beside it.
+        if text.height == 0 || text.width < button_width.saturating_add(12) {
+            return;
+        }
+        let rect = Rect::new(text.x + text.width - button_width, text.y, button_width, 1);
+        // A blank cell before it, over the end of a long reason.
+        let gap = Rect::new(rect.x - 1, text.y, 1, 1);
+        frame.render_widget(Paragraph::new(" "), gap);
+        frame.render_widget(
+            Paragraph::new(Span::styled(RESUME_RETRY_BUTTON, self.theme.link())),
+            rect,
+        );
+        self.hit_map.ux.resume_retry = Some(rect);
     }
 
     /// Dims what the conversation pane drew: it may be out of date.

@@ -107,7 +107,7 @@ pub(super) fn approval_rule(
         workspace.configurable()
             && !workspace
                 .read_only
-                .with(|sessions| sessions.contains(&session_id))
+                .with(|sessions| sessions.contains_key(&session_id))
     };
     let approval = StoredValue::new(approval.clone());
     let read_rule = move || {

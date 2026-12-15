@@ -650,6 +650,8 @@ pub(super) enum PointerTarget {
     StartSession(SessionId),
     /// The disconnect banner's *Retry now*.
     ReconnectRetry,
+    /// The composer's *Retry* for a session whose resume failed.
+    ResumeRetry,
     /// The bar's `✋ N` badge of other sessions waiting for the user.
     WaitingBadge,
     /// A session's row in the sidebar.
@@ -1056,7 +1058,9 @@ pub struct App {
     /// Stable delegation-tree root; every tree refresh queries this session.
     pub(super) tree_root: Option<SessionId>,
     pub(super) selection_generation: u64,
-    pub(super) read_only_sessions: HashSet<SessionId>,
+    /// The sessions that take no input here, and why. One whose resume is
+    /// still unanswered is not among them: input sent meanwhile is safe.
+    pub(super) read_only_sessions: HashMap<SessionId, ReadOnly>,
     pub(super) owned_sessions: HashSet<SessionId>,
     pub(super) ownership_classifications: HashMap<SessionId, u64>,
     pub(super) next_ownership_classification: u64,
@@ -1841,7 +1845,12 @@ struct PendingFallbackReset {
     replay_generation: Option<u64>,
 }
 
-pub(super) use cookie_agent_client_state::ownership::SessionOwnershipOutcome;
+pub(super) use cookie_agent_client_state::ownership::{ReadOnly, SessionOwnershipOutcome};
+
+/// The status line while the selected session is one another cookie
+/// process holds.
+const FOREIGN_SESSION_STATUS: &str =
+    "Session is owned by another cookie process; read-only snapshot.";
 
 /// An approval response captured at click time and currently in flight.
 /// How long approval hotkeys ignore keys after a request appears on top.
@@ -2114,7 +2123,7 @@ impl App {
             unread_sort_hold: UnreadSortHold::None,
             tree_root: None,
             selection_generation: 0,
-            read_only_sessions: HashSet::new(),
+            read_only_sessions: HashMap::new(),
             owned_sessions: HashSet::new(),
             ownership_classifications: HashMap::new(),
             next_ownership_classification: 0,
@@ -2301,11 +2310,19 @@ impl App {
     /// Starts classifying a watched session: one this connection was
     /// not told it owns takes no input until the daemon answers.
     fn begin_ownership_classification(&mut self, session_id: SessionId) -> u64 {
-        let generation = self.track_ownership_classification(session_id);
-        if !self.owned_sessions.contains(&session_id) {
-            self.read_only_sessions.insert(session_id);
+        self.track_ownership_classification(session_id)
+    }
+
+    /// Asks the daemon again to resume `session_id`, whose resume failed;
+    /// the failure leaves the composer while it is asked.
+    pub(super) fn retry_resume(&mut self, session_id: SessionId) {
+        if matches!(
+            self.read_only_sessions.get(&session_id),
+            Some(ReadOnly::Failed(_))
+        ) {
+            self.read_only_sessions.remove(&session_id);
         }
-        generation
+        self.classify_in_background(session_id, false);
     }
 
     /// Makes the classification started now `session_id`'s current one: an
@@ -2385,6 +2402,11 @@ impl App {
             return;
         }
         self.ownership_classifications.remove(&session_id);
+        // A session another process held said so on the status line; any
+        // later answer makes that untrue.
+        if self.selected == Some(session_id) && self.status == FOREIGN_SESSION_STATUS {
+            self.status.clear();
+        }
         match outcome {
             SessionOwnershipOutcome::Owned(session) => {
                 self.owned_sessions.insert(session_id);
@@ -2406,19 +2428,20 @@ impl App {
             }
             SessionOwnershipOutcome::Foreign => {
                 self.owned_sessions.remove(&session_id);
-                self.read_only_sessions.insert(session_id);
+                self.read_only_sessions
+                    .insert(session_id, ReadOnly::Foreign);
                 if self.selected == Some(session_id) {
-                    self.status =
-                        "Session is owned by another cookie process; read-only snapshot.".into();
+                    self.status = FOREIGN_SESSION_STATUS.into();
                     self.subscribe_session(session_id, SubscribeIntent::Follow);
                 }
             }
+            // The composer says it, with a retry.
             SessionOwnershipOutcome::Failed(error) => {
                 self.owned_sessions.remove(&session_id);
-                self.read_only_sessions.insert(session_id);
                 self.session_errors.record(&error);
+                self.read_only_sessions
+                    .insert(session_id, ReadOnly::Failed(error));
                 if self.selected == Some(session_id) {
-                    self.show_error(error);
                     self.subscribe_session(session_id, SubscribeIntent::Follow);
                 }
             }

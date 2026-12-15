@@ -2445,10 +2445,14 @@ impl SessionStore {
                 self.mark_tree_foreign(root);
                 return Err(SessionError::SessionLocked(id));
             }
-            Err(error) => {
-                eprintln!("session tree {root} ownership classification failed: {error}");
-                self.mark_tree_foreign(root);
-                return Err(SessionError::SessionLocked(id));
+            // The lock could not be read or taken: that says nothing about
+            // another process, so the caller gets the error itself, and the
+            // next attempt tries the lock again.
+            Err(source) => {
+                return Err(SessionError::Io {
+                    path: crate::ownership::owner_lock_path(&root_dir),
+                    source,
+                });
             }
         };
         // The tree is this process's now: a log an older build wrote is

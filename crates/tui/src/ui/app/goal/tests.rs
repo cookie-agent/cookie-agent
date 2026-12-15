@@ -698,7 +698,8 @@ async fn goal_guards_reject_missing_child_read_only_and_empty_activation() {
         assert!(app.status.contains("only available in root sessions"));
     }
     app.sessions[0].origin = SessionOrigin::Root;
-    app.read_only_sessions.insert(session_id);
+    app.read_only_sessions
+        .insert(session_id, crate::ui::app::ReadOnly::Foreign);
     app.run_goal_command(GoalCommand::Pause);
     assert!(app.status.contains("read-only"));
     app.read_only_sessions.clear();
@@ -890,7 +891,8 @@ async fn terminal_and_read_only_goals_expose_no_lifecycle_buttons() {
     app.cycle_goal_focus(false);
     assert_eq!(app.goal_focus, Some(GoalBarAction::Details));
     app.store.sessions.get_mut(&session_id).unwrap().goal = Some(goal(GoalStatus::Active));
-    app.read_only_sessions.insert(session_id);
+    app.read_only_sessions
+        .insert(session_id, crate::ui::app::ReadOnly::Foreign);
     assert_eq!(app.allowed_goal_actions(), vec![GoalBarAction::Details]);
     app.cycle_goal_focus(false);
     assert_eq!(app.goal_focus, Some(GoalBarAction::Details));

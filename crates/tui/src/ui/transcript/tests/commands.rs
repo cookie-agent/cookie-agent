@@ -610,7 +610,8 @@ async fn read_only_session_allows_starting_new_session_with_new_command() {
     let session_id = SessionId::new_v7();
     app.sessions.push(session_meta(session_id));
     app.selected = Some(session_id);
-    app.read_only_sessions.insert(session_id);
+    app.read_only_sessions
+        .insert(session_id, crate::ui::app::ReadOnly::Foreign);
 
     app.handle_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE))
         .await;

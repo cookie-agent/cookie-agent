@@ -46,7 +46,7 @@ impl Workspace {
             && self.selected.get().is_some_and(|session_id| {
                 !self
                     .read_only
-                    .with(|read_only| read_only.contains(&session_id))
+                    .with(|read_only| read_only.contains_key(&session_id))
             })
     }
 
