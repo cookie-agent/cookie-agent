@@ -45,16 +45,15 @@ attaching clients to it.
 
 | Option | Meaning |
 |---|---|
-| `--error-details` | Accepted by every command. When the daemon refuses a request, also print the technical detail of its error, such as the upstream cause or a path (see [Error details](tui.md#error-details)). |
+| `--error-details` | Accepted by every command. When the daemon refuses a request, also print the technical detail of its error, such as the upstream cause or a path (see [Errors](../reference/errors.md)). |
 | `--standalone` | Plain `cookie` only: run the engine in this process, without looking for a running daemon. With a subcommand it is a usage error. |
 | `--project <NAME>` | Plain `cookie` only: start a new session in this [project](../concepts/projects.md). With a subcommand it is a usage error. |
 
 ### Reaching a daemon
 
-`attach`, `web`, `connect`, `disconnect`, `daemon restart`, `config`,
-`machine`, `memory`, `project`, `cron`, `mcp`, and `runtime serve --daemon`
-talk to a running daemon. Each takes `--url` and `--token`; for `config`, `machine`, `memory`,
-`project`, and `cron` the two may also follow the nested subcommand. They resolve the daemon this way:
+Every command below that takes `--url` and `--token` talks to a running
+daemon; for a command with subcommands, the two may also follow the nested
+subcommand. They resolve the daemon this way:
 
 - **URL:** `--url`, else `[server] url` in this machine's `config.toml`, else
   the local daemon that table describes, `ws://<host>:<port>/ws`. The URL must
@@ -281,7 +280,7 @@ after a model, it asks for the next fallback, and Enter finishes the list.
 The small model's question also takes `d` for the same models as the
 default model, and the utility model's `d` or `s` (the small model's).
 
-There is no starter kit: the daemon fetches its
+The daemon fetches its
 [official agents](../extend/agents.md#official-agents) as it finishes, when
 its default agent is missing. `--default-model`, `--small-model`, and
 `--utility-model` answer those questions (`provider/model`,
@@ -375,10 +374,8 @@ cookie runtime mcp-bridge --socket <PATH>
 
 Copies standard input to a runtime's bridge socket and the socket to
 standard output: the stdio MCP server `cookie` a runtime hands the ACP agents
-it hosts, through which they call cookie's tools (see the
-[ACP agents spec](../specs/acp-agents.md#9-cookies-tools-for-the-agent-mcp-over-the-runtime)).
-The runtime starts it for each ACP session; it is not meant to be run by
-hand.
+it hosts, through which they call cookie's tools. The runtime starts it for
+each ACP session; it is not meant to be run by hand.
 
 | Option | Meaning |
 |---|---|
@@ -394,9 +391,6 @@ Reads and changes the daemon's configuration documents, `config.toml` and the
 agent documents, through the daemon, which applies each change live or says
 what needs a restart. See
 [config.toml](../engine/configuration.md#changes-while-the-daemon-runs).
-Its status notes also name the providers
-[native compaction](../sessions/compaction.md#the-provider-record) is off for,
-with why and since when.
 
 #### `cookie config edit`
 
@@ -867,9 +861,7 @@ cookie share <COMMAND> [--url <URL>] [--token <TOKEN>]
 
 Lists, makes, and revokes the daemon's [share links](../sessions/sharing.md):
 public URLs for assets and conversations, which anyone can open without a
-token. It connects
-to the daemon at `--url`, or `[server] url` of this machine's `config.toml`,
-or the local daemon, with `--token` or `[server] token`. A link the daemon
+token. It finds the daemon as in [Reaching a daemon](#reaching-a-daemon). A link the daemon
 has no `[public] url` or `[server] page_url` for is printed on the address of
 the daemon's web page.
 
@@ -950,7 +942,6 @@ are fetched from the published site, or checked against a `docs/site`
 checkout with `--docs`. An `index.json` in `<DIR>` must list every skill
 there, with a version, a `requires_cookie` range, and each file's SHA-256.
 Each problem is printed with its file, and any problem fails the command.
-The official skills repository runs it on every push.
 
 ### `cookie agents`
 
@@ -1044,8 +1035,7 @@ under `agents`, templates under `templates` by `<name>`), with a version, a
 (`acp_presets`, `mcp_presets`) must be one this build takes: an ACP preset
 with a command, an MCP preset with `where` of `global` or `machine` and a
 server table the configuration reads. Each problem is printed with its
-file, and any problem fails the command. The official agents repository runs
-it on every push.
+file, and any problem fails the command.
 
 ### `cookie update`
 
@@ -1141,8 +1131,9 @@ cancels the authorization. See [MCP](../extend/mcp.md).
 
 ## Headless runs
 
-`cookie run` executes one prompt through the local engine without starting the
-TUI, daemon, or an in-process protocol server. It is intended for CI and scripts.
+`cookie run` executes one prompt in this process, without the TUI or a daemon.
+It is intended for CI and scripts. Its options are in
+[`cookie run`](#cookie-run); this section says how a run behaves.
 
 ### Prompt input
 
@@ -1156,8 +1147,7 @@ printf '%s\n' 'Review this workspace' | cookie run -
 printf '%s\n' 'Review this workspace' | cookie run -p -
 ```
 
-The positional prompt, `-p/--prompt`, and `-f/--prompt-file` conflict with each
-other. `-` reads standard input for any of them.
+`-` reads standard input for any of them.
 
 ### Selection and limits
 
@@ -1166,8 +1156,8 @@ root-runnable agent. The default model is its first live fallback, including a
 valid variant; if none is live, the first available model and its default
 variant are used. Select an agent preset with `--preset`; override the effective
 selection with `-a/--agent`, `-m/--model`, and `--variant`. Use `--variant base`
-to select no named variant. Every override is validated against the current
-coherent runtime before a session starts. An [ACP agent](../extend/acp-agents.md)
+to select no named variant. Every override is checked before a session
+starts. An [ACP agent](../extend/acp-agents.md)
 chooses its own model and needs no provider: `-a codex` runs it as it is, and
 `--model` or `--variant` with it is refused (name its model in its agent
 document's `models`).
@@ -1176,9 +1166,8 @@ document's `models`).
 creation preset. Supplying `--preset` selects a different preset for that run
 without rewriting the session's creation selection. See
 [Agent presets](../extend/agents.md#agent-presets) for resolution and persistence details.
-`--data-dir <path>` selects the session and artifact store. `--max-turns` and
-`--timeout` are positive guards and default to 100 root model turns and 600
-seconds. Reaching either guard cancels the run and waits for its terminal event.
+Reaching the `--max-turns` or `--timeout` guard cancels the run and waits for
+it to end.
 A stop signal (`SIGINT`, `SIGTERM`, or `SIGHUP`; on Windows Ctrl-C,
 Ctrl-Break, a closed console, logoff, or shutdown) follows the same
 cancellation path.
@@ -1221,18 +1210,14 @@ names one group or skill exactly. See
 `--skill <name>` loads a user-invocable skill before the prompt run.
 `--skill-args <text>` supplies its raw arguments and requires `--skill`. Skills
 take no permission: the user may run any user-invocable skill, even one that
-is off for the agent. The load appends the same durable event used by
-interactive and model invocation.
+is off for the agent.
 
 ### Output
 
-Select `text`, `json`, or `none` with `-o/--output`. `--json` is an alias for
-`--output json` and conflicts with an explicit `--output`. `--output-file`
-redirects text or JSON output to a file and cannot be combined with
-`--output none`.
+Select `text`, `json`, or `none` with `-o/--output`.
 
 Text mode writes only the terminal `final_text` to standard output, and
-nothing for a [silent reply](../specs/silent-replies.md) (`<no_reply/>`),
+nothing for a silent reply (`<no_reply/>`),
 whose JSON `summary` says `"silent": true`. It does not
 stream model deltas. With `--verbose`, ANSI-free progress lines are written to
 standard error, including one for each finished tool call: `cookie run: tool`
@@ -1260,19 +1245,16 @@ still use standard error.
 without `--verbose`. JSON output retains diagnostic event fields and adds an
 `error` field to the final summary (null for success). A failed tool or fallback
 can produce stderr diagnostics even if the overall run subsequently succeeds.
-This includes internal-agent fallback failures and session-scoped plugin notices
-for the selected session. Events from unrelated sessions/runs remain excluded.
-Exit codes retain their existing meanings.
 
 ### Exit codes
 
-The active run's terminal event determines the runtime exit code. Command-line
-syntax errors use Clap's exit code `2` before the runtime starts.
+How the run ended decides the exit code. A command-line syntax error exits
+with `2` before the run starts.
 
 | Exit code | Meaning |
 |---|---|
-| `0` | `RunCompleted`, or `user_before_input` intentionally handled the input without starting a run |
-| `1` | `RunFailed`, blocked model selection, or an unrecoverable active-driver failure |
-| `3` | `RunCancelled` after the engine accepted a permission-triggered cancellation |
-| `4` | Other `RunCancelled` outcomes and every `RunInterrupted`, including a stop signal, timeout, and turn-limit cancellation |
-| `5` | Environment or setup failure before the run becomes active |
+| `0` | The run completed, or a plugin hook handled the input without starting a run |
+| `1` | The run failed, no model could be selected, or the runner itself failed |
+| `3` | The run was cancelled because an approval was refused |
+| `4` | The run was cancelled or interrupted otherwise: a stop signal, the timeout, or the turn limit |
+| `5` | The environment or setup failed before the run started |
