@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `4.1.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `4.6.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal: a minor only adds, so the two use what the lower minor includes, and
 the patch never matters. [Compatibility](compatibility.md) states the rules
@@ -74,7 +74,7 @@ The reply:
   the clock that stamps every event. A client whose own clock is off
   measures the difference (against the midpoint of its request and the
   reply) and shows relative times and elapsed timers by the daemon's clock
-  ([UX review follow-up](../specs/server-clock.md)).
+  ([server clock](../specs/server-clock.md)).
 
 **Authentication.** A client authenticates with the daemon's bearer token
 (`[server] token`) in one of two places:
@@ -2390,41 +2390,40 @@ dropped and is being restarted: its tools stay published and calls fail with
 the `runtime_unavailable` failure code until it reconnects or, after every
 attempt failed, becomes `failed` and its tools are dropped (see
 [MCP](../extend/mcp.md#connection-lifecycle)). The `mcp.server.*` mutations
-act on the global runtime's servers, or, since 1.37.0, with `runtime_id`,
-on another runtime's (see [Runtime tables](#runtime-tables)); `mcp.auth.*`
-act on the global runtime's. `mcp.server.reconnect
-{ name, runtime_id?, workspace? }` reconnects a server of any runtime and
-waits for the attempt: without `runtime_id` (or with `global`) a top-level
-server, otherwise the one the instance of `runtime_id` at `workspace` hosts,
-as `mcp.server.list` names them; without `workspace`, a runtime-scoped
-server of `runtime_id` (a waiting workspace-scoped one fails: it starts with
-a workspace).
+act on the global runtime's servers, or, with `runtime`, on another
+runtime's (see [Runtime tables](#runtime-tables)); `mcp.auth.*` act on the
+global runtime's. `mcp.server.reconnect { name, runtime?, workspace? }`
+reconnects a server of any runtime and waits for the attempt: without
+`runtime` (or with `global`) a top-level server, otherwise the one the
+instance of `runtime` at `workspace` hosts, as `mcp.server.list` names them
+(`runtime_id`, `workspace`); without `workspace`, a runtime-scoped server of
+`runtime` (a waiting workspace-scoped one fails: it starts with a
+workspace).
 
 ### Runtime tables
 
-Since 1.37.0 clients change a runtime's `[runtimes.<id>]` table in the
-daemon's `config.toml`: its MCP servers with the `mcp.server.*` mutations
-and a `runtime_id` other than `global`, and its ACP agent declarations
-with `runtimes.agents.*`. Each change is one configuration edit, written
-and applied as `config.apply` writes (it fails `config_conflict` when the
-file changed meanwhile), and a connected runtime gets it at once (runtime
-protocol 1.10.0, `runtime/settings_changed`). A runtime server's
-`definition` carries `scope` (`runtime` or `workspace`), which a `global`
-server refuses. A server another dial-in runtime of an older cookie defines
-on its own machine (`source: machine`) is not in the file and cannot be
-changed.
+Clients change a runtime's `[runtimes.<id>]` table in the daemon's
+`config.toml`: its MCP servers with the `mcp.server.*` mutations and a
+`runtime` other than `global`, and its ACP agent declarations with
+`runtime.agent.*`. Each change is one configuration edit, written and
+applied as `config.apply` writes (it fails with `engine_error`, naming the
+conflict, when the file changed meanwhile), and a connected runtime gets it
+at once (`runtime/settings_changed`). A runtime server's `definition`
+carries `scope` (`runtime` or `workspace`), which a `global` server
+refuses. A server a dial-in runtime defines on its own machine
+(`source: machine`) is not in the file and cannot be changed.
 
 - **`mcp.server.rename`** moves the server's table in one edit. A `global`
   server changed in the running daemon only, without `mcp.server.persist`,
   is refused, and a `global` server's OAuth sign-in does not follow its new
   name.
-- **Agents every runtime offers.** Since 1.43.0, `runtimes.agents.*` with
-  `runtime_id` `global` change the top-level `[acp.agents]` table: the ACP
-  agents every runtime but `global` offers, each run on the runtime's
-  machine. A runtime's own declaration of the same key replaces it there,
-  with another command or `enabled = false` to leave it off; removing that
-  one offers every runtime's again. A `global` declaration is `available`
-  while some runtime runs it. Before 1.43.0 a daemon refuses `global`.
+- **Agents every runtime offers.** `runtime.agent.*` with `runtime`
+  `global` change the top-level `[acp.agents]` table: the ACP agents every
+  runtime but `global` offers, each run on the runtime's machine. A
+  runtime's own declaration of the same key replaces it there, with another
+  command or `enabled = false` to leave it off; removing that one offers
+  every runtime's again. A `global` declaration is `available` while some
+  runtime runs it.
 - **`runtime.agent.list`** returns each declaration's `agent` (its key and
   the ID of the agent it offers), `definition`, `available` (the runtime
   reported it and a session that attaches the runtime can run it now), and
@@ -2531,8 +2530,7 @@ is refused, as is any other invalid rule, with the engine's error.
   choices whole and returns what `session.tools.get` would. It takes
   effect from the session's next request. The appended
   `session_tool_exposure_set` reaches every client with the session open.
-- **`runtimes.groups { runtime_id, capability?, workspace? }`** (since
-  1.84.0) says what a runtime capability brings, for a card of a runtime
+- **`runtime.groups { runtime, capability?, workspace? }`** says what a runtime capability brings, for a card of a runtime
   no session uses yet: `groups` (each `selector`, `kind`, `name`,
   `summary`, `tools`, `token_estimate`, and `default`, `on` or
   `deferred`) and project `skills` (`name`, `description`, `source`).

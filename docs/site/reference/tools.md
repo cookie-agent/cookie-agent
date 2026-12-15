@@ -1892,10 +1892,10 @@ Calls use the `message` permission action. The resource label is the
 recipient's relationship to the sender — `parent`, `child`, `sibling`, `*`
 for any other same-tree peer, or `other_tree` for a session in another tree —
 derived from stored session-origin metadata. For an agent document without a
-`message` key, `other_tree` follows a root run's `subagent` rules, as its `*`
-default does, and asks for a delegated run.
-Messaging is deny-by-default and the tool is hidden until an agent document or
-session overlay declares a `message` `allow` or `ask` rule. Denied calls use
+`message` key, a root run's `*` and `other_tree` follow its `subagent` rules,
+so a root that may start no subagent (the default) is not offered the tool;
+a delegated run messages anyone in its tree and asks for `other_tree`. The
+tool is offered while some `message` rule allows or asks. Denied calls use
 the standard policy-denial path and `ask` rules use the normal approval flow;
 there is no messaging-specific permission error.
 
