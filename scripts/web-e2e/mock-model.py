@@ -65,6 +65,12 @@ user text decides.
 - containing "remember": a `memory_write` of `user://e2e-build`; containing
   "revise": a `memory_edit` of it; containing "forget": a `memory_delete`
   of it;
+- containing "bulky notes": a reply of some 100 KB, so a compaction after
+  it has a context to shrink;
+- containing "compact midway": a `read` call whose reply reports a
+  prompt past the compaction trigger, so the engine compacts inside the run
+  before its next request; that compaction's summary waits for a POST to
+  `/v1/compaction/release` (28 s at most, below the agents' timeout);
 - anything else: "ok".
 
 Every reply reports 1,000 prompt tokens, 800 of them read from the cache
@@ -79,11 +85,14 @@ Run: python3 -I mock-model.py <port-file>; it writes the port it listens on.
 import json
 import re
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Transcriptions to fail before answering again (`/v1/audio/fail-next`).
 TRANSCRIPTION_FAILURES = [0]
+# Set when the scenario has seen a compaction inside a run in progress.
+COMPACTION_RELEASE = threading.Event()
 
 # Every reply's usage: a prompt mostly read from the cache, as the usage
 # panel's hit rate shows it (`prompt_tokens` counts the cached tokens too).
@@ -123,6 +132,29 @@ def tool_reply(name="bash", arguments=None, say=None):
     }
     yield chunk({"tool_calls": [call]})
     yield chunk({}, "tool_calls", USAGE)
+
+
+def bulky_notes_reply():
+    """Some 100 KB of notes at once: enough for the engine's token estimate,
+    which it calibrates from the usage that "compact midway" inflates, to
+    see a summary shrink the context."""
+    note = "Note %d: the report lists one more figure, which the summary can drop.\n\n"
+    parts = ["".join(note % (index * 30 + line) for line in range(30)) for index in range(40)]
+    return text_reply(parts + ["That is all of the notes."])
+
+
+def compact_midway_reply():
+    """A `read` call whose usage reports a prompt past the compaction
+    trigger of the test model (70% of its 65,536-token window)."""
+    call = {
+        "index": 0,
+        "id": "call-" + str(time.time_ns()),
+        "type": "function",
+        "function": {"name": "read", "arguments": json.dumps({"path": "report.md"})},
+    }
+    yield chunk({"content": "Reading the report first."})
+    yield chunk({"tool_calls": [call]})
+    yield chunk({}, "tool_calls", dict(USAGE, prompt_tokens=50000, total_tokens=50005))
 
 
 def calls_reply(calls):
@@ -333,11 +365,27 @@ def reply(request):
     if "compact slowly" in json.dumps(request).lower():
         time.sleep(8)
     text = last_text(messages).lower()
+    # The summary of the compaction after "bulky notes" waits for the
+    # scenario, so its row shows while the run's next message waits. It keeps
+    # the session's tools, and reads only what it replaces: the notes, not
+    # the run's "compact midway", which stays verbatim after it.
+    if "checkpoint that another agent" in text and "bulky notes" in json.dumps(request).lower():
+        COMPACTION_RELEASE.wait(28)
+        COMPACTION_RELEASE.clear()
+        return text_reply(["A short summary of the conversation."])
     if request.get("tools"):
         review = goal_review(request, messages, text)
         if review is not None:
             return review
     if messages and messages[-1].get("role") == "tool":
+        whole = json.dumps(request).lower()
+        if (
+            "compact midway" in whole
+            and "short summary of the conversation" in whole
+            and sum(message.get("role") == "tool" for message in messages) < 2
+        ):
+            # The run goes on after its compaction with another call.
+            return tool_reply("read", {"path": "report.md"})
         if "long session" in last_text(messages).lower():
             return long_session_step(messages, last_text(messages).lower())
         if "history turn" in last_text(messages).lower():
@@ -388,6 +436,10 @@ def reply(request):
     # scripted goal reminder as an earlier user message in that same turn.
     if ("goal started." in text or "continue the active goal" in text) and "finish the scenario slowly" in text:
         return text_reply(["word%d " % index for index in range(60)], pause=0.25)
+    if "compact midway" in text:
+        return compact_midway_reply()
+    if "bulky notes" in text:
+        return bulky_notes_reply()
     if "markdown" in text:
         return text_reply(
             [
@@ -543,6 +595,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.endswith("/audio/fail-next"):
             self.rfile.read(length)
             TRANSCRIPTION_FAILURES[0] += 1
+            self.answer(200, b"{}")
+            return
+        if self.path.endswith("/compaction/release"):
+            self.rfile.read(length)
+            COMPACTION_RELEASE.set()
             self.answer(200, b"{}")
             return
         if self.path.endswith("/audio/transcriptions"):

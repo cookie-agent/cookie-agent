@@ -2941,7 +2941,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
     });
     let homes = Memo::new(move |_| workspace.homes());
     // A reduced transcript's live work row counts its time each second
-    // while the session runs. An ended background command's row settles for
+    // while the session runs, and a compaction's row while it runs. An ended background command's row settles for
     // a while with no run to draw it, and draws once more when that ends.
     let now = RwSignal::new(crate::clock::now());
     let settling = StoredValue::new(false);
@@ -2973,10 +2973,22 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     })
                 })
             });
+            // A compaction's row counts its time, in or outside a run.
+            let compacting = workspace.selected.get_untracked().is_some_and(|session| {
+                untrack(|| {
+                    workspace.with_store(|store| {
+                        store
+                            .sessions
+                            .get(&session)
+                            .is_some_and(cookie_agent_client_state::SessionState::is_compacting)
+                    })
+                })
+            });
             if (reduced && workspace.viewed.with_untracked(|viewed| viewed.running))
                 || settles
                 || settled
                 || reviewing
+                || compacting
             {
                 now.set(crate::clock::now());
             }
@@ -3026,6 +3038,23 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         })
         .unwrap_or(false)
     });
+    // Whether the newest row shown is a compaction in progress, whose row
+    // spins in place of the trailing working row.
+    let compaction_spins = Memo::new(move |_| {
+        store_frame.track();
+        let Some(session_id) = workspace.selected.get() else {
+            return false;
+        };
+        let level = workspace.level.get();
+        untrack(|| {
+            workspace.with_store(|store| {
+                store
+                    .sessions
+                    .get(&session_id)
+                    .is_some_and(|state| state.compaction_is_last(level))
+            })
+        })
+    });
     let rows = Memo::new(move |_| {
         let Some(session_id) = workspace
             .selected
@@ -3041,6 +3070,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
         // Each tick draws again; the time is read as the rows draw.
         now.track();
         let now = crate::clock::now();
+        let compaction_waits = compaction_waits(workspace, now);
         let draft_agent = workspace
             .draft
             .with(|draft| draft.as_ref().map(|draft| draft.agent.clone()));
@@ -3098,6 +3128,7 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                                             thread_owners: &thread_owners,
                                             transcript,
                                             now,
+                                            compaction_waits,
                                         };
                                         // The system prompt and the tools, pinned at
                                         // the top.
@@ -4092,13 +4123,13 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     // The run going on, after the last row: the content grows
                     // with it, so a view following the end keeps it in sight.
                     // A message starting a run counts from when it is sent.
-                    // A compaction outside a run shows here too, with what
-                    // waits behind it.
+                    // A compaction is a row of its own, which spins while the
+                    // run waits on it.
                     <Show when=move || {
-                        let compacting = workspace.selected_compacting();
-                        (running(workspace) || workspace.starting() || compacting)
+                        (running(workspace) || workspace.starting())
                             && !workspace.new_session.get()
-                            && !(work_spins.get() && workspace.questions().is_empty() && !compacting)
+                            && !(work_spins.get() && workspace.questions().is_empty())
+                            && !compaction_spins.get()
                     }>
                         <div
                             id="working"
@@ -5779,16 +5810,21 @@ fn running(workspace: Workspace) -> bool {
 /// What a running session's spinner says: it waits on the user while an
 /// agent's question does.
 fn working_label(workspace: Workspace) -> String {
-    if !workspace.questions().is_empty() {
-        return "waiting for your answer".into();
+    if workspace.questions().is_empty() {
+        "working…".into()
+    } else {
+        "waiting for your answer".into()
     }
+}
+
+/// How many of the user's messages wait behind the selected session's
+/// compaction at `now`: those it queued, and those sent during it. Its row
+/// says so, not only the queue box (UX review #8).
+fn compaction_waits(workspace: Workspace, now: jiff::Timestamp) -> usize {
     if !workspace.selected_compacting() {
-        return "working…".into();
+        return 0;
     }
-    // A compaction holds what the user queued, and a message sent during
-    // it: the row says so, not only the queue box (UX review #8).
-    let now = jiff::Timestamp::now();
-    let queued = workspace
+    workspace
         .queue()
         .iter()
         .filter(|row| row.item.kind == cookie_agent_protocol::QueueItemKind::User)
@@ -5797,12 +5833,7 @@ fn working_label(workspace: Workspace) -> String {
             .outgoing()
             .iter()
             .filter(|entry| !entry.phase(now).unsent())
-            .count();
-    match queued {
-        0 => "compacting the context…".into(),
-        1 => "compacting the context · 1 message waits".into(),
-        queued => format!("compacting the context · {queued} messages wait"),
-    }
+            .count()
 }
 
 fn approvals_label(count: usize) -> String {

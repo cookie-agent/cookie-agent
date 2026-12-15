@@ -387,11 +387,17 @@ Compaction produces these event payloads:
 - `native_compaction_started` / `native_compaction_finished` (live-only) — a
   provider-native compaction call
 
-While compaction runs, the TUI shows a `🧹 compacting context…` row and the
-bottom bar reads `compacting`. Expanded, the row streams the summary, or reads
+While compaction runs, both clients show its row in the transcript from
+the moment it starts: a spinner, `compacting the context…` with how long it
+has run, and how many of your messages wait behind it. The TUI's bottom bar
+also reads `compacting`. Expanded, the row streams the summary, or reads
 `calling native compaction endpoint (model)` while the native call runs beside
-it. When compaction finishes, the row is replaced by the `context compacted`
-checkpoint row, or removed if compaction failed.
+it. In the middle of a run, the run's work above the row settles as it
+starts (`Worked for …`), and what the run does next opens a new fold below
+it. When compaction finishes, the `context compacted` checkpoint row takes
+its place, or it is removed if compaction failed. A compaction that a daemon
+restart cut off ends when the session is opened again: the daemon records
+its end as interrupted.
 - `context_checkpoint_committed` — the checkpoint with boundaries and budgets
 
 The internal summarizer's in-memory pruning retry does not produce

@@ -62,6 +62,9 @@ pub struct TranscriptView<'a> {
     pub transcript: TranscriptMode,
     /// The time live work rows count their elapsed time to.
     pub now: jiff::Timestamp,
+    /// How many of the user's messages wait behind a compaction in
+    /// progress, which its row says.
+    pub compaction_waits: usize,
 }
 
 /// The label of user message `seq` when it is a cron job's or webhook's
@@ -667,6 +670,14 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
     {
         view.state.parent_session.hash(&mut hasher);
     }
+    // A compaction in progress counts its time and what waits behind it.
+    if let TranscriptItem::Compacting { id, .. } = item {
+        view.state
+            .compacting_for(*id, view.now)
+            .as_secs()
+            .hash(&mut hasher);
+        view.compaction_waits.hash(&mut hasher);
+    }
     if let TranscriptItem::AgentBackgroundEnded { seq, ended_at, .. } = item {
         view.state
             .background_settling(*seq, *ended_at, view.now)
@@ -831,7 +842,7 @@ fn item_html_in(
                 ),
             }
         }
-        TranscriptItem::Compacting { source, .. } => {
+        TranscriptItem::Compacting { id, source, .. } => {
             let key = block_key(item).unwrap_or_default();
             let body = match source {
                 CompactingSource::Summary { text, .. } if text.is_empty() => {
@@ -845,13 +856,24 @@ fn item_html_in(
                     "the agent is compacting its conversation".to_owned()
                 }
             };
-            collapsible(
+            // It stands where the finished compaction's row will, and spins
+            // with its time in place of a spinner of the run's.
+            let header = cookie_agent_client_state::rows::compacting_header(
+                view.state.compacting_for(*id, view.now),
+                view.compaction_waits,
+            );
+            collapsible_row(
                 view.expanded.block(&key),
                 &key,
-                icondata::LuEraser,
-                "compacting context…",
+                &format!(
+                    "{}{}",
+                    svg(icondata::LuEraser, ""),
+                    svg(icondata::LuLoaderCircle, "animate-spin text-accent")
+                ),
+                &header,
                 None,
                 &body,
+                None,
             )
         }
         TranscriptItem::Compaction { commit, seq, .. } => {
@@ -2790,16 +2812,28 @@ fn collapsible_with_action(
     body: &str,
     action: Option<&str>,
 ) -> String {
+    collapsible_row(expanded, key, &svg(icon, ""), header, detail, body, action)
+}
+
+/// [`collapsible_with_action`] with `icons`, the icons' HTML.
+fn collapsible_row(
+    expanded: bool,
+    key: &str,
+    icons: &str,
+    header: &str,
+    detail: Option<&str>,
+    body: &str,
+    action: Option<&str>,
+) -> String {
     let chevron = if expanded {
         icondata::LuChevronDown
     } else {
         icondata::LuChevronRight
     };
     let toggle = format!(
-        "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{expanded}\" class=\"flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left {NOTE} hover:bg-hover active:bg-press\">{}{}<span class=\"min-w-0 flex-1 truncate\">{}</span></button>",
+        "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{expanded}\" class=\"flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left {NOTE} hover:bg-hover active:bg-press\">{}{icons}<span class=\"min-w-0 flex-1 truncate\">{}</span></button>",
         escape(key),
         svg(chevron, "text-[0.625rem] opacity-70"),
-        svg(icon, ""),
         escape(header)
     );
     let mut html = match action {
@@ -3973,6 +4007,7 @@ mod tests {
             thread_owners: owners,
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let rows = super::transcript_rows(&view(&named), None, &mut super::RowCache::default());
         let html = rows
@@ -4050,6 +4085,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let html = super::item_html(&view(&closed), &first).expect("the task's row");
         assert!(html.contains("data-bubble-source"), "{html}");
@@ -4099,6 +4135,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let rows = super::transcript_rows(&view, None, &mut super::RowCache::default());
         let html = rows
@@ -4221,6 +4258,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         tool_html(&view, tool)
     }
@@ -4331,6 +4369,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let source = |id: &str| {
             cookie_agent_protocol::Open::Known(cookie_agent_protocol::ToolSource::Runtime {
@@ -4415,6 +4454,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             child_html(&view, 1, &thinking)
         };
@@ -4649,6 +4689,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         assert!(tool_html(&view(EventLevel::Info), &plain).contains("raw-marker"));
         assert!(!tool_html(&view(EventLevel::Warning), &plain).contains("raw-marker"));
@@ -4674,6 +4715,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let row = TranscriptItem::internal("<careful>");
         let shown = item_html(&view(EventLevel::Info), &row).expect("shown");
@@ -4719,6 +4761,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now,
+            compaction_waits: 0,
         };
         let item = TranscriptItem::AgentBackgroundEnded {
             id: 5,
@@ -4741,6 +4784,48 @@ mod tests {
         assert_eq!(
             item_key(&settling, &item),
             item_key(&view(at(1000 + window - 1)), &item)
+        );
+    }
+
+    /// A compaction's row draws again as its whole seconds and what waits
+    /// behind it change, not for less.
+    #[test]
+    fn a_compaction_row_draws_again_with_its_time_and_what_waits() {
+        let at = |millis| jiff::Timestamp::from_millisecond(millis).unwrap();
+        let item = TranscriptItem::Compacting {
+            id: 5,
+            version: 0,
+            seq: 5,
+            source: cookie_agent_client_state::CompactingSource::Native {
+                model: "test".into(),
+            },
+        };
+        let mut state = SessionState::default();
+        state.item_times.insert(5, at(1_000_000));
+        let names = ModelDisplayNames::default();
+        let expanded = Expanded::default();
+        let session_id = cookie_agent_protocol::SessionId::new_v7();
+        let view = |now, compaction_waits| TranscriptView {
+            session_id,
+            state: &state,
+            names: &names,
+            minimum_level: EventLevel::Warning,
+            expanded: &expanded,
+            delegates: &NO_DELEGATES,
+            homes: &NO_HOMES,
+            machines: &NO_MACHINES,
+            thread_owners: &[],
+            transcript: TranscriptMode::Full,
+            now,
+            compaction_waits,
+        };
+        let key = |now, waits| item_key(&view(at(now), waits), &item);
+        assert_eq!(key(1_012_000, 0), key(1_012_900, 0));
+        assert_ne!(key(1_012_900, 0), key(1_013_000, 0));
+        assert_ne!(key(1_012_000, 0), key(1_012_000, 1));
+        assert_ne!(
+            item_html(&view(at(1_012_000), 0), &item),
+            item_html(&view(at(1_013_000), 1), &item)
         );
     }
 
@@ -4777,6 +4862,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let consumed = row(ProducerMessageStatus::Consumed);
         let folded = item_html(&view(&collapsed), &consumed).expect("shown");
@@ -4820,6 +4906,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let folded = item_html(&view(&collapsed), &row).expect("shown at any level");
         assert!(folded.contains("data-model-input=\"memory\""), "{folded}");
@@ -4846,6 +4933,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let html = item_html(
             &view,
@@ -5053,6 +5141,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Reduced,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let rows = super::transcript_rows(&view, None, &mut super::RowCache::default());
         reply_parts(&rows)
@@ -5159,6 +5248,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Reduced,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             let rows = super::transcript_rows(&view, None, &mut super::RowCache::default());
             rows.order
@@ -5253,6 +5343,7 @@ mod tests {
             thread_owners: &[],
             transcript,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let reduced = view(TranscriptMode::Reduced);
         let full = TranscriptView {
@@ -5322,6 +5413,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5376,6 +5468,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5421,6 +5514,7 @@ mod tests {
             thread_owners: &[],
             transcript: TranscriptMode::Full,
             now: jiff::Timestamp::UNIX_EPOCH,
+            compaction_waits: 0,
         };
         let user = item_html(
             &view,
@@ -5480,6 +5574,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5561,6 +5656,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             (
                 item_key(&view, &state.transcript[0]),
@@ -5634,6 +5730,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             (
                 item_key(&view, &state.transcript[0]),
@@ -5704,6 +5801,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5739,6 +5837,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5822,6 +5921,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             super::transcript_rows(&view, None, cache)
         };
@@ -5953,6 +6053,7 @@ mod tests {
                 thread_owners: &[],
                 transcript: TranscriptMode::Full,
                 now: jiff::Timestamp::UNIX_EPOCH,
+                compaction_waits: 0,
             };
             let rows = super::transcript_rows(&view, None, cache);
             rows.order

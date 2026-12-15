@@ -2335,6 +2335,78 @@ def assets_tab(browser):
     print("the Assets tab lists, filters, opens, renames, and deletes assets, and steps through its pictures")
 
 
+def compaction_row(browser):
+    """A compaction inside a run: the fold above it settles, its row spins
+    with its time and the message waiting behind it, then becomes the
+    compaction's row in its place, and the run goes on in a fold below."""
+    try:
+        compaction_row_steps(browser)
+    finally:
+        # The session's log, for the TUI's render preview of the same rows
+        # and to see what went wrong.
+        save_session_log(browser, "compaction-row-session")
+        choose_transcript(browser, "full")
+    print("a compaction inside a run settles the fold above it and stands in its place")
+
+
+def compaction_row_steps(browser):
+    choose_transcript(browser, "reduced")
+    new_session(browser)
+    # Earlier turns, for the compaction to summarize.
+    for text, answer in (("take some bulky notes", "all of the notes"), ("show me some markdown", "A heading")):
+        send(browser, text)
+        idle(browser, "the answer to %r" % text, answer)
+    send(browser, "compact midway")
+    compacting = '#transcript .collapsible-row[data-block-key^="compacting:"]'
+    browser.wait("the compaction's row", lambda: count(browser, compacting) == 1, timeout=60)
+    # The work above it settled: no fold counts on, nor a working row.
+    assert count(browser, "#transcript [data-work=live]") == 0, "the fold above the compaction still counts"
+    assert count(browser, "#transcript [data-work=done]") == 1, "the work above the compaction is not folded"
+    assert count(browser, "#working") == 0, "a working row besides the compaction's"
+    send(browser, "after the compaction")
+    browser.wait("the waiting message on the row", lambda: "1 message waits" in browser.text(compacting))
+    before = browser.script(
+        "return [...document.querySelectorAll('#transcript .collapsible-row')].findIndex((row) => row.matches(arguments[0]))",
+        compacting,
+    )
+    assert before >= 0, "the compaction ended before its row was seen waiting"
+    review_shots(browser, "compaction-mid-run", compacting)
+    assert count(browser, compacting) == 1, "the compaction ended during its screenshots"
+    urllib.request.urlopen(urllib.request.Request(MODEL_SERVER + "/v1/compaction/release", data=b"{}"), timeout=10)
+    browser.wait(
+        "the compaction's end",
+        lambda: count(browser, compacting) == 0 and count(browser, '#transcript .collapsible-row[data-block-key^="compaction:"]') == 1,
+        timeout=60,
+    )
+    after = browser.script(
+        "return [...document.querySelectorAll('#transcript .collapsible-row')].findIndex((row) => row.matches('[data-block-key^=\"compaction:\"]'))"
+    )
+    assert after == before, "the compaction's row moved: %s to %s" % (before, after)
+    idle(browser, "the run's end")
+    browser.wait("the work after it", lambda: count(browser, "#transcript [data-work=done]") >= 2)
+    folds = browser.script(
+        "const rows = [...document.querySelectorAll('#transcript .collapsible-row')];"
+        "const at = rows.findIndex((row) => row.matches('[data-block-key^=\"compaction:\"]'));"
+        "return [rows.slice(0, at).filter((row) => row.matches('[data-work]')).length,"
+        " rows.slice(at + 1).filter((row) => row.matches('[data-work]')).length]"
+    )
+    assert folds[0] >= 1 and folds[1] >= 1, "a fold on each side of the compaction: %s" % folds
+    review_shots(browser, "compaction-mid-run-done", '#transcript .collapsible-row[data-block-key^="compaction:"]')
+
+
+def save_session_log(browser, name):
+    """Copies the open session's directory to SCREENSHOT_DIR/`name`."""
+    if not SCREENSHOTS:
+        return
+    session = open_session_id(browser)
+    target = os.path.join(SCREENSHOTS, name)
+    shutil.rmtree(target, ignore_errors=True)
+    for root, dirs, _ in os.walk(os.path.join(HOME, ".cookie-agent", "sessions")):
+        if session in dirs:
+            shutil.copytree(os.path.join(root, session), target)
+            return
+
+
 def session_depth(browser):
     """Subagents, history edits, goals, background calls, media, skills, and
     permission overrides."""
@@ -2620,16 +2692,23 @@ def session_depth(browser):
     browser.click("#compact-run")
     close_sheet(browser)
     send(browser, "after the compaction")
-    browser.wait("the work row of the compaction", lambda: "1 message" in browser.text("#working"))
-    review_shots(browser, "compacting", "#working")
+    compacting = '#transcript .collapsible-row[data-block-key^="compacting:"]'
+    browser.wait("the compaction's row", lambda: count(browser, compacting) == 1 and "1 message" in browser.text(compacting))
+    assert count(browser, "#working") == 0, "a compaction spins in its row, not a working row"
+    review_shots(browser, "compacting", compacting)
+    # The session's log as it compacts, for the TUI's render preview.
+    save_session_log(browser, "compacting-session")
+    # The compaction is no run: `idle` would not wait for it.
+    browser.wait("the compaction's end", lambda: count(browser, compacting) == 0, timeout=60)
+    assert "context compacted" in browser.text("#transcript"), "the compaction left no row"
     browser.wait(
         "the queued message's answer",
-        lambda: re.search(r"\bok\b", browser.text("#transcript").split("after the compaction")[-1]),
+        lambda: "after the compaction" in browser.text("#transcript")
+        and re.search(r"\bok\b", browser.text("#transcript").split("after the compaction")[-1]),
         timeout=60,
     )
     idle(browser, "the queued message's run's end")
-    assert "context compacted" in browser.text("#transcript"), "the compaction left no row"
-    print("a message sent during a compaction waits behind it, and the work row says so")
+    print("a message sent during a compaction waits behind it, and the compaction's row says so")
     # Then without a focus.
     menu(browser, "compact")
     browser.wait("the compact sheet", lambda: count(browser, "#compact-run") == 1)
@@ -9612,6 +9691,7 @@ SCENARIOS = [
     ("session_list_rollback", session_list_rollback, "rollback", []),
     ("message_menu", message_menu, "chat", ["basics"]),
     ("session_depth", session_depth, "depth", []),
+    ("compaction_row", compaction_row, "depth", []),
     ("goal_requirements", goal_requirements, "depth", []),
     ("permission_rules", permission_rules, "depth", []),
     ("approval_suggestion_rules", approval_suggestion_rules, "depth", []),
