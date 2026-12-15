@@ -2321,11 +2321,16 @@ fn native_compaction_shows_a_compacting_row_until_the_call_returns() {
         "{}",
         render(&store, false)
     );
-    assert!(store.sessions[&session].transcript.iter().any(|item| matches!(
-        item,
-        TranscriptItem::Compacting {
-            source: crate::state::CompactingSource::Summary { .. },
-            ..
-        }
-    )));
+    assert!(
+        store.sessions[&session]
+            .transcript
+            .iter()
+            .any(|item| matches!(
+                item,
+                TranscriptItem::Compacting {
+                    source: crate::state::CompactingSource::Summary { .. },
+                    ..
+                }
+            ))
+    );
 }

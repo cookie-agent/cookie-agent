@@ -317,7 +317,7 @@ pub struct Workspace {
     /// The sessions that take no input here, and why: only those another
     /// process owns, or that this connection failed to resume. A session
     /// whose resume is still unanswered is not among them: input sent
-    /// meanwhile is safe (see [`Self::classify_again`]).
+    /// meanwhile is safe (see `Self::classify_again`).
     pub read_only: RwSignal<HashMap<SessionId, ReadOnly>>,
     ownership_classifications: StoredValue<HashMap<SessionId, u64>>,
     next_ownership_classification: StoredValue<u64>,
@@ -2159,7 +2159,7 @@ impl Workspace {
     }
 
     /// Opens `session_id`: an archived one on its Archived page, any other
-    /// as [`Self::open_live`] does. A session the page knows nothing of
+    /// as `Self::open_live` does. A session the page knows nothing of
     /// (a link's, a notification's) is asked about first.
     pub fn open_session(self, session_id: SessionId) {
         self.archive_check
