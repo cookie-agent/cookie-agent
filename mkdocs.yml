@@ -148,6 +148,7 @@ nav:
       - Events: reference/events.md
       - Errors: reference/errors.md
       - Runtime protocol: reference/runtime-protocol.md
+      - Runtime protocol changelog: reference/runtime-protocol-changelog.md
       - Schemas: reference/schemas.md
       - Compatibility: reference/compatibility.md
   - Build on cookie:
