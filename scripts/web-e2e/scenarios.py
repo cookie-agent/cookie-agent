@@ -2506,17 +2506,18 @@ def session_depth(browser):
     )
     click_row(browser, 'aside [data-session="%s"]' % root)
     browser.wait("another session", lambda: browser.text("#session-title") == root_title)
+    # Under a root that is not open, its chips count them: the child waiting
+    # on its grandchild runs, as the grandchild does.
     browser.wait(
-        "the waiting child under the original root",
-        lambda: browser.script(
-            "const mark = document.querySelector('aside [data-row-subagents] [data-session-activity=waiting]');"
-            "let row = mark?.closest('[data-row-subagents]')?.previousElementSibling;"
-            "while (row && !row.matches('[data-session-row]')) row = row.previousElementSibling;"
-            "return row?.dataset.sessionRow === arguments[0]", deep,
-        ),
+        "the chips of the original root",
+        lambda: count(
+            browser,
+            'aside [data-session-row="%s"] [data-subagent-chips] [data-chip=running][data-count="2"]' % deep,
+        ) == 1
+        and count(browser, "aside [data-row-subagents] [data-tree-session]") == 0,
     )
     browser.shot("tree-collapsed-waiting-unopened")
-    print("a collapsed tree keeps a child waiting on its subagent, even under a non-open root")
+    print("a collapsed root that is not open counts its child waiting on its subagent as running")
     click_row(browser, 'aside [data-session="%s"]' % deep)
     browser.wait("the deep session", lambda: count(browser, 'aside [data-session="%s"][aria-current=true]' % deep) == 1)
     browser.wait("the grandchild's end", lambda: count(browser, nested) == 0, timeout=90)
@@ -4691,6 +4692,89 @@ def archiving(browser):
     send(browser, "say hello again")
     idle(browser, "the answer after unarchiving")
     print("Unarchive opens the session as usual; it takes messages again")
+
+
+def crowd_root(browser):
+    """A root that delegated seven helpers in the background
+    (mock-model.py, "delegate a crowd"), left for a new session once one
+    waits for approval and four run, so its row is an ordinary one: its ID."""
+    new_session(browser)
+    send(browser, "delegate a crowd")
+    root = browser.script(
+        "return document.querySelector('aside [data-session-row] [aria-current=true]').dataset.session"
+    )
+    idle(browser, "the delegating turn", text="The tool ran.")
+    browser.click("aside [data-new-session]")
+    browser.wait("a new session", lambda: "New session" in browser.text("#session-title"))
+    return root
+
+
+def subagent_chips(browser):
+    """A collapsed root's active subagents as chips on its row's third line
+    (the compact chips the user approved 2026-12-14): ✋ waiting for you, which opens the one
+    waiting; ⟳ running, which expands the root; and of T, its tree's total.
+    Expanded, the chips stay and each subagent is one line, a nested one
+    naming who delegated it, the idle ones folded behind their count."""
+    root = crowd_root(browser)
+    row = 'aside [data-session-row="%s"]' % root
+    chips = row + " [data-subagent-chips]"
+    waiting = chips + " [data-chip=waiting]"
+    running = chips + " [data-chip=running]"
+    data = lambda selector, name: browser.script(
+        "const e = document.querySelector(arguments[0]); return e ? e.dataset[arguments[1]] : null", selector, name,
+    )
+    browser.wait(
+        "one waiting and four running of eight",
+        lambda: data(waiting, "count") == "1" and data(running, "count") == "4" and data(chips, "total") == "8",
+        timeout=60,
+    )
+    # Collapsed, no subagent rows: the chips stand for them.
+    assert count(browser, row + " [data-tree-chevron]") == 1
+    assert count(browser, "aside [data-row-subagents] [data-tree-session]") == 0, "a collapsed root lists subagents"
+    assert "Collect fold results" in browser.script("return document.querySelector(arguments[0]).title", waiting)
+    assert browser.script("return document.querySelector(arguments[0]).getAttribute('aria-label')", running)
+    print("a collapsed root's chips:", browser.text(chips))
+    review_shots(browser, "chips-collapsed", row)
+    sidebar_shots(browser, "chips-collapsed-sidebar")
+    # ⟳ expands it: one line each, active first, the chips stay.
+    browser.click(running)
+    lines = "aside [data-row-subagents] [data-tree-session]"
+    browser.wait("the expanded root", lambda: count(browser, lines) == 5 and count(browser, chips) == 1)
+    fold = "aside [data-row-subagents] [data-tree-group-fold]"
+    assert data(fold, "idle") == "3", data(fold, "idle")
+    assert count(browser, "aside [data-row-subagents] [data-parent-agent=helper]") == 1, "the grandchild does not say who delegated it"
+    first = browser.script("return document.querySelector(arguments[0]).dataset.treeSession", lines)
+    assert first == data(waiting, "target"), "the waiting subagent does not lead"
+    print("expanded, the chips stay and the active subagents lead, one line each")
+    review_shots(browser, "chips-expanded", row)
+    browser.click(fold)
+    browser.wait("the idle ones", lambda: count(browser, lines) == 8)
+    review_shots(browser, "chips-expanded-idle", row)
+    browser.click(fold)
+    browser.wait("the idle ones folded", lambda: count(browser, lines) == 5)
+    browser.click(row + " [data-tree-chevron]")
+    browser.wait("the collapsed root", lambda: count(browser, lines) == 0 and count(browser, chips) == 1)
+    # ✋ with one waiting opens it, where its approval is.
+    target = data(waiting, "target")
+    browser.click(waiting)
+    browser.wait(
+        "the waiting subagent",
+        lambda: count(browser, 'aside [data-tree-session="%s"][aria-current=true]' % target) == 1
+        or "helper" in browser.text("#session-title"),
+    )
+    browser.wait(
+        "its approval",
+        lambda: count(browser, "#transcript [data-action=approvals]") + count(browser, "#composer-dock [data-decision]") > 0,
+        timeout=30,
+    )
+    review_shots(browser, "chips-opened-waiting")
+    print("✋ opens the one subagent waiting for you")
+    # The tree refuses archiving while it works, saying what.
+    browser.click("aside [data-new-session]")
+    browser.wait("a new session", lambda: "New session" in browser.text("#session-title"))
+    row_action(browser, row, "archive")
+    browser.wait("the refusal", lambda: browser.text("aside [data-archive-error]") != "")
+    print("archiving a busy tree is refused:", browser.text("aside [data-archive-error]"))
 
 
 def field_values(browser, key):
@@ -9508,6 +9592,7 @@ SCENARIOS = [
     ("session_schedules", session_schedules, "chat", []),
     ("deleting", deleting, "chat", []),
     ("archiving", archiving, "archive", []),
+    ("subagent_chips", subagent_chips, "chips", []),
     ("projects", projects, "chat", ["basics", "composer"]),
     ("narrow", narrow, "chat", []),
     ("foreign_origin", foreign_origin, "chat", []),

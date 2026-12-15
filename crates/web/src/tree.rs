@@ -3,11 +3,14 @@
 //! bar's path to a viewed subagent, and the subagent a delegate call
 //! started.
 //!
-//! Every root's row has its tree. Collapsed (the default), it shows the
-//! subagents that run or wait on background work, at any depth, and the
-//! subagent the page shows, with their inactive ancestors dimmed.
-//! Expanded, it shows the whole hierarchy. A click on the open session's
-//! row, or on any row's chevron, switches
+//! The open session's row has its tree. Collapsed (the default), it shows
+//! the subagents that run or wait on background work, at any depth, and
+//! the subagent the page shows, with their inactive ancestors dimmed.
+//! Expanded, it shows the whole hierarchy, each parent's idle and archived
+//! subagents folded behind their counts. Another root's row counts its
+//! active subagents in chips instead, and expanded lists every subagent
+//! on one line (the compact chips the user approved on 2026-12-14). A
+//! click on the open session's row, or on any row's chevron, switches
 //! between the two, and the browser remembers the choice per session.
 
 use std::collections::{HashMap, HashSet};
@@ -15,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use cookie_agent_client_state::{
     activity::session_has_live_work,
     rows::session_sort_key,
-    subagents::{SubagentGroup, subagent_group},
+    subagents::{SubagentGroup, active_subagents, subagent_group},
 };
 use cookie_agent_protocol::{
     SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTree, ToolCallId,
@@ -55,6 +58,9 @@ pub struct TreeRow {
     pub dimmed: bool,
     /// Packed away: its page offers only Unarchive.
     pub archived: bool,
+    /// The agent of the subagent that delegated it, when a collapsed
+    /// root's flat list shows it (`worker ›`); `None` for the root's own.
+    pub parent_agent: Option<String>,
 }
 
 /// One line of an expanded tree: a session, or the fold its parent's idle
@@ -97,6 +103,40 @@ pub struct Folds<'a> {
     pub unfolded: &'a HashSet<SessionId>,
     /// The session the page shows: the group that holds it shows too.
     pub viewed: Option<SessionId>,
+}
+
+/// The chips of a collapsed root whose tree has active subagents
+/// (`✋ N waiting for you`, `⟳ M running`, `of T`): who each counts, by
+/// agent and task, for its hover list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowChips {
+    pub waiting: Vec<(SessionId, String)>,
+    pub running: Vec<(SessionId, String)>,
+    pub total: usize,
+    /// What the waiting chip opens: the one subagent waiting, else `None`,
+    /// and the chip expands the root.
+    pub target: Option<SessionId>,
+}
+
+impl RowChips {
+    /// `tree`'s chips; `None` with no active subagent.
+    pub fn of(tree: &SessionTree) -> Option<Self> {
+        let counts = active_subagents(tree);
+        if counts.is_empty() {
+            return None;
+        }
+        let labelled = |ids: &[SessionId]| {
+            ids.iter()
+                .map(|id| (*id, find(tree, *id).map(subagent_label).unwrap_or_default()))
+                .collect::<Vec<_>>()
+        };
+        Some(Self {
+            waiting: labelled(&counts.waiting),
+            running: labelled(&counts.running),
+            total: counts.total,
+            target: counts.waiting_target(),
+        })
+    }
 }
 
 /// The metadata and unread hold the sidebar orders and draws its rows by.
@@ -151,7 +191,83 @@ impl TreeOrder<'_> {
             collapsed,
             dimmed,
             archived: session.archived_at.is_some(),
+            parent_agent: None,
         }
+    }
+
+    /// The lines of an expanded root's row that is not open (the compact
+    /// rows the user approved on 2026-12-14): every subagent of the tree on
+    /// one line, flat, each below the root saying who delegated it. The active
+    /// ones first (those waiting for the user leading), then the idle and
+    /// archived ones behind a fold line, shown when `open`.
+    pub fn flat_rows(self, tree: &SessionTree, open: bool) -> Vec<TreeItem> {
+        fn walk<'a>(
+            tree: &'a SessionTree,
+            parent: Option<&'a SessionMeta>,
+            out: &mut Vec<(&'a SessionTree, Option<&'a SessionMeta>)>,
+        ) {
+            for child in &tree.children {
+                out.push((child, parent));
+                walk(child, Some(&child.session), out);
+            }
+        }
+        let mut members = Vec::new();
+        walk(tree, None, &mut members);
+        let row = |(member, parent): &(&SessionTree, Option<&SessionMeta>)| {
+            let mut row = self.row(member, 1, false, false);
+            row.parent_agent = parent.map(|parent| parent.creation_selection.agent.to_string());
+            row
+        };
+        let active = active_subagents(tree);
+        let mut rows = active
+            .waiting
+            .iter()
+            .chain(&active.running)
+            .filter_map(|id| {
+                members
+                    .iter()
+                    .find(|(member, _)| member.session.session_id == *id)
+            })
+            .map(|member| TreeItem::Session(row(member)))
+            .collect::<Vec<_>>();
+        let shown = |group: SubagentGroup| {
+            let mut found = members
+                .iter()
+                .filter(|(member, _)| {
+                    let id = member.session.session_id;
+                    subagent_group(self.meta(member)) == group
+                        && !active.waiting.contains(&id)
+                        && !active.running.contains(&id)
+                })
+                .collect::<Vec<_>>();
+            found.sort_by_key(|(member, _)| std::cmp::Reverse(self.meta(member).last_activity));
+            found
+        };
+        // A session waiting for the user only through one below it shows
+        // with the idle ones: its waiting child leads the list.
+        let idle = shown(SubagentGroup::Idle)
+            .into_iter()
+            .chain(shown(SubagentGroup::Running))
+            .collect::<Vec<_>>();
+        let archived = shown(SubagentGroup::Archived);
+        if idle.len() + archived.len() == 0 {
+            return rows;
+        }
+        rows.push(TreeItem::Folded(FoldLine {
+            parent: tree.session.session_id,
+            depth: 1,
+            idle: idle.len(),
+            archived: archived.len(),
+            open,
+        }));
+        if open {
+            rows.extend(
+                idle.into_iter()
+                    .chain(archived)
+                    .map(|member| TreeItem::Session(row(member))),
+            );
+        }
+        rows
     }
 
     /// The group `tree`'s session shows in among its siblings: Running
@@ -399,8 +515,8 @@ pub(crate) mod tests {
     };
 
     use super::{
-        Activity, FoldLine, Folds, TreeItem, TreeOrder, TreeRow, collect_session_ids, contains,
-        delegates_of, expanded_from_storage, expanded_key, path, subagent_label,
+        Activity, FoldLine, Folds, RowChips, TreeItem, TreeOrder, TreeRow, collect_session_ids,
+        contains, delegates_of, expanded_from_storage, expanded_key, path, subagent_label,
     };
 
     /// The session rows of `items`, fold lines left out.
@@ -800,6 +916,108 @@ pub(crate) mod tests {
             },
         );
         assert!(matches!(items.last(), Some(TreeItem::Session(row)) if row.agent == "packed"));
+    }
+
+    /// root ─ asker (asks the user)
+    ///      ├ lead (idle) ─ helper (running)
+    ///      ├ done (completed, newer than old)
+    ///      ├ old (completed)
+    ///      └ packed (archived)
+    fn crowd() -> SessionTree {
+        let at = |seconds| jiff::Timestamp::from_second(seconds).unwrap();
+        let mut asker = node("asker", SessionStatus::Running, Vec::new());
+        asker.session.needs_you = vec![cookie_agent_protocol::NeedsYou::Approval];
+        let mut done = node("done", SessionStatus::Completed, Vec::new());
+        done.session.last_activity = at(50);
+        let mut old = node("old", SessionStatus::Completed, Vec::new());
+        old.session.last_activity = at(10);
+        let mut packed = node("packed", SessionStatus::Completed, Vec::new());
+        packed.session.archived_at = Some(at(60));
+        node(
+            "primary",
+            SessionStatus::Completed,
+            vec![
+                asker,
+                node(
+                    "lead",
+                    SessionStatus::Completed,
+                    vec![node("helper", SessionStatus::Running, Vec::new())],
+                ),
+                old,
+                done,
+                packed,
+            ],
+        )
+    }
+
+    #[test]
+    fn an_expanded_rows_subagents_are_flat_active_first_with_who_delegated_them() {
+        let tree = crowd();
+        let lines = |items: &[TreeItem]| {
+            items
+                .iter()
+                .map(|item| match item {
+                    TreeItem::Session(row) => {
+                        assert_eq!(row.depth, 1, "every line is flat");
+                        match &row.parent_agent {
+                            Some(parent) => format!("{parent} › {}", row.agent),
+                            None => row.agent.clone(),
+                        }
+                    }
+                    TreeItem::Folded(fold) => format!("fold {}+{}", fold.idle, fold.archived),
+                })
+                .collect::<Vec<_>>()
+        };
+        let folded = TreeOrder::default().flat_rows(&tree, false);
+        assert_eq!(lines(&folded), ["asker", "lead › helper", "fold 3+1"]);
+        let open = TreeOrder::default().flat_rows(&tree, true);
+        assert_eq!(
+            lines(&open),
+            [
+                "asker",
+                "lead › helper",
+                "fold 3+1",
+                "lead",
+                "done",
+                "old",
+                "packed"
+            ],
+            "idle newest first, then archived"
+        );
+        assert!(matches!(
+            folded.last(),
+            Some(TreeItem::Folded(FoldLine { open: false, .. }))
+        ));
+    }
+
+    #[test]
+    fn the_chips_count_the_active_and_open_the_one_waiting() {
+        let tree = crowd();
+        let asker = tree.children[0].session.session_id;
+        let chips = RowChips::of(&tree).expect("active subagents");
+        assert_eq!(chips.waiting.len(), 1);
+        assert_eq!(chips.running.len(), 1);
+        assert_eq!(
+            chips.total, 6,
+            "nested and archived ones count in the total"
+        );
+        assert_eq!(chips.target, Some(asker), "the one waiting opens");
+        assert_eq!(
+            chips.waiting[0].1,
+            subagent_label(&tree.children[0].session)
+        );
+
+        // Two wait: the chip expands the root instead.
+        let mut two = tree.clone();
+        two.children[1].children[0].session.needs_you =
+            vec![cookie_agent_protocol::NeedsYou::Question];
+        let chips = RowChips::of(&two).expect("active subagents");
+        assert_eq!((chips.waiting.len(), chips.target), (2, None));
+
+        // Nothing active: no chips.
+        let mut quiet = tree;
+        quiet.children.clear();
+        assert_eq!(RowChips::of(&quiet), None);
     }
 
     #[test]

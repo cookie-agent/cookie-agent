@@ -16,7 +16,10 @@ use leptos::{prelude::*, task::spawn_local};
 use super::Workspace;
 use crate::{
     browser,
-    tree::{Folds, TreeItem, TreeOrder, TreeRow, contains, expanded_from_storage, expanded_key},
+    tree::{
+        Folds, RowChips, TreeItem, TreeOrder, TreeRow, contains, expanded_from_storage,
+        expanded_key,
+    },
 };
 
 /// A `session.get` locating the opened session's tree. A repeat open of
@@ -45,6 +48,9 @@ struct RowTreeHint {
     total: u32,
     running: u32,
     waits_on_subagent: bool,
+    /// Something in the tree waits for the user: a subagent's approval or
+    /// question counts on its collapsed root's chips.
+    needs_you: bool,
 }
 
 impl RowTreeHint {
@@ -53,11 +59,15 @@ impl RowTreeHint {
             total: session.subagents,
             running: session.running_subagents,
             waits_on_subagent: session.waiting_on.contains(&WaitingOn::Subagent),
+            needs_you: !session.needs_you.is_empty(),
         }
     }
 
     fn shows_tree(self, expanded: bool) -> bool {
-        (expanded && self.total > 0) || self.running > 0 || self.waits_on_subagent
+        (expanded && self.total > 0)
+            || self.running > 0
+            || self.waits_on_subagent
+            || (self.needs_you && self.total > 0)
     }
 }
 
@@ -404,39 +414,47 @@ impl Workspace {
             && RowTreeHint::of(session).shows_tree(expanded)
     }
 
-    /// The subagent rows under `session`'s row when it is not open, its own
-    /// row excluded: all of them when expanded, else the live ones
-    /// under their dimmed ancestors; none before its tree is read.
+    /// The subagent lines under `session`'s row when it is not open: none
+    /// while it is collapsed (its chips count the active ones), else every
+    /// subagent on one line, the idle and archived ones behind their
+    /// counts ([`TreeOrder::flat_rows`]); none before its tree is read.
     pub fn row_subagent_rows(self, session: &SessionMeta, expanded: bool) -> Vec<TreeItem> {
         // A memo first evaluated while this was the viewed tree must wake
         // when it becomes an ordinary row again, even if no metadata changed.
         self.tree_root.track();
-        if !self.row_shows_tree(session, expanded) {
+        if !expanded || !self.row_shows_tree(session, expanded) {
             return Vec::new();
         }
-        let collapsed = self.collapsed.get();
-        let unfolded = self.unfolded_groups.get();
+        let root = session.session_id;
+        let open = self
+            .unfolded_groups
+            .with(|unfolded| unfolded.contains(&root));
         self.row_trees
             .with(|trees| {
-                trees.get(&session.session_id).map(|tree| {
-                    if expanded {
-                        TreeOrder::default().tree_rows(
-                            tree,
-                            Folds {
-                                collapsed: &collapsed,
-                                unfolded: &unfolded,
-                                viewed: None,
-                            },
-                        )
-                    } else {
-                        sessions_of(TreeOrder::default().live_rows(tree, None))
-                    }
-                })
+                trees
+                    .get(&root)
+                    .map(|tree| TreeOrder::default().flat_rows(tree, open))
             })
             .unwrap_or_default()
-            .into_iter()
-            .filter(|row| row.depth() > 0)
-            .collect()
+    }
+
+    /// The chips of `session`'s row when it is not open and its tree has
+    /// active subagents, expanded or not; `None` before its tree is read.
+    pub fn row_chips(self, session: &SessionMeta, expanded: bool) -> Option<RowChips> {
+        self.tree_root.track();
+        if !self.row_shows_tree(session, expanded) {
+            return None;
+        }
+        self.row_trees
+            .with(|trees| trees.get(&session.session_id).and_then(RowChips::of))
+    }
+
+    /// Expands the tree of `root`'s row, which is not open; an expanded
+    /// one stays so.
+    pub fn expand_row_tree(self, root: SessionId) {
+        if !expanded_from_storage(browser::load(&expanded_key(root)).as_deref()) {
+            self.toggle_row_tree(root);
+        }
     }
 
     /// Shows or hides `parent`'s idle and archived subagents.
@@ -448,10 +466,12 @@ impl Workspace {
         });
     }
 
-    /// Whether `session`'s row shows subagents whose tree is not read yet.
+    /// Whether `session`'s expanded row shows subagents whose tree is not
+    /// read yet; a collapsed one's chips wait for it quietly.
     pub fn row_tree_loading(self, session: &SessionMeta, expanded: bool) -> bool {
         self.tree_root.track();
-        self.row_shows_tree(session, expanded)
+        expanded
+            && self.row_shows_tree(session, expanded)
             && !self
                 .row_trees
                 .with(|trees| trees.contains_key(&session.session_id))
