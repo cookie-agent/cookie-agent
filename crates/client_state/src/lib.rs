@@ -1580,7 +1580,7 @@ pub struct SessionState {
     pub pending_carried: bool,
     /// The compaction row whose summary landed: the checkpoint it commits
     /// next replaces the row where it stands.
-    pub(crate) landed_compaction: Option<u64>,
+    pub landed_compaction: Option<u64>,
     /// Runs whose initial (non-lane) input has already been submitted.
     /// Later submissions for the same run are pending-lane promotions.
     pub initial_input_submitted: HashSet<RunId>,
