@@ -3,9 +3,7 @@
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
 client protocol `4.6.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
-equal: a minor only adds, so the two use what the lower minor includes, and
-the patch never matters. [Compatibility](compatibility.md) states the rules
-every change to the protocol follows.
+equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
 ## Handshake and authentication
 
@@ -147,17 +145,9 @@ events default to null and are omitted when serialized.
 
 ## Errors
 
-Every application error is `-32000` with a registry `data.code`, a `message`
-a user can understand, and optional `data.hint` and `data.detail`; the
-[error reference](errors.md) lists every code with its fields. The daemon
-builds `message` and `hint` from the registry, so a code always reads the
-same way, and keeps its own description of the cause (bounded and
-terminal-safe, without secret-pattern redaction) as `detail`. Clients branch
-only on `data.code`, show `message` and then `hint`, and show `detail` on
-request; a code a client does not know reads as a generic error, whose
-`message` and `hint` are already readable. `JsonRpcError` Debug formatting
-redacts data. No request headers or credential dumps are added. See
-[Error details](../clients/tui.md#error-details) for display and upstream limits.
+Errors follow the [error reference](errors.md), which lists every code with
+its fields. `data.detail` is the daemon's own description of the cause,
+bounded and terminal-safe but not redacted for secrets.
 
 ## Tool-emitted messages
 
@@ -996,8 +986,7 @@ picture with transparent pixels, whose longer side is at most 768 pixels.
 The daemon draws PNG, JPEG, GIF, and WebP pictures itself, a video's first
 frame with `ffmpeg`, and a PDF's first page with `pdftoppm`, when each is on
 its `PATH`, and keeps the result with the content until the content goes.
-Other kinds, and content that does not decode, have no `thumbnail`. Since
-1.94.0 `retry_later` says, when there is none, that asking again later may
+Other kinds, and content that does not decode, have no `thumbnail`. `retry_later` says, when there is none, that asking again later may
 give one: the tool was missing or too slow, or the content went while it
 was read. A thumbnail is named by its content, so a client may keep it, and
 a `false` `retry_later`, by `sha256` for good.
@@ -1517,8 +1506,7 @@ over the Agent Client Protocol (see the
 
 - An `AgentDescriptor` of the catalog view's `agents` has the optional
   `runtime` (`runtime_id`, `agent`, the agent's own ID on the runtime, and
-  `available`) for an ACP agent exactly one runtime offers, and, since
-  1.21.0, `runtimes`, every runtime that offers it. Its ID is the key of the
+  `available`) for an ACP agent exactly one runtime offers, and `runtimes`, every runtime that offers it. Its ID is the key of the
   runtimes' declarations (`claude`); a session runs it on the one runtime it
   attaches that offers it, so clients show it as runnable for a draft or
   session with exactly one of those attached. Its
@@ -1549,8 +1537,7 @@ over the Agent Client Protocol (see the
   delivered into the running turn, which clients mark on the message; and
   `tool_presentation` (`tool_call_id`, `presentation`): a new title, hint,
   primary argument, arguments, and preview for one of the agent's tool
-  calls, which replace the call's own (its tool identity stays). Since
-  1.60.0 the daemon stores no `tool_presentation`: the live-only
+  calls, which replace the call's own (its tool identity stays). The daemon stores no `tool_presentation`: the live-only
   `acp_live_update` carries it, and the call's `tool_call_terminated` its
   final `presentation` (see [Live-only stream
   output](events.md#live-only-stream-output)).
@@ -1591,8 +1578,7 @@ over the Agent Client Protocol (see the
   `size` when the agent reports its window): the agent's context use from
   its latest `usage_update`, recorded as it changes. The agent's turns
   report no usage, so clients show `used` as the session's context, of a
-  window of `size` tokens, until a model's turn reports its own. Since
-  1.60.0 `acp_live_update` carries it as it changes, and the session
+  window of `size` tokens, until a model's turn reports its own. `acp_live_update` carries it as it changes, and the session
   stores it once per run, before the run's end, when it changed.
 - An option of `options` may have `kind: boolean` (left out
   for a select): an on/off option whose `current_value` is `true` or
@@ -1802,67 +1788,30 @@ Unusable models are visible instead of silently dropped. Each
   variable names. They are display hints; cookie never reads those variables.
 
 
-## Steering
+## Session state
 
-### Goal/producer integration handoff
+### Goals
 
-The engine implements these methods through its per-session actor. Goal mutations
-are root-only; producer inspection is available for any owned session.
-Tool calls declare their output channels, and results carry terminal output
-references and a display independent of their output.
+`session.goal.set` starts a root session's goal when none is active,
+paused, or blocked, and `session.goal.lifecycle` pauses an active goal,
+resumes a paused or blocked one (with its blocker reason as context), or
+cancels any unfinished one. Lifecycle requests name the `goal_id` and
+`expected_revision` and refuse stale controls. Only an active goal
+schedules reminders.
 
-| Surface | Public contract | Implementation owner |
-|---|---|---|
-| Goal projection | `GoalState`, `GoalItem`, `GoalRequirementStatus`, `GoalStatus`, `GoalId` | Engine; TUI renders durable events |
-| Goal read | `SessionGoalGetParams/Result`, `get_session_goal` | Engine; TUI/clients call async API |
-| Activation | `SessionGoalSetParams/Result`, `set_session_goal` | User-only root command, rejects active, paused, or blocked goal |
-| Lifecycle | `SessionGoalLifecycleParams/Result`, `change_session_goal_lifecycle`, `GoalLifecycleAction` | User-only root pause/resume/cancel; reject stale/terminal goal |
-| Model tools | `GoalGetParams/Result`, `GoalSetParams`, `GoalUpdateParams/Result` | Root-only `goal_read`/`goal_create`/`goal_update`, frozen at run admission |
-| Runtime inspection | `SessionProducersParams/Result`, `session_producers`, `ProducerRegistration`, `ProducerSourceState` | Session runtime snapshot, not global catalog snapshot or persistence |
-| Producer messaging | `Producer{Register,Send,Discard,Unregister}Params/Result` | `producer/*` requests of plugins and runtimes; SDK mirrors register/send/discard/unregister |
-| Recovery handshake | `RecoveryStartParams`, `RecoveryCompleteParams/Result`, `RecoveryOutcome` | `producer/recovery/start` daemon notification (no deadline/response); completion request |
+`GoalState` carries the objective, the ordered `requirements`
+(`GoalItem { description, status }`), the goal's status, an optional
+`reason`, and `started_at` and `updated_at`. [Events](events.md#goal-and-producer-contracts)
+gives the events it folds from and the completion rule, and
+[Goal tools](tools.md#goal-tools) what the model can change.
 
-Goal activation accepts an optional `selection: RunSelection`, including agent,
-model, variant, and preset. The engine validates and persists this selection
-before scheduling a wake, so it survives waiting for producers and restarting.
-Lifecycle requests accept `selection` only with `action: "resume"`; pause and
-cancel reject a supplied selection. Resuming without it preserves the goal's
-previous selection. If activation omitted it and no later resume supplied one,
-automatic runs use the latest persisted run selection, falling back to the
-session's creation selection. None of these changes mutate an already-running
-turn's frozen selection or attribution.
-
-Since client protocol 4.0.0, `GoalState` exposes the ordered `requirements`,
-optional `reason`, and `started_at` and `updated_at` timestamps from the goal
-events. `GoalItem { description, status }` has no item ID. Its statuses are
-`pending`, `in_progress`, and `completed`. An unknown requirement status is
-unmet; only `completed` counts toward completion. `blocked` is a goal status,
-not a requirement status.
-
-`GoalSetParams { objective, requirements? }` lets the model start a goal when
-none is active, paused, or blocked, as `session.goal.set` does. The model's
-call introduces the new goal in its tool result. A goal started by the user
-is introduced in its first committed reminder instead.
-
-`GoalUpdateParams { requirements?, status?, reason? }` applies only to the
-active goal. Supplying requirements replaces the whole list; omitting them
-keeps it. The model can request `completed` or `blocked` with a nonblank
-reason. Completion is never implied by the requirement statuses: it needs
-an explicit transition with evidence and a nonempty list whose requirements
-are all completed. A combined update commits the replacement and transition
-in one event, at the next revision. Stale work cannot update a successor
-goal; the model need not supply IDs or revisions. The objective is immutable.
-
-The user may pause an active goal, resume a paused or blocked goal, or
-cancel any unfinished goal. `SessionGoalLifecycleParams` still requires
-`goal_id` and `expected_revision` and refuses stale controls. Resuming a
-blocked goal carries its reason as context. Only an active goal can schedule
-reminders. The goal tools declare no permission: they are published to every
-root run (an ACP agent's only while a goal is active, paused, or blocked).
-
-See [Events](events.md#goal-and-producer-contracts) for admission/commit
-coverage and owned-message discard, and [Plugin development](../development/plugins.md#producers)
-for method names, idempotency, recovery, and the no-implicit-registration requirement.
+`session.goal.set` takes an optional `selection: RunSelection` (agent,
+model, variant, and preset), persisted before the goal wakes, so it
+survives waiting and restarts. A lifecycle request takes `selection` only
+with `action: "resume"`; resuming without it keeps the goal's previous
+selection. With none ever supplied, automatic runs use the latest
+persisted run selection, else the session's creation selection. None of
+these changes a running turn's selection.
 
 ### What a session waits on
 
@@ -2053,6 +2002,21 @@ daemon is listed `interrupted` with `held` `{ "type": "restarted", "how":
 daemon adopts such roots within `[restart_recovery] scan_window` and, with
 `auto_resume`, resumes them.
 
+### Where a root's subagents work
+
+A root session's `SessionMeta` carries `delegated_attachments`:
+the attachments its subagents were created with that it records neither as
+its own `attachments` nor as delegated before, in the order they brought
+them, `global` aside, and the same runtime, capability, and workspace once.
+It is the fold of the root's `delegated_attachments_added` events (see
+[Events](events.md)), so the metadata cache keeps it. It only grows: a child
+that finishes or is evicted, and a detach on the root, leave it as it is. A
+client builds a root's badges from `attachments` followed by
+`delegated_attachments` (`cookie_agent_client_state::badges`), and a child's
+from its own `attachments` only. A delegated session's list is empty.
+
+## Steer and queue
+
 ### The queue
 
 A `SessionMeta` carries `queue`: every input that came in for
@@ -2086,19 +2050,6 @@ reports each change. `queue` is live state: it is empty for a session whose
 log the daemon has not loaded. The events the clients folded the pending
 inputs from before (`user_input_admitted`, `user_input_queued`, and the
 rest) stay as they were.
-
-### Where a root's subagents work
-
-A root session's `SessionMeta` carries `delegated_attachments`:
-the attachments its subagents were created with that it records neither as
-its own `attachments` nor as delegated before, in the order they brought
-them, `global` aside, and the same runtime, capability, and workspace once.
-It is the fold of the root's `delegated_attachments_added` events (see
-[Events](events.md)), so the metadata cache keeps it. It only grows: a child
-that finishes or is evicted, and a detach on the root, leave it as it is. A
-client builds a root's badges from `attachments` followed by
-`delegated_attachments` (`cookie_agent_client_state::badges`), and a child's
-from its own `attachments` only. A delegated session's list is empty.
 
 ### User steering
 
@@ -2272,8 +2223,7 @@ A background call in `session.background.list` and `background.changed` is
 `{ job, tool, tool_call_id, display?, started_at, detached_at, by, agent_task? }`:
 the job ID, the tool's name as the model called it, the call it came from,
 its display argument, when the call started and when it moved to the
-background, and who moved it (`model` or `user`). `agent_task: true` (since
-1.40.0) marks an ACP agent's own command still running after its call ended:
+background, and who moved it (`model` or `user`). `agent_task: true` marks an ACP agent's own command still running after its call ended:
 `job` is its terminal, and `session.background.stop` refuses it, since only
 the agent can stop it; `session.background.delete` takes it off
 the list without stopping it. The list lives in the daemon, so it
@@ -2335,6 +2285,25 @@ tools are missing. Failures are live notifications, not session events; the
 TUI shows each as an error row in every named session it displays.
 `failures` is omitted when empty.
 
+### Event delivery
+
+The shared client maps these to `ClientDelivery` variants (`Live`, replay
+deliveries, `PluginEvent`, `RuntimeChanged`, `RecoveryFailed`), so a UI
+consumes one ordered stream and never parses raw JSON-RPC frames.
+
+Tool display comes from `tool_call_progress` and `tool_call_terminated`
+events; retained output is read through its artifact references. Raw tool
+output is not streamed to clients.
+
+`text_delta`, `reasoning_delta`, and `tool_call_progress` are live-only:
+`event.subscription` delivers them as `transient` messages carrying the
+durable `after_seq` they follow instead of a sequence of their own, and they
+are never stored or replayed. `model_output_started` durably marks where each
+streamed part began. See
+[live-only stream output](events.md#live-only-stream-output).
+
+## MCP, runtimes, and permissions
+
 ### MCP servers
 
 `mcp.server.list` returns the servers of every runtime: the global runtime's
@@ -2377,6 +2346,26 @@ instance of `runtime` at `workspace` hosts, as `mcp.server.list` names them
 `runtime` (a waiting workspace-scoped one fails: it starts with a
 workspace).
 
+The MCP OAuth callback runs on the client, so a daemon reached through a
+tunnel or on another machine can still be authorized from the client's
+browser. `mcp.auth.begin` requires `redirect_uri`, where the browser lands:
+the client's own loopback callback, plain `http` to a loopback IP literal or
+`localhost` (`http://127.0.0.1:<port>/<path>`), or an `https`
+address such as the web client's own page with `?oauth=callback`. Any path
+and query are allowed; user info and fragments are refused. With dynamic client
+registration the daemon registers a client for the redirect of each flow
+(as `native` for a loopback redirect, `web` for an `https` one); a configured
+`client_id` is used as is, and its authorization server must allow the
+redirect. The client then sends the browser's redirect to
+`mcp.auth.complete { server, callback_url }`; the daemon keeps the PKCE
+verifier, exchanges the code, and stores the tokens, which never cross the
+connection. A `callback_url` that is not a redirect to the pending
+`redirect_uri` (its scheme, host, port, path, and every query parameter of
+its own) with a `code` or `error` parameter is rejected and leaves the flow
+waiting. Any other completion, including a `state` mismatch, ends it. A
+`begin` with the pending `redirect_uri` returns the same authorization URL;
+one with a different `redirect_uri` replaces the pending flow.
+
 ### Runtime tables
 
 Clients change a runtime's `[runtimes.<id>]` table in the daemon's
@@ -2413,40 +2402,7 @@ refuses. A server a dial-in runtime defines on its own machine
   the agent ID they recorded.
 - **`runtime.agent.delete`** leaves the agent's documents in place.
 
-The shared client maps these to `ClientDelivery` variants (`Live`, replay
-deliveries, `PluginEvent`, `RuntimeChanged`, `RecoveryFailed`), so a UI
-consumes one ordered stream and never parses raw JSON-RPC frames.
-
-Tool display comes from `tool_call_progress` and `tool_call_terminated`
-events; retained output is read through its artifact references. Raw tool
-output is not streamed to clients.
-
-`text_delta`, `reasoning_delta`, and `tool_call_progress` are live-only:
-`event.subscription` delivers them as `transient` messages carrying the
-durable `after_seq` they follow instead of a sequence of their own, and they
-are never stored or replayed. `model_output_started` durably marks where each
-streamed part began. See
-[live-only stream output](events.md#live-only-stream-output).
-
-The MCP OAuth callback runs on the client, so a daemon reached through a
-tunnel or on another machine can still be authorized from the client's
-browser. `mcp.auth.begin` requires `redirect_uri`, where the browser lands:
-the client's own loopback callback, plain `http` to a loopback IP literal or
-`localhost` (`http://127.0.0.1:<port>/<path>`), or an `https`
-address such as the web client's own page with `?oauth=callback`. Any path
-and query are allowed; user info and fragments are refused. With dynamic client
-registration the daemon registers a client for the redirect of each flow
-(as `native` for a loopback redirect, `web` for an `https` one); a configured
-`client_id` is used as is, and its authorization server must allow the
-redirect. The client then sends the browser's redirect to
-`mcp.auth.complete { server, callback_url }`; the daemon keeps the PKCE
-verifier, exchanges the code, and stores the tokens, which never cross the
-connection. A `callback_url` that is not a redirect to the pending
-`redirect_uri` (its scheme, host, port, path, and every query parameter of
-its own) with a `code` or `error` parameter is rejected and leaves the flow
-waiting. Any other completion, including a `state` mismatch, ends it. A
-`begin` with the pending `redirect_uri` returns the same authorization URL;
-one with a different `redirect_uri` replaces the pending flow.
+### Permissions
 
 A client can configure permissions before a session exists.
 `session.create` accepts an optional `permission_mode` for the new tree and

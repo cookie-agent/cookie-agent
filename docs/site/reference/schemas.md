@@ -11,9 +11,9 @@ emit only their current version and reject unsupported versions.
 |---|---:|---:|
 | Runtime configuration | unversioned | unversioned current shape |
 | Agent document | unversioned | unversioned current shape |
-| Client protocol | 4.6.0 | 4.x |
-| Plugin protocol | 4.1.0 | 4.x |
-| Runtime protocol | 1.25.0 | 1.x |
+| Client protocol | [`version`](../schemas/client/version) | the same major |
+| Plugin protocol | [`version`](../schemas/plugin/version) | the same major |
+| Runtime protocol | [`version`](../schemas/runtime/version) | the same major |
 | Session history (events JSONL) | history format 8 | formats 7 and 8 as they are; older formats are converted |
 | Session metadata | unversioned | unversioned current shape |
 | Session store layout (`sessions/layout.json`) | 3 | 3; 2 is moved to 3 at daemon start, a newer one is refused |
@@ -23,20 +23,12 @@ emit only their current version and reject unsupported versions.
 | Family recipe registry | 1 | 1 |
 | In-memory model manifest (recorded run bindings) | 1 | 1 |
 
-The three protocols have semver versions, as the
-[compatibility specification](../specs/compatibility-v1.md) describes: the
-client protocol `CLIENT_PROTOCOL_VERSION` (`4.6.0`), the plugin protocol
-`PLUGIN_PROTOCOL_VERSION` (`4.1.0`), and the runtime protocol
-`RUNTIME_PROTOCOL_VERSION` (`1.25.0`), all in `cookie_agent_protocol`. All
-three froze at `1.0.0`; the client and plugin protocols went to `2.0.0`
-with the [tool naming](../specs/tool-naming.md) changes, to `3.0.0`
-with [restart recovery](../specs/restart-recovery.md)'s new producer owner, and to
-`4.0.0` with [goal requirements](../specs/goal-requirements.md). Each
-handshake sends its side's version and accepts a
-peer of the same major; the two use what the lower minor includes, and the
-patch never matters. No `0.x` build from before the freeze connects to a 1.x
-one. The client protocol's versions are listed in its
-[changelog](protocol-changelog.md).
+The three protocols have semver versions, `CLIENT_PROTOCOL_VERSION`,
+`PLUGIN_PROTOCOL_VERSION`, and `RUNTIME_PROTOCOL_VERSION` in
+`cookie_agent_protocol`; [Compatibility](compatibility.md#handshakes) says
+which versions connect. The [client](protocol-changelog.md) and
+[runtime](runtime-protocol-changelog.md) changelogs list what each version
+changed.
 
 Session history is versioned apart from the protocols, by the
 `history_format` that `session_created` records (format 8 in this build). It
@@ -58,7 +50,7 @@ as `crates/protocol/compat/` commits them:
 
 | Surface | Methods | Schemas | Version |
 |---|---|---|---|
-| Client protocol | [`methods.json`](../schemas/client/methods.json) | `schemas/client/schemas/<Root>.schema.json`, such as [`RuntimeSnapshotResult`](../schemas/client/schemas/RuntimeSnapshotResult.schema.json) | [`version`](../schemas/client/version) |
+| Client protocol | [`methods.json`](../schemas/client/methods.json) | `schemas/client/schemas/<Root>.schema.json`, such as [`SessionGetResult`](../schemas/client/schemas/SessionGetResult.schema.json) | [`version`](../schemas/client/version) |
 | Plugin protocol | [`methods.json`](../schemas/plugin/methods.json) | `schemas/plugin/schemas/<Root>.schema.json`, such as [`PrepareResult`](../schemas/plugin/schemas/PrepareResult.schema.json) | [`version`](../schemas/plugin/version) |
 | Runtime protocol | [`methods.json`](../schemas/runtime/methods.json) | `schemas/runtime/schemas/<Root>.schema.json`, such as [`ExecuteResult`](../schemas/runtime/schemas/ExecuteResult.schema.json) | [`version`](../schemas/runtime/version) |
 

@@ -143,11 +143,8 @@ reads the other's `protocol_version` from the raw JSON before it decodes
 anything else, so a peer of another version is answered with
 `unsupported_protocol`, naming both versions, rather than with a decoding
 error of a shape the two do not share; a hello without a readable version
-fails as `invalid_params`. Two versions are compatible when their majors are
-equal: a minor only adds, so the two ends use what the lower minor includes,
-and the patch never matters (see [Compatibility](compatibility.md)). A `0.x`
-build from before the freeze, and a build from before semver versions, which
-sends an integer, are refused the same way.
+fails as `invalid_params`. Versions match as
+[Compatibility](compatibility.md#handshakes) states.
 
 Both ends also send `features`: what their configuration enables, never what
 a version already implies. The daemon offers features and the runtime

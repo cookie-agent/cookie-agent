@@ -29,16 +29,12 @@ gives the reasons; this page states the rules.
 - **Update the human-readable references in the same commit** as a bump:
   `AGENTS.md` lists them.
 
-Client and plugin protocol 4.0.0 change the shared goal events and client
-`GoalState`. Runtime protocol 1.24.0 does not carry those events and is
-unchanged. Session logs have their own version: the converter to history
-format 7 preserves prior goal decisions without adding evidence to them.
-History format 8 ([lean session logs](../specs/lean-session-log.md)) changes
-only how records are stored, so no protocol changed; a format-7 log is read
-and appended to as it is, without converting.
-
 ## Handshakes
 
+- **Peers connect when their majors are equal.** A minor only adds, so the
+  two use what the lower minor includes, and the patch never matters. A
+  `0.x` build, and one that sends an integer version, is refused like
+  another major.
 - Read the peer's `protocol_version` from the raw JSON before decoding
   anything else (`negotiate_version`), and answer another major with
   `unsupported_protocol` naming both versions.

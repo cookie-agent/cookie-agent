@@ -424,8 +424,7 @@ blocker reason as context, or cancelled. Only active goals accept new model
 updates; converted history can still contain checklist revisions or
 completions while paused, and completions without a reason.
 
-While the goal is active, `SessionMeta.waiting_on` lists `goal` (client
-protocol 1.9.0), so a rebuilt metadata cache keeps it. An event the goal
+While the goal is active, `SessionMeta.waiting_on` lists `goal`, so a rebuilt metadata cache keeps it. An event the goal
 projection rejects changes nothing there either.
 
 `ProducerOwner` is tagged by `type`: `external { source, name }` (a plugin's
@@ -597,8 +596,7 @@ most 128 KiB of JSON; its rendered text stays within 64 KiB. See
 
 `session_project_set { project? }` is a runless state event a root session
 records when it moves into `project`, or out of any project when `project`
-is absent, and with its creation when it is created in one (client protocol
-1.8.0). `SessionMeta.project` is its fold, so a rebuilt metadata cache keeps
+is absent, and with its creation when it is created in one. `SessionMeta.project` is its fold, so a rebuilt metadata cache keeps
 it; a log without one reads as being in no project. Delegated sessions never
 record it: they belong to their root's project. See
 [Projects](protocol.md#projects).
@@ -747,8 +745,7 @@ A model that binds its reasoning to its prefix (Claude; see
 replayed thinking block only while everything sent before it is unchanged
 ([frozen context spec](../specs/frozen-context.md)).
 
-- `model_turn_committed` has an optional `prefix_fingerprint` (client
-  protocol 1.61.0) on such a model: the SHA-256 of the system prompt, the
+- `model_turn_committed` has an optional `prefix_fingerprint` on such a model: the SHA-256 of the system prompt, the
   eager tools, and every earlier message the request sent. Before each
   request the engine compares it with the request it is about to send.
 - `native_replay_cut { through_seq, cause }` stops replaying the reasoning
@@ -962,8 +959,7 @@ argument. It also records the single/named output declaration, including
 arbitrary named streams, and `background: true` when the call's tool supports
 the background, so a client may offer to move the running call there
 (`run.tool_background`); the field is absent otherwise.
-`tool_call_terminated` may carry `presentation` (since client protocol
-1.60.0): the call's final title, hint, primary argument, arguments, and
+`tool_call_terminated` may carry `presentation`: the call's final title, hint, primary argument, arguments, and
 preview, when they changed after its start (an ACP agent's call whose title,
 kind, or arguments arrived later); they replace the start's, and its tool
 identity stays.
