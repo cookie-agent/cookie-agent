@@ -153,7 +153,7 @@ fn availability(name: &str) -> Option<&'static str> {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `webhook` hides them. A root run of any agent but an internal one asks the user by \
              default, since a webhook opens a public URL; a delegated run has no default, so \
-             they are hidden unless granted. Their resource is the target kind."
+             each of its calls asks. Their resource is the target kind."
         }
         "webhook_list" => {
             "Only next to the other webhook tools. It needs no rule of its own: it lists the \
