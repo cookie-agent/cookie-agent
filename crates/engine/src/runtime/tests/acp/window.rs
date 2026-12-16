@@ -6,6 +6,7 @@
 
 use std::{num::NonZeroU32, path::Path, sync::Arc};
 
+use cookie_agent_protocol::model_text::SummaryFrame;
 use cookie_agent_protocol::{
     EventPayload, EventsView, InputDelivery, ModelSelection, RunSelection, SessionId,
     SessionStatus, StoredEvent, display_view,
@@ -764,6 +765,121 @@ async fn a_switch_between_an_acp_agent_and_a_native_one_with_a_checkpoint_window
     assert!(
         !request.contains("say acp 0"),
         "nor what the summary covers"
+    );
+}
+
+/// The texts of `request`'s user messages that are summaries, each with the
+/// frame it is in.
+fn native_summaries(request: &str) -> Vec<(SummaryFrame, String)> {
+    let body = request.split_once("\r\n\r\n").expect("a request body").1;
+    let body: Value = serde_json::from_str(body).expect("a JSON request");
+    body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .flat_map(|message| match &message["content"] {
+            Value::String(text) => vec![text.clone()],
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["text"].as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        })
+        .filter_map(|text| SummaryFrame::framing(&text).map(|frame| (frame, text)))
+        .collect()
+}
+
+/// A summary reaches the model in the frame of why it was made, whichever
+/// agent reads it: one that hands the session to another agent (an
+/// `agent_switch` checkpoint, or the ACP agent's own summary a native model
+/// takes over) in the frame an incoming ACP agent's first prompt carries, the
+/// very same text for either; a compaction in its own. The latest checkpoint
+/// decides.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handed_over_summary_reads_alike_for_native_and_acp_agents_and_a_compaction_keeps_its_frame()
+ {
+    let (config, captured) = super::titles::title_model(&[
+        "A title",
+        "native one",
+        "native more",
+        "Summary: the session so far.",
+        "native two",
+        "Summary: for the ACP agent.",
+        "native three",
+    ])
+    .await;
+    let config = config.replace("context_tokens = 8192", "context_tokens = 200000");
+    let acp = acp_fixture_with(&[], &[("native.md", NATIVE_DOCUMENT)], &config).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    // The ACP agent compacts its own conversation.
+    turn(engine, session, "notices", "notices").await;
+    turn(engine, session, "acp-1", "say acp 1").await;
+    native_turn(engine, session, "native-1", "say native one").await;
+    native_turn(engine, session, "native-more", "say more").await;
+    let result = engine
+        .compact_session_result(session, None, origin())
+        .await
+        .expect("compaction");
+    assert!(result.compacted, "{result:?}");
+    native_turn(engine, session, "native-2", "say native two").await;
+    // Back to the ACP agent, from the native model's summary of the session.
+    turn(engine, session, "back", "say back").await;
+    native_turn(engine, session, "native-3", "say native three").await;
+    let received = acp.received();
+    drop(acp);
+    let requests = captured.await.unwrap();
+    let native = |answer: &str| {
+        let index = [
+            "A title",
+            "native one",
+            "native more",
+            "Summary: the session so far.",
+            "native two",
+            "Summary: for the ACP agent.",
+            "native three",
+        ]
+        .iter()
+        .position(|scripted| *scripted == answer)
+        .unwrap();
+        native_summaries(&requests[index])
+    };
+
+    // The ACP agent's own summary, taken over by a native model.
+    let taken_over = native("native one");
+    assert!(
+        matches!(taken_over.as_slice(), [(SummaryFrame::Handoff, text)] if text.contains("We read notes.txt.")),
+        "{taken_over:?}"
+    );
+    // A compaction by hand.
+    let compacted = native("native two");
+    assert!(
+        matches!(compacted.as_slice(), [(SummaryFrame::Compaction, text)] if text.contains("Summary: the session so far.")),
+        "{compacted:?}"
+    );
+    // The switch's summary, as the ACP agent and then a native model read it.
+    let switched = native("native three");
+    let [(SummaryFrame::Handoff, text)] = switched.as_slice() else {
+        panic!("{switched:?}");
+    };
+    assert!(text.contains("Summary: for the ACP agent."));
+    let seeded = received
+        .iter()
+        .filter(|message| message["method"] == "session/prompt")
+        .flat_map(|message| {
+            message["params"]["prompt"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|block| block["text"].as_str().map(str::to_owned))
+        .filter(|block| SummaryFrame::framing(block).is_some())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        seeded,
+        [text.clone()],
+        "the ACP agent read the same summary"
     );
 }
 

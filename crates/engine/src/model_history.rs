@@ -43,8 +43,8 @@ pub(crate) fn acp_compaction_needs_summary<E: Borrow<StoredEvent>>(events: &[E])
 // The text the engine adds to the model's input lives in the protocol
 // crate, so the clients show the user the same bytes.
 pub(crate) use cookie_agent_protocol::model_text::{
-    COMPACTION_SUMMARY_PREFIX, COMPACTION_SUMMARY_SUFFIX, INTERRUPTED_TURN_MARKER,
-    TOOL_EMITTED_SYSTEM_USER_MARKER, framed_compaction_summary, tool_output_elision_marker,
+    INTERRUPTED_TURN_MARKER, SummaryFrame, TOOL_EMITTED_SYSTEM_USER_MARKER,
+    framed_compaction_summary, tool_output_elision_marker,
 };
 
 /// The turns of `history` the coming checkpoint keeps before its summary:
@@ -77,13 +77,14 @@ pub(crate) fn checkpoint_retained_history<E: Borrow<StoredEvent>>(
     retained
 }
 
+/// Whether `turn` is a summary in either frame: a compaction's, or one handed
+/// over from another agent.
 fn is_framed_summary_turn(turn: &HistoryTurn) -> bool {
     matches!(
         turn,
         HistoryTurn::User(message)
             if matches!(message.content.as_slice(), [InputPart::Text(text)]
-                if text.text.starts_with(COMPACTION_SUMMARY_PREFIX)
-                    && text.text.ends_with(COMPACTION_SUMMARY_SUFFIX))
+                if SummaryFrame::framing(&text.text).is_some())
     )
 }
 
@@ -669,14 +670,14 @@ fn pinned_skill(event: &StoredEvent, boundary: Option<u64>, fresh_floor: Option<
 fn insert_summary(
     assembled: &mut AssembledHistory,
     events: &[&StoredEvent],
-    summary: &str,
+    (summary, frame): (&str, SummaryFrame),
     floors: Floors,
     fresh: Option<&FreshTurns>,
 ) {
     let history_index = 1 + pinned_history_len(events, floors, fresh);
     assembled.history.insert(
         history_index,
-        HistoryTurn::user(user_text(&framed_compaction_summary(summary))),
+        HistoryTurn::user(user_text(&frame.frame(summary))),
     );
     for decision in &mut assembled.replay_decisions {
         if decision.history_index >= history_index as u64 {
@@ -698,7 +699,7 @@ pub(crate) fn project_summary_context<E: Borrow<StoredEvent>>(
     composed_prompt: &str,
     source_through_seq: u64,
     recent_from_seq: Option<u64>,
-    summary: &str,
+    summary: (&str, SummaryFrame),
     fresh: Option<&FreshTurns>,
 ) -> Result<ModelContext, HistoryError> {
     let events = crate::events::event_refs(events);
@@ -725,7 +726,7 @@ fn summary_context(
     binding: &FrozenModelBinding,
     composed_prompt: &str,
     (source_through_seq, recent_from_seq): (u64, Option<u64>),
-    summary: &str,
+    summary: (&str, SummaryFrame),
     pins: Pins,
     floors: Floors,
     fresh: Option<&FreshTurns>,
@@ -809,7 +810,7 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
                 marker
                     .as_ref()
                     .is_none_or(|marker| marker.seeded_by != Some(checkpoint.seq))
-                    .then_some(summary),
+                    .then_some((summary, SummaryFrame::of_checkpoint(commit))),
             )
         } else {
             (events.to_vec(), None)
@@ -1162,7 +1163,7 @@ pub(crate) fn assemble_summary_view<E: Borrow<StoredEvent>>(
                 commit.boundaries.source_through_seq,
                 commit.boundaries.recent_from_seq,
             ),
-            summary,
+            (summary, SummaryFrame::of_checkpoint(commit)),
             Pins::of(commit),
             Floors::pinning(commit.boundaries.source_through_seq.saturating_add(1)),
             None,
@@ -1396,9 +1397,9 @@ fn assemble_history_with_replay(
         if let Some((before, summary)) = acp_summary
             && envelope.seq >= before
         {
-            logical.push(LogicalTurn::User(user_text(&framed_compaction_summary(
-                summary,
-            ))));
+            logical.push(LogicalTurn::User(user_text(
+                &SummaryFrame::Handoff.frame(summary),
+            )));
             acp_summary = None;
         }
         match &envelope.payload {
@@ -1750,9 +1751,9 @@ fn assemble_history_with_replay(
     }
 
     if let Some((_, summary)) = acp_summary {
-        logical.push(LogicalTurn::User(user_text(&framed_compaction_summary(
-            summary,
-        ))));
+        logical.push(LogicalTurn::User(user_text(
+            &SummaryFrame::Handoff.frame(summary),
+        )));
     }
     let mut history = vec![HistoryTurn::system(SystemMessage::new(vec![
         SystemPart::Text(TextPart::new(composed_prompt)),
@@ -2258,7 +2259,7 @@ pub(crate) fn assert_assembles_as_whole(
                     composed_prompt,
                     tip,
                     recent_from,
-                    "summary",
+                    ("summary", SummaryFrame::Compaction),
                     fresh,
                 )
             };

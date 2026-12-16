@@ -130,11 +130,7 @@ impl Seed {
     /// The block the agent's first prompt carries ahead of the input
     /// (section 7).
     pub(crate) fn block(&self) -> String {
-        format!(
-            "<session_summary>\nThis session ran earlier with other agents. What follows is a \
-             summary of it up to now, written for you to continue from.\n\n{}\n</session_summary>",
-            self.summary.trim()
-        )
+        cookie_agent_protocol::model_text::framed_session_summary(&self.summary)
     }
 }
 

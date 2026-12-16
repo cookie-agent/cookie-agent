@@ -504,9 +504,8 @@ pub(super) fn compaction_layout(
             // The summary as the model reads it, in its frame.
             cookie_agent_protocol::ContextCheckpoint::InternalSummary { checkpoint, .. } => {
                 body.extend(bounded_safe_display_text(
-                    &cookie_agent_protocol::model_text::framed_compaction_summary(
-                        checkpoint.summary(),
-                    ),
+                    &cookie_agent_protocol::model_text::SummaryFrame::of_checkpoint(commit)
+                        .frame(checkpoint.summary()),
                     context.theme.internal(),
                     MAX_EXPANDED_BODY_LINES,
                     MAX_EXPANDED_BODY_BYTES,

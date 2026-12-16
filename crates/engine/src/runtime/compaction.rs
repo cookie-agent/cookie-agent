@@ -753,6 +753,9 @@ impl Engine {
             None,
         );
         let prior_summary_count = model_history::compaction_summary_count(&events);
+        // The checkpoint's summary reaches the model in the frame its reason
+        // gives, as it will once the checkpoint is committed.
+        let summary_frame = model_history::SummaryFrame::of_reason(input.reason.as_ref());
         // A handoff summarizes everything: the incoming agent reads nothing else.
         let configured_recent = if input.handoff.is_some() {
             0
@@ -814,7 +817,7 @@ impl Engine {
                 &composed_prompt,
                 input_through_seq,
                 None,
-                &summary_reserve,
+                (&summary_reserve, summary_frame),
                 Some(&fresh.turns),
             )?;
             let base_tokens =
@@ -837,7 +840,7 @@ impl Engine {
                         &composed_prompt,
                         input_through_seq,
                         Some(candidate),
-                        &summary_reserve,
+                        (&summary_reserve, summary_frame),
                         Some(&fresh.turns),
                     )?;
                     self.estimated_request_tokens(input.session, &projected.history, input.tools)
@@ -1006,7 +1009,7 @@ impl Engine {
                 &composed_prompt,
                 input_through_seq,
                 recent_from_seq,
-                checkpoint.summary(),
+                (checkpoint.summary(), summary_frame),
                 Some(&fresh.turns),
             )?;
             let input_tokens_after = self.estimated_request_tokens(
@@ -1021,7 +1024,7 @@ impl Engine {
                 &composed_prompt,
                 input_through_seq,
                 None,
-                checkpoint.summary(),
+                (checkpoint.summary(), summary_frame),
                 Some(&fresh.turns),
             )?;
             let actual_base_tokens =

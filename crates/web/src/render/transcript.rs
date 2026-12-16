@@ -883,9 +883,8 @@ fn item_html_in(
                 // The summary as the model reads it, in its frame.
                 ContextCheckpoint::InternalSummary { checkpoint, .. } => (
                     "internal summary",
-                    cookie_agent_protocol::model_text::framed_compaction_summary(
-                        checkpoint.summary(),
-                    ),
+                    cookie_agent_protocol::model_text::SummaryFrame::of_checkpoint(commit)
+                        .frame(checkpoint.summary()),
                 ),
                 ContextCheckpoint::NativeWindow { window } => {
                     let scope = window.scope();

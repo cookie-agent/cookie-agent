@@ -452,7 +452,10 @@ Claude Code gives the conversation cookie forks for it after a revert.
 A session can change its agent between runs, between native agents and ACP
 agents alike. When a **native agent** takes over, it uses the ACP agent's
 latest recorded compaction summary and the turns after it. If no ACP
-compaction was recorded, it reads the history as usual. The full transcript
+compaction was recorded, it reads the history as usual. The summary
+reaches the model in the same `<session_summary>` block an incoming ACP
+agent gets, as does the summary of a checkpoint made for a switch; a
+summary from a compaction says the session was compacted instead. The full transcript
 is still visible to you. If the context is too long or the ACP
 agent compacted without giving Cookie a usable summary, Cookie asks a copy
 of the outgoing conversation for a fresh summary. If that fails or the

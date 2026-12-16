@@ -24,11 +24,11 @@ use oven_sdk::{
 use crate::goal_projection::GoalProducerProjection;
 
 use super::{
-    COMPACTION_SUMMARY_PREFIX, COMPACTION_SUMMARY_SUFFIX, INTERRUPTED_TURN_MARKER,
-    TOOL_EMITTED_SYSTEM_USER_MARKER, adapter_replay_warning, assemble_full_history,
-    assemble_model_context, checkpoint_retained_history, compaction_prefix_history,
-    compaction_tail_candidates, framed_compaction_summary, persist_usage, project_summary_context,
-    replay_warnings, restore_replay, tool_output_elision_marker, tool_result_part, wire_model,
+    INTERRUPTED_TURN_MARKER, SummaryFrame, TOOL_EMITTED_SYSTEM_USER_MARKER, adapter_replay_warning,
+    assemble_full_history, assemble_model_context, checkpoint_retained_history,
+    compaction_prefix_history, compaction_tail_candidates, framed_compaction_summary,
+    persist_usage, project_summary_context, replay_warnings, restore_replay,
+    tool_output_elision_marker, tool_result_part, wire_model,
 };
 
 #[test]
@@ -515,6 +515,7 @@ fn a_stored_user_file_part_becomes_a_file_input_part() {
 
 #[test]
 fn compaction_summary_framing_is_byte_stable() {
+    use cookie_agent_protocol::model_text::{COMPACTION_SUMMARY_PREFIX, COMPACTION_SUMMARY_SUFFIX};
     assert_eq!(
         COMPACTION_SUMMARY_PREFIX,
         "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<summary>\n"
@@ -2070,7 +2071,7 @@ fn projected_summary_matches_persisted_checkpoint_replay() {
         "System prompt.",
         4,
         Some(3),
-        "projected summary",
+        ("projected summary", SummaryFrame::Compaction),
         None,
     )
     .expect("projection");
@@ -2154,7 +2155,7 @@ fn compaction_prefix_uses_current_agent_md_across_run_boundary() {
             "system",
             9,
             Some(5),
-            "summary",
+            ("summary", SummaryFrame::Compaction),
             None,
         )
         .expect("projected checkpoint");
@@ -2232,7 +2233,7 @@ fn summary_projection_orders_and_deduplicates_pinned_context() {
         "system",
         4,
         Some(2),
-        "summary",
+        ("summary", SummaryFrame::Compaction),
         None,
     )
     .expect("projection");
@@ -2420,7 +2421,7 @@ fn tail_candidates_stop_at_pending_tool_group_until_late_termination() {
             "system",
             6,
             recent_from_seq,
-            "summary",
+            ("summary", SummaryFrame::Compaction),
             None,
         )
         .expect("late termination replay");
@@ -3128,7 +3129,7 @@ fn compaction_pins_the_latest_memory_snapshot() {
         "system",
         7,
         Some(6),
-        "summary",
+        ("summary", SummaryFrame::Compaction),
         None,
     )
     .expect("projection");

@@ -1,7 +1,7 @@
 //! Text the engine adds to a model's input from what the session log
 //! records, rendered here so the clients show the user the same bytes the
-//! model reads: the `AGENTS.md` turn, the memory snapshot turn, the frame
-//! around a compaction summary, a deferred tools announcement, a changed
+//! model reads: the `AGENTS.md` turn, the memory snapshot turn, the frames
+//! around a compaction or handoff summary, a deferred tools announcement, a changed
 //! instructions announcement, the marker
 //! after an interrupted reply, the marker that stands for an elided tool
 //! output, the line a tool-emitted system message starts with, a loop
@@ -10,8 +10,8 @@
 pub mod memory_snapshot;
 
 use crate::{
-    AgentMdEntry, AnnouncedPromptBlock, AnnouncedToolGroup, ArtifactRef, ToolGroupSource,
-    UnavailableToolGroup,
+    AgentMdEntry, AnnouncedPromptBlock, AnnouncedToolGroup, ArtifactRef, CheckpointReason,
+    ContextCheckpointCommit, Open, ToolGroupSource, UnavailableToolGroup,
 };
 
 pub use memory_snapshot::{machine_memory_turn, snapshot_turn as memory_snapshot_turn};
@@ -216,6 +216,77 @@ pub const COMPACTION_SUMMARY_SUFFIX: &str = "\n</summary>\n\nPlease continue the
 #[must_use]
 pub fn framed_compaction_summary(summary: &str) -> String {
     format!("{COMPACTION_SUMMARY_PREFIX}{summary}{COMPACTION_SUMMARY_SUFFIX}")
+}
+
+/// What comes before a summary another agent's turns hand over, in the turn
+/// the model reads: the incoming agent's first prompt (an ACP agent's
+/// `<session_summary>` block) or a native model's summary turn.
+pub const SESSION_SUMMARY_PREFIX: &str = "<session_summary>\nThis session ran earlier with other agents. What follows is a summary of it up to now, written for you to continue from.\n\n";
+
+/// What comes after a handed-over summary. Nothing follows it: the user's
+/// message does.
+pub const SESSION_SUMMARY_SUFFIX: &str = "\n</session_summary>";
+
+/// The block a summary handed over to another agent reaches the model as.
+#[must_use]
+pub fn framed_session_summary(summary: &str) -> String {
+    format!(
+        "{SESSION_SUMMARY_PREFIX}{}{SESSION_SUMMARY_SUFFIX}",
+        summary.trim()
+    )
+}
+
+/// How a summary is introduced to the model, by why it was made.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SummaryFrame {
+    /// The session was compacted, because its context grew too large or by
+    /// hand: [`framed_compaction_summary`].
+    Compaction,
+    /// The session's agent changed and the summary hands it over, or a
+    /// native model takes over an ACP agent's own summary:
+    /// [`framed_session_summary`].
+    Handoff,
+}
+
+impl SummaryFrame {
+    /// The frame of a checkpoint made for `reason`: an `agent_switch`
+    /// checkpoint hands the session over; every other one compacts it.
+    #[must_use]
+    pub fn of_reason(reason: Option<&Open<CheckpointReason>>) -> Self {
+        match reason.and_then(Open::known) {
+            Some(CheckpointReason::AgentSwitch { .. }) => Self::Handoff,
+            _ => Self::Compaction,
+        }
+    }
+
+    /// The frame of `commit`'s summary.
+    #[must_use]
+    pub fn of_checkpoint(commit: &ContextCheckpointCommit) -> Self {
+        Self::of_reason(commit.reason.as_ref())
+    }
+
+    /// `summary` in this frame, as the model reads it.
+    #[must_use]
+    pub fn frame(self, summary: &str) -> String {
+        match self {
+            Self::Compaction => framed_compaction_summary(summary),
+            Self::Handoff => framed_session_summary(summary),
+        }
+    }
+
+    /// The frame `text` is a summary in, if it is one.
+    #[must_use]
+    pub fn framing(text: &str) -> Option<Self> {
+        if text.starts_with(COMPACTION_SUMMARY_PREFIX) && text.ends_with(COMPACTION_SUMMARY_SUFFIX)
+        {
+            Some(Self::Compaction)
+        } else if text.starts_with(SESSION_SUMMARY_PREFIX) && text.ends_with(SESSION_SUMMARY_SUFFIX)
+        {
+            Some(Self::Handoff)
+        } else {
+            None
+        }
+    }
 }
 
 /// The user turn that follows a reply an interrupt cut off, from the next
