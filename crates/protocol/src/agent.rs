@@ -40,9 +40,9 @@ impl PermissionAction {
     pub const READ: Self = Self(Cow::Borrowed("read"));
     pub const WRITE: Self = Self(Cow::Borrowed("write"));
     pub const BASH: Self = Self(Cow::Borrowed("bash"));
-    /// Starting, resuming, and reading subagents (`delegate_subagent`,
-    /// `read_subagent_result`); the resource is the agent's ID, and
-    /// `subagent@<runtime>` limits the runtimes a root gives its child.
+    /// Starting subagents (`delegate_subagent`); the resource is the
+    /// agent's ID, and `subagent@<runtime>` limits the runtimes a root gives
+    /// its child. `read_subagent_result` declares no permission.
     pub const SUBAGENT: Self = Self(Cow::Borrowed("subagent"));
     pub const MESSAGE: Self = Self(Cow::Borrowed("message"));
     pub const MCP: Self = Self(Cow::Borrowed("mcp"));
@@ -62,8 +62,8 @@ impl PermissionAction {
     /// as resource. `list_runtimes` declares no permission and comes with
     /// this action or [`Self::SUBAGENT`].
     pub const MACHINE: Self = Self(Cow::Borrowed("machine"));
-    /// Reading, showing, writing, and deleting assets (`asset_read`,
-    /// `show_asset`, `asset_list`, `asset_write`, `asset_delete`); the
+    /// Reading, writing, and deleting assets (`asset_read`, `asset_list`,
+    /// `asset_write`, `asset_delete`); the
     /// resource is what the call does: `read`, `write`, or `delete`
     /// (`docs/site/specs/assets.md` section 6).
     pub const ASSET: Self = Self(Cow::Borrowed("asset"));

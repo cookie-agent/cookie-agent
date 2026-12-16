@@ -1244,8 +1244,8 @@ fn memory_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule>
 /// The rules a run of an agent of `mode` gets for `cron` when its agent
 /// document names no `cron` key (`docs/site/specs/cron.md` section 7): a
 /// root run of a non-internal agent manages every job; a `delegated` run
-/// and an internal agent get nothing, so the cron tools are hidden unless
-/// granted.
+/// and an internal agent get no rule, so a delegated run's cron calls ask,
+/// as every unmatched call does.
 pub fn cron_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
     if delegated || mode == AgentMode::Internal {
         return Vec::new();
@@ -1259,7 +1259,7 @@ pub fn cron_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRul
 
 /// The `machine` default (`docs/site/specs/machines-on-demand.md` section
 /// 3.3): a root run may attach and detach machines, and a delegated one,
-/// or an internal agent, has no rule, so the tools are hidden.
+/// or an internal agent, has no rule, so a delegated run's calls ask.
 pub fn machine_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
     if delegated || mode == AgentMode::Internal {
         return Vec::new();
@@ -1311,8 +1311,8 @@ pub fn share_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRu
 
 /// The `webhook` default (`docs/site/specs/webhooks.md` section 9.1): a
 /// webhook opens a public endpoint, so a root run asks the user; a
-/// `delegated` run and an internal agent get nothing, so the webhook tools
-/// are hidden unless granted.
+/// `delegated` run and an internal agent get no rule, so a delegated run's
+/// webhook calls ask, as every unmatched call does.
 pub fn webhook_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
     if delegated || mode == AgentMode::Internal {
         return Vec::new();
