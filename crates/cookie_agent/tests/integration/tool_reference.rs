@@ -502,7 +502,7 @@ fn schema_objects<'a>(
 /// The rules every built-in tool's parameters keep, whichever way the schema
 /// is written: unknown arguments refused, nothing a model need not read (the
 /// meta-schema, Rust type names, extension keywords), every argument
-/// described, descriptions without the line breaks of wrapped doc comments,
+/// described at every depth, descriptions without the line breaks of wrapped doc comments,
 /// 1-based paging offsets, and limits where 0 or less means no limit.
 #[test]
 fn built_in_tool_schemas_keep_one_shape() {
@@ -538,7 +538,7 @@ fn built_in_tool_schemas_keep_one_shape() {
                 ));
             }
             // A line `offset` counts back from the end when negative.
-            if argument == "offset" && name != "tool_search" && schema.get("minimum").is_some() {
+            if argument == "offset" && schema.get("minimum").is_some() {
                 faults.push(format!("{name}: `{argument}` refuses negative offsets"));
             }
         }
@@ -551,6 +551,21 @@ fn built_in_tool_schemas_keep_one_shape() {
             let description = object.get("description").and_then(Value::as_str);
             if description.is_some_and(|text| text.replace("\n\n", "").contains('\n')) {
                 faults.push(format!("{name}{path}: a wrapped line in its description"));
+            }
+            // Every parameter is described at every depth (rule 12); the
+            // root's are checked above.
+            if path.is_empty() {
+                continue;
+            }
+            for (member, schema) in object
+                .get("properties")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+            {
+                if schema.get("description").and_then(Value::as_str).is_none() {
+                    faults.push(format!("{name}{path}: `{member}` has no description"));
+                }
             }
         }
     }
