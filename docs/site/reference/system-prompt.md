@@ -52,7 +52,7 @@ needs current history.
 
 The document fingerprint covers the agent identity, strict frontmatter, and
 body. The prompt fingerprint covers prompt text only. The runtimes block,
-the attachments block, tool-provider sections, skill listings, and plugin composition update the
+the attachments block, the no-reply block, tool-provider sections, skill listings, and plugin composition update the
 effective fingerprints before
 `run_started` is persisted. Model-attempt events record the prompt fingerprint,
 and replay validation rejects attempt attribution that contradicts the frozen
@@ -104,13 +104,14 @@ attached is told how to reach a machine, naming only the tools its run is
 offered:
 
 ```text
-No machine is attached: you have no files or shell of your own yet. list_runtimes shows the user's machines. Work that needs files or commands goes to a subagent there: delegate with `capabilities` naming the machine's runtime and the directory to work in.
+No machine is attached: you have no files or shell of your own yet. `list_runtimes` shows the user's machines. To work on one yourself, call `attach_machine`; to hand a task to a subagent there, delegate with `capabilities`.
 Project: web
 ```
 
 The `Project:` line follows only in a project; the sentences naming
 `list_runtimes`, `attach_machine`, and delegation are left out when the run
-is not offered them.
+is not offered them; a run that cannot attach a machine but can delegate
+is told that work needing files or commands goes to a subagent instead.
 
 A session whose runtime tools are routed by `machine` (it has `global`, or
 attachments on several machines; see
@@ -207,10 +208,11 @@ run composes, while the tool descriptions follow at once. The block is skipped r
 already at its byte limit.
 
 An [ACP agent](../extend/acp-agents.md#what-the-first-prompt-carries) gets
-the same block in its first prompt. With several attachments, the
-attachment its harness's built-in tools run on carries
-`builtin_tools="true"`, and a sentence after `</machines>` names it, its
-runtime and machine, and the agent's working directory.
+the same block in its first prompt. In the block that routes tools by
+machine, even with a single machine, the `<machine>` its harness's
+built-in tools run on carries `builtin_tools="true"`, and a sentence after
+`</machines>` names it, its runtime and machine, and the agent's working
+directory.
 
 ## Attachments
 
@@ -261,7 +263,13 @@ forms:
   `<machines_changed>`, and the repeated-call warning after a tool result.
 - **What other agents and jobs send** keeps its own element:
   `<subagent_report session_id=…>`, `<background_result job=…>`,
-  `<agent_message from=…>`, and `<scheduled_job cron=…>`.
+  `<agent_message from=…>`, `<scheduled_job cron=…>`, and
+  `<webhook_event webhook=…>`; so does the daemon's
+  `<daemon_restarted at=… how=…>`, which tells a session that a restart
+  cut off its turn or the background work it waited for, and a summary handed over from
+  other agents, `<session_summary>` (see
+  [switching agents](../extend/acp-agents.md#switching-agents)); a
+  compaction's summary comes in its own frame, inside `<summary>` tags.
 - **Markers that stand in for content** in the history stay in brackets:
   `[file report.zip attached to this user message · application/octet-stream · 3.2 MB · artifact 5f2c81d0 · …]`,
   `[tool output elided; …]`,
@@ -449,13 +457,13 @@ when to search. A root run reads:
 
 ```text
 <tool_instructions provider="builtin.memory">
-Memory related to this session is included automatically at the start of each session: the user's memory, your own agent memory, the session's project, and the machines its runtimes run on. Use memory_search for anything else, such as another project or a machine this session doesn't use.
+Memory related to this session is included automatically at the start of each session: the user's memory, your own agent memory, the session's project, and the machines its runtimes run on. Use `memory_search` for anything else, such as another project or a machine this session doesn't use.
 ```
 
 A delegated run's part A names only its own memory:
 
 ```text
-Your own agent memory is included automatically at the start of each run. Use memory_search for anything else.
+Your own agent memory is included automatically at the start of each run. Use `memory_search` for anything else.
 ```
 
 **Part B**, the rubric, follows only when the run is also offered the write
@@ -531,10 +539,11 @@ compaction. The clients show a refresh as one row naming its reason and what
 it composed again.
 
 **Otherwise a run copies the previous run's system prompt byte for byte**,
-its blocks, plugin composition, and agent body included. Four parts of the
+its blocks, plugin composition, and agent body included. Five parts of the
 prompt come from cookie rather than the agent: the [runtimes
 block](#runtimes) (`runtimes`), the [attachments block](#attachments)
-(`attachments`), the tool providers' `<tool_instructions>`
+(`attachments`), the [silent-reply block](#silent-replies) (`no_reply`),
+the tool providers' `<tool_instructions>`
 sections (`tool_instructions`), and the skills listing (`skills`). Every run
 records where they sit in its prompt (`prompt_blocks_recorded`, with
 `composed_live` false for a copied prompt). What changed in them is told to
@@ -549,7 +558,7 @@ Working directory: /srv/api
 Machine: labpc (linux)
 </block>
 </instructions_changed>
-Each block replaces the part of the system prompt it names, and a removed block no longer applies: runtimes is where this session's tools work, attachments how to attach files to a reply, tool_instructions the <tool_instructions> sections, and skills the skill listing.
+Each block replaces the part of the system prompt it names, and a removed block no longer applies: runtimes is where this session's tools work, attachments how to attach files to a reply, no_reply how to end a turn with nothing for the user, tool_instructions the <tool_instructions> sections, and skills the skill listing.
 </system-reminder>
 ```
 
@@ -595,14 +604,17 @@ cached prefix rather than using an isolated cache namespace. See the
 
 | Agent type | System prompt | Additional context |
 |---|---|---|
-| Root | Selected authored agent body, or the concise built-in default coding prompt; runtimes block, attachments block, optional tool-provider sections, skill listing, and plugin composition | Root-only AGENTS.md context turn, the memory turn, then session history with loaded skill bodies where they were loaded |
+| Root | Selected authored agent body, or the concise built-in default coding prompt; runtimes block, attachments block, silent-reply block, optional tool-provider sections, skill listing, and plugin composition | Root-only AGENTS.md context turn, the memory turn, then session history with loaded skill bodies where they were loaded |
 | Delegated | Frozen delegated agent body; runtimes block, optional tool-provider sections, skill listing, and plugin composition (no attachments or silent-reply block: its turns go to its parent) | No filesystem AGENTS.md context load. A memory turn of the agent's own memory only (by default; its document's `memory` rules apply). Explicit inherited user/assistant text and ordinary child history remain separate turns. |
-| Internal | Authored reserved internal agent body when available, otherwise its built-in prompt | No AGENTS.md discovery, memory, skill listing, or plugin prompt interception. Invocation-specific input is supplied separately. |
+| Internal | The authored internal agent's body, else the official one's; for `compaction` alone, the prompt the build carries when neither exists | No AGENTS.md discovery, memory, skill listing, or plugin prompt interception. Invocation-specific input is supplied separately. |
 
-The built-in `approval`, `compaction`, and `title` prompts are each roughly 100
-bytes: one narrow instruction plus an output-format constraint. The synthesized
-default coding prompt is similarly concise. Authored internal agents can replace
-the built-in backend while retaining the same isolated invocation contract.
+Only `compaction` has a prompt built in, about 1.5 KB: the structured
+checkpoint prompt, the last resort for a daemon with neither an authored
+nor an official `compaction.md`. `approval` and `title` come only from the
+official agents or documents of your own; without one, their calls fail
+safely (see [internal agents](../extend/agents.md#internal-agents)). The synthesized default
+coding prompt is concise. Authored internal agents replace the official or
+built-in prompt while keeping the same isolated invocation contract.
 
 ## Deliberate omissions
 
