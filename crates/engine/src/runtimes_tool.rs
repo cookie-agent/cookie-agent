@@ -103,7 +103,7 @@ impl RuntimesTool {
     /// The group this provider's tools are announced under when deferred.
     pub const GROUP: cookie_agent_runtime_api::ToolGroup = cookie_agent_runtime_api::ToolGroup::new(
         "runtimes",
-        "The runtimes this session can work through: the machines and capabilities a subagent can be started on.",
+        "The runtimes this session can work through: the machines and capabilities you can attach or start a subagent on.",
     );
 }
 #[async_trait]

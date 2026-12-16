@@ -188,7 +188,8 @@ an `offset` of 0 is refused. A negative `offset` counts back from the end:
 `offset=-50` starts at the 50th line (or entry) from the end, so with the
 default `limit` it reads the last 50, and one reaching back past the first
 line starts at line 1. A file read from the end is read twice, once to count
-its lines. `limit`, 2000 lines or entries when left out, must be positive.
+its lines. `limit` is 2000 lines or entries when left out; 0 or less reads
+as many as fit in one page.
 An `offset` past the last line or entry is an error, except that line 1 of
 an empty file is an empty page. The metadata's `offset` is the line the page
 started at; the arguments keep the `offset` as given. The path is resolved when the
@@ -971,7 +972,7 @@ read a stream using that stream's digest.
 
 A page reads as a `read` page of a file does, without the `<path>` wrapper:
 lines numbered from 1 (`N: text`), a 1-based `offset` (default 1, 0 is
-refused, and a negative one counts back from the end), a positive `limit` (default 2000, with no maximum), each line cut
+refused, and a negative one counts back from the end), a `limit` (default 2000, with no maximum; 0 or less reads as many as fit in the page), each line cut
 after 4 KiB with a `... [line truncated: N more bytes]` marker, the page
 stopped before it passes the result size limit, and a continuation marker
 (`[N more lines; continue with offset=M]`, or `[page cut at the result size
@@ -1088,7 +1089,7 @@ tools instead of in the system prompt.
 | `machines` | [`attach_machine`](#attach_machine), [`detach_machine`](#detach_machine), [`transfer`](#transfer) | no | The user's machines: attach one to this session to work on it, detach it, or copy files between machines. |
 | `memory` | [`memory_search`](#memory_search), [`memory_read`](#memory_read), [`memory_write`](#memory_write), [`memory_edit`](#memory_edit), [`memory_delete`](#memory_delete) | yes | Durable notes across sessions: what the user prefers, project decisions, and facts about machines. |
 | `messaging` | [`send_message`](#send_message) | no | Messages between agents, in a session tree or across trees. |
-| `runtimes` | [`list_runtimes`](#list_runtimes) | yes | The runtimes this session can work through: the machines and capabilities a subagent can be started on. |
+| `runtimes` | [`list_runtimes`](#list_runtimes) | yes | The runtimes this session can work through: the machines and capabilities you can attach or start a subagent on. |
 | `skills` | [`skill`](#skill) | no | Skills: packaged instructions for a kind of task, loaded by name. |
 | `web` | [`web_fetch`](#web_fetch) | no | Fetching web pages. |
 | `webhooks` | [`webhook_create`](#webhook_create), [`webhook_list`](#webhook_list), [`webhook_update`](#webhook_update), [`webhook_delete`](#webhook_delete) | yes | Webhooks: URLs that turn incoming HTTP requests into messages in this session, a subagent's, or new sessions. |
