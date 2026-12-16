@@ -122,7 +122,9 @@ fn availability(name: &str) -> Option<&'static str> {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `machine` hides them. A root run of any agent but an internal one is allowed them \
              by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with \
-             the workspace as resource."
+             the workspace as resource (for `detach_machine`, the workspace of the attachment it \
+             removes), or `<runtime_id>/<capability_id>` for a capability that takes no \
+             workspace."
         }
         "transfer" => {
             "Only when the session has the `global` runtime and a machine whose runtime takes \

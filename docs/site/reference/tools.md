@@ -2356,7 +2356,7 @@ Description sent to the model:
 Attach a machine to this session: one runtime capability from `list_runtimes`, written `<runtime_id>/<capability_id>` (e.g. `labpc/coding`), at `workspace` when the capability takes one. Its tools join this session at once, and the result says where they run: the machine, its home, the workspace, and the workspace's AGENTS.md. A machine offers each tool once: a second directory on a machine already attached is reached by absolute path, or by detaching the first.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource.
+Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource (for `detach_machine`, the workspace of the attachment it removes), or `<runtime_id>/<capability_id>` for a capability that takes no workspace.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -2410,11 +2410,11 @@ Description sent to the model:
 Detach a machine's runtime capability from this session, written `<runtime_id>/<capability_id>` as `attach_machine` took it. Its tools leave the session; refused while one of its background calls still runs.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource.
+Only when the session has the `global` runtime attached and no `"*": deny` for `machine` hides them. A root run of any agent but an internal one is allowed them by default; a delegated run asks. Each call is checked as `machine@<runtime>`, with the workspace as resource (for `detach_machine`, the workspace of the attachment it removes), or `<runtime_id>/<capability_id>` for a capability that takes no workspace.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `capability` | `string` | yes | `<runtime_id>/<capability_id>`, as attach_machine took it |
+| `capability` | `string` | yes | `<runtime_id>/<capability_id>`, as `attach_machine` took it. |
 
 ??? note "Parameters JSON Schema"
 
@@ -2423,7 +2423,7 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "capability": {
-          "description": "`<runtime_id>/<capability_id>`, as attach_machine took it",
+          "description": "`<runtime_id>/<capability_id>`, as `attach_machine` took it.",
           "type": "string"
         }
       },

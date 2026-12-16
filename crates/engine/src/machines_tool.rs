@@ -1,8 +1,10 @@
 //! `attach_machine` and `detach_machine`, tools of the `global` runtime
 //! (`docs/site/specs/machines-on-demand.md` section 3): a run attaches a
 //! machine's runtime capability to its own session, or detaches one, under
-//! the `attach` action checked on the target runtime (`attach@<runtime>`)
-//! with the workspace as resource. `transfer` (section 6) copies files
+//! the `machine` action checked on the target runtime (`machine@<runtime>`)
+//! with the workspace as resource, or the capability
+//! (`<runtime_id>/<capability_id>`) when it takes no workspace; a detach is
+//! checked with the attachment's. `transfer` (section 6) copies files
 //! between the machines attached.
 //!
 //! Like the runtimes tool, the provider is built with the `global` runtime,
@@ -50,7 +52,7 @@ type AttachArgs = crate::runtime::delegation::runtimes::CapabilityArg;
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct DetachArgs {
-    /// `<runtime_id>/<capability_id>`, as attach_machine took it
+    /// `<runtime_id>/<capability_id>`, as `attach_machine` took it.
     capability: String,
 }
 
@@ -149,6 +151,13 @@ fn runtime_style(engine: &Engine, runtime: &str) -> Option<PathStyle> {
         .map(|platform| PathStyle::of_platform(&platform))
 }
 
+/// The permission resource of attaching or detaching `target`: its
+/// workspace as `label` gives it, or, for a capability that takes none,
+/// the capability itself.
+fn machine_resource(target: &crate::DelegatedCapability, label: Option<String>) -> String {
+    label.unwrap_or_else(|| format!("{}/{}", target.runtime_id, target.capability))
+}
+
 /// The capability and workspace a call names, checked.
 fn target(
     capability: &str,
@@ -196,26 +205,24 @@ impl ToolProvider for MachinesTool {
         let resource = match name {
             ATTACH_MACHINE => {
                 let args: AttachArgs = parse_args(ATTACH_MACHINE, arguments.clone())?;
-                match args.workspace {
-                    Some(workspace) => {
-                        let engine = self.engine().ok();
-                        let runtime = target(&args.capability, None)
-                            .ok()
-                            .map(|target| target.runtime_id.to_string());
-                        let (home, style) = engine.as_ref().zip(runtime.as_deref()).map_or(
-                            (None, None),
-                            |(engine, runtime)| {
-                                (engine.runtime_home(runtime), runtime_style(engine, runtime))
-                            },
-                        );
-                        attach_label(&workspace, home.as_deref(), style)
-                    }
-                    None => String::new(),
-                }
+                let target = target(&args.capability, None)?;
+                let label = args.workspace.map(|workspace| {
+                    let runtime = target.runtime_id.as_str();
+                    let (home, style) = self.engine().ok().map_or((None, None), |engine| {
+                        (
+                            engine.runtime_home(runtime),
+                            runtime_style(&engine, runtime),
+                        )
+                    });
+                    attach_label(&workspace, home.as_deref(), style)
+                });
+                machine_resource(&target, label)
             }
             DETACH_MACHINE => {
+                // The attachment's workspace is known only to the session:
+                // `prepare` labels the call with it.
                 let _: DetachArgs = parse_args(DETACH_MACHINE, arguments.clone())?;
-                String::new()
+                return Ok((Some("machine"), None));
             }
             TRANSFER => {
                 return Ok((
@@ -297,11 +304,12 @@ impl ToolProvider for MachinesTool {
                     .map_err(|error| ToolError::execution(error.to_string()))?;
                 let home = engine.runtime_home(target.runtime_id.as_str());
                 let style = runtime_style(&engine, target.runtime_id.as_str());
-                let label = args
-                    .workspace
-                    .as_deref()
-                    .map(|workspace| attach_label(workspace, home.as_deref(), style))
-                    .unwrap_or_default();
+                let label = machine_resource(
+                    &target,
+                    args.workspace
+                        .as_deref()
+                        .map(|workspace| attach_label(workspace, home.as_deref(), style)),
+                );
                 (
                     MachinesExecutor::Attach {
                         engine,
@@ -319,17 +327,19 @@ impl ToolProvider for MachinesTool {
                 let target = target(&args.capability, None)?;
                 let normalized = serde_json::to_value(&args)
                     .map_err(|error| ToolError::execution(error.to_string()))?;
-                let workspace = engine
-                    .attachment_of_capability(ctx.session, &target)
-                    .and_then(|attachment| attachment.workspace)
-                    .map(|workspace| {
-                        attach_label(
-                            &workspace,
-                            None,
-                            runtime_style(&engine, target.runtime_id.as_str()),
-                        )
-                    })
-                    .unwrap_or_default();
+                let workspace = machine_resource(
+                    &target,
+                    engine
+                        .attachment_of_capability(ctx.session, &target)
+                        .and_then(|attachment| attachment.workspace)
+                        .map(|workspace| {
+                            attach_label(
+                                &workspace,
+                                None,
+                                runtime_style(&engine, target.runtime_id.as_str()),
+                            )
+                        }),
+                );
                 (
                     MachinesExecutor::Detach {
                         engine,

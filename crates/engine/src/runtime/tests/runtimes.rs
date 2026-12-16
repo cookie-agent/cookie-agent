@@ -633,6 +633,33 @@ async fn a_run_attaches_and_detaches_a_machine_with_workspace_agent_md() {
         labpc_attachments(),
         std::slice::from_ref(&attached.attachment.name)
     );
+    // `detach_machine` is checked with the attachment's workspace as its
+    // resource, as `attach_machine` was.
+    let machines = crate::machines_tool::MachinesTool::new();
+    machines.bind(engine);
+    let prepared = machines
+        .prepare(
+            ToolPreparationContext {
+                session,
+                run: RunId::new_v7(),
+                origin: ToolOrigin::Base,
+                turn_context: test_turn_context(&policy),
+            },
+            ToolCall {
+                id: ToolCallId::new_v7(),
+                name: "detach_machine".into(),
+                arguments: serde_json::json!({"capability": "labpc/coding"}),
+            },
+        )
+        .await
+        .expect("prepare detach_machine");
+    let identified =
+        crate::testing::identify(&machines, "detach_machine", &ToolOrigin::Base, prepared)
+            .expect("identify detach_machine");
+    assert_eq!(
+        identified.policy_labels(),
+        std::slice::from_ref(&attached.attachment.workspace)
+    );
     let detached = engine
         .detach_from_run(session, "labpc", "coding")
         .await
