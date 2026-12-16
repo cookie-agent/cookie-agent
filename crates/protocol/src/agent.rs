@@ -67,8 +67,9 @@ impl PermissionAction {
     /// resource is what the call does: `read`, `write`, or `delete`
     /// (`docs/site/specs/assets.md` section 6).
     pub const ASSET: Self = Self(Cow::Borrowed("asset"));
-    /// Making public share links to assets (`share_link`); the resource is
-    /// `asset` (`docs/site/specs/share-links.md` section 7.2).
+    /// Making public share links to assets and web forwards
+    /// (`share_link`); the resource is what is shared, `asset` or `forward`
+    /// (`docs/site/specs/share-links.md` section 7.2).
     pub const SHARE: Self = Self(Cow::Borrowed("share"));
     /// Listing, creating, changing, and deleting webhooks
     /// (`webhook_create`, `webhook_list`, `webhook_update`,

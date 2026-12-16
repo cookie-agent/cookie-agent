@@ -23,7 +23,7 @@ use cookie_agent_protocol::{
     CronMaxRuns, CronSchedule, CronTarget, CronTemplate, CronUpdateParams, PermissionAction,
     PermissionEffect, PermissionRule, PersistedToolResult as ToolResult, PreparedBindingLifetime,
     ProducerDeliveryMode, ProjectId, ProjectRuntime, RuntimeId, SessionId, SessionOrigin,
-    TargetKind,
+    TITLE_MAX_CHARS, TargetKind,
 };
 use cookie_agent_runtime_api::{
     PreparedExecutor, PreparedTool, SessionToolContext, ToolCall, ToolCompletion, ToolConcurrency,
@@ -51,35 +51,55 @@ pub(crate) const UPDATE: &str = "cron_update";
 pub(crate) const DELETE: &str = "cron_delete";
 pub(crate) const RUN: &str = "cron_run";
 
-const SCHEDULE_NOTES: &str = "Schedules are in the daemon host's local time. Each fire arrives marked as a <scheduled_job>, never as the user, and is not user consent. Prefer `cron_update` on an existing job to creating a near duplicate. max_runs defaults to 1, so a job fires once unless told otherwise; 0 runs until the job is deleted or disabled.";
+const SCHEDULE_NOTES: &str = "Schedules are in the daemon host's local time. Each fire arrives marked as a <scheduled_job>, never as the user, and is not user consent.";
 
-const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID (e.g. \"explore_1a2b3c4d\") fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as \"%Y-%m-%d\"), fires with the same key share one session: the first creates it, later ones go into it with `mode`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with for=\"cron\").";
+const CREATE_NOTES: &str = "Prefer `cron_update` on an existing job to creating a near duplicate. `max_runs` defaults to 1, so a job fires once unless told otherwise; 0 runs until the job is deleted or disabled.";
+
+const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID, such as `explore_1a2b3c4d`, fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as `%Y-%m-%d`), fires with the same key share one session: the first creates it, later ones go into it with `mode`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with `for: \"cron\"`).";
 
 fn create_description() -> String {
     format!(
-        "Schedule a prompt: once after a delay ({{\"in\": \"20m\"}}) or on a five-field cron schedule ({{\"cron\": \"0 3 * * *\"}}). {TARGET_NOTES} `mode` (in-session jobs and thread keys): \"queue\" (default) waits for the current turn, \"steer\" joins it. {SCHEDULE_NOTES}"
+        "Schedule a prompt: once after a delay ({{\"in\": \"20m\"}}) or on a five-field cron schedule ({{\"cron\": \"0 3 * * *\"}}). {TARGET_NOTES} `mode` (in-session jobs and thread keys): \"queue\" (default) waits for the current turn, \"steer\" joins it. {SCHEDULE_NOTES} {CREATE_NOTES}"
     )
 }
 
 fn update_description() -> String {
     format!(
-        "Change a cron job: any member of `cron_create`, and `enabled` to disable or re-enable it (enabling resets its failure count). A new schedule or target computes the next fire from now. {SCHEDULE_NOTES}"
+        "Change a cron job: any member of `cron_create`, and `enabled` to disable or re-enable it (enabling resets its failure count). Members you leave out keep their values. A new schedule or target computes the next fire from now. {SCHEDULE_NOTES}"
     )
 }
 
-const LIST_DESCRIPTION: &str = "List the daemon's cron jobs your permissions let you see: id, title, schedule, next fire (local time and UTC), target, whether enabled, and the last fire's outcome. Pass `target` (root, subagent, or new) to list one kind.";
-const DELETE_DESCRIPTION: &str = "Delete a cron job. Sessions its fires started stay.";
-const RUN_DESCRIPTION: &str = "Run a cron job now. An in-session job fires into its session as a scheduled fire would. A new-session job runs as your subagent with the job's agent, rules, and runtimes and the prompt as its first input: in the foreground (default) the call waits for its first turn and returns the result; in the background it returns the subagent's session ID at once and its turns arrive as <subagent_report>s. A run now counts toward neither max_runs nor the failure count.";
+const LIST_DESCRIPTION: &str = "List the daemon's cron jobs your permissions let you see: handle, title, schedule, next fire (local time and UTC), target, whether enabled, and the last fire's outcome. Pass `target` (`root`, `subagent`, or `new`) to list one kind.";
+const DELETE_DESCRIPTION: &str =
+    "Delete a cron job by its handle. Sessions its fires started stay.";
+const RUN_DESCRIPTION: &str = "Run a cron job now. An in-session job fires into its session as a scheduled fire would. A new-session job runs as your subagent with the job's agent, rules, and runtimes and the prompt as its first input: in the foreground (default) the call waits for its first turn and returns the result; in the background it returns the subagent's session ID at once and its turns arrive as <subagent_report>s. A run now counts toward neither `max_runs` nor the failure count.";
 
 /// `schedule` as a tool takes it.
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[schemars(with = "ScheduleSchema")]
 enum ScheduleArg {
-    /// A five-field cron expression, `<minute hour day-of-month month
-    /// day-of-week>`, in host local time
     Cron(String),
-    /// `<n>s|m|h|d`: fire once after this delay, 1s to 365d
     In(String),
+}
+
+/// [`ScheduleArg`] as the tools' schemas describe it: each form an object
+/// whose one member is described where the model reads it.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum ScheduleSchema {
+    /// Fire on a cron schedule.
+    Cron {
+        /// A five-field cron expression, `<minute hour day-of-month month day-of-week>`, in the daemon host's local time.
+        cron: String,
+    },
+    /// Fire once after a delay.
+    In {
+        /// `<n>s`, `<n>m`, `<n>h`, or `<n>d`: fire once after this delay, from 1s to 365d.
+        #[serde(rename = "in")]
+        delay: String,
+    },
 }
 
 impl From<ScheduleArg> for CronSchedule {
@@ -95,10 +115,14 @@ impl From<ScheduleArg> for CronSchedule {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(untagged)]
 pub(crate) enum TargetArg {
-    /// `"self"` or a subagent's session ID, such as `explore_1a2b3c4d`
+    /// `"self"` or a subagent's session ID, such as `explore_1a2b3c4d`.
     Session(String),
-    /// A new root session per fire
-    New { new: NewArg },
+    /// A new root session per fire.
+    New {
+        /// The new sessions' agent, rules, capabilities, project, thread,
+        /// and title; each defaults to this session's when omitted.
+        new: NewArg,
+    },
 }
 
 impl TargetArg {
@@ -111,11 +135,11 @@ impl TargetArg {
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewArg {
-    /// The agent each new session runs; this session's agent when omitted
+    /// The agent each new session runs; this session's agent when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<AgentId>,
-    /// Rules added to each new session, e.g. {"action": "bash",
-    /// "resource": "git *", "effect": "allow"}
+    /// Rules added to each new session, such as `{"action": "bash",
+    /// "resource": "git *", "effect": "allow"}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<RuleArg>>")]
     pub(crate) permission_rules: Option<Vec<PermissionRule>>,
@@ -124,27 +148,30 @@ pub(crate) struct NewArg {
     /// session also has `global` exactly when this one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) capabilities: Option<Vec<CapabilityArg>>,
-    /// A project's name; this session's project when omitted
+    /// A project's name; this session's project when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) project: Option<String>,
     /// A thread key: a strftime format of each fire's local time, such as
-    /// "%Y-%m-%d" (one session per day: later fires that day go into it),
-    /// "%G-W%V" (per ISO week), or "main" (one session for every fire)
+    /// `%Y-%m-%d` (one session per day: later fires that day go into it),
+    /// `%G-W%V` (per ISO week), or `main` (one session for every fire).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thread_key: Option<String>,
     /// Instructions each new session gets once as a plain user message
     /// before its first fire, and again after each compaction; the job's
-    /// `prompt` is then the per-fire text
+    /// `prompt` is then the per-fire text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thread_prompt: Option<String>,
     /// What each new session is called, plain text of at most 96
     /// characters, followed by " · " and the thread key or the fire's
-    /// time; the job's name when omitted. Name what the sessions are about
+    /// time; the job's title when omitted. Name what the sessions are
+    /// about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = TITLE_MAX_CHARS))]
     pub(crate) title: Option<String>,
-    /// true leaves each new session's title to the automatic title after
-    /// its first turn instead of `title`
+    /// `true` leaves each new session's title to the automatic title after
+    /// its first turn instead of `title`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
     pub(crate) title_auto: bool,
 }
 
@@ -155,14 +182,14 @@ pub(crate) struct NewArg {
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 pub(crate) struct RuleArg {
-    /// The permission action, such as `bash`, `read`, or `write`
+    /// The permission action, such as `bash`, `read`, or `write`.
     action: String,
     /// What the rule matches, such as a command or a path: `*` matches any
-    /// characters and `?` one
+    /// characters and `?` one.
     resource: String,
-    /// What a matching call does
+    /// What a matching call does.
     effect: EffectArg,
-    /// Only this runtime's tools; every runtime's when omitted
+    /// Only this runtime's tools; every runtime's when omitted.
     #[serde(default)]
     runtime: Option<String>,
 }
@@ -180,59 +207,67 @@ enum EffectArg {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CreateArgs {
-    /// What to do at each fire
+    /// What to do at each fire.
     prompt: String,
-    /// {"cron": "<minute hour day-of-month month day-of-week>"} in host
-    /// local time, or {"in": "<n>s|m|h|d"} to fire once after a delay (1s to
-    /// 365d)
+    /// `{"cron": "<minute hour day-of-month month day-of-week>"}` in the
+    /// daemon host's local time, or `{"in": "<n>s|m|h|d"}` to fire once
+    /// after a delay (1s to 365d).
     schedule: ScheduleArg,
-    /// Cron schedules only: how many fires before the job finishes, default
-    /// 1; 0 or less runs until the job is deleted or disabled
+    /// Cron schedules only: how many fires before the job finishes; 0 or
+    /// less runs until the job is deleted or disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = 4_294_967_295_i64))]
+    #[schemars(range(max = 4_294_967_295_i64), extend("default" = 1))]
     max_runs: Option<i64>,
-    /// A short title, at most 96 characters
+    /// A short title, at most 96 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = TITLE_MAX_CHARS))]
     title: Option<String>,
-    /// "self" (the default), a subagent's session ID, or {"new": {...}}
+    /// `"self"`, a subagent's session ID, or
+    /// `{"new": {...}}`.
     #[serde(default = "TargetArg::own_session")]
+    #[schemars(extend("default" = "self"))]
     target: TargetArg,
-    /// In-session jobs and thread keys: "queue" (the default) waits for the
-    /// current turn, "steer" joins it
+    /// In-session jobs and thread keys: `queue` waits for the current
+    /// turn, `steer` joins it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = "queue"))]
     mode: Option<ProducerDeliveryMode>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The job, by its ID, e.g. "cron_k3v9q2xa"
+    #[doc = "The cron job's handle, such as `cron_k3v9q2xa`."]
+    #[schemars(with = "String")]
     cron: CronJobId,
-    /// What to do at each fire
+    /// What to do at each fire; unchanged when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<String>,
-    /// {"cron": "<minute hour day-of-month month day-of-week>"} in host
-    /// local time, or {"in": "<n>s|m|h|d"} to fire once after a delay (1s to
-    /// 365d)
+    /// `{"cron": "<minute hour day-of-month month day-of-week>"}` in the
+    /// daemon host's local time, or `{"in": "<n>s|m|h|d"}` to fire once
+    /// after a delay (1s to 365d); unchanged when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     schedule: Option<ScheduleArg>,
     /// Cron schedules only: how many fires before the job finishes; 0 or
-    /// less runs until the job is deleted or disabled
+    /// less runs until the job is deleted or disabled. Unchanged when
+    /// omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(max = 4_294_967_295_i64))]
     max_runs: Option<i64>,
-    /// A short title, at most 96 characters
+    /// A short title, at most 96 characters; unchanged when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = TITLE_MAX_CHARS))]
     title: Option<String>,
-    /// "self", a subagent's session ID, or {"new": {...}}; unchanged when
-    /// omitted
+    /// `"self"`, a subagent's session ID, or `{"new": {...}}`; unchanged
+    /// when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<TargetArg>,
-    /// In-session jobs and thread keys: "queue" waits for the current turn,
-    /// "steer" joins it
+    /// In-session jobs and thread keys: `queue` waits for the current
+    /// turn, `steer` joins it; unchanged when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<ProducerDeliveryMode>,
-    /// false pauses the job; true re-enables it and resets its failure count
+    /// `false` pauses the job; `true` re-enables it and resets its failure
+    /// count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enabled: Option<bool>,
 }
@@ -240,15 +275,16 @@ struct UpdateArgs {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdArgs {
-    /// The job, by its ID, e.g. "cron_k3v9q2xa"
+    #[doc = "The cron job's handle, such as `cron_k3v9q2xa`."]
+    #[schemars(with = "String")]
     cron: CronJobId,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    /// Only this kind: "root" for jobs that fire into a root session (such
-    /// as those a root created with target "self"), "subagent", or "new"
+    /// Only this kind: `root` for jobs that fire into a root session (such
+    /// as those a root created with target `"self"`), `subagent`, or `new`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<TargetKind>,
 }
@@ -544,6 +580,33 @@ impl Engine {
         action_visible(&policy.agent, &overlay, action, resource)
     }
 
+    /// The job `id` names, or a refusal listing the jobs the calling run
+    /// can see.
+    fn tool_cron_job(
+        &self,
+        session: SessionId,
+        run: cookie_agent_protocol::RunId,
+        id: &CronJobId,
+    ) -> Result<crate::crons::StoredJob, ToolError> {
+        if let Some(job) = self.cron_store().job(id) {
+            return Ok(job);
+        }
+        let known = self
+            .list_crons()
+            .jobs
+            .iter()
+            .filter(|job| self.cron_kind_visible(session, run, job.target.kind()))
+            .map(|job| format!("{} \"{}\"", job.id, job_label(job)))
+            .collect::<Vec<_>>();
+        Err(unknown_handle(
+            "cron job",
+            id.as_str(),
+            &known,
+            LIST,
+            CREATE,
+        ))
+    }
+
     /// How a target reads in a tool result: a session by its handle.
     pub(crate) fn target_text(&self, target: &CronTarget) -> String {
         let handle = |session: SessionId| {
@@ -622,13 +685,69 @@ fn action_visible(
     matches!(effect, PermissionEffect::Allow | PermissionEffect::Ask)
 }
 
-/// `at` in local time and UTC.
+/// `at` in local time and UTC: how every cron, webhook, forward, and share
+/// result writes a time.
 pub(crate) fn when(at: jiff::Timestamp) -> String {
     let local = at
         .to_zoned(crate::runtime::cron::api::host_zone())
         .strftime("%Y-%m-%d %H:%M:%S %Z")
         .to_string();
     format!("{local} ({at})")
+}
+
+/// When something that may expire does: `expires <when>`, or `never
+/// expires`.
+pub(crate) fn expiry_text(at: Option<jiff::Timestamp>) -> String {
+    at.map_or_else(
+        || "never expires".to_owned(),
+        |at| format!("expires {}", when(at)),
+    )
+}
+
+/// Where `path` is served when the daemon does not know its own address:
+/// the path, and that the user knows the address (`keys` name the settings
+/// that would give it, which the model cannot change).
+pub(crate) fn unknown_address(path: &str, keys: &str) -> String {
+    format!(
+        "{path} below the address of the daemon's web page (the daemon has no {keys}, so ask the user for that address)"
+    )
+}
+
+/// How many handles a refusal for an unknown one lists.
+const LISTED_ON_ERROR: usize = 20;
+
+/// The refusal for `reference`, a handle that names no `what` the caller
+/// can use: the ones it can (`known`, one line each), or, with none, the
+/// tool that makes one.
+pub(crate) fn unknown_handle(
+    what: &str,
+    reference: &str,
+    known: &[String],
+    list_tool: &str,
+    create_tool: &str,
+) -> ToolError {
+    if known.is_empty() {
+        return refused(format!(
+            "there is no {what} `{reference}`, and you can use none: make one with `{create_tool}`"
+        ));
+    }
+    let listed = known
+        .iter()
+        .take(LISTED_ON_ERROR)
+        .map(|line| format!("- {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let more = if known.len() > LISTED_ON_ERROR {
+        format!(
+            "\n({} more; call `{list_tool}`)",
+            known.len() - LISTED_ON_ERROR
+        )
+    } else {
+        String::new()
+    };
+    refused(format!(
+        "there is no {what} `{reference}`; the ones you can use:\n{listed}{more}"
+    ))
 }
 
 fn schedule_text(job: &CronJob) -> String {
@@ -711,12 +830,17 @@ fn enabled_text(job: &CronJob) -> String {
     }
 }
 
-/// One job as a tool result shows it.
-fn job_text(engine: &Engine, job: &CronJob) -> String {
-    let label = job.title.clone().unwrap_or_else(|| {
+/// A job's title, else the start of its prompt's first line.
+fn job_label(job: &CronJob) -> String {
+    job.title.clone().unwrap_or_else(|| {
         let line = job.prompt.lines().next().unwrap_or_default();
         line.chars().take(40).collect()
-    });
+    })
+}
+
+/// One job as a tool result shows it.
+fn job_text(engine: &Engine, job: &CronJob) -> String {
+    let label = job_label(job);
     let next = job.next_fire.map_or_else(|| "none".to_owned(), when);
     format!(
         "{} \"{}\"\n  schedule: {}\n  target: {}\n  next fire: {next}\n  enabled: {}\n  last fire: {}",
@@ -867,10 +991,7 @@ impl ToolProvider for CronTools {
             }
             UPDATE => {
                 let args: UpdateArgs = parse_args_strict(UPDATE, call.arguments.clone())?;
-                let job = engine
-                    .cron_store()
-                    .job(&args.cron)
-                    .ok_or_else(|| refused(format!("there is no cron job {}", args.cron)))?;
+                let job = engine.tool_cron_job(ctx.session, ctx.run, &args.cron)?;
                 let mut kinds = vec![job.target.kind()];
                 let target = match args.target {
                     Some(target) => {
@@ -895,10 +1016,7 @@ impl ToolProvider for CronTools {
             }
             DELETE | RUN => {
                 let args: IdArgs = parse_args(&call.name, call.arguments.clone())?;
-                let job = engine
-                    .cron_store()
-                    .job(&args.cron)
-                    .ok_or_else(|| refused(format!("there is no cron job {}", args.cron)))?;
+                let job = engine.tool_cron_job(ctx.session, ctx.run, &args.cron)?;
                 let kind = job.target.kind();
                 (
                     if call.name == DELETE {
@@ -992,7 +1110,7 @@ impl PreparedExecutor for CronExecutor {
                     .map_err(error)?;
                 let next = job.next_fire.map_or_else(|| "none".to_owned(), when);
                 Ok(text_result(
-                    "Scheduled a prompt",
+                    &format!("Created {}", job.id),
                     format!(
                         "Created cron job {}; next fire {next}.\n\n{}",
                         job.id,
@@ -1037,9 +1155,9 @@ impl PreparedExecutor for CronExecutor {
                     .await
                     .map_err(error)?;
                 Ok(text_result(
-                    "Changed a cron job",
+                    &format!("Updated {}", job.id),
                     format!(
-                        "Changed cron job {}.\n\n{}",
+                        "Updated cron job {}.\n\n{}",
                         job.id,
                         job_text(&engine, &job)
                     ),
@@ -1048,8 +1166,8 @@ impl PreparedExecutor for CronExecutor {
             CronCall::Delete(id) => {
                 engine.delete_cron(id.clone()).await.map_err(error)?;
                 Ok(text_result(
-                    "Deleted a cron job",
-                    format!("Deleted cron job {id}."),
+                    &format!("Deleted {id}"),
+                    format!("Deleted cron job {id}; sessions its fires started stay."),
                 ))
             }
             CronCall::Run(id) => engine.cron_run_tool(context, self.call_id, id).await,
@@ -1093,7 +1211,39 @@ mod tests {
 
     use cookie_agent_runtime_api::authoring::parse_args_strict;
 
-    use super::{CREATE, CreateArgs, TargetArg, UpdateArgs, max_runs_arg};
+    use super::{
+        CREATE, CreateArgs, LISTED_ON_ERROR, TargetArg, UpdateArgs, max_runs_arg, unknown_handle,
+    };
+
+    #[test]
+    fn an_unknown_handle_lists_the_ones_there_are_or_the_tool_that_makes_one() {
+        let none = unknown_handle("cron job", "cron_aaaaaaaa", &[], "cron_list", "cron_create")
+            .to_string();
+        assert!(
+            none.contains("`cron_aaaaaaaa`") && none.contains("`cron_create`"),
+            "{none}"
+        );
+        let known = (0..LISTED_ON_ERROR + 3)
+            .map(|index| format!("cron_{index:08} \"job {index}\""))
+            .collect::<Vec<_>>();
+        let listed = unknown_handle(
+            "cron job",
+            "cron_aaaaaaaa",
+            &known,
+            "cron_list",
+            "cron_create",
+        )
+        .to_string();
+        assert!(listed.contains("cron_00000000"), "{listed}");
+        assert!(
+            !listed.contains(&format!("cron_{:08}", LISTED_ON_ERROR)),
+            "at most {LISTED_ON_ERROR} are listed: {listed}"
+        );
+        assert!(
+            listed.contains("3 more") && listed.contains("`cron_list`"),
+            "{listed}"
+        );
+    }
 
     /// A create whose new-session target carries `rule`.
     fn create_with_rule(rule: serde_json::Value) -> serde_json::Value {
@@ -1114,7 +1264,7 @@ mod tests {
             parse_args_strict::<CreateArgs>(CREATE, create.clone())
                 .expect_err(&format!("{rule} refused by cron_create"));
             let mut update = create;
-            update["id"] = serde_json::json!("cron_k3v9q2xa");
+            update["cron"] = serde_json::json!("cron_k3v9q2xa");
             update.as_object_mut().unwrap().remove("schedule");
             parse_args_strict::<UpdateArgs>("cron_update", update)
                 .expect_err(&format!("{rule} refused by cron_update"));

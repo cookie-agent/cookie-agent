@@ -29,7 +29,7 @@ pub(crate) use list_background::TOOL_NAME as LIST_BACKGROUND_TOOL;
 use loader::LoaderTools;
 use message::MessageToolProvider;
 use read_artifact::ReadArtifactTool;
-pub(crate) use read_artifact::TOOL_NAME as READ_ARTIFACT;
+pub(crate) use read_artifact::{TOOL_NAME as READ_ARTIFACT, work_on_it_elsewhere};
 use skill::SkillTool;
 use stop_background::StopBackgroundTool;
 pub(crate) use stop_background::TOOL_NAME as STOP_BACKGROUND_TOOL;

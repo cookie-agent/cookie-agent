@@ -21,7 +21,7 @@ Each tool declares a permission *action* and names the *resource* of each call:
 | `cron`, `webhook` | cron and webhook tools | the target kind: `root`, `subagent`, or `new` |
 | `machine` | `attach_machine`, `detach_machine` | the workspace, on the target runtime (`machine@labpc`) |
 | `asset` | [asset tools](../sessions/assets.md) | what the call does: `read`, `write`, `delete` |
-| `share` | `share_link` | `asset` |
+| `share` | `share_link` | what it shares: `asset` or `forward` |
 | `forward` | [forward tools](../sessions/forwards.md) | what the call does: `create`, `read`, `delete` |
 
 Actions are free-form labels, so a runtime's or a plugin's tools can declare

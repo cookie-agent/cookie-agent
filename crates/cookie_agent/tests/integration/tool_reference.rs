@@ -140,13 +140,14 @@ fn availability(name: &str) -> Option<&'static str> {
         }
         "asset_list" => {
             "Only next to the other asset tools. It needs no rule of its own and never asks: it \
-             lists assets when the `asset` rules allow or ask for `read`."
+             lists assets when the `asset` rules allow or ask for `read`, and none otherwise."
         }
         "asset_write" | "asset_read" | "asset_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `asset` hides them. A root run of any agent but an internal one is allowed them by \
-             default; a delegated run is denied them. `asset_write` also checks its file as \
-             `read` on the machine it reads it from."
+             default; a delegated run is denied them. Their resource is the tool's verb: `read`, \
+             `write`, or `delete`. `asset_write` also checks its file as `read` on the machine \
+             it reads it from."
         }
         "webhook_create" | "webhook_update" | "webhook_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
@@ -160,18 +161,22 @@ fn availability(name: &str) -> Option<&'static str> {
         }
         "forward_list" => {
             "Only next to the other forward tools. It needs no rule of its own and never asks: \
-             it lists forwards when the `forward` rules allow or ask for `read`."
+             it lists forwards when the `forward` rules allow or ask for `read`, and none \
+             otherwise."
         }
         "forward_create" | "forward_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `forward` hides them. A root run of any agent but an internal one is asked about \
-             them; a delegated run is denied them. A listener on an address that is not loopback is also checked as \
+             them; a delegated run is denied them. Their resource is the tool's verb, `create` \
+             or `delete`, as the asset tools' is; listing and showing a forward is `read`. A \
+             listener on an address that is not loopback is also checked as \
              `public <machine>:<bind>`, which no default allows."
         }
         "share_link" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `share` hides it. A root run of any agent but an internal one asks the user by \
-             default; a delegated run is denied it. Its resource is `asset`."
+             default; a delegated run is denied it. Its resource is what it shares: `asset` or \
+             `forward`."
         }
         "read_artifact" => {
             "Always, whatever the agent's permission rules: it reads only output retained by \

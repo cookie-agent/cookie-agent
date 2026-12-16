@@ -422,7 +422,7 @@ async fn read_media(
 /// type, or `None` for other binary content: copy it to a machine, with
 /// `transfer` when the session offers it, and work on it there with
 /// command-line tools of its kind.
-fn work_on_it_elsewhere(mime: Option<&str>, offers_transfer: bool) -> String {
+pub(crate) fn work_on_it_elsewhere(mime: Option<&str>, offers_transfer: bool) -> String {
     let tools = match mime {
         Some(mime) if mime.starts_with("video/") => {
             "`ffmpeg` to extract frames you can `read` as images, and `ffprobe` for its streams"

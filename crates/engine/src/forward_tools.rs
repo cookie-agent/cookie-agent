@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use async_trait::async_trait;
 use cookie_agent_protocol::{
     ApprovalResourceSource, Forward, ForwardCreateParams, ForwardKind, ForwardListen,
-    ForwardTarget, PermissionAction, PreparedBindingLifetime,
+    ForwardStatus, ForwardTarget, PermissionAction, PreparedBindingLifetime, TITLE_MAX_CHARS,
 };
 use cookie_agent_runtime_api::{
     PreparedExecutor, PreparedTool, SessionToolContext, ToolCall, ToolCompletion, ToolConcurrency,
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Engine,
-    cron_tools::text_result,
+    cron_tools::{expiry_text, text_result, unknown_address, unknown_handle},
     runtime::{Inner, forwards_api::ForwardMaker},
 };
 
@@ -31,53 +31,73 @@ const CREATE: &str = "forward_create";
 const LIST: &str = "forward_list";
 const DELETE: &str = "forward_delete";
 
-const CREATE_DESCRIPTION: &str = "Forward a port, so the user or another machine reaches it. `kind` `http` serves a web app of a machine (`to`, such as a dev server on `127.0.0.1:5173`) at the daemon's own address under `/p/<handle>/`, WebSockets included, for the user to open where they open cookie; it runs on the cookie page's origin and can read its storage, so forward only apps you trust. `tcp` or `udp` listens on one machine (`from`, `127.0.0.1` and a free port unless you name them) and connects each connection, or UDP peer, to `to` reached from another, every byte relayed by the daemon, slowly for bulk copies. `machine` names a machine as the machines block does; omitted, the session's workspace machine. A forward lasts `expires_in_hours` (default 24; 0 or less never ends) and is deleted when this conversation is. Pages load from `/p/<handle>/`, not the root: start a dev server with that base path (Vite `--base`, Jupyter `--ServerApp.base_url`, TensorBoard `--path_prefix`), which the result names. Show an http forward to the user with `<attach forward=\"fw_3f9a1c2e\" path=\"/\"/>`.";
+const CREATE_DESCRIPTION: &str = "Forward a port, so the user or another machine reaches it. `kind` `http` serves a web app of a machine (`to`, such as a dev server on `127.0.0.1:5173`) at the daemon's own address under `/p/<handle>/`, WebSockets included, for the user to open where they open cookie; it runs on the cookie page's origin and can read its storage, so forward only apps you trust. `tcp` or `udp` listens on one machine (`from`, `127.0.0.1` and a free port unless you name them) and connects each connection, or UDP peer, to `to` reached from another, every byte relayed by the daemon, slowly for bulk copies. `machine` names a machine as the machines block does; omitted, it is the first machine there that takes file transfers, normally the one marked default. A forward lasts `expires_in_hours` (0 or less never ends) and is deleted when this conversation is. Pages load from `/p/<handle>/`, not the root: start a dev server with that base path (Vite `--base`, Jupyter `--ServerApp.base_url`, TensorBoard `--path_prefix`), which the result names. Show an http forward to the user with `<attach forward=\"fw_3f9a1c2e\" path=\"/\"/>`.";
 
-const LIST_DESCRIPTION: &str = "List the forwards this conversation can use, its own and the user's, each with its handle, route, status, address, connections, and expiry.";
+const LIST_DESCRIPTION: &str = "List the forwards this conversation can use, its own and the user's, each with its handle, title, route, status, address, connections, and expiry.";
 
-const DELETE_DESCRIPTION: &str = "Stop a forward by its handle: its listener closes, its connections end, and its share links stop working.";
+const DELETE_DESCRIPTION: &str = "Delete a forward by its handle: its listener closes, its connections end, and its share links stop working.";
+
+/// A forward's default listener and target host.
+const LOOPBACK: &str = "127.0.0.1";
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct TargetArg {
-    /// The machine the target is reached from, as the machines block names it. Default: this session's workspace machine
+    /// The machine the target is reached from, as the machines block names it. Default: the first machine there that takes file transfers, normally the one marked default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     machine: Option<String>,
-    /// The host reached from that machine. Default: 127.0.0.1
+    /// The host reached from that machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = LOOPBACK))]
     host: Option<String>,
+    /// The port connections go to on that host.
     port: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ListenArg {
-    /// The machine that listens, as the machines block names it. Default: this session's workspace machine
+    /// The machine that listens, as the machines block names it. Default: the first machine there that takes file transfers, normally the one marked default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     machine: Option<String>,
-    /// The address it listens on. Default: 127.0.0.1; any other is reachable from that machine's network and is always asked about
+    /// The address it listens on; any but loopback is reachable from that machine's network and is always asked about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = LOOPBACK))]
     bind: Option<String>,
-    /// The port. Default: 0, a free one, which the result names
+    /// The port; 0 picks a free one, which the result names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = 0))]
     port: Option<u16>,
+}
+
+/// [`ForwardKind`] as the tool's schema lists it.
+#[derive(JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
+enum KindArg {
+    Http,
+    Tcp,
+    Udp,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct CreateArgs {
-    /// "http", "tcp", or "udp"
+    /// `http` for a web app at the daemon's address, or `tcp` or `udp` for a port of one machine on another.
+    #[schemars(with = "KindArg")]
     kind: ForwardKind,
-    /// Where connections go
+    /// Where connections go.
     to: TargetArg,
-    /// For tcp and udp: where to listen
+    /// For `tcp` and `udp`: where to listen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     from: Option<ListenArg>,
-    /// Shown with the forward
+    /// A short title, at most 96 characters, shown with the forward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = TITLE_MAX_CHARS))]
     title: Option<String>,
-    /// Hours it lasts. Default 24; 0 or less never ends
+    /// Hours it lasts; 0 or less never ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = cookie_agent_protocol::FORWARD_DEFAULT_HOURS))]
     expires_in_hours: Option<i64>,
 }
 
@@ -88,7 +108,7 @@ struct ListArgs {}
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct DeleteArgs {
-    /// The forward's handle, such as fw_3f9a1c2e
+    /// The forward's handle, such as `fw_3f9a1c2e`.
     forward: String,
 }
 
@@ -106,7 +126,7 @@ fn spec(name: &str, description: &str, parameters: serde_json::Value) -> ToolSpe
         result_truncation: ToolResultTruncationPolicy::Bounded,
         name: name.into(),
         // `forward_list` comes with the other forward tools and declares no
-        // permission of its own (tool naming spec, rule 15).
+        // permission of its own (`AGENTS.md`, rule 17).
         permission_name: (name != LIST).then(|| PermissionAction::FORWARD.as_str().to_owned()),
         description: description.into(),
         parameters,
@@ -155,7 +175,8 @@ fn permission_name(tool: &str) -> Result<Option<&'static str>, ToolError> {
     }
 }
 
-/// The resource a call is checked as.
+/// The resource a call is checked as: the tool's verb, as an asset call's
+/// is, with listing and showing a forward checked as `read`.
 fn resource(tool: &str) -> &'static str {
     match tool {
         CREATE => "create",
@@ -170,7 +191,10 @@ fn refused(message: impl Into<String>) -> ToolError {
 
 enum ForwardCall {
     Create(ForwardCreateParams),
-    List,
+    /// `visible`: whether the rules let the call see forwards at all.
+    List {
+        visible: bool,
+    },
     Delete(String),
 }
 
@@ -263,7 +287,7 @@ impl ToolProvider for ForwardTools {
                         Some(machine) => machine,
                         None => default_machine()?,
                     },
-                    host: args.to.host.unwrap_or_else(|| "127.0.0.1".to_owned()),
+                    host: args.to.host.unwrap_or_else(|| LOOPBACK.to_owned()),
                     port: args.to.port,
                 };
                 let from = match (args.kind, args.from) {
@@ -279,7 +303,7 @@ impl ToolProvider for ForwardTools {
                                 Some(machine) => machine,
                                 None => default_machine()?,
                             },
-                            bind: from.bind.unwrap_or_else(|| "127.0.0.1".to_owned()),
+                            bind: from.bind.unwrap_or_else(|| LOOPBACK.to_owned()),
                             port: from.port.unwrap_or(0),
                         })
                     }
@@ -301,29 +325,25 @@ impl ToolProvider for ForwardTools {
             }
             LIST => {
                 let _: ListArgs = parse_args(LIST, call.arguments.clone())?;
-                if !engine.global_action_visible(
-                    ctx.session,
-                    ctx.run,
-                    &PermissionAction::FORWARD,
-                    "read",
-                ) {
-                    return Err(refused(
-                        "your permissions do not let you see forwards, so there are none to list",
-                    ));
+                // Rules that neither allow nor ask for `read` hide every
+                // forward: the list is empty, not refused (rule 17).
+                ForwardCall::List {
+                    visible: engine.global_action_visible(
+                        ctx.session,
+                        ctx.run,
+                        &PermissionAction::FORWARD,
+                        "read",
+                    ),
                 }
-                ForwardCall::List
             }
             DELETE => {
                 let args: DeleteArgs = parse_args(DELETE, call.arguments.clone())?;
-                let visible = engine
-                    .session_forwards(ctx.session)
+                let forwards = engine.session_forwards(ctx.session);
+                if !forwards
                     .iter()
-                    .any(|forward| forward.handle == args.forward);
-                if !visible {
-                    return Err(refused(format!(
-                        "there is no forward {} this conversation can use",
-                        args.forward
-                    )));
+                    .any(|forward| forward.handle == args.forward)
+                {
+                    return Err(unknown_forward(&engine, &forwards, &args.forward, false));
                 }
                 ForwardCall::Delete(args.forward)
             }
@@ -389,23 +409,38 @@ impl PreparedExecutor for ForwardExecutor {
                 // names the port.
                 let forward = settled(&engine, forward).await;
                 Ok(text_result(
-                    &format!("Forwarded {}", forward.handle),
-                    created_text(&engine, &forward),
+                    &format!("Created {}", forward.handle),
+                    created_text(engine.page_url().as_deref(), &forward),
                 ))
             }
-            ForwardCall::List => {
-                let forwards = engine.session_forwards(context.session);
-                let output = if forwards.is_empty() {
+            ForwardCall::List { visible } => {
+                let forwards = if visible {
+                    engine.session_forwards(context.session)
+                } else {
+                    Vec::new()
+                };
+                let output = if !visible {
+                    "No forwards: your permission rules neither allow nor ask for `forward` on `read`, so none are shown.".to_owned()
+                } else if forwards.is_empty() {
                     "No forwards.".to_owned()
                 } else {
+                    let page_url = engine.page_url();
                     forwards
                         .iter()
-                        .map(|forward| forward_line(&engine, forward))
+                        .map(|forward| forward_line(page_url.as_deref(), forward))
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
                 Ok(text_result(
-                    &format!("Listed {} forwards", forwards.len()),
+                    &format!(
+                        "Listed {} {}",
+                        forwards.len(),
+                        if forwards.len() == 1 {
+                            "forward"
+                        } else {
+                            "forwards"
+                        }
+                    ),
                     output,
                 ))
             }
@@ -414,8 +449,12 @@ impl PreparedExecutor for ForwardExecutor {
                     .delete_forward_handle(&handle)
                     .map_err(|error| refused(error.to_string()))?;
                 Ok(text_result(
-                    &format!("Stopped {}", forward.handle),
-                    format!("Stopped {} ({}).", forward.handle, forward.route()),
+                    &format!("Deleted {}", forward.handle),
+                    format!(
+                        "Deleted forward {} ({}): its listener is closed and its share links stop working.",
+                        forward.handle,
+                        forward.route()
+                    ),
                 ))
             }
         }
@@ -451,49 +490,75 @@ async fn settled(engine: &Engine, forward: Forward) -> Forward {
     }
 }
 
-/// Where an `http` forward is opened.
-fn http_url(engine: &Engine, forward: &Forward) -> String {
-    let path = format!("p/{}/", forward.handle);
-    match engine.page_url() {
-        Some(base) => format!("{}/{path}", base.trim_end_matches('/')),
-        None => format!("/{path} on the daemon's address"),
+/// Where an `http` forward is opened, below the daemon's page at
+/// `page_url` when it is known.
+fn http_url(page_url: Option<&str>, forward: &Forward) -> String {
+    let path = format!("/p/{}/", forward.handle);
+    match page_url {
+        Some(base) => format!("{}{path}", base.trim_end_matches('/')),
+        None => unknown_address(&path, "[server] page_url"),
     }
 }
 
-fn until(forward: &Forward) -> String {
-    match forward.expires_at {
-        Some(at) => format!(
-            "until {}",
-            at.to_zoned(jiff::tz::TimeZone::UTC)
-                .strftime("%b %-d %H:%M UTC")
-        ),
-        None => "with no expiry".to_owned(),
+/// A forward's status as a word.
+fn status_name(status: ForwardStatus) -> &'static str {
+    match status {
+        ForwardStatus::Active => "active",
+        ForwardStatus::Waiting => "waiting",
+        ForwardStatus::Failed => "failed",
+        ForwardStatus::Expired => "expired",
     }
 }
 
-fn created_text(engine: &Engine, forward: &Forward) -> String {
-    let title = forward
-        .title
-        .as_ref()
-        .map(|title| format!(" {title:?}"))
-        .unwrap_or_default();
+/// `fw_3f9a1c2e "Dev server"`: a forward's handle, and its title if it has
+/// one.
+fn forward_label(forward: &Forward) -> String {
+    match &forward.title {
+        Some(title) => format!("{} {title:?}", forward.handle),
+        None => forward.handle.clone(),
+    }
+}
+
+/// The refusal for `reference`, which names no forward of `forwards` (the
+/// ones this conversation can use); `http_only` lists only web forwards.
+pub(crate) fn unknown_forward(
+    engine: &Engine,
+    forwards: &[Forward],
+    reference: &str,
+    http_only: bool,
+) -> ToolError {
+    let known = forwards
+        .iter()
+        .filter(|forward| !http_only || forward.kind == ForwardKind::Http)
+        .map(|forward| forward_line(engine.page_url().as_deref(), forward))
+        .collect::<Vec<_>>();
+    unknown_handle(
+        if http_only { "web forward" } else { "forward" },
+        reference,
+        &known,
+        LIST,
+        CREATE,
+    )
+}
+
+fn created_text(page_url: Option<&str>, forward: &Forward) -> String {
     let status = match (forward.status, &forward.reason) {
-        (cookie_agent_protocol::ForwardStatus::Active, _) => String::new(),
-        (status, Some(reason)) => format!(" It is {status:?} for now: {reason}.").to_lowercase(),
-        (status, None) => format!(" It is {status:?} for now.").to_lowercase(),
+        (ForwardStatus::Active, _) => String::new(),
+        (status, Some(reason)) => format!(" It is {} for now: {reason}.", status_name(status)),
+        (status, None) => format!(" It is {} for now.", status_name(status)),
     };
+    let expiry = expiry_text(forward.expires_at);
     match forward.kind {
         ForwardKind::Http => format!(
-            "Forwarded {}{title} ({}) at {}, {}.{status} Pages load from /p/{}/, not the root: start the server with that base path if its pages load from the root.",
-            forward.handle,
+            "Forwarded {} ({}) at {}; it {expiry}.{status} Pages load from /p/{}/, not the root: start the server with that base path if its pages load from the root.",
+            forward_label(forward),
             forward.route(),
-            http_url(engine, forward),
-            until(forward),
+            http_url(page_url, forward),
             forward.handle
         ),
         _ => format!(
-            "Forwarded {}{title} ({}){}, {}.{status}",
-            forward.handle,
+            "Forwarded {} ({}){}; it {expiry}.{status}",
+            forward_label(forward),
             forward.route(),
             forward
                 .address
@@ -501,32 +566,90 @@ fn created_text(engine: &Engine, forward: &Forward) -> String {
                 .zip(forward.from.as_ref())
                 .map(|(address, from)| format!(", listening on {} {address}", from.machine))
                 .unwrap_or_default(),
-            until(forward)
         ),
     }
 }
 
-fn forward_line(engine: &Engine, forward: &Forward) -> String {
+fn forward_line(page_url: Option<&str>, forward: &Forward) -> String {
     let address = match forward.kind {
-        ForwardKind::Http => http_url(engine, forward),
+        ForwardKind::Http => http_url(page_url, forward),
         _ => forward.address.clone().unwrap_or_else(|| "—".to_owned()),
     };
     format!(
-        "{} {}({}) {:?} at {address}, {} open, {} in all, {}",
-        forward.handle,
-        forward
-            .title
-            .as_ref()
-            .map(|title| format!("{title:?} "))
-            .unwrap_or_default(),
+        "{} ({}) {} at {address}, {} open, {} in all, {}",
+        forward_label(forward),
         forward.route(),
-        forward.status,
+        status_name(forward.status),
         forward.connections_open,
         forward.connections_total,
-        until(forward)
+        expiry_text(forward.expires_at)
     )
-    .replace("Active", "active")
-    .replace("Waiting", "waiting")
-    .replace("Failed", "failed")
-    .replace("Expired", "expired")
+}
+
+#[cfg(test)]
+mod tests {
+    use cookie_agent_protocol::{Forward, ForwardKind, ForwardStamp, ForwardStatus, ForwardTarget};
+
+    use super::{created_text, forward_line, http_url};
+
+    fn forward(title: &str, status: ForwardStatus, reason: Option<&str>) -> Forward {
+        Forward {
+            id: "01".into(),
+            handle: "fw_3f9a1c2e".into(),
+            kind: ForwardKind::Http,
+            to: ForwardTarget {
+                machine: "labpc".into(),
+                host: "127.0.0.1".into(),
+                port: 5173,
+            },
+            from: None,
+            title: Some(title.into()),
+            owner: None,
+            created: ForwardStamp {
+                at: jiff::Timestamp::UNIX_EPOCH,
+                session: None,
+                agent: None,
+            },
+            expires_at: None,
+            status,
+            reason: reason.map(str::to_owned),
+            address: None,
+            connections_open: 0,
+            connections_total: 0,
+            bytes_in: 0,
+            bytes_out: 0,
+            recent: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn titles_and_reasons_keep_their_case_and_the_status_is_one_word() {
+        let failed = forward(
+            "Active Directory proxy",
+            ForwardStatus::Failed,
+            Some("Port 5173 on LabPC is in use"),
+        );
+        let line = forward_line(None, &failed);
+        assert!(line.contains("\"Active Directory proxy\""), "{line}");
+        assert!(line.contains(" failed "), "{line}");
+        let created = created_text(None, &failed);
+        assert!(
+            created.contains("Port 5173 on LabPC is in use"),
+            "{created}"
+        );
+        assert!(created.contains("\"Active Directory proxy\""), "{created}");
+        assert!(created.contains(" It is failed for now"), "{created}");
+    }
+
+    #[test]
+    fn an_http_forward_is_opened_below_the_page_or_its_path_is_named() {
+        let active = forward("Vite", ForwardStatus::Active, None);
+        assert_eq!(
+            http_url(Some("https://cookie.example/"), &active),
+            "https://cookie.example/p/fw_3f9a1c2e/"
+        );
+        let unknown = http_url(None, &active);
+        assert!(unknown.starts_with("/p/fw_3f9a1c2e/ "), "{unknown}");
+        assert!(unknown.contains("[server] page_url"), "{unknown}");
+    }
 }

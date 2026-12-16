@@ -38,6 +38,7 @@ use serde::Deserialize;
 
 use crate::{
     Engine,
+    cron_tools::{expiry_text, unknown_address},
     runtime::{Inner, assets::SessionAssetStores},
     runtimes::RuntimeClient,
 };
@@ -56,13 +57,13 @@ const LISTED_ON_ERROR: usize = 20;
 /// The most assets `asset_list` lists.
 const LIST_MAX: usize = 100;
 
-const WRITE_DESCRIPTION: &str = "Save a file as an asset, a file you give the user, or replace an asset you saved before. The file is read from a machine of this session: `path` resolves as `read` resolves it, against the machine's working directory or under `~`, and `machine` names the machine as the machines block and `list_runtimes` do; omitted, it is the default machine the machines block marks. Any file up to 25 MiB works, or a folder of up to 200 MiB and 2000 files. Images, SVG, video, and audio are shown as they are, and a Markdown file (`.md`) as a rendered document, for reports and notes. An HTML page is rendered live, with its scripts and network access; to give it images, scripts, or data as separate files, save the folder that holds them and its relative paths will work. A folder shows as its `index.html`, else its `README.md` or `index.md`, else its only file; `main` names another file of it to show. Anything else is offered as a download. Without `asset` this saves a new asset and returns its handle, such as `asset_3f9a1c2e`. With a handle it replaces that asset's content, and every place it was shown updates, so revise something you saved before by its handle rather than saving it again. `scope` is `session` by default: the asset belongs to this conversation and its subagents, and is deleted with it. Use `project` for something to keep after this conversation, which every session of the project can use. Saving does not show the asset: write `<attach asset=\"asset_3f9a1c2e\"/>` in your reply where it should show.";
+const WRITE_DESCRIPTION: &str = "Save a file as an asset, a file you give the user, or replace an asset you saved before. The file is read from a machine of this session: `path` resolves as `read` resolves it, against the machine's working directory or under `~`, and `machine` names the machine as the machines block and `list_runtimes` do; omitted, it is the first machine there that takes file transfers, normally the one marked default. Any file up to 25 MiB works, or a folder of up to 200 MiB and 2000 files. Images, SVG, video, and audio are shown as they are, and a Markdown file (`.md`) as a rendered document, for reports and notes. An HTML page is rendered live, with its scripts and network access; to give it images, scripts, or data as separate files, save the folder that holds them and its relative paths will work. A folder shows as its `index.html`, else its `README.md` or `index.md`, else its only file; `main` names another file of it to show. Anything else is offered as a download. Without `asset` this saves a new asset and returns its handle, such as `asset_3f9a1c2e`. With a handle it replaces that asset's content, and every place it was shown updates, so revise something you saved before by its handle rather than saving it again. `scope` is `session` by default: the asset belongs to this conversation and its subagents, and is deleted with it. Use `project` for something to keep after this conversation, which every session of the project can use. Saving does not show the asset: write `<attach asset=\"asset_3f9a1c2e\"/>` in your reply where it should show.";
 
-const READ_DESCRIPTION: &str = "Read an asset's content by its handle, as `read` reads a file: text with `offset` and `limit` in 1-based lines (a negative `offset` counts back from the end), an image as an image when you take images, and otherwise only the asset's type and size. A folder asset lists its files and then reads its main file; `path` reads another file of it.";
+const READ_DESCRIPTION: &str = "Read an asset's content by its handle, as `read` reads a file: text with `offset` and `limit` in 1-based lines (a negative `offset` counts back from the end), an image as an image when you take images, and anything else as its type and size with an artifact of its bytes that `transfer` copies to a machine. A folder asset lists its files and then reads its main file; `path` reads another file of it.";
 
 const LIST_DESCRIPTION: &str = "List the assets you can use: this conversation's and the project's, newest first, each with its handle, title, type, size, scope, and which session last saved it and when. At most 100 are listed.";
 
-const SHARE_DESCRIPTION: &str = "Make a public link to an asset, or to a web forward by its handle (`fw_…`), whose app the link opens, for the user to send to people outside cookie: anyone with the link can open it in a browser, without signing in, until the link expires. The link always shows the asset's current content. The user is usually asked to approve the call. `expires_in_hours` is 168 (7 days) by default; 0 or less never ends. An asset that already has a live link gets that link back, with its own expiry. Only share what the user asked to share.";
+const SHARE_DESCRIPTION: &str = "Make a public link to an asset (`asset`), or to a web forward (`forward`), whose app the link opens, for the user to send to people outside cookie: anyone with the link can open it in a browser, without signing in, until the link expires. Give exactly one of `asset` and `forward`. The link always shows the asset's current content. The user is usually asked to approve the call. `expires_in_hours` is 168 (7 days) by default; 0 or less never ends. Something that already has a live link gets that link back, with its own expiry. Only share what the user asked to share.";
 
 const DELETE_DESCRIPTION: &str = "Delete an asset by its handle. Every place it was shown then says it was deleted, and it cannot be brought back.";
 
@@ -70,28 +71,31 @@ const DELETE_DESCRIPTION: &str = "Delete an asset by its handle. Every place it 
 #[serde(deny_unknown_fields)]
 struct WriteArgs {
     /// The file to save: relative to the machine's working directory,
-    /// absolute, or under `~`
+    /// absolute, or under `~`.
     path: String,
     /// Machine to read the file from, by its name in the machines block.
-    /// Default: the machine the machines block marks default.
+    /// Default: the first machine there that takes file transfers,
+    /// normally the one marked default.
     #[serde(default)]
     machine: Option<String>,
-    /// The handle of an asset to replace. Omit it to save a new asset
+    /// The handle of an asset to replace, such as `asset_3f9a1c2e`; omit it
+    /// to save a new asset.
     #[serde(default)]
     asset: Option<String>,
-    /// Shown with the asset. Defaults to the file name for a new asset, and
-    /// to the current title when replacing
+    /// A short title, at most 96 characters, shown with the asset; the
+    /// file name for a new asset, and the current title when replacing,
+    /// when omitted.
     #[serde(default)]
     #[schemars(length(max = TITLE_MAX_CHARS))]
     title: Option<String>,
-    /// `session` (default): this conversation's, deleted with it.
-    /// `project`: kept in the project's assets. Only for a new asset
+    /// `session`: this conversation's, deleted with it. `project`: kept in
+    /// the project's assets. Only for a new asset.
     #[serde(default)]
-    #[schemars(with = "Option<ScopeArg>")]
+    #[schemars(with = "Option<ScopeArg>", extend("default" = "session"))]
     scope: Option<AssetScope>,
-    /// For a folder: the file it shows as, by its path in the folder.
-    /// Defaults to index.html, then README.md, then index.md, then its only
-    /// file at its top
+    /// For a folder: the file it shows as, by its path in the folder;
+    /// `index.html`, then `README.md`, then `index.md`, then its only file
+    /// at its top, when omitted.
     #[serde(default)]
     main: Option<String>,
 }
@@ -99,10 +103,10 @@ struct WriteArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
-    /// The asset's handle
+    /// The asset's handle, such as `asset_3f9a1c2e`.
     asset: String,
     /// For a folder asset: the file to read, by its path in the folder.
-    /// Omitted, the folder's files are listed and its main file read
+    /// Omitted, the folder's files are listed and its main file read.
     #[serde(default)]
     path: Option<String>,
     /// The 1-based line to start at, for text; a negative one counts back from the end, so -50 starts at the 50th line from the end. Defaults to 1.
@@ -118,7 +122,7 @@ struct ReadArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    /// Only that scope; both when omitted
+    /// Only that scope; both when omitted.
     #[serde(default)]
     #[schemars(with = "Option<ScopeArg>")]
     scope: Option<AssetScope>,
@@ -136,7 +140,7 @@ enum ScopeArg {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct DeleteArgs {
-    /// The asset's handle
+    /// The asset's handle, such as `asset_3f9a1c2e`.
     asset: String,
 }
 
@@ -165,9 +169,15 @@ impl ShareLifetime {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ShareArgs {
-    /// The asset's handle, or a web forward's (fw_…)
-    asset: String,
-    /// Hours the link works. Default 168 (7 days); 0 or less never ends
+    /// The asset to share, by its handle, such as `asset_3f9a1c2e`; give
+    /// this or `forward`.
+    #[serde(default)]
+    asset: Option<String>,
+    /// The web forward to share, by its handle, such as `fw_3f9a1c2e`; give
+    /// this or `asset`.
+    #[serde(default)]
+    forward: Option<String>,
+    /// Hours the link works; 0 or less never ends.
     #[serde(default)]
     #[schemars(extend("default" = DEFAULT_SHARE_HOURS))]
     expires_in_hours: ShareLifetime,
@@ -226,12 +236,21 @@ pub fn asset_tool_specs() -> Vec<ToolSpec> {
     specs()
 }
 
-/// The `asset` resource a tool's calls have.
-fn resource(tool: &str) -> Result<&'static str, ToolError> {
+/// The resource a tool's calls have: what the call does, or for
+/// `share_link`, what kind of thing it shares (`asset` or `forward`, from
+/// `arguments`).
+fn resource(tool: &str, arguments: &serde_json::Value) -> Result<&'static str, ToolError> {
     match tool {
         READ | LIST => Ok("read"),
         WRITE => Ok("write"),
         DELETE => Ok("delete"),
+        SHARE
+            if arguments
+                .get("forward")
+                .is_some_and(|value| !value.is_null()) =>
+        {
+            Ok("forward")
+        }
         SHARE => Ok("asset"),
         other => Err(ToolError::execution(format!(
             "the assets provider received another tool, `{other}`"
@@ -407,7 +426,11 @@ enum AssetCall {
         path: Option<String>,
         request: cookie_agent_runtime_api::text_tools::LineRequest,
     },
-    List(Option<AssetScope>),
+    /// `visible`: whether the rules let the call see assets at all.
+    List {
+        scope: Option<AssetScope>,
+        visible: bool,
+    },
     Delete(Asset),
     Share(Asset, ShareLifetime),
     /// A link to the web forward with this handle.
@@ -497,7 +520,7 @@ impl ToolProvider for AssetTools {
     }
 
     fn get_permission_name(tool_name: &str) -> Result<Option<&'static str>, ToolError> {
-        resource(tool_name)?;
+        resource(tool_name, &serde_json::Value::Null)?;
         Ok(match tool_name {
             LIST => None,
             SHARE => Some("share"),
@@ -508,9 +531,9 @@ impl ToolProvider for AssetTools {
     fn get_permission_resource(
         &self,
         name: &str,
-        _arguments: &serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> Result<(Option<&'static str>, Option<String>), ToolError> {
-        let resource = resource(name)?.to_owned();
+        let resource = resource(name, arguments)?.to_owned();
         Ok(match name {
             LIST => (None, None),
             SHARE => (Some("share"), Some(resource)),
@@ -523,12 +546,15 @@ impl ToolProvider for AssetTools {
         name: &str,
         arguments: &serde_json::Value,
     ) -> Result<String, ToolError> {
-        resource(name)?;
+        resource(name, arguments)?;
         let text = |member: &str| arguments.get(member).and_then(serde_json::Value::as_str);
         Ok(match name {
             WRITE => text("path").unwrap_or_default().to_owned(),
             LIST => text("scope").unwrap_or_default().to_owned(),
-            _ => text("asset").unwrap_or_default().to_owned(),
+            _ => text("asset")
+                .or_else(|| text("forward"))
+                .unwrap_or_default()
+                .to_owned(),
         })
     }
 
@@ -551,11 +577,12 @@ impl ToolProvider for AssetTools {
             READ => "Read an asset".to_owned(),
             LIST => "List assets".to_owned(),
             DELETE => "Delete an asset".to_owned(),
+            SHARE if text("forward").is_some() => "Share a web forward publicly".to_owned(),
             SHARE => "Share an asset publicly".to_owned(),
             _ => return cookie_agent_runtime_api::tool_title_only(&call.name),
         };
         let mut entries = Vec::new();
-        for member in ["machine", "asset", "title", "scope"] {
+        for member in ["machine", "asset", "forward", "title", "scope"] {
             if let Some(value) = text(member) {
                 entries.push((member, value));
             }
@@ -576,7 +603,7 @@ impl ToolProvider for AssetTools {
         call: ToolCall,
     ) -> Result<PreparedTool, ToolError> {
         let engine = self.engine()?;
-        let label = resource(&call.name)?;
+        let label = resource(&call.name, &call.arguments)?;
         let session = ctx.session;
         let (asset_call, path) = match call.name.as_str() {
             WRITE => {
@@ -680,13 +707,21 @@ impl ToolProvider for AssetTools {
             }
             LIST => {
                 let args: ListArgs = parse_args(LIST, call.arguments.clone())?;
-                if !engine.global_action_visible(session, ctx.run, &PermissionAction::ASSET, "read")
-                {
-                    return Err(refused(
-                        "your permissions do not let you read assets, so there are none to list",
-                    ));
-                }
-                (AssetCall::List(args.scope), None)
+                // Rules that neither allow nor ask for `read` hide every
+                // asset: the list is empty, not refused (rule 17).
+                let visible = engine.global_action_visible(
+                    session,
+                    ctx.run,
+                    &PermissionAction::ASSET,
+                    "read",
+                );
+                (
+                    AssetCall::List {
+                        scope: args.scope,
+                        visible,
+                    },
+                    None,
+                )
             }
             DELETE => {
                 let args: DeleteArgs = parse_args(DELETE, call.arguments.clone())?;
@@ -704,28 +739,31 @@ impl ToolProvider for AssetTools {
                         "share links are turned off on this daemon ([share] enabled = false)",
                     ));
                 }
-                if args.asset.starts_with("fw_") {
-                    let visible = engine.session_forwards(session).into_iter().any(|forward| {
-                        forward.handle == args.asset
-                            && forward.kind == cookie_agent_protocol::ForwardKind::Http
-                    });
-                    if !visible {
-                        return Err(refused(format!(
-                            "there is no web forward {} this conversation can use",
-                            args.asset
-                        )));
+                match (args.asset, args.forward) {
+                    (Some(_), Some(_)) | (None, None) => {
+                        return Err(refused(
+                            "give exactly one of `asset` (an asset's handle) and `forward` (a web forward's handle)",
+                        ));
                     }
-                    (
-                        AssetCall::ShareForward(args.asset, args.expires_in_hours),
-                        None,
-                    )
-                } else {
-                    let reference = args.asset;
-                    let asset = blocking(&engine, session, move |engine, stores| {
-                        resolve(engine, stores, &reference)
-                    })
-                    .await?;
-                    (AssetCall::Share(asset, args.expires_in_hours), None)
+                    (None, Some(handle)) => {
+                        let forwards = engine.session_forwards(session);
+                        if !forwards.iter().any(|forward| {
+                            forward.handle == handle
+                                && forward.kind == cookie_agent_protocol::ForwardKind::Http
+                        }) {
+                            return Err(crate::forward_tools::unknown_forward(
+                                &engine, &forwards, &handle, true,
+                            ));
+                        }
+                        (AssetCall::ShareForward(handle, args.expires_in_hours), None)
+                    }
+                    (Some(reference), None) => {
+                        let asset = blocking(&engine, session, move |engine, stores| {
+                            resolve(engine, stores, &reference)
+                        })
+                        .await?;
+                        (AssetCall::Share(asset, args.expires_in_hours), None)
+                    }
                 }
             }
             _ => unreachable!("checked by resource"),
@@ -811,8 +849,11 @@ impl PreparedExecutor for AssetExecutor {
                 path,
                 request,
             } => execute_read(engine, context, asset, path, request).await,
-            AssetCall::List(scope) => {
+            AssetCall::List { scope, visible } => {
                 let assets = blocking(&engine, session, move |engine, stores| {
+                    if !visible {
+                        return Ok(Vec::new());
+                    }
                     let mut assets = engine.session_assets(stores).map_err(store_failed)?;
                     assets.retain(|asset| scope.is_none_or(|scope| asset.store.scope() == scope));
                     assets.sort_by_key(|asset| std::cmp::Reverse(asset.updated.at));
@@ -832,7 +873,9 @@ impl PreparedExecutor for AssetExecutor {
                         assets.len() - LIST_MAX
                     ));
                 }
-                let output = if lines.is_empty() {
+                let output = if !visible {
+                    "No assets: your permission rules neither allow nor ask for `asset` on `read`, so none are shown.".to_owned()
+                } else if lines.is_empty() {
                     "No assets yet.".to_owned()
                 } else {
                     lines.join("\n")
@@ -865,23 +908,12 @@ impl PreparedExecutor for AssetExecutor {
                     )
                     .await
                     .map_err(|error| refused(error.to_string()))?;
-                let address = share.url.clone().unwrap_or_else(|| {
-                    format!(
-                        "{} below the address of the daemon's web page (the daemon has no [public] url or [server] page_url, so ask the user for that address)",
-                        share.path
-                    )
-                });
-                let expiry = match share.expires_at {
-                    Some(at) => format!(
-                        "expires {}",
-                        at.to_zoned(jiff::tz::TimeZone::UTC)
-                            .strftime("%Y-%m-%d %H:%M UTC")
-                    ),
-                    None => "never expires".to_owned(),
-                };
+                let address = share_address(share.url.as_deref(), &share.path);
+                let expiry = expiry_text(share.expires_at);
                 let output = format!(
-                    "{} {handle}: {address} ({expiry}). Anyone with the link reaches the app, which may have no login of its own.",
-                    if created { "Shared" } else { "Already shared" }
+                    "{} {handle}: {address} ({expiry}{}). Anyone with the link reaches the app, which may have no login of its own.",
+                    if created { "Shared" } else { "Already shared" },
+                    if created { "" } else { ", the existing link" }
                 );
                 Ok(text_result(&format!("Shared {handle}"), output, Vec::new()))
             }
@@ -896,8 +928,11 @@ impl PreparedExecutor for AssetExecutor {
                     .await
                     .map_err(|error| refused(error.to_string()))?;
                 Ok(text_result(
-                    &format!("Deleted {}", asset.title),
-                    format!("Deleted {} {:?}.", asset.handle, asset.title),
+                    &format!("Deleted {}", asset.handle),
+                    format!(
+                        "Deleted {} {:?}; every place it was shown now says it was deleted.",
+                        asset.handle, asset.title
+                    ),
                     Vec::new(),
                 ))
             }
@@ -928,21 +963,8 @@ async fn execute_share(
     .await
     .map_err(|error| refused(format!("the share request did not finish: {error}")))?
     .map_err(|error| refused(error.to_string()))?;
-    let address = share.url.clone().unwrap_or_else(|| {
-        format!(
-            "{} below the address of the daemon's web page (the daemon has no [public] url or \
-             [server] page_url, so ask the user for that address)",
-            share.path
-        )
-    });
-    let expiry = match share.expires_at {
-        Some(at) => format!(
-            "expires {}",
-            at.to_zoned(jiff::tz::TimeZone::UTC)
-                .strftime("%Y-%m-%d %H:%M UTC")
-        ),
-        None => "never expires".to_owned(),
-    };
+    let address = share_address(share.url.as_deref(), &share.path);
+    let expiry = expiry_text(share.expires_at);
     let output = format!(
         "{} {}: {address} ({expiry}{}).",
         if new { "Shared" } else { "Already shared" },
@@ -950,10 +972,19 @@ async fn execute_share(
         if new { "" } else { ", the existing link" }
     );
     Ok(text_result(
-        &format!("Shared {}", asset.title),
+        &format!("Shared {}", asset.handle),
         output,
         Vec::new(),
     ))
+}
+
+/// Where a share link opens: its URL, or its path when the daemon does not
+/// know its own address.
+fn share_address(url: Option<&str>, path: &str) -> String {
+    url.map_or_else(
+        || unknown_address(path, "[public] url or [server] page_url"),
+        str::to_owned,
+    )
 }
 
 /// The most files `asset_read` lists of a folder.
@@ -1155,7 +1186,7 @@ async fn execute_write(
         scoped_summary(&asset),
         if new { "new" } else { "replaced" }
     );
-    let title = format!("Saved {}", asset.title);
+    let title = format!("Saved {}", asset.handle);
     let display = crate::base_tools::markdown_display(&output);
     Ok(text_result(&title, output, display))
 }
@@ -1221,7 +1252,7 @@ async fn execute_read(
             reference,
         };
         return Ok(ToolCompletion::single(ToolResult {
-            title: safe_title(format!("Read {}", asset.title)),
+            title: safe_title(format!("Read {}", asset.handle)),
             display: vec![Open::Known(DisplayBlock::Media {
                 artifact: attachment.artifact_ref(),
                 alt: Some(asset.title.clone()),
@@ -1239,10 +1270,24 @@ async fn execute_read(
         .ok()
         .filter(|text| !text.contains('\0'));
     let Some(text) = text else {
+        // Binary content the model does not take: its bytes as an artifact
+        // `transfer` copies, with the advice `read_artifact` gives.
+        let (_, sha256) = context.artifacts.retain(context.session, &bytes)?;
+        let offers_transfer = engine
+            .inner
+            .store
+            .get(context.session)
+            .is_ok_and(|session| {
+                session
+                    .log
+                    .last_model_offers_tool(crate::machines_tool::TRANSFER)
+            });
         return Ok(text_result(
-            &format!("Read {}", asset.title),
+            &format!("Read {}", asset.handle),
             format!(
-                "{header}: not text, and not a kind you take, so only its type and size are given."
+                "{header}: not text, and not a kind you take. Its bytes are artifact {}. {}",
+                &sha256[..sha256.len().min(8)],
+                crate::base_tools::work_on_it_elsewhere(Some(&media_type), offers_transfer)
             ),
             Vec::new(),
         ));
@@ -1260,8 +1305,26 @@ async fn execute_read(
         ),
     )];
     Ok(text_result(
-        &format!("Read {}", asset.title),
+        &format!("Read {}", asset.handle),
         output,
         display,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SHARE, ShareArgs, resource};
+
+    #[test]
+    fn a_share_is_checked_as_the_kind_of_thing_it_shares() {
+        let asset = serde_json::json!({"asset": "asset_3f9a1c2e"});
+        let forward = serde_json::json!({"forward": "fw_3f9a1c2e", "expires_in_hours": 0});
+        assert_eq!(resource(SHARE, &asset).unwrap(), "asset");
+        assert_eq!(resource(SHARE, &forward).unwrap(), "forward");
+        let args: ShareArgs = serde_json::from_value(forward).expect("a forward share");
+        assert_eq!(args.forward.as_deref(), Some("fw_3f9a1c2e"));
+        assert!(args.asset.is_none());
+        serde_json::from_value::<ShareArgs>(serde_json::json!({"asset": "a", "link": "b"}))
+            .expect_err("an unknown member");
+    }
 }

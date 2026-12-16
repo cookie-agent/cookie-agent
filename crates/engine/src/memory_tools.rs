@@ -289,9 +289,10 @@ struct WriteArgs {
     keywords: Vec<String>,
     /// The memory's Markdown body; may be empty.
     content: String,
-    /// True to create a memory that looks like ones that exist, after
+    /// `true` to create a memory that looks like ones that exist, after
     /// checking it is new; needs `reason`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("default" = false))]
     new: bool,
     /// With `new`: one line saying why it is not one of the near memories.
     #[serde(default, skip_serializing_if = "Option::is_none")]
