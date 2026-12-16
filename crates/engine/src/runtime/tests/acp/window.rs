@@ -878,7 +878,7 @@ async fn a_handed_over_summary_reads_alike_for_native_and_acp_agents_and_a_compa
         .collect::<Vec<_>>();
     assert_eq!(
         seeded,
-        [text.clone()],
+        std::slice::from_ref(text),
         "the ACP agent read the same summary"
     );
 }
