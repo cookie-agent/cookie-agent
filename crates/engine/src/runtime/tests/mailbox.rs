@@ -900,3 +900,35 @@ async fn active_run_steering_uses_user_input_interception_and_audit() {
     )));
     fixture.engine.shutdown().await;
 }
+
+/// Two clients opening a session while its run starts (or it compacts) both
+/// resume it once that ends: the second resume waits behind the first
+/// rather than failing with "is already running" (the user, 2026-12-16).
+#[tokio::test(flavor = "multi_thread")]
+async fn resumes_behind_a_run_start_all_wait_and_answer() {
+    let (fixture, selection) = custom_fixture();
+    let engine = fixture.engine.clone();
+    let session = engine.create_session(selection).expect("session").session_id;
+    engine.resume(session).await.expect("first open");
+    assert!(engine.reserve_compaction(session), "the barrier");
+    let first = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.resume(session).await }
+    });
+    let second = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.resume(session).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(!first.is_finished() && !second.is_finished(), "they wait");
+    engine.finish_compaction(session).await.expect("released");
+    for resume in [first, second] {
+        let meta = tokio::time::timeout(std::time::Duration::from_secs(10), resume)
+            .await
+            .expect("answered")
+            .expect("joined")
+            .expect("resumed");
+        assert_eq!(meta.session_id, session);
+    }
+    fixture.engine.shutdown().await;
+}

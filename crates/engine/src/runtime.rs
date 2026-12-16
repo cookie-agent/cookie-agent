@@ -1098,6 +1098,9 @@ impl SessionCommand {
 }
 
 const MAX_COMPACTION_DEFERRED_COMMANDS: usize = 4;
+/// How many resumes of one session wait behind its compaction or run start
+/// at once; one more is refused as the session running.
+const MAX_COMPACTION_DEFERRED_RESUMES: usize = 16;
 
 pub(crate) struct Inner {
     /// The applied configuration generation; see `runtime/configuration.rs`.

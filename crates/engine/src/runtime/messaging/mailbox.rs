@@ -13,8 +13,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::runtime::ToolCallFailureCode;
 use crate::runtime::{
-    Engine, EngineError, Event, MAX_COMPACTION_DEFERRED_COMMANDS, PendingInput,
-    SESSION_MAILBOX_CAPACITY, SessionCommand, ToolFailure, helpers::safe_error,
+    Engine, EngineError, Event, MAX_COMPACTION_DEFERRED_COMMANDS, MAX_COMPACTION_DEFERRED_RESUMES,
+    PendingInput, SESSION_MAILBOX_CAPACITY, SessionCommand, ToolFailure, helpers::safe_error,
 };
 use crate::timing::{Meter, record};
 
@@ -1568,16 +1568,30 @@ impl Engine {
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 let queue = deferred.entry(session).or_default();
-                let duplicate = queue
+                let same_kind = queue
                     .iter()
-                    .any(|pending| pending.compaction_deferred_kind() == Some(kind));
-                let rejected = if duplicate {
+                    .filter(|pending| pending.compaction_deferred_kind() == Some(kind))
+                    .count();
+                // A resume is safe to repeat, and each client that opens the
+                // session sends its own: they wait together, up to a bound,
+                // rather than the second failing as if the session refused
+                // it (the user hit "is already running" opening a session
+                // whose run was starting, 2026-12-16).
+                let room = if kind == crate::runtime::compaction::CompactionDeferredKind::Resume {
+                    MAX_COMPACTION_DEFERRED_RESUMES
+                } else {
+                    1
+                };
+                let rejected = if same_kind >= room {
                     Some(command)
                 } else {
                     queue.push_back(command);
                     None
                 };
-                debug_assert!(queue.len() <= MAX_COMPACTION_DEFERRED_COMMANDS);
+                debug_assert!(
+                    queue.len()
+                        <= MAX_COMPACTION_DEFERRED_COMMANDS - 1 + MAX_COMPACTION_DEFERRED_RESUMES
+                );
                 rejected
             };
             if let Some(rejected) = rejected {
