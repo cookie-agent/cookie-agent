@@ -136,6 +136,15 @@ fn title_names_argument(title: &str, argument: &str) -> bool {
     {
         return true;
     }
+    // A title cut at its byte bound without a mark, as older runtimes cut
+    // `Run `…: what follows its first quote is the start of the argument,
+    // with no closing quote (the argument may hold quotes of its own).
+    if let Some((_, open)) = title.split_once('`')
+        && open.chars().count() >= MIN_CUT_ARGUMENT_CHARS
+        && argument.starts_with(open.trim_end())
+    {
+        return true;
+    }
     title.match_indices('…').any(|(end, _)| {
         let shown = &title[..end];
         shown.char_indices().any(|(start, _)| {
@@ -658,6 +667,21 @@ mod tests {
         ));
         assert!(!title_names_argument("Run a command", "sleep 8"));
         assert!(!title_names_argument("Run `pr…`", "printf 'x'"));
+        // A title cut at its byte bound with no mark.
+        assert!(title_names_argument(
+            "Run `cd repo; python - <<'PY' import json",
+            "cd repo; python - <<'PY' import json, time"
+        ));
+        assert!(!title_names_argument(
+            "Run `cd repo; make",
+            "ls -la; make all"
+        ));
+        assert!(title_names_argument(
+            "Run `echo `date`; python - <<'PY' print(1)",
+            "echo `date`; python - <<'PY' print(1); print(2)"
+        ));
+        // A whole quote is not a cut one.
+        assert!(!title_names_argument("Run `make all`", "make all -j8"));
         // A path the title names by its trailing parts.
         assert!(title_names_argument(
             "Read src/main.rs (10 - 20)",

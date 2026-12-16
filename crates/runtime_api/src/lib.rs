@@ -49,7 +49,7 @@ pub use prepared::{
 pub use producers::{ProducerChannel, ProducerMessage};
 pub use provider::{
     PromptSection, ProvidedToolSource, SessionToolContext, ToolCall, ToolCollision,
-    ToolConcurrency, ToolGroup, ToolProvider, ToolResultTruncationPolicy, ToolSpec,
+    ToolConcurrency, ToolGroup, ToolProvider, ToolResultTruncationPolicy, ToolSpec, run_title,
     tool_presentation, tool_title_only,
 };
 pub use runtime::{

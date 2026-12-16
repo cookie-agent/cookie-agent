@@ -683,10 +683,12 @@ fn presentation_of(fields: &ToolCallFields) -> PreparedPresentation {
     {
         let command = unwrap_shell(command);
         let line = command.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut presentation =
-            cookie_agent_runtime_api::tool_presentation(&format!("Run `{line}`"), &line)
-                .with_hint(cookie_agent_protocol::ToolHint::SHELL)
-                .with_arguments([DisplayBlock::code(command, Some("sh".into()))]);
+        let mut presentation = cookie_agent_runtime_api::tool_presentation(
+            &cookie_agent_runtime_api::run_title(&line),
+            &line,
+        )
+        .with_hint(cookie_agent_protocol::ToolHint::SHELL)
+        .with_arguments([DisplayBlock::code(command, Some("sh".into()))]);
         presentation.fit();
         return presentation;
     }

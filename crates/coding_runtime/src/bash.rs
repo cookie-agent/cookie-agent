@@ -602,9 +602,12 @@ impl ToolProvider for BashTool {
         ) else {
             return cookie_agent_runtime_api::tool_title_only(&call.name);
         };
-        cookie_agent_runtime_api::tool_presentation(&run_title(&primary), &primary)
-            .with_hint(ToolHint::SHELL)
-            .with_arguments([DisplayBlock::code(args.command, Some("sh".into()))])
+        cookie_agent_runtime_api::tool_presentation(
+            &cookie_agent_runtime_api::run_title(&primary),
+            &primary,
+        )
+        .with_hint(ToolHint::SHELL)
+        .with_arguments([DisplayBlock::code(args.command, Some("sh".into()))])
     }
 
     async fn prepare(
@@ -666,12 +669,6 @@ pub fn bash_tool_description_for(windows: bool) -> &'static str {
     } else {
         "Run one shell command in the working directory. Long output is cut, and a `read_artifact` hint names the rest. The timeout applies in the background too: pass `timeout` 0 for commands that keep running, such as dev servers. Many programs hold back output written to a pipe: run Python with `-u`, or a command under `stdbuf -oL`, to see its lines as they are printed."
     }
-}
-
-/// `Run` and the whole one-line `command`. Clients cut the title to the
-/// width they have; only the title's byte bound applies here.
-fn run_title(command: &str) -> String {
-    format!("Run `{command}`")
 }
 
 fn compact_command_line(command: &str) -> String {

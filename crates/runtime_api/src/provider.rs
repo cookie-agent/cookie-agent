@@ -253,6 +253,26 @@ pub fn tool_title_only(name: &str) -> PreparedPresentation {
     PreparedPresentation::new(safe_display(name), None)
 }
 
+/// `Run` and the one-line `command` in backticks, the title of a shell
+/// call. A command too long for a title is cut inside the quote and marked
+/// `…`, so the title stays one closed quote and clients can tell that the
+/// argument goes on past what the title shows.
+#[must_use]
+pub fn run_title(command: &str) -> String {
+    const BEFORE: &str = "Run `";
+    const CUT: &str = "…`";
+    let whole = format!("{BEFORE}{command}`");
+    if whole.len() <= SafeDisplayText::MAX_BYTES {
+        return whole;
+    }
+    let budget = SafeDisplayText::MAX_BYTES - BEFORE.len() - CUT.len();
+    let mut end = budget.min(command.len());
+    while !command.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{BEFORE}{}{CUT}", command[..end].trim_end())
+}
+
 /// A call's presentation: the tool name as the title and `primary` as its
 /// byte-bounded display argument, or none when `primary` is blank, as for a
 /// tool that takes no arguments: a header then shows the title alone.
@@ -300,7 +320,23 @@ fn truncate_utf8(value: &str, maximum: usize) -> String {
 mod tests {
     use cookie_agent_protocol::BoundedDisplayText;
 
-    use super::{ToolConcurrency, ToolSpec, tool_presentation};
+    use super::{ToolConcurrency, ToolSpec, run_title, tool_presentation};
+
+    #[test]
+    fn a_long_command_is_cut_inside_the_titles_quote() {
+        let bound = cookie_agent_protocol::SafeDisplayText::MAX_BYTES;
+        assert_eq!(run_title("ls -la"), "Run `ls -la`");
+        // Multi-byte characters around the cut stay whole.
+        let command = "é".repeat(bound);
+        let title = run_title(&command);
+        assert!(title.len() <= bound, "{}", title.len());
+        assert!(title.ends_with('`') && title.matches('`').count() == 2);
+        let shown = title
+            .trim_start_matches("Run `")
+            .trim_end_matches('`')
+            .trim_end_matches('…');
+        assert!(command.starts_with(shown) && !shown.is_empty());
+    }
 
     #[test]
     fn tool_concurrency_defaults_to_exclusive_when_omitted() {
