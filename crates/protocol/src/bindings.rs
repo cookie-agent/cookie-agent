@@ -859,5 +859,18 @@ mod reference_tests {
             documented("Notifications"),
             names(MessageKind::Notification)
         );
+        // The version the reference says this build speaks, in its opening.
+        let reference = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/site/reference/protocol.md"
+        ))
+        .expect("protocol reference");
+        let opening = &reference[..reference.find("\n## ").expect("a first section")];
+        let stated = opening
+            .split_once("client protocol `")
+            .and_then(|(_, rest)| rest.split_once('`'))
+            .map(|(version, _)| version)
+            .expect("the opening names the client protocol version");
+        assert_eq!(stated, crate::CLIENT_PROTOCOL_VERSION.to_string());
     }
 }
