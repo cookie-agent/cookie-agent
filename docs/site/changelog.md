@@ -11,6 +11,11 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- A message sent to a subagent whose delegation still waits for a free slot
+  no longer starts it without its task: the message waits, the subagent
+  reads it with its task, and `send_message` says it has not started yet
+  ([Agents](extend/agents.md)).
+
 ## 0.4.0 — unreleased
 
 Cookie Agent becomes a daemon that stays on: sessions open from a terminal,

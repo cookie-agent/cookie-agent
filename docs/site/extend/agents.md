@@ -262,7 +262,10 @@ titles; invalid title text rejects the delegation.
 Follow-up work for an existing child goes through `send_message`, not a
 second `delegate_subagent`: a message joins the child's current turn, or
 starts a turn when it is idle, with the delegation link, results, reports,
-and stop behaving as for its first task.
+and stop behaving as for its first task. A message to a child whose
+delegation is still queued waits: the child reads it with its task when that
+starts. If the queued delegation is dropped first, the message starts a turn
+as it would for an idle child.
 
 `inherit_context = true` seeds a newly created child's initial model history
 from the parent's assembled history at delegation time. Only user and assistant

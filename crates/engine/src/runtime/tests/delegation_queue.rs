@@ -1,7 +1,7 @@
 use std::sync::{Arc, atomic::Ordering};
 
 use cookie_agent_protocol::{
-    ClientRunId, EventPayload, RunStartParams, SessionStatus, ToolTerminationOutcome,
+    ClientRunId, EventPayload, RunStartParams, SessionId, SessionStatus, ToolTerminationOutcome,
 };
 
 use super::support::*;
@@ -641,4 +641,272 @@ fn is_queued(payload: &EventPayload) -> bool {
             ..
         }
     )
+}
+
+/// A server for a parent that delegates five background children: the
+/// first four keep running, held by the server, and every later request of
+/// a child goes to the test, answered.
+async fn queued_message_server() -> (
+    String,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("queued message listener");
+    let address = listener.local_addr().expect("listener address");
+    let (requests, received) = tokio::sync::mpsc::unbounded_channel();
+    let task = tokio::spawn(async move {
+        let (mut initial, _) =
+            accept_scripted_planned_request(&listener, "queued message parent initial").await;
+        let calls = (0..5)
+            .map(|index| {
+                serde_json::json!({
+                    "index": index,
+                    "id": format!("queued-message-delegate-{index}"),
+                    "type": "function",
+                    "function": {
+                        "name": "delegate_subagent",
+                        "arguments": serde_json::json!({
+                            "agent":"worker",
+                            "description":format!("Child {index}"),
+                            "prompt":format!("the brief of child {index}"),
+                            "background":true
+                        }).to_string()
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        let initial_body = format!(
+            "data: {}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"tool_calls\"}}]}}\n\n",
+            serde_json::json!({"choices":[{"delta":{"tool_calls":calls},"finish_reason":null}]})
+        );
+        write_scripted_sse(&mut initial, &initial_body).await;
+        let mut held = Vec::new();
+        loop {
+            let (mut socket, request) =
+                accept_scripted_planned_request(&listener, "queued message request").await;
+            if MatchedScriptedResponse::last_message_role("tool", String::new()).matches(&request) {
+                write_scripted_sse(&mut socket, &scripted_text_body("parent admitted them")).await;
+            } else if held.len() < 4 {
+                held.push(socket);
+            } else {
+                let _ = requests.send(request);
+                write_scripted_sse(&mut socket, &scripted_text_body("child done")).await;
+            }
+        }
+    });
+    (format!("http://{address}/v1"), task, received)
+}
+
+/// Starts a parent that delegates five background children, and returns
+/// it, once four run and the fifth waits in the delegation queue, with the
+/// fifth child's session.
+async fn parent_with_a_queued_child(
+    fixture: &Fixture,
+    selection: cookie_agent_protocol::RunSelection,
+) -> (SessionId, SessionId) {
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("parent session")
+        .session_id;
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent,
+                client_run_id: ClientRunId::new("queued-message-parent").expect("run ID"),
+                selection,
+                content: "launch five background children".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("accepted parent run");
+    let projection = await_projection(&fixture.engine, parent, "the parent's turn", |projection| {
+        projection.status == SessionStatus::Completed
+    })
+    .await;
+    let events = projection.log.events();
+    let started = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::DelegationProgressed {
+                invocation_id,
+                stage:
+                    cookie_agent_protocol::Open::Known(
+                        cookie_agent_protocol::DelegationStage::Started { child_session_id },
+                    ),
+            } => Some((*invocation_id, *child_session_id)),
+            _ => None,
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    let queued = events
+        .iter()
+        .filter(|event| is_queued(&event.payload))
+        .find_map(|event| match &event.payload {
+            EventPayload::DelegationProgressed { invocation_id, .. } => {
+                started.get(invocation_id).copied()
+            }
+            _ => None,
+        })
+        .expect("a queued child");
+    with_watchdog("four children running", async {
+        while fixture
+            .engine
+            .children(parent)
+            .expect("children")
+            .iter()
+            .filter(|child| child.status == SessionStatus::Running)
+            .count()
+            < 4
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    (parent, queued)
+}
+
+fn message_to(parent: SessionId, child: SessionId, body: &str) -> crate::AgentMessageInvocation {
+    crate::AgentMessageInvocation {
+        sender_session_id: parent,
+        sender_run_id: cookie_agent_protocol::RunId::new_v7(),
+        sender_tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+        recipient_session_id: child,
+        body: body.into(),
+        mode: cookie_agent_protocol::ProducerDeliveryMode::Steer,
+    }
+}
+
+fn runs_started(fixture: &Fixture, session: SessionId) -> Vec<cookie_agent_protocol::RunId> {
+    fixture
+        .engine
+        .inner
+        .store
+        .get(session)
+        .expect("session")
+        .log
+        .events()
+        .iter()
+        .filter(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
+        .filter_map(|event| event.run_id)
+        .collect()
+}
+
+/// A message to a subagent whose delegation waits in the queue starts no
+/// run: the sender learns the subagent has not started, and the run that
+/// starts with its brief once a slot frees reads the message too, with no
+/// run of its own.
+#[tokio::test]
+async fn a_message_to_a_queued_subagent_waits_for_its_brief() {
+    let (endpoint, server, mut requests) = queued_message_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let (parent, queued) = parent_with_a_queued_child(&fixture, selection).await;
+
+    let handle = fixture
+        .engine
+        .send_agent_message(message_to(parent, queued, "a note for the queued child"))
+        .await
+        .expect("sent");
+    assert_eq!(
+        handle.recipient_state,
+        crate::AgentRecipientState::NotStarted
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        runs_started(&fixture, queued).is_empty(),
+        "the message started a run"
+    );
+
+    let running = fixture
+        .engine
+        .children(parent)
+        .expect("children")
+        .into_iter()
+        .find(|child| child.status == SessionStatus::Running)
+        .expect("a running child")
+        .session_id;
+    fixture
+        .engine
+        .stop_subagent(parent, running, Some("free one slot".into()))
+        .await
+        .expect("stop a running child");
+
+    let request = with_watchdog("the queued child's request", requests.recv())
+        .await
+        .expect("a request");
+    let request = String::from_utf8_lossy(&request);
+    assert!(request.contains("the brief of child"), "{request}");
+    assert!(request.contains("a note for the queued child"), "{request}");
+    await_projection(
+        &fixture.engine,
+        queued,
+        "the queued child's turn",
+        |child| child.status == SessionStatus::Completed,
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let runs = runs_started(&fixture, queued);
+    assert_eq!(runs.len(), 1, "one run, the brief's");
+    let events = fixture
+        .engine
+        .inner
+        .store
+        .get(queued)
+        .expect("child")
+        .log
+        .events();
+    assert!(events.iter().any(|event| event.run_id == Some(runs[0])
+        && matches!(&event.payload, EventPayload::UserInputSubmitted { .. })));
+    assert!(events.iter().any(|event| event.run_id == Some(runs[0])
+        && matches!(
+            &event.payload,
+            EventPayload::ProducerMessagesClaimed { message_ids }
+                if message_ids.contains(&handle.message_id)
+        )));
+    server.abort();
+    fixture.engine.shutdown().await;
+}
+
+/// A queued subagent stopped before it started no longer waits for a
+/// brief: a message sent to it meanwhile wakes it as it would any subagent
+/// whose turn ended.
+#[tokio::test]
+async fn a_message_to_a_queued_subagent_stopped_before_it_started_wakes_it() {
+    let (endpoint, server, mut requests) = queued_message_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let (parent, queued) = parent_with_a_queued_child(&fixture, selection).await;
+
+    let handle = fixture
+        .engine
+        .send_agent_message(message_to(parent, queued, "a note for the queued child"))
+        .await
+        .expect("sent");
+    assert_eq!(
+        handle.recipient_state,
+        crate::AgentRecipientState::NotStarted
+    );
+    fixture
+        .engine
+        .stop_subagent(parent, queued, Some("not needed".into()))
+        .await
+        .expect("stop the queued child");
+
+    let request = with_watchdog("the stopped child's request", requests.recv())
+        .await
+        .expect("a request");
+    let request = String::from_utf8_lossy(&request);
+    assert!(request.contains("a note for the queued child"), "{request}");
+    assert!(!request.contains("the brief of child"), "{request}");
+    server.abort();
+    fixture.engine.shutdown().await;
 }

@@ -136,7 +136,9 @@ or consumed the message. The result carries:
 
 - `message_id` — the durable producer message ID,
 - `recipient_state` — the recipient's state at send time (`running`,
-  `queued`, `waking_finished`).
+  `queued`, `waking_finished`, `not_started`). `not_started` is a subagent
+  whose delegation waits for a concurrency slot or is starting: the message
+  does not wake it, and the run that starts with its brief reads it.
 
 Failures are explicit tool errors with stable codes in the `send_message:`
 namespace, one per case, each followed by a sentence that says what was wrong

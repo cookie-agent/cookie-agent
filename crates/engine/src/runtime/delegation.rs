@@ -1508,6 +1508,26 @@ impl Engine {
         });
     }
 
+    /// Whether `child`'s delegation has not started its run yet: it waits
+    /// in the delegation queue for a slot, or is starting. Nothing else may
+    /// start a run of `child` meanwhile: a message sent to it waits, and the
+    /// run that starts with its brief reads it.
+    pub(in crate::runtime) fn delegation_not_started(&self, child: SessionId) -> bool {
+        self.inner
+            .delegation
+            .by_session
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&child)
+            .is_some_and(|record| {
+                record.child_run_id.is_none()
+                    && matches!(
+                        record.state,
+                        DelegationState::Queued | DelegationState::Starting
+                    )
+            })
+    }
+
     /// Whether a foreground call still waits for `run` of `child`. Until
     /// the delegation records the run it started, a run of a child it is
     /// still starting is that run: the child's turn is live (its
@@ -2164,6 +2184,9 @@ impl Engine {
             record.state = DelegationState::Finished(SessionStatus::Failed);
         }
         drop(admission_guard);
+        // Messages that waited for the task now wake the child as they
+        // would any subagent whose turn ended.
+        let _ = self.reconcile_producers(child.child_session_id).await;
         if child.background {
             if terminalized.is_ok() {
                 self.finish_background_or_retry(child.child_session_id, child.invocation_id)
@@ -2905,6 +2928,9 @@ impl Engine {
             drop(admission_guard);
             self.finish_background_or_retry(child_session_id, record.invocation_id)
                 .await;
+            // Messages that waited for the task now wake the child as they
+            // would any subagent whose turn ended.
+            let _ = self.reconcile_producers(child_session_id).await;
             return Ok(());
         }
         drop(admission_guard);

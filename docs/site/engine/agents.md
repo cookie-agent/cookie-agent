@@ -22,7 +22,7 @@ access in [Agent permissions](../extend/agents.md#tool-availability-and-delegati
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `max_depth` | integer | `3` | Maximum delegation depth below a root session. Must be greater than zero. |
-| `max_concurrency` | integer | `4` | Maximum concurrently running root-level background delegations. Excess calls queue in order, up to `4 × max_concurrency`; a full queue refuses the call. Foreground and nested delegations bypass this queue. A value of `0` is rejected. |
+| `max_concurrency` | integer | `4` | Maximum concurrently running root-level background delegations. Excess calls queue in order, up to `4 × max_concurrency`; a full queue refuses the call. A message `send_message` sends a queued subagent waits for its task to start, and the subagent reads both in its first turn. Foreground and nested delegations bypass this queue. A value of `0` is rejected. |
 | `max_resident_subagents` | integer | `20` | How many subagents of one root session's tree stay in memory before idle ones are paged out, oldest first; `0` is accepted. It is a soft threshold, not a cap on delegation: recently active subagents may keep a tree above it, and other trees are unaffected. |
 | `idle_eviction_after` | duration string | `"1h"` | Minimum time since a subagent's last run ended before it can be paged out. A nonnegative integer followed by one of `ms`, `s`, `m`, `h`, and `d`, without spaces or compound units; `"0s"` is valid. |
 

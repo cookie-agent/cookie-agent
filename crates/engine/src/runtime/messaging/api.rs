@@ -60,13 +60,17 @@ pub struct AgentMessageInvocation {
 
 /// Recipient state observed at send time. Delivery mode is never coerced: the
 /// requested mode stays effective in every state (safe-boundary admission
-/// covers running recipients, claim-at-start covers queued ones, and the
-/// post-send producer reconcile wakes idle or finished ones).
+/// covers running recipients, claim-at-start covers queued and not-started
+/// ones, and the post-send producer reconcile wakes idle or finished ones).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AgentRecipientState {
     Running,
     Queued,
     WakingFinished,
+    /// A subagent whose delegation has not started its task yet (it waits
+    /// for a concurrency slot, or is starting): the message waits for the
+    /// run that starts with its brief.
+    NotStarted,
 }
 
 impl AgentRecipientState {
@@ -76,6 +80,7 @@ impl AgentRecipientState {
             Self::Running => "running",
             Self::Queued => "queued",
             Self::WakingFinished => "waking_finished",
+            Self::NotStarted => "not_started",
         }
     }
 }
@@ -434,6 +439,9 @@ impl Engine {
         if running {
             return Ok(AgentRecipientState::Running);
         }
+        if self.delegation_not_started(recipient) {
+            return Ok(AgentRecipientState::NotStarted);
+        }
         if matches!(
             projection.status,
             SessionStatus::Completed
@@ -443,9 +451,8 @@ impl Engine {
         ) {
             return Ok(AgentRecipientState::WakingFinished);
         }
-        // Idle and delegation-queued recipients share one state: the durable
-        // acceptance lands now and is claimed when that recipient's next run
-        // starts.
+        // An idle recipient: the durable acceptance lands now and is claimed
+        // when its next run starts.
         Ok(AgentRecipientState::Queued)
     }
 

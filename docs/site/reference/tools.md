@@ -1850,12 +1850,15 @@ there is no messaging-specific permission error.
 A successful result means **durably accepted**: the message is persisted in
 the recipient's event log and survives a daemon restart. It does not mean the
 recipient has seen or consumed the message. The result says in words what the
-recipient does with it (reads it at its next step, or starts or wakes for a
-new turn), and its metadata carries `message_id` and `recipient_state`
-(`running`, `queued`, or `waking_finished`). A message joins a running recipient's next safe
-model-request boundary. Idle and finished recipients are woken through the
-producer reconcile path, resuming the session with the message as input, so a
-finished subagent takes follow-up work this way.
+recipient does with it (reads it at its next step, starts or wakes for a
+new turn, or reads it with its task), and its metadata carries `message_id` and
+`recipient_state` (`running`, `queued`, `waking_finished`, or `not_started`). A
+message joins a running recipient's next safe model-request boundary. Idle and
+finished recipients are woken through the producer reconcile path, resuming the
+session with the message as input, so a finished subagent takes follow-up work
+this way. A subagent whose delegation has not started yet (it waits for a
+`[delegation] max_concurrency` slot) is not woken: the message waits, and the
+subagent reads it together with its task when its first turn starts.
 There is no inbox tool.
 
 Failures are explicit tool errors with stable codes. Each code is followed by

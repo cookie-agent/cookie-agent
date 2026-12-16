@@ -303,6 +303,10 @@ fn sent_text(to: &str, state: AgentRecipientState, unarchived: usize) -> String 
         AgentRecipientState::WakingFinished => {
             format!("Sent to `{to}`; it had finished, and the message wakes it for a new turn.")
         }
+        AgentRecipientState::NotStarted => format!(
+            "Sent to `{to}`; it hasn't started its task yet, and reads the message together \
+             with its task when it starts."
+        ),
     });
     text
 }
@@ -428,16 +432,17 @@ mod tests {
             crate::AgentRecipientState::Running,
             crate::AgentRecipientState::Queued,
             crate::AgentRecipientState::WakingFinished,
+            crate::AgentRecipientState::NotStarted,
         ];
         let texts = states.map(|state| super::sent_text("explore_1a2b3c4d", state, 0));
         for text in &texts {
             assert!(text.contains("`explore_1a2b3c4d`"), "{text}");
-            assert!(
-                !text.contains("waking_finished") && !text.contains("queued"),
-                "{text}"
-            );
+            for state in states {
+                assert!(!text.contains(state.as_str()), "{text}");
+            }
         }
-        assert!(texts[0] != texts[1] && texts[1] != texts[2] && texts[0] != texts[2]);
+        let distinct = texts.iter().collect::<std::collections::HashSet<_>>();
+        assert_eq!(distinct.len(), texts.len(), "{texts:?}");
         let unarchived = super::sent_text("explore_1a2b3c4d", states[0], 3);
         assert!(unarchived.contains("2 subagents"), "{unarchived}");
     }

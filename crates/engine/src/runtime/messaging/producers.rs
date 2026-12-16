@@ -360,6 +360,9 @@ impl Engine {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .contains(&session)
+            // A delegated child whose task has not started yet: what was
+            // sent to it waits for the run that starts with its brief.
+            || self.delegation_not_started(session)
         {
             return Ok(());
         }
@@ -667,6 +670,7 @@ impl Engine {
                 .unwrap_or_else(|e| e.into_inner())
                 .values()
                 .any(|active| active.session == session)
+            || self.delegation_not_started(session)
             || !self.reserve_compaction(session)
         {
             self.inner
