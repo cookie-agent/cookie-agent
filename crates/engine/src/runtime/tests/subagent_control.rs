@@ -146,6 +146,9 @@ async fn running_subagent_result_is_empty_waits_and_stop_background_stops_its_tu
         .expect("waited result");
     // A stopped turn reports the word a stopped background call does.
     assert!(waited.output.starts_with("<status>stopped</status>"));
+    // It says who stopped it, outside the paged text.
+    let (head, _) = waited.output.split_once("<content>").expect("content");
+    assert!(head.contains("<reason>stopped by its parent"), "{head}");
     assert!(
         fixture
             .engine
@@ -164,6 +167,28 @@ async fn running_subagent_result_is_empty_waits_and_stop_background_stops_its_tu
         },
     )
     .await;
+    // Its report names the stop and why, and is no result.
+    let report = fixture
+        .engine
+        .inner
+        .store
+        .get(parent.session_id)
+        .expect("parent")
+        .log
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            cookie_agent_protocol::EventPayload::ProducerMessageAccepted { body, .. }
+                if body.as_plain_text().starts_with("<subagent_report ") =>
+            {
+                Some(body.as_plain_text().into_owned())
+            }
+            _ => None,
+        })
+        .expect("the stopped turn's report");
+    assert!(report.contains("status=\"stopped\""), "{report}");
+    assert!(report.contains("stopped by its parent"), "{report}");
+    assert!(!report.contains("(no output)"), "{report}");
     // An idle child has no turn to stop.
     let error = fixture
         .engine
@@ -809,5 +834,214 @@ async fn the_user_moves_a_foreground_delegation_to_the_background() {
         "{reports:?}"
     );
     server.abort();
+    fixture.engine.shutdown().await;
+}
+
+async fn accept_scripted(listener: &tokio::net::TcpListener) -> (tokio::net::TcpStream, String) {
+    let (mut socket, _) = listener.accept().await.expect("scripted request");
+    let request = read_scripted_http_request(&mut socket).await;
+    (socket, String::from_utf8(request).expect("UTF-8 request"))
+}
+
+/// A foreground child that answers once, then, woken by a message, says
+/// something, calls a tool, and fails on its next request.
+async fn scripted_failed_wake_server() -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    use tokio::io::AsyncWriteExt as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("failed wake listener");
+    let address = listener.local_addr().expect("listener address");
+    let task = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        let next = || accept_scripted(&listener);
+        let (mut parent, request) = next().await;
+        requests.push(request);
+        write_scripted_sse(
+            &mut parent,
+            &scripted_tool_body(
+                "failed-wake-delegate",
+                "delegate_subagent",
+                serde_json::json!({
+                    "agent":"worker",
+                    "description":"Failing child",
+                    "prompt":"child turn one work",
+                    "background":false
+                }),
+            ),
+        )
+        .await;
+        let (mut child_one, request) = next().await;
+        requests.push(request);
+        write_scripted_sse(&mut child_one, &scripted_text_body("child turn one answer")).await;
+        let (mut parent_two, request) = next().await;
+        requests.push(request);
+        write_scripted_sse(
+            &mut parent_two,
+            &scripted_text_body("parent first run done"),
+        )
+        .await;
+
+        // The woken turn says where it is, calls a tool, then fails.
+        let (mut child_two, request) = next().await;
+        requests.push(request);
+        let call = serde_json::json!({
+            "index":0,
+            "id":"failed-wake-call",
+            "type":"function",
+            "function":{"name":"no_such_tool","arguments":"{}"}
+        });
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"tool_calls\"}}]}}\n\n",
+            serde_json::json!({"choices":[{"delta":{"content":"working on step two"},"finish_reason":null}]}),
+            serde_json::json!({"choices":[{"delta":{"tool_calls":[call]},"finish_reason":null}]}),
+        );
+        write_scripted_sse(&mut child_two, &body).await;
+        let (mut child_three, request) = next().await;
+        requests.push(request);
+        let error = serde_json::json!({"error":{
+            "message":"the scripted provider refused this request",
+            "type":"invalid_request_error"
+        }})
+        .to_string();
+        let response = format!(
+            "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{error}",
+            error.len()
+        );
+        child_three
+            .write_all(response.as_bytes())
+            .await
+            .expect("scripted error response");
+        // The report wakes the parent.
+        let (mut parent_three, request) = next().await;
+        requests.push(request);
+        write_scripted_sse(&mut parent_three, &scripted_text_body("parent saw it fail")).await;
+        requests
+    });
+    (format!("http://{address}/v1"), task)
+}
+
+#[tokio::test]
+async fn a_failed_turn_reports_its_error_and_last_message_not_an_older_answer() {
+    let (endpoint, server) = scripted_failed_wake_server().await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture
+        .engine
+        .create_session(selection.clone())
+        .expect("failed wake parent");
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent.session_id,
+                client_run_id: ClientRunId::new("failed-wake").expect("run ID"),
+                selection,
+                content: "start a child that fails later".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("accepted failed wake parent run");
+    let child_session_id = await_child(
+        &fixture.engine,
+        parent.session_id,
+        "first turn completes",
+        |child| child.status == SessionStatus::Completed,
+    )
+    .await
+    .session_id;
+    await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "the parent's first run ends",
+        |projection| projection.status == SessionStatus::Completed,
+    )
+    .await;
+    fixture
+        .engine
+        .send_agent_message(AgentMessageInvocation {
+            sender_session_id: parent.session_id,
+            sender_run_id: cookie_agent_protocol::RunId::new_v7(),
+            sender_tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+            recipient_session_id: child_session_id,
+            body: "next task".into(),
+            mode: ProducerDeliveryMode::Steer,
+        })
+        .await
+        .expect("wake send");
+    let failed = fixture
+        .engine
+        .get_subagent_result(
+            parent.session_id,
+            child_session_id,
+            true,
+            page_window(1, 2000),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect("failed result");
+    // The status, why, outside the paged text, and the failed turn's last
+    // message, never the first turn's answer.
+    assert!(
+        failed
+            .output
+            .starts_with("<status>failed</status>\n<reason>"),
+        "{}",
+        failed.output
+    );
+    let (head, content) = failed.output.split_once("<content>").expect("content");
+    assert!(
+        head.contains("the scripted provider refused this request"),
+        "{head}"
+    );
+    assert!(content.contains("working on step two"), "{content}");
+    assert!(!failed.output.contains("child turn one answer"));
+
+    let reports = |projection: &crate::session::SessionProjection| {
+        projection
+            .log
+            .events()
+            .iter()
+            .filter_map(|event| match &event.payload {
+                cookie_agent_protocol::EventPayload::ProducerMessageAccepted {
+                    producer_owner: cookie_agent_protocol::ProducerOwner::Subagent { session_id },
+                    body,
+                    ..
+                } if *session_id == child_session_id => Some(body.as_plain_text().into_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let parent_projection = await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "the failed turn reports",
+        |projection| !reports(projection).is_empty(),
+    )
+    .await;
+    let reports = reports(&parent_projection);
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    let report = &reports[0];
+    assert!(report.starts_with("<subagent_report "), "{report}");
+    assert!(report.contains("status=\"failed\""), "{report}");
+    assert!(
+        report.contains("the scripted provider refused this request"),
+        "{report}"
+    );
+    assert!(report.contains("working on step two"), "{report}");
+    assert!(!report.contains("child turn one answer"), "{report}");
+    assert!(!report.contains("(no output)"), "{report}");
+
+    let requests = with_watchdog("server fixture completion", server)
+        .await
+        .expect("failed wake server");
+    assert_eq!(requests.len(), 6);
     fixture.engine.shutdown().await;
 }

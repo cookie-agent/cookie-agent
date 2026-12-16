@@ -1,3 +1,4 @@
+pub(super) mod ended;
 pub(crate) mod handles;
 pub(crate) mod listing;
 pub(super) mod reports;
@@ -12,9 +13,9 @@ use std::{
 
 use cookie_agent_protocol::{
     DelegateRequestPayload, DelegatedContextRole, DelegatedContextTurn, DisplayBlock, InvocationId,
-    PersistedAssistantPart, PersistedToolResult as ToolResult, ProducerId, ProducerOwner, RunId,
-    RunStartParams, SafeToolError, SessionId, SessionOrigin, SessionStatus, ToolCallId,
-    ToolCallTermination, ToolTerminationOutcome,
+    PersistedToolResult as ToolResult, ProducerId, ProducerOwner, RunId, RunStartParams,
+    SafeToolError, SessionId, SessionOrigin, SessionStatus, ToolCallId, ToolCallTermination,
+    ToolTerminationOutcome,
 };
 use serde_json::Value;
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -2220,6 +2221,14 @@ impl Engine {
             entry.child_run_id,
             self.subagent_preview_limits(),
         );
+        // The record keeps a result only: a run that did not complete
+        // records none, whatever it last said.
+        if teaser.ending.is_some() {
+            return delegation_events::FinishedTeaser {
+                short_id: child.meta.short_id.clone(),
+                ..delegation_events::FinishedTeaser::default()
+            };
+        }
         delegation_events::FinishedTeaser {
             short_id: child.meta.short_id.clone(),
             preview: teaser.preview,
@@ -2334,6 +2343,7 @@ impl Engine {
                 status: SessionStatus::Cancelled,
                 preview: String::new(),
                 total_lines: 0,
+                ending: ended::RunEnding::bare(SessionStatus::Cancelled),
             }
         } else {
             delegate_teaser(
@@ -2748,7 +2758,7 @@ impl Engine {
     /// (including queued/starting, or finished-then-woken) subagent reports
     /// "running"; once it ends, the result is the last assistant message of its
     /// most recent turn, the lines `request` asks for, numbered from 1 as `read`
-    /// numbers a file's.
+    /// numbers a file's, after why that turn ended when it did not complete.
     pub async fn get_subagent_result(
         &self,
         caller_session_id: SessionId,
@@ -2777,6 +2787,7 @@ impl Engine {
                         "{}, archived",
                         session_status_name(member.summary.meta.status)
                     ),
+                    None,
                     member.result.as_deref().unwrap_or_default(),
                     request,
                 )
@@ -2796,11 +2807,15 @@ impl Engine {
                     .any(super::messaging::producers::pending)
                 || self.producer_wake_in_flight(child_session_id);
             if !running {
-                let text = last_assistant_message(&child)?;
+                // The latest run's last message; for one that did not
+                // complete, why it ended goes beside it, not into the paged text.
+                let end = ended::run_end(&child.log, None)?;
+                let reason = end.ending.and_then(|ending| ending.reason);
                 return paginated_subagent_result(
                     (child_session_id, child.meta.short_id.as_deref()),
                     session_status_name(child.status),
-                    &text,
+                    reason.as_deref(),
+                    &end.text,
                     request,
                 )
                 .map_err(|error| EngineError::ToolFailed(error.message()));
@@ -2809,6 +2824,7 @@ impl Engine {
                 return paginated_subagent_result(
                     (child_session_id, child.meta.short_id.as_deref()),
                     "running",
+                    None,
                     "",
                     request,
                 )
@@ -3700,18 +3716,22 @@ impl Engine {
 /// ([`render_background_completion`]) and the history-replay renderer
 /// (`model_history`) call this so the stored-body dedup comparison always sees
 /// byte-identical text.
-pub(crate) fn render_delegate_teaser_body(
+pub(in crate::runtime) fn render_delegate_teaser_body(
     preview: &str,
     status: SessionStatus,
     total_lines: u64,
     handle: &str,
+    ending: Option<&ended::RunEnding>,
 ) -> String {
     // A cut preview's marker already says where the rest is; a complete one
     // says so, so the model does not re-read what it already has.
-    let more = if preview.lines().any(is_omission_marker) {
+    let cut = preview.lines().any(is_omission_marker);
+    let more = if cut {
         String::new()
     } else if preview_line_count(preview) < total_lines {
         format!("; use `read_subagent_result(subagent=\"{handle}\")` for the full output")
+    } else if ending.is_some() {
+        String::new()
     } else {
         "; full output shown".to_owned()
     };
@@ -3721,15 +3741,34 @@ pub(crate) fn render_delegate_teaser_body(
         preview,
         cookie_agent_protocol::MAX_DELEGATE_PREVIEW_BYTES,
     );
+    let status_name = session_status_name(status);
+    // A run that ended without completing says how, then what it last said,
+    // which is not a result, and that a message starts it again.
+    if let Some(ending) = ending {
+        let mut body = ending.sentence();
+        if !preview.trim().is_empty() {
+            body.push_str("\n\n");
+            body.push_str(ending.last_message_label());
+            body.push('\n');
+            body.push_str(&preview);
+        }
+        let lines = match total_lines {
+            0 => String::new(),
+            1 => "; 1 line".to_owned(),
+            _ => format!("; {total_lines} lines"),
+        };
+        body.push_str(&format!(
+            "\n\n[subagent session {handle}; {status_name}{lines}{more}; send_message to it to \
+             start a new turn]"
+        ));
+        return body;
+    }
     let preview = if preview.trim().is_empty() {
         "(no output)"
     } else {
         preview.as_str()
     };
-    format!(
-        "{preview}\n\n[subagent session {handle}; {}; {total_lines} lines{more}]",
-        session_status_name(status),
-    )
+    format!("{preview}\n\n[subagent session {handle}; {status_name}; {total_lines} lines{more}]")
 }
 
 /// Whether `line` is the marker [`preview_text`] puts where it cut a report.
@@ -3861,6 +3900,9 @@ pub(super) struct DelegateTeaser {
     pub(super) status: SessionStatus,
     pub(super) preview: String,
     pub(super) total_lines: u64,
+    /// How the run ended when it did not complete; `preview` is then its
+    /// last message, not a result.
+    pub(super) ending: Option<ended::RunEnding>,
 }
 
 pub(super) fn delegate_teaser(
@@ -3870,7 +3912,7 @@ pub(super) fn delegate_teaser(
     child_run_id: Option<RunId>,
     limits: PreviewLimits,
 ) -> DelegateTeaser {
-    let text = delegate_final_text(child, child_run_id);
+    let (text, ending) = delegate_report_text(child, status, child_run_id);
     let short_id = child
         .meta
         .short_id
@@ -3882,7 +3924,37 @@ pub(super) fn delegate_teaser(
         short_id,
         status,
         total_lines: text.lines().count() as u64,
+        ending,
     }
+}
+
+/// What a subagent's run reports: a completed run's final text, or the last
+/// message of a run that ended without completing, and how it ended.
+fn delegate_report_text(
+    child: &session::SessionProjection,
+    status: SessionStatus,
+    child_run_id: Option<RunId>,
+) -> (String, Option<ended::RunEnding>) {
+    let outcome = child_run_id.and_then(|run_id| child.run_outcome(run_id).ok().flatten());
+    let ran = outcome.as_ref().map(|run| run.status);
+    if let Some(
+        ran @ (SessionStatus::Failed | SessionStatus::Cancelled | SessionStatus::Interrupted),
+    ) = ran
+        && let Ok(end) = ended::run_end(&child.log, child_run_id)
+    {
+        return (end.text, end.ending.or_else(|| ended::RunEnding::bare(ran)));
+    }
+    // A run that never started, or one the log let go of, still says how
+    // it ended when it did not complete.
+    let ending = if ran == Some(SessionStatus::Completed) {
+        None
+    } else {
+        ended::RunEnding::bare(status)
+    };
+    (
+        outcome.and_then(|run| run.final_text).unwrap_or_default(),
+        ending,
+    )
 }
 
 fn delegate_final_text(child: &session::SessionProjection, child_run_id: Option<RunId>) -> String {
@@ -3892,48 +3964,12 @@ fn delegate_final_text(child: &session::SessionProjection, child_run_id: Option<
         .unwrap_or_default()
 }
 
-/// The last assistant message the session emitted: the most recent completed
-/// run's final text, falling back to the most recent committed model turn's
-/// text when a run ended without a completed turn (cancel/failure/interrupt).
-fn last_assistant_message(child: &session::SessionProjection) -> Result<String, EngineError> {
-    last_assistant_text(&child.log)
-}
-
 /// The last assistant message of `log`'s most recent turn: a completed
-/// run's final text, else the last model turn's text.
+/// run's final text, else that run's last model turn's text.
 pub(in crate::runtime) fn last_assistant_text(
     log: &crate::events::EventLog,
 ) -> Result<String, EngineError> {
-    let mut run_text = None;
-    let mut turn_text = None;
-    for event in log.history()? {
-        let event = event?;
-        match &event.payload {
-            Event::RunFinished {
-                outcome:
-                    cookie_agent_protocol::Open::Known(cookie_agent_protocol::RunOutcome::Completed {
-                        final_text: Some(text),
-                        ..
-                    }),
-            } => run_text = Some(text.clone()),
-            // Only worth keeping while no completed run answers.
-            Event::ModelTurnCommitted { turn, .. } => {
-                let text = turn
-                    .content
-                    .iter()
-                    .filter_map(|part| match part {
-                        PersistedAssistantPart::Text { text, .. } => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<String>();
-                if !text.is_empty() {
-                    turn_text = Some(text);
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(run_text.or(turn_text).unwrap_or_default())
+    Ok(ended::run_end(log, None)?.text)
 }
 
 /// A subagent report within `limits`, or its first and last lines around a
@@ -3979,11 +4015,20 @@ const fn background_queue_limit_reached(limit: u32, queued: u32) -> bool {
 fn paginated_subagent_result(
     child: (SessionId, Option<&str>),
     status: &str,
+    reason: Option<&str>,
     text: &str,
     request: cookie_agent_runtime_api::text_tools::LineRequest,
 ) -> Result<ToolResult, cookie_agent_runtime_api::ToolError> {
     use cookie_agent_runtime_api::text_tools;
-    let mut output = format!("<status>{status}</status>\n<content>\n");
+    let mut output = format!("<status>{status}</status>\n");
+    // Why a run that did not complete ended, outside the paged text.
+    if let Some(reason) = reason {
+        output.push_str(&format!(
+            "<reason>{}</reason>\n",
+            cookie_agent_runtime_api::sanitize_tool_display(reason, 1024)
+        ));
+    }
+    output.push_str("<content>\n");
     let page = text_tools::page_text(
         text,
         request.resolve_text(text),
@@ -4049,6 +4094,7 @@ fn terminal_delegate_result(
         teaser.status,
         teaser.total_lines,
         &teaser.short_id,
+        teaser.ending.as_ref(),
     );
     let metadata = serde_json::json!({
         "session_id": teaser.session_id,
@@ -4259,6 +4305,7 @@ mod concurrency_tests {
         preview_text, render_background_completion, render_delegate_teaser_body,
         validate_redelivery_mode,
     };
+    use crate::runtime::delegation::ended::RunEnding;
 
     #[test]
     fn delegate_outputs_are_concise_and_preserve_metadata() {
@@ -4336,6 +4383,7 @@ mod concurrency_tests {
             status: cookie_agent_protocol::SessionStatus::Completed,
             preview: "first line\nsecond line".into(),
             total_lines: 79,
+            ending: None,
         };
         // Line breaks survive, exactly as in the foreground result.
         insta::assert_snapshot!(
@@ -4361,6 +4409,7 @@ second line
                 cookie_agent_protocol::SessionStatus::Completed,
                 79,
                 "explore_1a2b3c4d",
+                None,
             ),
             @r###"
 first line
@@ -4369,6 +4418,122 @@ second line
 [subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(subagent="explore_1a2b3c4d")` for the full output]
 "###
         );
+    }
+
+    fn ended(status: cookie_agent_protocol::SessionStatus, reason: Option<&str>) -> RunEnding {
+        RunEnding {
+            status,
+            reason: reason.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_run_that_did_not_complete_reports_why_and_its_last_message_apart() {
+        use cookie_agent_protocol::SessionStatus;
+
+        let failed = ended(
+            SessionStatus::Failed,
+            Some("model error (rate limited): 429"),
+        );
+        let body = render_delegate_teaser_body(
+            "fixed two tests\nnow running the suite",
+            SessionStatus::Failed,
+            2,
+            "worker_1a2b3c4d",
+            Some(&failed),
+        );
+        // Why first, then the last message under its own label, then the
+        // footer with the status and how to start a new turn.
+        let (why, rest) = body.split_once("\n\n").expect("paragraphs");
+        assert_eq!(why, failed.sentence());
+        assert!(why.contains("model error (rate limited): 429"));
+        let (label, rest) = rest.split_once('\n').expect("label line");
+        assert_eq!(label, failed.last_message_label());
+        assert!(rest.starts_with("fixed two tests\nnow running the suite\n\n["));
+        let footer = rest.lines().last().unwrap();
+        assert!(footer.contains("; failed; 2 lines"), "{footer}");
+        assert!(footer.contains("send_message"), "{footer}");
+        assert!(!footer.contains("full output"), "{footer}");
+        assert!(!body.contains("(no output)"));
+
+        // No text: no label; no reason: only the status.
+        let cancelled = ended(SessionStatus::Cancelled, None);
+        let body = render_delegate_teaser_body(
+            "",
+            SessionStatus::Cancelled,
+            0,
+            "worker_1a2b3c4d",
+            Some(&cancelled),
+        );
+        assert!(
+            body.starts_with(&format!("{}\n\n[", cancelled.sentence())),
+            "{body}"
+        );
+        assert!(!body.contains(cancelled.last_message_label()));
+        assert!(!body.contains("(no output)"));
+        assert!(body.contains("; stopped;"));
+
+        // A long last message is cut like a result, its marker pointing at
+        // the rest.
+        let long = (1..=150)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let preview = preview_text(&long, "worker_1a2b3c4d", report_limits());
+        let body = render_delegate_teaser_body(
+            &preview,
+            SessionStatus::Interrupted,
+            150,
+            "worker_1a2b3c4d",
+            Some(&ended(
+                SessionStatus::Interrupted,
+                Some("the daemon restarted"),
+            )),
+        );
+        assert!(body.contains("read_subagent_result(subagent=\"worker_1a2b3c4d\", offset=21)"));
+        assert!(
+            body.lines()
+                .last()
+                .unwrap()
+                .contains("; interrupted; 150 lines;")
+        );
+    }
+
+    #[test]
+    fn a_report_names_its_status_and_carries_the_ending() {
+        use cookie_agent_protocol::SessionStatus;
+
+        for (status, word, why) in [
+            (
+                SessionStatus::Failed,
+                "failed",
+                "model error (rate limited): provider returned 429 after 3 retries",
+            ),
+            (SessionStatus::Cancelled, "stopped", "stopped by the user"),
+            (
+                SessionStatus::Interrupted,
+                "interrupted",
+                "the daemon restarted during the run",
+            ),
+        ] {
+            let ending = ended(status, Some(why));
+            let said = "I've fixed the two parser tests; now running the full engine suite…";
+            let teaser = DelegateTeaser {
+                session_id: cookie_agent_protocol::SessionId::new_v7(),
+                short_id: "worker_1a2b3c4d".into(),
+                status,
+                preview: said.into(),
+                total_lines: 1,
+                ending: Some(ending.clone()),
+            };
+            let report = render_background_completion(&teaser);
+            assert!(report.starts_with(&format!(
+                "<subagent_report session_id=\"worker_1a2b3c4d\" status=\"{word}\">\n{}",
+                ending.sentence()
+            )));
+            assert!(report.contains(why));
+            assert!(report.contains(said));
+        }
     }
 
     #[test]
@@ -4427,6 +4592,7 @@ second line
                 cookie_agent_protocol::SessionStatus::Completed,
                 2,
                 "explore_1a2b3c4d",
+                None,
             ),
             @r###"
 first line
@@ -4444,6 +4610,7 @@ second line
             cookie_agent_protocol::SessionStatus::Completed,
             2,
             "explore_1a2b3c4d",
+            None,
         );
         assert!(body.starts_with("- item\n\tindented [31m red \n\n[subagent session"));
         let empty = render_delegate_teaser_body(
@@ -4451,6 +4618,7 @@ second line
             cookie_agent_protocol::SessionStatus::Completed,
             0,
             "explore_1a2b3c4d",
+            None,
         );
         assert!(empty.starts_with("(no output)\n\n[subagent session"));
     }
@@ -4492,6 +4660,7 @@ second line
             cookie_agent_protocol::SessionStatus::Completed,
             150,
             "explore_1a2b3c4d",
+            None,
         );
         assert!(body.ends_with("\n\n[subagent session explore_1a2b3c4d; completed; 150 lines]"));
 
@@ -4504,6 +4673,7 @@ second line
                 cookie_agent_protocol::SessionStatus::Completed,
                 report.lines().count() as u64,
                 "h",
+                None,
             );
             assert!(body.ends_with("full output shown]"), "{body:?}");
         }
@@ -4546,6 +4716,7 @@ second line
         let page = paginated_subagent_result(
             (child, Some("explore_1a2b3c4d")),
             "completed",
+            None,
             "one\ntwo\nthree",
             window(2, 1),
         )
@@ -4561,6 +4732,7 @@ second line
         let last = paginated_subagent_result(
             (child, Some("explore_1a2b3c4d")),
             "completed",
+            None,
             "one\ntwo\nthree",
             window(3, 5),
         )
@@ -4573,6 +4745,7 @@ second line
             paginated_subagent_result(
                 (child, Some("explore_1a2b3c4d")),
                 "completed",
+                None,
                 "one\ntwo\nthree",
                 window(4, 5),
             )
@@ -4592,6 +4765,7 @@ second line
         let running = paginated_subagent_result(
             (child, Some("explore_1a2b3c4d")),
             "running",
+            None,
             "",
             window(1, 20),
         )
@@ -4602,6 +4776,20 @@ second line
         );
         assert_eq!(running.metadata["total_lines"], 0);
         assert_eq!(running.display, [session("running")]);
+
+        // Why a run ended stands outside the paged text.
+        let failed = paginated_subagent_result(
+            (child, Some("explore_1a2b3c4d")),
+            "failed",
+            Some("model error (rate limited): 429"),
+            "one\ntwo",
+            window(2, 5),
+        )
+        .unwrap();
+        let (head, content) = failed.output.split_once("<content>\n").unwrap();
+        assert!(head.contains("<reason>model error (rate limited): 429</reason>"));
+        assert!(content.starts_with("2: two\n</content>"));
+        assert_eq!(failed.metadata["total_lines"], 2);
     }
 
     #[test]

@@ -1955,7 +1955,12 @@ impl Engine {
             ));
         }
         let body = crate::runtime::delegation::render_background_completion(&teaser);
-        let description = producer_description("Delegation completed: ", &teaser.preview);
+        // A run that did not complete is described by how it ended, not by
+        // its last message.
+        let description = match &teaser.ending {
+            Some(ending) => producer_description("Delegation ended: ", &ending.sentence()),
+            None => producer_description("Delegation completed: ", &teaser.preview),
+        };
         let parent = self.inner.store.get(session)?;
         // Its reservation is a record of its run, which is nearly always the
         // log's latest: read from there rather than over the whole log.

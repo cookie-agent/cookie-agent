@@ -287,7 +287,13 @@ background results. The report is a `<subagent_report session_id="…"
 status="…">` message steered into the parent, carrying a preview of the turn's
 final assistant message (see
 [`[subagent_output]`](../engine/models.md#subagent_output)), the status, and the total
-line count; it wakes an idle parent. The one exception is the first turn of a
+line count; it wakes an idle parent. A turn that failed, was stopped, or was
+interrupted reports that first, with why when the log recorded it: the
+error and the model error's kind (rate limited, context too long, …), who
+stopped it, or a daemon restart. Its last assistant message follows,
+previewed the same way but labelled as its last message, since it is no
+result, and the report ends by noting that `send_message` to the subagent
+starts a new turn. The one exception is the first turn of a
 foreground call, whose report is the tool result instead. Each turn reports
 exactly once, across retries and restarts; a grandchild reports to its own
 parent only. A turn that ends on a [silent reply](../specs/silent-replies.md)
@@ -299,7 +305,10 @@ Use `read_subagent_result` with the child's handle or UUID (or those of any
 other session of the tree) and a 1-based
 `offset` and a `limit` to read the last assistant message of the child's most
 recent turn in pages, numbered from 1 as `read` numbers a file's lines, with
-its 4 KiB line cut and continuation marker; a running child (including one just woken by `send_message`)
+its 4 KiB line cut and continuation marker. When that turn did not
+complete, a `<reason>` element before the paged text says why, and the
+text is that turn's last message, never an earlier turn's answer; an
+archived subagent's result gives no reason. A running child (including one just woken by `send_message`)
 reports as running and returns no text. It never waits. If a background child
 is still running, tell the user that you are waiting and end the turn; its
 report will wake this parent session.

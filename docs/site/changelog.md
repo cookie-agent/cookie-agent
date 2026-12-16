@@ -392,6 +392,12 @@ If you ran a 0.4.0 nightly:
 - An agent that takes over a session after a switch reads the earlier work
   as a session summary, the same text for cookie's agents and ACP agents,
   instead of being told the context ran out.
+- A subagent run that failed, was stopped, or was interrupted tells its
+  parent why (the error and its kind, who stopped it, a daemon restart) and
+  quotes its last message, marked as not its result;
+  `read_subagent_result` gives the reason in a `<reason>` element and
+  always returns the latest turn's text, never an earlier turn's answer
+  ([Agents](extend/agents.md#subagent-tools)).
 
 ### Removed
 

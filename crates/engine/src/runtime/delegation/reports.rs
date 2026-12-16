@@ -375,6 +375,7 @@ pub(in crate::runtime) fn render_subagent_report(teaser: &super::DelegateTeaser)
             teaser.status,
             teaser.total_lines,
             &teaser.short_id,
+            teaser.ending.as_ref(),
         )
     )
 }

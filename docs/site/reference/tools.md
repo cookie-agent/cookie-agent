@@ -759,6 +759,12 @@ spec](../specs/background-tools.md) describes:
   parent as a `<subagent_report session_id="…" status="…">` producer message
   owned by `subagent { session_id }`, keyed by the turn's run ID so it
   reports once. A foreground call's first turn is its tool result instead.
+  A turn that failed, was stopped, or was interrupted says so first, with
+  why when the log recorded it (the error and the model error's kind, who
+  stopped it, a daemon restart), then gives its last message, labelled as
+  no result, and notes that `send_message` starts a new turn;
+  `read_subagent_result` puts the same reason in a `<reason>` element
+  before the paged text.
   The subagent's running turn lists among the parent's background calls
   under its handle, and `stop_background(subagent=…)` stops that turn
   (`status="stopped"`, the word a stopped call reports; an idle subagent is
