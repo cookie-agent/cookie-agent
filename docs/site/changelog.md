@@ -13,7 +13,8 @@ next version so far.
 
 - A shell call whose command is too long for its title no longer shows the
   command twice in its header: the title cuts it with `…`, and clients
-  recognize titles that older runtimes cut without one
+  recognize titles that older runtimes cut without one. An open call whose
+  argument block shows the command in full keeps its header to one line
   ([Web client](clients/web.md)).
 - Web settings: "Compact at" shows its number beside a choice of `% full`
   or `tokens left`; the number box no longer shrinks to nothing

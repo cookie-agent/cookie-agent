@@ -413,6 +413,33 @@ impl ToolCallState {
         ResultSummary::of(&self.display)
     }
 
+    /// Whether an expanded call's argument blocks hold everything its
+    /// header shows of its arguments, as a shell call's code block holds
+    /// the command its title quotes: the expanded header then stays one
+    /// line, cut to fit, rather than wrapping what the block shows in full.
+    /// The decision reads the presentation only, never the tool's name.
+    pub fn header_shown_below(&self) -> bool {
+        let blocks = shown_arguments(&self.presentation)
+            .iter()
+            .filter_map(|block| match block {
+                Open::Known(
+                    DisplayBlock::Text { text, .. }
+                    | DisplayBlock::Code { text, .. }
+                    | DisplayBlock::Markdown { text, .. },
+                ) => Some(flatten_header_argument(text)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let texts = header_texts(&self.presentation);
+        !blocks.is_empty()
+            && !texts.is_empty()
+            && texts.iter().all(|text| {
+                let text = flatten_header_argument(text);
+                let shown = text.trim_end_matches('…').trim_end();
+                blocks.iter().any(|block| block.contains(shown))
+            })
+    }
+
     /// The header's text: the title, then the argument it does not name.
     pub fn header_text(&self) -> String {
         let title = flatten_header_argument(self.presentation.title.as_str());
@@ -656,6 +683,47 @@ mod tests {
         // An unclosed backtick quotes nothing.
         let unclosed = presentation("Run `ls", None, vec![code("ls")]);
         assert_eq!(shown_arguments(&unclosed).len(), 1);
+    }
+
+    #[test]
+    fn an_open_header_stays_one_line_when_a_block_below_shows_it_whole() {
+        let command = "cd repo\npython - <<'PY'\nimport json, time\nprint(json.dumps({}))\nPY";
+        let line = flatten_header_argument(command);
+        // A title cut with a mark, over the whole command in a code block.
+        let cut = call(presentation(
+            &format!("Run `{}…`", &line[..20]),
+            Some(&line),
+            vec![DisplayBlock::code(command, Some("sh".into()))],
+        ));
+        assert!(cut.header_shown_below());
+        // A multi-line command the title quotes whole: the block shows it too.
+        let whole = call(presentation(
+            &format!("Run `{line}`"),
+            Some(&line),
+            vec![DisplayBlock::code(command, Some("sh".into()))],
+        ));
+        assert!(whole.header_shown_below());
+        // A one-line command: its block repeats the header, so it is left
+        // out, and the header is all there is.
+        let short = call(presentation(
+            "Run `ls -la`",
+            Some("ls -la"),
+            vec![DisplayBlock::code("ls -la", Some("sh".into()))],
+        ));
+        assert!(!short.header_shown_below());
+        // A path the blocks below do not show.
+        let read = call(presentation(
+            "Read",
+            Some("/work/a/very/long/path/main.rs"),
+            vec![DisplayBlock::KeyValue {
+                entries: vec![KeyValueEntry {
+                    key: "offset".into(),
+                    value: "10".into(),
+                }],
+                omitted_entries: None,
+            }],
+        ));
+        assert!(!read.header_shown_below());
     }
 
     #[test]

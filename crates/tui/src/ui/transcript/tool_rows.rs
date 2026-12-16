@@ -837,8 +837,9 @@ pub(super) struct ExpandedHeader<'a> {
 }
 
 /// An expanded tool's title block: the header row, or, when the collapsed
-/// header had to shorten its title or argument, the whole of them on rows
-/// hanging under where the title starts. Every row is part of the clickable
+/// header had to shorten its title or argument and no argument block below
+/// shows them in full, the whole of them on rows hanging under where the
+/// title starts. Every row is part of the clickable
 /// header.
 fn expanded_title_lines(
     tool: &crate::state::ToolCallState,
@@ -851,7 +852,8 @@ fn expanded_title_lines(
         Some(argument) => format!("{name} {argument}"),
         None => name.clone(),
     };
-    if header.title == full {
+    // A header the argument blocks below show in full stays one row.
+    if header.title == full || tool.header_shown_below() {
         let indent =
             UnicodeWidthStr::width(chrome.as_str()) + UnicodeWidthStr::width(name.as_str()) + 1;
         let mut spans = vec![Span::raw(header.row), Span::raw(header.gap.to_owned())];

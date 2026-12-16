@@ -3410,6 +3410,8 @@ struct ToolHeader<'a> {
     status: &'a str,
     approval: &'a str,
     background: &'a str,
+    /// Whether the call is open, for a one-line header over an open call.
+    expanded: bool,
 }
 
 /// What a tool row's header links to.
@@ -3529,6 +3531,7 @@ impl ToolHeader<'_> {
             status,
             approval,
             background,
+            expanded,
             ..
         } = self;
         let id = escape(self.id);
@@ -3545,7 +3548,7 @@ impl ToolHeader<'_> {
             .unwrap_or_default();
         let toggle = match self.link {
             None | Some((_, _, HeaderLink::File { .. })) => format!(
-                "<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-[0.8125rem] hover:bg-hover active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span>{progress}<span class=\"flex-1\"></span>{machine}{status}</button>",
+                "<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"{expanded}\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left font-mono text-[0.8125rem] hover:bg-hover active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span>{progress}<span class=\"flex-1\"></span>{machine}{status}</button>",
                 self.header_html(),
             ),
             Some((at, shown, ref link)) => {
@@ -3563,7 +3566,7 @@ impl ToolHeader<'_> {
                     "ml-2 min-h-11 min-w-0 shrink truncate rounded-md px-1 text-left font-mono text-sm underline decoration-dotted underline-offset-2 hover:bg-press active:bg-surface-2",
                 );
                 format!(
-                    "<div class=\"flex min-w-0 flex-1 items-center rounded-lg hover:bg-hover\" data-header-row><button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" class=\"flex min-h-11 min-w-0 shrink items-center gap-2 rounded-l-lg py-1 pl-2 text-left font-mono text-sm active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span></button>{button}<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"false\" tabindex=\"-1\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-r-lg py-1 pr-2 pl-2 text-left font-mono text-sm active:bg-press\">{suffix}{progress}<span class=\"flex-1\"></span>{machine}{status}</button></div>",
+                    "<div class=\"flex min-w-0 flex-1 items-center rounded-lg hover:bg-hover\" data-header-row><button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"{expanded}\" class=\"flex min-h-11 min-w-0 shrink items-center gap-2 rounded-l-lg py-1 pl-2 text-left font-mono text-sm active:bg-press\">{chevron}{icon}<span class=\"min-w-0 shrink truncate\" data-header>{}</span></button>{button}<button type=\"button\" data-action=\"toggle-tool\" data-call=\"{id}\" aria-expanded=\"{expanded}\" tabindex=\"-1\" class=\"flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-r-lg py-1 pr-2 pl-2 text-left font-mono text-sm active:bg-press\">{suffix}{progress}<span class=\"flex-1\"></span>{machine}{status}</button></div>",
                     escape(self.header[..at].trim_end()),
                 )
             }
@@ -3793,8 +3796,11 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
         status: &status,
         approval: &approval,
         background: &background,
+        expanded,
     };
-    let header_row = if expanded {
+    // An open call whose arguments below show the command in full keeps
+    // its header to one line.
+    let header_row = if expanded && !tool.header_shown_below() {
         parts.open()
     } else {
         parts.folded()
