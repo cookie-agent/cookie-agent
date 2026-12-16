@@ -130,7 +130,7 @@ pub fn render_event(message: &EventMessage<'_>) -> String {
         "<webhook_event webhook=\"{}\"",
         escape_xml_attribute(webhook_id)
     );
-    push_attribute(&mut out, "name", name);
+    push_attribute(&mut out, "title", name);
     push_attribute(&mut out, "event", Some(event_id));
     let received = received_at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string();
     push_attribute(&mut out, "received_at", Some(&received));
@@ -334,7 +334,7 @@ mod tests {
         let (_, text) = render(&github_request("{\"action\":\"opened\"}"), &[], 1024, None);
         assert!(
             text.starts_with(
-                "<webhook_event webhook=\"wh_w7k2m9qa\" name=\"GitHub &quot;issues&quot;\" event=\"e3j8x0pq\" \
+                "<webhook_event webhook=\"wh_w7k2m9qa\" title=\"GitHub &quot;issues&quot;\" event=\"e3j8x0pq\" \
                  received_at=\"2025-11-12T18:04:11+01:00\" delivery=\"7c1e\" thread=\"1234\">\n\
                  <instructions>\nAct on it.\n</instructions>\n"
             ),

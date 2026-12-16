@@ -179,7 +179,7 @@ async fn an_event_reaches_its_session_marked_as_a_webhook_event() {
 
     let requests = captured.await.expect("model requests");
     let marked = format!(
-        "<webhook_event webhook=\\\"{}\\\" name=\\\"CI\\\"",
+        "<webhook_event webhook=\\\"{}\\\" title=\\\"CI\\\"",
         webhook.id
     );
     assert!(requests[0].contains(&marked), "{}", requests[0]);

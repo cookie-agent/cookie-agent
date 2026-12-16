@@ -2068,7 +2068,7 @@ async fn a_cron_fire_reaches_an_acp_session_as_its_prompt() {
         .unwrap_or(run);
     let outcome = finished(engine, session, run).await;
     let echoed = final_text(&outcome);
-    assert!(echoed.contains("<scheduled_job id="), "{echoed}");
+    assert!(echoed.contains("<scheduled_job cron="), "{echoed}");
     assert!(echoed.contains("echo"), "{echoed}");
 }
 

@@ -261,7 +261,7 @@ forms:
   `<machines_changed>`, and the repeated-call warning after a tool result.
 - **What other agents and jobs send** keeps its own element:
   `<subagent_report session_id=…>`, `<background_result job=…>`,
-  `<agent_message from=…>`, and `<scheduled_job id=…>`.
+  `<agent_message from=…>`, and `<scheduled_job cron=…>`.
 - **Markers that stand in for content** in the history stay in brackets:
   `[file report.zip attached to this user message · application/octet-stream · 3.2 MB · artifact 5f2c81d0 · …]`,
   `[tool output elided; …]`,

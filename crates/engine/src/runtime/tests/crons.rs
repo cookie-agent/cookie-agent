@@ -125,7 +125,7 @@ async fn an_in_session_fire_starts_a_run_marked_as_a_scheduled_job() {
 
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "<scheduled_job id=",
+            "<scheduled_job cron=",
             scripted_text_body("checked"),
         ))
         .unwrap();
@@ -151,7 +151,7 @@ async fn an_in_session_fire_starts_a_run_marked_as_a_scheduled_job() {
 
     let requests = captured.await.expect("model requests");
     let marked = format!(
-        "<scheduled_job id=\\\"{}\\\" name=\\\"Nightly check\\\" fired_at=",
+        "<scheduled_job cron=\\\"{}\\\" title=\\\"Nightly check\\\" fired_at=",
         job.id
     );
     assert!(requests[0].contains(&marked), "{}", requests[0]);
@@ -884,7 +884,7 @@ async fn a_new_session_fire_creates_a_run_session_that_records_its_job() {
     );
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "<scheduled_job id=",
+            "<scheduled_job cron=",
             scripted_text_body("summarized"),
         ))
         .unwrap();
@@ -1535,7 +1535,7 @@ async fn cron_run_runs_a_new_session_job_as_a_subagent_of_the_caller() {
             ),
         ),
         MatchedScriptedResponse::last_message_contains(
-            "<scheduled_job id=",
+            "<scheduled_job cron=",
             scripted_text_body("child summary"),
         ),
         MatchedScriptedResponse::last_message_contains(

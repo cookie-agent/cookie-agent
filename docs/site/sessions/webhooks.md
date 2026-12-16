@@ -137,7 +137,7 @@ never replaces it.
 ### What the agent sees
 
 ```text
-<webhook_event webhook="wh_w7k2m9qa" name="GitHub issues" event="e3j8x0pq" received_at="2026-11-12T18:04:11+01:00" delivery="7c1e…" thread="1234">
+<webhook_event webhook="wh_w7k2m9qa" title="GitHub issues" event="e3j8x0pq" received_at="2026-11-12T18:04:11+01:00" delivery="7c1e…" thread="1234">
 <instructions>
 A new event on the issue: act on it if it needs anything.
 </instructions>

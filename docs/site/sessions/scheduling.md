@@ -91,7 +91,7 @@ for nothing, and a job never keeps a session in memory.
 The model sees a fire marked as a scheduled job, never as you:
 
 ```text
-<scheduled_job id="cron_k3v9q2xa" name="Nightly dependency check" fired_at="2026-10-23T03:00:00+02:00">
+<scheduled_job cron="cron_k3v9q2xa" title="Nightly dependency check" fired_at="2026-10-23T03:00:00+02:00">
 Check for outdated dependencies and open a summary.
 </scheduled_job>
 ```

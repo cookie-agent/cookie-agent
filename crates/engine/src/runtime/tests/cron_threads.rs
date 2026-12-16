@@ -92,7 +92,7 @@ async fn fire_at(engine: &Engine, id: &CronJobId, scheduled: Timestamp, fires: u
 fn answer_fire(responses: &tokio::sync::mpsc::UnboundedSender<MatchedScriptedResponse>) {
     responses
         .send(MatchedScriptedResponse::last_message_contains(
-            "<scheduled_job id=",
+            "<scheduled_job cron=",
             scripted_text_body("logged"),
         ))
         .unwrap();

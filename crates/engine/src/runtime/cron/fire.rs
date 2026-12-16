@@ -91,13 +91,13 @@ fn local_time(fired_at: Timestamp) -> String {
 /// The prompt as the model sees it: marked as a scheduled job, never as
 /// the user (section 4.2).
 pub(crate) fn render_scheduled_job(job: &StoredJob, fired_at: Timestamp) -> String {
-    let name = job
+    let title = job
         .name
         .as_ref()
-        .map(|name| format!(" name=\"{}\"", escape_attribute(name)))
+        .map(|name| format!(" title=\"{}\"", escape_attribute(name)))
         .unwrap_or_default();
     format!(
-        "<scheduled_job id=\"{}\"{name} fired_at=\"{}\">\n{}\n</scheduled_job>",
+        "<scheduled_job cron=\"{}\"{title} fired_at=\"{}\">\n{}\n</scheduled_job>",
         job.id,
         local_time(fired_at),
         job.prompt
