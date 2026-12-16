@@ -373,7 +373,7 @@ fn routed_runtimes_prompt(
     match (reach.lists, reach.attaches) {
         (true, true) => block.push_str(
             " To see every machine and runtime you could attach, call `list_runtimes`; attach \
-             one with attach_machine.",
+             one with `attach_machine`.",
         ),
         (true, false) => {
             block.push_str(" To see every machine and runtime there is, call `list_runtimes`.")

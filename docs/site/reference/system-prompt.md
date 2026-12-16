@@ -119,7 +119,7 @@ is told which machines it is attached to, what each offers, and which is
 each tool's default:
 
 ```text
-This session is attached to the following machines. Tools that take a `machine` argument run on the machine you name in it; when you leave it out, they run on the tool's default machine, which each tool's definition names and which is marked default below. Relative paths resolve against the machine's directory, and a path on one machine means nothing on another. To see every machine and runtime you could attach, call list_runtimes; attach one with attach_machine.
+This session is attached to the following machines. Tools that take a `machine` argument run on the machine you name in it; when you leave it out, they run on the tool's default machine, which each tool's definition names and which is marked default below. Relative paths resolve against the machine's directory, and a path on one machine means nothing on another. To see every machine and runtime you could attach, call `list_runtimes`; attach one with `attach_machine`.
 <machines project="web">
 <machine name="laptop" platform="linux" home="/home/me" directory="/home/me/web" default="true">
 coding: read, write, edit, bash
