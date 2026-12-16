@@ -3815,6 +3815,10 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                     workspace.copy_assistant_text(item, text);
                 }
             }
+            // As Esc twice does: the run a compaction waits in, or the
+            // compaction alone.
+            "compaction-cancel" => workspace.cancel(),
+            "compaction-retry" => workspace.compact(String::new()),
             "compaction-revert" => {
                 if let Some(seq) = target
                     .get_attribute("data-seq")

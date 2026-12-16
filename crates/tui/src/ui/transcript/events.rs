@@ -396,56 +396,238 @@ pub(super) fn event_row_layout(
     }
 }
 
+/// The buttons that end a compaction divider's first row: a click on
+/// `[revert]` asks to revert the session to before the compaction, on
+/// `[cancel]` cancels the compaction in progress, and on `[retry]`
+/// compacts again after a failed one.
+pub(in crate::ui) const COMPACTION_REVERT_BUTTON: &str = "[revert]";
+pub(in crate::ui) const COMPACTION_CANCEL_BUTTON: &str = "[cancel]";
+pub(in crate::ui) const COMPACTION_RETRY_BUTTON: &str = "[retry]";
+
+/// The glyph of a finished compaction's divider, which terminal fonts
+/// carry.
+const COMPACTED_GLYPH: &str = "⊟";
+
+/// The most rows an opened summary's card shows.
+const MAX_SUMMARY_CARD_LINES: usize = 256;
+
+/// A compaction divider's first row (`docs/site/specs/compaction-divider.md`):
+/// `── ⧉ context compacted · 182k → 14k tokens ───── [revert]`, filling the
+/// row. A long label and meta are cut, the meta first, before the button
+/// moves.
+fn divider_row(
+    icon: Span<'static>,
+    label: &str,
+    label_style: Style,
+    meta: &str,
+    action: Option<&str>,
+    context: &TranscriptRenderContext<'_>,
+) -> Line<'static> {
+    use unicode_width::UnicodeWidthStr;
+    // The row stands behind the diagnostic gutter (`· `).
+    let inner = usize::from(context.width).saturating_sub(2);
+    let action_width = action.map_or(0, |action| action.width() + 1);
+    let fixed = 3 + icon.content.width() + 1 + 1 + 2 + action_width;
+    let room = inner.saturating_sub(fixed);
+    let label = crate::ui::app::truncate_with_ellipsis(label, room);
+    let meta = if meta.is_empty() {
+        String::new()
+    } else {
+        crate::ui::app::truncate_with_ellipsis(&format!(" · {meta}"), room - label.width())
+    };
+    let fill = inner
+        .saturating_sub(3 + icon.content.width() + 1 + label.width() + meta.width() + 1)
+        .saturating_sub(action_width)
+        .max(2);
+    let rule = context.theme.muted();
+    let mut spans = vec![
+        Span::styled("── ", rule),
+        icon,
+        Span::raw(" "),
+        Span::styled(label, label_style),
+        Span::styled(meta, context.theme.muted()),
+        Span::styled(format!(" {}", "─".repeat(fill)), rule),
+    ];
+    if let Some(action) = action {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(action.to_owned(), context.theme.link()));
+    }
+    Line::from(spans)
+}
+
+/// A compaction divider: `header` (its rule and the row below it) toggles
+/// `block_id`, and `card`, the rows it opens, follows behind their own
+/// gutter.
+fn divider_block(
+    block_id: BlockId,
+    header: Vec<Line<'static>>,
+    card: Vec<Line<'static>>,
+    context: &TranscriptRenderContext<'_>,
+) -> ItemLayout {
+    let mut lines = role_block(Role::Internal, header, context.width, context.theme);
+    let header_lines = lines.len();
+    lines.extend(card);
+    ItemLayout {
+        regions: vec![BlockRegion {
+            id: block_id,
+            start_line: 0,
+            end_line: lines.len(),
+            header_lines: Some(header_lines),
+            header_gutter: None,
+        }],
+        lines,
+        user_seq: None,
+    }
+}
+
+/// An opened summary's card: `note` above it, then the summary as
+/// formatted text, up to [`MAX_SUMMARY_CARD_LINES`] rows.
+fn summary_card(
+    note: Option<&str>,
+    summary: &str,
+    context: &TranscriptRenderContext<'_>,
+) -> Vec<Line<'static>> {
+    let mut card = Vec::new();
+    if let Some(note) = note {
+        card.extend(repeated_prefixed_wrapped_line(
+            vec![Span::styled("│ ", context.theme.gutter())],
+            Line::styled(note.to_owned(), context.theme.muted()),
+            context.width,
+        ));
+    }
+    let document = crate::markdown::MarkdownDocument::new(summary.to_owned()).finished();
+    let (lines, _, _) = super::assistant::text_part_lines(
+        &document,
+        &[],
+        context.width,
+        context.theme,
+        context.highlighter,
+        false,
+    );
+    let lines = lines.to_vec();
+    let more = lines.len().saturating_sub(MAX_SUMMARY_CARD_LINES);
+    card.extend(lines.into_iter().take(MAX_SUMMARY_CARD_LINES));
+    if more > 0 {
+        card.push(Line::styled(
+            format!("│ … {more} more lines"),
+            context.theme.muted(),
+        ));
+    }
+    card
+}
+
+/// The link under a divider that opens its summary.
+fn summary_link(label: &str, expanded: bool, theme: &Theme) -> Span<'static> {
+    let chevron = if expanded { '▾' } else { '▸' };
+    Span::styled(format!("{chevron} {label}"), theme.link())
+}
+
+/// The row below a divider: its parts, joined by ` · `, indented under it.
+fn divider_sub(parts: Vec<Span<'static>>, theme: &Theme) -> Line<'static> {
+    let mut spans = vec![Span::raw("   ")];
+    for (index, part) in parts.into_iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::styled(" · ", theme.muted()));
+        }
+        spans.push(part);
+    }
+    Line::from(spans)
+}
+
+/// The rows below a divider: `parts`, then `link`, which goes on a row of
+/// its own when it would not fit whole beside them.
+fn divider_subs(
+    mut parts: Vec<Span<'static>>,
+    link: Option<Span<'static>>,
+    context: &TranscriptRenderContext<'_>,
+) -> Vec<Line<'static>> {
+    use unicode_width::UnicodeWidthStr;
+    let Some(link) = link else {
+        return if parts.is_empty() {
+            Vec::new()
+        } else {
+            vec![divider_sub(parts, context.theme)]
+        };
+    };
+    let used = 3 + parts
+        .iter()
+        .map(|part| part.content.width() + 3)
+        .sum::<usize>();
+    if parts.is_empty()
+        || used + link.content.width() <= usize::from(context.width).saturating_sub(2)
+    {
+        parts.push(link);
+        return vec![divider_sub(parts, context.theme)];
+    }
+    vec![
+        divider_sub(parts, context.theme),
+        divider_sub(vec![link], context.theme),
+    ]
+}
+
 /// A compaction in progress, `elapsed` since it started: a spinning
-/// header with its time and what waits behind it, where the finished
-/// compaction's row will stand, and, when expanded, the tail of the summary
-/// streamed so far or the native call being made.
+/// divider with the context's size, its time, what waits behind it, and a
+/// `[cancel]`, where the finished compaction's will stand, then its jobs,
+/// and, when opened, the tail of the summary streamed so far.
 pub(super) fn compacting_layout(
     seq: u64,
     source: &crate::state::CompactingSource,
+    jobs: &[cookie_agent_client_state::rows::CompactionJob],
+    tokens: Option<u64>,
     elapsed: std::time::Duration,
     context: &TranscriptRenderContext<'_>,
 ) -> ItemLayout {
+    use cookie_agent_client_state::rows::{self, CompactionJob};
     let block_id = BlockId::Compacting(seq);
     let is_expanded = context
         .expanded
         .is_some_and(|blocks| blocks.contains(&block_id));
-    let chevron = if is_expanded { '▾' } else { '▸' };
     let spinner = ['◐', '◓', '◑', '◒'][usize::from(context.clock_bucket % 4)];
-    let header =
-        cookie_agent_client_state::rows::compacting_header(elapsed, context.compaction_waits);
-    let mut body = vec![Line::from(vec![
-        Span::styled(format!("🧹 {chevron} "), context.theme.internal()),
-        Span::styled(format!("{spinner} "), context.theme.accent()),
-        Span::styled(header, context.theme.internal()),
-    ])];
-    let text = match source {
-        crate::state::CompactingSource::Summary { text, .. } => text,
-        crate::state::CompactingSource::Agent { .. } => {
-            if is_expanded {
-                body.push(Line::styled(
-                    "the agent is compacting its conversation",
-                    context.theme.muted(),
-                ));
+    let meta = rows::compacting_meta(tokens, elapsed, context.compaction_waits);
+    let mut header = vec![divider_row(
+        Span::styled(spinner.to_string(), context.theme.accent()),
+        &rows::COMPACTING_LABEL.to_lowercase(),
+        context.theme.internal(),
+        &meta,
+        Some(COMPACTION_CANCEL_BUTTON),
+        context,
+    )];
+    let mut parts = Vec::new();
+    for job in jobs {
+        let text = rows::compaction_job_text(job, context.model_names).to_lowercase();
+        let (done, opens) = match job {
+            CompactionJob::NativeWindow { done, .. } => (*done, false),
+            CompactionJob::BackupSummary { done } | CompactionJob::Summary { done } => {
+                (*done, true)
             }
-            return collapsible_event_block(block_id, body, context.width, context.theme);
-        }
-        crate::state::CompactingSource::Native { model } => {
-            if is_expanded {
-                body.extend(bounded_safe_display_text(
-                    &format!("calling native compaction endpoint ({model})"),
-                    context.theme.muted(),
-                    MAX_EXPANDED_BODY_LINES,
-                    MAX_EXPANDED_BODY_BYTES,
-                ));
-            }
-            return collapsible_event_block(block_id, body, context.width, context.theme);
-        }
-    };
-    if is_expanded {
+        };
+        let chevron = if !opens {
+            ""
+        } else if is_expanded {
+            "▾ "
+        } else {
+            "▸ "
+        };
+        parts.push(if done {
+            Span::styled(format!("{chevron}{text} ✓"), context.theme.internal())
+        } else {
+            Span::styled(format!("{chevron}{text} …"), context.theme.muted())
+        });
+    }
+    if let crate::state::CompactingSource::Agent { .. } = source {
+        parts.push(Span::styled(
+            "the agent is compacting its conversation",
+            context.theme.muted(),
+        ));
+    }
+    if !parts.is_empty() {
+        header.push(divider_sub(parts, context.theme));
+    }
+    let mut card = Vec::new();
+    if is_expanded && let crate::state::CompactingSource::Summary { text, .. } = source {
         if text.is_empty() {
-            body.push(Line::styled(
-                "waiting for the summary",
+            card.push(Line::styled(
+                "│ waiting for the summary",
                 context.theme.muted(),
             ));
         } else {
@@ -461,85 +643,143 @@ pub(super) fn compacting_layout(
                 start -= 1;
             }
             if start > 0 {
-                body.push(Line::styled(
-                    format!("… {start} earlier lines"),
+                card.push(Line::styled(
+                    format!("│ … {start} earlier lines"),
                     context.theme.muted(),
                 ));
             }
-            body.extend(bounded_safe_display_lines(
-                lines[start..].iter().copied(),
-                context.theme.internal(),
-                MAX_EXPANDED_BODY_LINES,
-                MAX_EXPANDED_BODY_BYTES,
-            ));
+            card.extend(summary_card(None, &lines[start..].join("\n"), context));
         }
     }
-    collapsible_event_block(block_id, body, context.width, context.theme)
+    divider_block(block_id, header, card, context)
 }
 
-/// The button that ends a compaction's header row: a click asks to revert
-/// the session to before the compaction.
-pub(in crate::ui) const COMPACTION_REVERT_BUTTON: &str = "[revert]";
-
+/// A committed checkpoint's divider: how much it shrank the context and a
+/// `[revert]`, then what the session's current model continues from and
+/// the link that opens the summary.
 pub(super) fn compaction_layout(
     seq: u64,
     commit: &cookie_agent_protocol::ContextCheckpointCommit,
+    failed_native: Option<&cookie_agent_protocol::ProviderId>,
+    current: Option<&cookie_agent_protocol::ModelSelection>,
     context: &TranscriptRenderContext<'_>,
 ) -> ItemLayout {
+    use cookie_agent_client_state::rows::{self, CompactionContinuation, SummaryLink};
     let block_id = BlockId::Compaction(seq);
     let is_expanded = context
         .expanded
         .is_some_and(|blocks| blocks.contains(&block_id));
-    let chevron = if is_expanded { '▾' } else { '▸' };
-    let header =
-        cookie_agent_client_state::rows::compaction_header(commit, &jiff::tz::TimeZone::system());
-    // The header row ends with the button that reverts to before the
-    // compaction.
-    let mut body = vec![Line::from(vec![
-        Span::styled(format!("🧹 {chevron} {header} "), context.theme.internal()),
-        Span::styled(COMPACTION_REVERT_BUTTON, context.theme.link()),
-    ])];
-    if is_expanded {
-        match &commit.checkpoint {
-            // The summary as the model reads it, in its frame.
-            cookie_agent_protocol::ContextCheckpoint::InternalSummary { checkpoint, .. } => {
-                body.extend(bounded_safe_display_text(
-                    &cookie_agent_protocol::model_text::SummaryFrame::of_checkpoint(commit)
-                        .frame(checkpoint.summary()),
-                    context.theme.internal(),
-                    MAX_EXPANDED_BODY_LINES,
-                    MAX_EXPANDED_BODY_BYTES,
-                ));
-            }
-            cookie_agent_protocol::ContextCheckpoint::NativeWindow { window } => {
-                let scope = window.scope();
-                let details = [
-                    format!("adapter: {}", window.adapter_id()),
-                    format!("model: {}/{}", scope.provider_id, scope.model_id),
-                    format!("resource: {}", scope.resource_id),
-                    format!("selection fingerprint: {}", window.selection_fingerprint()),
-                ];
-                body.extend(bounded_safe_display_lines(
-                    details.iter().map(String::as_str),
-                    context.theme.internal(),
-                    MAX_EXPANDED_BODY_LINES,
-                    MAX_EXPANDED_BODY_BYTES,
-                ));
+    let divider = rows::compaction_divider(commit, current, failed_native);
+    let (label, meta) = rows::compaction_pill(
+        &divider.label,
+        &commit.budgets,
+        &jiff::tz::TimeZone::system(),
+    );
+    let mut header = vec![divider_row(
+        Span::styled(COMPACTED_GLYPH, context.theme.internal()),
+        &lowercase_first(&label),
+        context.theme.internal(),
+        &meta,
+        Some(COMPACTION_REVERT_BUTTON),
+        context,
+    )];
+    let mut parts = Vec::new();
+    if let Some((chip, note)) =
+        rows::compaction_continuation_text(&divider.continuation, current, context.model_names)
+    {
+        let style = match divider.continuation {
+            CompactionContinuation::SummaryNotWindow { .. } => context.theme.warning(),
+            _ => context.theme.internal(),
+        };
+        parts.push(Span::styled(chip, style));
+        if let Some(note) = note {
+            parts.push(Span::styled(note, context.theme.muted()));
+        }
+    }
+    let summary = match &commit.checkpoint {
+        cookie_agent_protocol::ContextCheckpoint::InternalSummary { checkpoint, .. } => {
+            Some(checkpoint.summary())
+        }
+        cookie_agent_protocol::ContextCheckpoint::NativeWindow { .. } => None,
+    };
+    let mut card = Vec::new();
+    let mut link = None;
+    match (divider.summary, summary) {
+        (SummaryLink::Backup, Some(summary)) => {
+            link = Some(summary_link("backup summary", is_expanded, context.theme));
+            if is_expanded {
+                card = summary_card(
+                    Some(&rows::backup_summary_note(current, context.model_names)),
+                    summary,
+                    context,
+                );
             }
         }
-        body.push(Line::styled(
-            format!(
-                "retained range: {}..{}",
-                commit.boundaries.source_from_seq, commit.boundaries.input_through_seq
-            ),
-            context.theme.muted(),
-        ));
+        (SummaryLink::Summary, Some(summary)) => {
+            link = Some(summary_link("summary", is_expanded, context.theme));
+            if is_expanded {
+                card = summary_card(None, summary, context);
+            }
+        }
+        _ => {}
     }
-    collapsible_event_block(block_id, body, context.width, context.theme)
+    header.extend(divider_subs(parts, link, context));
+    divider_block(block_id, header, card, context)
+}
+
+/// A compaction whose summary failed: nothing was committed. Its divider
+/// says why and that the session goes on at its size, with a `[retry]`
+/// while compacting again is offered; opened, the whole reason.
+pub(super) fn compaction_failed_layout(
+    seq: u64,
+    reason: &str,
+    tokens: Option<u64>,
+    retry: bool,
+    context: &TranscriptRenderContext<'_>,
+) -> ItemLayout {
+    let block_id = BlockId::CompactionFailed(seq);
+    let is_expanded = context
+        .expanded
+        .is_some_and(|blocks| blocks.contains(&block_id));
+    let header = vec![
+        divider_row(
+            Span::styled("!", context.theme.error()),
+            "compaction failed",
+            context.theme.error(),
+            "",
+            retry.then_some(COMPACTION_RETRY_BUTTON),
+            context,
+        ),
+        divider_sub(
+            vec![Span::styled(
+                cookie_agent_client_state::rows::compaction_failed_note(reason, tokens),
+                context.theme.muted(),
+            )],
+            context.theme,
+        ),
+    ];
+    let mut card = Vec::new();
+    if is_expanded && reason.lines().nth(1).is_some() {
+        card.extend(bounded_safe_display_text(
+            reason,
+            context.theme.muted(),
+            MAX_EXPANDED_BODY_LINES,
+            MAX_EXPANDED_BODY_BYTES,
+        ));
+        card = card
+            .into_iter()
+            .map(|line| {
+                let mut spans = vec![Span::styled("│ ", context.theme.gutter())];
+                spans.extend(line.spans);
+                Line::from(spans)
+            })
+            .collect();
+    }
+    divider_block(block_id, header, card, context)
 }
 
 /// A compaction of the ACP agent's own, as the session's own compaction
-/// row shows: its summary when opened.
+/// shows: a divider, and its summary when opened.
 pub(super) fn agent_compaction_layout(
     seq: u64,
     summary: Option<&str>,
@@ -549,26 +789,42 @@ pub(super) fn agent_compaction_layout(
     let is_expanded = context
         .expanded
         .is_some_and(|blocks| blocks.contains(&block_id));
-    let chevron = if is_expanded { '▾' } else { '▸' };
-    let mut body = vec![Line::styled(
-        format!("🧹 {chevron} {AGENT_COMPACTION_HEADER}"),
+    let mut header = vec![divider_row(
+        Span::styled(COMPACTED_GLYPH, context.theme.internal()),
+        &lowercase_first(AGENT_COMPACTION_HEADER),
         context.theme.internal(),
+        "",
+        None,
+        context,
     )];
-    if is_expanded {
-        match summary {
-            Some(summary) => body.extend(bounded_safe_display_text(
-                summary,
-                context.theme.internal(),
-                MAX_EXPANDED_BODY_LINES,
-                MAX_EXPANDED_BODY_BYTES,
-            )),
-            None => body.push(Line::styled(
+    let mut card = Vec::new();
+    match summary {
+        Some(summary) => {
+            header.push(divider_sub(
+                vec![summary_link("summary", is_expanded, context.theme)],
+                context.theme,
+            ));
+            if is_expanded {
+                card = summary_card(None, summary, context);
+            }
+        }
+        None => header.push(divider_sub(
+            vec![Span::styled(
                 "the agent kept no summary",
                 context.theme.muted(),
-            )),
-        }
+            )],
+            context.theme,
+        )),
     }
-    collapsible_event_block(block_id, body, context.width, context.theme)
+    divider_block(block_id, header, card, context)
+}
+
+/// `text` with its first letter lower-cased, as the TUI's rows read.
+fn lowercase_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
 }
 
 /// A message between the ACP agent's sessions, as a producer message row

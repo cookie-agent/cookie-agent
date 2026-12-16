@@ -23,7 +23,7 @@ pub(super) fn item_layout_key(
         } else {
             0
         },
-        model_names: item_model_names_revision(item, model_names),
+        model_names: item_model_names_revision(state, item, model_names),
     }
 }
 
@@ -43,7 +43,7 @@ pub(super) fn item_layout_key_matches(
     key.id == item.id()
         && key.version == item.version()
         && key.fold == fold
-        && key.model_names == item_model_names_revision(item, model_names)
+        && key.model_names == item_model_names_revision(state, item, model_names)
         && key.clock
             == if item_is_live(state, item, transcript) {
                 clock_bucket
@@ -111,14 +111,32 @@ pub(super) fn item_fold_key(
     }
 }
 
-/// Only assistant items render model labels (their headers and "now using"
-/// rows), so only they relayout when display names change; their cached
-/// prose and thinking parts are reused.
-fn item_model_names_revision(item: &TranscriptItem, model_names: &ModelDisplayNames) -> u64 {
-    if matches!(item, TranscriptItem::Assistant { .. }) {
-        model_names.revision()
-    } else {
-        0
+/// What of the names and the session an item's layout reads beyond the
+/// item: assistant items render model labels (their headers and "now
+/// using" rows), so they relayout when display names change, their cached
+/// prose and thinking parts reused; a compaction's divider names models
+/// and providers, and says what the session's current model continues
+/// from; a failed one offers to compact again while that is offered.
+fn item_model_names_revision(
+    state: &SessionState,
+    item: &TranscriptItem,
+    model_names: &ModelDisplayNames,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    match item {
+        TranscriptItem::Assistant { .. } | TranscriptItem::Compacting { .. } => {
+            model_names.revision()
+        }
+        TranscriptItem::Compaction { .. } => {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            model_names.revision().hash(&mut hasher);
+            state.current_model().hash(&mut hasher);
+            hasher.finish()
+        }
+        TranscriptItem::CompactionFailed { id, .. } => {
+            u64::from(state.compaction_retry_offered(*id))
+        }
+        _ => 0,
     }
 }
 
@@ -195,6 +213,7 @@ pub(super) fn for_each_item_block_id(
         TranscriptItem::Compaction { seq, .. } | TranscriptItem::AgentCompaction { seq, .. } => {
             visit(BlockId::Compaction(*seq))
         }
+        TranscriptItem::CompactionFailed { seq, .. } => visit(BlockId::CompactionFailed(*seq)),
         TranscriptItem::AgentSessionMessage { seq, .. } => {
             visit(BlockId::AgentSessionMessage(*seq))
         }
@@ -300,6 +319,7 @@ pub(super) fn item_is_live(
         TranscriptItem::User { .. }
         | TranscriptItem::Event { .. }
         | TranscriptItem::Compaction { .. }
+        | TranscriptItem::CompactionFailed { .. }
         | TranscriptItem::PluginMessage { .. }
         | TranscriptItem::AgentMd { .. }
         | TranscriptItem::SkillLoaded { .. }
@@ -531,14 +551,48 @@ pub(super) fn transcript_item_layout(
             )
         }
         TranscriptItem::Compacting {
-            id, seq, source, ..
+            id,
+            seq,
+            source,
+            native,
+            tokens,
+            ..
         } => compacting_layout(
             *seq,
             source,
+            &cookie_agent_client_state::rows::compacting_jobs(
+                source,
+                native.as_ref(),
+                state.compaction_summary_landed(*id),
+            ),
+            *tokens,
             state.compacting_for(*id, context.now),
             context,
         ),
-        TranscriptItem::Compaction { seq, commit, .. } => compaction_layout(*seq, commit, context),
+        TranscriptItem::Compaction {
+            seq,
+            commit,
+            failed_native,
+            ..
+        } => compaction_layout(
+            *seq,
+            commit,
+            failed_native.as_ref(),
+            state.current_model(),
+            context,
+        ),
+        TranscriptItem::CompactionFailed {
+            id,
+            seq,
+            reason,
+            tokens,
+        } => compaction_failed_layout(
+            *seq,
+            reason,
+            *tokens,
+            state.compaction_retry_offered(*id),
+            context,
+        ),
         TranscriptItem::AgentCompaction { seq, summary, .. } => {
             agent_compaction_layout(*seq, summary.as_deref(), context)
         }

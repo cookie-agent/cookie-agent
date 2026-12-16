@@ -115,6 +115,8 @@ fn kind(target: PointerTarget) -> &'static str {
         PointerTarget::Outgoing(..) => "pending message action",
         PointerTarget::BackgroundButton(_) => "background button",
         PointerTarget::CompactionRevert(_) => "compaction revert",
+        PointerTarget::CompactionCancel(_) => "compaction cancel",
+        PointerTarget::CompactionRetry(_) => "compaction retry",
         PointerTarget::ToolLink(_) => "tool link",
         PointerTarget::DeferredPromptLink => "deferred prompt link",
         PointerTarget::FileOpen(_) => "file open",
@@ -134,6 +136,8 @@ fn is_transcript(target: PointerTarget) -> bool {
         PointerTarget::TranscriptBlock(_)
             | PointerTarget::BackgroundButton(_)
             | PointerTarget::CompactionRevert(_)
+            | PointerTarget::CompactionCancel(_)
+            | PointerTarget::CompactionRetry(_)
             | PointerTarget::ToolLink(_)
             | PointerTarget::DeferredPromptLink
             | PointerTarget::FileOpen(_)
@@ -825,6 +829,10 @@ async fn every_clickable_element_hovers_visibly() {
     assert_eq!(replies.modal, Modal::UserMessage);
     seen.extend(sweep(&mut replies, "reply menu"));
 
+    // A compaction in progress ends its divider in a cancel button, and a
+    // failed one, the session idle, in a retry button.
+    seen.extend(Box::pin(compaction_button_surfaces()).await);
+
     // The surfaces above reach every target there is.
     let missing = [
         "palette row",
@@ -895,6 +903,8 @@ async fn every_clickable_element_hovers_visibly() {
         "pending message action",
         "background button",
         "compaction revert",
+        "compaction cancel",
+        "compaction retry",
         "tool link",
         "deferred prompt link",
         "file open",
@@ -909,6 +919,56 @@ async fn every_clickable_element_hovers_visibly() {
     .filter(|kind| !seen.contains(kind))
     .collect::<Vec<_>>();
     assert!(missing.is_empty(), "never swept: {missing:?}");
+}
+
+/// The sweep's surfaces of a compaction's divider buttons: one in
+/// progress, then failed with the session idle.
+async fn compaction_button_surfaces() -> BTreeSet<&'static str> {
+    let (mut compacting, session) = app_with_finished_replies().await;
+    let run = run_id();
+    let invocation = cookie_agent_protocol::InternalAgentInvocationId::new_v7();
+    let summary = |outcome: Option<cookie_agent_protocol::InternalAgentOutcome>| match outcome {
+        None => cookie_agent_protocol::EventPayload::InternalAgentStarted {
+            invocation_id: invocation,
+            internal_run_id: cookie_agent_protocol::InternalAgentRunId::new_v7(),
+            kind: cookie_agent_protocol::InternalAgentKind::ContextCompaction,
+            backend: cookie_agent_protocol::InternalAgentBackend::Model {
+                resolved_model: resolved_model(None),
+            },
+            call: cookie_agent_protocol::SafeInternalAgentCall {
+                name: cookie_agent_protocol::SafeCode::new("context_compaction").unwrap(),
+                input_summary: cookie_agent_protocol::SafeDisplayText::new("input").unwrap(),
+                input_digest: cookie_agent_protocol::Sha256Digest::of_bytes(b"input"),
+            },
+        },
+        Some(outcome) => cookie_agent_protocol::EventPayload::internal_agent_finished(
+            invocation,
+            cookie_agent_protocol::InternalAgentRunId::new_v7(),
+            cookie_agent_protocol::InternalAgentKind::ContextCompaction,
+            outcome,
+        ),
+    };
+    assert!(
+        compacting
+            .store
+            .apply_event(event(session, 12, run, summary(None)))
+    );
+    let mut seen = sweep(&mut compacting, "compacting");
+    assert!(compacting.store.apply_event(event(
+        session,
+        13,
+        run,
+        summary(Some(cookie_agent_protocol::InternalAgentOutcome::Failed {
+            failure: cookie_agent_protocol::InternalAgentFailure {
+                code: cookie_agent_protocol::SafeCode::new("model_failure").unwrap(),
+                message: cookie_agent_protocol::SafeErrorMessage::new("timed out").unwrap(),
+                retryable: false,
+                model_error: None,
+            },
+        })),
+    )));
+    seen.extend(sweep(&mut compacting, "failed compaction"));
+    seen
 }
 
 /// A configuration status whose plugins and runtimes wait for a restart.

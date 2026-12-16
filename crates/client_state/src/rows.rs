@@ -507,52 +507,229 @@ pub fn agent_background_ended_details(
     format!("the agent's {} call · {ran} · {exit}", ended.tool)
 }
 
-/// The header of a compaction in progress, `elapsed` after it started,
-/// with `waiting` user messages held behind it: `compacting the context…
-/// 12s · 1 message waits`. Its row stands where the finished compaction's
-/// will ([`compaction_header`]).
+/// The `format` of a window that records a compaction the server made
+/// inside a turn (ChatGPT's in-stream compaction), as oven-sdk writes it
+/// (`oven_sdk::replay::RESPONSES_COMPACTION_WINDOW_FORMAT`).
+const IN_STREAM_WINDOW_FORMAT: &str = "oven.openai.responses.in_stream_compaction.v1";
+
+/// One job of a compaction in progress, as its chip shows it
+/// (`docs/site/specs/compaction-divider.md`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CompactionJob {
+    /// The provider-native call, whose window `provider` keeps.
+    NativeWindow {
+        provider: cookie_agent_protocol::ProviderId,
+        done: bool,
+    },
+    /// The summary written beside a native call, for every other model.
+    BackupSummary { done: bool },
+    /// The summary, when it is all the compaction makes.
+    Summary { done: bool },
+}
+
+/// The jobs of a compaction in progress from `source`, with the native
+/// call `native` beside it, whose summary `landed` (it waits for its
+/// checkpoint). An agent's own compaction shows none.
 #[must_use]
-pub fn compacting_header(elapsed: std::time::Duration, waiting: usize) -> String {
-    let elapsed = crate::format::format_elapsed(elapsed);
-    match waiting {
-        0 => format!("compacting the context… {elapsed}"),
-        1 => format!("compacting the context… {elapsed} · 1 message waits"),
-        waiting => format!("compacting the context… {elapsed} · {waiting} messages wait"),
+pub fn compacting_jobs(
+    source: &crate::CompactingSource,
+    native: Option<&crate::NativeCompactionCall>,
+    landed: bool,
+) -> Vec<CompactionJob> {
+    if matches!(source, crate::CompactingSource::Agent { .. }) {
+        return Vec::new();
+    }
+    match native {
+        Some(call) => vec![
+            CompactionJob::NativeWindow {
+                provider: call.model.provider_id.clone(),
+                done: call.finished,
+            },
+            CompactionJob::BackupSummary { done: landed },
+        ],
+        None => vec![CompactionJob::Summary { done: landed }],
     }
 }
 
-/// The header of a compaction checkpoint's row: what it is, how much it
-/// shrank the context, and, for one made before the prompt cache expired,
-/// that, with the scheduled prompt that decided it in `zone`'s time
-/// (`docs/site/specs/cache-aware-idle.md` section 4.4).
-pub fn compaction_header(
-    commit: &cookie_agent_protocol::ContextCheckpointCommit,
-    zone: &jiff::tz::TimeZone,
+/// What a compaction in progress pill says: `Compacting context`.
+pub const COMPACTING_LABEL: &str = "Compacting context";
+
+/// What follows [`COMPACTING_LABEL`] on the pill of a compaction in
+/// progress: the context's size as it started, `elapsed` since, and the
+/// `waiting` user messages held behind it, as `182k tokens · 12s · 1
+/// message waits`.
+#[must_use]
+pub fn compacting_meta(
+    tokens: Option<u64>,
+    elapsed: std::time::Duration,
+    waiting: usize,
 ) -> String {
-    let kind = match &commit.checkpoint {
-        cookie_agent_protocol::ContextCheckpoint::InternalSummary { .. } => "internal summary",
-        cookie_agent_protocol::ContextCheckpoint::NativeWindow { .. } => "native window",
+    let mut parts = Vec::new();
+    if let Some(tokens) = tokens {
+        parts.push(format!("{} tokens", crate::format::compact_count(tokens)));
+    }
+    parts.push(crate::format::format_elapsed(elapsed));
+    match waiting {
+        0 => {}
+        1 => parts.push("1 message waits".to_owned()),
+        waiting => parts.push(format!("{waiting} messages wait")),
+    }
+    parts.join(" · ")
+}
+
+/// The chip text of a job of a compaction in progress, with `names` to
+/// name its provider.
+#[must_use]
+pub fn compaction_job_text(job: &CompactionJob, names: &crate::ModelDisplayNames) -> String {
+    match job {
+        CompactionJob::NativeWindow { provider, .. } => {
+            format!("{} native window", names.provider_label(provider))
+        }
+        CompactionJob::BackupSummary { .. } => "Backup summary".to_owned(),
+        CompactionJob::Summary { .. } => "Writing summary".to_owned(),
+    }
+}
+
+/// What a finished compaction's divider says on its pill.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CompactionLabel {
+    /// A compaction of cookie's own.
+    Compacted,
+    /// The server compacted inside a turn (in-stream compaction).
+    ByServer,
+    /// Made before the prompt cache expired, with the scheduled prompt
+    /// that decided it (`docs/site/specs/cache-aware-idle.md` section 4.4).
+    BeforeCacheExpiry { next_fire: Option<jiff::Timestamp> },
+    /// A summary for the ACP agent `to` after `from`'s turns, which `from`
+    /// wrote when `by_agent`.
+    Handoff {
+        from: cookie_agent_protocol::AgentId,
+        to: cookie_agent_protocol::AgentId,
+        by_agent: bool,
+    },
+}
+
+/// What the session's current model continues from after a compaction,
+/// as the chip below its divider says.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CompactionContinuation {
+    /// The provider window `provider` keeps, which the current model can
+    /// use.
+    Window {
+        provider: cookie_agent_protocol::ProviderId,
+    },
+    /// The compaction the server made inside a turn, which the current
+    /// model can use.
+    ServerCompaction,
+    /// The summary, as the current model cannot use the window `provider`
+    /// keeps for `window_model` (the session changed model, provider, or
+    /// agent since).
+    SummaryNotWindow {
+        provider: cookie_agent_protocol::ProviderId,
+        window_model: cookie_agent_protocol::ModelKey,
+    },
+    /// The summary, as the native call beside it at `provider` failed.
+    SummaryNativeFailed {
+        provider: cookie_agent_protocol::ProviderId,
+    },
+    /// The summary, the only thing the compaction made: no chip.
+    Summary,
+}
+
+/// How the link to a finished compaction's summary reads, which opens it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SummaryLink {
+    /// A summary the current model does not read: it reads the window.
+    Backup,
+    /// The summary the current model reads.
+    Summary,
+    /// No summary (a window alone, as builds before 1.29.0 wrote).
+    None,
+}
+
+/// A finished compaction's divider: its pill, what the current model
+/// continues from, and how its summary's link reads.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompactionDivider {
+    pub label: CompactionLabel,
+    pub continuation: CompactionContinuation,
+    pub summary: SummaryLink,
+}
+
+/// The divider of checkpoint `commit`, for a session whose current model is
+/// `current` (`None` when the client does not know it, which reads as the
+/// window's own), with `failed_native` the provider of a native call the
+/// client saw fail beside it. A window serves only a model with its
+/// provider ID and model ID; a variant change keeps it
+/// (`docs/site/sessions/compaction.md`).
+#[must_use]
+pub fn compaction_divider(
+    commit: &cookie_agent_protocol::ContextCheckpointCommit,
+    current: Option<&cookie_agent_protocol::ModelSelection>,
+    failed_native: Option<&cookie_agent_protocol::ProviderId>,
+) -> CompactionDivider {
+    use cookie_agent_protocol::ContextCheckpoint;
+    let (window, has_summary) = match &commit.checkpoint {
+        ContextCheckpoint::InternalSummary { native, .. } => {
+            (native.as_ref().map(|native| &native.window), true)
+        }
+        ContextCheckpoint::NativeWindow { window } => (Some(window), false),
     };
-    let sizes = format!(
-        "{kind}, {}→{} tokens",
-        commit.budgets.input_tokens_before, commit.budgets.input_tokens_after
-    );
-    match commit
+    let by_server = window.is_some_and(|window| {
+        window
+            .payload()
+            .get("format")
+            .and_then(serde_json::Value::as_str)
+            == Some(IN_STREAM_WINDOW_FORMAT)
+    });
+    let continuation = match window {
+        Some(window) => {
+            let scope = window.scope();
+            let usable = current.is_none_or(|current| {
+                current.model.provider_id() == scope.provider_id
+                    && current.model.model_id() == scope.model_id
+            });
+            match (usable, by_server) {
+                (true, true) => CompactionContinuation::ServerCompaction,
+                (true, false) => CompactionContinuation::Window {
+                    provider: scope.provider_id.clone(),
+                },
+                (false, _) => match cookie_agent_protocol::ModelKey::new(
+                    scope.provider_id.clone(),
+                    scope.model_id.clone(),
+                ) {
+                    Ok(window_model) => CompactionContinuation::SummaryNotWindow {
+                        provider: scope.provider_id.clone(),
+                        window_model,
+                    },
+                    Err(_) => CompactionContinuation::Summary,
+                },
+            }
+        }
+        None => match failed_native {
+            Some(provider) => CompactionContinuation::SummaryNativeFailed {
+                provider: provider.clone(),
+            },
+            None => CompactionContinuation::Summary,
+        },
+    };
+    let summary = match (has_summary, &continuation) {
+        (false, _) => SummaryLink::None,
+        (
+            true,
+            CompactionContinuation::Window { .. } | CompactionContinuation::ServerCompaction,
+        ) => SummaryLink::Backup,
+        (true, _) => SummaryLink::Summary,
+    };
+    let label = match commit
         .reason
         .as_ref()
         .and_then(cookie_agent_protocol::Open::known)
     {
         Some(cookie_agent_protocol::CheckpointReason::CacheExpiry { next_fire, .. }) => {
-            let mut header = format!("compacted before the cache expired ({sizes})");
-            if let Some(fire) = next_fire {
-                let time = zone.to_datetime(*fire);
-                header.push_str(&format!(
-                    " · next scheduled prompt {:02}:{:02}",
-                    time.hour(),
-                    time.minute()
-                ));
+            CompactionLabel::BeforeCacheExpiry {
+                next_fire: *next_fire,
             }
-            header
         }
         // A switch to an ACP agent (`docs/site/specs/agent-switch-handoff.md`).
         Some(cookie_agent_protocol::CheckpointReason::AgentSwitch {
@@ -560,18 +737,148 @@ pub fn compaction_header(
             to,
             summarized_by,
             ..
-        }) => match summarized_by {
-            cookie_agent_protocol::HandoffSummarizer::Agent => {
-                format!("session summarized for {to} by {from} ({sizes})")
-            }
-            _ => format!("session summarized for {to}, after {from} ({sizes})"),
+        }) => CompactionLabel::Handoff {
+            from: from.clone(),
+            to: to.clone(),
+            by_agent: matches!(
+                summarized_by,
+                cookie_agent_protocol::HandoffSummarizer::Agent
+            ),
         },
-        None => format!("context compacted ({sizes})"),
+        None if by_server => CompactionLabel::ByServer,
+        None => CompactionLabel::Compacted,
+    };
+    CompactionDivider {
+        label,
+        continuation,
+        summary,
     }
 }
 
-/// The header of a compaction of an ACP agent's own.
-pub const AGENT_COMPACTION_HEADER: &str = "context compacted (by the agent)";
+/// The pill text of a finished compaction's divider: its label, and what
+/// follows it (how much it shrank the context, and for one made before the
+/// cache expired the scheduled prompt that decided it, in `zone`'s time).
+#[must_use]
+pub fn compaction_pill(
+    label: &CompactionLabel,
+    budgets: &cookie_agent_protocol::ContextCheckpointBudgets,
+    zone: &jiff::tz::TimeZone,
+) -> (String, String) {
+    let mut meta = format!(
+        "{} → {} tokens",
+        crate::format::compact_count(budgets.input_tokens_before),
+        crate::format::compact_count(budgets.input_tokens_after)
+    );
+    let text = match label {
+        CompactionLabel::Compacted => "Context compacted".to_owned(),
+        CompactionLabel::ByServer => "Compacted by the server".to_owned(),
+        CompactionLabel::BeforeCacheExpiry { next_fire } => {
+            if let Some(fire) = next_fire {
+                let time = zone.to_datetime(*fire);
+                meta.push_str(&format!(
+                    " · next scheduled prompt {:02}:{:02}",
+                    time.hour(),
+                    time.minute()
+                ));
+            }
+            "Compacted before the cache expired".to_owned()
+        }
+        CompactionLabel::Handoff { from, to, by_agent } => {
+            if *by_agent {
+                format!("Session summarized for {to} by {from}")
+            } else {
+                format!("Session summarized for {to}, after {from}")
+            }
+        }
+    };
+    (text, meta)
+}
+
+/// The chip under a finished compaction's divider and the muted note
+/// beside it, naming the session's current model `current` (`None` when
+/// unknown: the window's) with `names`; `None` for
+/// [`CompactionContinuation::Summary`], which shows no chip.
+#[must_use]
+pub fn compaction_continuation_text(
+    continuation: &CompactionContinuation,
+    current: Option<&cookie_agent_protocol::ModelSelection>,
+    names: &crate::ModelDisplayNames,
+) -> Option<(String, Option<String>)> {
+    let current = |fallback: Option<&cookie_agent_protocol::ModelKey>| {
+        current
+            .map(|current| &current.model)
+            .or(fallback)
+            .map_or_else(|| "The model".to_owned(), |key| names.short_label(key))
+    };
+    Some(match continuation {
+        CompactionContinuation::Window { provider } => (
+            format!(
+                "{} continues from {}'s native window",
+                current(None),
+                names.provider_label(provider)
+            ),
+            None,
+        ),
+        CompactionContinuation::ServerCompaction => (
+            format!("{} continues from the server's compaction", current(None)),
+            None,
+        ),
+        CompactionContinuation::SummaryNotWindow {
+            provider,
+            window_model,
+        } => (
+            format!("{} continues from the summary", current(None)),
+            Some(format!(
+                "{}'s window is only for {}",
+                names.provider_label(provider),
+                names.short_label(window_model)
+            )),
+        ),
+        CompactionContinuation::SummaryNativeFailed { provider } => (
+            format!("{} continues from the summary", current(None)),
+            Some(format!(
+                "{}'s native compaction failed",
+                names.provider_label(provider)
+            )),
+        ),
+        CompactionContinuation::Summary => return None,
+    })
+}
+
+/// The note that opens a backup summary's card: the current model, named
+/// with `names`, does not read it.
+#[must_use]
+pub fn backup_summary_note(
+    current: Option<&cookie_agent_protocol::ModelSelection>,
+    names: &crate::ModelDisplayNames,
+) -> String {
+    let model = current.map_or_else(
+        || "The model".to_owned(),
+        |current| names.short_label(&current.model),
+    );
+    format!("Used if you switch to another model or agent. {model} doesn't read it.")
+}
+
+/// What a failed compaction's row says below its pill: why, and that the
+/// session goes on at `tokens`, its size. Only the reason's first line.
+#[must_use]
+pub fn compaction_failed_note(reason: &str, tokens: Option<u64>) -> String {
+    let reason = reason
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('.');
+    match tokens {
+        Some(tokens) => format!(
+            "{reason}. The session continues at {} tokens.",
+            crate::format::compact_count(tokens)
+        ),
+        None => format!("{reason}. The session continues uncompacted."),
+    }
+}
+
+/// The pill of a compaction of an ACP agent's own.
+pub const AGENT_COMPACTION_HEADER: &str = "Compacted by the agent";
 
 /// Who produced a message, as a person reads it.
 pub fn producer_owner_label(owner: &ProducerOwner) -> String {

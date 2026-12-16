@@ -48,13 +48,23 @@ pub(super) fn reduce_transient(
             text,
         } => return append_compacting_text(state, invocation_id, &text),
         EventPayload::NativeCompactionStarted { resolved_model } => {
-            // The summary running beside it shows the compaction.
-            if find_compacting(state, |source| {
+            let call = crate::NativeCompactionCall {
+                model: resolved_model,
+                finished: false,
+            };
+            // The summary running beside it shows the compaction, and the
+            // call as one of its jobs.
+            if let Some(index) = find_compacting(state, |source| {
                 matches!(source, CompactingSource::Summary { .. })
-            })
-            .is_some()
-            {
-                return false;
+            }) {
+                if let TranscriptItem::Compacting {
+                    version, native, ..
+                } = &mut state.transcript[index]
+                {
+                    *native = Some(call);
+                    *version = version.wrapping_add(1);
+                }
+                return true;
             }
             let seq = state.last_seq;
             start_compacting(
@@ -62,12 +72,41 @@ pub(super) fn reduce_transient(
                 timestamp,
                 seq,
                 CompactingSource::Native {
-                    model: render_model(&resolved_model),
+                    model: render_model(&call.model),
                 },
+                Some(call),
             );
             return true;
         }
-        EventPayload::NativeCompactionFinished { .. } => return remove_native_compacting(state),
+        EventPayload::NativeCompactionFinished { .. } => {
+            // Beside a summary, the call is a job done; alone, it has no
+            // summary to wait for.
+            if let Some(index) = state.transcript.iter().rposition(|item| {
+                matches!(
+                    item,
+                    TranscriptItem::Compacting {
+                        source: CompactingSource::Summary { .. },
+                        native: Some(crate::NativeCompactionCall {
+                            finished: false,
+                            ..
+                        }),
+                        ..
+                    }
+                )
+            }) {
+                if let TranscriptItem::Compacting {
+                    version,
+                    native: Some(call),
+                    ..
+                } = &mut state.transcript[index]
+                {
+                    call.finished = true;
+                    *version = version.wrapping_add(1);
+                }
+                return true;
+            }
+            return remove_native_compacting(state);
+        }
         // An ACP agent's live state, as `acp_session_updated` carried it
         // before client protocol 1.60.0.
         EventPayload::AcpLiveUpdate { update } => {
@@ -1517,7 +1556,7 @@ pub(super) fn reduce_event_from(
                             *version = version.wrapping_add(1);
                         }
                     }
-                    None => start_compacting(state, timestamp, sequence, source),
+                    None => start_compacting(state, timestamp, sequence, source, None),
                 }
             }
         }
@@ -1527,13 +1566,23 @@ pub(super) fn reduce_event_from(
             outcome,
             ..
         } => {
-            let landed = kind == cookie_agent_protocol::InternalAgentKind::ContextCompaction
+            let compaction = kind == cookie_agent_protocol::InternalAgentKind::ContextCompaction;
+            let landed = compaction
                 && matches!(
                     outcome,
                     cookie_agent_protocol::Open::Known(
                         cookie_agent_protocol::InternalAgentOutcome::Completed { .. }
                     )
                 );
+            let failure = match outcome.known() {
+                Some(cookie_agent_protocol::InternalAgentOutcome::Failed { failure })
+                    if compaction =>
+                {
+                    Some(cookie_agent_protocol::diagnostics::internal(failure))
+                }
+                _ => None,
+            };
+            let (level, message) = internal_agent_finished_message(kind, &outcome);
             match find_compacting(
                 state,
                 |source| matches!(source, CompactingSource::Summary { invocation_id: running, .. } if *running == invocation_id),
@@ -1545,12 +1594,34 @@ pub(super) fn reduce_event_from(
                 // where it stood, last.
                 Some(index) if landed && state.active_run.is_some() => {
                     state.landed_compaction = Some(state.transcript[index].id());
+                    if let TranscriptItem::Compacting { version, .. } = &mut state.transcript[index]
+                    {
+                        *version = version.wrapping_add(1);
+                    }
+                    push_event(state, level, message, timestamp);
                 }
-                Some(_) => remove_compacting(state, invocation_id),
-                None => {}
+                // A failed summary commits nothing: its row says so where
+                // it stood, in place of the diagnostic.
+                Some(index) if failure.is_some() => {
+                    let tokens = match &state.transcript[index] {
+                        TranscriptItem::Compacting { tokens, .. } => *tokens,
+                        _ => None,
+                    };
+                    replace_compacting(state, index, timestamp, |id, _| {
+                        TranscriptItem::CompactionFailed {
+                            id,
+                            seq: sequence,
+                            reason: failure.unwrap_or(message),
+                            tokens,
+                        }
+                    });
+                }
+                Some(_) => {
+                    remove_compacting(state, invocation_id);
+                    push_event(state, level, message, timestamp);
+                }
+                None => push_event(state, level, message, timestamp),
             }
-            let (level, message) = internal_agent_finished_message(kind, &outcome);
-            push_event(state, level, message, timestamp);
         }
         EventPayload::InternalAgentFallback {
             invocation_id,
@@ -1595,12 +1666,27 @@ pub(super) fn reduce_event_from(
                 })
             });
             if let Some(index) = shown {
+                // A native call that ran beside the summary and left no
+                // window failed.
+                let failed_native = match (&state.transcript[index], &commit.checkpoint) {
+                    (
+                        TranscriptItem::Compacting {
+                            native: Some(call), ..
+                        },
+                        cookie_agent_protocol::ContextCheckpoint::InternalSummary {
+                            native: None,
+                            ..
+                        },
+                    ) => Some(call.model.provider_id.clone()),
+                    _ => None,
+                };
                 replace_compacting(state, index, timestamp, |id, version| {
                     TranscriptItem::Compaction {
                         id,
                         version,
                         seq: sequence,
                         commit: Box::new(commit),
+                        failed_native,
                     }
                 });
                 remove_native_compacting(state);
@@ -1612,6 +1698,7 @@ pub(super) fn reduce_event_from(
                     version: 0,
                     seq: sequence,
                     commit: Box::new(commit),
+                    failed_native: None,
                 });
                 if let Some(index) = relocate {
                     move_transcript_item_to_end(state, index);
@@ -2529,6 +2616,7 @@ fn agent_compaction(
             timestamp,
             sequence,
             CompactingSource::Agent { compaction_id },
+            None,
         );
         return;
     }
@@ -2572,13 +2660,17 @@ fn start_compacting(
     timestamp: jiff::Timestamp,
     seq: u64,
     source: CompactingSource,
+    native: Option<crate::NativeCompactionCall>,
 ) {
     drop_landed_compaction(state);
+    let tokens = state.context_tokens;
     push_split_item(state, timestamp, |id| TranscriptItem::Compacting {
         id,
         version: 0,
         seq,
         source,
+        native,
+        tokens,
     });
     if let Some((item_id, at)) = state
         .open_run_assistant

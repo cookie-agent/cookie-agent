@@ -220,6 +220,8 @@ impl App {
             .and_then(|hit| match hit.id {
                 BlockId::Tool(call_id) => Some(PointerTarget::BackgroundButton(call_id)),
                 BlockId::Compaction(seq) => Some(PointerTarget::CompactionRevert(seq)),
+                BlockId::Compacting(seq) => Some(PointerTarget::CompactionCancel(seq)),
+                BlockId::CompactionFailed(seq) => Some(PointerTarget::CompactionRetry(seq)),
                 _ => None,
             })
         {
@@ -792,6 +794,10 @@ impl App {
             }
             PointerTarget::BackgroundButton(call_id) => self.request_background(call_id),
             PointerTarget::CompactionRevert(seq) => self.confirm_compaction_revert(seq),
+            // As Esc twice does: the run a compaction waits in, or the
+            // compaction alone.
+            PointerTarget::CompactionCancel(_) => self.cancel_active_run(),
+            PointerTarget::CompactionRetry(_) => self.compact_selected_session(None),
             PointerTarget::ToolLink(call_id) => self.open_tool_link(call_id),
             PointerTarget::DeferredPromptLink => self.open_deferred_prompt(),
             PointerTarget::FileOpen(id) => self.open_file(id),
@@ -927,11 +933,20 @@ impl App {
                     })),
                 fill_style,
             ),
-            PointerTarget::CompactionRevert(seq) => (
+            PointerTarget::CompactionRevert(seq)
+            | PointerTarget::CompactionCancel(seq)
+            | PointerTarget::CompactionRetry(seq) => (
                 one(hits
                     .blocks
                     .iter()
-                    .find(|hit| hit.id == BlockId::Compaction(seq))
+                    .find(|hit| {
+                        hit.id
+                            == match hover {
+                                PointerTarget::CompactionRevert(_) => BlockId::Compaction(seq),
+                                PointerTarget::CompactionCancel(_) => BlockId::Compacting(seq),
+                                _ => BlockId::CompactionFailed(seq),
+                            }
+                    })
                     .and_then(|hit| hit.action_rect)
                     .map(|rect| match hits.conversation {
                         Some(viewport) => rect.intersection(viewport),

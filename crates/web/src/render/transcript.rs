@@ -677,6 +677,18 @@ fn item_key_in(pass: &Pass<'_, '_>, item: &TranscriptItem) -> u64 {
             .as_secs()
             .hash(&mut hasher);
         view.compaction_waits.hash(&mut hasher);
+        view.names.revision().hash(&mut hasher);
+    }
+    // A compaction's divider says what the session's current model
+    // continues from, by name.
+    if let TranscriptItem::Compaction { .. } = item {
+        view.state.current_model().hash(&mut hasher);
+        view.names.revision().hash(&mut hasher);
+    }
+    // A failed compaction offers to compact again while it is the latest
+    // and nothing runs.
+    if let TranscriptItem::CompactionFailed { id, .. } = item {
+        view.state.compaction_retry_offered(*id).hash(&mut hasher);
     }
     if let TranscriptItem::AgentBackgroundEnded { seq, ended_at, .. } = item {
         view.state
@@ -842,91 +854,84 @@ fn item_html_in(
                 ),
             }
         }
-        TranscriptItem::Compacting { id, source, .. } => {
+        TranscriptItem::Compacting {
+            id,
+            source,
+            native,
+            tokens,
+            ..
+        } => {
             let key = block_key(item).unwrap_or_default();
-            let body = match source {
-                CompactingSource::Summary { text, .. } if text.is_empty() => {
-                    "waiting for the summary".to_owned()
-                }
-                CompactingSource::Summary { text, .. } => text.clone(),
-                CompactingSource::Native { model } => {
-                    format!("calling native compaction endpoint ({model})")
-                }
-                CompactingSource::Agent { .. } => {
-                    "the agent is compacting its conversation".to_owned()
-                }
-            };
-            // It stands where the finished compaction's row will, and spins
-            // with its time in place of a spinner of the run's.
-            let header = cookie_agent_client_state::rows::compacting_header(
-                view.state.compacting_for(*id, view.now),
-                view.compaction_waits,
-            );
-            collapsible_row(
-                view.expanded.block(&key),
+            compacting_html(
+                view,
                 &key,
-                &format!(
-                    "{}{}",
-                    svg(icondata::LuEraser, ""),
-                    svg(icondata::LuLoaderCircle, "animate-spin text-accent")
+                source,
+                cookie_agent_client_state::rows::compacting_jobs(
+                    source,
+                    native.as_ref(),
+                    view.state.compaction_summary_landed(*id),
                 ),
-                &header,
-                None,
-                &body,
-                None,
+                &cookie_agent_client_state::rows::compacting_meta(
+                    *tokens,
+                    view.state.compacting_for(*id, view.now),
+                    view.compaction_waits,
+                ),
             )
         }
-        TranscriptItem::Compaction { commit, seq, .. } => {
+        TranscriptItem::Compaction {
+            commit,
+            seq,
+            failed_native,
+            ..
+        } => {
             let key = block_key(item).unwrap_or_default();
-            // The header names the kind (`rows::compaction_header`).
-            let (_kind, body) = match &commit.checkpoint {
-                // The summary as the model reads it, in its frame.
-                ContextCheckpoint::InternalSummary { checkpoint, .. } => (
-                    "internal summary",
-                    cookie_agent_protocol::model_text::SummaryFrame::of_checkpoint(commit)
-                        .frame(checkpoint.summary()),
-                ),
-                ContextCheckpoint::NativeWindow { window } => {
-                    let scope = window.scope();
-                    (
-                        "native window",
-                        format!(
-                            "adapter: {}\nmodel: {}/{}\nresource: {}",
-                            window.adapter_id(),
-                            scope.provider_id,
-                            scope.model_id,
-                            scope.resource_id
-                        ),
-                    )
-                }
+            compaction_html(view, &key, *seq, commit, failed_native.as_ref())
+        }
+        TranscriptItem::CompactionFailed {
+            id, reason, tokens, ..
+        } => {
+            let note = cookie_agent_client_state::rows::compaction_failed_note(reason, *tokens);
+            let retry = if view.state.compaction_retry_offered(*id) {
+                divider_button(
+                    "compaction-retry",
+                    "",
+                    icondata::LuRotateCcw,
+                    "Retry",
+                    "Compact the context again",
+                )
+            } else {
+                String::new()
             };
-            let zone = crate::cron::zone_at(crate::clock::now());
-            let header = cookie_agent_client_state::rows::compaction_header(commit, &zone);
-            // Beside its toggle, the button that reverts to before it.
-            let revert = format!(
-                "<button type=\"button\" data-action=\"compaction-revert\" data-seq=\"{seq}\" aria-label=\"Revert to before this compaction\" title=\"Revert to before this compaction\" class=\"inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-2 {NOTE} hover:bg-hover active:bg-press\">{}Revert</button>",
-                svg(icondata::LuRotateCcw, ""),
+            let pill = format!(
+                "<span class=\"cx-pill bad\">{}<span class=\"cx-label\">Compaction failed</span></span>",
+                svg(icondata::LuTriangleAlert, "")
             );
-            collapsible_with_action(
-                view.expanded.block(&key),
-                &key,
-                icondata::LuEraser,
-                &header,
-                None,
-                &body,
-                Some(&revert),
-            )
+            let sub = format!(
+                "<span class=\"cx-note\" title=\"{}\">{}</span>",
+                escape(reason),
+                escape(&note)
+            );
+            divider_html("failed", "", &pill, &retry, &sub, None)
         }
         TranscriptItem::AgentCompaction { summary, .. } => {
             let key = block_key(item).unwrap_or_default();
-            collapsible(
-                view.expanded.block(&key),
-                &key,
-                icondata::LuEraser,
-                AGENT_COMPACTION_HEADER,
-                None,
-                summary.as_deref().unwrap_or("the agent kept no summary"),
-            )
+            let expanded = view.expanded.block(&key);
+            let pill = format!(
+                "<span class=\"cx-pill\">{}<span class=\"cx-label\">{}</span></span>",
+                svg(icondata::LuShrink, ""),
+                escape(AGENT_COMPACTION_HEADER)
+            );
+            let (sub, card) = match summary {
+                Some(summary) => (
+                    summary_link(&key, expanded, "Summary"),
+                    expanded.then(|| summary_card(None, summary)),
+                ),
+                None => (
+                    "<span class=\"cx-note\">The agent kept no summary</span>".to_owned(),
+                    None,
+                ),
+            };
+            divider_html("", &key, &pill, "", &sub, card.as_deref())
         }
         TranscriptItem::AgentSessionMessage { message, .. } => {
             if let Some(prompt) = cookie_agent_client_state::rows::session_message_bubble(
@@ -2786,6 +2791,222 @@ fn no_reply_html(view: &TranscriptView<'_>, id: u64, note: Option<String>) -> St
         None,
         note.as_deref().unwrap_or("(no note)"),
     )
+}
+
+/// A compaction's divider (`docs/site/specs/compaction-divider.md`): a
+/// rule across the transcript with `pill` in its middle and `action` at its
+/// right, `sub` below it, then `card` when open. `class` is its state
+/// (`busy`, `failed`), `key` its block key when it opens.
+fn divider_html(
+    class: &str,
+    key: &str,
+    pill: &str,
+    action: &str,
+    sub: &str,
+    card: Option<&str>,
+) -> String {
+    let key = if key.is_empty() {
+        String::new()
+    } else {
+        format!(" data-block-key=\"{}\"", escape(key))
+    };
+    let sub = if sub.is_empty() {
+        String::new()
+    } else {
+        format!("<div class=\"cx-sub\">{sub}</div>")
+    };
+    format!(
+        "<div class=\"cx-divider {class}\"{key}><div class=\"cx-line\"><div class=\"cx-rule\"></div>{pill}<div class=\"cx-rule\"></div>{action}</div>{sub}{}</div>",
+        card.unwrap_or_default()
+    )
+}
+
+/// A button at a divider's right: `action` with `label`, `title` saying
+/// what it does, and `data`, more attributes.
+fn divider_button(action: &str, data: &str, icon: Icon, label: &str, title: &str) -> String {
+    format!(
+        "<button type=\"button\" data-action=\"{action}\"{data} aria-label=\"{title}\" title=\"{title}\" class=\"cx-button\">{}<span>{label}</span></button>",
+        svg(icon, ""),
+    )
+}
+
+/// The link under a divider that opens its summary's card, the block
+/// `key`.
+fn summary_link(key: &str, expanded: bool, label: &str) -> String {
+    let chevron = if expanded {
+        icondata::LuChevronDown
+    } else {
+        icondata::LuChevronRight
+    };
+    format!(
+        "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{expanded}\" class=\"cx-link\">{}<span>{label}</span></button>",
+        escape(key),
+        svg(chevron, ""),
+    )
+}
+
+/// A chip under a divider: `class` its tone (`ok`, `warn`, `run`).
+fn divider_chip(class: &str, icon: &str, text: &str) -> String {
+    format!(
+        "<span class=\"cx-chip {class}\">{icon}<span class=\"cx-chip-text\">{}</span></span>",
+        escape(text)
+    )
+}
+
+/// A summary's card: `note` above it, then the summary as formatted text.
+fn summary_card(note: Option<&str>, summary: &str) -> String {
+    let note = note.map_or_else(String::new, |note| {
+        format!("<div class=\"cx-card-note\">{}</div>", escape(note))
+    });
+    let document =
+        cookie_agent_client_state::markdown::MarkdownDocument::new(summary.to_owned()).finished();
+    format!(
+        "<div class=\"cx-card\">{note}<div class=\"markdown cx-md\">{}</div></div>",
+        document_html(&document)
+    )
+}
+
+/// The divider of a compaction in progress: its time and what waits
+/// (`meta`), a Cancel, and a chip per job, the summary's opening what it
+/// has written so far.
+fn compacting_html(
+    view: &TranscriptView<'_>,
+    key: &str,
+    source: &CompactingSource,
+    jobs: Vec<cookie_agent_client_state::rows::CompactionJob>,
+    meta: &str,
+) -> String {
+    use cookie_agent_client_state::rows::CompactionJob;
+    let expanded = view.expanded.block(key);
+    let spinner = svg(icondata::LuLoaderCircle, "animate-spin");
+    let pill = format!(
+        "<span class=\"cx-pill busy\" role=\"status\">{spinner}<span class=\"cx-label\">{}</span><span class=\"cx-meta\">{}</span></span>",
+        cookie_agent_client_state::rows::COMPACTING_LABEL,
+        escape(meta)
+    );
+    let cancel = divider_button(
+        "compaction-cancel",
+        "",
+        icondata::LuX,
+        "Cancel",
+        "Cancel the compaction",
+    );
+    let mut sub = String::new();
+    for job in &jobs {
+        let text = cookie_agent_client_state::rows::compaction_job_text(job, view.names);
+        let done = match job {
+            CompactionJob::NativeWindow { done, .. }
+            | CompactionJob::BackupSummary { done }
+            | CompactionJob::Summary { done } => *done,
+        };
+        let icon = if done {
+            svg(icondata::LuCheck, "")
+        } else {
+            spinner.clone()
+        };
+        let class = if done { "ok" } else { "run" };
+        match job {
+            // The summary's chip opens what it has written so far.
+            CompactionJob::BackupSummary { .. } | CompactionJob::Summary { .. } => {
+                sub.push_str(&format!(
+                    "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{expanded}\" class=\"cx-chip {class}\">{icon}<span class=\"cx-chip-text\">{}</span></button>",
+                    escape(key),
+                    escape(&text)
+                ));
+            }
+            CompactionJob::NativeWindow { .. } => sub.push_str(&divider_chip(class, &icon, &text)),
+        }
+    }
+    if let CompactingSource::Agent { .. } = source {
+        sub.push_str("<span class=\"cx-note\">The agent is compacting its conversation</span>");
+    }
+    let card = match source {
+        CompactingSource::Summary { text, .. } if expanded => Some(if text.is_empty() {
+            "<div class=\"cx-card\"><div class=\"cx-card-note\">Waiting for the summary</div></div>"
+                .to_owned()
+        } else {
+            summary_card(None, text)
+        }),
+        _ => None,
+    };
+    divider_html("busy", key, &pill, &cancel, &sub, card.as_deref())
+}
+
+/// The divider of checkpoint `commit` at `seq`: how much it shrank the
+/// context, a Revert, what the session's current model continues from, and
+/// the link that opens the summary (`docs/site/specs/compaction-divider.md`).
+fn compaction_html(
+    view: &TranscriptView<'_>,
+    key: &str,
+    seq: u64,
+    commit: &cookie_agent_protocol::ContextCheckpointCommit,
+    failed_native: Option<&cookie_agent_protocol::ProviderId>,
+) -> String {
+    use cookie_agent_client_state::rows::{self, CompactionContinuation, SummaryLink};
+    let expanded = view.expanded.block(key);
+    let current = view.state.current_model();
+    let divider = rows::compaction_divider(commit, current, failed_native);
+    let zone = crate::cron::zone_at(crate::clock::now());
+    let (label, meta) = rows::compaction_pill(&divider.label, &commit.budgets, &zone);
+    let summary = match &commit.checkpoint {
+        ContextCheckpoint::InternalSummary { checkpoint, .. } => Some(checkpoint.summary()),
+        ContextCheckpoint::NativeWindow { .. } => None,
+    };
+    // The pill opens the summary too.
+    let pill_body = format!(
+        "{}<span class=\"cx-label\">{}</span><span class=\"cx-meta\">{}</span>",
+        svg(icondata::LuShrink, ""),
+        escape(&label),
+        escape(&meta)
+    );
+    let pill = if summary.is_some() {
+        format!(
+            "<button type=\"button\" data-action=\"toggle-block\" data-block-key=\"{}\" aria-expanded=\"{expanded}\" class=\"cx-pill\">{pill_body}</button>",
+            escape(key)
+        )
+    } else {
+        format!("<span class=\"cx-pill\">{pill_body}</span>")
+    };
+    let revert = divider_button(
+        "compaction-revert",
+        &format!(" data-seq=\"{seq}\""),
+        icondata::LuRotateCcw,
+        "Revert",
+        "Revert to before this compaction",
+    );
+    let mut sub = String::new();
+    if let Some((chip, note)) =
+        rows::compaction_continuation_text(&divider.continuation, current, view.names)
+    {
+        let (class, icon) = match divider.continuation {
+            CompactionContinuation::Window { .. } | CompactionContinuation::ServerCompaction => {
+                ("ok", icondata::LuLock)
+            }
+            CompactionContinuation::SummaryNotWindow { .. } => ("warn", icondata::LuFileText),
+            _ => ("ok", icondata::LuFileText),
+        };
+        sub.push_str(&divider_chip(class, &svg(icon, ""), &chip));
+        if let Some(note) = note {
+            sub.push_str(&format!("<span class=\"cx-note\">{}</span>", escape(&note)));
+        }
+    }
+    let card = match (divider.summary, summary) {
+        (SummaryLink::Backup, Some(summary)) => {
+            sub.push_str(&summary_link(key, expanded, "Backup summary"));
+            expanded.then(|| {
+                summary_card(
+                    Some(&rows::backup_summary_note(current, view.names)),
+                    summary,
+                )
+            })
+        }
+        (SummaryLink::Summary, Some(summary)) => {
+            sub.push_str(&summary_link(key, expanded, "Summary"));
+            expanded.then(|| summary_card(None, summary))
+        }
+        _ => None,
+    };
+    divider_html("", key, &pill, &revert, &sub, card.as_deref())
 }
 
 /// A row that shows `header` and, once clicked open (`expanded`), `detail`
@@ -4798,6 +5019,8 @@ mod tests {
             source: cookie_agent_client_state::CompactingSource::Native {
                 model: "test".into(),
             },
+            native: None,
+            tokens: Some(182_000),
         };
         let mut state = SessionState::default();
         state.item_times.insert(5, at(1_000_000));
@@ -4826,6 +5049,96 @@ mod tests {
             item_html(&view(at(1_012_000), 0), &item),
             item_html(&view(at(1_013_000), 1), &item)
         );
+    }
+
+    /// A compaction's divider draws again when the session's model
+    /// changes, which decides what it says the model continues from, and
+    /// a failed one when its offer to compact again comes or goes.
+    #[test]
+    fn a_compaction_divider_draws_again_when_the_model_or_its_retry_changes() {
+        let max = cookie_agent_protocol::SummaryByteLimit::new(1024).unwrap();
+        let commit = cookie_agent_protocol::ContextCheckpointCommit {
+            reason: None,
+            context_fresh: false,
+            checkpoint: cookie_agent_protocol::ContextCheckpoint::InternalSummary {
+                checkpoint: cookie_agent_protocol::InternalSummaryCheckpoint::new(
+                    "## Goal\nPort the importer.".into(),
+                    cookie_agent_protocol::InternalAgentInvocationId::new_v7(),
+                    cookie_agent_protocol::InternalAgentRunId::new_v7(),
+                    max,
+                )
+                .unwrap(),
+                native: None,
+                folded_tools: Vec::new(),
+            },
+            boundaries: cookie_agent_protocol::ContextCheckpointBoundaries {
+                source_from_seq: 1,
+                source_through_seq: 2,
+                recent_from_seq: None,
+                input_through_seq: 2,
+                prior_checkpoint_seq: None,
+            },
+            budgets: cookie_agent_protocol::ContextCheckpointBudgets {
+                context_limit_tokens: 200_000,
+                trigger_tokens: 140_000,
+                input_tokens_before: 182_000,
+                input_tokens_after: 14_000,
+                keep_recent_tokens: 0,
+                max_summary_bytes: max,
+            },
+        };
+        let compaction = TranscriptItem::Compaction {
+            id: 5,
+            version: 0,
+            seq: 5,
+            commit: Box::new(commit),
+            failed_native: None,
+        };
+        let failed = TranscriptItem::CompactionFailed {
+            id: 6,
+            seq: 6,
+            reason: "timed out".into(),
+            tokens: Some(182_000),
+        };
+        let names = ModelDisplayNames::default();
+        let expanded = Expanded::default();
+        let session_id = cookie_agent_protocol::SessionId::new_v7();
+        let key = |state: &SessionState, item: &TranscriptItem| {
+            item_key(
+                &TranscriptView {
+                    session_id,
+                    state,
+                    names: &names,
+                    minimum_level: EventLevel::Warning,
+                    expanded: &expanded,
+                    delegates: &NO_DELEGATES,
+                    homes: &NO_HOMES,
+                    machines: &NO_MACHINES,
+                    thread_owners: &[],
+                    transcript: TranscriptMode::Full,
+                    now: jiff::Timestamp::UNIX_EPOCH,
+                    compaction_waits: 0,
+                },
+                item,
+            )
+        };
+        let mut state = SessionState {
+            transcript: vec![compaction.clone(), failed.clone()],
+            ..SessionState::default()
+        };
+        let before = (key(&state, &compaction), key(&state, &failed));
+        let selection: cookie_agent_protocol::RunSelection = serde_json::from_value(
+            serde_json::json!({"agent": "build", "model": {"model": "openai/gpt-5.2", "variant": null}}),
+        )
+        .unwrap();
+        state.model_selection.apply(
+            None,
+            &cookie_agent_protocol::EventPayload::SessionModelSelected { selection },
+        );
+        assert_ne!(key(&state, &compaction), before.0);
+        assert_eq!(key(&state, &failed), before.1);
+        state.active_run = Some(cookie_agent_protocol::RunId::new_v7());
+        assert_ne!(key(&state, &failed), before.1);
     }
 
     #[test]

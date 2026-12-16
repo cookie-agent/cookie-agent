@@ -2165,8 +2165,9 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
             .lines,
         )
     };
+    let label = cookie_agent_client_state::rows::COMPACTING_LABEL.to_lowercase();
     let collapsed = render(&store, false);
-    assert!(collapsed.contains("compacting the context…"), "{collapsed}");
+    assert!(collapsed.contains(&label), "{collapsed}");
     assert!(
         render(&store, true).contains("waiting for the summary"),
         "{}",
@@ -2177,8 +2178,9 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
         assert!(store.apply_event(compacting_delta(session, seq, run, invocation, text)));
     }
     let open = render(&store, true);
-    assert!(open.contains("compacting the context…"), "{open}");
-    for line in ["## Goal", "ship it today", "next: tests"] {
+    assert!(open.contains(&label), "{open}");
+    // The summary so far, as formatted text.
+    for line in ["Goal", "ship it today", "next: tests"] {
         assert!(open.contains(line), "{open}");
     }
     assert!(!render(&store, false).contains("ship it"));
@@ -2226,7 +2228,7 @@ fn compaction_in_progress_streams_its_summary_until_the_agent_finishes() {
         ),
     )));
     assert!(!store.sessions[&session].is_compacting());
-    assert!(!render(&store, false).contains("compacting the context"));
+    assert!(!render(&store, false).contains(&label));
 }
 
 #[tokio::test]
@@ -2294,14 +2296,12 @@ fn native_compaction_shows_a_compacting_row_until_the_call_returns() {
             .lines,
         )
     };
-    assert!(render(&store, false).contains("compacting the context…"));
-    assert!(!render(&store, false).contains("native compaction endpoint"));
-    let open = render(&store, true);
-    assert!(open.contains("compacting the context…"), "{open}");
-    assert!(
-        open.contains("calling native compaction endpoint (gateway/arbitrary-model"),
-        "{open}"
-    );
+    let label = cookie_agent_client_state::rows::COMPACTING_LABEL.to_lowercase();
+    // The native call is one of the compaction's jobs, named by its
+    // provider, beside the summary it waits for.
+    let collapsed = render(&store, false);
+    assert!(collapsed.contains(&label), "{collapsed}");
+    assert!(collapsed.contains("gateway native window"), "{collapsed}");
 
     assert!(store.apply_event(finished));
     assert!(!store.sessions[&session].is_compacting());
@@ -2317,7 +2317,7 @@ fn native_compaction_shows_a_compacting_row_until_the_call_returns() {
     )));
     assert_eq!(compacting_rows(&store), 1);
     assert!(
-        render(&store, false).contains("compacting the context…"),
+        render(&store, false).contains(&label),
         "{}",
         render(&store, false)
     );

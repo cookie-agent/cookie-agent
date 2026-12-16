@@ -707,6 +707,12 @@ pub(super) enum PointerTarget {
     /// A compaction's revert button on its header row, by the compaction's
     /// sequence.
     CompactionRevert(u64),
+    /// A compaction in progress's cancel button on its divider, by the
+    /// compaction's start sequence.
+    CompactionCancel(u64),
+    /// A failed compaction's retry button on its divider, by the failure's
+    /// sequence.
+    CompactionRetry(u64),
     /// The memory URL a call's title row names, which opens it in the
     /// Memory panel, or the file it names, which opens `/files` at it.
     ToolLink(cookie_agent_protocol::ToolCallId),

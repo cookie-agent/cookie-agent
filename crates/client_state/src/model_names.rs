@@ -8,13 +8,16 @@
 
 use std::collections::BTreeMap;
 
-use cookie_agent_protocol::{ModelCatalogView, ModelKey, ModelSelection};
+use cookie_agent_protocol::{ModelCatalogView, ModelKey, ModelSelection, ProviderId};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ModelDisplayNames {
     /// Only names that add information over the id.
     names: BTreeMap<ModelKey, String>,
-    /// Bumped whenever `names` changes, so render caches keyed by it
+    /// Providers' display names, such as `OpenAI` for `openai`, where they
+    /// differ from the ID.
+    providers: BTreeMap<ProviderId, String>,
+    /// Bumped whenever `names` or `providers` changes, so render caches keyed by it
     /// invalidate exactly when a visible label could differ.
     revision: u64,
 }
@@ -24,8 +27,18 @@ impl ModelDisplayNames {
     /// when the resulting map differs.
     pub(super) fn update(&mut self, snapshot: &ModelCatalogView) {
         let names = snapshot_names(snapshot);
-        if names != self.names {
+        let providers = snapshot
+            .providers
+            .iter()
+            .filter_map(|provider| {
+                let name = provider.display_name.as_str().trim();
+                (!name.is_empty() && name != provider.id.as_str())
+                    .then(|| (provider.id.clone(), name.to_owned()))
+            })
+            .collect();
+        if names != self.names || providers != self.providers {
             self.names = names;
+            self.providers = providers;
             self.revision = self.revision.wrapping_add(1);
         }
     }
@@ -37,6 +50,13 @@ impl ModelDisplayNames {
     /// The display name for `key`, when one is known and differs from its id.
     pub fn name(&self, key: &ModelKey) -> Option<&str> {
         self.names.get(key).map(String::as_str)
+    }
+
+    /// A provider's display name, or its ID when none is known.
+    pub fn provider_label(&self, provider: &ProviderId) -> String {
+        self.providers
+            .get(provider)
+            .map_or_else(|| provider.to_string(), ToOwned::to_owned)
     }
 
     /// The composer label: the display name, or the id when none is known.

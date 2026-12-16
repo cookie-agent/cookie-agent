@@ -499,3 +499,371 @@ fn the_compaction_is_last_only_while_its_row_is_the_newest_shown() {
     session.work(run, 4);
     assert!(!session.state.compaction_is_last(EventLevel::Info));
 }
+
+/// The jobs the row of the compaction in progress shows.
+fn jobs(session: &Session) -> Vec<rows::CompactionJob> {
+    session
+        .state
+        .transcript
+        .iter()
+        .find_map(|item| match item {
+            TranscriptItem::Compacting {
+                id, source, native, ..
+            } => Some(rows::compacting_jobs(
+                source,
+                native.as_ref(),
+                session.state.compaction_summary_landed(*id),
+            )),
+            _ => None,
+        })
+        .expect("a compaction in progress")
+}
+
+fn provider(id: &str) -> cookie_agent_protocol::ProviderId {
+    cookie_agent_protocol::ProviderId::new(id).unwrap()
+}
+
+#[test]
+fn a_compaction_in_progress_shows_each_job_and_when_it_is_done() {
+    use rows::CompactionJob::{BackupSummary, NativeWindow, Summary};
+    let run = RunId::new_v7();
+
+    // A native call beside the summary: two jobs, each done on its own.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.work(run, 2);
+    session.live(3, native_started());
+    let native = |done| NativeWindow {
+        provider: provider("test"),
+        done,
+    };
+    assert_eq!(
+        jobs(&session),
+        [native(false), BackupSummary { done: false }]
+    );
+    session.apply(Some(run), 4, summary_started(invocation));
+    assert_eq!(
+        jobs(&session),
+        [native(false), BackupSummary { done: false }]
+    );
+    session.live(5, native_finished());
+    assert_eq!(
+        jobs(&session),
+        [native(true), BackupSummary { done: false }]
+    );
+    session.apply(Some(run), 6, summary_finished(invocation, landed()));
+    assert_eq!(jobs(&session), [native(true), BackupSummary { done: true }]);
+
+    // The native call can start after the summary.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.apply(Some(run), 2, summary_started(invocation));
+    assert_eq!(jobs(&session), [Summary { done: false }]);
+    session.live(3, native_started());
+    assert_eq!(
+        jobs(&session),
+        [native(false), BackupSummary { done: false }]
+    );
+
+    // A summary alone is one job.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.apply(Some(run), 2, summary_started(invocation));
+    session.apply(Some(run), 3, summary_finished(invocation, landed()));
+    assert_eq!(jobs(&session), [Summary { done: true }]);
+}
+
+#[test]
+fn a_checkpoint_without_the_window_a_native_call_was_making_names_the_call_failed() {
+    let run = RunId::new_v7();
+    let failed_native = |session: &Session| {
+        session
+            .state
+            .transcript
+            .iter()
+            .find_map(|item| match item {
+                TranscriptItem::Compaction { failed_native, .. } => Some(failed_native.clone()),
+                _ => None,
+            })
+            .expect("a compaction")
+    };
+    // The native call ran beside the summary; the checkpoint holds no
+    // window.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.live(2, native_started());
+    session.apply(Some(run), 3, summary_started(invocation));
+    session.live(4, native_finished());
+    session.apply(Some(run), 5, summary_finished(invocation, landed()));
+    session.apply(Some(run), 6, checkpoint());
+    assert_eq!(failed_native(&session), Some(provider("test")));
+
+    // No native call: nothing failed.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.apply(Some(run), 2, summary_started(invocation));
+    session.apply(Some(run), 3, summary_finished(invocation, landed()));
+    session.apply(Some(run), 4, checkpoint());
+    assert_eq!(failed_native(&session), None);
+
+    // The window came: nothing failed.
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.live(2, native_started());
+    session.apply(Some(run), 3, summary_started(invocation));
+    session.apply(Some(run), 4, summary_finished(invocation, landed()));
+    session.apply(
+        Some(run),
+        5,
+        with_window(checkpoint(), window_for("test", "test", None)),
+    );
+    assert_eq!(failed_native(&session), None);
+}
+
+#[test]
+fn a_failed_summary_leaves_a_failed_row_in_its_place_that_offers_a_retry_when_idle() {
+    let run = RunId::new_v7();
+    let failed = InternalAgentOutcome::Failed {
+        failure: cookie_agent_protocol::InternalAgentFailure {
+            code: SafeCode::new("model_failure").unwrap(),
+            message: cookie_agent_protocol::SafeErrorMessage::new("timed out").unwrap(),
+            retryable: false,
+            model_error: None,
+        },
+    };
+    let mut session = Session::new();
+    let invocation = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    session.work(run, 2);
+    session.state.context_tokens = Some(182_000);
+    session.apply(Some(run), 3, summary_started(invocation));
+    let row = session.id_of(compacting);
+    session.apply(Some(run), 4, summary_finished(invocation, failed.clone()));
+    assert_eq!(session.rows(), ["work", "other"]);
+    assert!(!session.state.is_compacting());
+    let failed_row = |session: &Session| {
+        session
+            .state
+            .transcript
+            .iter()
+            .find_map(|item| match item {
+                TranscriptItem::CompactionFailed { id, tokens, .. } => Some((*id, *tokens)),
+                _ => None,
+            })
+            .expect("a failed row")
+    };
+    // In place of its row, with the size the session goes on at.
+    assert_eq!(failed_row(&session), (row, Some(182_000)));
+    // No retry while the run goes on; once it ended, the row offers one.
+    assert!(!session.state.compaction_retry_offered(row));
+    session.apply(Some(run), 5, run_finished());
+    assert!(session.state.compaction_retry_offered(row));
+    // A later compaction takes the offer over.
+    let next = InternalAgentInvocationId::new_v7();
+    session.apply(Some(run), 6, summary_started(next));
+    assert!(!session.state.compaction_retry_offered(row));
+    session.apply(Some(run), 7, summary_finished(next, failed));
+    let rows = session
+        .state
+        .transcript
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::CompactionFailed { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    assert!(!session.state.compaction_retry_offered(rows[0]));
+    assert!(session.state.compaction_retry_offered(rows[1]));
+}
+
+/// A window of `provider`/`model`, recording a server-side compaction
+/// when `format` says so.
+fn window_for(
+    provider: &str,
+    model: &str,
+    format: Option<&str>,
+) -> cookie_agent_protocol::CheckpointNativeWindow {
+    let payload = match format {
+        Some(format) => serde_json::json!({"format": format, "item": {}}),
+        None => serde_json::json!([{"type": "compaction"}]),
+    };
+    cookie_agent_protocol::CheckpointNativeWindow {
+        window: cookie_agent_protocol::NativeContextWindow::new(
+            SafeCode::new("openai-responses").unwrap(),
+            Sha256Digest::of_bytes(b"selection"),
+            cookie_agent_protocol::NativeContextScope {
+                provider_id: provider_id_of(provider),
+                model_id: cookie_agent_protocol::ProviderModelId::new(model).unwrap(),
+                resource_id: SafeDisplayText::new("resource").unwrap(),
+            },
+            payload,
+        )
+        .unwrap(),
+        source_through_seq: 2,
+    }
+}
+
+fn provider_id_of(id: &str) -> cookie_agent_protocol::ProviderId {
+    provider(id)
+}
+
+fn with_window(
+    payload: EventPayload,
+    window: cookie_agent_protocol::CheckpointNativeWindow,
+) -> EventPayload {
+    let EventPayload::ContextCheckpointCommitted { mut commit } = payload else {
+        unreachable!()
+    };
+    if let ContextCheckpoint::InternalSummary { native, .. } = &mut commit.checkpoint {
+        *native = Some(window);
+    }
+    EventPayload::ContextCheckpointCommitted { commit }
+}
+
+fn commit_of(payload: EventPayload) -> ContextCheckpointCommit {
+    let EventPayload::ContextCheckpointCommitted { commit } = payload else {
+        unreachable!()
+    };
+    commit
+}
+
+fn selection(model: &str, variant: Option<&str>) -> cookie_agent_protocol::ModelSelection {
+    serde_json::from_value(serde_json::json!({"model": model, "variant": variant}))
+        .expect("selection")
+}
+
+#[test]
+fn the_divider_says_what_the_current_model_continues_from() {
+    use rows::{CompactionContinuation, CompactionLabel, SummaryLink, compaction_divider};
+    let native = commit_of(with_window(
+        checkpoint(),
+        window_for("openai", "gpt-5.2", None),
+    ));
+
+    // The window's own model, in any variant, reads the window; the
+    // summary is its backup. So does a client that does not know the
+    // model.
+    for current in [
+        Some(selection("openai/gpt-5.2", None)),
+        Some(selection("openai/gpt-5.2", Some("high"))),
+        None,
+    ] {
+        let divider = compaction_divider(&native, current.as_ref(), None);
+        assert_eq!(
+            divider.continuation,
+            CompactionContinuation::Window {
+                provider: provider("openai")
+            }
+        );
+        assert_eq!(divider.summary, SummaryLink::Backup);
+        assert_eq!(divider.label, CompactionLabel::Compacted);
+    }
+
+    // Another model, or the same model ID at another provider, reads the
+    // summary.
+    for current in [
+        "anthropic/claude-sonnet-5.5",
+        "gateway/gpt-5.2",
+        "openai/gpt-5.1",
+    ] {
+        let divider = compaction_divider(&native, Some(&selection(current, None)), None);
+        assert_eq!(
+            divider.continuation,
+            CompactionContinuation::SummaryNotWindow {
+                provider: provider("openai"),
+                window_model: cookie_agent_protocol::ModelKey::new(
+                    provider("openai"),
+                    cookie_agent_protocol::ProviderModelId::new("gpt-5.2").unwrap()
+                )
+                .unwrap(),
+            }
+        );
+        assert_eq!(divider.summary, SummaryLink::Summary);
+    }
+
+    // No window: the summary alone, or after a native call that failed.
+    let summary = commit_of(checkpoint());
+    let divider = compaction_divider(&summary, Some(&selection("openai/gpt-5.2", None)), None);
+    assert_eq!(divider.continuation, CompactionContinuation::Summary);
+    assert_eq!(divider.summary, SummaryLink::Summary);
+    let divider = compaction_divider(
+        &summary,
+        Some(&selection("openai/gpt-5.2", None)),
+        Some(&provider("openai")),
+    );
+    assert_eq!(
+        divider.continuation,
+        CompactionContinuation::SummaryNativeFailed {
+            provider: provider("openai")
+        }
+    );
+    assert_eq!(divider.summary, SummaryLink::Summary);
+
+    // The server compacted inside a turn: its model reads the server's
+    // compaction, another the summary.
+    let in_stream = commit_of(with_window(
+        checkpoint(),
+        window_for(
+            "chatgpt",
+            "gpt-5.2",
+            Some("oven.openai.responses.in_stream_compaction.v1"),
+        ),
+    ));
+    let divider = compaction_divider(&in_stream, Some(&selection("chatgpt/gpt-5.2", None)), None);
+    assert_eq!(divider.label, CompactionLabel::ByServer);
+    assert_eq!(
+        divider.continuation,
+        CompactionContinuation::ServerCompaction
+    );
+    assert_eq!(divider.summary, SummaryLink::Backup);
+    let divider = compaction_divider(
+        &in_stream,
+        Some(&selection("anthropic/claude-sonnet-5.5", None)),
+        None,
+    );
+    assert!(matches!(
+        divider.continuation,
+        CompactionContinuation::SummaryNotWindow { .. }
+    ));
+    assert_eq!(divider.summary, SummaryLink::Summary);
+
+    // A window alone, as builds before 1.29.0 wrote, has no summary.
+    let mut legacy = native.clone();
+    legacy.checkpoint = ContextCheckpoint::NativeWindow {
+        window: window_for("openai", "gpt-5.2", None).window,
+    };
+    let divider = compaction_divider(&legacy, Some(&selection("openai/gpt-5.2", None)), None);
+    assert_eq!(divider.summary, SummaryLink::None);
+}
+
+#[test]
+fn the_session_s_current_model_follows_its_picks() {
+    let mut session = Session::new();
+    assert!(session.state.current_model().is_none());
+    let run = RunId::new_v7();
+    session.apply(Some(run), 1, run_started());
+    let started = session
+        .state
+        .current_model()
+        .cloned()
+        .expect("the run's model");
+    let picked = cookie_agent_protocol::RunSelection {
+        model: selection("anthropic/claude-sonnet-5.5", None),
+        ..session.state.model_selection.selection.clone().unwrap()
+    };
+    session.apply(
+        None,
+        2,
+        EventPayload::SessionModelSelected { selection: picked },
+    );
+    let current = session.state.current_model().expect("the pick");
+    assert_ne!(*current, started);
+    assert_eq!(*current, selection("anthropic/claude-sonnet-5.5", None));
+}

@@ -262,10 +262,9 @@ fn new_transcript_blocks_are_visible_at_default_threshold_and_expand() {
         rendered.contains("🧩 ▸ plugin message (user, 2 lines)"),
         "{rendered}"
     );
-    assert!(
-        rendered.contains("🧹 ▸ context compacted (internal summary, 9000→1200 tokens)"),
-        "{rendered}"
-    );
+    // The compaction's divider, with the link that opens its summary.
+    assert!(rendered.contains("context compacted"), "{rendered}");
+    assert!(rendered.contains("▸ summary"), "{rendered}");
     assert!(rendered.contains("▸ 📎 chart.png"), "{rendered}");
     assert!(!rendered.contains("plugin first"), "{rendered}");
     assert!(!rendered.contains("summary first"), "{rendered}");
@@ -336,11 +335,9 @@ fn new_transcript_blocks_are_visible_at_default_threshold_and_expand() {
         rendered.contains("plugin first\n· plugin second"),
         "{rendered}"
     );
-    assert!(
-        rendered.contains("summary first\n· summary second"),
-        "{rendered}"
-    );
-    assert!(rendered.contains("retained range: 2..4"), "{rendered}");
+    // The summary itself, as formatted text.
+    assert!(rendered.contains("summary first"), "{rendered}");
+    assert!(rendered.contains("summary second"), "{rendered}");
     assert!(rendered.contains("byte size: 4096"), "{rendered}");
     assert!(rendered.contains("sha256:"), "{rendered}");
     assert!(rendered.contains("uri: artifact://chart"), "{rendered}");
@@ -373,6 +370,7 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
         run_snapshot: Some(creation_agent),
         transcript: vec![
             TranscriptItem::Compaction {
+                failed_native: None,
                 id: 1,
                 version: 0,
                 seq: 10,
@@ -420,12 +418,7 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
     ]);
     let rendered = snapshot_lines(&transcript_layout(&state, Some(&expanded), 100).lines);
 
-    assert_eq!(rendered.matches("… truncated (").count(), 4, "{rendered}");
-    // The summary's 100 lines and the 6 lines of its frame.
-    assert!(
-        rendered.contains("… truncated (42 more lines)"),
-        "{rendered}"
-    );
+    assert_eq!(rendered.matches("… truncated (").count(), 3, "{rendered}");
     assert!(
         rendered.contains("… truncated (44 more lines)"),
         "{rendered}"
@@ -436,13 +429,13 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
     );
     assert!(rendered.contains("system-line-255"), "{rendered}");
     assert!(!rendered.contains("system-line-256"), "{rendered}");
-    // The frame's three opening lines come first.
+    // The summary's card shows the summary, not the frame the model reads
+    // it in, under its own bound.
     assert!(
-        rendered.contains("\n· This session is being continued"),
+        !rendered.contains("This session is being continued"),
         "{rendered}"
     );
-    assert!(rendered.contains("\n· line-060"), "{rendered}");
-    assert!(!rendered.contains("\n· line-061"), "{rendered}");
+    assert!(rendered.contains("line-099"), "{rendered}");
     assert!(!rendered.contains('\u{1b}'), "{rendered}");
     let bounded_control = bounded_safe_display_text(
         &control_input,
@@ -791,11 +784,10 @@ async fn failed_then_repeated_new_never_replaces_selected_session_draft() {
 }
 
 #[test]
-fn native_compaction_expands_window_reference_details() {
-    let fingerprint = Sha256Digest::of_bytes(b"native selection");
+fn a_native_window_alone_names_what_the_model_continues_from() {
     let window = cookie_agent_protocol::NativeContextWindow::new(
         SafeCode::new("openai-responses").expect("adapter"),
-        fingerprint.clone(),
+        Sha256Digest::of_bytes(b"native selection"),
         cookie_agent_protocol::NativeContextScope {
             provider_id: ProviderId::new("gateway").expect("provider"),
             model_id: cookie_agent_protocol::ProviderModelId::new("arbitrary-model")
@@ -808,6 +800,7 @@ fn native_compaction_expands_window_reference_details() {
     let max = cookie_agent_protocol::SummaryByteLimit::new(1024).expect("summary limit");
     let state = SessionState {
         transcript: vec![TranscriptItem::Compaction {
+            failed_native: None,
             id: 1,
             version: 0,
             seq: 9,
@@ -834,20 +827,13 @@ fn native_compaction_expands_window_reference_details() {
         }],
         ..SessionState::default()
     };
+    // A window alone, as builds before 1.29.0 wrote: what the model
+    // continues from, and no summary to open.
     let collapsed = snapshot_lines(&transcript_layout(&state, None, 100).lines);
-    assert!(collapsed.contains("context compacted (native window, 9000→1200 tokens)"));
+    assert!(collapsed.contains("context compacted"), "{collapsed}");
+    assert!(collapsed.contains("gateway's native window"), "{collapsed}");
+    assert!(!collapsed.contains("summary"), "{collapsed}");
     assert!(!collapsed.contains("response-123"));
-
-    let expanded = HashSet::from([BlockId::Compaction(9)]);
-    let rendered = snapshot_lines(&transcript_layout(&state, Some(&expanded), 100).lines);
-    assert!(rendered.contains("adapter: openai-responses"), "{rendered}");
-    assert!(
-        rendered.contains("model: gateway/arbitrary-model"),
-        "{rendered}"
-    );
-    assert!(rendered.contains("resource: response-123"), "{rendered}");
-    assert!(rendered.contains(&format!("selection fingerprint: {fingerprint}")));
-    assert!(rendered.contains("retained range: 2..4"), "{rendered}");
 }
 
 #[tokio::test]

@@ -384,6 +384,8 @@ pub(super) enum BlockId {
     /// A compaction still producing its summary, by its start sequence.
     Compacting(u64),
     Compaction(u64),
+    /// A compaction whose summary failed, by the failure's sequence.
+    CompactionFailed(u64),
     PluginMessage(u64),
     AgentMd(u64),
     SkillLoaded(u64),
@@ -3877,18 +3879,23 @@ pub(super) fn block_hit_at<'a>(
                 ))
             })
         }
-        // A compaction's revert button ends its header row.
-        BlockId::Compaction(_) if region.start_line >= scroll_offset && region.start_line < end => {
+        // A compaction divider's button ends its first row: revert,
+        // cancel, or retry.
+        BlockId::Compaction(_) | BlockId::Compacting(_) | BlockId::CompactionFailed(_)
+            if region.start_line >= scroll_offset && region.start_line < end =>
+        {
+            let button = match region.id {
+                BlockId::Compaction(_) => events::COMPACTION_REVERT_BUTTON,
+                BlockId::Compacting(_) => events::COMPACTION_CANCEL_BUTTON,
+                _ => events::COMPACTION_RETRY_BUTTON,
+            };
             line_at(region.start_line).and_then(|line| {
                 let text = line
                     .spans
                     .iter()
                     .map(|span| span.content.as_ref())
                     .collect::<String>();
-                let at = text
-                    .trim_end()
-                    .strip_suffix(events::COMPACTION_REVERT_BUTTON)?
-                    .len();
+                let at = text.trim_end().strip_suffix(button)?.len();
                 let column = UnicodeWidthStr::width(&text[..at]);
                 Some(Rect::new(
                     viewport
@@ -3896,8 +3903,7 @@ pub(super) fn block_hit_at<'a>(
                         .saturating_add(u16::try_from(column).unwrap_or(u16::MAX)),
                     viewport.y
                         + u16::try_from(region.start_line - scroll_offset).unwrap_or(u16::MAX),
-                    u16::try_from(UnicodeWidthStr::width(events::COMPACTION_REVERT_BUTTON))
-                        .unwrap_or(u16::MAX),
+                    u16::try_from(UnicodeWidthStr::width(button)).unwrap_or(u16::MAX),
                     1,
                 ))
             })

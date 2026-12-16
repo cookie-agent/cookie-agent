@@ -133,6 +133,17 @@ pub enum CompactingSource {
     Agent { compaction_id: String },
 }
 
+/// A provider-native compaction call beside a compaction's summary, as its
+/// live events told it (`native_compaction_started` / `_finished`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeCompactionCall {
+    /// The model the call compacts for; its provider names the window.
+    pub model: cookie_agent_protocol::ResolvedModelRef,
+    /// Whether the call ended. Its end does not say how: a window that
+    /// is missing from the checkpoint says it failed.
+    pub finished: bool,
+}
+
 /// A tool invocation displayed inside its owning assistant item. The compact
 /// title uses only the persisted `ToolPresentation`; its argument blocks, or
 /// the raw arguments when it has none, appear only in the expanded detail.
@@ -809,6 +820,11 @@ pub enum TranscriptItem {
         /// call followed.
         seq: u64,
         source: CompactingSource,
+        /// The provider-native call beside the summary, when one started
+        /// (live-only, so a replayed compaction has none).
+        native: Option<NativeCompactionCall>,
+        /// The context's size as it started: the latest turn's.
+        tokens: Option<u64>,
     },
     /// A committed context checkpoint rendered inline at its durable event.
     Compaction {
@@ -816,6 +832,20 @@ pub enum TranscriptItem {
         version: u64,
         seq: u64,
         commit: Box<cookie_agent_protocol::ContextCheckpointCommit>,
+        /// The provider of a native call that ran beside the summary and
+        /// left no window in the checkpoint: the call failed. Known only
+        /// to a client that saw the call live.
+        failed_native: Option<cookie_agent_protocol::ProviderId>,
+    },
+    /// A compaction whose summary failed: nothing was committed, and the
+    /// session goes on at its size. It stands where its row stood.
+    CompactionFailed {
+        id: u64,
+        seq: u64,
+        /// Why, as the diagnostic for the failure says it.
+        reason: String,
+        /// The context's size, which the compaction left as it was.
+        tokens: Option<u64>,
     },
     /// A plugin-injected model message rendered inline at its durable event.
     PluginMessage {
@@ -1061,6 +1091,7 @@ impl TranscriptItem {
             | Self::Event { id, .. }
             | Self::Compacting { id, .. }
             | Self::Compaction { id, .. }
+            | Self::CompactionFailed { id, .. }
             | Self::PluginMessage { id, .. }
             | Self::AgentMd { id, .. }
             | Self::SkillLoaded { id, .. }
@@ -1093,6 +1124,7 @@ impl TranscriptItem {
             Self::Goal { .. }
             | Self::MemoryChange { .. }
             | Self::AgentCompaction { .. }
+            | Self::CompactionFailed { .. }
             | Self::AgentSessionMessage { .. }
             | Self::AgentBackgroundEnded { .. } => 0,
             Self::History { version, .. } => *version,
@@ -1860,6 +1892,46 @@ impl SessionState {
         self.item_time(item_id)
             .and_then(|started| std::time::Duration::try_from(now.duration_since(started)).ok())
             .unwrap_or_default()
+    }
+
+    /// Whether the summary of the compaction row `item_id` landed, and the
+    /// row waits for the checkpoint it commits.
+    #[must_use]
+    pub fn compaction_summary_landed(&self, item_id: u64) -> bool {
+        self.landed_compaction == Some(item_id)
+    }
+
+    /// The model the session's next request runs on, as far as the client
+    /// knows: its latest run's, or the one picked since. A compaction's
+    /// window serves it only when it is the window's own.
+    #[must_use]
+    pub fn current_model(&self) -> Option<&cookie_agent_protocol::ModelSelection> {
+        self.model_selection
+            .selection
+            .as_ref()
+            .map(|selection| &selection.model)
+    }
+
+    /// Whether the failed compaction row `item_id` offers to compact again:
+    /// the session is idle, and no compaction came after it.
+    #[must_use]
+    pub fn compaction_retry_offered(&self, item_id: u64) -> bool {
+        self.active_run.is_none()
+            && !self.is_compacting()
+            && self
+                .transcript
+                .iter()
+                .rev()
+                .find(|item| {
+                    matches!(
+                        item,
+                        TranscriptItem::Compacting { .. }
+                            | TranscriptItem::Compaction { .. }
+                            | TranscriptItem::CompactionFailed { .. }
+                            | TranscriptItem::AgentCompaction { .. }
+                    )
+                })
+                .is_some_and(|item| item.id() == item_id)
     }
 
     /// Whether the newest row shown is a compaction in progress: a run
