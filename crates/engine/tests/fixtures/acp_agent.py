@@ -130,6 +130,9 @@ Each prompt's last text block is a command:
                          starts work of its own (running, <text>, idle), as
                          Claude Code does when a background command ends; work
                          of a prompt running then goes first
+  wake-quiet <s>         the same, but its own work says nothing and calls no
+                         tool, as Claude Code's does when it compacts its own
+                         context
   title-later <s> <text> answers "titled-later", then <s> seconds after that
                          sets the session's title to <text>, as Codex's adapter
                          does after a first turn
@@ -729,6 +732,9 @@ def run_command(request_id, session_id, session, word, rest, texts, kinds):
     elif word == "wake-later":
         delay, _, text = rest.partition(" ")
         wake_later(session_id, float(delay), lambda: say(session_id, text or "woke"))
+        say(session_id, "later")
+    elif word == "wake-quiet":
+        wake_later(session_id, float(rest), lambda: None)
         say(session_id, "later")
     elif word == "wake-steer":
         def wait_for_message():

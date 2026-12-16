@@ -144,3 +144,57 @@ async fn the_agents_own_work_shows_after_the_user_stopped_a_run() {
     let (_, outcome) = wake_run(engine, session).await;
     assert_eq!(final_text(&outcome), "the tests finished");
 }
+
+/// Whether `parent` took a report of `child`'s turns.
+fn reported(engine: &Engine, parent: SessionId, child: SessionId) -> bool {
+    events(engine, parent).iter().any(|event| {
+        matches!(
+            &event.payload,
+            EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::Subagent { session_id },
+                ..
+            } if *session_id == child
+        )
+    })
+}
+
+/// A subagent's turn its agent started on its own that said and did
+/// nothing, as Claude Code's that only compacts its context, reports
+/// nothing to the parent; one that said something reports as any turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_own_turn_that_did_nothing_reports_nothing() {
+    let document = "---\ndescription: Fixture that delegates\nmode: all\nacp: {}\npermissions:\n  subagent: { fixture: allow }\n---\n";
+    let acp = acp_fixture(&[], &[("fixture.md", document)]).await;
+    let engine = acp.engine();
+    let parent = engine.create_session(selection()).unwrap().session_id;
+    let delegate = |prompt: &str| {
+        format!(
+            "mcp call delegate_subagent {}",
+            serde_json::json!({
+                "description": "A child",
+                "prompt": prompt,
+                "agent": "fixture",
+            })
+        )
+    };
+    turn(engine, parent, "quiet", &delegate("wake-quiet 0.3")).await;
+    let quiet = engine.children(parent).unwrap()[0].session_id;
+    let (_, outcome) = wake_run(engine, quiet).await;
+    assert_eq!(final_text(&outcome), "");
+
+    turn(engine, parent, "loud", &delegate("wake-later 0.3 woke up")).await;
+    let loud = engine
+        .children(parent)
+        .unwrap()
+        .into_iter()
+        .find(|child| child.session_id != quiet)
+        .expect("the second child")
+        .session_id;
+    let (_, outcome) = wake_run(engine, loud).await;
+    assert_eq!(final_text(&outcome), "woke up");
+    await_event(engine, parent, "the loud child's report", |_| {
+        reported(engine, parent, loud)
+    })
+    .await;
+    assert!(!reported(engine, parent, quiet));
+}

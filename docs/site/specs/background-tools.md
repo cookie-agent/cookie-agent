@@ -258,6 +258,10 @@ ends, its direct parent receives:
 - Only the direct parent hears it; a grandchild reports to its own parent.
 - Since [silent replies](silent-replies.md) (2026-12-05), a turn that
   ends on `<no_reply/>` reports nothing (section 4 there).
+- Since 2026-12-16, neither does a turn the child's ACP agent started on its
+  own (every message it admitted is the agent's own wake, with no input) that
+  completed with no text and no tool call, such as Claude Code compacting
+  its context. A failed, stopped, or interrupted one still reports.
 
 ### 7.3 The foreground exception
 

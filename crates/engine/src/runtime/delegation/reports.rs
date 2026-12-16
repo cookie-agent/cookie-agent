@@ -1,6 +1,7 @@
 //! Subagent reports (`docs/site/specs/background-tools.md` section 7.2): every
 //! turn a delegated session finishes reports to its direct parent, whatever
-//! started the turn, but a silent one (`docs/site/specs/silent-replies.md`).
+//! started the turn, but a silent one (`docs/site/specs/silent-replies.md`)
+//! and one its agent started on its own that said and did nothing.
 //!
 //! A run of a delegated session that ends schedules a `<subagent_report>`
 //! producer message to the parent, owned by `Subagent { session_id }` (the
@@ -11,8 +12,8 @@
 //! call waits.
 
 use cookie_agent_protocol::{
-    ProducerDeliveryMode, ProducerIdempotencyKey, ProducerOwner, ProducerSendParams, RunId,
-    SessionId, SessionOrigin, SessionStatus,
+    PersistedAssistantPart, ProducerDeliveryMode, ProducerIdempotencyKey, ProducerOwner,
+    ProducerSendParams, RunId, SessionId, SessionOrigin, SessionStatus,
 };
 
 use crate::runtime::{
@@ -178,6 +179,18 @@ impl Engine {
         {
             return Ok(());
         }
+        // A turn the agent started on its own that said and did nothing,
+        // as Claude Code's that only compacts its own context, has nothing
+        // to report.
+        if outcome.status == SessionStatus::Completed
+            && outcome
+                .final_text
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty())
+            && self.idle_own_turn(child, &projection, run)?
+        {
+            return Ok(());
+        }
         let status = outcome.status;
         if !matches!(
             status,
@@ -240,6 +253,56 @@ impl Engine {
             .await;
         self.drop_producer_registration(parent_session_id, producer_id);
         accepted
+    }
+
+    /// Whether `run` of `child` is a turn its agent started on its own,
+    /// with nothing else to read (every message it admitted is the agent's
+    /// own wake, and no input came with it), in which the agent wrote no
+    /// text and called no tool. A run whose messages the projection let go
+    /// of is not one: it reports as before.
+    fn idle_own_turn(
+        &self,
+        child: SessionId,
+        projection: &crate::session::SessionProjection,
+        run: RunId,
+    ) -> Result<bool, EngineError> {
+        let Some(started) = projection.log.state().run_started(run).map(|e| e.seq) else {
+            return Ok(false);
+        };
+        let mut admitted = Vec::new();
+        for event in projection.log.history_range(started..)? {
+            let event = event?;
+            if event.run_id != Some(run) {
+                continue;
+            }
+            match &event.payload {
+                Event::ProducerMessageAdmitted { message_id } => admitted.push(*message_id),
+                Event::UserInputSubmitted { .. } | Event::ToolCallStarted { .. } => {
+                    return Ok(false);
+                }
+                Event::ModelTurnCommitted { turn, .. }
+                    if turn.content.iter().any(|part| match part {
+                        PersistedAssistantPart::Text { text, .. } => !text.trim().is_empty(),
+                        PersistedAssistantPart::Reasoning { .. } => false,
+                        _ => true,
+                    }) =>
+                {
+                    return Ok(false);
+                }
+                Event::RunFinished { .. } => break,
+                _ => {}
+            }
+        }
+        if admitted.is_empty() {
+            return Ok(false);
+        }
+        let producers = self.goal_producer_projection(child)?;
+        Ok(admitted.iter().all(|id| {
+            producers.messages.iter().any(|message| {
+                message.message_id == *id
+                    && matches!(message.producer_owner, ProducerOwner::AcpAgent { .. })
+            })
+        }))
     }
 
     /// Whether `run` of `child` reports through a subagent report, rather

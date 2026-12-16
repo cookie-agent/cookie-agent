@@ -302,7 +302,9 @@ exactly once, across retries and restarts; a grandchild reports to its own
 parent only. A turn that ends on a [silent reply](../specs/silent-replies.md)
 (`<no_reply/>`) reports nothing, and does not wake the parent; a parent
 waiting on the call itself, or reading `read_subagent_result`, still gets
-its text.
+its text. Nor does a turn an ACP agent started on its own that completed
+without text or a tool call, such as Claude Code compacting its own context;
+one that failed or was stopped still reports.
 
 Use `read_subagent_result` with the child's handle or UUID (or those of any
 other session of the tree) and a 1-based

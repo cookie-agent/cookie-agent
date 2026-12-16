@@ -15,6 +15,9 @@ next version so far.
   no longer starts it without its task: the message waits, the subagent
   reads it with its task, and `send_message` says it has not started yet
   ([Agents](extend/agents.md)).
+- A subagent's ACP agent that starts a turn on its own and does nothing in
+  it, such as Claude Code compacting its context, no longer sends the parent
+  an empty `<subagent_report>` ([Agents](extend/agents.md)).
 
 ## 0.4.0 — unreleased
 
