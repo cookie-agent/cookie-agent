@@ -79,7 +79,7 @@ pub(crate) struct CompactionState {
 }
 
 pub(crate) const COMPACTION_PROMPT_INTRO: &str = "Summarize the conversation above into a checkpoint that another agent will use to continue the work. The checkpoint replaces everything above except the system prompt and pinned context; any later messages stay verbatim after it.";
-pub(crate) const COMPACTION_UPDATE_PROMPT_INTRO: &str = "The conversation above begins with an earlier checkpoint inside <summary> tags. Write one updated checkpoint that merges it with everything after it; the new checkpoint replaces both, so carry forward whatever still matters from the earlier one. Newer information wins. Drop items that are resolved or no longer relevant, but keep user requirements that still apply.";
+pub(crate) const COMPACTION_UPDATE_PROMPT_INTRO: &str = "The conversation above begins with an earlier checkpoint inside <summary> or <session_summary> tags. Write one updated checkpoint that merges it with everything after it; the new checkpoint replaces both, so carry forward whatever still matters from the earlier one. Newer information wins. Drop items that are resolved or no longer relevant, but keep user requirements that still apply.";
 const COMPACTION_PROMPT_TEMPLATE: &str = r#"Use exactly these Markdown sections, in this order. Write "None." under a section with nothing to record.
 
 ## Objective
@@ -111,7 +111,7 @@ Anything else needed to continue: environment facts, identifiers, URLs, numbers.
 Rules:
 - Be terse; prefer bullets to prose.
 - Preserve exact paths, identifiers, commands, error messages, and numbers.
-- Omit pinned context such as AGENTS.md; it stays available separately.
+- Omit pinned context such as AGENTS.md and the memory snapshot; it stays available separately. A loaded skill does not: keep what it told you to do only while that still applies.
 - Do not mention this checkpoint or the summarization.
 - Do not continue the task, ask questions, or call tools. Return the checkpoint text only."#;
 pub(super) const TOOL_OUTPUT_ELISION_MIN_BYTES: usize = 8 * 1024;
