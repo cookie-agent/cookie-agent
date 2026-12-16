@@ -132,10 +132,11 @@ fn arguments_are_strict() {
 fn urls_and_memories_are_checked_before_the_call_runs() {
     assert!(error("memory_read", json!({"memory": "user://Profile"})).contains("user://Profile"));
     assert!(error("memory_read", json!({"memory": "file:///etc"})).contains("not a memory URL"));
-    // A bad URL is `invalid_url`, as the tool error kinds name it.
+    // A bad URL fails as a bad argument, naming the forms a memory URL
+    // takes; `invalid_url` is `web_fetch`'s.
     assert!(matches!(
         check("memory_read", json!({"memory": "file:///etc"})),
-        Err(cookie_agent_runtime_api::ToolError::InvalidUrl(_))
+        Err(cookie_agent_runtime_api::ToolError::Failed(ref message)) if message.contains("user://")
     ));
     assert!(matches!(
         check(

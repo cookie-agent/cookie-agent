@@ -407,8 +407,10 @@ impl MemoryCall {
     }
 }
 
+/// A malformed memory URL fails as a bad argument does, naming the forms a
+/// memory URL takes; `invalid_url` is `web_fetch`'s.
 fn parse_url(value: &str) -> Result<MemoryUrl, ToolError> {
-    MemoryUrl::parse(value).map_err(|error| ToolError::InvalidUrl(error.to_string()))
+    MemoryUrl::parse(value).map_err(|error| ToolError::execution(error.to_string()))
 }
 
 /// Checks a call's arguments: strict members, a valid URL and memory, the
