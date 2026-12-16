@@ -2111,7 +2111,7 @@ impl PreparedExecutor for McpExecutor {
                     return Err(ToolError::execution("MCP tool call cancelled"));
                 }
                 () = tokio::time::sleep_until(deadline) => {
-                    return Err(ToolError::execution("MCP tool call timed out"));
+                    return Err(self.timed_out());
                 }
             };
             let Some((peer, lost)) = peer else {
@@ -2156,7 +2156,7 @@ impl McpExecutor {
         let sent = tokio::select! {
             biased;
             () = context.cancellation.cancelled() => return Err(ToolError::execution("MCP tool call cancelled")),
-            () = &mut timeout => return Err(ToolError::execution("MCP tool call timed out")),
+            () = &mut timeout => return Err(self.timed_out()),
             sent = peer.send_cancellable_request(request, PeerRequestOptions::no_options()) => sent,
         };
         let mut handle = sent.map_err(|error| self.service_error(error, lost))?;
@@ -2198,7 +2198,11 @@ impl McpExecutor {
                     handle.cancel(Some(format!("tool call {reason}"))),
                 )
                 .await;
-                return Err(ToolError::execution(format!("MCP tool call {reason}")));
+                return Err(if reason == "timed out" {
+                    self.timed_out()
+                } else {
+                    ToolError::execution(format!("MCP tool call {reason}"))
+                });
             }
         };
         match reply {
@@ -2208,6 +2212,19 @@ impl McpExecutor {
             )),
             _ => Err(self.service_error(rmcp::ServiceError::UnexpectedResponse, lost)),
         }
+    }
+
+    /// The failure of a call the server did not answer within its
+    /// `timeout_ms`: a `timeout`, naming the server, the tool, and the limit.
+    fn timed_out(&self) -> ToolError {
+        ToolError::Timeout(format!(
+            "MCP server `{}` did not answer `{}` within {} ms (its `timeout_ms`), so the call \
+             was stopped; the tool may have done part of its work. Call it again if that is \
+             safe, or ask the user to raise the server's `timeout_ms` if the tool needs longer.",
+            self.server.name,
+            self.raw_name,
+            self.server.timeout().as_millis()
+        ))
     }
 
     fn service_error(&self, error: rmcp::ServiceError, lost: &CancellationToken) -> ToolError {

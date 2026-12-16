@@ -733,7 +733,10 @@ async fn a_call_that_times_out_tells_the_server() {
     let error = try_execute(&registry, "fixture_echo_text", json!({"text":"hang"}))
         .await
         .expect_err("the call times out");
-    assert!(error.to_string().contains("timed out"), "{error}");
+    // A timeout, naming the server and the tool it did not answer.
+    assert!(matches!(error, crate::ToolError::Timeout(_)), "{error:?}");
+    assert!(error.to_string().contains("`fixture`"), "{error}");
+    assert!(error.to_string().contains("`echo/text`"), "{error}");
     let cancelled = eventually_some(WAIT, "the server hears the cancellation", || {
         std::fs::read_to_string(&cancel_file)
             .ok()
