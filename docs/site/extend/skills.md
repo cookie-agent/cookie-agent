@@ -147,9 +147,10 @@ user-invocable skill, on or off for the agent.
 `allowed-tools` uses the agentskills.io/Claude Code syntax: a space-separated
 string of bare `Tool` names or `Tool(pattern)` entries. Patterns may contain
 spaces and parentheses; a bare tool means `*`. Tool names are case-insensitive,
-and `Edit` maps to the `write` permission just like the builtin edit tool.
+and `Edit` maps to the `write` permission just like the builtin edit tool,
+and `WebFetch` to `web_fetch`, as skills written for other agents name it.
 Every other name is the permission action itself, lowercased: `Read`, `Bash`,
-`Webfetch`, and so on for the built-in tools, or a runtime's own action such
+`Subagent`, and so on for the built-in tools, or a runtime's own action such
 as `Browse(https://docs.rs/*)`. A name that lowercases to no valid action
 (see [permissions](agents.md#permissions)) is an error.
 
@@ -164,8 +165,8 @@ patterns pass through unchanged: `Write(src/**)` grants the `src/**` glob.
 
 On load, these entries create turn-scoped allow grants labeled for that skill.
 A project skill's grants apply only to the tools of the attachment that
-contributed it (and, for `Delegate` grants, to the base layer's
-`delegate_subagent` tool); a user skill's grants apply to every runtime. A
+contributed it (and, for `Subagent(...)` and `Message(...)` grants, to the
+base layer's `delegate_subagent` and `send_message` tools); a user skill's grants apply to every runtime. A
 `Skill(...)` entry grants nothing: skills take no permission, so it names an
 action no tool uses.
 Grants from every skill loaded during the same turn are merged; loading a
