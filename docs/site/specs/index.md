@@ -135,6 +135,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [The web page opens a session newest first](web-newest-first.md): implemented
 - [The web transcript mounts only the rows near the view](web-transcript-virtualization.md): implemented
 - [Send feedback: a sent message stays visible until recorded](send-feedback.md): implemented
+- [The compaction divider](compaction-divider.md): implemented
 
 ## Refactors
 

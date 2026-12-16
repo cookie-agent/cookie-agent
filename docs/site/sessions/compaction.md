@@ -204,10 +204,17 @@ retries.
    what cannot be read, such as a machine that is away, is recorded as it
    was.
 
-While compaction runs, the transcript shows a compacting row with how long
-it has run; the `context compacted` row takes its place when the checkpoint
-is committed. A compaction that a daemon restart cut off is recorded as
-interrupted when the session is opened again.
+While compaction runs, the transcript shows a divider with how long it has
+run, how many messages wait, a chip per job (the native window and the
+backup summary, or the summary alone) that turns ✓ when it finishes, and
+**Cancel**. When the checkpoint is committed, the divider reads `Context
+compacted` and says what the session's current model continues from: the
+provider's native window, or the summary when there is no window, it is
+for another model, or the native call failed. Its link opens the summary.
+A failed summary leaves a `Compaction failed` divider with the reason and
+**Retry**. See [the compaction divider](../specs/compaction-divider.md).
+A compaction that a daemon restart cut off is recorded as interrupted
+when the session is opened again.
 
 Automatic compaction stops after three consecutive failures in a run, with
 one diagnostic; a checkpoint resets the count.

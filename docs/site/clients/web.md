@@ -517,8 +517,9 @@ composer), or **fork** a new session that ends before it. A finished reply
 has the same icons under its footer: **revert** keeps the reply and removes
 what came after, and **fork** ends the new session with it. Other text the
 agent wrote has **copy**, and once the run finished **revert** and
-**fork** at that text. A compaction row's **Revert** reverts to before the
-compaction. A revert or a fork asks first. Icons and times show while the
+**fork** at that text. A compaction's divider has **Revert**, which
+reverts to before the compaction, **Cancel** while it runs, and **Retry**
+after a failed one. A revert or a fork asks first. Icons and times show while the
 mouse is over a message. On a touch screen, a long press on a message or
 reply opens the same actions in a menu. See
 [Revert](../sessions/index.md#revert) and [Fork](../sessions/index.md#fork)

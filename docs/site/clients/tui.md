@@ -544,8 +544,9 @@ close, or `c`, `r`, and `f`):
 A finished reply's footer shows the context it left behind and its cost
 (hover it for the generation speed), and ends in `⋯`: click it for
 **Copy** (the reply's markdown), **Revert** (removes everything after the
-reply), and **Fork** (a session that ends with it). A compaction's row ends
-in `[revert]`, which reverts to before the compaction. See
+reply), and **Fork** (a session that ends with it). A compaction's divider
+ends in `[revert]`, which reverts to before the compaction, `[cancel]` while
+it runs, or `[retry]` after a failed one. See
 [Revert](../sessions/index.md#revert) for where each cuts and when the
 daemon refuses.
 
